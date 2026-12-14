@@ -240,13 +240,33 @@ test("portable export retains revisions and quotes Markdown input", async () => 
       expectedRevision: 0,
       fields: { title: "Export", brief: "one\n<img src='outside'>" },
     });
+    const id = crypto.randomUUID();
+    const created = catalog.work(
+      {
+        projectId: row.id,
+        expectedRevision: 1,
+        requestId: id,
+        action: { type: "create", fields: { kind: "Issue", title: "one\n<img src='work'>" } },
+      },
+      "owner",
+    );
+    const updated = catalog.work(
+      {
+        projectId: row.id,
+        expectedRevision: created.revision,
+        requestId: crypto.randomUUID(),
+        action: { type: "comment", id, note: "example" },
+      },
+      "owner",
+    );
     catalog.close();
     const target = join(dir, "export");
     await exportCatalog(dir, target);
     expect(JSON.parse(readFileSync(join(target, "projects.json"), "utf8"))).toEqual({
       version: 2,
-      projects: [row],
+      projects: [updated],
     });
+    expect(readFileSync(join(target, "projects.md"), "utf8")).not.toContain("\n<img");
     expect(readFileSync(join(target, "projects.md"), "utf8")).toContain("\n    <img");
     await expect(exportCatalog(dir, target)).rejects.toThrow();
   } finally {

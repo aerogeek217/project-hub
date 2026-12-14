@@ -37,7 +37,7 @@ export async function exportCatalog(profile: string, destination: string) {
         for (const { revision, work } of p.history)
           if (work && "item" in work && (work.note || work.attachment))
             lines.push(
-              `    v${revision} · ${work.item.title} · ${JSON.stringify(work.note ?? work.attachment)}`,
+              `    v${revision} · ${JSON.stringify(work.item.title)} · ${JSON.stringify(work.note ?? work.attachment)}`,
             );
         lines.push("");
       }
