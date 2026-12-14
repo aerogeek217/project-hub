@@ -1,6 +1,6 @@
 # Data model
 
-## Implemented schema v7
+## Implemented schema v8
 
 The source of truth is packages/sqlite/index.ts. Desktop owns catalog.sqlite in the Electron profile. Smoke and default service use memory. A schema 1 open takes an online snapshot, rebuilds in a transaction, maps single categories into memberships, records a Migration event and verifies integrity. A v2 open backs up then adds nullable cover in a transaction. Opening v3 takes a snapshot before adding the location table. Existing projects start with no links. Invalid legacy values abort and preserve the original. Unknown versions fail closed.
 
@@ -10,6 +10,7 @@ The source of truth is packages/sqlite/index.ts. Desktop owns catalog.sqlite in 
 | label and membership | Unique kind/name pairs joined to project by ID with display position. Categories and tags use distinct kinds. No folder required. |
 | project_location | Up to 64 ordered folder or Git references per project with UUID, path, platform, root device, directory device and file ID. Availability is transient. Each change records a before/after location delta in history in the same transaction. |
 | history | Project ID and revision identify a change. JSON record holds time, actor, previous and new fields. Unique request ID and canonical command support retries. Migration has neither. |
+| planning | Position, unique request UUID and validated JSON record. Unique promotedIdea and projectId on promotion. Project ID references the new catalog project. Upgrade v7 after a migration snapshot. See ADR 0011. |
 | inference_usage | UUID, UTC day, task, model, reserved maximum, actual integer simulated cents and status. No prompt or response. Upgrade v6 after a migration snapshot. |
 | project_search | External-content FTS5 title and brief index, maintained on insert/update/delete. UI currently filters the snapshot. |
 
@@ -29,7 +30,6 @@ Use opaque immutable IDs, integer revisions, UTC instants and separate local cal
 
 | Aggregate | Children and constraints |
 |---|---|
-| Idea | Template revision, independent conversation, ordered turns and citations. Unique promotion token links original idea to project and extracted children. |
 | Automation | Tool, skill and pipeline versions keyed by ID and version with immutable digest. Run pins version and input hashes. Attempts record grants, actor, validation, metrics and artifacts. |
 | Artifact | Managed relative key derived from SHA-256, size, MIME and provenance. References are counted across versions and backups before garbage collection. Never use an imported path as an output destination. |
 

@@ -11,6 +11,8 @@ The service prints a version 2 snapshot and exits. Run node dist/service.cjs wit
 | portfolio.cover(id, digest) | Read a bounded JPEG as base64 only for the current matching project and digest. Missing, invalid and stale requests return null. |
 | portfolio.checkLocations(projectId) | Read current linked paths from the catalog and return status by location UUID. Accepts no path. |
 | portfolio.manageLocation(action) | Require projectId, expectedRevision and action. Use attach with kind folder or git, or relink or detach with locationId. Desktop selects paths and requests confirmation. Returns ok with updated project or a failure reason including cancelled or conflict. |
+| portfolio.planning() | Ordered planning journal independent of project snapshots. |
+| portfolio.plan(input) | Strict requestId UUID, expected journal length and action (idea, turn, promote or publish). Returns ok with the accepted entry, or invalid, conflict or storage. An identical retry returns the same entry. See packages/contracts/planning.ts. |
 | portfolio.access(input) | Desktop grant, status or revoke. A native grant prompt copies a temporary token after confirmation. The bridge returns only projectId, write and expires or null. |
 | portfolio.draft(input) | Supply projectId, expectedRevision, task (resume or nextAction), model (fake or anthropic-sim) and one to four distinct source IDs. Owner resolves excerpts from current fields or document IDs. Returns text and simulated actual usage, or invalid, conflict, budget, interrupted or storage. Save separately with portfolio.save. |
 | portfolio.usage() | Integer simulated cents reserved or consumed today in UTC. |

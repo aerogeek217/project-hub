@@ -1,0 +1,94 @@
+import { z } from "zod";
+import { lanes } from "./work";
+
+const id = z.uuid();
+const title = z.string().trim().min(1).max(160);
+const text = z.string().trim().min(1).max(4000);
+export const topics = ["Note", "Alternative", "Research", "Feasibility", "Requirement"] as const;
+const idea = z.strictObject({
+  type: z.literal("idea"),
+  title,
+  category: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[^,\r\n]+$/),
+  prompt: z.string().trim().max(1000),
+  text,
+  templateId: id.optional(),
+});
+const turn = z.strictObject({
+  type: z.literal("turn"),
+  ideaId: id,
+  kind: z.enum(topics),
+  text,
+  source: z.string().trim().max(500),
+});
+export const instructions = z.strictObject({
+  title,
+  purpose: text,
+  steps: z
+    .array(
+      z.strictObject({
+        instruction: text,
+        gate: z.boolean(),
+        evidence: z.string().trim().min(1).max(1000),
+        skillId: id.optional(),
+      }),
+    )
+    .min(1)
+    .max(20),
+});
+const publish = z.strictObject({
+  type: z.literal("publish"),
+  kind: z.enum(["Skill", "Workflow"]),
+  previous: id.optional(),
+  content: instructions,
+});
+export const proposal = z.strictObject({
+  title,
+  brief: text,
+  requirement: text,
+  prototype: text,
+  knowledge: text,
+  milestone: title,
+  issues: z
+    .array(z.strictObject({ title, lane: z.enum(lanes) }))
+    .min(1)
+    .max(12),
+  workflow: instructions,
+});
+const promote = z.strictObject({ type: z.literal("promote"), ideaId: id, draft: proposal });
+export const planningCommand = z.strictObject({
+  requestId: id,
+  expected: z.number().int().nonnegative(),
+  action: z.discriminatedUnion("type", [idea, turn, publish, promote]),
+});
+export const planningEntry = planningCommand.extend({
+  at: z.iso.datetime(),
+  reply: z.string().max(1500).optional(),
+  projectId: id.optional(),
+  children: id.array().optional(),
+  publication: z
+    .strictObject({
+      schemaVersion: z.literal(1),
+      owner: z.literal("Owner"),
+      series: id,
+      version: z.string().regex(/^[1-9]\d*\.0\.0$/),
+      digest: z.string().regex(/^[a-f0-9]{64}$/),
+    })
+    .optional(),
+});
+export type PlanningEntry = z.infer<typeof planningEntry>;
+export type Command = z.infer<typeof planningCommand>;
+export type Action = Command["action"];
+export type Instructions = z.infer<typeof instructions>;
+export type Proposal = z.infer<typeof proposal>;
+export type Idea = Extract<Action, { type: "idea" }>;
+export type Turn = Extract<Action, { type: "turn" }>;
+export const planningResult = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true), entry: planningEntry }),
+  z.strictObject({ ok: z.literal(false), reason: z.enum(["invalid", "conflict", "storage"]) }),
+]);
+export type PlanningResult = z.infer<typeof planningResult>;

@@ -12,6 +12,7 @@ export async function exportCatalog(profile: string, destination: string) {
   const store = await openCatalog(file);
   try {
     const data = list(store);
+    const planning = store.planning();
     stage(destination, (dir) => {
       writeFileSync(join(dir, "projects.json"), JSON.stringify(data, null, 2));
       const lines = ["# Project Hub", ""];
@@ -40,6 +41,18 @@ export async function exportCatalog(profile: string, destination: string) {
               `    v${revision} · ${JSON.stringify(work.item.title)} · ${JSON.stringify(work.note ?? work.attachment)}`,
             );
         lines.push("");
+      }
+      writeFileSync(
+        join(dir, "planning.json"),
+        JSON.stringify({ version: 1, entries: planning }, null, 2),
+      );
+      for (const entry of planning) {
+        lines.push(
+          `## Planning record ${entry.expected + 1}`,
+          "",
+          `    ${JSON.stringify(entry)}`,
+          "",
+        );
       }
       writeFileSync(join(dir, "projects.md"), lines.join("\n"));
     });

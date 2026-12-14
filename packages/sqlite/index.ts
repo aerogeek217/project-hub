@@ -3,10 +3,12 @@ import { DatabaseSync } from "node:sqlite";
 import { change, fields, type Project, project } from "../contracts";
 import { launchEvent } from "../contracts/launches";
 import { type Location, locationAction } from "../contracts/locations";
+import { planningCommand, planningEntry } from "../contracts/planning";
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { applyLaunch } from "../core/launches";
 import { applyLocation, updateList } from "../core/locations";
+import { preparePlan, replayPlan } from "../core/planning";
 import { applyWork } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
@@ -92,7 +94,11 @@ function migrate(db: DatabaseSync, version: number) {
  rootDevice TEXT NOT NULL,device TEXT NOT NULL,fileId TEXT NOT NULL,
  UNIQUE(projectId,platform,device,fileId),UNIQUE(projectId,platform,path),UNIQUE(projectId,position)
  ) STRICT; PRAGMA user_version=4;`);
-  db.exec(ledgerSchema);
+  if (version < 7) db.exec(ledgerSchema);
+  db.exec(`CREATE TABLE planning(
+ position INTEGER PRIMARY KEY,requestId TEXT NOT NULL UNIQUE,record TEXT NOT NULL,
+ promotedIdea TEXT UNIQUE,projectId TEXT UNIQUE REFERENCES project(id)
+ ) STRICT; PRAGMA user_version=8;`);
 
   for (const { id, category, ...row } of legacy) {
     const after = fields.parse({ ...row, categories: [category] });
@@ -117,12 +123,12 @@ export async function openCatalog(path: string) {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 7)
+    if (typeof initial === "number" && initial >= 1 && initial < 8)
       await saveBackup(path, "migration");
     transaction(db, () => {
       const v = version();
-      if (typeof v === "number" && v >= 0 && v < 7 && v === initial) migrate(db, v);
-      else if (v !== 7) throw Error("Unsupported catalog version");
+      if (typeof v === "number" && v >= 0 && v < 8 && v === initial) migrate(db, v);
+      else if (v !== 8) throw Error("Unsupported catalog version");
     });
     // Aggregate ordered children in SQLite so loading the portfolio costs one
     // statement regardless of the number of projects. Validate at the boundary.
@@ -180,8 +186,37 @@ export async function openCatalog(path: string) {
         });
       }
     }
+    function planning() {
+      return db
+        .prepare("SELECT record FROM planning ORDER BY position")
+        .all()
+        .map((row) => planningEntry.parse(JSON.parse(String(row.record))));
+    }
     return {
       get,
+      planning,
+      async plan(input: unknown) {
+        const cmd = planningCommand.parse(input);
+        const entries = planning();
+        const prior = replayPlan(entries, cmd);
+        if (prior) return prior;
+        // Hash definitions outside the write lock, then recheck the sequence under BEGIN IMMEDIATE.
+        const { entry, versions } = await preparePlan(entries, cmd, new Date());
+        return transaction(db, () => {
+          const replayed = replayPlan(planning(), cmd);
+          if (replayed) return replayed;
+          if (entry.projectId && get(entry.projectId)) throw new Conflict();
+          for (const p of versions) persist(db, p, null, null);
+          db.prepare("INSERT INTO planning VALUES(?,?,?,?,?)").run(
+            cmd.expected,
+            cmd.requestId,
+            JSON.stringify(entry),
+            cmd.action.type === "promote" ? cmd.action.ideaId : null,
+            entry.projectId ?? null,
+          );
+          return entry;
+        });
+      },
       ledger: budget(db),
       work(input: unknown, client: string) {
         const cmd = workCommand.parse(input);

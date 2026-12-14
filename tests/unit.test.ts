@@ -46,9 +46,9 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project; PRAGMA user_version=8");
+      db.exec("DELETE FROM project; PRAGMA user_version=9");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(8);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(9);
     } finally {
       db.close();
     }
@@ -160,7 +160,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 7 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 8 : 1);
         if (valid)
           expect(
             check
@@ -398,7 +398,7 @@ test("v2 catalog upgrades without altering history and keeps its pre-migration b
     current.close();
     const old = new DatabaseSync(path);
     old.exec(
-      "DROP TABLE inference_usage; DROP TABLE project_location; ALTER TABLE project DROP COLUMN cover; PRAGMA user_version=2",
+      "DROP TABLE planning; DROP TABLE inference_usage; DROP TABLE project_location; ALTER TABLE project DROP COLUMN cover; PRAGMA user_version=2",
     );
     old.close();
     const upgraded = await openCatalog(path);
