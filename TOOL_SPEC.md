@@ -1,6 +1,6 @@
 # Tool registry proposal
 
-Target C05, T01–T02 and P02. C05 implements only the fixed file check described below. The general registry and tool lifecycle remain proposals. A tool is an executable capability. A skill is reviewed guidance with declared inputs, expected evidence and permitted tool references. Neither confers authority.
+Target C05, T01–T02 and P02. C05 implements only the fixed file check described below. T01–T02 support the closed local profile in [ADR 0013](docs/adr/0013-operations.md). The example below may be quarantined. External execution remains a proposal. A tool is an executable capability. A skill is reviewed guidance with declared inputs, expected evidence and permitted tool references. Neither confers authority.
 
 ## Illustrative registry record
 

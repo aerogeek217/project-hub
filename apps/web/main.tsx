@@ -4,6 +4,7 @@ import { DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
+import { OperationsView } from "./Operations";
 import { type Destination, Planning } from "./Planning";
 import { Queue } from "./Queue";
 import { Workspace } from "./Workspace";
@@ -36,7 +37,7 @@ function Detail({
   edit: () => void;
   update: (item: Project) => void;
 }) {
-  const [page, setPage] = useState<"Work" | "Knowledge">();
+  const [page, setPage] = useState<"Work" | "Knowledge" | "Operations">();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -56,7 +57,9 @@ function Detail({
       >
         <X />
       </button>
-      {page ? (
+      {page === "Operations" ? (
+        <OperationsView project={project} back={() => setPage(undefined)} />
+      ) : page ? (
         <Workspace
           project={project}
           initial={page}
@@ -92,6 +95,9 @@ function Detail({
             <div className="actions">
               <button type="button" onClick={() => setPage("Work")}>
                 Work
+              </button>
+              <button type="button" onClick={() => setPage("Operations")}>
+                Operations
               </button>
               <button type="button" onClick={() => setPage("Knowledge")}>
                 Knowledge

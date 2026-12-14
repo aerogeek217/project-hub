@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v9
+## Implemented schema v10
+
+Operations stores one versioned record per project, with immutable tool definitions, validation results, pinned runs and checkpointed evidence. See [ADR 0013](docs/adr/0013-operations.md). The registry and evidence export separately in operations.json.
+
+## Schema v9
 
 Version 9 adds the optional github field to the history event. Absence leaves the current link unchanged. An object is a timestamped public repository snapshot and null removes the current link. Existing records need no rewrite. Discovery candidates are ephemeral. Confirmed imports use ordinary creation and location events. See [ADR 0012](docs/adr/0012-discovery.md).
 

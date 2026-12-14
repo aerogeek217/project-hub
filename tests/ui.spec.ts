@@ -548,3 +548,27 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await click("Unlink GitHub");
   await expect(d.getByText(/Cached ·/)).toHaveCount(0);
 });
+
+test("quarantine and advance one approved operation at a time", async ({ page }) => {
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/");
+  await page.getByText("Pocket Synth").click();
+  await click("Operations");
+  await click("Propose words counter");
+  await click("Add to quarantine");
+  await expect(page.getByText("Quarantined", { exact: true })).toBeVisible();
+  await click("Validate in isolation");
+  await click("Approve activation");
+  await click("Use in run");
+  await page.getByLabel("Selected text").fill("Check tuning");
+  await click("Plan run");
+  await click("Approve draft");
+  await page.reload();
+  await page.getByText("Pocket Synth").click();
+  await click("Operations");
+  await click("Runs");
+  for (const name of ["proposal", "context", "review", "measure", "check"])
+    await click(`Approve ${name}`);
+  await expect(page.getByText("Run · Succeeded")).toBeVisible();
+  await expect(page.getByText(/Independent count matched/).first()).toBeVisible();
+});

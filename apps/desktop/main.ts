@@ -15,10 +15,12 @@ import { change, coverKey, type Result, type WorkResult } from "../../packages/c
 import { access } from "../../packages/contracts/clients";
 import { report } from "../../packages/contracts/discovery";
 import { draftRequest } from "../../packages/contracts/inference";
+import { operationRequest } from "../../packages/contracts/operations";
 import { type PlanningResult, planningCommand } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
 import { generate } from "../../packages/core/inference";
+import { operate } from "../../packages/core/operations";
 import { InvalidPlan } from "../../packages/core/planning";
 import { WorkError } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
@@ -84,6 +86,33 @@ app
       )
         throw Error("Invalid caller");
     }
+    ipcMain.handle("portfolio:operate", async (event, ...args) => {
+      authorize(event);
+      const req = operationRequest.safeParse(args[0]);
+      if (args.length !== 1 || !req.success) return { ok: false, reason: "invalid" };
+      const id = req.data.projectId;
+      return operate(req.data, {
+        project: () => store.get(id),
+        read: () => store.readOperations(id),
+        write: (data, expected) => {
+          authorize(event);
+          store.writeOperations(id, data, expected);
+        },
+        approve: async (detail) => {
+          if (smoke) return false;
+          const result = await dialog.showMessageBox(win, {
+            type: "question",
+            message: "Approve this operation once?",
+            detail,
+            buttons: ["Cancel", "Approve"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          authorize(event);
+          return result.response === 1;
+        },
+      });
+    });
     const discover = discoverySession(store);
     ipcMain.handle("portfolio:discover", async (event, ...args) => {
       authorize(event);
@@ -314,6 +343,8 @@ app
         if(window.require)return false
         const request={version:2,requestId:crypto.randomUUID(),expectedRevision:0,fields:{title:"Smoke"}}
         const {project}=await window.portfolio.save(request)
+        const ops=await window.portfolio.operate({projectId:project.id,projectRevision:1,expected:0,action:{type:"read"}})
+        if(!ops.ok||ops.data.revision!==0)return false
         const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated",brief:"Test context"}})
         const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
         const draft=await window.portfolio.draft({task:"resume",model:"fake",sources:["brief"],projectId:project.id,expectedRevision:3})
