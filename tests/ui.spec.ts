@@ -225,3 +225,127 @@ test("named checks distinguish local and manifest entries and never execute in d
   await d.getByText("Remove launch").first().click();
   await expect(d.locator(".launches article")).toHaveCount(1);
 });
+
+test("work views share selection and claims, notes and sources survive reload", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Pocket Synth").click();
+  const d = page.getByRole("dialog");
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  await press("Work");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Prototype");
+  await d.getByLabel("Item kind").selectOption("Epic");
+  await press("Save item");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Assemble kit");
+  await d.getByLabel("Parent item").selectOption({ label: "Prototype" });
+  await d.getByLabel("Assignee name").fill("Sam");
+  await d.getByLabel("Worker kind").selectOption("Agent");
+  await d.getByLabel("Worker name").fill("Builder");
+  await d.getByLabel("Reviewer name").fill("Alex");
+  await d.getByLabel("Due date").fill("2027-02-03");
+  await press("Save item");
+  await d.getByLabel("Move to lane").selectOption("Next");
+  await expect(d.getByLabel("Move to lane")).toHaveValue("Next");
+  await d.getByLabel("Move to lane").selectOption("Later");
+  await press("Claim");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
+  await press("Table");
+  await expect(d.getByRole("row").filter({ hasText: "Assemble kit" })).toContainText("Later");
+  await press("Hierarchy");
+  await expect(d.locator(".inspector")).toContainText("Prototype");
+  await d.getByLabel("Activity note").fill("Tested on fixture");
+  await press("Progress");
+  await expect(d.locator(".inspector")).toContainText("Tested on fixture");
+  await press("Release");
+  await press("Knowledge");
+  await press("New document");
+  await d.getByLabel("Document title").fill("Test plan");
+  await d.getByLabel("Document body").fill("Measure clearance");
+  await press("Save document");
+  await d.getByText(/^Source · v/).click();
+  await expect(d.getByText("Revision data")).toBeVisible();
+  await press("Edit document");
+  await d.getByLabel("Document body").fill("Measure depth");
+  await press("Save document");
+  await page.reload();
+  await page.getByText("Pocket Synth").click();
+  await press("Work");
+  await d.getByText("Assemble kit", { exact: true }).first().click();
+  await expect(d.locator(".inspector")).toContainText("Builder");
+  await expect(d.getByLabel("Move to lane")).toHaveValue("Later");
+  await press("Knowledge");
+  await d.getByLabel("Search knowledge").fill("depth");
+  await d.getByText("Test plan", { exact: true }).first().click();
+  await expect(d.locator(".inspector")).toContainText("Measure depth");
+  await d.getByText("Earlier versions").click();
+  await expect(d.locator(".inspector")).toContainText("Measure clearance");
+});
+
+test("dependency controls, inert attachments and a narrow revisit queue", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Pocket Synth").click();
+  const d = page.getByRole("dialog");
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  await press("Work");
+  await press("New item");
+  await d.getByLabel("Item title").fill("First release");
+  await d.getByLabel("Item kind").selectOption("Milestone");
+  await press("Save item");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Measure");
+  await d
+    .getByRole("combobox", { name: "Milestone", exact: true })
+    .selectOption({ label: "First release" });
+  await press("Save item");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Verify");
+  await d.getByLabel("Parent item").selectOption({ label: "Measure" });
+  await d.getByLabel("Item kind").selectOption("Subtask");
+  await d.getByRole("checkbox", { name: "Measure" }).check();
+  await press("Save item");
+  await expect(d.locator(".warning")).toContainText("Measure");
+  await d.getByLabel("Move to stage").selectOption("Done");
+  await expect(d.getByRole("alert")).toContainText("Resolve dependencies");
+  await d.locator(".warning").getByText("Measure").click();
+  await press("Edit item");
+  await d.getByRole("checkbox", { name: "Verify" }).check();
+  await press("Save item");
+  await expect(d.getByRole("alert")).toContainText("cycle");
+  await d.getByRole("checkbox", { name: "Verify" }).uncheck();
+  await d.getByRole("combobox", { name: "Stage", exact: true }).selectOption("Done");
+  await press("Save item");
+  await d.locator(".ticket").filter({ hasText: "Verify" }).click();
+  await press("Claim");
+  await d.getByLabel("Activity note").fill("Needs a second pass");
+  await press("Comment");
+  await expect(d.getByText("Needs a second pass")).toBeVisible();
+  await d.getByLabel("Activity note").fill("All clear");
+  await press("Review");
+  await d.getByLabel("Attach text file").setInputFiles({
+    name: "evidence.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("<img src=x>"),
+  });
+  await d.getByText("evidence.txt").click();
+  await expect(d.getByText("<img src=x>")).toBeVisible();
+  await d.screenshot({ path: "test-results/work.png" });
+  await press("Hand off");
+  await d.getByLabel("Recipient name").fill("Mika");
+  await d.getByLabel("Handoff note").fill("Ready");
+  await press("Confirm handoff");
+  await expect(d.getByRole("button", { name: "Claim", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 720 });
+  await expect.poll(() => d.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.getByText("Revisit queue").click();
+  const row = d.getByRole("article").filter({ hasText: "Pocket Synth" });
+  await row.getByText("Snooze 7 days").click();
+  await expect(row).toContainText("Upcoming");
+  await expect.poll(() => d.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await page.reload();
+  await page.getByText("Revisit queue").click();
+  await expect(row).toContainText("Upcoming");
+});

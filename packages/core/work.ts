@@ -96,7 +96,7 @@ function update(
       )
         throw new WorkError("claimed");
       Object.assign(item, a.fields);
-      if (item.stage === "Done") item.lease = null;
+      if (item.stage === "Done" || item.stage === "To do") item.lease = null;
       break;
     case "claim":
       if (active) throw new WorkError("claimed");

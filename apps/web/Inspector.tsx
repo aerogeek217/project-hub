@@ -1,0 +1,264 @@
+import { useEffect, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import { type Item, lanes, stages } from "../../packages/contracts/work";
+import { blockedBy } from "../../packages/core/work";
+import { Role, roleValue, type Send } from "./WorkForm";
+
+export function Inspector({
+  item,
+  items,
+  project,
+  select,
+  send,
+  edit,
+}: {
+  item: Item;
+  items: Map<string, Item>;
+  project: Project;
+  select: (id: string) => void;
+  send: Send;
+  edit: () => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  const [now, setNow] = useState(Date.now);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [transfer, setTransfer] = useState(false);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+  const { id, revision: _revision, lease, ...fields } = item;
+  const live = lease && Date.parse(lease.until) > now;
+  const blocked = blockedBy(item, items);
+  function link(id: string) {
+    return (
+      <button key={id} type="button" className="text-link" onClick={() => select(id)}>
+        {items.get(id)?.title}
+      </button>
+    );
+  }
+  async function record(type: "comment" | "progress" | "review") {
+    if (await send({ type, id, note })) setNote("");
+  }
+  return (
+    <aside className="inspector">
+      <div className="row">
+        <small>
+          {item.kind} · v{item.revision}
+        </small>
+        <button className="soft" type="button" onClick={edit}>
+          Edit item
+        </button>
+      </div>
+      <h2 ref={heading} tabIndex={-1}>
+        {item.title}
+      </h2>
+      {item.description && <p>{item.description}</p>}
+      <div className="pair">
+        <label>
+          Move to stage
+          <select
+            value={item.stage}
+            onChange={(e) =>
+              send({
+                type: "edit",
+                id,
+                fields: { ...fields, stage: stages[e.target.selectedIndex] },
+              })
+            }
+          >
+            {stages.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Move to lane
+          <select
+            value={item.lane}
+            onChange={(e) =>
+              send({ type: "edit", id, fields: { ...fields, lane: lanes[e.target.selectedIndex] } })
+            }
+          >
+            {lanes.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <dl>
+        {item.parent && (
+          <>
+            <dt>Parent</dt>
+            <dd>{link(item.parent)}</dd>
+          </>
+        )}
+        {item.milestone && (
+          <>
+            <dt>Milestone</dt>
+            <dd>{link(item.milestone)}</dd>
+          </>
+        )}
+        {item.dependencies.length > 0 && (
+          <>
+            <dt>Depends on</dt>
+            <dd>{item.dependencies.map(link)}</dd>
+          </>
+        )}
+        {item.start && (
+          <>
+            <dt>Start</dt>
+            <dd>{item.start}</dd>
+          </>
+        )}
+        {item.due && (
+          <>
+            <dt>Due</dt>
+            <dd>{item.due}</dd>
+          </>
+        )}
+        {(["assignee", "worker", "reviewer"] as const).map((key) => (
+          <div key={key}>
+            <dt>{key}</dt>
+            <dd>{item[key] ? `${item[key].name} · ${item[key].kind}` : "Unassigned"}</dd>
+          </div>
+        ))}
+      </dl>
+      {blocked.length > 0 ? (
+        <p className="warning">Blocked by {blocked.map(link)}</p>
+      ) : live ? (
+        <>
+          <p>
+            Claimed by {item.worker?.name} until {new Date(lease.until).toLocaleString()}
+          </p>
+          <div className="actions">
+            <button type="button" onClick={() => setTransfer(!transfer)}>
+              {transfer ? "Cancel handoff" : "Hand off"}
+            </button>
+            <button type="button" onClick={() => send({ type: "release", id })}>
+              Release
+            </button>
+          </div>
+        </>
+      ) : (
+        item.stage !== "Done" && (
+          <div className="actions">
+            <button
+              type="button"
+              onClick={() =>
+                send({ type: "claim", id, worker: item.worker ?? { kind: "Human", name: "Owner" } })
+              }
+            >
+              Claim
+            </button>
+            <small>{item.worker?.name ?? "Owner"} · 30 min</small>
+          </div>
+        )
+      )}
+      {transfer && live && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            const worker = roleValue(data, "Recipient");
+            if (!worker) {
+              setError("Enter a recipient.");
+              return;
+            }
+            if (await send({ type: "handoff", id, worker, note: String(data.get("note")) })) {
+              setTransfer(false);
+              setError("");
+            }
+          }}
+        >
+          <Role name="Recipient" />
+          <label>
+            Handoff note
+            <textarea required name="note" maxLength={16000} />
+          </label>
+          <button className="soft" type="submit">
+            Confirm handoff
+          </button>
+        </form>
+      )}
+      <h3>Activity</h3>
+      <label>
+        Activity note
+        <textarea
+          maxLength={16000}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Add context or record progress…"
+        />
+      </label>
+      <div className="actions">
+        <button type="button" disabled={!note.trim()} onClick={() => record("comment")}>
+          Comment
+        </button>
+        {live && (
+          <>
+            <button type="button" disabled={!note.trim()} onClick={() => record("progress")}>
+              Progress
+            </button>
+            <button type="button" disabled={!note.trim()} onClick={() => record("review")}>
+              Review
+            </button>
+          </>
+        )}
+      </div>
+      <label>
+        Attach text file · 32 KiB max
+        <input
+          type="file"
+          accept="text/plain,.txt,.md,.csv,.json"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            setError("");
+            try {
+              if (!file.size || file.size > 32768) throw Error();
+              const content = new TextDecoder("utf-8", { fatal: true }).decode(
+                await file.arrayBuffer(),
+              );
+              await send({ type: "attach", id, attachment: { name: file.name, content } });
+            } catch {
+              setError("Select a nonempty UTF-8 text file up to 32 KiB.");
+            }
+          }}
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      {project.history
+        .slice()
+        .reverse()
+        .map(
+          ({ at, work, revision }) =>
+            work &&
+            "item" in work &&
+            work.item.id === id && (
+              <article key={revision}>
+                <small>
+                  v{revision} · {work.type} · {new Date(at).toLocaleString()}
+                </small>
+                <p>
+                  {work.item.stage} · {work.item.lane}
+                  {work.item.worker && ` · ${work.item.worker.name}`}
+                </p>
+                {work.note && <p>{work.note}</p>}
+                {work.attachment && (
+                  <details>
+                    <summary>{work.attachment.name}</summary>
+                    <p>{work.attachment.content}</p>
+                  </details>
+                )}
+              </article>
+            ),
+        )}
+    </aside>
+  );
+}

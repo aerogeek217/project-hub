@@ -1,6 +1,6 @@
 # Project Hub
 
-Local-first Windows desktop workspace for personal projects. Phase 1 supports folderless projects, persistent edits, change history and offline recovery. Discovery and AI integrations remain future work.
+Local-first Windows desktop workspace for personal projects. Track projects, plan and claim work, record decisions and revisit paused projects offline. Discovery and AI integrations remain future work.
 
 ## Setup
 
@@ -68,6 +68,19 @@ Only this file metadata check is supported. The browser demo saves and displays 
 
 On desktop choose **Review and run**. Verify the resolved directory, file names and origin. **Cancel** is the default. **Run once** expires after 60 seconds. Exit 0 means all named regular files were present. Exit 1 indicates a missing or unavailable file or runtime error. Other errors and timeouts need investigation. Results appear in change history. Relinking changes where future checks run. A detached link disables its checks.
 
+## Work and knowledge
+
+Open a project and select **Work**. Choose **New item** to add an epic, milestone, issue or subtask. Subtasks require a parent. Use **Depends on** to identify prerequisites. They must be done before the item can start. A cycle or a dependency outside the project is rejected.
+
+- **Board** groups items by stage. Select a card and use **Move to stage** to advance or return it. **Roadmap** groups by Now, Next and Later. Dates are optional. **Table** and **Hierarchy** keep the same selection.
+- **Edit item** sets the assignee, worker and reviewer independently. Each can be a human or agent. These labels are for planning. No agent is invoked.
+- **Claim** starts a 30-minute exclusive lease for the current client and moves the item to Doing. Enter an activity note and choose **Progress** or **Review** to renew it. **Hand off** records context, names the next worker and frees the claim. The recipient must claim again. **Release**, To do and Done also free it. On conflict copy unsaved notes before choosing **Reload work**.
+- Comments and attachments remain in the activity history. Attach a UTF-8 text file up to 32 KiB. The catalog stores its name and text. Keep the original separately. The browser demo is limited by origin storage quotas.
+
+Choose **Knowledge** to write decisions, requirements, research or designs. Each document cites an earlier project revision. Open **Source** to inspect it. Search matches words across the current title, type and content in this project. Editing preserves earlier versions and their sources.
+
+Open **Revisit queue** from the portfolio to see all projects, regardless of filters. Overdue and due-today projects come first, followed by undated projects inactive for 30 local calendar days, upcoming dates and recent activity. **Snooze 7 days** moves the revisit date seven days beyond today or the existing future date, whichever is later. Set an exact date in **Edit project**.
+
 ## Catalog and recovery
 
 Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
@@ -94,7 +107,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.5.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.6.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

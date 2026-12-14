@@ -12,7 +12,10 @@ Project Hub identifies the data source at the top of the page. Demo workspace st
 5. Preview a manual cover, replace it or return to initials or the original sample illustration. Cancel leaves saved data unchanged. Missing images must not prevent opening details.
 6. In Linked locations, add folders or Git roots. Check availability on open, focus, refresh and every 30 seconds while details are open. Preserve missing links. Show both paths before relinking and confirm before detaching.
 7. Named launches appear after linking a location. Add a local check or import JSON. Show origin and arguments, preview resolved effects in a native confirmation, default to cancel and show exit results in history. The browser demo has no run action.
-8. Desktop Back up reports success or failure. See README for offline restore into a new directory.
+8. Work opens a wider project view with a shared selection across Board, Roadmap, Table and Hierarchy. The inspector has keyboard-operable stage and lane selectors, dependency links, assignment details, claim controls and activity. Reload work recovers the current worker after a conflict.
+9. Knowledge searches current project documents and displays source revisions, activity and earlier versions. Evidence and source text always render literally.
+10. Revisit queue includes all projects, shows the ordering reason and opens project details. Snoozing persists a new calendar date and reorders the queue.
+11. Desktop Back up reports success or failure. See README for offline restore into a new directory.
 
 Use headings, labeled search, pressed states, text alongside status colors, visible focus and native modal behavior. Keep the title readable without artwork. Narrow layouts collapse to one column. Test at 360 CSS pixels and Windows high DPI. Check keyboard order and screen reader announcements manually before release.
 
@@ -22,7 +25,6 @@ Use headings, labeled search, pressed states, text alongside status colors, visi
 |---|---|---|
 | Portfolio | Review reference history. | Show missing drive without losing project. Offer relink and undo for metadata changes. |
 | Resume | Show last brief, next step, blockers, decisions and revisit reason. | Label machine drafts with sources. Preserve previous brief on rejection. |
-| Work | Switch board, hierarchy and table on one selection. | Explain claim conflicts and reload current worker. Provide non-drag keyboard alternative. |
 | Ideas | Start freeform or from template and compare proposals. | Preview extraction and keep source conversation after promotion. |
 | Launch and pipelines | Inspect inputs, permissions, cost and expected outputs. | Default to cancel. Distinguish partial effects from retryable failures. |
 | Recovery | Review backup age, integrity and export destinations. | Show dry-run conflicts and external references before switching profiles. |
