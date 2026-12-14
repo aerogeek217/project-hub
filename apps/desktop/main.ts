@@ -3,8 +3,10 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, session } from "electron";
 import { change, coverKey, type Result } from "../../packages/contracts";
 import { Conflict, list } from "../../packages/core";
+import { checkLocation } from "../../packages/platform/locations";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
+import { manageLocation } from "./locations";
 
 const smoke = process.argv.includes("--smoke");
 app
@@ -86,6 +88,40 @@ app
       } catch {
         return false;
       }
+    });
+    ipcMain.handle("portfolio:checkLocations", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1 || typeof args[0] !== "string") throw Error("Invalid request");
+      const project = store.get(args[0]);
+      if (!project) throw Error("Project unavailable");
+      return Object.fromEntries(
+        await Promise.all(project.locations.map(async (r) => [r.id, await checkLocation(r)])),
+      );
+    });
+    ipcMain.handle("portfolio:manageLocation", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1 || smoke) throw Error("Invalid request");
+      return manageLocation(store, args[0], {
+        async choose(kind) {
+          const picked = await dialog.showOpenDialog(win, {
+            title: kind === "git" ? "Choose a Git working tree" : "Choose a project folder",
+            properties: ["openDirectory", "dontAddToRecent"],
+          });
+          return picked.canceled ? undefined : picked.filePaths[0];
+        },
+        async confirm(message, detail) {
+          const result = await dialog.showMessageBox(win, {
+            type: "question",
+            message,
+            detail,
+            buttons: ["Cancel", "Confirm"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          authorize(event);
+          return result.response === 1;
+        },
+      });
     });
     await win.loadFile(page);
     if (smoke) {

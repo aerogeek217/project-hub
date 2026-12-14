@@ -1,13 +1,14 @@
 # Data model
 
-## Implemented schema v3
+## Implemented schema v4
 
-The source of truth is packages/sqlite/index.ts. Desktop owns catalog.sqlite in the Electron profile. Smoke and default service use memory. A schema 1 open takes an online snapshot, rebuilds in a transaction, maps single categories into memberships, records a Migration event and verifies integrity. A v2 open backs up then adds nullable cover in a transaction. Invalid legacy values abort and preserve the original. Unknown versions fail closed.
+The source of truth is packages/sqlite/index.ts. Desktop owns catalog.sqlite in the Electron profile. Smoke and default service use memory. A schema 1 open takes an online snapshot, rebuilds in a transaction, maps single categories into memberships, records a Migration event and verifies integrity. A v2 open backs up then adds nullable cover in a transaction. Opening v3 takes a snapshot before adding the location table. Existing projects start with no links. Invalid legacy values abort and preserve the original. Unknown versions fail closed.
 
 | Table | Invariants |
 |---|---|
 | project | Stable integer key for FTS, opaque unique id, positive revision, title, status, brief, priority, nextAction, resumeConditions, nullable ISO calendar revisitDate and optional cover SHA-256 |
 | label and membership | Unique kind/name pairs joined to project by ID with display position. Categories and tags use distinct kinds. No folder required. |
+| project_location | Up to 64 ordered folder or Git references per project with UUID, path, platform, root device, directory device and file ID. Availability is transient. Each change records a before/after location delta in history in the same transaction. |
 | history | Project ID and revision identify a change. JSON record holds time, actor, previous and new fields. Unique request ID and canonical command support retries. Migration has neither. |
 | project_search | External-content FTS5 title and brief index, maintained on insert/update/delete. UI currently filters the snapshot. |
 
@@ -19,7 +20,6 @@ Use opaque immutable IDs, integer revisions, UTC instants and separate local cal
 
 | Aggregate | Children and constraints |
 |---|---|
-| Project | Extend the revisioned catalog. Allow zero folder_ref and repo_ref rows. Store display path, identity hints and availability separately. |
 | Launch | Unique name per project and source. Persist source digest, manifest version, validated argv and working directory reference. Grants are separate and expire on content change. |
 | Work | Issue has optional parent and milestone, rank, lane, schedule and revision. Epic is an issue kind. Separate directed dependencies. Enforce same project and acyclic structure. Participants join actor by role. One live claim per issue via conditional update or unique index. |
 | Knowledge | Versioned document kinds include requirement, decision, design and research. Comments, activity and attachments reference stable owners. Link immutable evidence to source revision. |

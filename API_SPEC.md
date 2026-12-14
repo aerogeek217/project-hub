@@ -6,9 +6,11 @@ The service prints a version 2 snapshot and exits. Run node dist/service.cjs wit
 
 | Isolated bridge | Contract |
 |---|---|
-| portfolio.list() | Snapshot with version 2 and projects containing current fields, id, revision and ordered history. Errors reject. |
+| portfolio.list() | Snapshot with version 2 and projects containing current fields, id, revision, locations (defaults to an empty array) and ordered history. Errors reject. |
 | portfolio.save(change, jpeg?) | One strict change object. For new artwork supply fields.cover as lowercase SHA-256 and pass normalized JPEG base64 separately. Keep the digest alone for unchanged artwork or omit it to remove. Return ok true with project, or ok false with reason conflict, invalid or storage. |
 | portfolio.cover(id, digest) | Read a bounded JPEG as base64 only for the current matching project and digest. Missing, invalid and stale requests return null. |
+| portfolio.checkLocations(projectId) | Read current linked paths from the catalog and return status by location UUID. Accepts no path. |
+| portfolio.manageLocation(action) | Require projectId, expectedRevision and action. Use attach with kind folder or git, or relink or detach with locationId. Desktop selects paths and requests confirmation. Returns ok with updated project or a failure reason including cancelled or conflict. |
 | portfolio.backup() | No arguments. Write a manual snapshot at a fixed profile location. Return boolean success. No restore or filesystem capability crosses IPC. |
 
 All calls require the exact bundled page and main frame. The browser demo substitutes origin-local storage. See packages/contracts for Zod definitions. Example creation request follows.

@@ -1,11 +1,19 @@
 import {
   type Change,
+  type LocationResult,
+  locationResult,
   type Portfolio,
   type Project,
   result,
   snapshot,
 } from "../../packages/contracts";
+import {
+  type Location,
+  type LocationAction,
+  LocationError,
+} from "../../packages/contracts/locations";
 import { applyChange, Conflict } from "../../packages/core";
+import { applyLocation } from "../../packages/core/locations";
 import { samples } from "./fixtures";
 
 declare global {
@@ -44,6 +52,32 @@ export async function submit(command: Change, jpeg?: string) {
     return { ok: true, project } as const;
   } catch (error) {
     if (error instanceof Conflict) return { ok: false, reason: "conflict" } as const;
+    throw error;
+  }
+}
+
+export async function changeLocation(
+  action: LocationAction,
+  sample?: Location,
+): Promise<LocationResult> {
+  if (!demo) return locationResult.parse(await window.portfolio?.manageLocation(action));
+  const projects = await load();
+  const current = projects.find((p) => p.id === action.projectId);
+  if (!current) return { ok: false, reason: "conflict" };
+  try {
+    const project = applyLocation(current, action, sample ?? null, new Date().toISOString());
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        version: 2,
+        projects: projects.map((p) => (p.id === project.id ? project : p)),
+      }),
+    );
+    return { ok: true, project };
+  } catch (error) {
+    if (error instanceof Conflict) return { ok: false, reason: "conflict" };
+    if (error instanceof LocationError && error.code !== "available")
+      return { ok: false, reason: error.code };
     throw error;
   }
 }

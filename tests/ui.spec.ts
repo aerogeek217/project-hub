@@ -148,3 +148,43 @@ test("large result sets search beyond the first page and fall back on missing ar
   await page.locator(".card").click();
   await expect(page.getByRole("dialog")).toHaveAccessibleName("Radio 29");
 });
+
+test("demo manages two folders and Git roots, offline relinking, cancellation and removal", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Pocket Synth").click();
+  const dialog = page.getByRole("dialog");
+  for (const [button, option] of [
+    ["Add folder", "Design"],
+    ["Add folder", "Photos"],
+    ["Add repository", "Firmware"],
+    ["Add repository", "Controller"],
+  ] as const) {
+    await dialog.getByRole("button", { name: button }).click();
+    await dialog.getByLabel("Sample location").selectOption({ label: option });
+    await dialog.getByText("Confirm attachment").click();
+  }
+  await expect(dialog.locator(".location-row")).toHaveCount(4);
+  await page.reload();
+  await page.getByText("Pocket Synth").click();
+  await dialog.getByLabel("Demo drive E: connected").uncheck();
+  const row = dialog.locator(".location-row").filter({ hasText: "Firmware" });
+  await expect(row).toContainText("Drive offline");
+  await dialog.screenshot({ path: "test-results/links.png" });
+  await row.getByText("Relink").click();
+  await dialog.getByLabel("Sample location").selectOption({ label: "Firmware copy" });
+  await dialog.getByText("Cancel").click();
+  await expect(row).toContainText("Drive offline");
+  await row.getByText("Relink").click();
+  await dialog.getByLabel("Sample location").selectOption({ label: "Firmware copy" });
+  await dialog.getByText("Confirm relink").click();
+  await expect(row).toContainText("Available");
+  await expect(row).toContainText("Firmware copy");
+  await row.getByText("Detach").click();
+  await dialog.getByText("Confirm detach").click();
+  await expect(dialog.locator(".location-row")).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await page.getByRole("searchbox").fill("Controller");
+  await expect(page.locator(".card")).toHaveCount(1);
+});

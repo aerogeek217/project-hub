@@ -74,6 +74,8 @@ importers:
 
   packages/core: {}
 
+  packages/platform: {}
+
   packages/sqlite: {}
 
 packages:

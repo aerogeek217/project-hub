@@ -30,3 +30,9 @@ One moderate advisory remains in legacy glob via electron-builder's ASAR and unu
 Only the renderer handles the selected file. Check the byte limit and supported raster header and dimensions before passing the image to the sandboxed Chromium decoder. Treat the generated JPEG as untrusted on the main side. Limit to 512 KiB and verify JPEG markers, dimensions and SHA-256 before publishing. Main does not decode the pixels. The read operation checks both project ID and current digest, rejects non-regular files and verifies bytes again. The image CSP permits self and data images, without remote URLs. The picker never requests permission to scan directories.
 
 Managed bytes are plaintext and included in backups. A missing or damaged artifact yields a visual fallback and can prevent a complete backup. Recover the original managed file from a trusted snapshot. Previous revisions retain their references, so removing the visible cover does not erase it.
+
+## Linked locations
+
+Only the native picker supplies new paths. The renderer can request status for stored project references. Opening details may access mapped or mounted filesystems, so use trusted local profiles and drives. Metadata checks reject UNC paths, traversal and detected symlinks or junctions. Mount mappings, filesystem races and reused IDs limit what these checks can prove. A link grants no launch, scan or write permission. Git checks inspect the shape of metadata without executing Git or resolving gitdir files.
+
+Paths can disclose usernames and project names. Detaching retains history. Protect the profile, exports and snapshots accordingly. External file contents are outside catalog recovery.

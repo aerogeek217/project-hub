@@ -27,6 +27,7 @@ export function indexPortfolio(projects: Project[]) {
         project.revisitDate,
         ...project.categories,
         ...project.tags,
+        ...project.locations.map((r) => r.path),
       ].join("\n"),
     ),
   }));
@@ -80,11 +81,18 @@ export function applyChange(
   const item = { revision, at, actor: "Owner", before, after: command.fields };
   return project.parse({
     ...command.fields,
+    locations: existing?.locations ?? [],
     id: existing?.id ?? newId,
     revision,
     history: [...(existing?.history ?? []), item],
   });
 }
-export function details({ id: _id, revision: _rev, history: _history, ...data }: Project) {
+export function details({
+  id: _id,
+  revision: _rev,
+  history: _history,
+  locations: _locations,
+  ...data
+}: Project) {
   return data;
 }

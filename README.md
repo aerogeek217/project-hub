@@ -48,11 +48,19 @@ In New project or Edit project choose **Choose cover**, review the center crop, 
 
 Run `pnpm benchmark` to load 10,000 synthetic projects and measure search and filtering. See [ADR 0005](docs/adr/0005-portfolio.md) for measurement scope.
 
+## Link folders and repositories
+
+Open a project and choose **Add folder** or **Add repository** under **Linked locations**. Choose a directory and confirm the path. Repeat for up to 64 distinct locations per project. Search includes current paths. The browser demo uses simulated locations and a drive switch.
+
+For Git choose a working tree with its own .git directory. Use **Add folder** for linked worktrees and submodules with .git files. UNC paths, symlinks and junctions are unsupported.
+
+If a drive disconnects, keep working in the catalog. Reconnect it and refresh the locations. If you moved a directory or its identity changed, choose **Relink** and compare both paths. Confirm a different identity only if you recognize the replacement. **Detach** removes a link even while offline. Neither action changes external files. Back up the original files separately. Snapshots and exports can contain current and historical paths.
+
 ## Catalog and recovery
 
 Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
 
-**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 or v2 catalog first takes a migration snapshot. SQLite v3 supports covers. Keep the artifacts folder with the database.
+**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1, v2 or v3 catalog first takes a migration snapshot. Schema v4 adds linked locations. Keep the artifacts folder with the database.
 
 ### Recovery drill
 
@@ -74,7 +82,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.3.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.4.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 
