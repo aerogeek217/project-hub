@@ -1,0 +1,40 @@
+.studio{width:min(1010px,96vw);padding:0 24px 24px}
+.studio .studio-head{position:sticky;top:0;z-index:2;background:white;border-bottom:1px solid #dce5e0;padding:16px 0;margin-bottom:20px}
+.studio-head nav{padding:0;border:0;margin:0}
+.studio-head button{display:inline-flex;gap:7px;align-items:center}
+.studio .workspace-body{min-inline-size:0}
+.studio .plan-split{display:grid;grid-template-columns:minmax(210px,28%) minmax(0,1fr);gap:26px;align-items:start}
+.plan-index{display:grid;gap:9px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.plan-index .ticket{margin:0}
+.plan-index .actions{margin-bottom:10px}
+.studio .reading{min-width:0;line-height:1.5}
+.studio .reading .row label{width:auto;display:flex}
+.studio form{max-width:710px;padding:0;margin:auto}
+.studio .composer{border-top:1px solid #dce5e0;padding-top:16px;margin-top:18px}
+.studio form h2,.studio h3{margin:0}
+.studio h3{font-size:18px;margin-top:12px}
+.studio p{white-space:pre-wrap}
+.studio .reply{padding:10px 14px;color:#28574f;border-left:3px solid #85bfab;margin:10px 0;background:#f0f7f4;border-radius:0 7px 7px 0}
+.studio .reply b{margin-right:6px}
+.comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.comparison article{background:#fbf5e8}
+.transcript{max-height:36dvh;overflow:auto;margin:14px 0;padding-right:6px}
+.studio .plan-step{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr);padding:16px;border-radius:12px;border:1px solid #dce5e0;background:#f7faf8}
+.plan-step legend{padding:0 6px;font-weight:650}
+.studio .gate{display:flex;width:auto;gap:6px}
+.studio .gate input{width:auto;accent-color:#155747}
+.proposal-row{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) 95px auto;align-items:end}
+.proposal-row button{padding:10px 4px;color:#98442b}
+.studio footer{position:sticky;bottom:0;background:white;padding:12px 0;border-top:1px solid #e1e8e3}
+.origin{margin-top:10px}
+@media(max-width:700px){
+ .studio{padding:0 14px 16px}
+ .studio .plan-split{grid-template-columns:minmax(0,1fr);gap:16px}
+ .plan-index{max-height:180px;overflow:auto}
+ .studio-head nav button{padding:8px}
+ .proposal-row{grid-template-columns:minmax(0,1fr) 90px}
+ .proposal-row button{padding:0;text-align:left}
+ .studio .plan-step{padding:10px}
+ .bar>.actions{justify-content:flex-start}
+ .studio .studio-head{gap:4px}
+}

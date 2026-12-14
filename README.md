@@ -1,6 +1,6 @@
 # Project Hub
 
-Local-first Windows desktop workspace for personal projects. Track projects, plan and claim work, record decisions and revisit paused projects offline. Phase 3 adds scoped local clients and offline drafting simulations.
+Local-first Windows desktop workspace for personal projects. Track projects, plan and claim work, record decisions and revisit paused projects offline. Phase 4 adds idea conversations, project promotion and versioned written workflows.
 
 ## Setup
 
@@ -83,6 +83,14 @@ Choose **Knowledge** to write decisions, requirements, research or designs. Each
 
 Open **Revisit queue** from the portfolio to see all projects, regardless of filters. Overdue and due-today projects come first, followed by undated projects inactive for 30 local calendar days, upcoming dates and recent activity. **Snooze 7 days** moves the revisit date seven days beyond today or the existing future date, whichever is later. Set an exact date in **Edit project**.
 
+## Ideas and workflows
+
+Open **Ideas** and choose **New idea**. Start freeform, customize a category prompt or reuse the prompt from an earlier idea. Return to the thread to add messages. The offline guide uses fixed prompts and never visits links or calls a provider. Record your own findings and cite a source for research. Add two alternatives to compare them side by side.
+
+Use **Preview promotion** to review the brief, requirements, prototype plan, notes, milestone, ordered issues and workflow. Each extracted section starts with at most 4,000 characters. Edit the text or choose an existing workflow version to copy. Cancel discards the preview. **Promote once** creates the linked records together and preserves the complete conversation as read-only. From project details, **Source idea** and **Project workflow** reopen the original records.
+
+Open **Workflows** to publish a skill or workflow. Describe each step, its expected evidence and any human approval. Pin a specific skill version when composing workflows. **New version** preserves older instructions. Use the version selector to review them or **Use as template** to start a separate series. Instructions are for manual use only. No credentials are required.
+
 ## Draft with sources
 
 Open a project and expand **Draft with sources**. Choose a resume brief or next action. The local template is free. The Anthropic simulation exercises accounting with fictional prices. Both run offline without credentials. Each task remembers its selection while the panel is mounted.
@@ -117,7 +125,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.7.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.8.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

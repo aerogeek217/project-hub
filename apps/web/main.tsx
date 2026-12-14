@@ -1,19 +1,22 @@
+import type { PlanningEntry } from "../../packages/contracts/planning";
 import { ClientAccess } from "./ClientAccess";
 import { Draft } from "./Draft";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
+import { type Destination, Planning } from "./Planning";
 import { Queue } from "./Queue";
 import { Workspace } from "./Workspace";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import "./work.css";
+import "./planning.css";
 import { ArrowUpRight, Boxes, Database, LayoutGrid, List, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
 import { type Facets, indexPortfolio } from "../../packages/core";
 import { Artwork } from "./Artwork";
-import { demo, load } from "./catalog";
+import { demo, load, loadPlanning } from "./catalog";
 import { Editor } from "./Editor";
 import { Locations } from "./Locations";
 
@@ -22,8 +25,12 @@ function Detail({
   close,
   edit,
   update,
+  promotion,
+  showPlanning,
 }: {
   project: Project;
+  promotion?: PlanningEntry;
+  showPlanning: (dest: Destination) => void;
   close: () => void;
   edit: () => void;
   update: (item: Project) => void;
@@ -89,6 +96,25 @@ function Detail({
                 Knowledge
               </button>
             </div>
+            {promotion && promotion.action.type === "promote" && (
+              <div className="actions origin">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (promotion.action.type === "promote")
+                      showPlanning({ tab: "Ideas", id: promotion.action.ideaId });
+                  }}
+                >
+                  Source idea
+                </button>
+                <button
+                  type="button"
+                  onClick={() => showPlanning({ tab: "Workflows", id: promotion.requestId })}
+                >
+                  Project workflow
+                </button>
+              </div>
+            )}
             <Draft key={project.revision} project={project} update={update} />
             <Locations project={project} update={update} />
             <Launches project={project} update={update} />
@@ -149,6 +175,8 @@ function Detail({
 }
 function App() {
   const [projects, setProjects] = useState<Project[]>();
+  const [entries, setEntries] = useState<PlanningEntry[]>();
+  const [planning, showPlanning] = useState<Destination>();
   const [queue, showQueue] = useState(false);
   const [failed, setFailed] = useState(false);
   const [query, search] = useState("");
@@ -162,8 +190,11 @@ function App() {
   }
   const [selected, select] = useState<Project>();
   useEffect(() => {
-    load()
-      .then(setProjects)
+    Promise.all([load(), loadPlanning()])
+      .then(([projects, records]) => {
+        setProjects(projects);
+        setEntries(records);
+      })
       .catch(() => setFailed(true));
   }, []);
   const input = useRef<HTMLInputElement>(null);
@@ -181,7 +212,7 @@ function App() {
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (selected || editing || queue || e.isComposing) return;
+      if (selected || editing || queue || planning || e.isComposing) return;
       if (
         ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") ||
         (e.key === "/" && e.target !== input.current)
@@ -193,7 +224,7 @@ function App() {
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [selected, editing, queue]);
+  }, [selected, editing, queue, planning]);
   const selectors = [
     ["category", "categories", index.categories],
     ["tag", "tags", index.tags],
@@ -277,6 +308,16 @@ function App() {
             ))}
           </nav>
           <div className="actions">
+            {entries && (
+              <>
+                <button type="button" onClick={() => showPlanning({ tab: "Ideas" })}>
+                  Ideas
+                </button>
+                <button type="button" onClick={() => showPlanning({ tab: "Workflows" })}>
+                  Workflows
+                </button>
+              </>
+            )}
             {projects && projects.length > 0 && (
               <button type="button" onClick={() => showQueue(true)}>
                 Revisit queue
@@ -372,6 +413,23 @@ function App() {
             Show more ({visible.length - limit} remaining)
           </button>
         )}
+        {planning && entries && (
+          <Planning
+            start={planning}
+            entries={entries}
+            update={setEntries}
+            close={() => showPlanning(undefined)}
+            open={async (id) => {
+              const latest = await load();
+              const p = latest.find((item) => item.id === id);
+              if (!p) throw Error();
+              setProjects(latest);
+              showPlanning(undefined);
+              reset();
+              select(p);
+            }}
+          />
+        )}
         {queue && projects && (
           <Queue
             projects={projects}
@@ -396,6 +454,11 @@ function App() {
         ) : (
           selected && (
             <Detail
+              promotion={entries?.find((e) => e.projectId === selected.id)}
+              showPlanning={(dest) => {
+                close();
+                showPlanning(dest);
+              }}
               project={selected}
               update={(p) => {
                 setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)));

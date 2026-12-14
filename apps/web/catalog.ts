@@ -17,10 +17,19 @@ import {
   type LocationAction,
   LocationError,
 } from "../../packages/contracts/locations";
+import {
+  type Action,
+  type PlanningEntry,
+  type PlanningResult,
+  planningCommand,
+  planningEntry,
+  planningResult,
+} from "../../packages/contracts/planning";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyChange, Conflict } from "../../packages/core";
 import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
+import { InvalidPlan, preparePlan, replayPlan } from "../../packages/core/planning";
 import { applyWork, WorkError } from "../../packages/core/work";
 import { samples } from "./fixtures";
 
@@ -31,12 +40,56 @@ declare global {
 }
 export const demo = location.protocol !== "file:" && !window.portfolio;
 const key = "hub.demo.v2";
+const browserData = snapshot.extend({ planning: planningEntry.array().default([]) });
+function readDemo() {
+  const raw = localStorage.getItem(key);
+  return raw
+    ? browserData.parse(JSON.parse(raw))
+    : { version: 2 as const, projects: samples, planning: [] };
+}
+function writeDemo(projects: Project[], planning = readDemo().planning) {
+  localStorage.setItem(key, JSON.stringify({ version: 2, projects, planning }));
+}
+export async function loadPlanning() {
+  return demo
+    ? readDemo().planning
+    : planningEntry.array().parse(await window.portfolio?.planning());
+}
+export async function storePlan(entries: PlanningEntry[], action: Action): Promise<PlanningResult> {
+  const request = planningCommand.safeParse({
+    requestId: crypto.randomUUID(),
+    expected: entries.length,
+    action,
+  });
+  if (!request.success) return { ok: false, reason: "invalid" };
+  try {
+    if (!demo) return planningResult.parse(await window.portfolio?.plan(request.data));
+    const { entry, versions } = await preparePlan(entries, request.data, new Date());
+    const latest = readDemo();
+    const previous = replayPlan(latest.planning, request.data);
+    if (previous) return { ok: true, entry: previous };
+    const project = versions.at(-1);
+    writeDemo(project ? [project, ...latest.projects] : latest.projects, [
+      ...latest.planning,
+      entry,
+    ]);
+    return { ok: true, entry };
+  } catch (error) {
+    return {
+      ok: false,
+      reason:
+        error instanceof Conflict
+          ? "conflict"
+          : error instanceof InvalidPlan
+            ? "invalid"
+            : "storage",
+    };
+  }
+}
 export async function load(): Promise<Project[]> {
   if (!demo) return snapshot.parse(await window.portfolio?.list()).projects;
-  const stored = localStorage.getItem(key);
-  if (!stored) return samples;
   // Older demo fixtures had no initial revision to cite.
-  return snapshot.parse(JSON.parse(stored)).projects.map((p) => {
+  return readDemo().projects.map((p) => {
     if (p.history.length || p.revision !== 1) return p;
     const sample = samples.find((row) => row.id === p.id);
     return sample ? { ...p, history: sample.history } : p;
@@ -56,13 +109,7 @@ export async function submit(command: Change, jpeg?: string) {
       new Date().toISOString(),
     );
     if (jpeg && project.cover) localStorage.setItem(`hub.cover.${project.cover}`, jpeg);
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        version: 2,
-        projects: [project, ...projects.filter((p) => p.id !== project.id)],
-      }),
-    );
+    writeDemo([project, ...projects.filter((p) => p.id !== project.id)]);
     return { ok: true, project } as const;
   } catch (error) {
     if (error instanceof Conflict) return { ok: false, reason: "conflict" } as const;
@@ -80,13 +127,7 @@ export async function changeLocation(
   if (!current) return { ok: false, reason: "conflict" };
   try {
     const project = applyLocation(current, action, sample ?? null, new Date().toISOString());
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        version: 2,
-        projects: projects.map((p) => (p.id === project.id ? project : p)),
-      }),
-    );
+    writeDemo(projects.map((p) => (p.id === project.id ? project : p)));
     return { ok: true, project };
   } catch (error) {
     if (error instanceof Conflict) return { ok: false, reason: "conflict" };
@@ -108,13 +149,7 @@ export async function changeLaunch(action: LaunchAction): Promise<LaunchResult> 
     const p = projects.find((p) => p.id === action.projectId);
     if (!p) return { ok: false, reason: "conflict" };
     const project = applyLaunch(p, action.expectedRevision, event);
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        version: 2,
-        projects: projects.map((p) => (p.id === project.id ? project : p)),
-      }),
-    );
+    writeDemo(projects.map((p) => (p.id === project.id ? project : p)));
     return { ok: true, project };
   } catch (error) {
     return { ok: false, reason: error instanceof Conflict ? "conflict" : "invalid" };
@@ -135,13 +170,7 @@ export async function submitWork(p: Project, action: WorkInput): Promise<WorkRes
     const current = projects.find((row) => row.id === p.id);
     if (!current) return { ok: false, reason: "conflict" };
     const project = applyWork(current, parsed.data, "demo-owner", new Date());
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        version: 2,
-        projects: projects.map((row) => (row.id === p.id ? project : row)),
-      }),
-    );
+    writeDemo(projects.map((row) => (row.id === p.id ? project : row)));
     return { ok: true, project };
   } catch (error) {
     return {

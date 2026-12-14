@@ -19,6 +19,9 @@ Project Hub identifies the data source at the top of the page. Demo workspace st
 12. Desktop CLI and MCP access shows scope, expiry and revocation. Require native confirmation before copying a grant. Refresh project after external changes.
 13. Desktop Back up reports success or failure. See README for offline restore into a new directory.
 
+14. Ideas resumes independent conversations, offers reusable category prompts and compares alternatives. Preview and edit the proposed work before promotion. Cancel writes nothing. A promoted thread and its project link to each other.
+15. Workflows presents immutable versions of written skills and workflows. Show the pinned skill version, human gates and expected evidence for each step. Project workflow opens the original version.
+
 Use headings, labeled search, pressed states, text alongside status colors, visible focus and native modal behavior. Keep the title readable without artwork. Narrow layouts collapse to one column. Test at 360 CSS pixels and Windows high DPI. Check keyboard order and screen reader announcements manually before release.
 
 ## Planned work
@@ -27,7 +30,6 @@ Use headings, labeled search, pressed states, text alongside status colors, visi
 |---|---|---|
 | Portfolio | Review reference history. | Show missing drive without losing project. Offer relink and undo for metadata changes. |
 | Resume | Show last brief, next step, blockers, decisions and revisit reason. | Label machine drafts with sources. Preserve previous brief on rejection. |
-| Ideas | Start freeform or from template and compare proposals. | Preview extraction and keep source conversation after promotion. |
 | Launch and pipelines | Inspect inputs, permissions, cost and expected outputs. | Default to cancel. Distinguish partial effects from retryable failures. |
 | Recovery | Review backup age, integrity and export destinations. | Show dry-run conflicts and external references before switching profiles. |
 

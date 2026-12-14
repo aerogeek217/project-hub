@@ -1,0 +1,171 @@
+import { useState } from "react";
+import type { Proposal } from "../../packages/contracts/planning";
+import { lanes } from "../../packages/contracts/work";
+import type { Definition } from "../../packages/core/planning";
+import { Steps } from "./Library";
+
+export function Promotion({
+  initial,
+  all,
+  category,
+  cancel,
+  promote,
+}: {
+  initial: Proposal;
+  all: Definition[];
+  category: string;
+  cancel: () => void;
+  promote: (draft: Proposal) => void;
+}) {
+  const [draft, set] = useState(initial);
+  const update = (patch: Partial<Proposal>) => set({ ...draft, ...patch });
+  const [template, setTemplate] = useState("");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        promote(draft);
+      }}
+    >
+      <h2>Promotion preview</h2>
+      <p>
+        Review the proposed project in {category}. Only the first 4,000 characters of each extracted
+        section are included. The full conversation will stay linked.
+      </p>
+      <label>
+        Project title
+        <input
+          required
+          maxLength={160}
+          value={draft.title}
+          onChange={(e) => update({ title: e.target.value })}
+        />
+      </label>
+      {(
+        [
+          ["brief", "Project brief"],
+          ["requirement", "Requirements"],
+          ["prototype", "Prototype plan"],
+          ["knowledge", "Knowledge notes"],
+        ] as const
+      ).map(([key, label]) => (
+        <label key={key}>
+          {label}
+          <textarea
+            required
+            maxLength={4000}
+            value={draft[key]}
+            onChange={(e) => update({ [key]: e.target.value })}
+          />
+        </label>
+      ))}
+      <h3>Roadmap and issues</h3>
+      <label>
+        Milestone
+        <input
+          required
+          maxLength={160}
+          value={draft.milestone}
+          onChange={(e) => update({ milestone: e.target.value })}
+        />
+      </label>
+      <small>
+        The first issue becomes the next action. Each later issue depends on the one above.
+      </small>
+      {draft.issues.map((issue, index) => (
+        <div key={index} className="proposal-row">
+          <label>
+            Issue {index + 1}
+            <input
+              required
+              maxLength={160}
+              value={issue.title}
+              onChange={(e) =>
+                update({
+                  issues: draft.issues.map((item, i) =>
+                    index === i ? { ...item, title: e.target.value } : item,
+                  ),
+                })
+              }
+            />
+          </label>
+          <label>
+            Lane {index + 1}
+            <select
+              value={issue.lane}
+              onChange={(e) =>
+                update({
+                  issues: draft.issues.map((item, i) =>
+                    index === i ? { ...item, lane: e.target.value as typeof issue.lane } : item,
+                  ),
+                })
+              }
+            >
+              {lanes.map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={draft.issues.length === 1}
+            onClick={() => update({ issues: draft.issues.filter((_, i) => i !== index) })}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="soft"
+        disabled={draft.issues.length >= 12}
+        onClick={() => update({ issues: [...draft.issues, { title: "", lane: "Later" }] })}
+      >
+        Add issue
+      </button>
+      <h3>Written workflow</h3>
+      <small>
+        This creates a separate version 1.0.0. Switching templates replaces the proposed steps.
+        Nothing runs.
+      </small>
+      <label>
+        Workflow template
+        <select
+          value={template}
+          onChange={(e) => {
+            const id = e.target.value;
+            setTemplate(id);
+            update({ workflow: all.find((d) => d.id === id)?.content ?? initial.workflow });
+          }}
+        >
+          <option value="">From this conversation</option>
+          {all
+            .filter((d) => d.kind === "Workflow")
+            .map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.content.title} · {d.version}
+              </option>
+            ))}
+        </select>
+      </label>
+      <Steps
+        all={all}
+        kind="Workflow"
+        value={draft.workflow}
+        change={(workflow) => update({ workflow })}
+      />
+      <p>
+        Promoting closes the conversation for editing. The project and its records can be edited
+        afterward.
+      </p>
+      <footer>
+        <button type="button" onClick={cancel}>
+          Cancel preview
+        </button>
+        <button type="submit" className="primary">
+          Promote once
+        </button>
+      </footer>
+    </form>
+  );
+}
