@@ -35,7 +35,7 @@ Use a dedicated owner process before background indexing or concurrent writes. E
 | Synchronous reads stall UI and full snapshots grow | Small catalog, synchronous writes | 10,000-project benchmark in ADR 0005. Before discovery move heavy work off main and choose cursor and latency targets. |
 | Removable drives, case, UNC and junction aliases | Store references separately | Use device and directory IDs as hints. Reject UNC and junctions. See [ADR 0006](docs/adr/0006-locations.md). Test physical removable media before release. |
 | Concurrent offline clients and stale edits | Revision checks and atomic transactions | Electron main owns desktop writes. See [ADR 0008](docs/adr/0008-work.md) for the race test, 30-minute lease and recovery rules. |
-| Model cost, disclosure and prompt injection | No live provider | Before A01 define vault, retention, approved context classes and unknown-cost policy. Resolve Anthropic first, evaluate OpenAI, Gemini and local inference with contract tests. |
+| Model cost, disclosure and prompt injection | No live provider | A01–A03 use two offline adapters. See [ADR 0010](docs/adr/0010-inference.md) for privacy, cost and preconditions for live providers. |
 | Native tools may escape declared scope | Deny by default | C05 uses a single fixed action under [ADR 0007](docs/adr/0007-launches.md). Decide sandbox and signing policy before expanding to P02. |
 | Shipping unsigned binaries and backups | CI artifacts for testers only | Before release decide certificate owner, recovery keys, backup retention and update trust. |
 

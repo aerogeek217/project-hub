@@ -15,7 +15,9 @@ Project Hub identifies the data source at the top of the page. Demo workspace st
 8. Work opens a wider project view with a shared selection across Board, Roadmap, Table and Hierarchy. The inspector has keyboard-operable stage and lane selectors, dependency links, assignment details, claim controls and activity. Reload work recovers the current worker after a conflict.
 9. Knowledge searches current project documents and displays source revisions, activity and earlier versions. Evidence and source text always render literally.
 10. Revisit queue includes all projects, shows the ordering reason and opens project details. Snoozing persists a new calendar date and reorders the queue.
-11. Desktop Back up reports success or failure. See README for offline restore into a new directory.
+11. Draft with sources starts with nothing selected. Preview exactly the approved excerpts, show simulated pricing and review the cited proposal. Reject without editing the project. Saving checks the original project revision.
+12. Desktop CLI and MCP access shows scope, expiry and revocation. Require native confirmation before copying a grant. Refresh project after external changes.
+13. Desktop Back up reports success or failure. See README for offline restore into a new directory.
 
 Use headings, labeled search, pressed states, text alongside status colors, visible focus and native modal behavior. Keep the title readable without artwork. Narrow layouts collapse to one column. Test at 360 CSS pixels and Windows high DPI. Check keyboard order and screen reader announcements manually before release.
 

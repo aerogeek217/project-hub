@@ -1,6 +1,6 @@
 # Project Hub
 
-Local-first Windows desktop workspace for personal projects. Track projects, plan and claim work, record decisions and revisit paused projects offline. Discovery and AI integrations remain future work.
+Local-first Windows desktop workspace for personal projects. Track projects, plan and claim work, record decisions and revisit paused projects offline. Phase 3 adds scoped local clients and offline drafting simulations.
 
 ## Setup
 
@@ -83,11 +83,19 @@ Choose **Knowledge** to write decisions, requirements, research or designs. Each
 
 Open **Revisit queue** from the portfolio to see all projects, regardless of filters. Overdue and due-today projects come first, followed by undated projects inactive for 30 local calendar days, upcoming dates and recent activity. **Snooze 7 days** moves the revisit date seven days beyond today or the existing future date, whichever is later. Set an exact date in **Edit project**.
 
+## Draft with sources
+
+Open a project and expand **Draft with sources**. Choose a resume brief or next action. The local template is free. The Anthropic simulation exercises accounting with fictional prices. Both run offline without credentials. Each task remembers its selection while the panel is mounted.
+
+Check up to four excerpts from current project fields or knowledge documents. Leave private documents unchecked. Review the exact excerpts, citations, estimated tokens and maximum simulated cost before choosing **Generate draft**. Rejecting a draft leaves the project unchanged. Saving replaces only the chosen field, with a new revision. Find the cited version in project history or Knowledge.
+
+Desktop limits simulated usage to 100 cents per catalog per UTC day. The demo uses a page-session allowance. The local template remains available at the limit. No actual money can be spent. There is no provider sign-in or live API client.
+
 ## Catalog and recovery
 
 Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
 
-**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v5 catalog first takes a migration snapshot. Schema v6 supports work and knowledge history. Keep the artifacts folder with the database.
+**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v6 catalog first takes a migration snapshot. Schema v7 also records simulated usage. Keep the artifacts folder with the database.
 
 ### Recovery drill
 
@@ -109,7 +117,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.6.1.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.7.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

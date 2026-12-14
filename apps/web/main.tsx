@@ -1,4 +1,5 @@
 import { ClientAccess } from "./ClientAccess";
+import { Draft } from "./Draft";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
 import { Queue } from "./Queue";
@@ -88,6 +89,7 @@ function Detail({
                 Knowledge
               </button>
             </div>
+            <Draft key={project.revision} project={project} update={update} />
             <Locations project={project} update={update} />
             <Launches project={project} update={update} />
             {!demo && <ClientAccess project={project} update={update} />}
