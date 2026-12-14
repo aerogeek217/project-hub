@@ -64,3 +64,7 @@ Store source citations, transcripts and step instructions as untrusted plaintext
 An explicit folder picker grants a bounded scan. Discovered scripts, manifests and Git configuration never execute. Do not scan hostile, concurrently modified or network-mounted trees. Identity checks cannot exclude every race, mount or drive remapping. Reading files can affect filesystem access times. All previews are untrusted and only raster derivatives enter managed storage.
 
 Git status reads local file contents only after confirmation. GitHub refresh discloses the entered public repository name, IP and normal HTTP metadata to GitHub. Native consent covers one request. No redirects, source upload, API token, provider call or new CLI grant. Repository names and dated statistics persist in history, backups and plaintext exports after unlink. See [ADR 0012](docs/adr/0012-discovery.md).
+
+## Operations
+
+Treat manifest names and provenance as claims. The desktop accepts typed commands only, pins implementation and input hashes and checks project and operation revisions. Approval of activation never approves a run. Built-in measurement recipes operate on bounded text in memory with no execution, file or network grants. Keep plaintext operation records and exports private. CLI grants do not include operations.

@@ -4,12 +4,14 @@ import { change, fields, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
 import { launchEvent } from "../contracts/launches";
 import { type Location, locationAction } from "../contracts/locations";
+import { type Operations, operations } from "../contracts/operations";
 import { planningCommand, planningEntry } from "../contracts/planning";
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
 import { applyLaunch } from "../core/launches";
 import { applyLocation, updateList } from "../core/locations";
+import { empty } from "../core/operations";
 import { preparePlan, replayPlan } from "../core/planning";
 import { applyWork } from "../core/work";
 import { readCover, writeCover } from "./covers";
@@ -103,7 +105,9 @@ function migrate(db: DatabaseSync, version: number) {
  promotedIdea TEXT UNIQUE,projectId TEXT UNIQUE REFERENCES project(id)
  ) STRICT; PRAGMA user_version=8;`);
 
-  db.exec("PRAGMA user_version=9");
+  db.exec(
+    "CREATE TABLE operations(projectId TEXT PRIMARY KEY REFERENCES project(id), revision INTEGER NOT NULL, record TEXT NOT NULL) STRICT; PRAGMA user_version=10",
+  );
   for (const { id, category, ...row } of legacy) {
     const after = fields.parse({ ...row, categories: [category] });
     const initial = {
@@ -127,12 +131,12 @@ export async function openCatalog(path: string) {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 9)
+    if (typeof initial === "number" && initial >= 1 && initial < 10)
       await saveBackup(path, "migration");
     transaction(db, () => {
       const v = version();
-      if (typeof v === "number" && v >= 0 && v < 9 && v === initial) migrate(db, v);
-      else if (v !== 9) throw Error("Unsupported catalog version");
+      if (typeof v === "number" && v >= 0 && v < 10 && v === initial) migrate(db, v);
+      else if (v !== 10) throw Error("Unsupported catalog version");
     });
     // Aggregate ordered children in SQLite so loading the portfolio costs one
     // statement regardless of the number of projects. Validate at the boundary.
@@ -246,6 +250,19 @@ export async function openCatalog(path: string) {
             entry.projectId ?? null,
           );
           return entry;
+        });
+      },
+      readOperations(id: string) {
+        const row = db.prepare("SELECT record FROM operations WHERE projectId=?").get(id);
+        return row ? operations.parse(JSON.parse(String(row.record))) : empty();
+      },
+      writeOperations(id: string, data: Operations, expected: number) {
+        transaction(db, () => {
+          if (data.revision !== expected + 1 || this.readOperations(id).revision !== expected)
+            throw new Conflict();
+          db.prepare(
+            "INSERT INTO operations VALUES(?,?,?) ON CONFLICT(projectId) DO UPDATE SET revision=excluded.revision,record=excluded.record",
+          ).run(id, data.revision, JSON.stringify(operations.parse(data)));
         });
       },
       linkedLocations,

@@ -60,3 +60,7 @@ CLI status 0 indicates success, 2 invalid input, 3 forbidden, 4 unavailable or e
 ## Discovery
 
 The desktop portfolio.discover bridge accepts one strict tagged command from the bundled main frame. Scan opens the native picker. Image uses candidate and image UUIDs. Import accepts a candidate UUID, title, optional category and optional normalized cover. Discard clears the review. Status requires project ID, revision and Git location ID. Sync requires project ID, revision and public owner/name. Unlink requires only the project target and revision. No command accepts a source path, remote URL or credential. Return a scan report, selected bytes, local status, updated project, discard acknowledgment or a fixed error. See packages/contracts/discovery.ts and ADR 0012.
+
+## Operations
+
+portfolio.operate accepts projectId, projectRevision, expected operations revision and one strict action from packages/contracts/operations.ts. Read returns project operations. Register, validate, activate, start, advance, reconcile and cancel use compare-and-swap. Approval and outputs cannot be supplied by the renderer. See ADR 0013.

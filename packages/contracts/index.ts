@@ -118,7 +118,10 @@ export const discoveryResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("discard") }),
 ]);
 export type DiscoveryResult = z.infer<typeof discoveryResult>;
+
+import type { OperationRequest, OperationResult } from "./operations";
 export interface Portfolio {
+  operate(input: OperationRequest): Promise<OperationResult>;
   discover(input: Discovery): Promise<DiscoveryResult>;
   planning(): Promise<PlanningEntry[]>;
   plan(input: Command): Promise<PlanningResult>;

@@ -1,6 +1,6 @@
 # Pipeline design
 
-P01 stores ordered written instructions, human approval gates, expected evidence and pinned skill versions. See [ADR 0011](docs/adr/0011-planning.md). P02 adds one explicitly advanced step at a time. P03 adds scheduling only after isolated execution and recovery are proven. Nothing in this document runs today.
+P01 stores ordered written instructions, human approval gates, expected evidence and pinned skill versions. See [ADR 0011](docs/adr/0011-planning.md). P02 adds one explicitly advanced step at a time. P03 adds scheduling only after isolated execution and recovery are proven. The supervised local subset is documented in [ADR 0013](docs/adr/0013-operations.md). The broader definition below describes the target design.
 
 ## Definition
 

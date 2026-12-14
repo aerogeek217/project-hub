@@ -15,6 +15,10 @@ export async function exportCatalog(profile: string, destination: string) {
     const planning = store.planning();
     stage(destination, (dir) => {
       writeFileSync(join(dir, "projects.json"), JSON.stringify(data, null, 2));
+      const records = data.projects
+        .map((p) => ({ projectId: p.id, ...store.readOperations(p.id) }))
+        .filter((r) => r.revision > 0);
+      writeFileSync(join(dir, "operations.json"), JSON.stringify({ version: 1, records }, null, 2));
       const lines = ["# Project Hub", ""];
       for (const [i, p] of data.projects.entries()) {
         // Indent every user line as literal Markdown, including embedded newlines.
@@ -57,6 +61,7 @@ export async function exportCatalog(profile: string, destination: string) {
           "",
         );
       }
+      for (const r of records) lines.push("## Operations", "", `    ${JSON.stringify(r)}`, "");
       writeFileSync(join(dir, "projects.md"), lines.join("\n"));
     });
   } finally {
