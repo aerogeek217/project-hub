@@ -2,6 +2,7 @@ import { type Project, project } from "../../packages/contracts";
 export const samples: Project[] = [
   {
     id: "synth",
+    tags: ["Audio", "Prototype"],
     title: "Pocket Synth",
     categories: ["Electronics"],
     status: "Active",
@@ -9,6 +10,7 @@ export const samples: Project[] = [
   },
   {
     id: "bench",
+    tags: ["Studio"],
     title: "Oak Workbench",
     categories: ["Woodworking"],
     status: "Active",
@@ -16,6 +18,7 @@ export const samples: Project[] = [
   },
   {
     id: "orbit",
+    tags: ["Simulation"],
     title: "Orbit Simulator",
     categories: ["Software"],
     status: "Planned",
@@ -23,6 +26,7 @@ export const samples: Project[] = [
   },
   {
     id: "lamp",
+    tags: ["Studio", "Prototype"],
     title: "Fold Desk Lamp",
     categories: ["3D printing"],
     status: "Paused",
@@ -30,6 +34,7 @@ export const samples: Project[] = [
   },
   {
     id: "keys",
+    tags: ["Studio", "Input"],
     title: "Macro Pad",
     categories: ["Electronics"],
     status: "Active",
@@ -37,6 +42,7 @@ export const samples: Project[] = [
   },
   {
     id: "shelf",
+    tags: ["Storage"],
     title: "Modular Shelving",
     categories: ["Woodworking"],
     status: "Planned",

@@ -64,3 +64,87 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await page.getByText("Change history", { exact: false }).click();
   await expect(page.getByRole("dialog")).toContainText("Studio clock");
 });
+
+test("keyboard search and facets preserve matching selection across views", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".card")).toHaveCount(6);
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("searchbox");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("pocket filter");
+  await page.getByRole("combobox", { name: "Category" }).selectOption("Electronics");
+  await page.getByRole("combobox", { name: "Tag" }).selectOption("Audio");
+  await page.getByRole("combobox", { name: "Priority" }).selectOption("Normal");
+  await page.getByRole("button", { name: "Active 1" }).press("Enter");
+  await page.getByRole("button", { name: "List view" }).press("Enter");
+  const card = page.locator(".list .card");
+  await expect(card).toHaveCount(1);
+  await card.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveAccessibleName("Pocket Synth");
+  await page.keyboard.press("Escape");
+  await expect(card).toBeFocused();
+  await page.getByRole("combobox", { name: "Tag" }).selectOption("Studio");
+  await expect(page.getByText(/No matching projects/)).toBeVisible();
+  await page.getByText("Clear filters").press("Enter");
+  await expect(search).toBeFocused();
+  await expect(page.locator(".list .card")).toHaveCount(6);
+});
+test("reject non-images and preview, persist, replace and remove a cover", async ({ page }) => {
+  await page.goto("/");
+  const image = await page.locator(".art").first().screenshot();
+  await page.getByText("New project").click();
+  await page.getByLabel("Title").fill("My radio");
+  const file = page.locator('input[type="file"]');
+  await file.setInputFiles({
+    name: "bad.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("<svg></svg>"),
+  });
+  await expect(page.getByRole("alert")).toBeVisible();
+  await file.setInputFiles({ name: "cover.png", mimeType: "image/png", buffer: image });
+  await expect(page.getByText("Remove cover")).toBeVisible();
+  await page.getByText("Create project").click();
+  const card = page.getByRole("button", { name: /My radio/ });
+  await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 960);
+  await page.reload();
+  await expect(card.locator("img")).toHaveJSProperty("naturalHeight", 480);
+  const original = await card.locator("img").getAttribute("src");
+  const replacement = await page.locator(".art").last().screenshot();
+  await card.click();
+  await expect(page.locator("dialog img")).toHaveAttribute("src", original ?? "");
+  await page.getByText("Edit project").click();
+  await file.setInputFiles({ name: "new.png", mimeType: "image/png", buffer: replacement });
+  await page.getByText("Save changes").click();
+  await expect(card.locator("img")).not.toHaveAttribute("src", original ?? "");
+  await card.click();
+  await page.getByText("Edit project").click();
+  await page.getByText("Remove cover").click();
+  await page.getByText("Save changes").click();
+  await expect(card.locator(".monogram")).toHaveText("MR");
+  await page.reload();
+  await expect(card.locator(".monogram")).toHaveText("MR");
+});
+
+test("large result sets search beyond the first page and fall back on missing artwork", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const projects = Array.from({ length: 30 }, (_, i) => ({
+      id: String(i),
+      title: `Radio ${i}`,
+      revision: 1,
+      history: [],
+      cover: "b".repeat(64),
+    }));
+    localStorage.setItem("hub.demo.v2", JSON.stringify({ version: 2, projects }));
+  });
+  await page.goto("/");
+  await expect(page.locator(".card")).toHaveCount(24);
+  await page.getByRole("button", { name: /Show more/ }).click();
+  await expect(page.locator(".card")).toHaveCount(30);
+  await page.getByRole("searchbox").fill("radio 29");
+  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(page.locator(".card .monogram")).toHaveText("R2");
+  await page.locator(".card").click();
+  await expect(page.getByRole("dialog")).toHaveAccessibleName("Radio 29");
+});

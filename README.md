@@ -40,11 +40,19 @@ The checkout has its own lockfile and scripts. The separate onboarding fixture i
 
 If /usr/bin/chromium is absent install the browser with `pnpm exec playwright install chromium`. On a bare Linux runner use `pnpm exec playwright install --with-deps chromium` with appropriate system privileges. After building, run `pnpm exec electron . --smoke` or on headless Linux `pnpm exec electron . --ozone-platform=headless --smoke`. Exit 0 requires the local empty view via IPC with creation, editing and history through IPC and no renderer require. A nested sandbox may prevent Chromium startup. Use a sandbox-capable host, keep Chromium protections enabled.
 
+## Find projects and choose covers
+
+Press **Ctrl+K**, **Cmd+K** or **/** to focus search. Combine words across title, brief, status, priority, next action, resume conditions, revisit date, categories and tags. For example, `pocket filter` finds Pocket Synth in the demo. Results use current project data and exclude old revisions and external files. Select category, tag, priority and status together. Switch views without losing the selection or use **Clear filters** to start over. **Show more** reveals another 24 results. The search always includes the entire portfolio.
+
+In New project or Edit project choose **Choose cover**, review the center crop, then save. Replace or remove it in the same editor. Use PNG, JPEG or WebP up to 8 MiB, 24 megapixels and 10,000 pixels per side. Project Hub saves a private 960 × 480 JPEG copy. The original remains untouched. Missing covers show initials. Demo projects have built-in default illustrations. Removing an image does not purge previous revisions or backups. Browser demo covers use local storage and count against browser quotas.
+
+Run `pnpm benchmark` to load 10,000 synthetic projects and measure search and filtering. See [ADR 0005](docs/adr/0005-portfolio.md) for measurement scope.
+
 ## Catalog and recovery
 
 Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
 
-**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a Phase 0 catalog first takes a migration snapshot.
+**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 or v2 catalog first takes a migration snapshot. SQLite v3 supports covers. Keep the artifacts folder with the database.
 
 ### Recovery drill
 
@@ -60,13 +68,13 @@ node dist/recovery.cjs export "$HOME/HubRecovered" "$HOME/HubExport"
 
 For disaster recovery substitute the path of an existing verified backup for the first command that invokes Node. Look in catalog.sqlite.backups next to the original database. Use a completed directory containing manifest.json. Verify output and stop on any error. Inspect projects.json for complete history and projects.md for a readable current summary. Treat both as private. The export omits binary artifacts. Use the backup for restoration.
 
-Restore stages and verifies a **new** profile without changing the active one. To activate it, with all app processes closed, rename the old profile to a safe unused location and copy the recovered folder into its original place. Keep the original and backups until restart and history checks succeed. To roll back, close the app, move the recovered profile aside and return the original. For the Phase 0 binary use the pre-migration snapshot without opening it in v2 first.
+Restore stages and verifies a **new** profile without changing the active one. To activate it, with all app processes closed, rename the old profile to a safe unused location and copy the recovered folder into its original place. Keep the original and backups until restart and history checks succeed. To roll back, close the app, move the recovered profile aside and return the original. For a downgrade, restore the matching pre-migration snapshot without opening it in the newer binary first.
 
 ## Windows builds and test releases
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.2.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.3.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { change, type Project } from "../../packages/contracts";
+import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { submit } from "./catalog";
 
 function split(text: string) {
@@ -18,12 +19,31 @@ export function Editor({
   saved: (item: Project) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [cover, setCover] = useState(p?.cover);
+  const [draft, setDraft] = useState<DraftCover>();
+  async function choose(file: File) {
+    setBusy(true);
+    setError("");
+    try {
+      const next = await prepareCover(file);
+      setDraft(next);
+      setCover(next.digest);
+    } catch {
+      setError(
+        "Choose a valid PNG, JPEG or WebP file up to 8 MiB, 24 megapixels and 10,000 pixels per side.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   const [title, setTitle] = useState(p?.title ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const retry = useRef({ body: "", id: "" });
   useEffect(() => {
     ref.current?.showModal();
+    ref.current?.querySelector<HTMLInputElement>("input[required]")?.focus();
   }, []);
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -32,6 +52,7 @@ export function Editor({
     const data = Object.fromEntries(values);
     const fields = {
       ...data,
+      cover,
       title,
       categories: split(String(data.categories)),
       tags: split(String(data.tags)),
@@ -54,7 +75,7 @@ export function Editor({
     }
     setBusy(true);
     try {
-      const response = await submit(parsed.data);
+      const response = await submit(parsed.data, draft?.jpeg);
       if (response.ok) {
         saved(response.project);
         return;
@@ -84,6 +105,40 @@ export function Editor({
     >
       <form onSubmit={save}>
         <h2 id="editor-title">{p ? "Edit project" : "New project"}</h2>
+        <div className="cover-editor">
+          <Artwork id={p?.id} title={title} cover={cover} draft={draft} />
+          <div>
+            <input
+              type="file"
+              ref={fileInput}
+              hidden
+              aria-label="Project cover"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void choose(file);
+              }}
+            />
+            <button type="button" disabled={busy} onClick={() => fileInput.current?.click()}>
+              {cover ? "Replace cover" : "Choose cover"}
+            </button>
+            {cover && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(undefined);
+                  setCover(undefined);
+                  setError("");
+                }}
+              >
+                Remove cover
+              </button>
+            )}
+            <small>PNG, JPEG or WebP · 8 MiB max</small>
+          </div>
+        </div>
         <label>
           Title
           <input

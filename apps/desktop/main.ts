@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, session } from "electron";
-import { change, type Result } from "../../packages/contracts";
+import { change, coverKey, type Result } from "../../packages/contracts";
 import { Conflict, list } from "../../packages/core";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
@@ -58,12 +58,24 @@ app
     ipcMain.handle("portfolio:save", (event, ...args): Result => {
       authorize(event);
       const parsed = change.safeParse(args[0]);
-      if (args.length !== 1 || !parsed.success) return { ok: false, reason: "invalid" };
+      if (
+        args.length !== 2 ||
+        !parsed.success ||
+        (args[1] !== undefined && typeof args[1] !== "string")
+      )
+        return { ok: false, reason: "invalid" };
       try {
-        return { ok: true, project: store.save(parsed.data) };
+        return { ok: true, project: store.save(parsed.data, args[1]) };
       } catch (error) {
         return { ok: false, reason: error instanceof Conflict ? "conflict" : "storage" };
       }
+    });
+    ipcMain.handle("portfolio:cover", (event, ...args) => {
+      authorize(event);
+      const [id, key] = args;
+      if (args.length !== 2 || typeof id !== "string" || !coverKey.safeParse(key).success)
+        return null;
+      return store.cover(id, key);
     });
     ipcMain.handle("portfolio:backup", async (event, ...args) => {
       authorize(event);

@@ -5,15 +5,59 @@ export interface Catalog {
 export function list(catalog: Catalog): Snapshot {
   return snapshot.parse({ version: 2, projects: catalog.all() });
 }
-export function filterProjects(projects: Project[], status: string, query: string) {
-  const term = query.trim().toLowerCase();
-  return projects.filter(
-    (p) =>
-      (status === "All" || p.status === status) &&
-      [p.title, p.brief, p.nextAction, ...p.categories, ...p.tags].some((field) =>
-        field.toLowerCase().includes(term),
-      ),
-  );
+export interface Facets {
+  category?: string;
+  tag?: string;
+  priority?: string;
+}
+function fold(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+export function indexPortfolio(projects: Project[]) {
+  const rows = projects.map((project) => ({
+    project,
+    text: fold(
+      [
+        project.title,
+        project.status,
+        project.priority,
+        project.brief,
+        project.nextAction,
+        project.resumeConditions,
+        project.revisitDate,
+        ...project.categories,
+        ...project.tags,
+      ].join("\n"),
+    ),
+  }));
+  const labels = (key: "categories" | "tags") =>
+    Array.from(new Set(projects.flatMap((p) => p[key]))).sort((a, b) => a.localeCompare(b));
+  return {
+    categories: labels("categories"),
+    tags: labels("tags"),
+    search(query: string, facets: Facets = {}) {
+      const terms = fold(query).split(/\s+/).filter(Boolean);
+      return rows
+        .filter(
+          ({ project: p, text }) =>
+            (!facets.category || p.categories.includes(facets.category)) &&
+            (!facets.tag || p.tags.includes(facets.tag)) &&
+            (!facets.priority || p.priority === facets.priority) &&
+            terms.every((term) => text.includes(term)),
+        )
+        .map((row) => row.project);
+    },
+  };
+}
+export function filterProjects(
+  projects: Project[],
+  status: string,
+  query: string,
+  facets: Facets = {},
+) {
+  return indexPortfolio(projects)
+    .search(query, facets)
+    .filter((p) => status === "All" || p.status === status);
 }
 export interface Inference {
   complete(prompt: string): Promise<string>;
