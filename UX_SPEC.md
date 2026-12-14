@@ -22,6 +22,9 @@ Project Hub identifies the data source at the top of the page. Demo workspace st
 14. Ideas resumes independent conversations, offers reusable category prompts and compares alternatives. Preview and edit the proposed work before promotion. Cancel writes nothing. A promoted thread and its project link to each other.
 15. Workflows presents immutable versions of written skills and workflows. Show the pinned skill version, human gates and expected evidence for each step. Project workflow opens the original version.
 
+16. Discover opens a bounded review. Choose one candidate, optionally accept a suggested category and preview a cover. Confirm one import at a time. Close discards outstanding choices.
+17. Git and GitHub offers separately approved offline comparison and public repository refresh. Show the last successful retrieval time even after network errors.
+
 Use headings, labeled search, pressed states, text alongside status colors, visible focus and native modal behavior. Keep the title readable without artwork. Narrow layouts collapse to one column. Test at 360 CSS pixels and Windows high DPI. Check keyboard order and screen reader announcements manually before release.
 
 ## Planned work

@@ -42,7 +42,10 @@ export const change = z
   })
   .refine((v) => (v.id === undefined ? v.expectedRevision === 0 : v.expectedRevision > 0));
 export type Change = z.infer<typeof change>;
+
+import { type Discovery, remote, report, status } from "./discovery";
 export const event = z.strictObject({
+  github: remote.nullable().optional(),
   revision: z.number().int().positive(),
   at: z.iso.datetime(),
   launch: launchEvent.optional(),
@@ -103,7 +106,20 @@ export const workResult = z.discriminatedUnion("ok", [
   }),
 ]);
 export type WorkResult = z.infer<typeof workResult>;
+export const discoveryResult = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("scan"), report }),
+  z.strictObject({ kind: z.literal("image"), bytes: z.instanceof(Uint8Array) }),
+  z.strictObject({ kind: z.literal("project"), project }),
+  z.strictObject({ kind: z.literal("status"), status }),
+  z.strictObject({
+    kind: z.literal("error"),
+    reason: z.enum(["cancelled", "denied", "limited", "offline", "unsafe", "changed", "invalid"]),
+  }),
+  z.strictObject({ kind: z.literal("discard") }),
+]);
+export type DiscoveryResult = z.infer<typeof discoveryResult>;
 export interface Portfolio {
+  discover(input: Discovery): Promise<DiscoveryResult>;
   planning(): Promise<PlanningEntry[]>;
   plan(input: Command): Promise<PlanningResult>;
   draft(input: DraftRequest): Promise<DraftResult>;

@@ -29,6 +29,9 @@ export async function exportCatalog(profile: string, destination: string) {
                 : String(value ?? "");
           lines.push(...`${label} · ${text}`.split(/\r\n?|\n/).map((line) => `    ${line}`));
         }
+        for (const { github, revision } of p.history)
+          if (github !== undefined)
+            lines.push(`    v${revision} · GitHub · ${JSON.stringify(github)}`);
         for (const launch of launches(p).values()) {
           lines.push(`    launch · ${JSON.stringify(launch)}`);
         }
