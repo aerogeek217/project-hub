@@ -2,6 +2,7 @@ import { lstatSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { list } from "../core";
 import { launches } from "../core/launches";
+import { workspace } from "../core/work";
 import { openCatalog } from "./index";
 import { stage } from "./recovery";
 
@@ -30,6 +31,14 @@ export async function exportCatalog(profile: string, destination: string) {
         for (const launch of launches(p).values()) {
           lines.push(`    launch · ${JSON.stringify(launch)}`);
         }
+        const { items, documents } = workspace(p);
+        for (const item of items.values()) lines.push(`    work · ${JSON.stringify(item)}`);
+        for (const doc of documents.values()) lines.push(`    knowledge · ${JSON.stringify(doc)}`);
+        for (const { revision, work } of p.history)
+          if (work && "item" in work && (work.note || work.attachment))
+            lines.push(
+              `    v${revision} · ${work.item.title} · ${JSON.stringify(work.note ?? work.attachment)}`,
+            );
         lines.push("");
       }
       writeFileSync(join(dir, "projects.md"), lines.join("\n"));

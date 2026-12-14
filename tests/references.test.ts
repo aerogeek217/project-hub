@@ -270,39 +270,45 @@ test("a stale confirmation cannot overwrite a concurrent edit and Git metadata i
     rmSync(root, { recursive: true, force: true });
   }
 });
-test.each([3, 4])("schema %i upgrades after backing up the unmodified catalog", async (version) => {
-  const { DatabaseSync } = await import("node:sqlite");
-  const root = mkdtempSync(join(tmpdir(), "hub-v3-"));
-  const path = join(root, "catalog.sqlite");
-  try {
-    const db = await openCatalog(path);
-    const created = db.save({
-      version: 2,
-      requestId: crypto.randomUUID(),
-      fields: { title: "Existing" },
-      expectedRevision: 0,
-    });
-    db.close();
-    const legacy = new DatabaseSync(path);
-    if (version === 3) legacy.exec("DROP TABLE project_location");
-    legacy.exec(`PRAGMA user_version=${version}`);
-    legacy.close();
-    const upgraded = await openCatalog(path);
+test.each([3, 4, 5])(
+  "schema %i upgrades after backing up the unmodified catalog",
+  async (version) => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const root = mkdtempSync(join(tmpdir(), "hub-v3-"));
+    const path = join(root, "catalog.sqlite");
     try {
-      expect(upgraded.get(created.id)).toEqual(created);
+      const db = await openCatalog(path);
+      const created = db.save({
+        version: 2,
+        requestId: crypto.randomUUID(),
+        fields: { title: "Existing" },
+        expectedRevision: 0,
+      });
+      db.close();
+      const legacy = new DatabaseSync(path);
+      if (version === 3) legacy.exec("DROP TABLE project_location");
+      legacy.exec(`PRAGMA user_version=${version}`);
+      legacy.close();
+      const upgraded = await openCatalog(path);
+      try {
+        expect(upgraded.get(created.id)).toEqual(created);
+      } finally {
+        upgraded.close();
+      }
+      const backups = join(root, "catalog.sqlite.backups");
+      const saved = new DatabaseSync(
+        join(backups, readdirSync(backups)[0] ?? "", "catalog.sqlite"),
+        {
+          readOnly: true,
+        },
+      );
+      try {
+        expect(saved.prepare("PRAGMA user_version").get()?.user_version).toBe(version);
+      } finally {
+        saved.close();
+      }
     } finally {
-      upgraded.close();
+      rmSync(root, { recursive: true, force: true });
     }
-    const backups = join(root, "catalog.sqlite.backups");
-    const saved = new DatabaseSync(join(backups, readdirSync(backups)[0] ?? "", "catalog.sqlite"), {
-      readOnly: true,
-    });
-    try {
-      expect(saved.prepare("PRAGMA user_version").get()?.user_version).toBe(version);
-    } finally {
-      saved.close();
-    }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  },
+);

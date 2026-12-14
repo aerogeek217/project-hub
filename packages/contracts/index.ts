@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
+import { type WorkCommand, workEvent } from "./work";
 
 const labels = z
   .array(
@@ -42,6 +43,7 @@ export const event = z.strictObject({
   revision: z.number().int().positive(),
   at: z.iso.datetime(),
   launch: launchEvent.optional(),
+  work: workEvent.optional(),
   location: locationDelta.optional(),
   actor: z.enum(["Owner", "Migration"]),
   before: fields.nullable(),
@@ -90,7 +92,16 @@ export const launchResult = z.discriminatedUnion("ok", [
   }),
 ]);
 export type LaunchResult = z.infer<typeof launchResult>;
+export const workResult = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true), project }),
+  z.strictObject({
+    ok: z.literal(false),
+    reason: z.enum(["storage", "invalid", "claimed", "expired", "blocked", "conflict", "cycle"]),
+  }),
+]);
+export type WorkResult = z.infer<typeof workResult>;
 export interface Portfolio {
+  work(input: WorkCommand): Promise<WorkResult>;
   launch(input: LaunchAction): Promise<LaunchResult>;
   manageLocation(input: LocationAction): Promise<LocationResult>;
   checkLocations(id: string): Promise<Record<string, Availability>>;
