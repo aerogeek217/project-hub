@@ -3,8 +3,8 @@
 ## Executable slice
 
 ```
-Browser via Vite → synthetic snapshots → React portfolio
-Electron renderer → isolated preload → main process → core.list → SQLite
+Browser via Vite → origin-local demo storage → React portfolio
+Electron renderer → isolated preload → main process → core list and save → SQLite
 Node service (one request per process) ────────────────↗
 ```
 
@@ -31,12 +31,12 @@ Use a dedicated owner process before background indexing or concurrent writes. E
 
 | Risk | Interim control | Decision point and evidence |
 |---|---|---|
-| Electron and Node ship distinct SQLite engines | Exercise both, no native extensions | Before writes compare migrations, FTS tokenization and backup restore across runtimes. |
-| Synchronous reads stall UI and full snapshots grow | Tiny read-only catalog | Before discovery benchmark 10,000 synthetic projects, move heavy work off main, choose cursor and search latency targets. |
+| Electron and Node ship distinct SQLite engines | Exercise both, no native extensions | Before bulk operations compare migrations, FTS tokenization and backup restore across runtimes. |
+| Synchronous reads stall UI and full snapshots grow | Small catalog, synchronous writes | Before discovery benchmark 10,000 synthetic projects, move heavy work off main, choose cursor and search latency targets. |
 | Removable drives, case, UNC and junction aliases | Store references separately | Before C02 test Windows file IDs, traversal and relinking. Decide whether network shares are supported. |
-| Concurrent offline clients and stale edits | No mutation transport yet | Before W03 choose owner lifetime, lease duration and recovery semantics using race and crash tests. |
+| Concurrent offline clients and stale edits | Revision checks and atomic transactions | Before W03 choose owner lifetime, lease duration and recovery semantics using race and crash tests. |
 | Model cost, disclosure and prompt injection | No live provider | Before A01 define vault, retention, approved context classes and unknown-cost policy. Resolve Anthropic first, evaluate OpenAI, Gemini and local inference with contract tests. |
 | Native tools may escape declared scope | Deny by default | Before C05 and P02 prove enforceable restrictions or limit support to vetted actions. Decide sandbox and signing policy. |
 | Shipping unsigned binaries and backups | CI artifacts for testers only | Before release decide certificate owner, recovery keys, backup retention and update trust. |
 
-See [ADRs](docs/adr/0001-foundation.md). Record changes in superseding ADRs with evidence.
+See [recovery](docs/adr/0003-recovery.md), [writes](docs/adr/0004-project-writes.md) and [ADRs](docs/adr/0001-foundation.md). Record changes in superseding ADRs with evidence.

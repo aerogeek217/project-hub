@@ -1,13 +1,13 @@
 # Requirements and acceptance criteria
 
-Each row defines a release test for its earliest target phase. Only phase 0 is in this PR. Later rows are product commitments subject to review. Security requirements apply as soon as the relevant capability exists. Use synthetic data and fake providers unless a test explicitly calls for Windows.
+Each row defines a release test for its earliest target phase. Phase 0 is merged. Phase 1 begins with B02 and B03. Later rows are product commitments subject to review. Security requirements apply as soon as the relevant capability exists. Use synthetic data and fake providers unless a test explicitly calls for Windows.
 
 | ID | Phase | Requirement | Acceptance test |
 |---|---:|---|---|
 | F01 | 0 | Reproducible workspace | With Node 24 and pinned pnpm, frozen install succeeds without a lockfile change. Run check on Linux and Windows. |
-| F02 | 0 | Independent local core | Run the built service twice on a temporary database, observe v1 JSON both times, verify FTS5 updates and rejection of a future schema. |
+| F02 | 0 | Independent local core | Run the built service twice on a temporary database, observe v2 JSON both times, verify FTS5 updates and rejection of a future schema. |
 | F03 | 0 | Browser shell | Load six synthetic projects, go offline, switch view, intersect status and text, inspect a brief, dismiss and clear empty results. |
-| F04 | 0 | Isolated desktop | With a fresh memory store, smoke mode renders local empty state with no renderer require. Invalid bridge data produces an error and zero samples. |
+| F04 | 0 | Isolated desktop | With a fresh memory store, smoke mode renders local empty state with no renderer require and verifies a save and edit. Invalid bridge data produces an error and zero samples. |
 | F05 | 0 | Windows delivery | Windows CI builds an x64 NSIS executable, checks unpacked app startup and uploads installer and SHA-256. Verify installation separately on a clean account. |
 | F06 | 0 | Maintainable design | Review ADRs, threat boundaries, numbered backlog, development skills and release procedure in Git before merging. |
 | C01 | 1 | Folderless projects and classification | Create offline, assign two custom categories and two tags, rename a category, restart and confirm membership. |

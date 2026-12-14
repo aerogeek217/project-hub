@@ -1,0 +1,134 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const manifest = z.strictObject({
+  format: z.literal(1),
+  schema: z.union([z.literal(1), z.literal(2)]),
+  database: digest,
+  artifacts: digest.array().max(10000),
+});
+function hash(bytes: Buffer) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+function read(file: string, limit = 512 * 1024 * 1024) {
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.size > limit) throw Error("Invalid backup file");
+  return readFileSync(file);
+}
+function directory(path: string) {
+  if (!lstatSync(path).isDirectory()) throw Error("Expected a local directory");
+}
+function inspect(file: string) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    db.exec("PRAGMA trusted_schema=OFF");
+    const version = db.prepare("PRAGMA user_version").get()?.user_version;
+    if (
+      (version !== 1 && version !== 2) ||
+      db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
+      db.prepare("PRAGMA foreign_key_check").get()
+    )
+      throw Error("Invalid catalog");
+    db.prepare("SELECT id,title,status,brief FROM project").get();
+    return version;
+  } finally {
+    db.close();
+  }
+}
+export function stage(destination: string, fill: (dir: string) => void) {
+  if (existsSync(destination)) throw Error("Choose a new restore directory");
+  const dir = mkdtempSync(join(dirname(destination), ".restore-"));
+  try {
+    fill(dir);
+    renameSync(dir, destination);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+function copyBlob(source: string, target: string, key: string) {
+  digest.parse(key);
+  directory(source);
+  const bytes = read(join(source, key));
+  if (hash(bytes) !== key) throw Error("Artifact checksum mismatch");
+  writeFileSync(join(target, key), bytes, { flag: "wx" });
+}
+export async function saveBackup(path: string, kind: "manual" | "migration" | "daily" = "manual") {
+  if (!lstatSync(path).isFile()) throw Error("Missing local catalog");
+  const root = `${path}.backups`;
+  mkdirSync(root, { recursive: true });
+  directory(root);
+  const dir = mkdtempSync(join(root, ".partial-"));
+  try {
+    const dbPath = join(dir, "catalog.sqlite");
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      await backup(db, dbPath);
+    } finally {
+      db.close();
+    }
+    const schema = inspect(dbPath);
+    const source = join(dirname(path), "artifacts");
+    const dest = join(dir, "artifacts");
+    mkdirSync(dest);
+    if (existsSync(source)) directory(source);
+    const artifacts = existsSync(source) ? readdirSync(source).sort() : [];
+    for (const key of artifacts) copyBlob(source, dest, key);
+    const record = manifest.parse({ format: 1, schema, database: hash(read(dbPath)), artifacts });
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify(record));
+    const final = join(root, `${new Date().toISOString().slice(0, 10)}-${kind}-${randomUUID()}`);
+    renameSync(dir, final);
+    return final;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+export function restoreBackup(source: string, destination: string) {
+  directory(source);
+  const record = manifest.parse(
+    JSON.parse(read(join(source, "manifest.json"), 1024 * 1024).toString()),
+  );
+  stage(destination, (dir) => {
+    const bytes = read(join(source, "catalog.sqlite"));
+    if (hash(bytes) !== record.database) throw Error("Database checksum mismatch");
+    const file = join(dir, "catalog.sqlite");
+    writeFileSync(file, bytes);
+    if (inspect(file) !== record.schema) throw Error("Schema mismatch");
+    const sourceArtifacts = join(source, "artifacts");
+    directory(sourceArtifacts);
+    const keys = readdirSync(sourceArtifacts).sort();
+    if (JSON.stringify(keys) !== JSON.stringify(record.artifacts))
+      throw Error("Artifact list mismatch");
+    const dest = join(dir, "artifacts");
+    mkdirSync(dest);
+    for (const key of record.artifacts) copyBlob(join(source, "artifacts"), dest, key);
+  });
+}
+
+export async function dailyBackup(path: string) {
+  const root = `${path}.backups`;
+  const prefix = `${new Date().toISOString().slice(0, 10)}-daily-`;
+  if (existsSync(root)) {
+    directory(root);
+    if (
+      readdirSync(root).some(
+        (name) => name.startsWith(prefix) && existsSync(join(root, name, "manifest.json")),
+      )
+    )
+      return;
+  }
+  await saveBackup(path, "daily");
+}

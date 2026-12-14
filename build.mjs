@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 await build({
-  entryPoints: ["apps/desktop/main.ts", "apps/desktop/preload.ts", "apps/service/service.ts"],
+  entryPoints: ["apps/desktop/main.ts", "apps/desktop/preload.ts", "apps/service/service.ts", "apps/service/recovery.ts"],
   bundle: true,
   platform: "node",
   target: "node24",

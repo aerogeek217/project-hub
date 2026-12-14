@@ -2,12 +2,12 @@
 
 Protect local project data, credentials, external files, spending authority and process execution. Assume project files, filenames, Git metadata, web content, model replies, imported manifests and tool output are hostile. An authenticated local user controls their profile. A compromised OS or same-user malware is outside the present protection model. SQLite is plaintext. Use OS account protection and device encryption.
 
-| Attack | Phase 0 control and evidence | Required before expansion |
+| Attack | Current control and evidence | Required before expansion |
 |---|---|---|
 | Renderer compromise | Bundled page, sandbox, isolation, Node disabled, deny navigation, permissions and popups. Smoke checks absent require and successful bridge. | Review every new preload method and test malicious frames. Tighten development CSP exceptions before remote content. |
-| Confused deputy | Zero-input read with exact main-frame and file URL check. Strict Zod output. Invalid snapshot test. | Authenticate every caller independently of prompt text. Scope by actor, project, action and duration. |
+| Confused deputy | Exact main-frame and file URL checks. Strict Zod reads and saves. Backup takes no path. Invalid snapshot test. | Authenticate every caller independently of prompt text. Scope by actor, project, action and duration. |
 | Content injection | React text rendering and fixed local SVGs. No raw HTML, remote viewer or command runner. | Sanitize Markdown, isolate decoders, limit bytes and decompression, forbid automatic external resource fetches. |
-| Data corruption | Version gate, transactional schema creation, synthetic migration tests. | Backup and verified rollback before writes. Validate Windows junctions, UNC, streams, symlinks, case and path swaps at use time. |
+| Data corruption | Version gate, pre-migration snapshot, verified staged restore, transactional writes and rollback tests. | Stress concurrent recovery before bulk writes. Validate Windows junctions, UNC, streams, symlinks, case and path swaps at use time. |
 | Exfiltration or spend | No provider calls, secrets or telemetry required. Browser uses synthetic data. | Windows Credential Manager or DPAPI adapter, redacted logs and exports, explicit reviewed context, cost reservation and egress grants. |
 | Untrusted dependencies | Frozen lock, explicit pnpm build policy, CI read permission and no persisted checkout credential. | Review lock diffs, pin action SHAs before trusted release, isolate signing from PR builds and audit redistributed licenses. |
 
