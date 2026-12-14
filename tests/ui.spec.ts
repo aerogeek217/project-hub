@@ -572,3 +572,32 @@ test("quarantine and advance one approved operation at a time", async ({ page })
   await expect(page.getByText("Run · Succeeded")).toBeVisible();
   await expect(page.getByText(/Independent count matched/).first()).toBeVisible();
 });
+
+test("automated graph stops for owner approval and compares two tool versions", async ({
+  page,
+}) => {
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/");
+  await page.getByText("Pocket Synth").click();
+  await click("Operations");
+  await click("Propose words counter");
+  const field = page.getByLabel("Manifest JSON");
+  const spec = JSON.parse(await field.inputValue());
+  await click("Add to quarantine");
+  await click("Validate in isolation");
+  await click("Approve activation");
+  await field.fill(JSON.stringify({ ...spec, adapter: "builtin.spaces", version: "2.0.0" }));
+  await click("Add to quarantine");
+  await click("Evaluation");
+  await click("local.words · Compare 1.0.0 with 2.0.0");
+  await expect(page.getByText("Regression detected")).toBeVisible();
+  await click("Runs");
+  await click("Parallel review");
+  await page.getByLabel("Selected text").fill("One line");
+  await click("Plan run");
+  await click("Run to next gate");
+  await click("Cancel run");
+  await click("Resume run");
+  await click("Approve accept");
+  await expect(page.getByText("Run · Succeeded")).toBeVisible();
+});

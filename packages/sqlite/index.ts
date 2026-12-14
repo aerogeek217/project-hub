@@ -105,9 +105,11 @@ function migrate(db: DatabaseSync, version: number) {
  promotedIdea TEXT UNIQUE,projectId TEXT UNIQUE REFERENCES project(id)
  ) STRICT; PRAGMA user_version=8;`);
 
-  db.exec(
-    "CREATE TABLE operations(projectId TEXT PRIMARY KEY REFERENCES project(id), revision INTEGER NOT NULL, record TEXT NOT NULL) STRICT; PRAGMA user_version=10",
-  );
+  if (version < 10)
+    db.exec(
+      "CREATE TABLE operations(projectId TEXT PRIMARY KEY REFERENCES project(id), revision INTEGER NOT NULL, record TEXT NOT NULL) STRICT; PRAGMA user_version=10",
+    );
+  db.exec("PRAGMA user_version=11");
   for (const { id, category, ...row } of legacy) {
     const after = fields.parse({ ...row, categories: [category] });
     const initial = {
@@ -131,12 +133,12 @@ export async function openCatalog(path: string) {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 10)
+    if (typeof initial === "number" && initial >= 1 && initial < 11)
       await saveBackup(path, "migration");
     transaction(db, () => {
       const v = version();
-      if (typeof v === "number" && v >= 0 && v < 10 && v === initial) migrate(db, v);
-      else if (v !== 10) throw Error("Unsupported catalog version");
+      if (typeof v === "number" && v >= 0 && v < 11 && v === initial) migrate(db, v);
+      else if (v !== 11) throw Error("Unsupported catalog version");
     });
     // Aggregate ordered children in SQLite so loading the portfolio costs one
     // statement regardless of the number of projects. Validate at the boundary.

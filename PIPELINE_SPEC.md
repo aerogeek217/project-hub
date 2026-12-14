@@ -29,3 +29,7 @@ Store run ID, definition hash, actor, input hashes, tool/model versions, redacte
 ## Evaluation
 
 Freeze input corpus, machine profile, seeds where supported, validators and baseline versions. Compare correctness first, then latency distribution, cost per valid result and failure rate over repeated trials. Separate human ratings from machine assertions. Block promotion on a safety failure or breached declared threshold. Keep failing examples for regression tests.
+
+## Implemented graph profile
+
+Use Graph JSON in Parallel review. Each step has id, kind, needs and input. Source is spelled source. Each other input must name a direct prerequisite. Supported kinds are inference, agent, api, human, tool and validation. The selected tool version applies to every measurement. See [ADR 0014](docs/adr/0014-automation.md) for scheduling, retry and evaluation rules.
