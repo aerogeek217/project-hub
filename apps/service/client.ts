@@ -54,7 +54,7 @@ async function handle(input: unknown) {
           ? version
           : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "project-hub", version: "0.7.0" },
+        serverInfo: { name: "project-hub", version: "0.8.0" },
       },
     };
   }

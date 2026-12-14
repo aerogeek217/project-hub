@@ -13,7 +13,7 @@ Git is authoritative until the Phase 3 handover. Claim a task in a PR, cite its 
 | B06 · implemented | Launch after B05, C05/S02 | Review manifest schema and adapter restrictions, test cancellation, stale approvals and named launches. |
 | B07 · implemented | Work after B03, W01–W05 | Decide owner process and lease protocol. Prove atomic claim and dependency checks, then ship views, knowledge and queue. |
 | B08 · implemented | Clients after B07, A01–A04 | Prove scoped cross-client writes, provider mock parity, privacy and budget tests before migrating this backlog. |
-| B09 · persistence implemented, views next | Ideas and planning after B08 | Deliver I01–I02 and P01 with reversible previews. |
-| B10 | Discovery after B05 and B09 | Deliver D01–D03 against adversarial fixtures. |
+| B09 · implemented | Ideas and planning after B08 | Deliver I01–I02 and P01 with reversible previews. |
+| B10 · next | Discovery after B05 and B09 | Deliver D01–D03 against adversarial fixtures. |
 | B11 | Tools after B06 and B10 | Deliver T01–T02 and P02 with independent validation. |
 | B12 | Execution after B11 | Deliver P03–P04 before O01. Require benchmark and revocation evidence. |

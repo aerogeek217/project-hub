@@ -1,6 +1,6 @@
 # Requirements and acceptance criteria
 
-Each row defines a release test for its earliest target phase. Phases 0 through 2 are merged. Phase 3 covers B08. Later rows are product commitments subject to review. Security requirements apply as soon as the relevant capability exists. Use synthetic data and fake providers unless a test explicitly calls for Windows.
+Each row defines a release test for its earliest target phase. Phases 0 through 3 are merged. Phase 4 covers B09. Later rows are product commitments subject to review. Security requirements apply as soon as the relevant capability exists. Use synthetic data and fake providers unless a test explicitly calls for Windows.
 
 | ID | Phase | Requirement | Acceptance test |
 |---|---:|---|---|

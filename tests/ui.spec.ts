@@ -386,3 +386,102 @@ test("offline context is opt-in and rejecting a cited draft preserves the brief"
   await page.getByText("Pocket Synth").click();
   await expect(dialog).toContainText("Follow up on Tune the oscillator");
 });
+test("independent conversation, editable promotion and linked project survive reload", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const click = async (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Ideas");
+  await click("New idea");
+  await page.getByLabel("Starting template").selectOption({ label: "Workshop" });
+  await page.getByLabel("Category prompt").fill("What space is available?");
+  await page.getByLabel("Idea title").fill("Plant shelf");
+  await page.getByLabel("Opening message").fill("Fit the window");
+  await click("Start conversation");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("What space is available?");
+  for (const [kind, text] of [
+    ["Alternative", "Use pine"],
+    ["Alternative", "Try bamboo"],
+    ["Research", "Check moisture"],
+    ["Feasibility", "Measure span"],
+    ["Requirement", "Hold three plants"],
+  ] as const) {
+    await page.getByLabel("Turn type").selectOption(kind);
+    await page.getByLabel("Message", { exact: true }).fill(text);
+    await page.getByLabel("Source or reference").fill("Field notes");
+    await click("Send message");
+    await expect(dialog.getByText(text, { exact: true })).toBeVisible();
+  }
+  await click("Compare alternatives");
+  await expect(dialog.locator(".comparison")).toContainText("Try bamboo");
+  await page.reload();
+  await click("Ideas");
+  await expect(dialog).toContainText("Check moisture");
+  await click("New idea");
+  await dialog.getByLabel("Starting template").selectOption({ label: "Reuse · Plant shelf" });
+  await expect(dialog.getByLabel("Category prompt")).toHaveValue("What space is available?");
+  await click("Cancel");
+  const before = await page.evaluate(() => localStorage.getItem("hub.demo.v2"));
+  await click("Preview promotion");
+  await expect(page.getByLabel("Prototype plan")).toHaveValue(/Measure span/);
+  await expect(dialog.getByRole("textbox", { name: "Requirements", exact: true })).toHaveValue(
+    /Hold three plants/,
+  );
+  await click("Cancel preview");
+  expect(await page.evaluate(() => localStorage.getItem("hub.demo.v2"))).toBe(before);
+  await click("Preview promotion");
+  await page.getByLabel("Project title").fill("Window garden");
+  await click("Promote once");
+  await expect(dialog).toHaveAccessibleName("Window garden");
+  await click("Work");
+  await expect(dialog.locator(".ticket")).toHaveCount(4);
+  await click("Knowledge");
+  await expect(dialog).toContainText("Check moisture");
+  await click("← Project overview");
+  await click("Source idea");
+  await expect(dialog).toContainText("Field notes");
+  await expect(dialog.getByText("Preview promotion")).toHaveCount(0);
+  await click("Open project");
+  await click("Project workflow");
+  await expect(dialog).toContainText("Approved acceptance criteria");
+  await page.reload();
+  await expect(page.getByText("Window garden")).toHaveCount(1);
+  await click("Ideas");
+  await expect(dialog).toContainText("Fit the window");
+});
+
+test("written versions preserve pinned instructions, gates and evidence", async ({ page }) => {
+  await page.goto("/");
+  const click = async (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const d = page.getByRole("dialog");
+  await click("Workflows");
+  for (const kind of ["Skill", "Workflow"]) {
+    await click(`New ${kind.toLowerCase()}`);
+    await d.getByLabel(`${kind} title`).fill(kind === "Skill" ? "Inspect" : "Build");
+    await d.getByLabel("Purpose").fill("Check a sample");
+    await d.getByLabel("Instruction 1").fill(`Original ${kind}`);
+    await d.getByLabel("Expected evidence 1").fill("Signed notes");
+    await d.getByLabel("Human approval required").check();
+    if (kind === "Workflow")
+      await d.getByLabel("Pin skill 1").selectOption({ label: "Inspect · 1.0.0" });
+    await click("Save version");
+  }
+  for (const kind of ["Workflow", "Skill"]) {
+    await click("New version");
+    await d.getByLabel("Instruction 1").fill(`Changed ${kind}`);
+    await click("Save version");
+    await expect(d.locator(".reading")).toContainText(`Changed ${kind}`);
+    if (kind === "Workflow") await click("Open Inspect · 1.0.0");
+  }
+  await page.reload();
+  await page.setViewportSize({ width: 360, height: 760 });
+  await click("Workflows");
+  await d.locator(".ticket").filter({ hasText: "Build" }).click();
+  await d.getByRole("combobox", { name: "Version", exact: true }).selectOption({ label: "1.0.0" });
+  await expect(d.locator(".reading")).toContainText("Original Workflow");
+  await click("Open Inspect · 1.0.0");
+  for (const text of ["Original Skill", "Human approval required", "Signed notes"])
+    await expect(d.locator(".reading")).toContainText(text);
+  expect(await d.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+});
