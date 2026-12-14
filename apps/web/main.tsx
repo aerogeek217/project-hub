@@ -8,15 +8,18 @@ import { type Facets, indexPortfolio } from "../../packages/core";
 import { Artwork } from "./Artwork";
 import { demo, load } from "./catalog";
 import { Editor } from "./Editor";
+import { Locations } from "./Locations";
 
 function Detail({
   project,
   close,
   edit,
+  update,
 }: {
   project: Project;
   close: () => void;
   edit: () => void;
+  update: (item: Project) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -56,6 +59,7 @@ function Detail({
             <b>Revisit</b> {project.revisitDate}
           </p>
         )}
+        <Locations project={project} update={update} />
         {!!project.history.length && (
           <details>
             <summary>Change history ({project.history.length})</summary>
@@ -67,6 +71,19 @@ function Detail({
                   <small>
                     {item.actor} · {new Date(item.at).toLocaleString()} · v{item.revision}
                   </small>
+                  {item.location && (
+                    <p>
+                      {item.location.before
+                        ? item.location.after
+                          ? "Relinked"
+                          : "Detached"
+                        : "Attached"}{" "}
+                      ·{" "}
+                      {[item.location.before?.path, item.location.after?.path]
+                        .filter(Boolean)
+                        .join(" → ")}
+                    </p>
+                  )}
                   <p>
                     {item.after.title} · {item.after.status} · {item.after.priority}
                   </p>
@@ -321,7 +338,17 @@ function App() {
             }}
           />
         ) : (
-          selected && <Detail project={selected} close={close} edit={() => setEditing(true)} />
+          selected && (
+            <Detail
+              project={selected}
+              update={(p) => {
+                setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)));
+                select(p);
+              }}
+              close={close}
+              edit={() => setEditing(true)}
+            />
+          )
         )}
       </main>
     </>

@@ -18,7 +18,12 @@ export async function exportCatalog(profile: string, destination: string) {
         lines.push(`## Project ${i + 1}`, "");
         for (const [label, value] of Object.entries(p)) {
           if (label === "history") continue;
-          const text = Array.isArray(value) ? value.join(", ") : String(value ?? "");
+          const text =
+            label === "locations"
+              ? p.locations.map((r) => `${r.kind} · ${r.path}`).join("\n")
+              : Array.isArray(value)
+                ? value.join(", ")
+                : String(value ?? "");
           lines.push(...`${label} · ${text}`.split(/\r\n?|\n/).map((line) => `    ${line}`));
         }
         lines.push("");

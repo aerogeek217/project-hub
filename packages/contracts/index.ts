@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 
 const labels = z
   .array(
@@ -39,11 +40,13 @@ export type Change = z.infer<typeof change>;
 export const event = z.strictObject({
   revision: z.number().int().positive(),
   at: z.iso.datetime(),
+  location: locationDelta.optional(),
   actor: z.enum(["Owner", "Migration"]),
   before: fields.nullable(),
   after: fields,
 });
 export const project = fields.extend({
+  locations: location.array().max(64).default([]),
   id: z.string().min(1),
   revision: z.number().int().positive(),
   history: event.array(),
@@ -56,7 +59,31 @@ export const result = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(false), reason: z.enum(["conflict", "invalid", "storage"]) }),
 ]);
 export type Result = z.infer<typeof result>;
+export const locationResult = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true), project }),
+  z.strictObject({
+    ok: z.literal(false),
+    reason: z.enum([
+      "cancelled",
+      "conflict",
+      "invalid",
+      "storage",
+      "duplicate",
+      "unsafe",
+      "missing",
+      "offline",
+      "changed",
+      "invalid-git",
+      "inaccessible",
+      "limit",
+    ]),
+  }),
+]);
+export type LocationResult = z.infer<typeof locationResult>;
 export interface Portfolio {
+  manageLocation(input: LocationAction): Promise<LocationResult>;
+  checkLocations(id: string): Promise<Record<string, Availability>>;
+
   list(): Promise<Snapshot>;
   save(input: Change, jpeg?: string): Promise<Result>;
   cover(id: string, key: string): Promise<string | null>;

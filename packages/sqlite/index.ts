@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { change, fields, type Project, project } from "../contracts";
+import { type Location, locationAction } from "../contracts/locations";
 import { applyChange, Conflict } from "../core";
+import { applyLocation, updateList } from "../core/locations";
 import { readCover, writeCover } from "./covers";
 import { saveBackup } from "./recovery";
 
@@ -77,7 +79,14 @@ function migrate(db: DatabaseSync, version: number) {
     version === 1 ? db.prepare("SELECT id,title,status,brief,category FROM project").all() : [];
   if (version === 1) db.exec("DROP TABLE project_search; DROP TABLE project;");
   if (version === 2) db.exec("ALTER TABLE project ADD COLUMN cover TEXT; PRAGMA user_version=3");
-  else db.exec(schema);
+  else if (version < 2) db.exec(schema);
+  db.exec(`CREATE TABLE project_location(
+ id TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),position INTEGER NOT NULL,
+ kind TEXT NOT NULL CHECK(kind IN ('folder','git')),path TEXT NOT NULL,platform TEXT NOT NULL,
+ rootDevice TEXT NOT NULL,device TEXT NOT NULL,fileId TEXT NOT NULL,
+ UNIQUE(projectId,platform,device,fileId),UNIQUE(projectId,platform,path),UNIQUE(projectId,position)
+ ) STRICT; PRAGMA user_version=4;`);
+
   for (const { id, category, ...row } of legacy) {
     const after = fields.parse({ ...row, categories: [category] });
     const initial = {
@@ -100,11 +109,11 @@ export async function openCatalog(path: string) {
   try {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
-    if (version() === 1 || version() === 2) await saveBackup(path, "migration");
+    if (version() === 1 || version() === 2 || version() === 3) await saveBackup(path, "migration");
     transaction(db, () => {
       const v = version();
-      if (v === 0 || v === 1 || v === 2) migrate(db, v);
-      else if (v !== 3) throw Error("Unsupported catalog version");
+      if (v === 0 || v === 1 || v === 2 || v === 3) migrate(db, v);
+      else if (v !== 4) throw Error("Unsupported catalog version");
     });
     // Aggregate ordered children in SQLite so loading the portfolio costs one
     // statement regardless of the number of projects. Validate at the boundary.
@@ -117,6 +126,8 @@ export async function openCatalog(path: string) {
         (SELECT json_group_array(name ORDER BY position)
           FROM membership m JOIN label l ON m.labelId=l.id
           WHERE m.projectId=p.id AND l.kind='tags') tags,
+        (SELECT json_group_array(json_object('id',id,'path',path,'kind',kind,'platform',platform,'rootDevice',rootDevice,'device',device,'fileId',fileId) ORDER BY position)
+          FROM project_location r WHERE r.projectId=p.id) locations,
         (SELECT json_group_array(json(record) ORDER BY revision)
           FROM history h WHERE h.projectId=p.id) history
       FROM project p`;
@@ -128,6 +139,7 @@ export async function openCatalog(path: string) {
         cover: row.cover ?? undefined,
         categories: JSON.parse(String(row.categories)),
         tags: JSON.parse(String(row.tags)),
+        locations: JSON.parse(String(row.locations)),
         history: JSON.parse(String(row.history)),
       };
     }
@@ -136,6 +148,22 @@ export async function openCatalog(path: string) {
       return row ? project.parse(unpack(row)) : undefined;
     }
     return {
+      get,
+      setLocation(input: unknown, candidate: Location | null) {
+        const action = locationAction.parse(input);
+        return transaction(db, () => {
+          const current = get(action.projectId);
+          if (!current) throw new Conflict();
+          const next = applyLocation(current, action, candidate, new Date().toISOString());
+          persist(db, next, null, null);
+          db.prepare("DELETE FROM project_location WHERE projectId=?").run(current.id);
+          const add = db.prepare("INSERT INTO project_location VALUES(?,?,?,?,?,?,?,?,?)");
+          for (const [i, r] of next.locations.entries()) {
+            add.run(r.id, next.id, i, r.kind, r.path, r.platform, r.rootDevice, r.device, r.fileId);
+          }
+          return next;
+        });
+      },
       all: () => portfolio.all().map(unpack),
       cover(id: string, key: string) {
         if (!db.prepare("SELECT 1 FROM project WHERE id=? AND cover=?").get(id, key)) return null;
@@ -159,6 +187,12 @@ export async function openCatalog(path: string) {
               id: p.id,
               revision,
               history: p.history.slice(0, revision),
+              locations: p.history
+                .slice(0, revision)
+                .reduce<Location[]>(
+                  (items, e) => (e.location ? updateList(items, e.location) : items),
+                  [],
+                ),
             });
           }
           const next = applyChange(

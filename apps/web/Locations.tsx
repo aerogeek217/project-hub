@@ -1,0 +1,267 @@
+import { Folder, GitFork, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import {
+  type Availability,
+  checks,
+  type Location,
+  type LocationAction,
+} from "../../packages/contracts/locations";
+import { changeLocation, demo } from "./catalog";
+
+const states: Record<Availability, string> = {
+  available: "Available",
+  missing: "Folder missing",
+  offline: "Drive offline",
+  changed: "Identity changed",
+  inaccessible: "Access unavailable",
+  unsafe: "Unsafe path",
+  "invalid-git": "Git root missing",
+};
+const messages = {
+  ...states,
+  cancelled: "",
+  conflict: "This project changed. Reload before trying again.",
+  duplicate: "This location is already linked.",
+  storage: "Unable to save. Check local storage.",
+  limit: "A project can have up to 64 links.",
+  invalid: "Invalid request.",
+  "invalid-git": "Select the root of an ordinary Git working tree with its own .git directory.",
+  unsafe: "Select a direct local path without symbolic links, junctions or network shares.",
+  changed: "The selection changed. Review the location again.",
+};
+
+const samples = [
+  ["Design", "D", "folder"],
+  ["Photos", "E", "folder"],
+  ["Drawings", "D", "folder"],
+  ["Firmware", "E", "git"],
+  ["Controller", "D", "git"],
+  ["Firmware copy", "D", "git"],
+] as const;
+type Props = { project: Project; update: (project: Project) => void };
+export function Locations({ project, update }: Props) {
+  const [statuses, setStatuses] = useState<Record<string, Availability>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [online, setOnline] = useState(true);
+  const [pending, setPending] = useState<LocationAction>();
+  const [choice, setChoice] = useState("");
+  const target = { projectId: project.id, expectedRevision: project.revision };
+  const old =
+    pending && pending.action !== "attach"
+      ? project.locations.find((r) => r.id === pending.locationId)
+      : undefined;
+  const kind = pending?.action === "attach" ? pending.kind : old?.kind;
+  const sample = samples.find(([name]) => name === choice);
+  const path = sample ? `${sample[1]}:\\Studio\\${sample[0]}` : "";
+  useEffect(() => {
+    if (demo || !project.locations.length) return;
+    let active = true;
+    let running = false;
+    async function check() {
+      if (running) return;
+      running = true;
+      try {
+        const data = checks.parse(await window.portfolio?.checkLocations(project.id));
+        if (active) setStatuses(data);
+      } catch {
+        if (active)
+          setStatuses(Object.fromEntries(project.locations.map((r) => [r.id, "inaccessible"])));
+      } finally {
+        running = false;
+      }
+    }
+    setStatuses({});
+    void check();
+    const timer = setInterval(check, 30000);
+    window.addEventListener("focus", check);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [project, refresh]);
+  async function submit(action: LocationAction, location?: Location) {
+    setError("");
+    setBusy(true);
+    try {
+      const result = await changeLocation(action, location);
+      if (result.ok) {
+        update(result.project);
+        setPending(undefined);
+      } else setError(messages[result.reason]);
+    } catch {
+      setError("Unable to update the link. Reload to check the catalog.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function begin(action: LocationAction) {
+    setError("");
+    if (demo) {
+      setPending(action);
+      setChoice("");
+    } else void submit(action);
+  }
+  function confirmSample() {
+    if (!pending) return;
+    if (pending.action === "detach") return void submit(pending);
+    if (!sample || (!online && sample[1] === "E")) return;
+    void submit(pending, {
+      path,
+      id: crypto.randomUUID(),
+      platform: "win32",
+      fileId: sample[0],
+      device: sample[1],
+      rootDevice: sample[1],
+      kind: sample[2],
+    });
+  }
+  function status(r: Location) {
+    if (demo) return !online && r.device === "E" ? "offline" : "available";
+    return statuses[r.id];
+  }
+  return (
+    <div className="locations">
+      <div className="row">
+        <h3>Linked locations</h3>
+        {!demo && project.locations.length > 0 && (
+          <button
+            type="button"
+            aria-label="Refresh locations"
+            onClick={() => setRefresh(refresh + 1)}
+          >
+            <RefreshCw size={16} />
+          </button>
+        )}
+      </div>
+      {!project.locations.length && (
+        <small>Link folders or Git repositories. Files stay in place.</small>
+      )}
+      {project.locations.map((r) => {
+        const Icon = r.kind === "git" ? GitFork : Folder;
+        const state = status(r);
+        return (
+          <div className="location-row" key={r.id}>
+            <Icon size={17} />
+            <div>
+              <bdi>{r.path}</bdi>
+              <small>
+                {r.kind === "git" ? "Git repository" : "Folder"} ·{" "}
+                <span className={state === "available" ? "online" : "unavailable"}>
+                  {state ? states[state] : "Checking…"}
+                </span>
+              </small>
+            </div>
+            <div className="link-actions">
+              <button
+                type="button"
+                disabled={busy || !!pending}
+                onClick={() => begin({ ...target, action: "relink", locationId: r.id })}
+              >
+                Relink
+              </button>
+              <button
+                type="button"
+                disabled={busy || !!pending}
+                onClick={() => begin({ ...target, action: "detach", locationId: r.id })}
+              >
+                Detach
+              </button>
+            </div>
+          </div>
+        );
+      })}
+      {pending ? (
+        <div className="sample-picker">
+          <b>
+            {pending.action === "detach"
+              ? "Detach link"
+              : pending.action === "relink"
+                ? "Relink location"
+                : "Attach sample location"}
+          </b>
+          {old && <p>{old.path}</p>}
+          {pending.action === "detach" ? (
+            <p>Only the link will be removed. Files stay in place.</p>
+          ) : (
+            <>
+              <label>
+                Sample location
+                <select value={choice} onChange={(e) => setChoice(e.target.value)}>
+                  <option value="">Choose a location</option>
+                  {samples
+                    .filter((s) => s[2] === kind)
+                    .map(([name, drive]) => (
+                      <option key={name} disabled={!online && drive === "E"}>
+                        {name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              {sample && <p>{path}</p>}
+              {old && sample && sample[0] !== old.fileId && (
+                <p>
+                  The directory identity differs. Confirm only if you recognize this replacement.
+                </p>
+              )}
+            </>
+          )}
+          <footer>
+            <button
+              type="button"
+              onClick={() => {
+                setPending(undefined);
+                setError("");
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              className="primary"
+              type="button"
+              disabled={busy || (pending.action !== "detach" && !choice)}
+              onClick={confirmSample}
+            >
+              Confirm {pending.action === "attach" ? "attachment" : pending.action}
+            </button>
+          </footer>
+        </div>
+      ) : (
+        <>
+          <div className="add-links">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => begin({ ...target, action: "attach", kind: "folder" })}
+            >
+              <Folder size={15} />
+              Add folder
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => begin({ ...target, action: "attach", kind: "git" })}
+            >
+              <GitFork size={15} />
+              Add repository
+            </button>
+          </div>
+          {demo && project.locations.some((r) => r.device === "E") && (
+            <label className="drive">
+              <input
+                type="checkbox"
+                checked={online}
+                onChange={(e) => setOnline(e.target.checked)}
+              />
+              Demo drive E: connected
+            </label>
+          )}
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
