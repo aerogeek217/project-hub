@@ -94,9 +94,9 @@ app
       return operate(req.data, {
         project: () => store.get(id),
         read: () => store.readOperations(id),
-        write: (data, expected) => {
+        write: (data, expected, updated) => {
           authorize(event);
-          store.writeOperations(id, data, expected);
+          store.writeOperations(id, data, expected, updated);
         },
         approve: async (detail) => {
           if (smoke) return false;

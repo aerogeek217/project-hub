@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   type Change,
   type LaunchResult,
@@ -40,15 +41,25 @@ declare global {
 }
 export const demo = location.protocol !== "file:" && !window.portfolio;
 const key = "hub.demo.v2";
-const browserData = snapshot.extend({ planning: planningEntry.array().default([]) });
+
+import { type Operations, operations } from "../../packages/contracts/operations";
+import { empty } from "../../packages/core/operations";
+
+const browserData = snapshot.extend({
+  operations: operations.extend({ projectId: z.string() }).array().default([]),
+  planning: planningEntry.array().default([]),
+});
 function readDemo() {
   const raw = localStorage.getItem(key);
   return raw
     ? browserData.parse(JSON.parse(raw))
-    : { version: 2 as const, projects: samples, planning: [] };
+    : { version: 2 as const, projects: samples, planning: [], operations: [] };
 }
 function writeDemo(projects: Project[], planning = readDemo().planning) {
-  localStorage.setItem(key, JSON.stringify({ version: 2, projects, planning }));
+  localStorage.setItem(
+    key,
+    JSON.stringify({ version: 2, projects, planning, operations: readDemo().operations }),
+  );
 }
 export async function loadPlanning() {
   return demo
@@ -262,9 +273,10 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
           ctx.ellipse(0, 0, 210, 80, 0, 0, 2 * Math.PI);
           ctx.stroke();
         }
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
-        if (!blob) throw Error();
-        return { kind: "image", bytes: new Uint8Array(await blob.arrayBuffer()) };
+        // Fixed-size synthetic preview. Avoid waiting on an idle canvas callback offline.
+        const encoded = canvas.toDataURL("image/png").split(",")[1];
+        if (!encoded) throw Error();
+        return { kind: "image", bytes: Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)) };
       }
       case "import": {
         const item = examples.find((c) => c.location.id === cmd.candidateId);
@@ -294,4 +306,31 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
   } catch (error) {
     return { kind: "error", reason: error instanceof Conflict ? "changed" : "unsafe" };
   }
+}
+
+export function demoOperations(project: Project) {
+  const read = () => {
+    const found = readDemo().operations.find((row) => row.projectId === project.id);
+    if (found) {
+      const { projectId: _, ...data } = found;
+      return data;
+    }
+    return operations.parse(
+      JSON.parse(localStorage.getItem(`hub.operations.v1.${project.id}`) ?? "null") ?? empty(),
+    );
+  };
+  return {
+    read,
+    project: () => readDemo().projects.find((p) => p.id === project.id),
+    write: (data: Operations, expected: number, updated?: Project) => {
+      if (read().revision !== expected) throw new Conflict();
+      const snapshot = readDemo();
+      snapshot.operations = snapshot.operations.filter((r) => r.projectId !== project.id);
+      snapshot.operations.push({ projectId: project.id, ...data });
+      if (updated)
+        snapshot.projects = snapshot.projects.map((p) => (p.id === updated.id ? updated : p));
+      localStorage.setItem(key, JSON.stringify(snapshot));
+    },
+    approve: async () => true,
+  };
 }

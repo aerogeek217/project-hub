@@ -58,7 +58,7 @@ function Detail({
         <X />
       </button>
       {page === "Operations" ? (
-        <OperationsView project={project} back={() => setPage(undefined)} />
+        <OperationsView update={update} project={project} back={() => setPage(undefined)} />
       ) : page ? (
         <Workspace
           project={project}

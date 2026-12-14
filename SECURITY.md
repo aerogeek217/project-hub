@@ -68,3 +68,7 @@ Git status reads local file contents only after confirmation. GitHub refresh dis
 ## Operations
 
 Treat manifest names and provenance as claims. The desktop accepts typed commands only, pins implementation and input hashes and checks project and operation revisions. Approval of activation never approves a run. Built-in measurement recipes operate on bounded text in memory with no execution, file or network grants. Keep plaintext operation records and exports private. CLI grants do not include operations.
+
+## Local teams
+
+The planner and reviewer are fixed local routines. Their grants do not authorize operating-system actions, network access, tool invocation or project writes. Scope inputs to the explicit goal or handed-off draft. Only the owner can approve publication. A revoked or expired assignment cannot publish. A new owner edit invalidates prior review. Public grant identifiers in the audit are labels only. Restoring a snapshot can roll back local budgets and revocations. Never use them for paid or external work.

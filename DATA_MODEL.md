@@ -1,6 +1,8 @@
 # Data model
 
-## Implemented schema v11
+## Implemented schema v12
+
+Schema 11 added graphs and evaluations. Schema 12 adds role grants, review decisions, action counts and links to issues. Earlier operations have no teams. See [ADR 0015](docs/adr/0015-team.md).
 
 Operations stores one versioned record per project, with immutable tool definitions, validation results, pinned runs and checkpointed evidence. See [ADR 0013](docs/adr/0013-operations.md). The registry and evidence export separately in operations.json.
 

@@ -5,18 +5,25 @@ import {
   manifest,
   type Operations,
   operationResult,
-  operations,
   type Run,
   type Tool,
 } from "../../packages/contracts/operations";
-import { Conflict } from "../../packages/core";
 import { checkedGraph, parallelReview } from "../../packages/core/automation";
-import { bound, empty, latest, operate, phase, ready } from "../../packages/core/operations";
+import { bound, latest, operate, phase, ready } from "../../packages/core/operations";
 import { implementations, proposeTool } from "../../packages/core/tools";
-import { demo } from "./catalog";
+import { demo, demoOperations } from "./catalog";
 import { Evaluation } from "./Evaluation";
+import { Teams } from "./Team";
 export type Send = (action: Action) => Promise<boolean>;
-export function OperationsView({ project, back }: { project: Project; back: () => void }) {
+export function OperationsView({
+  project,
+  back,
+  update,
+}: {
+  project: Project;
+  update: (project: Project) => void;
+  back: () => void;
+}) {
   const [data, set] = useState<Operations>();
   const [busy, wait] = useState(false);
   const [error, warn] = useState("");
@@ -27,8 +34,6 @@ export function OperationsView({ project, back }: { project: Project; back: () =
   const [definition, define] = useState("");
   const [running, track] = useState("");
   const [runId, choose] = useState("");
-  const key = `hub.operations.v1.${project.id}`;
-  const read = () => operations.parse(JSON.parse(localStorage.getItem(key) ?? "null") ?? empty());
   const send: Send = async (action) => {
     if (action.type === "automate") track(action.run);
     wait(true);
@@ -41,17 +46,7 @@ export function OperationsView({ project, back }: { project: Project; back: () =
     };
     try {
       const result = operationResult.parse(
-        demo
-          ? await operate(req, {
-              project: () => project,
-              read,
-              write: (next, expected) => {
-                if (read().revision !== expected) throw new Conflict();
-                localStorage.setItem(key, JSON.stringify(next));
-              },
-              approve: async () => true,
-            })
-          : await window.portfolio?.operate(req),
+        demo ? await operate(req, demoOperations(project)) : await window.portfolio?.operate(req),
       );
       if (!result.ok) {
         warn(
@@ -64,6 +59,7 @@ export function OperationsView({ project, back }: { project: Project; back: () =
         );
         return false;
       }
+      if (result.updated) update(result.updated);
       set(result.data);
       return true;
     } catch {
@@ -97,7 +93,7 @@ export function OperationsView({ project, back }: { project: Project; back: () =
       </div>
       <h2>{project.title} · Operations</h2>
       <nav aria-label="Operations">
-        {["Tools", "Runs", "Evaluation"].map((t) => (
+        {["Tools", "Runs", "Evaluation", "Team"].map((t) => (
           <button key={t} type="button" aria-pressed={tab === t} onClick={() => view(t)}>
             {t}
           </button>
@@ -115,7 +111,9 @@ export function OperationsView({ project, back }: { project: Project; back: () =
       {error && <p role="alert">{error}</p>}
       {data && (
         <fieldset className="workspace-body" disabled={busy}>
-          {tab === "Evaluation" ? (
+          {tab === "Team" ? (
+            <Teams teams={data.teams} send={send} />
+          ) : tab === "Evaluation" ? (
             <Evaluation data={data} send={send} />
           ) : tab === "Tools" ? (
             <>

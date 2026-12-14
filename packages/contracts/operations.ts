@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { project } from "./index";
+import { team, teamCommand } from "./team";
 
 const name = z
   .string()
@@ -138,10 +140,12 @@ const comparison = z.strictObject({
 export const operations = z.strictObject({
   revision: natural,
   tools: tool.array().max(64),
+  teams: team.array().max(100).default([]),
   evaluations: comparison.array().max(100).default([]),
   runs: run.array().max(100),
 });
 export const operation = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("team"), command: teamCommand }),
   z.strictObject({ type: z.literal("read") }),
   z.strictObject({ type: z.literal("register"), spec: manifest, provenance }),
   z.strictObject({ type: z.literal("validate"), digest: sha }),
@@ -166,7 +170,7 @@ export const operationRequest = z.strictObject({
   action: operation,
 });
 export const operationResult = z.discriminatedUnion("ok", [
-  z.strictObject({ ok: z.literal(true), data: operations }),
+  z.strictObject({ ok: z.literal(true), data: operations, updated: project.optional() }),
   z.strictObject({
     ok: z.literal(false),
     reason: z.enum(["invalid", "conflict", "denied", "storage"]),
