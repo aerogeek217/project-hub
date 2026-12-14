@@ -1,6 +1,6 @@
 # Data model
 
-## Implemented schema v5
+## Implemented schema v6
 
 The source of truth is packages/sqlite/index.ts. Desktop owns catalog.sqlite in the Electron profile. Smoke and default service use memory. A schema 1 open takes an online snapshot, rebuilds in a transaction, maps single categories into memberships, records a Migration event and verifies integrity. A v2 open backs up then adds nullable cover in a transaction. Opening v3 takes a snapshot before adding the location table. Existing projects start with no links. Invalid legacy values abort and preserve the original. Unknown versions fail closed.
 
@@ -16,14 +16,18 @@ Schema 5 guards the expanded history record format. Snapshot v4 before upgrading
 
 Current and historical covers are immutable managed artifacts. Snapshot and restore verify that referenced hashes are present. Removing a cover only clears the current reference. Backup format 1 uses catalog.sqlite, artifacts named by lowercase SHA-256 and manifest.json with schema version, database digest and ordered blob keys. A separate digest is unnecessary for filenames that equal the hash of the content. See ADRs 0003 and 0004 and README for recovery.
 
+## Work and knowledge
+
+Schema 6 adds typed work records to project history after snapshotting v5. The creation request UUID identifies a work item or document. Project-local parent and dependency graphs must each be acyclic. Milestones are typed items. Stage and Now/Next/Later lane are independent. Optional dates are local calendar days. Assignee, worker and reviewer each store a human or agent label. Live leases carry an owner client and UTC expiry. See ADR 0008 for claim semantics.
+
+Each document revision cites a prior revision of the same project. Item activity retains comments, progress, handoffs, reviews and UTF-8 text evidence. JSON exports include all revisions. Markdown includes current entities and notes. Snooze updates the project revisit date with history.
+
 ## Target relationships, unimplemented
 
 Use opaque immutable IDs, integer revisions, UTC instants and separate local calendar dates for revisit. Preserve original zones where scheduling depends on wall time. Enable foreign key enforcement per connection. Avoid silent cascading loss.
 
 | Aggregate | Children and constraints |
 |---|---|
-| Work | Issue has optional parent and milestone, rank, lane, schedule and revision. Epic is an issue kind. Separate directed dependencies. Enforce same project and acyclic structure. Participants join actor by role. One live claim per issue via conditional update or unique index. |
-| Knowledge | Versioned document kinds include requirement, decision, design and research. Comments, activity and attachments reference stable owners. Link immutable evidence to source revision. |
 | Idea | Template revision, independent conversation, ordered turns and citations. Unique promotion token links original idea to project and extracted children. |
 | Inference | Task policy, provider/model ID, context references and redactions, reservation and usage ledger in integer currency subunits. Store vault handle only. |
 | Automation | Tool, skill and pipeline versions keyed by ID and version with immutable digest. Run pins version and input hashes. Attempts record grants, actor, validation, metrics and artifacts. |

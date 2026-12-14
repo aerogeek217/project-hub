@@ -46,9 +46,9 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project; PRAGMA user_version=6");
+      db.exec("DELETE FROM project; PRAGMA user_version=7");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(7);
     } finally {
       db.close();
     }
@@ -160,7 +160,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 5 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 6 : 1);
         if (valid)
           expect(
             check
@@ -240,13 +240,33 @@ test("portable export retains revisions and quotes Markdown input", async () => 
       expectedRevision: 0,
       fields: { title: "Export", brief: "one\n<img src='outside'>" },
     });
+    const id = crypto.randomUUID();
+    const created = catalog.work(
+      {
+        projectId: row.id,
+        expectedRevision: 1,
+        requestId: id,
+        action: { type: "create", fields: { kind: "Issue", title: "one\n<img src='work'>" } },
+      },
+      "owner",
+    );
+    const updated = catalog.work(
+      {
+        projectId: row.id,
+        expectedRevision: created.revision,
+        requestId: crypto.randomUUID(),
+        action: { type: "comment", id, note: "example" },
+      },
+      "owner",
+    );
     catalog.close();
     const target = join(dir, "export");
     await exportCatalog(dir, target);
     expect(JSON.parse(readFileSync(join(target, "projects.json"), "utf8"))).toEqual({
       version: 2,
-      projects: [row],
+      projects: [updated],
     });
+    expect(readFileSync(join(target, "projects.md"), "utf8")).not.toContain("\n<img");
     expect(readFileSync(join(target, "projects.md"), "utf8")).toContain("\n    <img");
     await expect(exportCatalog(dir, target)).rejects.toThrow();
   } finally {

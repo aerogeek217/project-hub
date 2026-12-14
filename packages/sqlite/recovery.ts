@@ -17,7 +17,14 @@ import { z } from "zod";
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const manifest = z.strictObject({
   format: z.literal(1),
-  schema: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  schema: z.union([
+    z.literal(1),
+    z.literal(2),
+    z.literal(3),
+    z.literal(4),
+    z.literal(5),
+    z.literal(6),
+  ]),
   database: digest,
   artifacts: digest.array().max(10000),
 });
@@ -38,7 +45,12 @@ function inspect(file: string, keys: string[]) {
     db.exec("PRAGMA trusted_schema=OFF");
     const version = db.prepare("PRAGMA user_version").get()?.user_version;
     if (
-      (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) ||
+      (version !== 1 &&
+        version !== 2 &&
+        version !== 3 &&
+        version !== 4 &&
+        version !== 5 &&
+        version !== 6) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )

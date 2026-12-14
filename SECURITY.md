@@ -42,3 +42,7 @@ Paths can disclose usernames and project names. Detaching retains history. Prote
 The desktop resolves stored definitions by project, revision and name. Renderer requests cannot supply approval, runtime, environment, absolute working directory or result. Source labels are descriptive only. Import never starts a process. Native consent covers one check and expires in 60 seconds. Recheck location and working directory identities and catalog revision before starting. Removed definitions remain in history.
 
 Only the bundled, constant metadata check can execute. File names travel as data. The child receives a minimal environment, ignores output, starts in the runtime directory and checks directory identity after changing directory. It cannot load project scripts through the adapter. It has ordinary OS account permissions. Use trusted local drives. Mapped paths can involve network access. Directory checks cannot eliminate filesystem races. Arguments, paths and names can be visible in process listings and history. Never put secrets in them.
+
+## Work and knowledge
+
+Only the owner assigns the caller identity, timestamps and lease expiration. Assignment names are untrusted labels. No assignment invokes a tool or provider. Do not treat a lease as authentication. Work text, notes and small text attachments are plaintext in the catalog, backups and exports. Keep secrets out of them. Evidence names are display strings and never used as output paths. The browser demo has no desktop concurrency guarantees.

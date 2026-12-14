@@ -72,7 +72,7 @@ On desktop choose **Review and run**. Verify the resolved directory, file names 
 
 Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
 
-**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v4 catalog first takes a migration snapshot. Schema v5 supports launch history. Keep the artifacts folder with the database.
+**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v5 catalog first takes a migration snapshot. Schema v6 supports work and knowledge history. Keep the artifacts folder with the database.
 
 ### Recovery drill
 

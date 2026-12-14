@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, session } from "electron";
-import { change, coverKey, type Result } from "../../packages/contracts";
+import { change, coverKey, type Result, type WorkResult } from "../../packages/contracts";
+import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
+import { WorkError } from "../../packages/core/work";
 import { execute } from "../../packages/platform/launch";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { openCatalog } from "../../packages/sqlite";
@@ -16,6 +18,10 @@ const smoke = process.argv.includes("--smoke");
 app
   .whenReady()
   .then(async () => {
+    if (!smoke && !app.requestSingleInstanceLock()) {
+      app.quit();
+      return;
+    }
     const path = join(app.getPath("userData"), "catalog.sqlite");
     const store = await openCatalog(smoke ? ":memory:" : path);
     if (!smoke) {
@@ -47,6 +53,10 @@ app
         nodeIntegration: false,
       },
     });
+    app.on("second-instance", () => {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
     function authorize(event: IpcMainInvokeEvent) {
@@ -60,6 +70,20 @@ app
       authorize(event);
       if (args.length) throw Error("Invalid request");
       return list(store);
+    });
+    ipcMain.handle("portfolio:work", (event, ...args): WorkResult => {
+      authorize(event);
+      const input = workCommand.safeParse(args[0]);
+      if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
+      try {
+        return { ok: true, project: store.work(input.data, "desktop-owner") };
+      } catch (e) {
+        return {
+          ok: false,
+          reason:
+            e instanceof WorkError ? e.reason : e instanceof Conflict ? "conflict" : "storage",
+        };
+      }
     });
     ipcMain.handle("portfolio:save", (event, ...args): Result => {
       authorize(event);
@@ -157,7 +181,8 @@ app
         const request={version:2,requestId:crypto.randomUUID(),expectedRevision:0,fields:{title:"Smoke"}}
         const {project}=await window.portfolio.save(request)
         const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated"}})
-        return edited.ok&&(await window.portfolio.list()).projects[0].history.length===2
+        const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
+        return edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
       const fixture = mkdtempSync(join(tmpdir(), "Project Hub smoke "));

@@ -1,0 +1,238 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Worker } from "node:worker_threads";
+import { buildSync } from "esbuild";
+import { expect, test } from "vitest";
+import { type Project, project } from "../packages/contracts";
+import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { applyWork, leaseMs, localDay, revisit, workspace } from "../packages/core/work";
+import { openCatalog } from "../packages/sqlite";
+import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+
+test("claims reject a second worker", async () => {
+  const store = await openCatalog(":memory:");
+  try {
+    const p = store.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Demo" },
+    });
+    const id = crypto.randomUUID();
+    const created = store.work(
+      {
+        projectId: p.id,
+        requestId: id,
+        expectedRevision: 1,
+        action: { type: "create", fields: { title: "Test", kind: "Issue" } },
+      },
+      "client1",
+    );
+    const claim = {
+      projectId: p.id,
+      expectedRevision: created.revision,
+      requestId: crypto.randomUUID(),
+      action: { type: "claim", id, worker: { kind: "Human", name: "Sam" } },
+    };
+    const claimed = store.work(claim, "client1");
+    expect(workspace(claimed).items.get(id)?.worker?.name).toBe("Sam");
+    expect(() =>
+      store.work(
+        { ...claim, expectedRevision: claimed.revision, requestId: crypto.randomUUID() },
+        "client2",
+      ),
+    ).toThrow();
+  } finally {
+    store.close();
+  }
+});
+const worker = { kind: "Agent", name: "Builder" } as const;
+const reviewer = { kind: "Human", name: "Alex" } as const;
+function command(p: Project, action: WorkInput) {
+  return workCommand.parse({
+    projectId: p.id,
+    requestId: crypto.randomUUID(),
+    expectedRevision: p.revision,
+    action,
+  });
+}
+const now = new Date(2026, 2, 14, 12);
+function fixture() {
+  const fields = { title: "Test" };
+  return project.parse({
+    ...fields,
+    id: "sample",
+    revision: 1,
+    history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: now.toISOString() }],
+  });
+}
+test("independent SQLite clients race one revision, then replay and restore the winner", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "work-race-"));
+  const path = join(dir, "catalog.sqlite");
+  const db = await openCatalog(path);
+  const runners: Worker[] = [];
+  try {
+    const p = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Demo" },
+    });
+    const create = command(p, { type: "create", fields: { kind: "Issue", title: "Check" } });
+    const saved = db.work(create, "owner");
+    const module = join(dir, "catalog.cjs");
+    buildSync({
+      entryPoints: ["packages/sqlite/index.ts"],
+      bundle: true,
+      platform: "node",
+      outfile: module,
+    });
+    const commands = [worker, reviewer].map((worker) =>
+      command(saved, { type: "claim", id: create.requestId, worker }),
+    );
+    const gate = new Int32Array(new SharedArrayBuffer(4));
+    const results = await Promise.all(
+      commands.map(
+        (cmd, i) =>
+          new Promise<string>((resolve, reject) => {
+            const thread = new Worker(
+              `
+ const {parentPort,workerData:d}=require("node:worker_threads")
+ require(d.module).openCatalog(d.path).then(db=>{
+ Atomics.add(d.gate,0,1)
+ Atomics.notify(d.gate,0)
+ if(Atomics.wait(d.gate,0,1,5000)==="timed-out")throw Error("Race timed out")
+ try{db.work(d.cmd,d.client);parentPort.postMessage("won")}
+ catch(e){parentPort.postMessage(e.message)}
+ finally{db.close()}
+ })
+ `,
+              { eval: true, workerData: { module, path, gate, cmd, client: String(i) } },
+            );
+            runners.push(thread);
+            thread.on("message", resolve);
+            thread.on("error", reject);
+          }),
+      ),
+    );
+    expect([...results].sort()).toEqual(["Conflict", "won"]);
+    const i = results.indexOf("won");
+    const won = db.get(p.id);
+    if (!won) throw Error("Missing project");
+    expect(won.revision).toBe(3);
+    expect(db.work(commands[i], String(i))).toEqual(won);
+    expect(() => db.work(commands[i], String(1 - i))).toThrow("Conflict");
+    const progress = command(won, { type: "progress", id: create.requestId, note: "checkpoint" });
+    expect(() => db.work(progress, String(1 - i))).toThrow("claimed");
+    expect(db.get(p.id)).toEqual(won);
+    const next = db.work(progress, String(i));
+    expect(db.work(commands[i], String(i))).toEqual(won);
+    const destination = join(dir, "copy");
+    restoreBackup(await saveBackup(path), destination);
+    const copy = await openCatalog(join(destination, "catalog.sqlite"));
+    try {
+      expect(copy.get(p.id)).toEqual(next);
+    } finally {
+      copy.close();
+    }
+  } finally {
+    await Promise.all(runners.map((w) => w.terminate()));
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 20000);
+test("dependency guards, role separation, activity, handoff, review and lease recovery", () => {
+  let p = fixture();
+  function act(input: WorkInput, client = "a", at = now) {
+    const cmd = command(p, input);
+    p = applyWork(p, cmd, client, at);
+    return cmd.requestId;
+  }
+  const first = { kind: "Issue", title: "Prerequisite" } as const;
+  const req = act({ type: "create", fields: first });
+  const fields = {
+    kind: "Subtask",
+    title: "Build",
+    dependencies: [req],
+    parent: req,
+    assignee: reviewer,
+    reviewer: worker,
+  } as const;
+  const child = act({ type: "create", fields: { ...fields, dependencies: [req] } });
+  expect(() => act({ type: "claim", id: child, worker })).toThrow("blocked");
+  expect(() => act({ type: "edit", id: req, fields: { ...first, parent: child } })).toThrow(
+    "cycle",
+  );
+  expect(() => act({ type: "edit", id: req, fields: { ...first, dependencies: [child] } })).toThrow(
+    "cycle",
+  );
+  expect(() =>
+    act({ type: "edit", id: req, fields: { ...first, dependencies: [crypto.randomUUID()] } }),
+  ).toThrow("invalid");
+  act({ type: "edit", id: req, fields: { ...first, stage: "Done" } });
+  act({ type: "claim", id: child, worker });
+  expect(() => act({ type: "edit", id: req, fields: first })).toThrow("blocked");
+  act({ type: "progress", id: child, note: "Ready" });
+  act({ type: "review", id: child, note: "Verified" });
+  act({ type: "handoff", id: child, note: "Publish", worker: reviewer });
+  expect(() => act({ type: "release", id: child })).toThrow("expired");
+  act({ type: "claim", id: child, worker: reviewer }, "b");
+  act({ type: "release", id: child }, "b");
+  act({ type: "claim", id: child, worker });
+  const expiry = new Date(+now + leaseMs);
+  expect(() => act({ type: "progress", id: child, note: "Late" }, "a", expiry)).toThrow("expired");
+  act({ type: "claim", id: child, worker: reviewer }, "b", expiry);
+  expect(workspace(p).items.get(child)).toMatchObject({
+    lease: { client: "b" },
+    assignee: reviewer,
+    reviewer: worker,
+    worker: reviewer,
+  });
+});
+test("knowledge sources point to immutable revisions", () => {
+  const p = fixture();
+  const fields = { title: "Cable", body: "First", kind: "Decision", source: 1 } as const;
+  const cmd = command(p, { type: "document", fields });
+  const next = applyWork(p, cmd, "a", now);
+  const edited = applyWork(
+    next,
+    command(next, {
+      type: "document",
+      id: cmd.requestId,
+      fields: { ...fields, body: "Second", source: 2 },
+    }),
+    "a",
+    now,
+  );
+  expect(workspace(edited).documents.get(cmd.requestId)?.body).toBe("Second");
+  expect(edited.history[1]?.work).toMatchObject({ document: fields });
+  expect(() =>
+    applyWork(p, command(p, { type: "document", fields: { ...fields, source: 2 } }), "a", now),
+  ).toThrow("invalid");
+});
+test("calendar queue prioritizes due dates and stale projects, snooze persists as a calendar date", () => {
+  const base = fixture();
+  const stale = {
+    ...base,
+    id: "stale",
+    history: base.history.map((h) => ({ ...h, at: new Date(2026, 1, 12).toISOString() })),
+  };
+  const due = { ...base, id: "due", revisitDate: localDay(now) };
+  const future = { ...base, id: "future", revisitDate: localDay(now, 2) };
+  const late = { ...base, id: "late", revisitDate: localDay(now, -1) };
+  expect(revisit([base, future, stale, late, due], now).map((r) => r.reason)).toEqual([
+    "Overdue",
+    "Today",
+    "Stale",
+    "Upcoming",
+    "Recent",
+  ]);
+  const later = applyWork(
+    due,
+    command(due, { type: "snooze", date: localDay(now, 7) }),
+    "owner",
+    now,
+  );
+  expect(revisit([later, future], now).map((r) => r.project.id)).toEqual(["future", "due"]);
+});
