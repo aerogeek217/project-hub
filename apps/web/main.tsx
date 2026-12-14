@@ -1,4 +1,5 @@
 import type { PlanningEntry } from "../../packages/contracts/planning";
+import { issueStandard } from "../../packages/core/standard";
 import { ClientAccess } from "./ClientAccess";
 import { DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
@@ -7,6 +8,7 @@ import { describeLaunch, Launches } from "./Launches";
 import { OperationsView } from "./Operations";
 import { type Destination, Planning } from "./Planning";
 import { Queue } from "./Queue";
+import { Shortcuts } from "./Shortcuts";
 import { Workspace } from "./Workspace";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
@@ -123,9 +125,18 @@ function Detail({
               </div>
             )}
             <Draft key={project.revision} project={project} update={update} />
+            {!demo && <Shortcuts project={project} />}
             <Locations project={project} update={update} />
             <Launches project={project} update={update} />
             <Repository key={JSON.stringify(project.locations)} project={project} update={update} />
+            <details className="locations">
+              <summary>Agent issue standard</summary>
+              <ol>
+                {issueStandard.split("\n").map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ol>
+            </details>
             {!demo && <ClientAccess project={project} update={update} />}
             {!!project.history.length && (
               <details>

@@ -27,6 +27,7 @@ import { adapters } from "../../packages/inference";
 import { openChannel } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
+import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
 import { discoverySession, inspectTask } from "./discovery";
@@ -86,6 +87,36 @@ app
       )
         throw Error("Invalid caller");
     }
+    const shortcuts = shortcutSession(app.getPath("userData"), store.get);
+    ipcMain.handle("portfolio:shortcut", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1 || smoke || process.platform !== "win32")
+        return { status: "unavailable", items: [] };
+      return shortcuts(args[0], {
+        authorize: () => authorize(event),
+        async choose() {
+          const result = await dialog.showOpenDialog(win, {
+            title: "Choose a trusted application",
+            properties: ["openFile", "dontAddToRecent"],
+            filters: [{ name: "Windows applications", extensions: ["exe"] }],
+          });
+          authorize(event);
+          return result.canceled ? undefined : result.filePaths[0];
+        },
+        async confirm(detail) {
+          const choice = await dialog.showMessageBox(win, {
+            type: "question",
+            message: "Application shortcut",
+            detail,
+            buttons: ["Cancel", "Confirm"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          authorize(event);
+          return choice.response === 1;
+        },
+      });
+    });
     ipcMain.handle("portfolio:operate", async (event, ...args) => {
       authorize(event);
       const req = operationRequest.safeParse(args[0]);
@@ -215,7 +246,9 @@ app
             JSON.stringify(p.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
             p.id,
             "Shares the project title and work list, including titles and dependency IDs.",
-            action.write ? "Allows claims, progress, review, handoff and release." : "Read only.",
+            action.write
+              ? "Shares work descriptions and recent activity notes. Allows issue creation, claims, progress, review, handoff and release."
+              : "Read only.",
             "Replaces any existing grant. Anyone with the token can use it. Clipboard history or sync may retain it. Paste only into trusted local client settings.",
           ].join("\n\n"),
           buttons: ["Cancel", "Copy grant"],
@@ -343,6 +376,7 @@ app
         if(window.require)return false
         const request={version:2,requestId:crypto.randomUUID(),expectedRevision:0,fields:{title:"Smoke"}}
         const {project}=await window.portfolio.save(request)
+        if((await window.portfolio.shortcut({type:"list"})).status!=="unavailable")return false
         const ops=await window.portfolio.operate({projectId:project.id,projectRevision:1,expected:0,action:{type:"read"}})
         if(!ops.ok||ops.data.revision!==0)return false
         const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated",brief:"Test context"}})

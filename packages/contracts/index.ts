@@ -120,7 +120,9 @@ export const discoveryResult = z.discriminatedUnion("kind", [
 export type DiscoveryResult = z.infer<typeof discoveryResult>;
 
 import type { OperationRequest, OperationResult } from "./operations";
+import type { Shortcut, ShortcutResult } from "./shortcuts";
 export interface Portfolio {
+  shortcut(input: Shortcut): Promise<ShortcutResult>;
   operate(input: OperationRequest): Promise<OperationResult>;
   discover(input: Discovery): Promise<DiscoveryResult>;
   planning(): Promise<PlanningEntry[]>;

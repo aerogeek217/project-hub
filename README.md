@@ -160,3 +160,7 @@ The Verify and package workflow runs on PRs, main pushes and manual dispatch. Th
 ## Design and contribution
 
 Start with [vision](VISION.md), [requirements](REQUIREMENTS.md), [roadmap](ROADMAP.md), [backlog](BACKLOG.md) and [contributor guidance](AGENTS.md). See [architecture](ARCHITECTURE.md), [data model](DATA_MODEL.md), [local API](API_SPEC.md), [UX](UX_SPEC.md), [security](SECURITY.md), [tools](TOOL_SPEC.md), [pipelines](PIPELINE_SPEC.md) and [decision records](docs/adr).
+
+## Working with a harness
+
+Use **Agent issue standard** and **CLI and MCP access** in a project. See [client setup and issue rules](CLIENTS.md). Use **Application shortcuts** in Windows to register a trusted .exe. Review the full application path and optional linked folder before every launch. After an application update, remove and register its shortcut again.

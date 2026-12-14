@@ -68,3 +68,5 @@ portfolio.operate accepts projectId, projectRevision, expected operations revisi
 Schema 11 adds optional steps on start, automate for graph runs, resume and evaluate with exact baseline and candidate digests. A stale cancellation can stop scheduling for its specific run. All other mutations require the current operations revision.
 
 Schema 12 adds a team action with open, delegate, handoff, override, revoke and publish commands. The owner resolves role, project, grant, remaining budget and stage. Publication returns the updated project alongside operations. Neither the CLI nor MCP can issue these commands.
+
+The client now includes standard, inspect and issue. Review requires note, evidence, verification and remaining. See CLIENTS.md. The Windows-only shortcut bridge lists, adds via native picker, removes or opens by stored UUID. Open also checks project revision and optional location UUID. No arbitrary path or argv is accepted.

@@ -72,3 +72,7 @@ Treat manifest names and provenance as claims. The desktop accepts typed command
 ## Local teams
 
 The planner and reviewer are fixed local routines. Their grants do not authorize operating-system actions, network access, tool invocation or project writes. Scope inputs to the explicit goal or handed-off draft. Only the owner can approve publication. A revoked or expired assignment cannot publish. A new owner edit invalidates prior review. Public grant identifiers in the audit are labels only. Restoring a snapshot can roll back local budgets and revocations. Never use them for paid or external work.
+
+## Harness issue tracking and shortcuts
+
+A work grant can inspect issue text and recent activity and create To do issues. Revoke before changing harnesses. Keep private data out of issue text. Every application shortcut requires a native picker and fresh consent. Only choose trusted applications and folders. The program can read, write and make network requests as the Windows user. A digest does not authenticate publishers. See ADR 0016.

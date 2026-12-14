@@ -5,9 +5,18 @@ const write = { id, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
+  standard: z.strictObject({}),
+  inspect: z.strictObject({ id }),
+  issue: z.strictObject({
+    expectedRevision: write.expectedRevision,
+    title: z.string().trim().min(1).max(160),
+    scope: note,
+    acceptance: note,
+    dependencies: id.array().max(64),
+  }),
   claim: z.strictObject(write),
   progress: z.strictObject({ ...write, note }),
-  review: z.strictObject({ ...write, note }),
+  review: z.strictObject({ ...write, note, evidence: note, verification: note, remaining: note }),
   handoff: z.strictObject({
     ...write,
     note,
