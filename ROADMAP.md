@@ -13,3 +13,7 @@
 | 8 · Intelligence | O01 | Demonstrate bounded orchestration with owner override, review and audit. |
 
 S01–S03 apply throughout. Keep specs, ADRs and backlog in Git through Phase 3. Once the tracker and AI interfaces pass their gates, import stable IDs, verify issue counts, links and exports, then manage daily work in Project Hub. Retain versioned specs and periodic portable snapshots in Git without personal data.
+
+## Direction after Phase 8
+
+Plan and implement in an external harness. Use Project Hub to own issues, evidence and review. Expose applications as generic approved shortcuts. Restrict live inference to Hub organization and previews. Git monitoring is read-only. Keep paid access optional and preserve offline workflows.

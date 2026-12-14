@@ -114,7 +114,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(6);
+        expect(rows[1].result.tools).toHaveLength(9);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {
@@ -122,6 +122,9 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           ok: true,
           title: mode,
           items: [{ id }],
+        });
+        expect(await run(read.secret, "standard", {})).toMatchObject({
+          standard: expect.stringContaining("Only the owner marks Done"),
         });
         const claim = { id, requestId: crypto.randomUUID(), expectedRevision: 2 };
         expect(await run(read.secret, "claim", claim)).toMatchObject({ reason: "forbidden" });
@@ -154,3 +157,58 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
     rmSync(dir, { force: true, recursive: true });
   }
 }, 30000);
+
+test("harness issue standard requires scope, acceptance, claim and review evidence", async () => {
+  const db = await openCatalog(":memory:");
+  try {
+    const project = db.save({
+      version: 2,
+      expectedRevision: 0,
+      requestId: crypto.randomUUID(),
+      fields: { title: "Test" },
+    });
+    const grant = { projectId: project.id, client: "fixture", write: true };
+    const call = (
+      operation: string,
+      payload: unknown,
+      write = true,
+      requestId = crypto.randomUUID(),
+    ) => dispatch(db, { ...grant, write }, { operation, schemaVersion: 1, requestId, payload });
+    const issue = {
+      expectedRevision: 1,
+      title: "Measure panel",
+      scope: "Check dimensions",
+      acceptance: "Report width and height",
+      dependencies: [],
+    };
+    expect(call("issue", issue, false)).toMatchObject({ reason: "forbidden" });
+    expect(call("issue", { ...issue, acceptance: " " })).toMatchObject({ reason: "invalid" });
+    const id = crypto.randomUUID();
+    expect(call("issue", issue, true, id)).toMatchObject({ id, revision: 2 });
+    expect(call("issue", issue, true, id)).toMatchObject({ id, revision: 2 });
+    expect(call("inspect", { id }, false)).toMatchObject({ reason: "forbidden" });
+    expect(call("inspect", { id })).toMatchObject({
+      description: expect.stringContaining(issue.acceptance),
+    });
+    expect(call("claim", { id, expectedRevision: 2 })).toMatchObject({ revision: 3 });
+    expect(call("review", { id, expectedRevision: 3, note: "done" })).toMatchObject({
+      reason: "invalid",
+    });
+    expect(
+      call("review", {
+        id,
+        expectedRevision: 3,
+        note: "Measured",
+        evidence: "Report 42",
+        verification: "Both values checked",
+        remaining: "None",
+      }),
+    ).toMatchObject({ revision: 4 });
+    expect(db.get(project.id)?.history.at(-1)?.work).toMatchObject({
+      item: { stage: "Review" },
+      note: expect.stringContaining("Report 42"),
+    });
+  } finally {
+    db.close();
+  }
+});

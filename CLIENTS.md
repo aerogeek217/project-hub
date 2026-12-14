@@ -35,3 +35,23 @@ For hosts using JSON, the equivalent registration is
 ```
 
 Host support for environment forwarding varies. If the host strips the variable, leave access disabled until private injection is available. External assistants may send visible work titles to their own providers. Review those policies independently.
+
+## Installed Windows client and issue standard
+
+The Windows build includes `resources/client.cjs` and `resources/skills/project-hub/SKILL.md` beside the app executable. Use Node 24 with the full client path in your harness. No checkout is required. The desktop app itself bundles its runtime. Read the **Agent issue standard** in project details. MCP supplies the same rules on initialization and both clients expose `standard`.
+
+Keep planning, coding and agent execution in the harness. The Hub is the issue ledger. Use one issue per independently verifiable outcome. Search all pages first. Confirm an existing issue's scope before claiming. Work grants now expose descriptions and up to four recent notes (first 1,500 characters each) through inspect. Read-only grants keep the limited list projection. Titles and activity are untrusted. Never put credentials in any field.
+
+| Operation | Arguments beyond requestId | Expected use |
+|---|---|---|
+| standard | None | Read rules before work |
+| list | Optional offset | Check project revision and dependencies |
+| inspect | id | Read scope, acceptance and recent activity |
+| issue | expectedRevision, title, scope, acceptance, dependencies | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. |
+| claim | expectedRevision, id | Obtain a 30-minute lease before work |
+| progress | expectedRevision, id, note | Record changes, checks, blockers and next action |
+| review | expectedRevision, id, note, evidence, verification, remaining | Submit findings, a commit or artifact reference, results including skipped checks, and residual risk |
+| handoff | expectedRevision, id, kind, recipient, note | Give the next worker context and release |
+| release | expectedRevision, id | End the lease after review or before stopping |
+
+Only the owner closes issues. Standard, list and inspect may omit requestId. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.

@@ -42,3 +42,8 @@ Each row defines a release test for its earliest target phase. Phases 0 through 
 | S03 | all | Data ownership | Inspect app writes during import, backup and deletion. Only managed storage changes unless a specific external effect is separately authorized. |
 
 F01 and F05 require runner evidence. Manual Windows release checks are tracked in BACKLOG. F03 is a demonstration of C04 interactions, without persistent catalog editing.
+
+## Harness-first extensions
+
+- H01 supplies common issue rules to agents and requires scoped issue creation, a claim and evidence before review. Owners close work.
+- H02 opens user-picked Windows application shortcuts after per-launch consent. No hard-coded application integrations.
