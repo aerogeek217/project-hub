@@ -485,3 +485,66 @@ test("written versions preserve pinned instructions, gates and evidence", async 
     await expect(d.locator(".reading")).toContainText(text);
   expect(await d.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 });
+
+test("offline discovery reviews one match, preserves a manual cover and dates GitHub data", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(page.getByText("Pocket Synth")).toBeVisible();
+  await context.setOffline(true);
+  const click = async (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const d = page.getByRole("dialog");
+  const replacement = await page.locator(".art").last().screenshot();
+  await click("Discover");
+  await click("Scan sample folders");
+  await d.getByRole("button", { name: /Desk Lamp/ }).click();
+  await click("Approve render · render.png");
+  await expect(d.locator("img")).toHaveJSProperty("naturalWidth", 960);
+  await click("Close discovery");
+  expect(await page.evaluate(() => localStorage.getItem("hub.demo.v2"))).toBeNull();
+  await click("Discover");
+  await click("Scan sample folders");
+  await d.getByRole("button", { name: /Orbit Planner/ }).click();
+  await click("Suggest category offline");
+  await expect(d.getByLabel("Category")).toHaveValue("");
+  await click("Use Software");
+  await click("Preview · screenshot.png");
+  await expect(d.locator("img")).toHaveJSProperty("naturalWidth", 960);
+  await click("Preview · damaged.png");
+  await expect(d).toContainText("Invalid or oversized");
+  await click("Import selected project");
+  await expect(d).toContainText("Imported Orbit Planner");
+  await click("Close discovery");
+  const card = page.getByRole("button", { name: /Orbit Planner/ });
+  await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 960);
+  const original = await card.locator("img").getAttribute("src");
+  await card.click();
+  await d.getByText("Git and GitHub").click();
+  await click("Check local status");
+  await expect(d).toContainText("main · Changes");
+  await d.getByLabel("Public GitHub repository").fill("demo/sample");
+  await click("Link GitHub");
+  await expect(d.getByText(/Cached ·/)).toBeVisible();
+  await click("Edit project");
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: "manual.png", mimeType: "image/png", buffer: replacement });
+  await click("Save changes");
+  await expect(card.locator("img")).not.toHaveAttribute("src", original ?? "");
+  await click("Discover");
+  await click("Scan sample folders");
+  await expect(d.getByText("Desk Lamp")).toBeVisible();
+  await expect(d.getByText("Orbit Planner")).toHaveCount(0);
+  await click("Close discovery");
+  await context.setOffline(false);
+  await page.reload();
+  await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 960);
+  await expect(card.locator("img")).not.toHaveAttribute("src", original ?? "");
+  await expect(page.getByText("Desk Lamp", { exact: true })).toHaveCount(0);
+  await card.click();
+  await d.getByText("Git and GitHub").click();
+  await expect(d.getByText(/Cached ·/)).toBeVisible();
+  await click("Unlink GitHub");
+  await expect(d.getByText(/Cached ·/)).toHaveCount(0);
+});

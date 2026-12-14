@@ -1,0 +1,88 @@
+import { z } from "zod";
+import { location } from "./locations";
+
+const id = z.uuid();
+export const signal = z.enum([
+  "Git",
+  "JavaScript",
+  "Python",
+  "Rust",
+  "C#",
+  "CAD",
+  "3D",
+  "PCB",
+  "Arduino",
+  "Readme",
+  "Photos",
+]);
+export const candidate = z.strictObject({
+  location,
+  title: z.string().min(1).max(160),
+  signals: signal.array(),
+  images: z
+    .array(
+      z.strictObject({
+        id,
+        name: z.string().min(1).max(255),
+        kind: z.enum(["Cover", "Screenshot", "Render", "Image"]),
+        size: z.int().positive().max(8388608),
+        identity: z.string(),
+      }),
+    )
+    .max(8),
+});
+export const report = z.strictObject({
+  items: candidate.array().max(100),
+  limited: z.boolean(),
+  skipped: z.int().nonnegative(),
+});
+export const selection = z.strictObject({
+  title: z.string().trim().min(1).max(160),
+  category: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .regex(/^[^,\r\n]+$/)
+    .optional(),
+  cover: z
+    .strictObject({ digest: z.string().regex(/^[a-f0-9]{64}$/), jpeg: z.string().max(700000) })
+    .optional(),
+});
+export const repoName = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/)
+  .refine((s) => ![".", ".."].includes(s.split("/")[1] ?? ""));
+export const remote = z.strictObject({
+  repo: repoName,
+  branch: z.string().min(1).max(255),
+  stars: z.int().nonnegative(),
+  issues: z.int().nonnegative(),
+  at: z.iso.datetime(),
+});
+export const status = z.strictObject({
+  branch: z.string(),
+  state: z.enum(["Clean", "Changes", "Unknown"]),
+});
+const target = { projectId: z.string().min(1), revision: z.int().positive() };
+export const discovery = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("scan") }),
+  z.strictObject({ action: z.literal("discard") }),
+  z.strictObject({
+    action: z.literal("image"),
+    candidateId: id,
+    imageId: id,
+    approveRender: z.boolean(),
+  }),
+  z.strictObject({ action: z.literal("import"), candidateId: id, selection }),
+  z.strictObject({ action: z.literal("status"), ...target, locationId: id }),
+  z.strictObject({ action: z.literal("sync"), ...target, repo: repoName }),
+  z.strictObject({ action: z.literal("unlink"), ...target }),
+]);
+export type Discovery = z.infer<typeof discovery>;
+export type Candidate = z.infer<typeof candidate>;
+export type Report = z.infer<typeof report>;
+export type Selection = z.infer<typeof selection>;
+export type Signal = z.infer<typeof signal>;
+export type Remote = z.infer<typeof remote>;
+export type Status = z.infer<typeof status>;

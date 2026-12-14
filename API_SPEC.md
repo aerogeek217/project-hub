@@ -56,3 +56,7 @@ See [client setup](CLIENTS.md). Both transports forward schemaVersion 1, operati
 | handoff | note, recipient and kind (Human or Agent) |
 
 CLI status 0 indicates success, 2 invalid input, 3 forbidden, 4 unavailable or expired grant, 5 domain or storage error. MCP uses newline-delimited JSON-RPC initialization, ping, tools/list and tools/call. Tool results are JSON text with isError on denial or failure. Protocol errors use -32700, -32600, -32601, -32602 or -32002. Requests are limited to 32,768 characters per line. The owner connection times out after five seconds. Never assume a timeout means a write failed.
+
+## Discovery
+
+The desktop portfolio.discover bridge accepts one strict tagged command from the bundled main frame. Scan opens the native picker. Image uses candidate and image UUIDs. Import accepts a candidate UUID, title, optional category and optional normalized cover. Discard clears the review. Status requires project ID, revision and Git location ID. Sync requires project ID, revision and public owner/name. Unlink requires only the project target and revision. No command accepts a source path, remote URL or credential. Return a scan report, selected bytes, local status, updated project, discard acknowledgment or a fixed error. See packages/contracts/discovery.ts and ADR 0012.

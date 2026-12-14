@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { change, fields, type Project, project } from "../contracts";
+import type { Remote, Selection } from "../contracts/discovery";
 import { launchEvent } from "../contracts/launches";
 import { type Location, locationAction } from "../contracts/locations";
 import { planningCommand, planningEntry } from "../contracts/planning";
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
+import { imported, recordRemote } from "../core/discovery";
 import { applyLaunch } from "../core/launches";
 import { applyLocation, updateList } from "../core/locations";
 import { preparePlan, replayPlan } from "../core/planning";
@@ -95,11 +97,13 @@ function migrate(db: DatabaseSync, version: number) {
  UNIQUE(projectId,platform,device,fileId),UNIQUE(projectId,platform,path),UNIQUE(projectId,position)
  ) STRICT; PRAGMA user_version=4;`);
   if (version < 7) db.exec(ledgerSchema);
-  db.exec(`CREATE TABLE planning(
+  if (version < 8)
+    db.exec(`CREATE TABLE planning(
  position INTEGER PRIMARY KEY,requestId TEXT NOT NULL UNIQUE,record TEXT NOT NULL,
  promotedIdea TEXT UNIQUE,projectId TEXT UNIQUE REFERENCES project(id)
  ) STRICT; PRAGMA user_version=8;`);
 
+  db.exec("PRAGMA user_version=9");
   for (const { id, category, ...row } of legacy) {
     const after = fields.parse({ ...row, categories: [category] });
     const initial = {
@@ -123,12 +127,12 @@ export async function openCatalog(path: string) {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 8)
+    if (typeof initial === "number" && initial >= 1 && initial < 9)
       await saveBackup(path, "migration");
     transaction(db, () => {
       const v = version();
-      if (typeof v === "number" && v >= 0 && v < 8 && v === initial) migrate(db, v);
-      else if (v !== 8) throw Error("Unsupported catalog version");
+      if (typeof v === "number" && v >= 0 && v < 9 && v === initial) migrate(db, v);
+      else if (v !== 9) throw Error("Unsupported catalog version");
     });
     // Aggregate ordered children in SQLite so loading the portfolio costs one
     // statement regardless of the number of projects. Validate at the boundary.
@@ -146,6 +150,33 @@ export async function openCatalog(path: string) {
         (SELECT json_group_array(json(record) ORDER BY revision)
           FROM history h WHERE h.projectId=p.id) history
       FROM project p`;
+    // Read only the four identity columns once per review. No project history crosses IPC.
+    function linkedLocations() {
+      const identities = new Set<string>(),
+        paths = new Set<string>();
+      function keys(r: Pick<Location, "platform" | "path" | "device" | "fileId">) {
+        return [
+          JSON.stringify([r.platform, r.device, r.fileId]),
+          JSON.stringify([r.platform, r.platform === "win32" ? r.path.toLowerCase() : r.path]),
+        ] as const;
+      }
+      for (const row of db
+        .prepare("SELECT platform,path,device,fileId FROM project_location")
+        .iterate()) {
+        const [id, path] = keys({
+          platform: String(row.platform),
+          path: String(row.path),
+          device: String(row.device),
+          fileId: String(row.fileId),
+        });
+        identities.add(id);
+        paths.add(path);
+      }
+      return (r: Location) => {
+        const [id, path] = keys(r);
+        return identities.has(id) || paths.has(path);
+      };
+    }
     const byId = db.prepare(`${query} WHERE p.id=?`);
     const portfolio = db.prepare(`${query} ORDER BY p.title,p.id`);
     function unpack(row: Record<string, unknown>) {
@@ -215,6 +246,35 @@ export async function openCatalog(path: string) {
             entry.projectId ?? null,
           );
           return entry;
+        });
+      },
+      linkedLocations,
+      importCandidate(r: Location, input: Selection) {
+        return transaction(db, () => {
+          if (linkedLocations()(r)) throw new Conflict();
+          const { initial, linked: next } = imported(r, input, new Date().toISOString());
+          persist(db, initial, null, null);
+          persist(db, next, null, null);
+          db.prepare("INSERT INTO project_location VALUES(?,?,?,?,?,?,?,?,?)").run(
+            r.id,
+            next.id,
+            0,
+            r.kind,
+            r.path,
+            r.platform,
+            r.rootDevice,
+            r.device,
+            r.fileId,
+          );
+          if (input.cover) writeCover(path, next.cover, input.cover.jpeg);
+          return next;
+        });
+      },
+      recordRemote(id: string, revision: number, value: Remote | null) {
+        return transaction(db, () => {
+          const next = recordRemote(get(id), revision, value, new Date().toISOString());
+          persist(db, next, null, null);
+          return next;
         });
       },
       ledger: budget(db),

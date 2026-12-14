@@ -1,6 +1,8 @@
 # Data model
 
-## Implemented schema v8
+## Implemented schema v9
+
+Version 9 adds the optional github field to the history event. Absence leaves the current link unchanged. An object is a timestamped public repository snapshot and null removes the current link. Existing records need no rewrite. Discovery candidates are ephemeral. Confirmed imports use ordinary creation and location events. See [ADR 0012](docs/adr/0012-discovery.md).
 
 The source of truth is packages/sqlite/index.ts. Desktop owns catalog.sqlite in the Electron profile. Smoke and default service use memory. A schema 1 open takes an online snapshot, rebuilds in a transaction, maps single categories into memberships, records a Migration event and verifies integrity. A v2 open backs up then adds nullable cover in a transaction. Opening v3 takes a snapshot before adding the location table. Existing projects start with no links. Invalid legacy values abort and preserve the original. Unknown versions fail closed.
 

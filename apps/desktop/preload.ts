@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { Portfolio } from "../../packages/contracts";
 
 const api: Portfolio = {
+  discover: (input) => ipcRenderer.invoke("portfolio:discover", input),
   planning: () => ipcRenderer.invoke("portfolio:planning"),
   plan: (input) => ipcRenderer.invoke("portfolio:plan", input),
   draft: (input) => ipcRenderer.invoke("portfolio:draft", input),

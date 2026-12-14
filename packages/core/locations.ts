@@ -13,7 +13,7 @@ export function sameDirectory(left: Location, right: Location) {
     left.platform === right.platform && left.device === right.device && left.fileId === right.fileId
   );
 }
-function duplicate(a: Location, b: Location) {
+export function duplicate(a: Location, b: Location) {
   if (a.platform !== b.platform) return false;
   return (
     sameDirectory(a, b) ||

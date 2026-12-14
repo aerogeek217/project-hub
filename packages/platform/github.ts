@@ -1,0 +1,53 @@
+import { remote, repoName } from "../contracts/discovery";
+
+async function metadata(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) throw Error("Empty response");
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 131072) throw Error("Oversized response");
+      chunks.push(value);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString());
+  } finally {
+    await reader.cancel();
+  }
+}
+export async function github(input: string, request: typeof fetch = fetch) {
+  const repo = repoName.parse(input);
+  try {
+    const response = await request(`https://api.github.com/repos/${repo}`, {
+      redirect: "error",
+      credentials: "omit",
+      signal: AbortSignal.timeout(10000),
+      headers: { "User-Agent": "Project-Hub", Accept: "application/vnd.github+json" },
+    });
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      if (
+        response.status === 429 ||
+        response.headers.get("x-ratelimit-remaining") === "0" ||
+        response.headers.has("retry-after")
+      )
+        return "limited";
+      return [401, 403, 404].includes(response.status) ? "denied" : "offline";
+    }
+    const data = await metadata(response);
+    if (data.full_name.toLowerCase() !== repo.toLowerCase() || data.private !== false)
+      return "denied";
+    return remote.parse({
+      repo,
+      branch: data.default_branch,
+      issues: data.open_issues_count,
+      stars: data.stargazers_count,
+      at: new Date().toISOString(),
+    });
+  } catch {
+    return "offline";
+  }
+}

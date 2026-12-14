@@ -58,3 +58,9 @@ The only available adapters are credential-free simulations. No external disclos
 ## Planning
 
 Store source citations, transcripts and step instructions as untrusted plaintext. Never fetch a source, run a step or grant authority based on a remembered gate. The project work grant excludes the planning journal. Promoting creates ordinary project and issue titles that become visible if that project is later shared. Protect planning.json and backups as private data.
+
+## Discovery and repositories
+
+An explicit folder picker grants a bounded scan. Discovered scripts, manifests and Git configuration never execute. Do not scan hostile, concurrently modified or network-mounted trees. Identity checks cannot exclude every race, mount or drive remapping. Reading files can affect filesystem access times. All previews are untrusted and only raster derivatives enter managed storage.
+
+Git status reads local file contents only after confirmation. GitHub refresh discloses the entered public repository name, IP and normal HTTP metadata to GitHub. Native consent covers one request. No redirects, source upload, API token, provider call or new CLI grant. Repository names and dated statistics persist in history, backups and plaintext exports after unlink. See [ADR 0012](docs/adr/0012-discovery.md).

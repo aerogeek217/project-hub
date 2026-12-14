@@ -1,5 +1,6 @@
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { ClientAccess } from "./ClientAccess";
+import { DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -118,6 +119,7 @@ function Detail({
             <Draft key={project.revision} project={project} update={update} />
             <Locations project={project} update={update} />
             <Launches project={project} update={update} />
+            <Repository key={JSON.stringify(project.locations)} project={project} update={update} />
             {!demo && <ClientAccess project={project} update={update} />}
             {!!project.history.length && (
               <details>
@@ -130,6 +132,9 @@ function Detail({
                       <small>
                         {item.actor} · {new Date(item.at).toLocaleString()} · v{item.revision}
                       </small>
+                      {item.github !== undefined && (
+                        <p>{item.github ? `GitHub · ${item.github.repo}` : "GitHub unlinked"}</p>
+                      )}
                       {item.work && <p>{summary(item)}</p>}
                       {item.launch && <p>{describeLaunch(item.launch)}</p>}
                       {item.location && (
@@ -177,6 +182,7 @@ function App() {
   const [projects, setProjects] = useState<Project[]>();
   const [entries, setEntries] = useState<PlanningEntry[]>();
   const [planning, showPlanning] = useState<Destination>();
+  const [discovering, showDiscovery] = useState(false);
   const [queue, showQueue] = useState(false);
   const [failed, setFailed] = useState(false);
   const [query, search] = useState("");
@@ -212,7 +218,7 @@ function App() {
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (selected || editing || queue || planning || e.isComposing) return;
+      if (selected || editing || queue || planning || discovering || e.isComposing) return;
       if (
         ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") ||
         (e.key === "/" && e.target !== input.current)
@@ -224,7 +230,7 @@ function App() {
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [selected, editing, queue, planning]);
+  }, [selected, editing, queue, planning, discovering]);
   const selectors = [
     ["category", "categories", index.categories],
     ["tag", "tags", index.tags],
@@ -308,6 +314,11 @@ function App() {
             ))}
           </nav>
           <div className="actions">
+            {projects && (
+              <button type="button" onClick={() => showDiscovery(true)}>
+                Discover
+              </button>
+            )}
             {entries && (
               <>
                 <button type="button" onClick={() => showPlanning({ tab: "Ideas" })}>
@@ -412,6 +423,15 @@ function App() {
           <button type="button" className="more" onClick={() => setLimit(limit + 24)}>
             Show more ({visible.length - limit} remaining)
           </button>
+        )}
+        {discovering && (
+          <DiscoveryView
+            close={() => showDiscovery(false)}
+            add={(project) => {
+              reset();
+              setProjects((old) => [project, ...(old ?? [])]);
+            }}
+          />
         )}
         {planning && entries && (
           <Planning

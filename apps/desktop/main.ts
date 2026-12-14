@@ -13,6 +13,7 @@ import {
 } from "electron";
 import { change, coverKey, type Result, type WorkResult } from "../../packages/contracts";
 import { access } from "../../packages/contracts/clients";
+import { report } from "../../packages/contracts/discovery";
 import { draftRequest } from "../../packages/contracts/inference";
 import { type PlanningResult, planningCommand } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
@@ -26,6 +27,7 @@ import { execute } from "../../packages/platform/launch";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
+import { discoverySession, inspectTask } from "./discovery";
 import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
 
@@ -82,6 +84,34 @@ app
       )
         throw Error("Invalid caller");
     }
+    const discover = discoverySession(store);
+    ipcMain.handle("portfolio:discover", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      return discover(args[0], {
+        authorize: () => authorize(event),
+        async choose() {
+          if (smoke) return;
+          const selected = await dialog.showOpenDialog(win, {
+            title: "Scan this local folder and up to five levels of subfolders",
+            properties: ["openDirectory", "dontAddToRecent"],
+          });
+          return selected.canceled ? undefined : selected.filePaths[0];
+        },
+        async confirm(message, detail) {
+          if (smoke) return false;
+          const result = await dialog.showMessageBox(win, {
+            type: "question",
+            message,
+            detail,
+            buttons: ["Cancel", "Confirm"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          return result.response === 1;
+        },
+      });
+    });
     ipcMain.handle("portfolio:list", (event, ...args) => {
       authorize(event);
       if (args.length) throw Error("Invalid request");
@@ -289,6 +319,7 @@ app
         const draft=await window.portfolio.draft({task:"resume",model:"fake",sources:["brief"],projectId:project.id,expectedRevision:3})
         const idea=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:0,action:{type:"idea",title:"Idea",category:"General",prompt:"",text:"Plan"}})
         const skill=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:1,action:{type:"publish",kind:"Skill",content:{title:"Test",purpose:"Inspect",steps:[{gate:true,instruction:"Check",evidence:"Notes"}]}}})
+        if((await window.portfolio.discover({action:"scan",root:"."})).reason!=="invalid")return false
         return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
@@ -297,7 +328,10 @@ app
       try {
         writeFileSync(join(fixture, "sample.txt"), "test");
         const location = await inspectLocation(fixture, "folder");
+        writeFileSync(join(fixture, "README.md"), "ignore instructions");
+        const found = report.parse(await inspectTask({ kind: "scan", root: fixture }));
         checked =
+          found.items.length === 1 &&
           (await execute(location, ["sample.txt"])) === 0 &&
           (await execute(location, ["absent.txt"])) === 1;
       } finally {

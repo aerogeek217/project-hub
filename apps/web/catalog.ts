@@ -184,3 +184,114 @@ export async function submitWork(p: Project, action: WorkInput): Promise<WorkRes
     };
   }
 }
+
+import { type DiscoveryResult, discoveryResult } from "../../packages/contracts";
+import { type Candidate, type Discovery, discovery } from "../../packages/contracts/discovery";
+import { imported, recordRemote } from "../../packages/core/discovery";
+import { duplicate } from "../../packages/core/locations";
+
+function sampleMatch(title: string, git: boolean): Candidate {
+  const uuid = () => crypto.randomUUID();
+  return {
+    title,
+    location: {
+      id: uuid(),
+      device: "4",
+      rootDevice: "4",
+      platform: "win32",
+      path: `D:\\Ideas\\${title}`,
+      kind: git ? "git" : "folder",
+      fileId: git ? "820" : "821",
+    },
+    signals: git ? ["Git", "JavaScript"] : ["CAD", "3D"],
+    images: [
+      {
+        id: uuid(),
+        name: git ? "screenshot.png" : "render.png",
+        kind: git ? "Screenshot" : "Render",
+        identity: "sample",
+        size: 1024,
+      },
+      { id: uuid(), name: "damaged.png", kind: "Image", identity: "damaged", size: 3 },
+    ],
+  };
+}
+const examples = [sampleMatch("Orbit Planner", true), sampleMatch("Desk Lamp", false)];
+export async function discover(input: Discovery): Promise<DiscoveryResult> {
+  try {
+    const cmd = discovery.parse(input);
+    if (!demo) return discoveryResult.parse(await window.portfolio?.discover(cmd));
+    const { projects } = readDemo();
+    const now = new Date().toISOString();
+    switch (cmd.action) {
+      case "discard":
+        return { kind: "discard" };
+      case "scan":
+        return {
+          kind: "scan",
+          report: {
+            items: examples.filter(
+              (item) => !projects.some((p) => p.locations.some((l) => duplicate(l, item.location))),
+            ),
+            limited: false,
+            skipped: 1,
+          },
+        };
+      case "status":
+        return { kind: "status", status: { branch: "main", state: "Changes" } };
+      case "image": {
+        const image = examples
+          .find((c) => c.location.id === cmd.candidateId)
+          ?.images.find((i) => i.id === cmd.imageId);
+        if (!image || (image.kind === "Render" && !cmd.approveRender))
+          return { kind: "error", reason: "invalid" };
+        if (image.identity === "damaged") return { kind: "image", bytes: new Uint8Array(3) };
+        const canvas = document.createElement("canvas");
+        canvas.width = 960;
+        canvas.height = 480;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw Error();
+        ctx.fillStyle = "#123e45";
+        ctx.fillRect(0, 0, 960, 480);
+        ctx.translate(480, 240);
+        ctx.strokeStyle = "#8ddfbc";
+        ctx.lineWidth = 4;
+        for (let i = 0; i < 9; i++) {
+          ctx.rotate(Math.PI / 9);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 210, 80, 0, 0, 2 * Math.PI);
+          ctx.stroke();
+        }
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+        if (!blob) throw Error();
+        return { kind: "image", bytes: new Uint8Array(await blob.arrayBuffer()) };
+      }
+      case "import": {
+        const item = examples.find((c) => c.location.id === cmd.candidateId);
+        if (!item || projects.some((p) => p.locations.some((l) => duplicate(l, item.location))))
+          throw new Conflict();
+        const { linked } = imported(item.location, cmd.selection, now);
+        if (cmd.selection.cover)
+          localStorage.setItem(`hub.cover.${linked.cover}`, cmd.selection.cover.jpeg);
+        writeDemo([linked, ...projects]);
+        return { kind: "project", project: linked };
+      }
+      default: {
+        const value =
+          cmd.action === "sync"
+            ? { repo: cmd.repo, branch: "main", at: now, issues: 3, stars: 17 }
+            : null;
+        const project = recordRemote(
+          projects.find((p) => p.id === cmd.projectId),
+          cmd.revision,
+          value,
+          now,
+        );
+        writeDemo(projects.map((p) => (p.id === project.id ? project : p)));
+        return { kind: "project", project };
+      }
+    }
+  } catch (error) {
+    return { kind: "error", reason: error instanceof Conflict ? "changed" : "unsafe" };
+  }
+}
