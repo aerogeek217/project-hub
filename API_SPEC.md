@@ -38,3 +38,16 @@ Version operation envelopes independently from SQLite. Require requestId, operat
 | tools and pipelines | inspect, plan, approve, run, cancel | Only authenticated human UI issues execution approval. CLI and MCP cannot mint their own grants. |
 
 Map invalid input, unsupported version, forbidden, missing, conflict, busy, budget exceeded and internal errors to stable codes with safe message, requestId and retryable flag. Only retry transient reads or idempotent requests. Publish CLI exit-code and MCP error mappings and run the same conformance suite before A04. Prefer local stdio. Any network API needs a new threat review.
+
+## Shipped work clients v1
+
+See [client setup](CLIENTS.md). Both transports forward schemaVersion 1, operation, requestId and payload. Caller scope is assigned by the desktop. One grant addresses one project. Project IDs, actor overrides, lease data and extra fields in tool input are rejected. Each mutation uses requestId as its retry key and requires item id and expectedRevision. Replaying an identical command with the same grant returns its original revision.
+
+| Operation | Additional inputs |
+|---|---|
+| list | Optional offset and requestId. Returns title, project revision, up to 25 work summaries, claim indicators and next offset. Restart if revision changes. |
+| claim, release | None |
+| progress, review | note |
+| handoff | note, recipient and kind (Human or Agent) |
+
+CLI status 0 indicates success, 2 invalid input, 3 forbidden, 4 unavailable or expired grant, 5 domain or storage error. MCP uses newline-delimited JSON-RPC initialization, ping, tools/list and tools/call. Tool results are JSON text with isError on denial or failure. Protocol errors use -32700, -32600, -32601, -32602 or -32002. Requests are limited to 32,768 characters per line. The owner connection times out after five seconds. Never assume a timeout means a write failed.

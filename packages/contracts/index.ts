@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Access, Permission } from "./clients";
 import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 import { type WorkCommand, workEvent } from "./work";
@@ -101,6 +102,7 @@ export const workResult = z.discriminatedUnion("ok", [
 ]);
 export type WorkResult = z.infer<typeof workResult>;
 export interface Portfolio {
+  access(input: Access): Promise<Permission | null>;
   work(input: WorkCommand): Promise<WorkResult>;
   launch(input: LaunchAction): Promise<LaunchResult>;
   manageLocation(input: LocationAction): Promise<LocationResult>;

@@ -2,11 +2,21 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, session } from "electron";
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  dialog,
+  type IpcMainInvokeEvent,
+  ipcMain,
+  session,
+} from "electron";
 import { change, coverKey, type Result, type WorkResult } from "../../packages/contracts";
+import { access } from "../../packages/contracts/clients";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
 import { WorkError } from "../../packages/core/work";
+import { openChannel } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { openCatalog } from "../../packages/sqlite";
@@ -70,6 +80,54 @@ app
       authorize(event);
       if (args.length) throw Error("Invalid request");
       return list(store);
+    });
+    let channel: Awaited<ReturnType<typeof openChannel>> | undefined;
+    let granting = false;
+    app.once("will-quit", () => channel?.close());
+    ipcMain.handle("portfolio:access", async (event, ...args) => {
+      authorize(event);
+      const parsed = access.safeParse(args[0]);
+      if (smoke || args.length !== 1 || !parsed.success) throw Error("Invalid request");
+      const action = parsed.data;
+      if (action.type === "status")
+        return channel && channel.info.expires > Date.now() ? channel.info : null;
+      if (granting) throw Error("Busy");
+      if (action.type === "revoke") {
+        channel?.close();
+        channel = undefined;
+        return null;
+      }
+      const p = store.get(action.projectId);
+      if (!p) throw Error("Unknown project");
+      granting = true;
+      try {
+        const choice = await dialog.showMessageBox(win, {
+          type: "question",
+          message: action.write
+            ? "Allow work updates for one hour?"
+            : "Allow work listing for one hour?",
+          detail: [
+            JSON.stringify(p.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
+            p.id,
+            "Shares the project title and work list, including titles and dependency IDs.",
+            action.write ? "Allows claims, progress, review, handoff and release." : "Read only.",
+            "Replaces any existing grant. Anyone with the token can use it. Clipboard history or sync may retain it. Paste only into trusted local client settings.",
+          ].join("\n\n"),
+          buttons: ["Cancel", "Copy grant"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        authorize(event);
+        if (choice.response !== 1) return channel?.info ?? null;
+        if (store.get(p.id)?.revision !== p.revision) throw Error("Changed");
+        const next = await openChannel(store, p.id, action.write);
+        channel?.close();
+        channel = next;
+        clipboard.writeText(next.secret);
+        return channel.info;
+      } finally {
+        granting = false;
+      }
     });
     ipcMain.handle("portfolio:work", (event, ...args): WorkResult => {
       authorize(event);

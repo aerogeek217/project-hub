@@ -1,3 +1,4 @@
+import { ClientAccess } from "./ClientAccess";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
 import { Queue } from "./Queue";
@@ -89,6 +90,7 @@ function Detail({
             </div>
             <Locations project={project} update={update} />
             <Launches project={project} update={update} />
+            {!demo && <ClientAccess project={project} update={update} />}
             {!!project.history.length && (
               <details>
                 <summary>Change history ({project.history.length})</summary>
