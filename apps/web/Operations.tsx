@@ -10,9 +10,11 @@ import {
   type Tool,
 } from "../../packages/contracts/operations";
 import { Conflict } from "../../packages/core";
+import { checkedGraph, parallelReview } from "../../packages/core/automation";
 import { bound, empty, latest, operate, phase, ready } from "../../packages/core/operations";
 import { implementations, proposeTool } from "../../packages/core/tools";
 import { demo } from "./catalog";
+import { Evaluation } from "./Evaluation";
 export type Send = (action: Action) => Promise<boolean>;
 export function OperationsView({ project, back }: { project: Project; back: () => void }) {
   const [data, set] = useState<Operations>();
@@ -22,10 +24,13 @@ export function OperationsView({ project, back }: { project: Project; back: () =
   const [source, edit] = useState("");
   const [selected, select] = useState("");
   const [text, write] = useState("");
+  const [definition, define] = useState("");
+  const [running, track] = useState("");
   const [runId, choose] = useState("");
   const key = `hub.operations.v1.${project.id}`;
   const read = () => operations.parse(JSON.parse(localStorage.getItem(key) ?? "null") ?? empty());
   const send: Send = async (action) => {
+    if (action.type === "automate") track(action.run);
     wait(true);
     warn("");
     const req = {
@@ -65,6 +70,7 @@ export function OperationsView({ project, back }: { project: Project; back: () =
       warn("Unable to verify operations. Reload before continuing.");
       return false;
     } finally {
+      if (action.type === "automate") track("");
       wait(false);
     }
   };
@@ -91,16 +97,27 @@ export function OperationsView({ project, back }: { project: Project; back: () =
       </div>
       <h2>{project.title} · Operations</h2>
       <nav aria-label="Operations">
-        {["Tools", "Runs"].map((t) => (
+        {["Tools", "Runs", "Evaluation"].map((t) => (
           <button key={t} type="button" aria-pressed={tab === t} onClick={() => view(t)}>
             {t}
           </button>
         ))}
       </nav>
+      {running && (
+        <button
+          type="button"
+          className="soft"
+          onClick={() => send({ type: "cancel", run: running })}
+        >
+          Stop scheduling
+        </button>
+      )}
       {error && <p role="alert">{error}</p>}
       {data && (
         <fieldset className="workspace-body" disabled={busy}>
-          {tab === "Tools" ? (
+          {tab === "Evaluation" ? (
+            <Evaluation data={data} send={send} />
+          ) : tab === "Tools" ? (
             <>
               <h3>Tool registry</h3>
               <p>
@@ -226,17 +243,48 @@ export function OperationsView({ project, back }: { project: Project; back: () =
             </>
           ) : (
             <>
-              <h3>Assisted review</h3>
+              <h3>{definition ? "Automated graph" : "Assisted review"}</h3>
+              <div className="actions">
+                <button type="button" onClick={() => define("")}>
+                  One step at a time
+                </button>
+                <button
+                  type="button"
+                  onClick={() => define(JSON.stringify(parallelReview, null, 2))}
+                >
+                  Parallel review
+                </button>
+              </div>
               {active.length ? (
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    if (await send({ type: "start", tool: current, text })) {
+                    let steps: Run["steps"] | undefined;
+                    try {
+                      if (definition) steps = checkedGraph(JSON.parse(definition));
+                    } catch {
+                      warn(
+                        "Invalid graph. Check unique IDs, cycles, prerequisites and input types.",
+                      );
+                      return;
+                    }
+                    if (await send({ type: "start", tool: current, text, steps })) {
                       choose("");
                       write("");
                     }
                   }}
                 >
+                  {definition && (
+                    <label>
+                      Graph JSON
+                      <textarea
+                        rows={8}
+                        maxLength={16000}
+                        value={definition}
+                        onChange={(e) => define(e.target.value)}
+                      />
+                    </label>
+                  )}
                   <label>
                     Active tool
                     <select value={current} onChange={(e) => select(e.target.value)}>
@@ -351,6 +399,16 @@ function RunView({ run, tools, send }: { run: Run; tools: Tool[]; send: Send }) 
         );
       })}
       <div className="actions">
+        {status === "Cancelled" && (
+          <button type="button" onClick={() => send({ type: "resume", run: run.id })}>
+            Resume run
+          </button>
+        )}
+        {run.automatic && ready(run).some((s) => s.kind !== "human") && (
+          <button type="button" onClick={() => send({ type: "automate", run: run.id })}>
+            Run to next gate
+          </button>
+        )}
         {status === "Unresolved attempt" && (
           <button type="button" onClick={() => send({ type: "reconcile", run: run.id })}>
             Reconcile interruption

@@ -116,11 +116,29 @@ const run = z.strictObject({
   steps: graph,
   at: z.iso.datetime(),
   attempts: attempt.array().max(64),
+  automatic: z.boolean().default(false),
   cancelled: z.boolean(),
+});
+const score = z.strictObject({
+  digest: sha,
+  correct: natural,
+  total: natural,
+  median: natural,
+  p95: natural,
+  cents: natural,
+  failures: z.string().array(),
+});
+const comparison = z.strictObject({
+  before: score,
+  after: score,
+  fixture: sha,
+  at: z.iso.datetime(),
+  regression: z.boolean(),
 });
 export const operations = z.strictObject({
   revision: natural,
   tools: tool.array().max(64),
+  evaluations: comparison.array().max(100).default([]),
   runs: run.array().max(100),
 });
 export const operation = z.discriminatedUnion("type", [
@@ -128,7 +146,15 @@ export const operation = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("register"), spec: manifest, provenance }),
   z.strictObject({ type: z.literal("validate"), digest: sha }),
   z.strictObject({ type: z.literal("activate"), digest: sha }),
-  z.strictObject({ type: z.literal("start"), tool: sha, text: z.string().trim().min(1).max(500) }),
+  z.strictObject({
+    type: z.literal("start"),
+    steps: graph.optional(),
+    tool: sha,
+    text: z.string().trim().min(1).max(500),
+  }),
+  z.strictObject({ type: z.literal("automate"), run: z.uuid() }),
+  z.strictObject({ type: z.literal("resume"), run: z.uuid() }),
+  z.strictObject({ type: z.literal("evaluate"), baseline: sha, candidate: sha }),
   z.strictObject({ type: z.literal("advance"), run: z.uuid(), step: key }),
   z.strictObject({ type: z.literal("cancel"), run: z.uuid() }),
   z.strictObject({ type: z.literal("reconcile"), run: z.uuid() }),

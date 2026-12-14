@@ -64,3 +64,5 @@ The desktop portfolio.discover bridge accepts one strict tagged command from the
 ## Operations
 
 portfolio.operate accepts projectId, projectRevision, expected operations revision and one strict action from packages/contracts/operations.ts. Read returns project operations. Register, validate, activate, start, advance, reconcile and cancel use compare-and-swap. Approval and outputs cannot be supplied by the renderer. See ADR 0013.
+
+Schema 11 adds optional steps on start, automate for graph runs, resume and evaluate with exact baseline and candidate digests. A stale cancellation can stop scheduling for its specific run. All other mutations require the current operations revision.

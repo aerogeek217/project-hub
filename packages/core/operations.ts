@@ -10,6 +10,7 @@ import {
   type Step,
   type Tool,
 } from "../contracts/operations";
+import { checkedGraph, evaluate } from "./automation";
 import { Conflict } from "./index";
 import { executable, executeTool, hash, reference, verifyTool } from "./tools";
 
@@ -21,7 +22,7 @@ export const assisted: Step[] = [
   { id: "measure", kind: "tool", needs: ["review"], input: "review" },
   { id: "check", kind: "validation", needs: ["measure"], input: "measure" },
 ];
-export const empty = (): Operations => ({ revision: 0, tools: [], runs: [] });
+export const empty = (): Operations => ({ revision: 0, evaluations: [], tools: [], runs: [] });
 export function latest(run: Run, id: string) {
   return run.attempts
     .slice()
@@ -85,6 +86,7 @@ function perform(run: Run, step: Step, tool: Tool) {
   }
 }
 interface Port {
+  clock?: (step: string) => number;
   read(): Operations;
   project(): Project | undefined;
   write(data: Operations, expected: number): void;
@@ -106,7 +108,10 @@ export async function operate(input: OperationRequest, port: Port): Promise<Oper
     const project = current();
     const data = operations.parse(port.read());
     if (action.type === "read") return { ok: true, data };
-    if (expected !== data.revision) throw new Conflict();
+    // A stop may race newer checkpoints. No other stale action can proceed.
+    if (expected !== data.revision && !(action.type === "cancel" && expected < data.revision))
+      throw new Conflict();
+    const clock = port.clock ?? (() => performance.now());
     const save = () => {
       current();
       const revision = data.revision++;
@@ -154,17 +159,24 @@ export async function operate(input: OperationRequest, port: Port): Promise<Oper
         t.validated = now();
         if (!t.findings.length) t.stage = "Validated";
       } else {
-        if (t.stage !== "Validated" || (await verifyTool(t.spec)).length) throw new Denied();
+        if (
+          data.evaluations.some((e) => e.after.digest === t.digest && e.regression) ||
+          t.stage !== "Validated" ||
+          (await verifyTool(t.spec)).length
+        )
+          throw new Denied();
         await permit(
           `Activate ${t.spec.id}@${t.spec.version}\n${t.spec.adapter} · ${t.digest}\nPublisher claim · ${t.provenance.publisher}`,
         );
         t.stage = "Active";
         t.activated = now();
       }
+    } else if (action.type === "evaluate") {
+      data.evaluations.push(await evaluate(find(action.baseline), find(action.candidate)));
     } else if (action.type === "start") {
       const tool = find(action.tool);
       if (tool.stage !== "Active") throw new Denied();
-      const steps = assisted;
+      const steps = checkedGraph(action.steps ?? assisted);
       const digest = await hash([projectId, projectRevision, steps, action.tool, action.text]);
       data.runs.push({
         id: crypto.randomUUID(),
@@ -176,10 +188,17 @@ export async function operate(input: OperationRequest, port: Port): Promise<Oper
         tool: action.tool,
         attempts: [],
         at: now(),
+        automatic: !!action.steps,
         cancelled: false,
       });
     } else {
       const run = requireValue(data.runs.find((r) => r.id === action.run));
+      if (action.type === "resume") {
+        if (!run.cancelled) throw new Conflict();
+        run.cancelled = false;
+        save();
+        return { ok: true, data };
+      }
       if (run.cancelled || phase(run) === "Succeeded") throw new Conflict();
       if (action.type === "cancel") run.cancelled = true;
       else if (action.type === "reconcile") {
@@ -193,7 +212,6 @@ export async function operate(input: OperationRequest, port: Port): Promise<Oper
           a.evidence = "Owner reconciled after interruption";
         }
       } else {
-        const step = requireValue(ready(run).find((s) => s.id === action.step));
         const tool = find(run.tool);
         if (
           tool.stage !== "Active" ||
@@ -201,51 +219,95 @@ export async function operate(input: OperationRequest, port: Port): Promise<Oper
           tool.executable !== (await executable(tool.spec))
         )
           throw new Denied();
-        const input = bound(run, step);
-        const inputHash = await hash(input);
-        const effect = await hash([run.id, run.digest, step.id, inputHash]);
-        const name = executor(step, tool);
-        const approval = await permit(
-          `Approve ${step.id} · ${name}\nRun ${run.id}\nTool ${tool.digest}\nInput ${JSON.stringify(input)}\n${effect}`,
-        );
-        const attempt: Attempt = {
-          id: crypto.randomUUID(),
-          approval,
-          actor: "Owner",
-          step: step.id,
-          executor: name,
-          input: inputHash,
-          effect,
-          started: now(),
-          duration: 0,
-          cents: 0,
-          state: "Running",
-          evidence: "Reserved before execution",
-        };
-        run.attempts.push(attempt);
-        save();
-        const started = performance.now();
-        try {
-          const output = perform(run, step, tool);
-          const artifact = await hash(output);
-          if (performance.now() - started > tool.spec.limits.seconds * 1000)
-            throw Error("Deadline");
-          Object.assign(attempt, {
-            state: "Succeeded",
-            output,
-            artifact,
-            evidence:
-              step.kind === "human"
-                ? "Owner accepted"
-                : step.kind === "validation"
-                  ? "Independent count matched"
-                  : "Validated local artifact",
-          });
-        } catch {
-          attempt.state = "Failed";
-          attempt.evidence = "Output rejected or deadline exceeded";
+        const automatic = action.type === "automate";
+        if (automatic && !run.automatic) throw new Denied();
+        const attempted = new Set<string>();
+        const deadline = Date.now() + 60000;
+        let approval = "";
+        for (;;) {
+          const eligible = ready(run);
+          const batch = automatic
+            ? eligible.filter((s) => s.kind !== "human" && !attempted.has(s.id))
+            : [requireValue(eligible.find((s) => s.id === action.step))];
+          if (!batch.length) {
+            if (!attempted.size) throw new Conflict();
+            break;
+          }
+          if (!approval) {
+            const detail = automatic
+              ? `Run local graph until human gates · ${JSON.stringify(run.steps)}\nSource ${JSON.stringify(run.text)}`
+              : batch
+                  .map(
+                    (s) =>
+                      `Approve ${s.id} · ${executor(s, tool)}\nInput ${JSON.stringify(bound(run, s))}`,
+                  )
+                  .join("");
+            approval = await permit(
+              `${detail}\nRun ${run.id} · ${run.digest}\nTool ${tool.digest}`,
+            );
+          }
+          const jobs = await Promise.all(
+            batch.map(async (step) => {
+              attempted.add(step.id);
+              const input = await hash(bound(run, step));
+              const effect = await hash([run.id, run.digest, step.id, input]);
+              const attempt: Attempt = {
+                id: crypto.randomUUID(),
+                approval,
+                actor: "Owner",
+                step: step.id,
+                executor: executor(step, tool),
+                input,
+                effect,
+                started: now(),
+                duration: 0,
+                cents: 0,
+                state: "Running",
+                evidence: "Reserved before execution",
+              };
+              return { attempt, step };
+            }),
+          );
+          if (Date.now() >= deadline) throw new Denied();
+          run.attempts.push(...jobs.map((j) => j.attempt));
+          save();
+          await Promise.all(
+            jobs.map(async ({ attempt, step }) => {
+              const started = clock(step.id);
+              try {
+                const output = perform(run, step, tool);
+                const artifact = await hash(output);
+                if (clock(step.id) - started > tool.spec.limits.seconds * 1000)
+                  throw Error("Deadline");
+                Object.assign(attempt, {
+                  state: "Succeeded",
+                  output,
+                  artifact,
+                  evidence:
+                    step.kind === "human"
+                      ? "Owner accepted"
+                      : step.kind === "validation"
+                        ? "Independent count matched"
+                        : "Validated local artifact",
+                });
+              } catch {
+                attempt.state = "Failed";
+                attempt.evidence = "Output rejected or deadline exceeded";
+              }
+              attempt.duration = Math.ceil(clock(step.id) - started);
+            }),
+          );
+          save();
+          if (!automatic) break;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          const saved = port.read();
+          if (saved.revision !== data.revision) {
+            if (saved.runs.find((r) => r.id === run.id)?.cancelled)
+              return { ok: true, data: saved };
+            throw new Conflict();
+          }
         }
-        attempt.duration = Math.ceil(performance.now() - started);
+        return { ok: true, data };
       }
     }
     save();

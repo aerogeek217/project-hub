@@ -1,6 +1,6 @@
 # Data model
 
-## Implemented schema v10
+## Implemented schema v11
 
 Operations stores one versioned record per project, with immutable tool definitions, validation results, pinned runs and checkpointed evidence. See [ADR 0013](docs/adr/0013-operations.md). The registry and evidence export separately in operations.json.
 
