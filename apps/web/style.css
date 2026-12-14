@@ -125,3 +125,7 @@ kbd{flex-shrink:0;padding:3px 6px;border-radius:5px;background:#f3f5f3;color:#56
 .drive input{width:auto;accent-color:#155747}
 .sample-picker .primary{padding:9px 12px}
 @media(max-width:480px){.location-row{grid-template-columns:18px minmax(0,1fr)}.link-actions{grid-column:2}}
+.locations+.launches{border-top:none;margin-top:-16px;font-size:13px;overflow-wrap:anywhere}
+.launches form{padding:8px 0}
+.launches .row{margin:12px 0 0;gap:18px;flex-wrap:wrap}
+.launches [role=status]:not(:empty){margin-top:12px;font-weight:550}

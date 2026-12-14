@@ -6,7 +6,7 @@ Protect local project data, credentials, external files, spending authority and 
 |---|---|---|
 | Renderer compromise | Bundled page, sandbox, isolation, Node disabled, deny navigation, permissions and popups. Smoke checks absent require and successful bridge. | Review every new preload method and test malicious frames. Tighten development CSP exceptions before remote content. |
 | Confused deputy | Exact main-frame and file URL checks. Strict Zod reads and saves. Backup takes no path. Invalid snapshot test. | Authenticate every caller independently of prompt text. Scope by actor, project, action and duration. |
-| Content injection | React text rendering and fixed local SVGs. No raw HTML, remote viewer or command runner. | Sanitize Markdown, isolate decoders, limit bytes and decompression, forbid automatic external resource fetches. |
+| Content injection | React text rendering and fixed local SVGs. No raw HTML, remote viewer or general command runner. | Sanitize Markdown, isolate decoders, limit bytes and decompression, forbid automatic external resource fetches. |
 | Data corruption | Version gate, pre-migration snapshot, verified staged restore, transactional writes and rollback tests. | Stress concurrent recovery before bulk writes. Validate Windows junctions, UNC, streams, symlinks, case and path swaps at use time. |
 | Exfiltration or spend | No provider calls, secrets or telemetry required. Browser uses synthetic data. | Windows Credential Manager or DPAPI adapter, redacted logs and exports, explicit reviewed context, cost reservation and egress grants. |
 | Untrusted dependencies | Frozen lock, explicit pnpm build policy, CI read permission and no persisted checkout credential. | Review lock diffs, pin action SHAs before trusted release, isolate signing from PR builds and audit redistributed licenses. |
@@ -36,3 +36,9 @@ Managed bytes are plaintext and included in backups. A missing or damaged artifa
 Only the native picker supplies new paths. The renderer can request status for stored project references. Opening details may access mapped or mounted filesystems, so use trusted local profiles and drives. Metadata checks reject UNC paths, traversal and detected symlinks or junctions. Mount mappings, filesystem races and reused IDs limit what these checks can prove. A link grants no launch, scan or write permission. Git checks inspect the shape of metadata without executing Git or resolving gitdir files.
 
 Paths can disclose usernames and project names. Detaching retains history. Protect the profile, exports and snapshots accordingly. External file contents are outside catalog recovery.
+
+## Named checks
+
+The desktop resolves stored definitions by project, revision and name. Renderer requests cannot supply approval, runtime, environment, absolute working directory or result. Source labels are descriptive only. Import never starts a process. Native consent covers one check and expires in 60 seconds. Recheck location and working directory identities and catalog revision before starting. Removed definitions remain in history.
+
+Only the bundled, constant metadata check can execute. File names travel as data. The child receives a minimal environment, ignores output, starts in the runtime directory and checks directory identity after changing directory. It cannot load project scripts through the adapter. It has ordinary OS account permissions. Use trusted local drives. Mapped paths can involve network access. Directory checks cannot eliminate filesystem races. Arguments, paths and names can be visible in process listings and history. Never put secrets in them.

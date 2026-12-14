@@ -1,6 +1,7 @@
 import { lstatSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { list } from "../core";
+import { launches } from "../core/launches";
 import { openCatalog } from "./index";
 import { stage } from "./recovery";
 
@@ -25,6 +26,9 @@ export async function exportCatalog(profile: string, destination: string) {
                 ? value.join(", ")
                 : String(value ?? "");
           lines.push(...`${label} · ${text}`.split(/\r\n?|\n/).map((line) => `    ${line}`));
+        }
+        for (const launch of launches(p).values()) {
+          lines.push(`    launch · ${JSON.stringify(launch)}`);
         }
         lines.push("");
       }

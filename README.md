@@ -1,6 +1,6 @@
 # Project Hub
 
-Local-first Windows desktop workspace for personal projects. Phase 1 supports folderless projects, persistent edits, change history and offline recovery. Discovery, launch and AI integrations remain future work.
+Local-first Windows desktop workspace for personal projects. Phase 1 supports folderless projects, persistent edits, change history and offline recovery. Discovery and AI integrations remain future work.
 
 ## Setup
 
@@ -38,7 +38,7 @@ The checkout has its own lockfile and scripts. The separate onboarding fixture i
 | pnpm check | Biome TypeScript checks, TypeScript compiler, Vitest, production build and Playwright |
 | pnpm exec biome check --write . | Apply formatting and safe fixes to configured TypeScript sources |
 
-If /usr/bin/chromium is absent install the browser with `pnpm exec playwright install chromium`. On a bare Linux runner use `pnpm exec playwright install --with-deps chromium` with appropriate system privileges. After building, run `pnpm exec electron . --smoke` or on headless Linux `pnpm exec electron . --ozone-platform=headless --smoke`. Exit 0 requires the local empty view via IPC with creation, editing and history through IPC and no renderer require. A nested sandbox may prevent Chromium startup. Use a sandbox-capable host, keep Chromium protections enabled.
+If /usr/bin/chromium is absent install the browser with `pnpm exec playwright install chromium`. On a bare Linux runner use `pnpm exec playwright install --with-deps chromium` with appropriate system privileges. After building, run `pnpm exec electron . --smoke` or on headless Linux `pnpm exec electron . --ozone-platform=headless --smoke`. Exit 0 requires the local empty view via IPC with creation, editing and history through IPC and no renderer require. Smoke also checks the child runtime against a present and an absent temporary file. A nested sandbox may prevent Chromium startup. Use a sandbox-capable host, keep Chromium protections enabled.
 
 ## Find projects and choose covers
 
@@ -56,11 +56,23 @@ For Git choose a working tree with its own .git directory. Use **Add folder** fo
 
 If a drive disconnects, keep working in the catalog. Reconnect it and refresh the locations. If you moved a directory or its identity changed, choose **Relink** and compare both paths. Confirm a different identity only if you recognize the replacement. **Detach** removes a link even while offline. Neither action changes external files. Back up the original files separately. Snapshots and exports can contain current and historical paths.
 
+## Named launches
+
+Link a folder or repository first. Under **Named launches** choose **Add launch**, name the check, choose a linked root and list required files one per line. Use `.` for the linked directory or a relative subdirectory such as `docs/guides`. Use simple file names without slashes. To share definitions, choose **Import manifest** and paste JSON or select a JSON file up to 32 KiB.
+
+```json
+{"schemaVersion":1,"launches":[{"name":"Check docs","adapter":"builtin.check-files","cwd":".","argv":["README.md","LICENSE"]}]}
+```
+
+Only this file metadata check is supported. The browser demo saves and displays definitions without running them. An import saves a snapshot. To replace a definition remove it and import again. Names must be unique across both sources. Each project supports 64 active checks.
+
+On desktop choose **Review and run**. Verify the resolved directory, file names and origin. **Cancel** is the default. **Run once** expires after 60 seconds. Exit 0 means all named regular files were present. Exit 1 indicates a missing or unavailable file or runtime error. Other errors and timeouts need investigation. Results appear in change history. Relinking changes where future checks run. A detached link disables its checks.
+
 ## Catalog and recovery
 
 Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
 
-**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1, v2 or v3 catalog first takes a migration snapshot. Schema v4 adds linked locations. Keep the artifacts folder with the database.
+**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v4 catalog first takes a migration snapshot. Schema v5 supports launch history. Keep the artifacts folder with the database.
 
 ### Recovery drill
 
@@ -82,7 +94,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.4.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.5.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

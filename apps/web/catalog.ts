@@ -1,18 +1,22 @@
 import {
   type Change,
+  type LaunchResult,
   type LocationResult,
+  launchResult,
   locationResult,
   type Portfolio,
   type Project,
   result,
   snapshot,
 } from "../../packages/contracts";
+import type { LaunchAction } from "../../packages/contracts/launches";
 import {
   type Location,
   type LocationAction,
   LocationError,
 } from "../../packages/contracts/locations";
 import { applyChange, Conflict } from "../../packages/core";
+import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
 import { samples } from "./fixtures";
 
@@ -79,5 +83,30 @@ export async function changeLocation(
     if (error instanceof LocationError && error.code !== "available")
       return { ok: false, reason: error.code };
     throw error;
+  }
+}
+
+export async function changeLaunch(action: LaunchAction): Promise<LaunchResult> {
+  if (!demo) return launchResult.parse(await window.portfolio?.launch(action));
+  if (action.action === "run") return { ok: false, reason: "unavailable" };
+  try {
+    const event =
+      action.action === "add"
+        ? await prepare(action)
+        : { action: "remove" as const, name: action.name };
+    const projects = await load();
+    const p = projects.find((p) => p.id === action.projectId);
+    if (!p) return { ok: false, reason: "conflict" };
+    const project = applyLaunch(p, action.expectedRevision, event);
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        version: 2,
+        projects: projects.map((p) => (p.id === project.id ? project : p)),
+      }),
+    );
+    return { ok: true, project };
+  } catch (error) {
+    return { ok: false, reason: error instanceof Conflict ? "conflict" : "invalid" };
   }
 }

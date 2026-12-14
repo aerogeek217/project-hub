@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 
 const labels = z
@@ -40,6 +41,7 @@ export type Change = z.infer<typeof change>;
 export const event = z.strictObject({
   revision: z.number().int().positive(),
   at: z.iso.datetime(),
+  launch: launchEvent.optional(),
   location: locationDelta.optional(),
   actor: z.enum(["Owner", "Migration"]),
   before: fields.nullable(),
@@ -80,7 +82,16 @@ export const locationResult = z.discriminatedUnion("ok", [
   }),
 ]);
 export type LocationResult = z.infer<typeof locationResult>;
+export const launchResult = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true), project }),
+  z.strictObject({
+    ok: z.literal(false),
+    reason: z.enum(["cancelled", "invalid", "conflict", "unavailable", "storage", "unrecorded"]),
+  }),
+]);
+export type LaunchResult = z.infer<typeof launchResult>;
 export interface Portfolio {
+  launch(input: LaunchAction): Promise<LaunchResult>;
   manageLocation(input: LocationAction): Promise<LocationResult>;
   checkLocations(id: string): Promise<Record<string, Availability>>;
 

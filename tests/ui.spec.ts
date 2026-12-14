@@ -188,3 +188,40 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await page.getByRole("searchbox").fill("Controller");
   await expect(page.locator(".card")).toHaveCount(1);
 });
+
+test("named checks distinguish local and manifest entries and never execute in demo", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByText("Pocket Synth").click();
+  const d = page.getByRole("dialog");
+  await d.getByText("Add folder").click();
+  await d.getByLabel("Sample location").selectOption({ label: "Design" });
+  await d.getByText("Confirm attachment").click();
+  await d.getByText("Add launch").click();
+  await d.getByLabel("Launch name").fill("Parts");
+  await d.getByLabel("File names").fill("parts.csv");
+  await d.getByText("Save launch").click();
+  await expect(d.locator(".launches article")).toContainText("local");
+  await d.getByText("Import manifest").click();
+  const json = d.getByLabel("Manifest JSON");
+  await json.fill('{"schemaVersion":2}');
+  await d.getByText("Import checks").click();
+  await expect(d.getByText(/Check version 1/)).toBeVisible();
+  await json.fill(
+    JSON.stringify({
+      schemaVersion: 1,
+      launches: [
+        { adapter: "builtin.check-files", name: "Guide", cwd: "docs", argv: ["Guide.txt"] },
+      ],
+    }),
+  );
+  await d.getByText("Import checks").click();
+  await expect(d.locator(".launches article")).toHaveCount(2);
+  await page.reload();
+  await page.getByText("Pocket Synth").click();
+  await expect(d.locator(".launches article").last()).toContainText("manifest");
+  await expect(d.getByText("Review and run")).toHaveCount(0);
+  await d.getByText("Remove launch").first().click();
+  await expect(d.locator(".launches article")).toHaveCount(1);
+});

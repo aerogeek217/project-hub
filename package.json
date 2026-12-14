@@ -1,7 +1,7 @@
 {
   "name": "project-hub",
   "productName": "Project Hub",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Local-first workspace for personal projects",
@@ -16,7 +16,7 @@
     "build": "vite build apps/web --base ./ --outDir ../../dist/web --emptyOutDir && node build.mjs",
     "desktop": "pnpm build && electron .",
     "service": "node dist/service.cjs",
-    "test": "vitest run tests/unit.test.ts tests/references.test.ts",
+    "test": "vitest run tests/unit.test.ts tests/references.test.ts tests/launches.test.ts",
     "benchmark": "vitest run tests/portfolio.bench.test.ts --disableConsoleIntercept",
     "e2e": "playwright test",
     "check": "biome check . && tsc --noEmit && pnpm test && pnpm build && pnpm e2e",
