@@ -180,6 +180,13 @@ test("dependency guards, role separation, activity, handoff, review and lease re
   act({ type: "claim", id: child, worker: reviewer }, "b");
   act({ type: "release", id: child }, "b");
   act({ type: "claim", id: child, worker });
+  act({
+    type: "edit",
+    id: child,
+    fields: { ...fields, dependencies: [req], worker, stage: "To do" },
+  });
+  expect(workspace(p).items.get(child)?.lease).toBeNull();
+  act({ type: "claim", id: child, worker });
   const expiry = new Date(+now + leaseMs);
   expect(() => act({ type: "progress", id: child, note: "Late" }, "a", expiry)).toThrow("expired");
   act({ type: "claim", id: child, worker: reviewer }, "b", expiry);
@@ -235,4 +242,23 @@ test("calendar queue prioritizes due dates and stale projects, snooze persists a
     now,
   );
   expect(revisit([later, future], now).map((r) => r.project.id)).toEqual(["future", "due"]);
+});
+test("work inputs reject forged leases, file paths and oversized UTF-8 evidence", () => {
+  const p = fixture();
+  const id = crypto.randomUUID();
+  const request = command(p, { type: "claim", worker, id });
+  expect(workCommand.safeParse({ ...request, client: "desktop-owner" }).success).toBe(false);
+  expect(
+    workCommand.safeParse({ ...request, action: { ...request.action, lease: { client: "x" } } })
+      .success,
+  ).toBe(false);
+  for (const attachment of [
+    { name: "../outside", content: "data" },
+    { name: "note.txt", content: "é".repeat(17000) },
+    { name: "bad", content: "a\0b" },
+  ]) {
+    expect(
+      workCommand.safeParse({ ...request, action: { type: "attach", id, attachment } }).success,
+    ).toBe(false);
+  }
 });

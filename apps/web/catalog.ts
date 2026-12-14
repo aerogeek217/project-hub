@@ -8,6 +8,8 @@ import {
   type Project,
   result,
   snapshot,
+  type WorkResult,
+  workResult,
 } from "../../packages/contracts";
 import type { LaunchAction } from "../../packages/contracts/launches";
 import {
@@ -15,9 +17,11 @@ import {
   type LocationAction,
   LocationError,
 } from "../../packages/contracts/locations";
+import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyChange, Conflict } from "../../packages/core";
 import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
+import { applyWork, WorkError } from "../../packages/core/work";
 import { samples } from "./fixtures";
 
 declare global {
@@ -30,7 +34,13 @@ const key = "hub.demo.v2";
 export async function load(): Promise<Project[]> {
   if (!demo) return snapshot.parse(await window.portfolio?.list()).projects;
   const stored = localStorage.getItem(key);
-  return stored ? snapshot.parse(JSON.parse(stored)).projects : samples;
+  if (!stored) return samples;
+  // Older demo fixtures had no initial revision to cite.
+  return snapshot.parse(JSON.parse(stored)).projects.map((p) => {
+    if (p.history.length || p.revision !== 1) return p;
+    const sample = samples.find((row) => row.id === p.id);
+    return sample ? { ...p, history: sample.history } : p;
+  });
 }
 export async function coverData(id: string, digest: string) {
   return demo ? localStorage.getItem(`hub.cover.${digest}`) : window.portfolio?.cover(id, digest);
@@ -108,5 +118,40 @@ export async function changeLaunch(action: LaunchAction): Promise<LaunchResult> 
     return { ok: true, project };
   } catch (error) {
     return { ok: false, reason: error instanceof Conflict ? "conflict" : "invalid" };
+  }
+}
+
+export async function submitWork(p: Project, action: WorkInput): Promise<WorkResult> {
+  const parsed = workCommand.safeParse({
+    action,
+    projectId: p.id,
+    expectedRevision: p.revision,
+    requestId: crypto.randomUUID(),
+  });
+  if (!parsed.success) return { ok: false, reason: "invalid" };
+  try {
+    if (!demo) return workResult.parse(await window.portfolio?.work(parsed.data));
+    const projects = await load();
+    const current = projects.find((row) => row.id === p.id);
+    if (!current) return { ok: false, reason: "conflict" };
+    const project = applyWork(current, parsed.data, "demo-owner", new Date());
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        version: 2,
+        projects: projects.map((row) => (row.id === p.id ? project : row)),
+      }),
+    );
+    return { ok: true, project };
+  } catch (error) {
+    return {
+      ok: false,
+      reason:
+        error instanceof Conflict
+          ? "conflict"
+          : error instanceof WorkError
+            ? error.reason
+            : "storage",
+    };
   }
 }

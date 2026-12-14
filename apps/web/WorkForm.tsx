@@ -1,0 +1,182 @@
+import { useState } from "react";
+import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
+import { kinds, lanes, stages, workFields } from "../../packages/contracts/work";
+
+export function roleValue(data: FormData, name: string): Participant | null {
+  const value = String(data.get(name) ?? "").trim();
+  return value
+    ? { kind: data.get(`${name}Kind`) === "Agent" ? "Agent" : "Human", name: value }
+    : null;
+}
+export function Role({ name, value }: { name: string; value?: Participant | null }) {
+  return (
+    <div className="role-input">
+      <label>
+        {name} kind
+        <select name={`${name}Kind`} defaultValue={value?.kind}>
+          <option>Human</option>
+          <option>Agent</option>
+        </select>
+      </label>
+      <label>
+        {name} name
+        <input maxLength={80} name={name} defaultValue={value?.name} placeholder="Unassigned" />
+      </label>
+    </div>
+  );
+}
+export type Send = (action: WorkInput) => Promise<boolean>;
+export function WorkForm({
+  item,
+  items,
+  send,
+  cancel,
+}: {
+  item?: Item;
+  items: Item[];
+  send: Send;
+  cancel: () => void;
+}) {
+  const [kind, setKind] = useState<string>(item?.kind ?? "Issue");
+  const [error, setError] = useState("");
+  const others = items.filter((x) => x.id !== item?.id);
+  const options = others.map((x) => (
+    <option key={x.id} value={x.id}>
+      {x.title}
+    </option>
+  ));
+  return (
+    <form
+      className="work-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        const input = {
+          title: data.get("title"),
+          description: data.get("description"),
+          kind,
+          parent: data.get("parent") || null,
+          milestone: data.get("milestone") || null,
+          dependencies: data.getAll("dependencies"),
+          assignee: roleValue(data, "Assignee"),
+          worker: roleValue(data, "Worker"),
+          reviewer: roleValue(data, "Reviewer"),
+          stage: data.get("stage"),
+          lane: data.get("lane"),
+          start: data.get("start") || null,
+          due: data.get("due") || null,
+        };
+        const parsed = workFields.safeParse(input);
+        if (!parsed.success) {
+          setError("Check the title, dates and assignments.");
+          return;
+        }
+        setError("");
+        void send(
+          item
+            ? { type: "edit", id: item.id, fields: parsed.data }
+            : { type: "create", fields: parsed.data },
+        );
+      }}
+    >
+      <div className="row">
+        <h2>{item ? "Edit item" : "New item"}</h2>
+        <button type="button" onClick={cancel}>
+          Cancel
+        </button>
+      </div>
+      <div className="pair">
+        <label>
+          Item title
+          <input name="title" required maxLength={160} defaultValue={item?.title} />
+        </label>
+        <label>
+          Item kind
+          <select disabled={!!item} value={kind} onChange={(e) => setKind(e.target.value)}>
+            {kinds.map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Parent item
+          <select name="parent" required={kind === "Subtask"} defaultValue={item?.parent ?? ""}>
+            <option value="">No parent</option>
+            {options}
+          </select>
+        </label>
+        {kind !== "Milestone" && (
+          <label>
+            Milestone
+            <select name="milestone" defaultValue={item?.milestone ?? ""}>
+              <option value="">No milestone</option>
+              {others
+                .filter((i) => i.kind === "Milestone")
+                .map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.title}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        <label>
+          Stage
+          <select name="stage" defaultValue={item?.stage}>
+            {stages.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Roadmap lane
+          <select name="lane" defaultValue={item?.lane}>
+            {lanes.map((l) => (
+              <option key={l}>{l}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Start date
+          <input name="start" type="date" defaultValue={item?.start ?? ""} />
+        </label>
+        <label>
+          Due date
+          <input name="due" type="date" defaultValue={item?.due ?? ""} />
+        </label>
+      </div>
+      <label>
+        Description
+        <textarea name="description" maxLength={8000} defaultValue={item?.description} />
+      </label>
+      {!!others.length && (
+        <fieldset className="checks">
+          <legend>Depends on</legend>
+          {others.map((i) => (
+            <label key={i.id}>
+              <input
+                type="checkbox"
+                name="dependencies"
+                value={i.id}
+                defaultChecked={item?.dependencies.includes(i.id)}
+              />
+              {i.title}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <Role name="Assignee" value={item?.assignee} />
+      <Role name="Worker" value={item?.worker} />
+      <Role name="Reviewer" value={item?.reviewer} />
+      {error && <p role="alert">{error}</p>}
+      <footer>
+        <button type="button" onClick={cancel}>
+          Cancel
+        </button>
+        <button type="submit" className="primary">
+          Save item
+        </button>
+      </footer>
+    </form>
+  );
+}

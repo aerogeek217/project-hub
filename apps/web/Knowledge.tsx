@@ -1,0 +1,208 @@
+import { useState } from "react";
+import type { Project } from "../../packages/contracts";
+import { type DocumentEntry, topics } from "../../packages/contracts/work";
+import type { Send } from "./WorkForm";
+
+type Entry = Project["history"][number];
+export function summary(e: Entry) {
+  const w = e.work;
+  if (!w)
+    return e.launch
+      ? `Launch · ${e.launch.action}`
+      : e.location
+        ? "Linked location"
+        : e.after.title;
+  if (w.type === "document") return `${w.document.kind} · ${w.document.title}`;
+  if (w.type === "snooze") return `Revisit · ${w.date}`;
+  return `${w.type} · ${w.item.title}`;
+}
+function Source({ entry }: { entry?: Entry }) {
+  if (!entry) return <p>Source unavailable</p>;
+  const w = entry.work;
+  return (
+    <details>
+      <summary>
+        Source · v{entry.revision} · {summary(entry)}
+      </summary>
+      <small>
+        {entry.actor} · {new Date(entry.at).toLocaleString()}
+      </small>
+      <p>
+        {w?.type === "document"
+          ? w.document.body
+          : w && "item" in w
+            ? [w.item.description, w.item.stage, w.note, w.attachment?.content]
+                .filter(Boolean)
+                .join("\n")
+            : entry.after.brief}
+      </p>
+      <details>
+        <summary>Revision data</summary>
+        <pre>{JSON.stringify(entry, null, 2)}</pre>
+      </details>
+    </details>
+  );
+}
+export function Knowledge({
+  project,
+  documents,
+  send,
+}: {
+  project: Project;
+  documents: Map<string, DocumentEntry>;
+  send: Send;
+}) {
+  const [query, setQuery] = useState("");
+  const [selected, select] = useState<string>();
+  const [mode, setMode] = useState<"create" | "edit">();
+  const docs = [...documents.values()].reverse().filter((doc) =>
+    query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .every((q) => [doc.kind, doc.title, doc.body].join(" ").toLowerCase().includes(q)),
+  );
+  const doc = docs.find((d) => d.id === selected) ?? docs[0];
+  const history = project.history.slice().reverse();
+  const before = mode === "edit" ? doc : undefined;
+  if (mode)
+    return (
+      <form
+        className="work-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          const kind = topics.find((t) => t === data.get("kind")) ?? "Decision";
+          const fields = {
+            kind,
+            title: String(data.get("title")),
+            body: String(data.get("body")),
+            source: Number(data.get("source")),
+          };
+          if (await send({ type: "document", id: before?.id, fields })) {
+            setMode(undefined);
+            setQuery("");
+            select(before?.id);
+          }
+        }}
+      >
+        <h2>{before ? "Edit document" : "New document"}</h2>
+        <label>
+          Document title
+          <input name="title" required maxLength={160} defaultValue={before?.title} />
+        </label>
+        <label>
+          Document type
+          <select name="kind" defaultValue={before?.kind}>
+            {topics.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Document body
+          <textarea name="body" rows={8} required maxLength={16000} defaultValue={before?.body} />
+        </label>
+        <label>
+          Source revision
+          <select name="source" required defaultValue={before?.revision}>
+            {history.map((e) => (
+              <option value={e.revision} key={e.revision}>
+                v{e.revision} · {summary(e)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <footer>
+          <button type="button" onClick={() => setMode(undefined)}>
+            Cancel
+          </button>
+          <button type="submit" className="primary">
+            Save document
+          </button>
+        </footer>
+      </form>
+    );
+  return (
+    <>
+      <div className="row">
+        <label className="knowledge-search">
+          Search knowledge
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Title, type or text"
+          />
+        </label>
+        <button type="button" className="primary" onClick={() => setMode("create")}>
+          New document
+        </button>
+      </div>
+      {doc ? (
+        <div className="docs">
+          <div>
+            {docs.map((d) => (
+              <button
+                type="button"
+                key={d.id}
+                className="ticket"
+                aria-pressed={doc.id === d.id}
+                onClick={() => select(d.id)}
+              >
+                <small>
+                  {d.kind} · v{d.revision}
+                </small>
+                <b>{d.title}</b>
+              </button>
+            ))}
+          </div>
+          <aside key={doc.revision} className="inspector">
+            <div className="row">
+              <small>
+                {doc.kind} · v{doc.revision}
+              </small>
+              <button type="button" className="soft" onClick={() => setMode("edit")}>
+                Edit document
+              </button>
+            </div>
+            <h2>{doc.title}</h2>
+            <p>{doc.body}</p>
+            <Source entry={history.find((e) => e.revision === doc.source)} />
+            <h3>Document activity</h3>
+            {history
+              .filter((e) => e.work?.type === "document" && e.work.document.id === doc.id)
+              .map((e) => (
+                <p key={e.revision}>
+                  v{e.revision} · {e.actor} · {new Date(e.at).toLocaleString()}
+                </p>
+              ))}
+            <details>
+              <summary>Earlier versions</summary>
+              {history.map(
+                ({ work: w, revision }) =>
+                  w?.type === "document" &&
+                  w.document.id === doc.id &&
+                  revision !== doc.revision && (
+                    <article key={revision}>
+                      <b>
+                        v{revision} · {w.document.title}
+                      </b>
+                      <p>{w.document.body}</p>
+                      <Source entry={history.find((e) => e.revision === w.document.source)} />
+                    </article>
+                  ),
+              )}
+            </details>
+          </aside>
+        </div>
+      ) : (
+        <p className="blank">
+          {query
+            ? "No matching documents."
+            : "Capture a decision, requirement, design or research note and link it to a project revision."}
+        </p>
+      )}
+    </>
+  );
+}

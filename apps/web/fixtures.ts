@@ -48,4 +48,13 @@ export const samples: Project[] = [
     status: "Planned",
     brief: "Measure the studio wall and lay out the bays.",
   },
-].map((p) => project.parse({ ...p, revision: 1, history: [] }));
+].map(({ id, ...p }) =>
+  project.parse({
+    ...p,
+    id,
+    revision: 1,
+    history: [
+      { revision: 1, at: "2026-01-01T12:00:00.000Z", actor: "Owner", before: null, after: p },
+    ],
+  }),
+);

@@ -1,6 +1,10 @@
+import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
+import { Queue } from "./Queue";
+import { Workspace } from "./Workspace";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
+import "./work.css";
 import { ArrowUpRight, Boxes, Database, LayoutGrid, List, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,12 +26,18 @@ function Detail({
   edit: () => void;
   update: (item: Project) => void;
 }) {
+  const [page, setPage] = useState<"Work" | "Knowledge">();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
   return (
-    <dialog ref={ref} onClose={close} aria-label={project.title}>
+    <dialog
+      className={page ? "wide" : undefined}
+      ref={ref}
+      onClose={close}
+      aria-label={project.title}
+    >
       <button
         type="button"
         className="close"
@@ -36,85 +46,106 @@ function Detail({
       >
         <X />
       </button>
-      <Artwork {...project} />
-      <section>
-        <small>
-          {project.categories.join(" · ") || "Uncategorized"} · {project.status} ·{" "}
-          {project.priority} priority
-        </small>
-        <h2>{project.title}</h2>
-        <p>{project.brief || "No status brief yet."}</p>
-        {project.tags.length > 0 && <p>{project.tags.map((t) => `#${t}`).join(" ")}</p>}
-        {project.nextAction && (
-          <p>
-            <b>Next action</b> {project.nextAction}
-          </p>
-        )}
-        {project.resumeConditions && (
-          <p>
-            <b>Resume when</b> {project.resumeConditions}
-          </p>
-        )}
-        {project.revisitDate && (
-          <p>
-            <b>Revisit</b> {project.revisitDate}
-          </p>
-        )}
-        <Locations project={project} update={update} />
-        <Launches project={project} update={update} />
-        {!!project.history.length && (
-          <details>
-            <summary>Change history ({project.history.length})</summary>
-            {project.history
-              .slice()
-              .reverse()
-              .map((item) => (
-                <article key={item.revision}>
-                  <small>
-                    {item.actor} · {new Date(item.at).toLocaleString()} · v{item.revision}
-                  </small>
-                  {item.launch && <p>{describeLaunch(item.launch)}</p>}
-                  {item.location && (
-                    <p>
-                      {item.location.before
-                        ? item.location.after
-                          ? "Relinked"
-                          : "Detached"
-                        : "Attached"}{" "}
-                      ·{" "}
-                      {[item.location.before?.path, item.location.after?.path]
-                        .filter(Boolean)
-                        .join(" → ")}
-                    </p>
-                  )}
-                  <p>
-                    {item.after.title} · {item.after.status} · {item.after.priority}
-                  </p>
-                  <p>
-                    {[
-                      item.after.brief,
-                      item.after.nextAction,
-                      item.after.resumeConditions,
-                      item.after.revisitDate,
-                      ...item.after.categories,
-                      ...item.after.tags,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </article>
-              ))}
-          </details>
-        )}
-        <button className="primary" type="button" onClick={edit}>
-          Edit project
-        </button>
-      </section>
+      {page ? (
+        <Workspace
+          project={project}
+          initial={page}
+          update={update}
+          back={() => setPage(undefined)}
+        />
+      ) : (
+        <>
+          <Artwork {...project} />
+          <section>
+            <small>
+              {project.categories.join(" · ") || "Uncategorized"} · {project.status} ·{" "}
+              {project.priority} priority
+            </small>
+            <h2>{project.title}</h2>
+            <p>{project.brief || "No status brief yet."}</p>
+            {project.tags.length > 0 && <p>{project.tags.map((t) => `#${t}`).join(" ")}</p>}
+            {project.nextAction && (
+              <p>
+                <b>Next action</b> {project.nextAction}
+              </p>
+            )}
+            {project.resumeConditions && (
+              <p>
+                <b>Resume when</b> {project.resumeConditions}
+              </p>
+            )}
+            {project.revisitDate && (
+              <p>
+                <b>Revisit</b> {project.revisitDate}
+              </p>
+            )}
+            <div className="actions">
+              <button type="button" onClick={() => setPage("Work")}>
+                Work
+              </button>
+              <button type="button" onClick={() => setPage("Knowledge")}>
+                Knowledge
+              </button>
+            </div>
+            <Locations project={project} update={update} />
+            <Launches project={project} update={update} />
+            {!!project.history.length && (
+              <details>
+                <summary>Change history ({project.history.length})</summary>
+                {project.history
+                  .slice()
+                  .reverse()
+                  .map((item) => (
+                    <article key={item.revision}>
+                      <small>
+                        {item.actor} · {new Date(item.at).toLocaleString()} · v{item.revision}
+                      </small>
+                      {item.work && <p>{summary(item)}</p>}
+                      {item.launch && <p>{describeLaunch(item.launch)}</p>}
+                      {item.location && (
+                        <p>
+                          {item.location.before
+                            ? item.location.after
+                              ? "Relinked"
+                              : "Detached"
+                            : "Attached"}{" "}
+                          ·{" "}
+                          {[item.location.before?.path, item.location.after?.path]
+                            .filter(Boolean)
+                            .join(" → ")}
+                        </p>
+                      )}
+                      <p>
+                        {item.after.title} · {item.after.status} · {item.after.priority}
+                      </p>
+                      <p>
+                        {[
+                          item.after.brief,
+                          item.after.nextAction,
+                          item.after.resumeConditions,
+                          item.after.revisitDate,
+                          ...item.after.categories,
+                          ...item.after.tags,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </article>
+                  ))}
+              </details>
+            )}
+            <button className="primary" type="button" onClick={edit}>
+              Edit project
+            </button>
+          </section>
+        </>
+      )}
     </dialog>
   );
 }
 function App() {
   const [projects, setProjects] = useState<Project[]>();
+  const [queue, showQueue] = useState(false);
   const [failed, setFailed] = useState(false);
   const [query, search] = useState("");
   const [status, filter] = useState("All");
@@ -146,7 +177,7 @@ function App() {
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (selected || editing || e.isComposing) return;
+      if (selected || editing || queue || e.isComposing) return;
       if (
         ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") ||
         (e.key === "/" && e.target !== input.current)
@@ -158,7 +189,7 @@ function App() {
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [selected, editing]);
+  }, [selected, editing, queue]);
   const selectors = [
     ["category", "categories", index.categories],
     ["tag", "tags", index.tags],
@@ -241,23 +272,30 @@ function App() {
               </button>
             ))}
           </nav>
-          <div className="views">
-            <button
-              type="button"
-              aria-label="Grid view"
-              aria-pressed={grid}
-              onClick={() => setGrid(true)}
-            >
-              <LayoutGrid size={18} />
-            </button>
-            <button
-              type="button"
-              aria-label="List view"
-              aria-pressed={!grid}
-              onClick={() => setGrid(false)}
-            >
-              <List size={19} />
-            </button>
+          <div className="actions">
+            {projects && projects.length > 0 && (
+              <button type="button" onClick={() => showQueue(true)}>
+                Revisit queue
+              </button>
+            )}
+            <div className="views">
+              <button
+                type="button"
+                aria-label="Grid view"
+                aria-pressed={grid}
+                onClick={() => setGrid(true)}
+              >
+                <LayoutGrid size={18} />
+              </button>
+              <button
+                type="button"
+                aria-label="List view"
+                aria-pressed={!grid}
+                onClick={() => setGrid(false)}
+              >
+                <List size={19} />
+              </button>
+            </div>
           </div>
         </div>
         {projects && projects.length > 0 && (
@@ -329,6 +367,17 @@ function App() {
           <button type="button" className="more" onClick={() => setLimit(limit + 24)}>
             Show more ({visible.length - limit} remaining)
           </button>
+        )}
+        {queue && projects && (
+          <Queue
+            projects={projects}
+            open={(p) => {
+              showQueue(false);
+              select(p);
+            }}
+            close={() => showQueue(false)}
+            refresh={setProjects}
+          />
         )}
         {editing ? (
           <Editor

@@ -44,7 +44,7 @@ const attachment = z.strictObject({
     .string()
     .min(1)
     .max(32768)
-    .refine((s) => !s.includes("\0")),
+    .refine((s) => !s.includes("\0") && new TextEncoder().encode(s).length <= 32768),
 });
 const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("create"), fields: workFields }),
