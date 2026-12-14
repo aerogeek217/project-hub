@@ -109,7 +109,7 @@ function migrate(db: DatabaseSync, version: number) {
     db.exec(
       "CREATE TABLE operations(projectId TEXT PRIMARY KEY REFERENCES project(id), revision INTEGER NOT NULL, record TEXT NOT NULL) STRICT; PRAGMA user_version=10",
     );
-  db.exec("PRAGMA user_version=11");
+  db.exec("PRAGMA user_version=12");
   for (const { id, category, ...row } of legacy) {
     const after = fields.parse({ ...row, categories: [category] });
     const initial = {
@@ -133,12 +133,12 @@ export async function openCatalog(path: string) {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 11)
+    if (typeof initial === "number" && initial >= 1 && initial < 12)
       await saveBackup(path, "migration");
     transaction(db, () => {
       const v = version();
-      if (typeof v === "number" && v >= 0 && v < 11 && v === initial) migrate(db, v);
-      else if (v !== 11) throw Error("Unsupported catalog version");
+      if (typeof v === "number" && v >= 0 && v < 12 && v === initial) migrate(db, v);
+      else if (v !== 12) throw Error("Unsupported catalog version");
     });
     // Aggregate ordered children in SQLite so loading the portfolio costs one
     // statement regardless of the number of projects. Validate at the boundary.
@@ -258,10 +258,15 @@ export async function openCatalog(path: string) {
         const row = db.prepare("SELECT record FROM operations WHERE projectId=?").get(id);
         return row ? operations.parse(JSON.parse(String(row.record))) : empty();
       },
-      writeOperations(id: string, data: Operations, expected: number) {
+      writeOperations(id: string, data: Operations, expected: number, updated?: Project) {
         transaction(db, () => {
           if (data.revision !== expected + 1 || this.readOperations(id).revision !== expected)
             throw new Conflict();
+          if (updated) {
+            if (updated.id !== id || get(id)?.revision !== updated.revision - 1)
+              throw new Conflict();
+            persist(db, updated, null, null);
+          }
           db.prepare(
             "INSERT INTO operations VALUES(?,?,?) ON CONFLICT(projectId) DO UPDATE SET revision=excluded.revision,record=excluded.record",
           ).run(id, data.revision, JSON.stringify(operations.parse(data)));

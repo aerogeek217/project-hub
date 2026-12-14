@@ -37,3 +37,7 @@ Use headings, labeled search, pressed states, text alongside status colors, visi
 | Recovery | Review backup age, integrity and export destinations. | Show dry-run conflicts and external references before switching profiles. |
 
 Network and provider failures stay local to the requesting feature. Never block navigation behind account setup, show fabricated progress or offer an inert control as a working action.
+
+## Project operations
+
+Tools exposes quarantine, validation evidence and activation. Runs shows bound inputs before approval, checkpoints, failed dependencies, cancellation and recovery. Evaluation compares two versions with failed examples. Team shows scoped grants, remaining budget, handoff, override, revocation and owner-only issue creation with a chronological audit.

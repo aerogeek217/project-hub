@@ -601,3 +601,29 @@ test("automated graph stops for owner approval and compares two tool versions", 
   await click("Approve accept");
   await expect(page.getByText("Run · Succeeded")).toBeVisible();
 });
+
+test("owner gates two scoped agents and publishes exactly one reviewed issue", async ({ page }) => {
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/");
+  await page.getByText("Pocket Synth").click();
+  await click("Operations");
+  await click("Team");
+  await page.getByLabel("Goal", { exact: true }).fill("Inspect panel");
+  await page.getByLabel("Expected evidence", { exact: true }).fill("Log three readings");
+  await click("Authorize team");
+  await click("Run planner");
+  await click("Approve handoff");
+  await click("Run reviewer");
+  await click("Override draft");
+  await page.getByLabel("Revised title").fill("Inspect the new panel");
+  await click("Replace and require review");
+  await expect(page.getByRole("button", { name: "Approve and create issue" })).toHaveCount(0);
+  await click("Approve handoff");
+  await click("Run reviewer");
+  await click("Approve and create issue");
+  await expect(page.getByText("Issue created. Find it in Work.")).toBeVisible();
+  await page.reload();
+  await page.getByText("Pocket Synth").click();
+  await click("Work");
+  await expect(page.locator(".ticket").filter({ hasText: "Inspect the new panel" })).toHaveCount(1);
+});

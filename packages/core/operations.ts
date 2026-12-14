@@ -12,6 +12,7 @@ import {
 } from "../contracts/operations";
 import { checkedGraph, evaluate } from "./automation";
 import { Conflict } from "./index";
+import { coordinate } from "./team";
 import { executable, executeTool, hash, reference, verifyTool } from "./tools";
 
 export const assisted: Step[] = [
@@ -22,7 +23,13 @@ export const assisted: Step[] = [
   { id: "measure", kind: "tool", needs: ["review"], input: "review" },
   { id: "check", kind: "validation", needs: ["measure"], input: "measure" },
 ];
-export const empty = (): Operations => ({ revision: 0, evaluations: [], tools: [], runs: [] });
+export const empty = (): Operations => ({
+  revision: 0,
+  teams: [],
+  evaluations: [],
+  tools: [],
+  runs: [],
+});
 export function latest(run: Run, id: string) {
   return run.attempts
     .slice()
@@ -89,7 +96,7 @@ interface Port {
   clock?: (step: string) => number;
   read(): Operations;
   project(): Project | undefined;
-  write(data: Operations, expected: number): void;
+  write(data: Operations, expected: number, updated?: Project): void;
   approve(detail: string): Promise<boolean>;
 }
 class Denied extends Error {}
@@ -112,11 +119,12 @@ export async function operate(input: OperationRequest, port: Port): Promise<Oper
     if (expected !== data.revision && !(action.type === "cancel" && expected < data.revision))
       throw new Conflict();
     const clock = port.clock ?? (() => performance.now());
+    let updated: Project | undefined;
     const save = () => {
       current();
       const revision = data.revision++;
       const checked = operations.parse(data);
-      port.write(checked, revision);
+      port.write(checked, revision, updated);
     };
     const permit = async (detail: string) => {
       const deadline = Date.now() + 60000;
@@ -133,7 +141,9 @@ export async function operate(input: OperationRequest, port: Port): Promise<Oper
     };
     const find = (digest: string) => requireValue(data.tools.find((t) => t.digest === digest));
     const now = () => new Date().toISOString();
-    if (action.type === "register") {
+    if (action.type === "team") {
+      updated = await coordinate(data.teams, action.command, project, permit);
+    } else if (action.type === "register") {
       const { spec, provenance } = action;
       if (data.tools.some((t) => t.spec.id === spec.id && t.spec.version === spec.version))
         throw new Conflict();
@@ -311,7 +321,7 @@ export async function operate(input: OperationRequest, port: Port): Promise<Oper
       }
     }
     save();
-    return { ok: true, data };
+    return { ok: true, data, updated };
   } catch (e) {
     return {
       ok: false,
