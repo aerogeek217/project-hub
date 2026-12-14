@@ -3,6 +3,7 @@ import type { Access, Permission } from "./clients";
 import type { DraftRequest, DraftResult } from "./inference";
 import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
+import type { Command, PlanningEntry, PlanningResult } from "./planning";
 import { type WorkCommand, workEvent } from "./work";
 
 const labels = z
@@ -103,6 +104,8 @@ export const workResult = z.discriminatedUnion("ok", [
 ]);
 export type WorkResult = z.infer<typeof workResult>;
 export interface Portfolio {
+  planning(): Promise<PlanningEntry[]>;
+  plan(input: Command): Promise<PlanningResult>;
   draft(input: DraftRequest): Promise<DraftResult>;
   usage(): Promise<number>;
   access(input: Access): Promise<Permission | null>;

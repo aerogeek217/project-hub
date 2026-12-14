@@ -14,9 +14,11 @@ import {
 import { change, coverKey, type Result, type WorkResult } from "../../packages/contracts";
 import { access } from "../../packages/contracts/clients";
 import { draftRequest } from "../../packages/contracts/inference";
+import { type PlanningResult, planningCommand } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
 import { generate } from "../../packages/core/inference";
+import { InvalidPlan } from "../../packages/core/planning";
 import { WorkError } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { openChannel } from "../../packages/platform/channel";
@@ -86,6 +88,29 @@ app
       return list(store);
     });
     let channel: Awaited<ReturnType<typeof openChannel>> | undefined;
+    ipcMain.handle("portfolio:planning", (event, ...args) => {
+      authorize(event);
+      if (args.length) throw Error("Invalid request");
+      return store.planning();
+    });
+    ipcMain.handle("portfolio:plan", async (event, ...args): Promise<PlanningResult> => {
+      authorize(event);
+      const parsed = planningCommand.safeParse(args[0]);
+      if (args.length !== 1 || !parsed.success) return { ok: false, reason: "invalid" };
+      try {
+        return { ok: true, entry: await store.plan(parsed.data) };
+      } catch (error) {
+        return {
+          ok: false,
+          reason:
+            error instanceof Conflict
+              ? "conflict"
+              : error instanceof InvalidPlan
+                ? "invalid"
+                : "storage",
+        };
+      }
+    });
     ipcMain.handle("portfolio:usage", (event, ...args) => {
       authorize(event);
       if (args.length) throw Error("Invalid request");
@@ -262,7 +287,9 @@ app
         const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated",brief:"Test context"}})
         const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
         const draft=await window.portfolio.draft({task:"resume",model:"fake",sources:["brief"],projectId:project.id,expectedRevision:3})
-        return draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
+        const idea=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:0,action:{type:"idea",title:"Idea",category:"General",prompt:"",text:"Plan"}})
+        const skill=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:1,action:{type:"publish",kind:"Skill",content:{title:"Test",purpose:"Inspect",steps:[{gate:true,instruction:"Check",evidence:"Notes"}]}}})
+        return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
       const fixture = mkdtempSync(join(tmpdir(), "Project Hub smoke "));

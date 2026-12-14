@@ -95,7 +95,7 @@ Desktop limits simulated usage to 100 cents per catalog per UTC day. The demo us
 
 Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
 
-**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v6 catalog first takes a migration snapshot. Schema v7 also records simulated usage. Keep the artifacts folder with the database.
+**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v7 catalog first takes a migration snapshot. Schema v8 includes the planning journal. Keep the artifacts folder with the database.
 
 ### Recovery drill
 
@@ -109,7 +109,7 @@ node dist/service.cjs "$HOME/HubRecovered/catalog.sqlite"
 node dist/recovery.cjs export "$HOME/HubRecovered" "$HOME/HubExport"
 ```
 
-For disaster recovery substitute the path of an existing verified backup for the first command that invokes Node. Look in catalog.sqlite.backups next to the original database. Use a completed directory containing manifest.json. Verify output and stop on any error. Inspect projects.json for complete history and projects.md for a readable current summary. Treat both as private. The export omits binary artifacts. Use the backup for restoration.
+For disaster recovery substitute the path of an existing verified backup for the first command that invokes Node. Look in catalog.sqlite.backups next to the original database. Use a completed directory containing manifest.json. Verify output and stop on any error. Inspect projects.json for project history, planning.json for ideas, transcripts and written definitions, and projects.md for a combined summary. Treat them all as private. The export omits binary artifacts. Use the backup for restoration.
 
 Restore stages and verifies a **new** profile without changing the active one. To activate it, with all app processes closed, rename the old profile to a safe unused location and copy the recovered folder into its original place. Keep the original and backups until restart and history checks succeed. To roll back, close the app, move the recovered profile aside and return the original. For a downgrade, restore the matching pre-migration snapshot without opening it in the newer binary first.
 
