@@ -10,8 +10,8 @@ Git is authoritative until the Phase 3 handover. Claim a task in a PR, cite its 
 | B03 · implemented | Folderless creation and editing after B02, C01/C03 | Add versioned write command, normalized categories and tags, conflict checks and transactional status history. Verify offline restart with no paths. |
 | B04 · implemented | Catalog UI after B03, C04 | C04 manual covers, category/tag/priority/status filters and portfolio search. Keyboard checks and 10k benchmark documented in ADR 0005. |
 | B05 · implemented | References after B03, C02 | Resolve drive identity and missing references on Windows. Reject traversal and preserve external tree hashes. |
-| B06 · next | Launch after B05, C05/S02 | Review manifest schema and adapter restrictions, test cancellation, stale approvals and named launches. |
-| B07 | Work after B03, W01–W05 | Decide owner process and lease protocol. Prove atomic claim and dependency checks, then ship views, knowledge and queue. |
+| B06 · implemented | Launch after B05, C05/S02 | Review manifest schema and adapter restrictions, test cancellation, stale approvals and named launches. |
+| B07 · next | Work after B03, W01–W05 | Decide owner process and lease protocol. Prove atomic claim and dependency checks, then ship views, knowledge and queue. |
 | B08 | Clients after B07, A01–A04 | Prove scoped cross-client writes, provider mock parity, privacy and budget tests before migrating this backlog. |
 | B09 | Ideas and planning after B08 | Deliver I01–I02 and P01 with reversible previews. |
 | B10 | Discovery after B05 and B09 | Deliver D01–D03 against adversarial fixtures. |

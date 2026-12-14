@@ -270,7 +270,7 @@ test("a stale confirmation cannot overwrite a concurrent edit and Git metadata i
     rmSync(root, { recursive: true, force: true });
   }
 });
-test("schema 3 gains an empty reference table after backing up the unmodified catalog", async () => {
+test.each([3, 4])("schema %i upgrades after backing up the unmodified catalog", async (version) => {
   const { DatabaseSync } = await import("node:sqlite");
   const root = mkdtempSync(join(tmpdir(), "hub-v3-"));
   const path = join(root, "catalog.sqlite");
@@ -284,7 +284,8 @@ test("schema 3 gains an empty reference table after backing up the unmodified ca
     });
     db.close();
     const legacy = new DatabaseSync(path);
-    legacy.exec("DROP TABLE project_location; PRAGMA user_version=3");
+    if (version === 3) legacy.exec("DROP TABLE project_location");
+    legacy.exec(`PRAGMA user_version=${version}`);
     legacy.close();
     const upgraded = await openCatalog(path);
     try {
@@ -297,7 +298,7 @@ test("schema 3 gains an empty reference table after backing up the unmodified ca
       readOnly: true,
     });
     try {
-      expect(saved.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
+      expect(saved.prepare("PRAGMA user_version").get()?.user_version).toBe(version);
     } finally {
       saved.close();
     }

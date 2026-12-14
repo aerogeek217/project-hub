@@ -11,6 +11,7 @@ The service prints a version 2 snapshot and exits. Run node dist/service.cjs wit
 | portfolio.cover(id, digest) | Read a bounded JPEG as base64 only for the current matching project and digest. Missing, invalid and stale requests return null. |
 | portfolio.checkLocations(projectId) | Read current linked paths from the catalog and return status by location UUID. Accepts no path. |
 | portfolio.manageLocation(action) | Require projectId, expectedRevision and action. Use attach with kind folder or git, or relink or detach with locationId. Desktop selects paths and requests confirmation. Returns ok with updated project or a failure reason including cancelled or conflict. |
+| portfolio.launch(input) | Specify projectId, expectedRevision and action. For add provide origin (local or manifest), locationId and source JSON text. For remove or run provide only the name alongside the target and action. Run requires fresh native approval. Returns ok with the revised project or a failure reason. An unrecorded result means execution may have occurred. |
 | portfolio.backup() | No arguments. Write a manual snapshot at a fixed profile location. Return boolean success. No restore or filesystem capability crosses IPC. |
 
 All calls require the exact bundled page and main frame. The browser demo substitutes origin-local storage. See packages/contracts for Zod definitions. Example creation request follows.

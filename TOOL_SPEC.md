@@ -1,6 +1,6 @@
 # Tool registry proposal
 
-Target C05, T01–T02 and P02. This is a design contract. There is no runner today. A tool is an executable capability. A skill is reviewed guidance with declared inputs, expected evidence and permitted tool references. Neither confers authority.
+Target C05, T01–T02 and P02. C05 implements only the fixed file check described below. The general registry and tool lifecycle remain proposals. A tool is an executable capability. A skill is reviewed guidance with declared inputs, expected evidence and permitted tool references. Neither confers authority.
 
 ## Illustrative registry record
 
@@ -36,3 +36,7 @@ Validate JSON Schema 2020-12 locally with no remote references. Reject unknown m
 5. Use an argument vector without a shell, minimal environment, restricted workspace, bounded logs, timeout and child-tree termination. Treat output as untrusted even on success. Verify output schema and independent criteria before making artifacts available. Record attempts and redacted diagnostics.
 
 Named project launches use a separate schemaVersion 1 manifest with a launches array of unique name, adapter ID, argv array and relative working directory. Resolve under an approved root, reject absolute paths and escapes, show local versus manifest origins, and block name conflicts until resolved. Local definitions follow identical execution policy. Never persist trust in the repository.
+
+## Implemented C05 adapter
+
+See README for a complete version 1 example. The only adapter is builtin.check-files with 1–12 file names in argv. Use 1–32 definitions per manifest. cwd accepts a single dot or slash-separated relative segments. File names and segments use ASCII letters, digits, dots, underscores, hyphens and internal spaces. Reject unknown fields, device names, traversal, absolute paths, duplicate names and unknown versions. Import is atomic. A new import cannot replace an active name. Remove the prior definition explicitly. See ADR 0007 for execution limits.

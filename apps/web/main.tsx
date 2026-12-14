@@ -1,3 +1,4 @@
+import { describeLaunch, Launches } from "./Launches";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import { ArrowUpRight, Boxes, Database, LayoutGrid, List, Plus, Search, X } from "lucide-react";
@@ -60,6 +61,7 @@ function Detail({
           </p>
         )}
         <Locations project={project} update={update} />
+        <Launches project={project} update={update} />
         {!!project.history.length && (
           <details>
             <summary>Change history ({project.history.length})</summary>
@@ -71,6 +73,7 @@ function Detail({
                   <small>
                     {item.actor} · {new Date(item.at).toLocaleString()} · v{item.revision}
                   </small>
+                  {item.launch && <p>{describeLaunch(item.launch)}</p>}
                   {item.location && (
                     <p>
                       {item.location.before

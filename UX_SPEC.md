@@ -11,7 +11,8 @@ Project Hub identifies the data source at the top of the page. Demo workspace st
 4. New project accepts a title alone. Edit from details, then save or cancel. Saving clears filters and puts the project first. A conflict keeps the editor open. Change history displays the latest revision first.
 5. Preview a manual cover, replace it or return to initials or the original sample illustration. Cancel leaves saved data unchanged. Missing images must not prevent opening details.
 6. In Linked locations, add folders or Git roots. Check availability on open, focus, refresh and every 30 seconds while details are open. Preserve missing links. Show both paths before relinking and confirm before detaching.
-7. Desktop Back up reports success or failure. See README for offline restore into a new directory.
+7. Named launches appear after linking a location. Add a local check or import JSON. Show origin and arguments, preview resolved effects in a native confirmation, default to cancel and show exit results in history. The browser demo has no run action.
+8. Desktop Back up reports success or failure. See README for offline restore into a new directory.
 
 Use headings, labeled search, pressed states, text alongside status colors, visible focus and native modal behavior. Keep the title readable without artwork. Narrow layouts collapse to one column. Test at 360 CSS pixels and Windows high DPI. Check keyboard order and screen reader announcements manually before release.
 

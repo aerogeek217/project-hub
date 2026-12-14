@@ -1,11 +1,15 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, session } from "electron";
 import { change, coverKey, type Result } from "../../packages/contracts";
 import { Conflict, list } from "../../packages/core";
-import { checkLocation } from "../../packages/platform/locations";
+import { execute } from "../../packages/platform/launch";
+import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
+import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
 
 const smoke = process.argv.includes("--smoke");
@@ -89,6 +93,28 @@ app
         return false;
       }
     });
+    let launching = false;
+    ipcMain.handle("portfolio:launch", async (event, ...args) => {
+      authorize(event);
+      if (smoke || args.length !== 1 || launching) return { ok: false, reason: "conflict" };
+      launching = true;
+      try {
+        return await manageLaunch(store, args[0], async (detail) => {
+          const answer = await dialog.showMessageBox(win, {
+            type: "question",
+            message: "Run this file check once?",
+            detail,
+            buttons: ["Cancel", "Run once"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          authorize(event);
+          return answer.response === 1;
+        });
+      } finally {
+        launching = false;
+      }
+    });
     ipcMain.handle("portfolio:checkLocations", async (event, ...args) => {
       authorize(event);
       if (args.length !== 1 || typeof args[0] !== "string") throw Error("Invalid request");
@@ -134,7 +160,18 @@ app
         return edited.ok&&(await window.portfolio.list()).projects[0].history.length===2
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
-      app.exit(ok ? 0 : 1);
+      const fixture = mkdtempSync(join(tmpdir(), "Project Hub smoke "));
+      let checked = false;
+      try {
+        writeFileSync(join(fixture, "sample.txt"), "test");
+        const location = await inspectLocation(fixture, "folder");
+        checked =
+          (await execute(location, ["sample.txt"])) === 0 &&
+          (await execute(location, ["absent.txt"])) === 1;
+      } finally {
+        rmSync(fixture, { recursive: true, force: true });
+      }
+      app.exit(ok && checked ? 0 : 1);
     }
   })
   .catch((error) => {

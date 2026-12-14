@@ -36,7 +36,7 @@ Use a dedicated owner process before background indexing or concurrent writes. E
 | Removable drives, case, UNC and junction aliases | Store references separately | Use device and directory IDs as hints. Reject UNC and junctions. See [ADR 0006](docs/adr/0006-locations.md). Test physical removable media before release. |
 | Concurrent offline clients and stale edits | Revision checks and atomic transactions | Before W03 choose owner lifetime, lease duration and recovery semantics using race and crash tests. |
 | Model cost, disclosure and prompt injection | No live provider | Before A01 define vault, retention, approved context classes and unknown-cost policy. Resolve Anthropic first, evaluate OpenAI, Gemini and local inference with contract tests. |
-| Native tools may escape declared scope | Deny by default | Before C05 and P02 prove enforceable restrictions or limit support to vetted actions. Decide sandbox and signing policy. |
+| Native tools may escape declared scope | Deny by default | C05 uses a single fixed action under [ADR 0007](docs/adr/0007-launches.md). Decide sandbox and signing policy before expanding to P02. |
 | Shipping unsigned binaries and backups | CI artifacts for testers only | Before release decide certificate owner, recovery keys, backup retention and update trust. |
 
 See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.md), [writes](docs/adr/0004-project-writes.md) and [ADRs](docs/adr/0001-foundation.md). Record changes in superseding ADRs with evidence.
