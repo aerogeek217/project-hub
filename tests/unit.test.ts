@@ -54,3 +54,27 @@ test("reopen, index changes and reject future schema", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("restore checks managed blobs before publishing a clean profile", async () => {
+  const { saveBackup, restoreBackup } = await import("../packages/sqlite/recovery");
+  const { mkdirSync, writeFileSync, existsSync, readFileSync } = await import("node:fs");
+  const { createHash } = await import("node:crypto");
+  const root = mkdtempSync(join(tmpdir(), "hub recovery "));
+  try {
+    const path = join(root, "catalog.sqlite");
+    openCatalog(path).close();
+    const hash = createHash("sha256").update("demo").digest("hex");
+    mkdirSync(join(root, "artifacts"));
+    writeFileSync(join(root, "artifacts", hash), "demo");
+    const saved = await saveBackup(path);
+    const target = join(root, "restored");
+    restoreBackup(saved, target);
+    expect(readFileSync(join(target, "artifacts", hash), "utf8")).toBe("demo");
+    expect(() => restoreBackup(saved, target)).toThrow();
+    writeFileSync(join(saved, "artifacts", hash), "Demo");
+    expect(() => restoreBackup(saved, join(root, "bad"))).toThrow();
+    expect(existsSync(join(root, "bad"))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
