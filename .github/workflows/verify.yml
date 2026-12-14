@@ -1,0 +1,52 @@
+name: Verify and package
+on:
+  push:
+    branches: [main, dev/phase-0]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.22.3
+      - run: npm install -g pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec install-electron
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm check
+      - name: Verify standalone catalog
+        run: node -e "require('node:assert/strict').deepEqual(JSON.parse(require('node:child_process').execFileSync(process.execPath,['dist/service.cjs'])),{version:1,projects:[]})"
+      - name: Build unsigned x64 installer
+        if: runner.os == 'Windows'
+        run: pnpm package:win
+      - name: Smoke test packaged desktop and hash installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath 'release/win-unpacked/Project Hub.exe' -ArgumentList '--smoke' -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Desktop timeout' }
+          if ($app.ExitCode -ne 0) { throw "Desktop failed with exit $($app.ExitCode)" }
+          $setup = @(Get-ChildItem release/Project-Hub-Setup-*.exe)
+          if ($setup.Count -ne 1) { throw 'Expected one NSIS installer' }
+          Get-FileHash $setup[0].FullName | ForEach-Object { "$($_.Hash)  $($setup[0].Name)" } | Set-Content release/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'Windows'
+        with:
+          name: project-hub-windows-x64
+          path: |
+            release/Project-Hub-Setup-*.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

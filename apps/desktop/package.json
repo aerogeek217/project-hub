@@ -1,0 +1,5 @@
+{
+  "name": "@hub/desktop",
+  "private": true,
+  "type": "module"
+}

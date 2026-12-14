@@ -1,0 +1,11 @@
+import { build } from "esbuild";
+await build({
+  entryPoints: ["apps/desktop/main.ts", "apps/desktop/preload.ts", "apps/service/service.ts"],
+  bundle: true,
+  platform: "node",
+  target: "node24",
+  external: ["electron"],
+  outdir: "dist",
+  entryNames: "[name]",
+  outExtension: { ".js": ".cjs" },
+});
