@@ -349,3 +349,40 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await page.getByText("Revisit queue").click();
   await expect(row).toContainText("Upcoming");
 });
+
+test("offline context is opt-in and rejecting a cited draft preserves the brief", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.getByText("Pocket Synth").click();
+  await context.setOffline(true);
+  const dialog = page.getByRole("dialog");
+  const click = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
+  await click("Knowledge");
+  await click("New document");
+  await dialog.getByLabel("Document title").fill("Private decision");
+  await dialog.getByLabel("Document body").fill("Do not share this");
+  await click("Save document");
+  await click("← Project overview");
+  await dialog.getByText("Draft with sources").click();
+  const brief = "Tune the oscillator and test the new filter circuit.";
+  await dialog.getByLabel("Include Brief").check();
+  await dialog.getByLabel("Draft model").selectOption("anthropic-sim");
+  await expect(dialog.locator(".context-preview")).not.toContainText("Do not share this");
+  await expect(dialog.locator(".context-preview")).toContainText(brief);
+  await click("Generate draft");
+  await expect(dialog.getByLabel("Proposed text")).toHaveValue(/\[Brief v2\]/);
+  await click("Reject draft");
+  await expect(dialog.getByText(brief, { exact: true }).first()).toBeVisible();
+  await expect(dialog.getByText("Change history (2)")).toBeVisible();
+  await dialog.getByLabel("Draft task").selectOption("nextAction");
+  await expect(dialog.getByLabel("Draft model")).toHaveValue("fake");
+  await click("Generate draft");
+  await click("Save next action");
+  await expect(dialog).toContainText("Follow up on Tune the oscillator");
+  await context.setOffline(false);
+  await page.reload();
+  await page.getByText("Pocket Synth").click();
+  await expect(dialog).toContainText("Follow up on Tune the oscillator");
+});

@@ -9,6 +9,7 @@ import { applyLaunch } from "../core/launches";
 import { applyLocation, updateList } from "../core/locations";
 import { applyWork } from "../core/work";
 import { readCover, writeCover } from "./covers";
+import { budget, ledgerSchema } from "./ledger";
 import { saveBackup } from "./recovery";
 
 function transaction<T>(db: DatabaseSync, run: () => T) {
@@ -91,7 +92,7 @@ function migrate(db: DatabaseSync, version: number) {
  rootDevice TEXT NOT NULL,device TEXT NOT NULL,fileId TEXT NOT NULL,
  UNIQUE(projectId,platform,device,fileId),UNIQUE(projectId,platform,path),UNIQUE(projectId,position)
  ) STRICT; PRAGMA user_version=4;`);
-  db.exec("PRAGMA user_version=6");
+  db.exec(ledgerSchema);
 
   for (const { id, category, ...row } of legacy) {
     const after = fields.parse({ ...row, categories: [category] });
@@ -115,12 +116,13 @@ export async function openCatalog(path: string) {
   try {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
-    if (version() === 1 || version() === 2 || version() === 3 || version() === 4 || version() === 5)
+    const initial = version();
+    if (typeof initial === "number" && initial >= 1 && initial < 7)
       await saveBackup(path, "migration");
     transaction(db, () => {
       const v = version();
-      if (v === 0 || v === 1 || v === 2 || v === 3 || v === 4 || v === 5) migrate(db, v);
-      else if (v !== 6) throw Error("Unsupported catalog version");
+      if (typeof v === "number" && v >= 0 && v < 7 && v === initial) migrate(db, v);
+      else if (v !== 7) throw Error("Unsupported catalog version");
     });
     // Aggregate ordered children in SQLite so loading the portfolio costs one
     // statement regardless of the number of projects. Validate at the boundary.
@@ -180,6 +182,7 @@ export async function openCatalog(path: string) {
     }
     return {
       get,
+      ledger: budget(db),
       work(input: unknown, client: string) {
         const cmd = workCommand.parse(input);
         const payload = JSON.stringify([client, cmd]);

@@ -13,9 +13,12 @@ import {
 } from "electron";
 import { change, coverKey, type Result, type WorkResult } from "../../packages/contracts";
 import { access } from "../../packages/contracts/clients";
+import { draftRequest } from "../../packages/contracts/inference";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
+import { generate } from "../../packages/core/inference";
 import { WorkError } from "../../packages/core/work";
+import { adapters } from "../../packages/inference";
 import { openChannel } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
@@ -35,6 +38,7 @@ app
     const path = join(app.getPath("userData"), "catalog.sqlite");
     const store = await openCatalog(smoke ? ":memory:" : path);
     if (!smoke) {
+      store.ledger.recover();
       const schedule = () =>
         dailyBackup(path).catch(() =>
           dialog.showErrorBox(
@@ -82,6 +86,23 @@ app
       return list(store);
     });
     let channel: Awaited<ReturnType<typeof openChannel>> | undefined;
+    ipcMain.handle("portfolio:usage", (event, ...args) => {
+      authorize(event);
+      if (args.length) throw Error("Invalid request");
+      return store.ledger.used();
+    });
+    ipcMain.handle("portfolio:draft", async (event, ...args) => {
+      authorize(event);
+      const req = draftRequest.safeParse(args[0]);
+      if (args.length !== 1 || !req.success) return { ok: false, reason: "invalid" };
+      try {
+        const project = store.get(req.data.projectId);
+        if (!project) return { ok: false, reason: "conflict" };
+        return await generate(project, req.data, store.ledger, adapters);
+      } catch {
+        return { ok: false, reason: "storage" };
+      }
+    });
     let granting = false;
     app.once("will-quit", () => channel?.close());
     ipcMain.handle("portfolio:access", async (event, ...args) => {
@@ -238,9 +259,10 @@ app
         if(window.require)return false
         const request={version:2,requestId:crypto.randomUUID(),expectedRevision:0,fields:{title:"Smoke"}}
         const {project}=await window.portfolio.save(request)
-        const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated"}})
+        const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated",brief:"Test context"}})
         const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
-        return edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
+        const draft=await window.portfolio.draft({task:"resume",model:"fake",sources:["brief"],projectId:project.id,expectedRevision:3})
+        return draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
       const fixture = mkdtempSync(join(tmpdir(), "Project Hub smoke "));

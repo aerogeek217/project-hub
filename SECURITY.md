@@ -50,3 +50,7 @@ Only the owner assigns the caller identity, timestamps and lease expiration. Ass
 ## External work clients
 
 Only a native desktop confirmation can create a temporary project grant. Keep grant material out of model context, logs and persisted settings. Work titles can be sensitive. Sharing a grant with an external model host can disclose the granted projection. Clear clipboard history and revoke when done. See ADR 0009 for lease identity, local transport and trust boundaries.
+
+## Offline inference
+
+The only available adapters are credential-free simulations. No external disclosure, secret retrieval or actual spend is supported. The owner reconstructs approved context from a limited source list and checks revision. Unselected documents never enter the provider input. Text is untrusted and displayed literally. Saving a proposal can copy selected private text into ordinary project history and exports. Provider failures return fixed reasons. A synthetic secret regression test checks logging, stored data, backup, recovery and exports. See ADR 0010 before adding live access.
