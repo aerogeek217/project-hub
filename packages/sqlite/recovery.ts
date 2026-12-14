@@ -49,7 +49,7 @@ function inspect(file: string) {
     db.close();
   }
 }
-function stage(destination: string, fill: (dir: string) => void) {
+export function stage(destination: string, fill: (dir: string) => void) {
   if (existsSync(destination)) throw Error("Choose a new restore directory");
   const dir = mkdtempSync(join(dirname(destination), ".restore-"));
   try {
@@ -67,7 +67,8 @@ function copyBlob(source: string, target: string, key: string) {
   writeFileSync(join(target, key), bytes, { flag: "wx" });
 }
 export async function saveBackup(path: string, kind: "manual" | "migration" | "daily" = "manual") {
-  const root = path + ".backups";
+  if (!lstatSync(path).isFile()) throw Error("Missing local catalog");
+  const root = `${path}.backups`;
   mkdirSync(root, { recursive: true });
   directory(root);
   const dir = mkdtempSync(join(root, ".partial-"));
@@ -88,10 +89,7 @@ export async function saveBackup(path: string, kind: "manual" | "migration" | "d
     for (const key of artifacts) copyBlob(source, dest, key);
     const record = manifest.parse({ format: 1, schema, database: hash(read(dbPath)), artifacts });
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(record));
-    const final = join(
-      root,
-      new Date().toISOString().slice(0, 10) + "-" + kind + "-" + randomUUID(),
-    );
+    const final = join(root, `${new Date().toISOString().slice(0, 10)}-${kind}-${randomUUID()}`);
     renameSync(dir, final);
     return final;
   } finally {
@@ -109,8 +107,28 @@ export function restoreBackup(source: string, destination: string) {
     const file = join(dir, "catalog.sqlite");
     writeFileSync(file, bytes);
     if (inspect(file) !== record.schema) throw Error("Schema mismatch");
+    const sourceArtifacts = join(source, "artifacts");
+    directory(sourceArtifacts);
+    const keys = readdirSync(sourceArtifacts).sort();
+    if (JSON.stringify(keys) !== JSON.stringify(record.artifacts))
+      throw Error("Artifact list mismatch");
     const dest = join(dir, "artifacts");
     mkdirSync(dest);
     for (const key of record.artifacts) copyBlob(join(source, "artifacts"), dest, key);
   });
+}
+
+export async function dailyBackup(path: string) {
+  const root = `${path}.backups`;
+  const prefix = `${new Date().toISOString().slice(0, 10)}-daily-`;
+  if (existsSync(root)) {
+    directory(root);
+    if (
+      readdirSync(root).some(
+        (name) => name.startsWith(prefix) && existsSync(join(root, name, "manifest.json")),
+      )
+    )
+      return;
+  }
+  await saveBackup(path, "daily");
 }

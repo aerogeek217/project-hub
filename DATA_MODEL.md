@@ -1,20 +1,17 @@
 # Data model
 
-## Implemented schema v1
+## Implemented schema v2
 
-The source of truth is packages/sqlite/index.ts. Electron uses catalog.sqlite under app.getPath("userData"). Smoke mode and the default Node process use independent memory databases. HTTP demo fixtures never enter SQLite.
+The source of truth is packages/sqlite/index.ts. Desktop owns catalog.sqlite in the Electron profile. Smoke and default service use memory. A schema 1 open takes an online snapshot, rebuilds in a transaction, maps single categories into memberships, records a Migration event and verifies integrity. Invalid legacy values abort and preserve the original. Unknown versions fail closed.
 
-| project column | Storage | Contract |
-|---|---|---|
-| id | TEXT primary key | Nonempty opaque identifier |
-| title | TEXT | Trimmed 1–160 characters |
-| category | TEXT | Single nonempty display label during bootstrap |
-| status | TEXT CHECK | Active, Planned or Paused |
-| brief | TEXT | Plain text, may be empty |
+| Table | Invariants |
+|---|---|
+| project | Stable integer key for FTS, opaque unique id, positive revision, title, status, brief, priority, nextAction, resumeConditions, nullable ISO calendar revisitDate |
+| label and membership | Unique kind/name pairs joined to project by ID with display position. Categories and tags use distinct kinds. No folder required. |
+| history | Project ID and revision identify a change. JSON record holds time, actor, previous and new fields. Unique request ID and canonical command support retries. Migration has neither. |
+| project_search | External-content FTS5 title and brief index, maintained on insert/update/delete. UI currently filters the snapshot. |
 
-All columns are required in a STRICT table. The API additionally validates lengths and rejects unknown fields. External-content FTS5 project_search indexes title and brief by rowid. Insert, delete and update triggers maintain it. The current UI filters snapshots in memory. Do not VACUUM or rewrite rowids without rebuilding the index in the same maintenance operation. Adopt a stable integer search key before mutable catalogs.
-
-Opening the adapter obtains BEGIN IMMEDIATE, creates schema on user_version 0, accepts 1 and rejects unknown versions. Closing on failure rolls back. Treat only application-owned new files as migration targets. Future migrations must back up first, advance one version transactionally, rebuild derived data and verify foreign keys and integrity before committing. Never downgrade in place.
+Backup format 1 uses catalog.sqlite, artifacts named by lowercase SHA-256 and manifest.json with schema version, database digest and ordered blob keys. A separate digest is unnecessary for filenames that equal the hash of the content. See ADRs 0003 and 0004 and README for recovery.
 
 ## Target relationships, unimplemented
 
@@ -22,7 +19,7 @@ Use opaque immutable IDs, integer revisions, UTC instants and separate local cal
 
 | Aggregate | Children and constraints |
 |---|---|
-| Project | Add priority, next action, resume conditions and revisit date. Append status_event with actor and before/after in the same transaction. Backfill category into normalized category and project_category. Tag uses a separate many-to-many join. Allow zero folder_ref and repo_ref rows. Store display path, identity hints and availability separately. |
+| Project | Extend the revisioned catalog. Allow zero folder_ref and repo_ref rows. Store display path, identity hints and availability separately. |
 | Launch | Unique name per project and source. Persist source digest, manifest version, validated argv and working directory reference. Grants are separate and expire on content change. |
 | Work | Issue has optional parent and milestone, rank, lane, schedule and revision. Epic is an issue kind. Separate directed dependencies. Enforce same project and acyclic structure. Participants join actor by role. One live claim per issue via conditional update or unique index. |
 | Knowledge | Versioned document kinds include requirement, decision, design and research. Comments, activity and attachments reference stable owners. Link immutable evidence to source revision. |

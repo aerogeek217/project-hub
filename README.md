@@ -1,6 +1,6 @@
 # Project Hub
 
-Local-first Windows desktop workspace for personal projects. Phase 0 provides a read-only shell, a browser demonstration and a standalone catalog reader. It does not yet create projects, scan drives, launch tools or call AI providers.
+Local-first Windows desktop workspace for personal projects. Phase 1 supports folderless projects, persistent edits, change history and offline recovery. Discovery, launch and AI integrations remain future work.
 
 ## Setup
 
@@ -12,7 +12,7 @@ pnpm exec install-electron
 pnpm dev
 ```
 
-Open http://127.0.0.1:3000 in a local browser. Demo workspace contains six synthetic projects. Stop Vite before running tests. From Cloud use the platform preview controls if available. No secrets, paid AI subscriptions, database server or environment file needed. Initial downloads require the npm registry, GitHub release assets and, if needed, Playwright browser downloads. Keep proxy and CA verification enabled. When using an HTTP proxy for Electron downloads set ELECTRON_GET_USE_PROXY to 1.
+Open http://127.0.0.1:3000 in a local browser. Demo workspace starts with six synthetic projects. Changes stay in this browser origin under hub.demo.v2. Never enter private data here. Stop Vite before running tests. From Cloud use the platform preview controls if available. No secrets, paid AI subscriptions, database server or environment file needed. Initial downloads require the npm registry, GitHub release assets and, if needed, Playwright browser downloads. Keep proxy and CA verification enabled. When using an HTTP proxy for Electron downloads set ELECTRON_GET_USE_PROXY to 1.
 
 On Cloud shells with a read-only home, set these before installing or running pnpm.
 
@@ -32,19 +32,41 @@ The checkout has its own lockfile and scripts. The separate onboarding fixture i
 | pnpm dev | Browser mode with Vite hot reload |
 | pnpm build | Bundle web, preload, desktop main and Node reader into dist |
 | pnpm desktop | Build and launch Electron on a graphical host. Uses a real user profile with an initially empty catalog |
-| pnpm service | After build, print one in-memory v1 snapshot. For persistence use `node dist/service.cjs path/to/new.sqlite` under an existing writable directory |
+| pnpm service | After build, print one in-memory v2 snapshot. For persistence use `node dist/service.cjs path/to/new.sqlite` under an existing writable directory |
 | pnpm test | Vitest with temporary SQLite files and synthetic inputs |
 | pnpm e2e | Playwright starts Vite and runs browser scenarios. Screenshot in test-results/portfolio.png |
 | pnpm check | Biome TypeScript checks, TypeScript compiler, Vitest, production build and Playwright |
 | pnpm exec biome check --write . | Apply formatting and safe fixes to configured TypeScript sources |
 
-If /usr/bin/chromium is absent install the browser with `pnpm exec playwright install chromium`. On a bare Linux runner use `pnpm exec playwright install --with-deps chromium` with appropriate system privileges. After building, run `pnpm exec electron . --smoke` or on headless Linux `pnpm exec electron . --ozone-platform=headless --smoke`. Exit 0 requires the local empty view via IPC and no renderer require. A nested sandbox may prevent Chromium startup. Use a sandbox-capable host, keep Chromium protections enabled.
+If /usr/bin/chromium is absent install the browser with `pnpm exec playwright install chromium`. On a bare Linux runner use `pnpm exec playwright install --with-deps chromium` with appropriate system privileges. After building, run `pnpm exec electron . --smoke` or on headless Linux `pnpm exec electron . --ozone-platform=headless --smoke`. Exit 0 requires the local empty view via IPC with creation, editing and history through IPC and no renderer require. A nested sandbox may prevent Chromium startup. Use a sandbox-capable host, keep Chromium protections enabled.
+
+## Catalog and recovery
+
+Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
+
+**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a Phase 0 catalog first takes a migration snapshot.
+
+### Recovery drill
+
+Close the app. Use Node 24 from a built checkout. This example uses PowerShell and requires new, unused destination paths. Set the profile to the actual directory containing catalog.sqlite. Only use trusted local snapshots. The startup and export readers can upgrade older schemas.
+
+```powershell
+$profileDir = Join-Path $env:APPDATA 'Project Hub'
+$snapshotDir = node dist/recovery.cjs backup "$profileDir"
+node dist/recovery.cjs restore "$snapshotDir" "$HOME/HubRecovered"
+node dist/service.cjs "$HOME/HubRecovered/catalog.sqlite"
+node dist/recovery.cjs export "$HOME/HubRecovered" "$HOME/HubExport"
+```
+
+For disaster recovery substitute the path of an existing verified backup for the first command that invokes Node. Look in catalog.sqlite.backups next to the original database. Use a completed directory containing manifest.json. Verify output and stop on any error. Inspect projects.json for complete history and projects.md for a readable current summary. Treat both as private. The export omits binary artifacts. Use the backup for restoration.
+
+Restore stages and verifies a **new** profile without changing the active one. To activate it, with all app processes closed, rename the old profile to a safe unused location and copy the recovered folder into its original place. Keep the original and backups until restart and history checks succeed. To roll back, close the app, move the recovered profile aside and return the original. For the Phase 0 binary use the pre-migration snapshot without opening it in v2 first.
 
 ## Windows builds and test releases
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.1.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.2.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

@@ -1,0 +1,31 @@
+import { lstatSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { list } from "../core";
+import { openCatalog } from "./index";
+import { stage } from "./recovery";
+
+export async function exportCatalog(profile: string, destination: string) {
+  const file = join(profile, "catalog.sqlite");
+  if (!lstatSync(file).isFile()) throw Error("Expected an existing local catalog");
+  const store = await openCatalog(file);
+  try {
+    const data = list(store);
+    stage(destination, (dir) => {
+      writeFileSync(join(dir, "projects.json"), JSON.stringify(data, null, 2));
+      const lines = ["# Project Hub", ""];
+      for (const [i, p] of data.projects.entries()) {
+        // Indent every user line as literal Markdown, including embedded newlines.
+        lines.push(`## Project ${i + 1}`, "");
+        for (const [label, value] of Object.entries(p)) {
+          if (label === "history") continue;
+          const text = Array.isArray(value) ? value.join(", ") : String(value ?? "");
+          lines.push(...`${label} · ${text}`.split(/\r\n?|\n/).map((line) => `    ${line}`));
+        }
+        lines.push("");
+      }
+      writeFileSync(join(dir, "projects.md"), lines.join("\n"));
+    });
+  } finally {
+    store.close();
+  }
+}

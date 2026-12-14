@@ -1,22 +1,26 @@
 # Local API
 
-## Implemented v1
+## Implemented v2
 
-The only business operation is portfolio.list. It takes no input and returns a complete snapshot. Contract source is packages/contracts/index.ts. Desktop rows sort by title then ID. Demo order is curated. No listener, write API, external agent or provider exists.
+The service prints a version 2 snapshot and exits. Run node dist/service.cjs with an optional trusted SQLite path. Omit the path for memory. Opening a file may initialize or migrate it. Failures exit nonzero. There is no network listener.
+
+| Isolated bridge | Contract |
+|---|---|
+| portfolio.list() | Snapshot with version 2 and projects containing current fields, id, revision and ordered history. Errors reject. |
+| portfolio.save(change) | One strict object. Return ok true with project, or ok false with reason conflict, invalid or storage. |
+| portfolio.backup() | No arguments. Write a manual snapshot at a fixed profile location. Return boolean success. No restore or filesystem capability crosses IPC. |
+
+All calls require the exact bundled page and main frame. The browser demo substitutes origin-local storage. See packages/contracts for Zod definitions. Example creation request follows.
 
 ```json
-{"version":1,"projects":[{"id":"p1","title":"Radio","category":"Electronics","status":"Active","brief":"Test reception"}]}
+{"version":2,"requestId":"e6b47934-001c-4aa7-a09b-92693bff006a","expectedRevision":0,"fields":{"title":"Radio"}}
 ```
 
-| Transport | Call and trust | Failure |
-|---|---|---|
-| Desktop | window.portfolio.list() returns Promise of Snapshot. Preload invokes portfolio:list. Main checks zero arguments, main frame identity and exact bundled page URL. | Unexpected caller or invalid data rejects. Renderer shows generic failure. Startup errors exit nonzero. |
-| Node | After build, node dist/service.cjs [databasePath] outputs one JSON line and exits 0. Path is trusted operator input. Omit for memory. | Opening may initialize a file. Unsupported schema, storage and validation errors exit nonzero with diagnostics on stderr. Do not expose diagnostics to agents. |
-| Browser | HTTP page without bridge reads the six synthetic rows and validates the same snapshot. | Invalid bridge responses never fall back to demo. |
+To edit, supply id, current expectedRevision and a fresh UUID requestId. Replace the whole field set. Missing optional fields default to Planned, Normal priority, empty categories, tags, brief, nextAction and resumeConditions and null revisitDate. Title trims to 1–160 characters. Use YYYY-MM-DD for dates. Label lists accept up to 32 unique comma-free strings of 1–80 characters. Match the original request exactly when retrying a write. SQLite returns the recorded revision on replay and rejects reused IDs with different content. Treat unconfirmed responses as uncertain.
 
-No pagination or remote authentication. Projects cannot be edited through any of these surfaces. Do not pass discovered database paths to the service.
+Recovery CLI commands and activation instructions are in README. Commands require trusted operator paths. No raw database errors are returned by the save operation.
 
-## Proposed v2 protocol
+## Proposed multi-client protocol
 
 Version operation envelopes independently from SQLite. Require requestId, operation, schemaVersion, validated payload and authenticated caller context derived from transport. Mutations also require idempotencyKey and expectedRevision. Persist a hash of canonical input and result atomically with the write. Replaying identical input returns the prior result. Reusing a key with different input conflicts. Reject unknown fields and unsupported versions. Limit payloads, page sizes and deadlines before allocating work.
 

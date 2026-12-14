@@ -38,3 +38,29 @@ test("invalid bridge output fails closed", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("Could not open");
   await expect(page.locator(".card")).toHaveCount(0);
 });
+
+test("create with just a title, edit resume fields, inspect history and reload", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Title").fill("  ");
+  await expect(page.getByRole("button", { name: "Create project" })).toBeDisabled();
+  await page.getByLabel("Title").fill("Studio clock");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await page.getByRole("button", { name: /Studio clock/ }).click();
+  await page.getByRole("button", { name: "Edit project" }).click();
+  await page.getByLabel("Title").fill("Workshop clock");
+  await page.getByLabel("Categories").fill("Electronics, Art");
+  await page.getByLabel("Tags").fill("brass, led");
+  await page.getByRole("combobox", { name: "Status" }).selectOption("Paused");
+  await page.getByLabel("Next action").fill("Buy parts");
+  await page.screenshot({ path: "test-results/editor.png" });
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: /Workshop clock/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Buy parts");
+  await page.getByText("Change history", { exact: false }).click();
+  await expect(page.getByRole("dialog")).toContainText("Studio clock");
+});

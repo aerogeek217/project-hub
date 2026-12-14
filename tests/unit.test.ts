@@ -25,18 +25,20 @@ test("synthetic inference can run deterministically and fail offline", async () 
   await expect(fake.complete("unavailable")).rejects.toThrow("offline");
   expect(list({ all: () => samples }).projects).toEqual(samples);
 });
-test("reopen, index changes and reject future schema", () => {
+test("reopen, index changes and reject future schema", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-"));
   try {
     const path = join(dir, "test.sqlite");
-    openCatalog(path).close();
+    (await openCatalog(path)).close();
     const db = new DatabaseSync(path);
     try {
-      db.exec("INSERT INTO project VALUES('p','Radio','Hardware','Active','antenna')");
+      db.exec(
+        "INSERT INTO project(id,title,status,brief,revision,priority,nextAction,resumeConditions) VALUES('p','Radio','Active','antenna',1,'Normal','','')",
+      );
       const matches = () =>
         db.prepare("SELECT rowid FROM project_search WHERE project_search MATCH ?").all("antenna");
       expect(matches()).toHaveLength(1);
-      const reopened = openCatalog(path);
+      const reopened = await openCatalog(path);
       try {
         expect(list(reopened).projects[0]?.title).toBe("Radio");
       } finally {
@@ -44,9 +46,9 @@ test("reopen, index changes and reject future schema", () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project; PRAGMA user_version=2");
-      expect(() => openCatalog(path)).toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(2);
+      db.exec("DELETE FROM project; PRAGMA user_version=3");
+      await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
     } finally {
       db.close();
     }
@@ -62,7 +64,7 @@ test("restore checks managed blobs before publishing a clean profile", async () 
   const root = mkdtempSync(join(tmpdir(), "hub recovery "));
   try {
     const path = join(root, "catalog.sqlite");
-    openCatalog(path).close();
+    (await openCatalog(path)).close();
     const hash = createHash("sha256").update("demo").digest("hex");
     mkdirSync(join(root, "artifacts"));
     writeFileSync(join(root, "artifacts", hash), "demo");
@@ -76,5 +78,212 @@ test("restore checks managed blobs before publishing a clean profile", async () 
     expect(existsSync(join(root, "bad"))).toBe(false);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("project creation and revisioned editing survive restart and reject stale writes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-edit-"));
+  const path = join(dir, "catalog.sqlite");
+  try {
+    const store = await openCatalog(path);
+    const input = {
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "  Draft  ", categories: ["Design", "Art"], tags: ["blue", "sky"] },
+    };
+    const created = store.save(input);
+    expect(store.save(input)).toEqual(created);
+    const edit = {
+      ...input,
+      requestId: crypto.randomUUID(),
+      id: created.id,
+      expectedRevision: 1,
+      fields: {
+        ...input.fields,
+        title: "Final",
+        status: "Paused",
+        categories: ["Design", "Photo"],
+        brief: "waiting",
+        priority: "High",
+        nextAction: "print",
+        revisitDate: "2027-03-02",
+        resumeConditions: "ink",
+      },
+    };
+    const saved = store.save(edit);
+    expect(() => store.save({ ...edit, requestId: crypto.randomUUID() })).toThrow("Conflict");
+    expect(() =>
+      store.save({
+        ...edit,
+        expectedRevision: 2,
+        requestId: crypto.randomUUID(),
+        fields: { title: " " },
+      }),
+    ).toThrow();
+    store.close();
+    const again = await openCatalog(path);
+    try {
+      expect(list(again).projects).toEqual([saved]);
+      expect(saved.history[1]?.before?.title).toBe("Draft");
+      expect(saved.history[1]?.after).toEqual(edit.fields);
+    } finally {
+      again.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("v1 migration keeps the original and rebuilds search; a failed migration rolls back", async () => {
+  const { readdirSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "hub-legacy-"));
+  try {
+    for (const valid of [true, false]) {
+      const path = join(root, valid ? "good.sqlite" : "legacy.sqlite");
+      const db = new DatabaseSync(path);
+      db.exec(`CREATE TABLE project(id TEXT PRIMARY KEY,title TEXT NOT NULL,category TEXT NOT NULL,status TEXT NOT NULL,brief TEXT NOT NULL) STRICT;
+ CREATE VIRTUAL TABLE project_search USING fts5(title,brief,content='project',content_rowid='rowid');
+ INSERT INTO project VALUES('old','Boat','Design','Active','mast');PRAGMA user_version=1`);
+      if (!valid) db.exec("UPDATE project SET title=''");
+      db.close();
+      if (valid) {
+        const current = await openCatalog(path);
+        try {
+          expect(list(current).projects[0]).toMatchObject({
+            categories: ["Design"],
+            history: [{ actor: "Migration" }],
+          });
+        } finally {
+          current.close();
+        }
+      } else await expect(openCatalog(path)).rejects.toThrow();
+      const check = new DatabaseSync(path);
+      try {
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 2 : 1);
+        if (valid)
+          expect(
+            check
+              .prepare("SELECT rowid FROM project_search WHERE project_search MATCH 'mast'")
+              .all(),
+          ).toHaveLength(1);
+        else expect(check.prepare("SELECT category FROM project").get()?.category).toBe("Design");
+      } finally {
+        check.close();
+      }
+      const base = `${path}.backups`;
+      const saved = new DatabaseSync(join(base, readdirSync(base)[0] ?? "", "catalog.sqlite"), {
+        readOnly: true,
+      });
+      try {
+        expect(saved.prepare("PRAGMA user_version").get()?.user_version).toBe(1);
+      } finally {
+        saved.close();
+      }
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+test("daily snapshot preserves revision history and refuses database corruption", async () => {
+  const { readdirSync, readFileSync, writeFileSync, existsSync } = await import("node:fs");
+  const { dailyBackup, restoreBackup } = await import("../packages/sqlite/recovery");
+  const dir = mkdtempSync(join(tmpdir(), "hub-daily-"));
+  const path = join(dir, "catalog.sqlite");
+  try {
+    const catalog = await openCatalog(path);
+    const created = catalog.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "One" },
+    });
+    const edited = catalog.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 1,
+      id: created.id,
+      fields: { title: "Two" },
+    });
+    catalog.close();
+    await dailyBackup(path);
+    await dailyBackup(path);
+    const root = `${path}.backups`;
+    expect(readdirSync(root)).toHaveLength(1);
+    const source = join(root, readdirSync(root)[0] ?? "");
+    restoreBackup(source, join(dir, "new"));
+    const restored = await openCatalog(join(dir, "new", "catalog.sqlite"));
+    try {
+      expect(list(restored).projects).toEqual([edited]);
+    } finally {
+      restored.close();
+    }
+    const db = join(source, "catalog.sqlite");
+    const bytes = readFileSync(db);
+    bytes[0] = 0;
+    writeFileSync(db, bytes);
+    expect(() => restoreBackup(source, join(dir, "bad"))).toThrow("checksum");
+    expect(existsSync(join(dir, "bad"))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("portable export retains revisions and quotes Markdown input", async () => {
+  const { exportCatalog } = await import("../packages/sqlite/export");
+  const { readFileSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "hub-export-"));
+  try {
+    const catalog = await openCatalog(join(dir, "catalog.sqlite"));
+    const row = catalog.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Export", brief: "one\n<img src='outside'>" },
+    });
+    catalog.close();
+    const target = join(dir, "export");
+    await exportCatalog(dir, target);
+    expect(JSON.parse(readFileSync(join(target, "projects.json"), "utf8"))).toEqual({
+      version: 2,
+      projects: [row],
+    });
+    expect(readFileSync(join(target, "projects.md"), "utf8")).toContain("\n    <img");
+    await expect(exportCatalog(dir, target)).rejects.toThrow();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("failed history insert rolls back fields, membership and search", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-tx-"));
+  const path = join(dir, "catalog.sqlite");
+  const store = await openCatalog(path);
+  const db = new DatabaseSync(path);
+  try {
+    const item = store.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Original", tags: ["safe"] },
+    });
+    db.exec(
+      "CREATE TRIGGER stop BEFORE INSERT ON history BEGIN SELECT RAISE(ABORT,'test failure'); END;",
+    );
+    expect(() =>
+      store.save({
+        version: 2,
+        requestId: crypto.randomUUID(),
+        id: item.id,
+        expectedRevision: 1,
+        fields: { title: "Replacement", tags: ["new"] },
+      }),
+    ).toThrow("test failure");
+    expect(list(store).projects).toEqual([item]);
+    expect(
+      db.prepare("SELECT rowid FROM project_search WHERE project_search MATCH 'Original'").all(),
+    ).toHaveLength(1);
+  } finally {
+    db.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

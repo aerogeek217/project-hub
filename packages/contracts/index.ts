@@ -1,14 +1,61 @@
 import { z } from "zod";
-export const project = z.strictObject({
-  id: z.string().min(1),
+
+const labels = z
+  .array(
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .regex(/^[^,\r\n]+$/),
+  )
+  .max(32)
+  .refine((xs) => new Set(xs.map((x) => x.toLowerCase())).size === xs.length, "Duplicate label")
+  .default([]);
+export const fields = z.strictObject({
   title: z.string().trim().min(1).max(160),
-  status: z.enum(["Active", "Paused", "Planned"]),
-  category: z.string().min(1),
-  brief: z.string(),
+  status: z.enum(["Active", "Paused", "Planned"]).default("Planned"),
+  priority: z.enum(["Low", "Normal", "High"]).default("Normal"),
+  categories: labels,
+  tags: labels,
+  brief: z.string().max(16000).default(""),
+  nextAction: z.string().max(1000).default(""),
+  resumeConditions: z.string().max(2000).default(""),
+  revisitDate: z.iso.date().nullable().default(null),
+});
+export type Fields = z.infer<typeof fields>;
+export const change = z
+  .strictObject({
+    version: z.literal(2),
+    requestId: z.uuid(),
+    id: z.string().min(1).optional(),
+    expectedRevision: z.number().int().nonnegative(),
+    fields,
+  })
+  .refine((v) => (v.id === undefined ? v.expectedRevision === 0 : v.expectedRevision > 0));
+export type Change = z.infer<typeof change>;
+export const event = z.strictObject({
+  revision: z.number().int().positive(),
+  at: z.iso.datetime(),
+  actor: z.enum(["Owner", "Migration"]),
+  before: fields.nullable(),
+  after: fields,
+});
+export const project = fields.extend({
+  id: z.string().min(1),
+  revision: z.number().int().positive(),
+  history: event.array(),
 });
 export type Project = z.infer<typeof project>;
-export const snapshot = z.strictObject({ version: z.literal(1), projects: project.array() });
+export const snapshot = z.strictObject({ version: z.literal(2), projects: project.array() });
 export type Snapshot = z.infer<typeof snapshot>;
+export const result = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true), project }),
+  z.strictObject({ ok: z.literal(false), reason: z.enum(["conflict", "invalid", "storage"]) }),
+]);
+export type Result = z.infer<typeof result>;
 export interface Portfolio {
   list(): Promise<Snapshot>;
+  save(input: Change): Promise<Result>;
+  backup(): Promise<boolean>;
 }
