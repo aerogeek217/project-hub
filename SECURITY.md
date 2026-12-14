@@ -18,3 +18,9 @@ No implicit shell, discovered command execution, machine control or broad filesy
 Run README checks with disposable paths. Review diff for IPC, network, child processes, secrets, grants and recovery. Regression scenarios must include malformed input, denied access, cancellation, stale grants and secret redaction when relevant. Port 3000 is loopback development only. Do not forward it with private fixtures.
 
 Report suspected issues privately to the maintainer using GitHub private vulnerability reporting if enabled. Include affected revision, impact and minimal synthetic reproduction. Never post keys, proprietary projects, crash dumps or real database files publicly. Revoke exposed credentials first. Unsigned CI binaries are for controlled testing only.
+
+## Dependency review · Phase 0
+
+Run `pnpm audit` on the full graph, including development dependencies since the desktop bundle is compiled from them. Recheck with `pnpm audit --audit-level high`. The initial review upgraded esbuild and pinned patched tar and minimatch versions for the build chain. Retest the Windows installer when changing these overrides. Remove them once upstream constraints resolve safe versions.
+
+One moderate advisory remains in legacy glob via electron-builder's ASAR and unused Squirrel dependencies ([GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)). Absolute ignore rules may fail in paths containing braces. Build in a controlled checkout path without braces, use the explicit dist file selection and never depend on ignore patterns to protect secrets. This packaging dependency is outside the application bundle. Track an upstream upgrade before public release. Forcing glob 14 into consumers of the glob 7 callback API risks breaking archive creation.
