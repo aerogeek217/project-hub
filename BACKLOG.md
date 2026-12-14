@@ -1,0 +1,19 @@
+# Engineering backlog
+
+Git is authoritative until the Phase 3 handover. Claim a task in a PR, cite its requirements and attach reproducible evidence. Keep IDs stable.
+
+| Order | Work and dependency | Done when |
+|---|---|---|
+| B00 · review | Foundation F01–F06 | Read CI and PR evidence, confirm installer hash and track remaining manual tests in B01. |
+| B01 · release gate | Windows QA after B00 | On clean Windows x64 standard account install, launch offline, check keyboard, DPI, Narrator, paths with spaces and non-ASCII, restart and uninstall. Verify profile retention and upgrade when a second build exists. Record OS build and hashes. |
+| B02 · next | Recovery first, C06/S03 | Use a temporary profile, consistent snapshot and managed artifact, corrupt one byte and demonstrate rollback. Decide retention and migration policy in ADR. |
+| B03 | Folderless CRUD after B02, C01/C03 | Add versioned write command, normalized categories and tags, conflict checks and transactional status history. Verify offline restart with no paths. |
+| B04 | Catalog UI after B03, C04 | Replace read-only empty message with creation flow, add manual covers and global search. Verify keyboard flow and 10k-row benchmark. |
+| B05 | References after B03, C02 | Resolve drive identity and missing references on Windows. Reject traversal and preserve external tree hashes. |
+| B06 | Launch after B05, C05/S02 | Review manifest schema and adapter restrictions, test cancellation, stale approvals and named launches. |
+| B07 | Work after B03, W01–W05 | Decide owner process and lease protocol. Prove atomic claim and dependency checks, then ship views, knowledge and queue. |
+| B08 | Clients after B07, A01–A04 | Prove scoped cross-client writes, provider mock parity, privacy and budget tests before migrating this backlog. |
+| B09 | Ideas and planning after B08 | Deliver I01–I02 and P01 with reversible previews. |
+| B10 | Discovery after B05 and B09 | Deliver D01–D03 against adversarial fixtures. |
+| B11 | Tools after B06 and B10 | Deliver T01–T02 and P02 with independent validation. |
+| B12 | Execution after B11 | Deliver P03–P04 before O01. Require benchmark and revocation evidence. |

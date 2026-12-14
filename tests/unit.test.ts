@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { samples } from "../apps/web/fixtures";
 import { filterProjects, type Inference, list } from "../packages/core";
 import { openCatalog } from "../packages/sqlite";
@@ -14,10 +14,16 @@ test("status and trimmed search intersect", () => {
   expect(filterProjects(samples, "Active", "  FiLTeR ")).toEqual([samples[0]]);
   expect(filterProjects(samples, "Paused", "filter")).toEqual([]);
 });
-test("catalog requires no inference", () => {
-  const fake: Inference = { complete: vi.fn().mockRejectedValue(Error("offline")) };
+test("synthetic inference can run deterministically and fail offline", async () => {
+  const fake: Inference = {
+    async complete(prompt) {
+      if (prompt !== "fixture") throw Error("offline");
+      return "Synthetic response";
+    },
+  };
+  await expect(fake.complete("fixture")).resolves.toBe("Synthetic response");
+  await expect(fake.complete("unavailable")).rejects.toThrow("offline");
   expect(list({ all: () => samples }).projects).toEqual(samples);
-  expect(fake.complete).not.toHaveBeenCalled();
 });
 test("reopen, index changes and reject future schema", () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-"));

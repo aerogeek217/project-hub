@@ -1,7 +1,7 @@
 name: Verify and package
 on:
   push:
-    branches: [main, dev/phase-0]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -24,7 +24,10 @@ jobs:
       - run: npm install -g pnpm@11.25.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec install-electron
-      - run: pnpm exec playwright install --with-deps chromium
+      - if: runner.os == 'Linux'
+        run: pnpm exec playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: pnpm exec playwright install --only-shell chromium
       - run: pnpm check
       - name: Verify standalone catalog
         run: node -e "require('node:assert/strict').deepEqual(JSON.parse(require('node:child_process').execFileSync(process.execPath,['dist/service.cjs'])),{version:1,projects:[]})"
@@ -41,6 +44,18 @@ jobs:
           $setup = @(Get-ChildItem release/Project-Hub-Setup-*.exe)
           if ($setup.Count -ne 1) { throw 'Expected one NSIS installer' }
           Get-FileHash $setup[0].FullName | ForEach-Object { "$($_.Hash)  $($setup[0].Name)" } | Set-Content release/SHA256SUMS.txt
+      - name: Install silently and launch the installed app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release/Project-Hub-Setup-*.exe
+          $target = Join-Path $env:RUNNER_TEMP 'Project Hub Test'
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$target" -PassThru
+          if (!$install.WaitForExit(120000)) { $install.Kill(); throw 'Installation timeout' }
+          if ($install.ExitCode -ne 0) { throw "Installer failed with exit $($install.ExitCode)" }
+          $app = Start-Process -FilePath (Join-Path $target 'Project Hub.exe') -ArgumentList '--smoke' -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Installed application timeout' }
+          if ($app.ExitCode -ne 0) { throw "Installed app failed with exit $($app.ExitCode)" }
       - uses: actions/upload-artifact@v6
         if: runner.os == 'Windows'
         with:

@@ -1,0 +1,42 @@
+# Architecture
+
+## Executable slice
+
+```
+Browser via Vite → synthetic snapshots → React portfolio
+Electron renderer → isolated preload → main process → core.list → SQLite
+Node service (one request per process) ────────────────↗
+```
+
+The workspace has one root dependency graph and build. apps/web owns rendering and local filters. apps/desktop owns the window, sender checks and user data path. apps/service owns argument and stdout handling. packages/contracts defines strict Zod messages. packages/core owns queries and ports. packages/sqlite implements storage. The root build bundles the three Node entry points as CommonJS for sandboxed preload compatibility. The renderer is a relative-path Vite build. No dev server ships with desktop.
+
+Only composition roots import adapters. Core may depend on contracts, never on Electron, host paths or provider SDKs. The browser reads fixtures only in HTTP development without a bridge. The production file page fails closed if preload fails. No server listens for remote calls. See [API](API_SPEC.md) and [storage](DATA_MODEL.md).
+
+## Evolution
+
+Keep vertical slices small. Add these packages at the first consumer.
+
+| Boundary | Owns | Forbidden shortcut |
+|---|---|---|
+| platform | Windows paths, file identity, clocks, shell launch, credential vault | Concatenating a shell command in React |
+| integrations | Read-only Git and Octokit adapters, import normalization | Running hooks or feeding remote text into policy |
+| inference | Provider adapters, context selection, usage reservation and reconciliation | Provider-specific persisted business types |
+| tools | Registry, approval verifier, restricted child processes, validation | Executing a manifest on discovery |
+| pipelines | Immutable definitions, run ledger, scheduling | Granting itself tool permissions |
+| CLI and MCP apps | Explicit identity and versioned calls to core | Direct SQL or unrestricted filesystem methods |
+
+Use a dedicated owner process before background indexing or concurrent writes. Explore supervised stdio first. A persistent multi-client broker needs an authenticated, per-user Windows transport and crash recovery. Keep read models serializable. Queue expensive parsing, rendering and hashing in bounded isolated workers. Support cancellation and restart via durable checkpoints. Enforce domain invariants and grants again at the owner regardless of client.
+
+## Risks and open decisions
+
+| Risk | Interim control | Decision point and evidence |
+|---|---|---|
+| Electron and Node ship distinct SQLite engines | Exercise both, no native extensions | Before writes compare migrations, FTS tokenization and backup restore across runtimes. |
+| Synchronous reads stall UI and full snapshots grow | Tiny read-only catalog | Before discovery benchmark 10,000 synthetic projects, move heavy work off main, choose cursor and search latency targets. |
+| Removable drives, case, UNC and junction aliases | Store references separately | Before C02 test Windows file IDs, traversal and relinking. Decide whether network shares are supported. |
+| Concurrent offline clients and stale edits | No mutation transport yet | Before W03 choose owner lifetime, lease duration and recovery semantics using race and crash tests. |
+| Model cost, disclosure and prompt injection | No live provider | Before A01 define vault, retention, approved context classes and unknown-cost policy. Resolve Anthropic first, evaluate OpenAI, Gemini and local inference with contract tests. |
+| Native tools may escape declared scope | Deny by default | Before C05 and P02 prove enforceable restrictions or limit support to vetted actions. Decide sandbox and signing policy. |
+| Shipping unsigned binaries and backups | CI artifacts for testers only | Before release decide certificate owner, recovery keys, backup retention and update trust. |
+
+See [ADRs](docs/adr/0001-foundation.md). Record changes in superseding ADRs with evidence.

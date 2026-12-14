@@ -1,0 +1,15 @@
+# Delivery gates
+
+| Phase | Scope | Exit evidence |
+|---|---|---|
+| 0 · Foundation | F01–F06 | Review contracts and PR, run CI on both OSes and produce unsigned installer. Record outstanding manual Windows checks before distribution. |
+| 1 · Catalog | C01–C06 | Create and resume a folderless project, relink a missing drive, filter, launch with consent and recover from backup. |
+| 2 · Work | W01–W05 | Track one real feature through dependencies, claim, review and revisit, including simultaneous writers. |
+| 3 · Interfaces | A01–A04 | Exercise CLI, MCP and agent skills against the same policies. Demonstrate credential-free fallback and bounded opt-in inference. |
+| 4 · Ideas | I01–I02, P01 | Promote a conversation into linked work and a reproducible written workflow. |
+| 5 · Discovery | D01–D03 | Review a synthetic mixed tree and GitHub sync without mutations to source. |
+| 6 · Assistance | T01–T02, P02 | Validate tool versions and supervise a run with explicit approvals and evidence. |
+| 7 · Automation | P03–P04 | Resume a failed DAG safely and detect a deliberate regression. |
+| 8 · Intelligence | O01 | Demonstrate bounded orchestration with owner override, review and audit. |
+
+S01–S03 apply throughout. Keep specs, ADRs and backlog in Git through Phase 3. Once the tracker and AI interfaces pass their gates, import stable IDs, verify issue counts, links and exports, then manage daily work in Project Hub. Retain versioned specs and periodic portable snapshots in Git without personal data.
