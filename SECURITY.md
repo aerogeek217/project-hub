@@ -46,3 +46,7 @@ Only the bundled, constant metadata check can execute. File names travel as data
 ## Work and knowledge
 
 Only the owner assigns the caller identity, timestamps and lease expiration. Assignment names are untrusted labels. No assignment invokes a tool or provider. Do not treat a lease as authentication. Work text, notes and small text attachments are plaintext in the catalog, backups and exports. Keep secrets out of them. Evidence names are display strings and never used as output paths. The browser demo has no desktop concurrency guarantees.
+
+## External work clients
+
+Only a native desktop confirmation can create a temporary project grant. Keep grant material out of model context, logs and persisted settings. Work titles can be sensitive. Sharing a grant with an external model host can disclose the granted projection. Clear clipboard history and revoke when done. See ADR 0009 for lease identity, local transport and trust boundaries.
