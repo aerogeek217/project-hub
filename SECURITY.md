@@ -24,3 +24,9 @@ Report suspected issues privately to the maintainer using GitHub private vulnera
 Run `pnpm audit` on the full graph, including development dependencies since the desktop bundle is compiled from them. Recheck with `pnpm audit --audit-level high`. The initial review upgraded esbuild and pinned patched tar and minimatch versions for the build chain. Retest the Windows installer when changing these overrides. Remove them once upstream constraints resolve safe versions.
 
 One moderate advisory remains in legacy glob via electron-builder's ASAR and unused Squirrel dependencies ([GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)). Absolute ignore rules may fail in paths containing braces. Build in a controlled checkout path without braces, use the explicit dist file selection and never depend on ignore patterns to protect secrets. This packaging dependency is outside the application bundle. Track an upstream upgrade before public release. Forcing glob 14 into consumers of the glob 7 callback API risks breaking archive creation.
+
+## Manual covers
+
+Only the renderer handles the selected file. Check the byte limit and supported raster header and dimensions before passing the image to the sandboxed Chromium decoder. Treat the generated JPEG as untrusted on the main side. Limit to 512 KiB and verify JPEG markers, dimensions and SHA-256 before publishing. Main does not decode the pixels. The read operation checks both project ID and current digest, rejects non-regular files and verifies bytes again. The image CSP permits self and data images, without remote URLs. The picker never requests permission to scan directories.
+
+Managed bytes are plaintext and included in backups. A missing or damaged artifact yields a visual fallback and can prevent a complete backup. Recover the original managed file from a trusted snapshot. Previous revisions retain their references, so removing the visible cover does not erase it.

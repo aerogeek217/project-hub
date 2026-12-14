@@ -46,9 +46,9 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project; PRAGMA user_version=3");
+      db.exec("DELETE FROM project; PRAGMA user_version=4");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(4);
     } finally {
       db.close();
     }
@@ -160,7 +160,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 2 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 3 : 1);
         if (valid)
           expect(
             check
@@ -284,6 +284,117 @@ test("failed history insert rolls back fields, membership and search", async () 
   } finally {
     db.close();
     store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("global search intersects tokens across current fields and exact portfolio facets", () => {
+  const [first] = samples;
+  if (!first) throw Error("Missing fixture");
+  const p = {
+    ...first,
+    title: "Café control",
+    tags: ["lab", "audio"],
+    revisitDate: "2027-01-21",
+    resumeConditions: "parts arrive",
+    nextAction: "Calibrate",
+    priority: "High" as const,
+  };
+  const records = [p, ...samples];
+  const filters = { category: "Electronics", tag: "lab", priority: "High" };
+  expect(filterProjects(records, "Active", "CAFE audio arrive 2027 calib", filters)).toEqual([p]);
+  expect(filterProjects(records, "Paused", "", filters)).toEqual([]);
+  expect(filterProjects(records, "All", "", { ...filters, tag: "la" })).toEqual([]);
+  expect(filterProjects(records, "All", "", { ...filters, category: "Art" })).toEqual([]);
+  expect(filterProjects(records, "All", "", { ...filters, priority: "Low" })).toEqual([]);
+});
+
+test("managed covers are scoped, deduplicated, verified, backed up and retained for history", async () => {
+  const { createHash } = await import("node:crypto");
+  const { readFileSync, readdirSync, unlinkSync } = await import("node:fs");
+  const { saveBackup, restoreBackup } = await import("../packages/sqlite/recovery");
+  const dir = mkdtempSync(join(tmpdir(), "hub-covers-"));
+  const path = join(dir, "catalog.sqlite");
+  const db = await openCatalog(path);
+  try {
+    const bytes = readFileSync("tests/fixtures/solid.jpg");
+    const cover = createHash("sha256").update(bytes).digest("hex");
+    const jpeg = bytes.toString("base64");
+    const create = {
+      version: 2,
+      expectedRevision: 0,
+      requestId: crypto.randomUUID(),
+      fields: { title: "Draft", cover },
+    };
+    expect(() => db.save(create)).toThrow("Missing cover");
+    expect(() => db.save(create, "AAAA")).toThrow();
+    expect(() =>
+      db.save({ ...create, fields: { title: "Draft", cover: "../image" } }, jpeg),
+    ).toThrow();
+    expect(db.all()).toHaveLength(0);
+    const item = db.save(create, jpeg);
+    expect(db.cover(item.id, cover)).toBe(jpeg);
+    expect(db.cover("invalid", cover)).toBeNull();
+    db.save({ ...create, requestId: crypto.randomUUID() }, jpeg);
+    expect(readdirSync(join(dir, "artifacts"))).toEqual([cover]);
+    const saved = await saveBackup(path);
+    const target = join(dir, "restored");
+    restoreBackup(saved, target);
+    const copy = await openCatalog(join(target, "catalog.sqlite"));
+    try {
+      expect(copy.cover(item.id, cover)).toBe(jpeg);
+    } finally {
+      copy.close();
+    }
+    const updated = db.save({
+      ...create,
+      id: item.id,
+      expectedRevision: 1,
+      requestId: crypto.randomUUID(),
+      fields: { title: "No cover" },
+    });
+    expect(updated.history[1]?.before?.cover).toBe(cover);
+    expect(db.cover(item.id, cover)).toBeNull();
+    unlinkSync(join(dir, "artifacts", cover));
+    await expect(saveBackup(path)).rejects.toThrow("Missing cover");
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("v2 catalog upgrades without altering history and keeps its pre-migration backup", async () => {
+  const { readdirSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "hub-v2-"));
+  const path = join(dir, "catalog.sqlite");
+  try {
+    const current = await openCatalog(path);
+    const created = current.save({
+      version: 2,
+      expectedRevision: 0,
+      requestId: crypto.randomUUID(),
+      fields: { title: "Legacy" },
+    });
+    current.close();
+    const old = new DatabaseSync(path);
+    old.exec("ALTER TABLE project DROP COLUMN cover; PRAGMA user_version=2");
+    old.close();
+    const upgraded = await openCatalog(path);
+    try {
+      expect(list(upgraded).projects).toEqual([created]);
+    } finally {
+      upgraded.close();
+    }
+    const root = `${path}.backups`;
+    const saved = new DatabaseSync(join(root, readdirSync(root)[0] ?? "", "catalog.sqlite"), {
+      readOnly: true,
+    });
+    try {
+      expect(saved.prepare("PRAGMA user_version").get()?.user_version).toBe(2);
+    } finally {
+      saved.close();
+    }
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -60,7 +60,7 @@ button:disabled{opacity:.55;cursor:default}
 header .backup~.badge{margin-left:0}
 .info small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 dialog{max-height:92dvh}
-dialog .art{aspect-ratio:2.6}
+dialog .art{aspect-ratio:2}
 .editor{width:min(550px,94%)}
 form{padding:24px;display:grid;gap:14px}
 form h2{margin:0 0 6px}
@@ -78,3 +78,31 @@ article p{margin:4px 0}
 section p{white-space:pre-wrap}
 [role=alert]{color:#9b321f}
 @media(max-width:650px){.search{order:3}.row h1{font-size:30px}.pair{grid-template-columns:1fr}form{padding:18px}header .backup~.badge{display:none}}
+
+.search{width:min(350px,45%)}
+kbd{flex-shrink:0;padding:3px 6px;border-radius:5px;background:#f3f5f3;color:#566860;font:500 11px 'Inter Variable',sans-serif}
+.bar{margin-bottom:15px}
+.facets{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:20px}
+.facets select{width:auto;max-width:210px;min-width:132px;border-radius:9px;border-color:#dde2de;font-size:13px;padding:9px;color:#40534e}
+.facets select:has(option:checked:not([value=""])){background:#e5efeb;color:#155747;border-color:#99bcaf}
+.facets small{margin-left:auto}
+.facets button,.cover-editor button,.more{font-weight:600;color:#155747;font-size:13px}
+.facets button:hover,.cover-editor button:hover,.more:hover{text-decoration:underline}
+.more{display:block;margin:22px auto;padding:12px 20px;border:1px solid #c9d3ce;border-radius:24px}
+.art{position:relative;background:linear-gradient(130deg,#e1efe7,#c0d8cd)}
+.art img{position:absolute;inset:0}
+.monogram{font-weight:650;color:#2b6054;font-size:clamp(28px,4vw,58px);letter-spacing:-.05em}
+.list .monogram,.cover-editor .monogram{font-size:22px}
+.cover-editor{display:flex;align-items:center;gap:14px}
+.cover-editor .art{width:100px;aspect-ratio:2;flex-shrink:0;border-radius:7px}
+.cover-editor input[hidden]{display:none}
+.cover-editor button{padding:5px 0;margin-right:14px}
+.cover-editor small{display:block;font-size:12px}
+.cover-editor button+button{color:#9b321f}
+@media(max-width:650px){
+ .search{width:100%}kbd{display:none}
+ .facets{gap:6px}
+ .facets select{max-width:100%;width:30%;min-width:0;flex:1 0 auto;font-size:12px;padding:8px 3px}
+ .facets small{flex-basis:50%;text-align:right}
+ .cover-editor{gap:9px}.cover-editor .art{width:76px}
+}

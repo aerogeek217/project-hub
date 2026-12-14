@@ -17,7 +17,7 @@ import { z } from "zod";
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const manifest = z.strictObject({
   format: z.literal(1),
-  schema: z.union([z.literal(1), z.literal(2)]),
+  schema: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   database: digest,
   artifacts: digest.array().max(10000),
 });
@@ -32,18 +32,29 @@ function read(file: string, limit = 512 * 1024 * 1024) {
 function directory(path: string) {
   if (!lstatSync(path).isDirectory()) throw Error("Expected a local directory");
 }
-function inspect(file: string) {
+function inspect(file: string, keys: string[]) {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     db.exec("PRAGMA trusted_schema=OFF");
     const version = db.prepare("PRAGMA user_version").get()?.user_version;
     if (
-      (version !== 1 && version !== 2) ||
+      (version !== 1 && version !== 2 && version !== 3) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )
       throw Error("Invalid catalog");
     db.prepare("SELECT id,title,status,brief FROM project").get();
+    if (version === 3) {
+      const available = new Set(keys);
+      const refs = db
+        .prepare(
+          "SELECT cover FROM project UNION SELECT json_extract(record,'$.after.cover') FROM history",
+        )
+        .all();
+      for (const { cover } of refs)
+        if (cover !== null && !available.has(digest.parse(cover)))
+          throw Error("Missing cover artifact");
+    }
     return version;
   } finally {
     db.close();
@@ -80,14 +91,19 @@ export async function saveBackup(path: string, kind: "manual" | "migration" | "d
     } finally {
       db.close();
     }
-    const schema = inspect(dbPath);
+
     const source = join(dirname(path), "artifacts");
     const dest = join(dir, "artifacts");
     mkdirSync(dest);
     if (existsSync(source)) directory(source);
     const artifacts = existsSync(source) ? readdirSync(source).sort() : [];
     for (const key of artifacts) copyBlob(source, dest, key);
-    const record = manifest.parse({ format: 1, schema, database: hash(read(dbPath)), artifacts });
+    const record = manifest.parse({
+      format: 1,
+      schema: inspect(dbPath, artifacts),
+      database: hash(read(dbPath)),
+      artifacts,
+    });
     writeFileSync(join(dir, "manifest.json"), JSON.stringify(record));
     const final = join(root, `${new Date().toISOString().slice(0, 10)}-${kind}-${randomUUID()}`);
     renameSync(dir, final);
@@ -106,7 +122,7 @@ export function restoreBackup(source: string, destination: string) {
     if (hash(bytes) !== record.database) throw Error("Database checksum mismatch");
     const file = join(dir, "catalog.sqlite");
     writeFileSync(file, bytes);
-    if (inspect(file) !== record.schema) throw Error("Schema mismatch");
+    if (inspect(file, record.artifacts) !== record.schema) throw Error("Schema mismatch");
     const sourceArtifacts = join(source, "artifacts");
     directory(sourceArtifacts);
     const keys = readdirSync(sourceArtifacts).sort();

@@ -1,0 +1,103 @@
+import { imageSize } from "image-size";
+import { useEffect, useState } from "react";
+import { coverData, demo } from "./catalog";
+import { samples } from "./fixtures";
+
+export interface DraftCover {
+  digest: string;
+  jpeg: string;
+}
+
+export async function prepareCover(file: File): Promise<DraftCover> {
+  if (!file.size || file.size > 8 * 1024 * 1024) throw Error("Invalid file size");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // Restrict header inspection to raster formats before any pixel decoding.
+  const signature = new DataView(bytes.buffer);
+  if (
+    !(
+      signature.getUint16(0) === 0xffd8 ||
+      signature.getUint32(0) === 0x89504e47 ||
+      (signature.getUint32(0) === 0x52494646 && signature.getUint32(8) === 0x57454250)
+    )
+  )
+    throw Error("Unsupported signature");
+  const { type, width, height } = imageSize(bytes);
+  if (
+    !["png", "jpg", "webp"].includes(type ?? "") ||
+    width * height > 24_000_000 ||
+    Math.max(width, height) > 10000
+  )
+    throw Error("Unsupported image");
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 960;
+    canvas.height = 480;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw Error("No canvas");
+    ctx.fillStyle = "#eef3f0";
+    ctx.fillRect(0, 0, 960, 480);
+    const scale = Math.max(960 / bitmap.width, 480 / bitmap.height);
+    const w = bitmap.width * scale,
+      h = bitmap.height * scale;
+    ctx.drawImage(bitmap, (960 - w) / 2, (480 - h) / 2, w, h);
+    const url = canvas.toDataURL("image/jpeg", 0.86);
+    const jpeg = url.split(",")[1];
+    if (!jpeg || !url.startsWith("data:image/jpeg;base64,")) throw Error("Encoding failed");
+    const normalized = Uint8Array.from(atob(jpeg), (char) => char.charCodeAt(0));
+    if (normalized.length > 512 * 1024) throw Error("Cover too large");
+    const hash = await crypto.subtle.digest("SHA-256", normalized);
+    return {
+      jpeg,
+      digest: Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join(""),
+    };
+  } finally {
+    bitmap.close();
+  }
+}
+
+export function Artwork({
+  id,
+  title,
+  cover,
+  draft,
+}: {
+  id?: string;
+  title: string;
+  cover?: string;
+  draft?: DraftCover;
+}) {
+  const [image, setImage] = useState<{ digest: string; jpeg: string }>();
+  const [failed, setFailed] = useState("");
+  useEffect(() => {
+    let active = true;
+    if (id && cover && !draft)
+      coverData(id, cover)
+        .then((jpeg) => {
+          if (active && jpeg) setImage({ digest: cover, jpeg });
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [id, cover, draft]);
+  const jpeg = draft?.jpeg ?? (image?.digest === cover ? image?.jpeg : undefined);
+  const sample = demo && samples.some((p) => p.id === id);
+  const src = jpeg ? `data:image/jpeg;base64,${jpeg}` : sample && !cover ? `./${id}.svg` : "";
+  const initials = title
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0])
+    .join("")
+    .toUpperCase();
+  return (
+    <div className="art" aria-hidden="true">
+      {src && src !== failed ? (
+        <img src={src} alt="" onError={() => setFailed(src)} />
+      ) : (
+        <span className="monogram">{initials || "+"}</span>
+      )}
+    </div>
+  );
+}

@@ -12,7 +12,9 @@ const labels = z
   .max(32)
   .refine((xs) => new Set(xs.map((x) => x.toLowerCase())).size === xs.length, "Duplicate label")
   .default([]);
+export const coverKey = z.string().regex(/^[a-f0-9]{64}$/);
 export const fields = z.strictObject({
+  cover: coverKey.optional(),
   title: z.string().trim().min(1).max(160),
   status: z.enum(["Active", "Paused", "Planned"]).default("Planned"),
   priority: z.enum(["Low", "Normal", "High"]).default("Normal"),
@@ -56,6 +58,7 @@ export const result = z.discriminatedUnion("ok", [
 export type Result = z.infer<typeof result>;
 export interface Portfolio {
   list(): Promise<Snapshot>;
-  save(input: Change): Promise<Result>;
+  save(input: Change, jpeg?: string): Promise<Result>;
+  cover(id: string, key: string): Promise<string | null>;
   backup(): Promise<boolean>;
 }

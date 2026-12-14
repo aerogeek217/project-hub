@@ -20,8 +20,11 @@ export async function load(): Promise<Project[]> {
   const stored = localStorage.getItem(key);
   return stored ? snapshot.parse(JSON.parse(stored)).projects : samples;
 }
-export async function submit(command: Change) {
-  if (!demo) return result.parse(await window.portfolio?.save(command));
+export async function coverData(id: string, digest: string) {
+  return demo ? localStorage.getItem(`hub.cover.${digest}`) : window.portfolio?.cover(id, digest);
+}
+export async function submit(command: Change, jpeg?: string) {
+  if (!demo) return result.parse(await window.portfolio?.save(command, jpeg));
   const projects = await load();
   try {
     const project = applyChange(
@@ -30,6 +33,7 @@ export async function submit(command: Change) {
       crypto.randomUUID(),
       new Date().toISOString(),
     );
+    if (jpeg && project.cover) localStorage.setItem(`hub.cover.${project.cover}`, jpeg);
     localStorage.setItem(
       key,
       JSON.stringify({

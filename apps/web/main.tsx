@@ -1,25 +1,14 @@
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import { ArrowUpRight, Boxes, Database, LayoutGrid, List, Plus, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
-import { filterProjects } from "../../packages/core";
+import { type Facets, indexPortfolio } from "../../packages/core";
+import { Artwork } from "./Artwork";
 import { demo, load } from "./catalog";
 import { Editor } from "./Editor";
-import { samples } from "./fixtures";
 
-function Artwork({ project }: { project: Project }) {
-  return (
-    <div className="art">
-      {demo && samples.some((s) => s.id === project.id) ? (
-        <img src={`./${project.id}.svg`} alt="" />
-      ) : (
-        <Boxes size={50} />
-      )}
-    </div>
-  );
-}
 function Detail({
   project,
   close,
@@ -43,7 +32,7 @@ function Detail({
       >
         <X />
       </button>
-      <Artwork project={project} />
+      <Artwork {...project} />
       <section>
         <small>
           {project.categories.join(" · ") || "Uncategorized"} · {project.status} ·{" "}
@@ -122,7 +111,39 @@ function App() {
       .then(setProjects)
       .catch(() => setFailed(true));
   }, []);
-  const visible = filterProjects(projects ?? [], status, query);
+  const input = useRef<HTMLInputElement>(null);
+  const [facets, setFacets] = useState<Facets>({});
+  const [limit, setLimit] = useState(24);
+  const index = useMemo(() => indexPortfolio(projects ?? []), [projects]);
+  const matches = useMemo(() => index.search(query, facets), [index, query, facets]);
+  const visible = status === "All" ? matches : matches.filter((p) => p.status === status);
+  const narrowed = query || status !== "All" || Object.values(facets).some(Boolean);
+  function reset() {
+    search("");
+    filter("All");
+    setFacets({});
+    setLimit(24);
+  }
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (selected || editing || e.isComposing) return;
+      if (
+        ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") ||
+        (e.key === "/" && e.target !== input.current)
+      ) {
+        e.preventDefault();
+        input.current?.focus();
+        input.current?.select();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [selected, editing]);
+  const selectors = [
+    ["category", "categories", index.categories],
+    ["tag", "tags", index.tags],
+    ["priority", "priorities", ["High", "Normal", "Low"]],
+  ] as const;
   return (
     <>
       <header>
@@ -162,11 +183,17 @@ function App() {
             <Search size={18} />
             <input
               type="search"
+              ref={input}
+              maxLength={240}
               placeholder="Search projects…"
               aria-label="Search projects"
               value={query}
-              onChange={(e) => search(e.target.value)}
+              onChange={(e) => {
+                search(e.target.value);
+                setLimit(24);
+              }}
             />
+            <kbd>Ctrl K</kbd>
           </label>
           {projects && (
             <button className="primary" type="button" onClick={() => setEditing(true)}>
@@ -178,8 +205,19 @@ function App() {
         <div className="row bar">
           <nav aria-label="Project status">
             {["All", "Active", "Planned", "Paused"].map((s) => (
-              <button key={s} type="button" aria-pressed={status === s} onClick={() => filter(s)}>
-                {s} <span>{filterProjects(projects ?? [], s, "").length}</span>
+              <button
+                key={s}
+                type="button"
+                aria-pressed={status === s}
+                onClick={() => {
+                  filter(s);
+                  setLimit(24);
+                }}
+              >
+                {s}{" "}
+                <span>
+                  {s === "All" ? matches.length : matches.filter((p) => p.status === s).length}
+                </span>
               </button>
             ))}
           </nav>
@@ -202,6 +240,40 @@ function App() {
             </button>
           </div>
         </div>
+        {projects && projects.length > 0 && (
+          <div className="facets">
+            {selectors.map(([key, plural, options]) => (
+              <select
+                key={key}
+                aria-label={key[0]?.toUpperCase() + key.slice(1)}
+                value={facets[key] ?? ""}
+                onChange={(event) => {
+                  setFacets({ ...facets, [key]: event.target.value });
+                  setLimit(24);
+                }}
+              >
+                <option value="">All {plural}</option>
+                {options.map((value) => (
+                  <option key={value}>{value}</option>
+                ))}
+              </select>
+            ))}
+            {narrowed && (
+              <button
+                type="button"
+                onClick={() => {
+                  reset();
+                  input.current?.focus();
+                }}
+              >
+                Clear filters
+              </button>
+            )}
+            <small aria-live="polite">
+              {visible.length} {visible.length === 1 ? "project" : "projects"}
+            </small>
+          </div>
+        )}
         {failed ? (
           <p role="alert">
             Could not open the local catalog. Check the database version and permissions.
@@ -216,22 +288,13 @@ function App() {
           </div>
         ) : !visible.length ? (
           <div className="empty">
-            No matching projects.{" "}
-            <button
-              type="button"
-              onClick={() => {
-                filter("All");
-                search("");
-              }}
-            >
-              Clear filters
-            </button>
+            No matching projects. Try another keyword or clear the filters.
           </div>
         ) : (
           <div className={grid ? "grid" : "list"}>
-            {visible.map((p) => (
+            {visible.slice(0, limit).map((p) => (
               <button type="button" className="card" key={p.id} onClick={() => select(p)}>
-                <Artwork project={p} />
+                <Artwork {...p} />
                 <div className="info">
                   <small>{p.categories.join(" · ") || "Uncategorized"}</small>
                   <strong>{p.title}</strong>
@@ -242,14 +305,18 @@ function App() {
             ))}
           </div>
         )}
+        {visible.length > limit && (
+          <button type="button" className="more" onClick={() => setLimit(limit + 24)}>
+            Show more ({visible.length - limit} remaining)
+          </button>
+        )}
         {editing ? (
           <Editor
             project={selected}
             close={close}
             saved={(p) => {
               setProjects((old) => [p, ...(old ?? []).filter((item) => item.id !== p.id)]);
-              filter("All");
-              search("");
+              reset();
               close();
             }}
           />

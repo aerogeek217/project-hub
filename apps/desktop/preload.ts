@@ -3,7 +3,8 @@ import type { Portfolio } from "../../packages/contracts";
 
 const api: Portfolio = {
   list: () => ipcRenderer.invoke("portfolio:list"),
-  save: (input) => ipcRenderer.invoke("portfolio:save", input),
+  save: (input, jpeg) => ipcRenderer.invoke("portfolio:save", input, jpeg),
+  cover: (id, key) => ipcRenderer.invoke("portfolio:cover", id, key),
   backup: () => ipcRenderer.invoke("portfolio:backup"),
 };
 contextBridge.exposeInMainWorld("portfolio", api);
