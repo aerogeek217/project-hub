@@ -1,6 +1,6 @@
 import { remote, repoName } from "../contracts/discovery";
 
-async function metadata(response: Response) {
+export async function metadata(response: Response) {
   const reader = response.body?.getReader();
   if (!reader) throw Error("Empty response");
   try {
@@ -50,4 +50,43 @@ export async function github(input: string, request: typeof fetch = fetch) {
   } catch {
     return "offline";
   }
+}
+
+export async function compareTip(
+  repo: string,
+  branch: string,
+  tip: string,
+  request: typeof fetch,
+  token?: string,
+) {
+  if (!repoName.safeParse(repo).success || !validBranch(branch)) return "Unavailable";
+  try {
+    const response = await request(`https://api.github.com/repos/${repo}/git/ref/heads/${branch}`, {
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        "User-Agent": "Project-Hub",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return "Unavailable";
+    }
+    const data = await metadata(response);
+    if (data.ref !== `refs/heads/${branch}` || !/^[a-f0-9]{40}$/.test(data.object.sha))
+      return "Unavailable";
+    return data.object.sha === tip ? "Up to date" : "Out of sync";
+  } catch {
+    return "Unavailable";
+  }
+}
+export function validBranch(name: string) {
+  return (
+    name.length <= 255 &&
+    /^[\w.-]+(?:\/[\w.-]+)*$/.test(name) &&
+    !name.includes("..") &&
+    !name.split("/").includes(".")
+  );
 }

@@ -627,3 +627,17 @@ test("owner gates two scoped agents and publishes exactly one reviewed issue", a
   await click("Work");
   await expect(page.locator(".ticket").filter({ hasText: "Inspect the new panel" })).toHaveCount(1);
 });
+
+test("review offline categories and import a selection once", async ({ page }) => {
+  await page.goto("/");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Discover");
+  await click("Scan sample folders");
+  await click("Select up to 25");
+  await expect(page.locator("input[value=Software]")).toBeVisible();
+  await click("Import 2 without covers");
+  await expect(page.getByText(/Imported 2 projects/)).toBeVisible();
+  await click("Close discovery");
+  await page.reload();
+  await expect(page.getByText("Orbit Planner")).toBeVisible();
+});

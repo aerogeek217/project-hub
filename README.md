@@ -1,166 +1,56 @@
 # Project Hub
 
-Local-first Windows desktop workspace for personal projects. Track projects, plan and claim work, record decisions and revisit paused projects offline. Use supervised tools, dependency graphs, evaluation and a local two-agent review team.
+A local-first Windows workspace for projects spread across folders, drives and Git repositories. Find a project by its cover, see where you left off and pick up the next issue.
 
-## Setup
+[Windows test builds](https://github.com/aerogeek217/project-hub/actions/workflows/verify.yml?query=branch%3Amain) · [User and developer guide](GUIDE.md) · [Agent setup](CLIENTS.md) · [Roadmap](ROADMAP.md)
 
-Use Git, Node.js 24 LTS (CI uses 24.22.3), npm and pnpm 11.25.0. Run from the checkout root. Use the installed pnpm if it already matches. Otherwise run `npm install --global pnpm@11.25.0` in a user-owned Node installation. Cloud already includes Node, pnpm and Chromium.
+![Project Hub portfolio showing six sample projects with covers, status filters and search](docs/screenshots/portfolio.png)
+
+## Bring in an existing collection
+
+1. Open **Discover** and choose a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
+2. Choose **Select up to 25** to review local category suggestions and import a batch. Open a single match to preview a cover before importing.
+3. Choose **Watch a folder** to check one location for new matches roughly every five minutes while Hub is open. You decide what gets added.
+
+Your files stay where they are. Each project can link to multiple folders. If a drive goes missing, the project stays in the catalog and you can relink it later.
+
+<details>
+<summary>See the discovery and cover preview</summary>
+
+![Reviewing an Orbit Planner folder, its software category and a local cover image](docs/screenshots/discovery.png)
+
+</details>
+
+## Keep work connected to the project
+
+Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
+
+![Pocket Synth board with six issues across To do, Doing, Review and Done, alongside the selected issue](docs/screenshots/work.png)
+
+*Screenshots show the running browser demo with synthetic projects.*
+
+## Work with your own tools
+
+- **Coding agents** can use the [CLI or MCP bridge](CLIENTS.md) with a time-limited grant. Plan in your harness. Agents check for existing issues, claim work, record progress and submit evidence for review. You mark work done.
+- **Git** shows the configured remote and local changes. Compare the tracked branch with GitHub on demand, including private repositories with an optional read-only token.
+- **Shortcuts** open a Windows application you choose, optionally with one linked folder. Every launch requires confirmation.
+- **Optional AI** can suggest categories or design a cover pattern using OpenAI or Claude. Each paid request requires approval. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).
+
+## Try it on Windows
+
+Download **project-hub-windows-x64** from a successful [main workflow run](https://github.com/aerogeek217/project-hub/actions/workflows/verify.yml?query=branch%3Amain). Extract the ZIP and [verify the installer checksum](GUIDE.md#windows-builds-and-test-releases). Builds are unsigned and intended for testing.
+
+The desktop app stores the catalog in local SQLite. No account or paid API key is required. [Back up the catalog](GUIDE.md#catalog-and-recovery) and keep separate backups of your project files.
+
+## Run the browser demo
+
+Use Git, Node.js 24 LTS and pnpm 11.25.0 from the repository root.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec install-electron
 pnpm dev
 ```
 
-Open http://127.0.0.1:3000 in a local browser. Demo workspace starts with six synthetic projects. Changes stay in this browser origin under hub.demo.v2. Never enter private data here. Stop Vite before running tests. From Cloud use the platform preview controls if available. No secrets, paid AI subscriptions, database server or environment file needed. Initial downloads require the npm registry, GitHub release assets and, if needed, Playwright browser downloads. Keep proxy and CA verification enabled. When using an HTTP proxy for Electron downloads set ELECTRON_GET_USE_PROXY to 1.
+Open [localhost:3000](http://127.0.0.1:3000). The React demo uses sample folders and browser storage. Stop the dev server before running `pnpm check` for TypeScript, Vitest, the Electron build and Playwright.
 
-On Cloud shells with a read-only home, set these before installing or running pnpm.
-
-```sh
-export XDG_CACHE_HOME=/workspace/project-hub-tools/.cache
-export XDG_DATA_HOME=/workspace/project-hub-tools/.data
-export npm_config_cache=/tmp/project-hub-npm
-export ELECTRON_GET_USE_PROXY=1
-```
-
-The checkout has its own lockfile and scripts. The separate onboarding fixture is unnecessary. Do not run its server concurrently on port 3000. For intentional dependency changes use pnpm, review versions and install scripts, and commit both manifest and lockfile. Only esbuild's install hook is allowed. Electron uses its explicit installer. Squirrel is unused.
-
-## Commands
-
-| Command | Behavior |
-|---|---|
-| pnpm dev | Browser mode with Vite hot reload |
-| pnpm build | Bundle web, preload, desktop main and Node reader into dist |
-| pnpm desktop | Build and launch Electron on a graphical host. Uses a real user profile with an initially empty catalog |
-| pnpm service | After build, print one in-memory v2 snapshot. For persistence use `node dist/service.cjs path/to/new.sqlite` under an existing writable directory |
-| pnpm test | Vitest with temporary SQLite files and synthetic inputs |
-| pnpm e2e | Playwright starts Vite and runs browser scenarios. Screenshot in test-results/portfolio.png |
-| pnpm check | Biome TypeScript checks, TypeScript compiler, Vitest, production build and Playwright |
-| pnpm exec biome check --write . | Apply formatting and safe fixes to configured TypeScript sources |
-
-If /usr/bin/chromium is absent install the browser with `pnpm exec playwright install chromium`. On a bare Linux runner use `pnpm exec playwright install --with-deps chromium` with appropriate system privileges. After building, run `pnpm exec electron . --smoke` or on headless Linux `pnpm exec electron . --ozone-platform=headless --smoke`. Exit 0 requires the local empty view via IPC with creation, editing and history through IPC and no renderer require. Smoke also checks the child runtime against a present and an absent temporary file. A nested sandbox may prevent Chromium startup. Use a sandbox-capable host, keep Chromium protections enabled.
-
-## Find projects and choose covers
-
-Press **Ctrl+K**, **Cmd+K** or **/** to focus search. Combine words across title, brief, status, priority, next action, resume conditions, revisit date, categories and tags. For example, `pocket filter` finds Pocket Synth in the demo. Results use current project data and exclude old revisions and external files. Select category, tag, priority and status together. Switch views without losing the selection or use **Clear filters** to start over. **Show more** reveals another 24 results. The search always includes the entire portfolio.
-
-In New project or Edit project choose **Choose cover**, review the center crop, then save. Replace or remove it in the same editor. Use PNG, JPEG or WebP up to 8 MiB, 24 megapixels and 10,000 pixels per side. Project Hub saves a private 960 × 480 JPEG copy. The original remains untouched. Missing covers show initials. Demo projects have built-in default illustrations. Removing an image does not purge previous revisions or backups. Browser demo covers use local storage and count against browser quotas.
-
-Run `pnpm benchmark` to load 10,000 synthetic projects and measure search and filtering. See [ADR 0005](docs/adr/0005-portfolio.md) for measurement scope.
-
-## Link folders and repositories
-
-Open a project and choose **Add folder** or **Add repository** under **Linked locations**. Choose a directory and confirm the path. Repeat for up to 64 distinct locations per project. Search includes current paths. The browser demo uses simulated locations and a drive switch.
-
-For Git choose a working tree with its own .git directory. Use **Add folder** for linked worktrees and submodules with .git files. UNC paths, symlinks and junctions are unsupported.
-
-If a drive disconnects, keep working in the catalog. Reconnect it and refresh the locations. If you moved a directory or its identity changed, choose **Relink** and compare both paths. Confirm a different identity only if you recognize the replacement. **Detach** removes a link even while offline. Neither action changes external files. Back up the original files separately. Snapshots and exports can contain current and historical paths.
-
-## Discover projects
-
-Choose **Discover** and select a trusted local folder. The browser uses sample folders only. Review matches from Git, code, electronics, CAD, readme and photo markers. If a limit is reached, scan a smaller folder. Results expire after ten minutes. Close to discard unimported matches.
-
-Select a match, adjust the title and optionally suggest a category offline. Choose **Use** to apply a suggestion. Preview an existing PNG, JPEG or WebP to select a cover. Existing CAD and 3D renders require approval. Project Hub never launches a model viewer. Choose **Import selected project** and confirm the folder. Each import creates one linked project. Replace the cover later with **Edit project**.
-
-In project details, expand **Git and GitHub**. **Check local status** compares an attached Git working tree offline. It counts ignored files and raw line-ending differences. Some repositories, including packed histories, can show Unknown. See [comparison limits](docs/adr/0012-discovery.md).
-
-To save public GitHub statistics, enter owner/name, choose **Link GitHub** and confirm the exact request. **Refresh GitHub** makes another request only after confirmation. Failures preserve the previous dated cache. **Unlink GitHub** clears the current link and retains history. The browser simulates these operations offline.
-
-## Named launches
-
-Link a folder or repository first. Under **Named launches** choose **Add launch**, name the check, choose a linked root and list required files one per line. Use `.` for the linked directory or a relative subdirectory such as `docs/guides`. Use simple file names without slashes. To share definitions, choose **Import manifest** and paste JSON or select a JSON file up to 32 KiB.
-
-```json
-{"schemaVersion":1,"launches":[{"name":"Check docs","adapter":"builtin.check-files","cwd":".","argv":["README.md","LICENSE"]}]}
-```
-
-Only this file metadata check is supported. The browser demo saves and displays definitions without running them. An import saves a snapshot. To replace a definition remove it and import again. Names must be unique across both sources. Each project supports 64 active checks.
-
-On desktop choose **Review and run**. Verify the resolved directory, file names and origin. **Cancel** is the default. **Run once** expires after 60 seconds. Exit 0 means all named regular files were present. Exit 1 indicates a missing or unavailable file or runtime error. Other errors and timeouts need investigation. Results appear in change history. Relinking changes where future checks run. A detached link disables its checks.
-
-## Work and knowledge
-
-See [CLI and MCP access](CLIENTS.md) for temporary, project-scoped external clients.
-
-Open a project and select **Work**. Choose **New item** to add an epic, milestone, issue or subtask. Subtasks require a parent. Use **Depends on** to identify prerequisites. They must be done before the item can start. A cycle or a dependency outside the project is rejected.
-
-- **Board** groups items by stage. Select a card and use **Move to stage** to advance or return it. **Roadmap** groups by Now, Next and Later. Dates are optional. **Table** and **Hierarchy** keep the same selection.
-- **Edit item** sets the assignee, worker and reviewer independently. Each can be a human or agent. These labels are for planning. No agent is invoked.
-- **Claim** starts a 30-minute exclusive lease for the current client and moves the item to Doing. Enter an activity note and choose **Progress** or **Review** to renew it. **Hand off** records context, names the next worker and frees the claim. The recipient must claim again. **Release**, To do and Done also free it. On conflict copy unsaved notes before choosing **Reload work**.
-- Comments and attachments remain in the activity history. Attach a UTF-8 text file up to 32 KiB. The catalog stores its name and text. Keep the original separately. The browser demo is limited by origin storage quotas.
-
-Choose **Knowledge** to write decisions, requirements, research or designs. Each document cites an earlier project revision. Open **Source** to inspect it. Search matches words across the current title, type and content in this project. Editing preserves earlier versions and their sources.
-
-Open **Revisit queue** from the portfolio to see all projects, regardless of filters. Overdue and due-today projects come first, followed by undated projects inactive for 30 local calendar days, upcoming dates and recent activity. **Snooze 7 days** moves the revisit date seven days beyond today or the existing future date, whichever is later. Set an exact date in **Edit project**.
-
-## Ideas and workflows
-
-Open **Ideas** and choose **New idea**. Start freeform, customize a category prompt or reuse the prompt from an earlier idea. Return to the thread to add messages. The offline guide uses fixed prompts and never visits links or calls a provider. Record your own findings and cite a source for research. Add two alternatives to compare them side by side.
-
-Use **Preview promotion** to review the brief, requirements, prototype plan, notes, milestone, ordered issues and workflow. Each extracted section starts with at most 4,000 characters. Edit the text or choose an existing workflow version to copy. Cancel discards the preview. **Promote once** creates the linked records together and preserves the complete conversation as read-only. From project details, **Source idea** and **Project workflow** reopen the original records.
-
-Open **Workflows** to publish a skill or workflow. Describe each step, its expected evidence and any human approval. Pin a specific skill version when composing workflows. **New version** preserves older instructions. Use the version selector to review them or **Use as template** to start a separate series. Instructions are for manual use only. No credentials are required.
-
-## Draft with sources
-
-Open a project and expand **Draft with sources**. Choose a resume brief or next action. The local template is free. The Anthropic simulation exercises accounting with fictional prices. Both run offline without credentials. Each task remembers its selection while the panel is mounted.
-
-Check up to four excerpts from current project fields or knowledge documents. Leave private documents unchecked. Review the exact excerpts, citations, estimated tokens and maximum simulated cost before choosing **Generate draft**. Rejecting a draft leaves the project unchanged. Saving replaces only the chosen field, with a new revision. Find the cited version in project history or Knowledge.
-
-Desktop limits simulated usage to 100 cents per catalog per UTC day. The demo uses a page-session allowance. The local template remains available at the limit. No actual money can be spent. There is no provider sign-in or live API client.
-
-## Supervised operations
-
-Open a project and choose **Operations**. Propose a missing word or character counter or paste a compatible manifest. Review its implementation and restrictions, add it to quarantine, run isolated validation and approve that version. External installations and AI tools stay inactive. No arbitrary code runs.
-
-Choose **Use in run**. Supply up to 500 characters, plan the review and inspect each input before approval. The local extract, planner, catalog lookup, human decision, tool and validation steps each leave evidence. Closing the view preserves progress. Reconcile an unresolved attempt before deciding whether to retry. Cancel to stop the run. Desktop approvals are single-use. The demo simulates consent. Never include secrets in tool records or run inputs.
-
-## Automation and evaluation
-
-In **Operations → Runs**, choose **Parallel review** to load an editable graph. Each step consumes source text or the output of a named prerequisite. Choose **Run to next gate** to process ready work. Inspect the results, then approve human steps individually. Cancel and resume retain completed work. A failed step can be retried without rerunning successful steps.
-
-In **Evaluation**, compare an active tool with another registered version of the same ID and capability. For a local regression drill, copy the words manifest, change its version to 2.0.0 and adapter to builtin.spaces, then quarantine and compare. Inspect the failing cases before proposing another version. See [ADR 0014](docs/adr/0014-automation.md).
-
-## Local review team
-
-Open **Operations → Team** on a project. Describe one goal and the evidence you expect. Authorize the planner and reviewer for up to 30 minutes. A first pass costs two local actions, with no monetary cost. Allow additional actions if you want to revise the draft.
-
-Run the planner, inspect the draft and approve handoff. Run the reviewer. Its English-language rules check that the title is descriptive and the expected evidence is observable. You remain responsible for correctness. Override a draft to change it and require another review. Revoke either role to stop the assignment. Confirm publication to create a single issue in **Work**. Review earlier decisions under **Team audit**. See [ADR 0015](docs/adr/0015-team.md).
-
-## Catalog and recovery
-
-Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
-
-**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v11 catalog first takes a migration snapshot. Schema v12 includes operations, comparisons and review teams. Keep the artifacts folder with the database.
-
-### Recovery drill
-
-Close the app. Use Node 24 from a built checkout. This example uses PowerShell and requires new, unused destination paths. Set the profile to the actual directory containing catalog.sqlite. Only use trusted local snapshots. The startup and export readers can upgrade older schemas.
-
-```powershell
-$profileDir = Join-Path $env:APPDATA 'Project Hub'
-$snapshotDir = node dist/recovery.cjs backup "$profileDir"
-node dist/recovery.cjs restore "$snapshotDir" "$HOME/HubRecovered"
-node dist/service.cjs "$HOME/HubRecovered/catalog.sqlite"
-node dist/recovery.cjs export "$HOME/HubRecovered" "$HOME/HubExport"
-```
-
-For disaster recovery substitute the path of an existing verified backup for the first command that invokes Node. Look in catalog.sqlite.backups next to the original database. Use a completed directory containing manifest.json. Verify output and stop on any error. Inspect projects.json for project history, planning.json for ideas, transcripts and written definitions, and projects.md for a combined summary. Treat them all as private. The export omits binary artifacts. Use the backup for restoration.
-
-Restore stages and verifies a **new** profile without changing the active one. To activate it, with all app processes closed, rename the old profile to a safe unused location and copy the recovered folder into its original place. Keep the original and backups until restart and history checks succeed. To roll back, close the app, move the recovered profile aside and return the original. For a downgrade, restore the matching pre-migration snapshot without opening it in the newer binary first.
-
-## Windows builds and test releases
-
-The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
-
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.12.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
-2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
-3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
-
-## Design and contribution
-
-Start with [vision](VISION.md), [requirements](REQUIREMENTS.md), [roadmap](ROADMAP.md), [backlog](BACKLOG.md) and [contributor guidance](AGENTS.md). See [architecture](ARCHITECTURE.md), [data model](DATA_MODEL.md), [local API](API_SPEC.md), [UX](UX_SPEC.md), [security](SECURITY.md), [tools](TOOL_SPEC.md), [pipelines](PIPELINE_SPEC.md) and [decision records](docs/adr).
-
-## Working with a harness
-
-Use **Agent issue standard** and **CLI and MCP access** in a project. See [client setup and issue rules](CLIENTS.md). Use **Application shortcuts** in Windows to register a trusted .exe. Review the full application path and optional linked folder before every launch. After an application update, remove and register its shortcut again.
+[Environment setup](GUIDE.md#setup) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Backlog](BACKLOG.md) · [Contributing](AGENTS.md)

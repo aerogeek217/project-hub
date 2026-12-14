@@ -18,3 +18,4 @@ Git is authoritative until the Phase 3 handover. Claim a task in a PR, cite its 
 | B11 · implemented | Tools after B06 and B10 | Deliver T01–T02 and P02 with independent validation. |
 | B12 · implemented | Execution after B11 | Deliver P03–P04 before O01. Require benchmark and revocation evidence. |
 | B13 · implemented | Harness-first tracking and shortcuts | H01–H02 with scoped issue writes and per-launch approval. |
+| B14 · implemented | Collection onboarding and housekeeping | H03–H05 with bounded watch, reviewed batches, remote comparison and opt-in API requests. |

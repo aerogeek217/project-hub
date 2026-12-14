@@ -53,7 +53,7 @@ Only a native desktop confirmation can create a temporary project grant. Keep gr
 
 ## Offline inference
 
-The only available adapters are credential-free simulations. No external disclosure, secret retrieval or actual spend is supported. The owner reconstructs approved context from a limited source list and checks revision. Unselected documents never enter the provider input. Text is untrusted and displayed literally. Saving a proposal can copy selected private text into ordinary project history and exports. Provider failures return fixed reasons. A synthetic secret regression test checks logging, stored data, backup, recovery and exports. See ADR 0010 before adding live access.
+The planning and drafting adapters are credential-free simulations. No external disclosure, secret retrieval or actual spend is supported. The owner reconstructs approved context from a limited source list and checks revision. Unselected documents never enter the provider input. Text is untrusted and displayed literally. Saving a proposal can copy selected private text into ordinary project history and exports. Provider failures return fixed reasons. A synthetic secret regression test checks logging, stored data, backup, recovery and exports. See ADR 0010 before adding live access.
 
 ## Planning
 
@@ -76,3 +76,9 @@ The planner and reviewer are fixed local routines. Their grants do not authorize
 ## Harness issue tracking and shortcuts
 
 A work grant can inspect issue text and recent activity and create To do issues. Revoke before changing harnesses. Keep private data out of issue text. Every application shortcut requires a native picker and fresh consent. Only choose trusted applications and folders. The program can read, write and make network requests as the Windows user. A digest does not authenticate publishers. See ADR 0016.
+
+## Optional collection utilities
+
+Watching persists a local path and identity separately from backups. Stop watching to remove it. Keep watched roots on trusted drives. Remote checks disclose the approved owner, repository and branch to api.github.com. Use fine-grained tokens limited to read-only Contents for private comparisons. Public statistics remain unauthenticated.
+
+The desktop can send selected folder names and markers or a project title to api.openai.com or api.anthropic.com. These names may themselves be sensitive. Review before approval. Never place credentials in project data. Disable clipboard history, synchronization and clipboard managers before copying a key. Hub clears matching credential formats on read but cannot erase history. Provider fees and retention policies apply. Set spending controls at the provider. Local request counts can be reset by a user who controls the profile. See [ADR 0017](docs/adr/0017-collection.md).

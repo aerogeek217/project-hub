@@ -1,7 +1,7 @@
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { issueStandard } from "../../packages/core/standard";
 import { ClientAccess } from "./ClientAccess";
-import { DiscoveryView, Repository } from "./Discovery";
+import { CoverDesigner, DiscoveryView, Repository, Watch } from "./Discovery";
 import { Draft } from "./Draft";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -126,6 +126,7 @@ function Detail({
             )}
             <Draft key={project.revision} project={project} update={update} />
             {!demo && <Shortcuts project={project} />}
+            {!demo && <CoverDesigner project={project} update={update} />}
             <Locations project={project} update={update} />
             <Launches project={project} update={update} />
             <Repository key={JSON.stringify(project.locations)} project={project} update={update} />
@@ -199,7 +200,7 @@ function App() {
   const [projects, setProjects] = useState<Project[]>();
   const [entries, setEntries] = useState<PlanningEntry[]>();
   const [planning, showPlanning] = useState<Destination>();
-  const [discovering, showDiscovery] = useState(false);
+  const [discovering, showDiscovery] = useState<boolean | "watched">(false);
   const [queue, showQueue] = useState(false);
   const [failed, setFailed] = useState(false);
   const [query, search] = useState("");
@@ -311,6 +312,7 @@ function App() {
             </button>
           )}
         </div>
+        {!demo && !discovering && <Watch open={() => showDiscovery("watched")} />}
         <div className="row bar">
           <nav aria-label="Project status">
             {["All", "Active", "Planned", "Paused"].map((s) => (
@@ -443,6 +445,7 @@ function App() {
         )}
         {discovering && (
           <DiscoveryView
+            watched={discovering === "watched"}
             close={() => showDiscovery(false)}
             add={(project) => {
               reset();
