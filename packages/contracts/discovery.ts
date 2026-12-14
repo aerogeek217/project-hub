@@ -62,11 +62,34 @@ export const remote = z.strictObject({
 });
 export const status = z.strictObject({
   branch: z.string(),
+  tracking: z
+    .strictObject({
+      name: z.string(),
+      repo: repoName.optional(),
+      branch: z.string().optional(),
+      tip: z.string().optional(),
+      result: z.enum(["Up to date", "Out of sync", "Unavailable"]).optional(),
+      at: z.string().optional(),
+    })
+    .optional(),
   state: z.enum(["Clean", "Changes", "Unknown"]),
 });
+export const provider = z.enum(["OpenAI", "Claude"]);
+export type Provider = z.infer<typeof provider>;
+export const design = z.strictObject({
+  tone: z.enum(["marine", "sunset", "forest"]),
+  shape: z.enum(["orbit", "grid", "wave"]),
+});
+export const category = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 &-]{0,39}$/);
 const target = { projectId: z.string().min(1), revision: z.int().positive() };
 export const discovery = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("scan") }),
+  z.strictObject({ action: z.enum(["scan", "watch", "watched", "poll", "unwatch"]) }),
+  z.strictObject({
+    action: z.literal("batch"),
+    rows: z.strictObject({ id, category }).array().min(1).max(25),
+  }),
+  z.strictObject({ action: z.literal("group"), provider, ids: id.array().min(1).max(25) }),
+  z.strictObject({ action: z.literal("design"), provider, ...target }),
   z.strictObject({ action: z.literal("discard") }),
   z.strictObject({
     action: z.literal("image"),
@@ -76,6 +99,12 @@ export const discovery = z.discriminatedUnion("action", [
   }),
   z.strictObject({ action: z.literal("import"), candidateId: id, selection }),
   z.strictObject({ action: z.literal("status"), ...target, locationId: id }),
+  z.strictObject({
+    action: z.literal("compare"),
+    ...target,
+    locationId: id,
+    token: z.literal(true).optional(),
+  }),
   z.strictObject({ action: z.literal("sync"), ...target, repo: repoName }),
   z.strictObject({ action: z.literal("unlink"), ...target }),
 ]);

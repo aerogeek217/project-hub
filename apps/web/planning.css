@@ -38,3 +38,6 @@
  .bar>.actions{justify-content:flex-start}
  .studio .studio-head{gap:4px}
 }
+.studio .plan-index .actions:has(input[type=checkbox]){display:grid;grid-template-columns:20px minmax(0,1fr);margin:0}
+.studio .plan-index input[type=checkbox]{width:17px;height:17px;accent-color:#155747}
+.studio .single-import footer{position:static}

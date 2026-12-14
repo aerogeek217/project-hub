@@ -235,6 +235,24 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
     const { projects } = readDemo();
     const now = new Date().toISOString();
     switch (cmd.action) {
+      case "batch": {
+        const created = cmd.rows.map(({ id, category }) => {
+          const item = examples.find((c) => c.location.id === id);
+          if (!item || projects.some((p) => p.locations.some((l) => duplicate(l, item.location))))
+            throw new Conflict();
+          return imported(item.location, { title: item.title, category }, now).linked;
+        });
+        if (new Set(cmd.rows.map((r) => r.id)).size !== created.length) throw new Conflict();
+        writeDemo([...created, ...projects]);
+        return { kind: "batch", projects: created };
+      }
+      case "group":
+      case "design":
+      case "watch":
+      case "unwatch":
+      case "watched":
+      case "poll":
+        return { kind: "error", reason: "invalid" };
       case "discard":
         return { kind: "discard" };
       case "scan":
@@ -248,8 +266,22 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
             skipped: 1,
           },
         };
+      case "compare":
       case "status":
-        return { kind: "status", status: { branch: "main", state: "Changes" } };
+        return {
+          kind: "status",
+          status: {
+            branch: "main",
+            state: "Changes",
+            tracking: {
+              name: "origin",
+              repo: "demo/sample",
+              branch: "main",
+              tip: "demo",
+              result: cmd.action === "compare" ? "Up to date" : undefined,
+            },
+          },
+        };
       case "image": {
         const image = examples
           .find((c) => c.location.id === cmd.candidateId)

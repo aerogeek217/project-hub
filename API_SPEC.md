@@ -70,3 +70,7 @@ Schema 11 adds optional steps on start, automate for graph runs, resume and eval
 Schema 12 adds a team action with open, delegate, handoff, override, revoke and publish commands. The owner resolves role, project, grant, remaining budget and stage. Publication returns the updated project alongside operations. Neither the CLI nor MCP can issue these commands.
 
 The client now includes standard, inspect and issue. Review requires note, evidence, verification and remaining. See CLIENTS.md. The Windows-only shortcut bridge lists, adds via native picker, removes or opens by stored UUID. Open also checks project revision and optional location UUID. No arbitrary path or argv is accepted.
+
+### Collection utilities (B14)
+
+The same desktop discovery command accepts watch (picker and approval), poll (summary only), watched (new review), unwatch, batch (1–25 distinct IDs and categories), group (review IDs and provider), design (project revision and provider) and compare (same target as status and optional token flag). Credentials never cross the bridge. Polling preserves pending reviews. See [ADR 0017](docs/adr/0017-collection.md).

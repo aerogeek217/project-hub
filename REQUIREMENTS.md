@@ -47,3 +47,6 @@ F01 and F05 require runner evidence. Manual Windows release checks are tracked i
 
 - H01 supplies common issue rules to agents and requires scoped issue creation, a claim and evidence before review. Owners close work.
 - H02 opens user-picked Windows application shortcuts after per-launch consent. No hard-coded application integrations.
+- H03 scans a saved root while open, shows unlinked matches and creates up to 25 reviewed projects atomically without changing external files.
+- H04 reports the configured remote offline and compares a tracked GitHub branch after consent without executing Git or uploading local content.
+- H05 optionally requests categories or cover parameters from Claude or OpenAI after owner review. No provider dependency for planning, development, tests or local workflows.

@@ -70,7 +70,7 @@ import { gitStatus } from "../packages/platform/git";
 import { inspectLocation } from "../packages/platform/locations";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 
-test("offline comparison detects staged, modified and extra files without updating the index or reading config", async () => {
+test("offline comparison detects staged, modified and extra files without updating the index or executing config", async () => {
   const cwd = temp();
   const git = (...args: string[]) =>
     execFileSync(
@@ -103,7 +103,11 @@ test("offline comparison detects staged, modified and extra files without updati
   git("add", "src/a.txt");
   git("commit", "-m", "fixture");
   const ref = await inspectLocation(cwd, "git");
-  expect(await gitStatus(ref)).toEqual({ branch: "trunk", state: "Clean" });
+  expect(await gitStatus(ref)).toMatchObject({
+    branch: "trunk",
+    state: "Clean",
+    tracking: { name: "No remote" },
+  });
   const index = join(cwd, ".git", "index");
   const before = statSync(index).mtimeMs;
   writeFileSync(file, "other");
@@ -220,6 +224,145 @@ test("GitHub requires consent, keeps dated metadata through failures, migration 
     );
     if (unlink.kind !== "project") throw Error("Unlink failed");
     expect(cached(unlink.project)).toBeNull();
+  } finally {
+    db.close();
+  }
+});
+
+test("watch survives restart, polls preserve review and batch approval is atomic", async () => {
+  const root = temp(),
+    profile = temp(),
+    db = await openCatalog(":memory:");
+  for (const name of ["Lamp", "Orbit"]) {
+    mkdirSync(join(root, name));
+    writeFileSync(join(root, name, "package.json"), "{}");
+  }
+  const create = () => discoverySession(db, async () => scan(root), fetch, { profile });
+  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+  try {
+    expect(await create()({ action: "watch" }, p)).toMatchObject({ kind: "scan" });
+    const call = create();
+    const result = await call({ action: "watched" }, p);
+    if (result.kind !== "scan") throw Error();
+    const rows = result.report.items.map((i) => ({ id: i.location.id, category: "Software" }));
+    expect(await call({ action: "poll" }, p)).toMatchObject({ count: 2, path: root });
+    const cmd = { action: "batch", rows };
+    expect(await call(cmd, { ...p, confirm: async () => false })).toMatchObject({
+      reason: "cancelled",
+    });
+    expect(db.all()).toHaveLength(0);
+    const first = result.report.items[0];
+    if (!first) throw Error();
+    const row = { ...first, category: "Software" };
+    expect(() => db.importBatch([row, row])).toThrow();
+    expect(db.all()).toHaveLength(0);
+    expect(await call(cmd, p)).toMatchObject({ kind: "batch" });
+    expect(db.all()).toHaveLength(2);
+    expect(await call({ action: "poll" }, p)).toMatchObject({ count: 0 });
+    rmSync(root, { recursive: true, force: true });
+    expect(await call({ action: "poll" }, p)).toMatchObject({ available: false });
+    expect(await call({ action: "unwatch" }, p)).toMatchObject({ path: null });
+  } finally {
+    db.close();
+  }
+});
+
+test("remote metadata follows upstream without leaking URLs or reading includes", async () => {
+  const { tracking } = await import("../packages/platform/git");
+  const { compareTip } = await import("../packages/platform/github");
+  const tip = "a".repeat(40);
+  const config =
+    '[remote "origin"]\n url = https://secret@github.com/a/b.git\n[remote "other"]\n url = git@github.com:team/tool.git\n[branch "trunk"]\n remote = other\n merge = refs/heads/dev/ui';
+  expect(tracking(config, "trunk")).toEqual({ name: "other", repo: "team/tool", branch: "dev/ui" });
+  expect(tracking(config, "main")).toEqual({ name: "origin" });
+  expect(
+    await compareTip("team/tool", "dev/ui", tip, async (url, init) => {
+      expect(url).toBe("https://api.github.com/repos/team/tool/git/ref/heads/dev/ui");
+      expect(init?.redirect).toBe("error");
+      return Response.json({ ref: "refs/heads/dev/ui", object: { sha: tip } });
+    }),
+  ).toBe("Up to date");
+});
+
+test("one-shot housekeeping sends only reviewed inputs and rejects unsafe output", async () => {
+  const { ask } = await import("../apps/desktop/housekeeping");
+  let calls = 0;
+  const options = { profile: temp(), key: () => `sk-${"x".repeat(25)}` };
+  const p = { authorize() {}, confirm: async () => false };
+  const send: typeof fetch = async (url, init) => {
+    calls++;
+    expect(url).toBe("https://api.openai.com/v1/responses");
+    expect(JSON.parse(String(init?.body)).input).toBe('"Lamp"');
+    return Response.json({
+      output: [{ content: [{ type: "output_text", text: '{"tone":"forest","shape":"wave"}' }] }],
+    });
+  };
+  expect(await ask("OpenAI", "Lamp", options, p, send)).toMatchObject({ reason: "cancelled" });
+  expect(calls).toBe(0);
+  p.confirm = async () => true;
+  expect(await ask("OpenAI", "Lamp", options, p, send)).toMatchObject({
+    design: { shape: "wave" },
+  });
+  expect(calls).toBe(1);
+  const claude = { ...options, key: () => `sk-ant-${"x".repeat(22)}` };
+  await expect(
+    ask("Claude", [{ title: "Lamp", signals: [] }], claude, p, async () =>
+      Response.json({ content: [{ type: "text", text: '["../move"]' }] }),
+    ),
+  ).rejects.toThrow();
+});
+
+test("private branch comparison discloses only the approved target and a one-use token", async () => {
+  const root = temp(),
+    profile = temp(),
+    db = await openCatalog(":memory:");
+  let sent = 0,
+    read = 0;
+  try {
+    const project = db.importCandidate(
+      { ...(await inspectLocation(root, "folder")), kind: "git" },
+      { title: "Example" },
+    );
+    const token = `github_pat_${"a".repeat(40)}`;
+    const call = discoverySession(
+      db,
+      async () => ({
+        branch: "main",
+        state: "Changes",
+        tracking: { name: "origin", repo: "demo/sample", branch: "main", tip: "a".repeat(40) },
+      }),
+      async (url, init) => {
+        sent++;
+        expect(url).toBe("https://api.github.com/repos/demo/sample/git/ref/heads/main");
+        expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${token}`);
+        return Response.json({ ref: "refs/heads/main", object: { sha: "b".repeat(40) } });
+      },
+      {
+        profile,
+        key: () => {
+          read++;
+          return token;
+        },
+      },
+    );
+    const cmd = {
+      action: "compare",
+      token: true,
+      projectId: project.id,
+      revision: project.revision,
+      locationId: project.locations[0]?.id,
+    };
+    const prompts = {
+      authorize() {},
+      choose: async () => root,
+      confirm: async (message: string) => message.startsWith("Inspect"),
+    };
+    expect(await call(cmd, prompts)).toMatchObject({ reason: "cancelled" });
+    expect([sent, read]).toEqual([0, 0]);
+    const reply = await call(cmd, { ...prompts, confirm: async () => true });
+    expect(reply).toMatchObject({ status: { tracking: { result: "Out of sync" } } });
+    expect(JSON.stringify(reply)).not.toContain(token);
+    expect([sent, read]).toEqual([1, 1]);
   } finally {
     db.close();
   }

@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import type { Status } from "../contracts/discovery";
+import { repoName, type Status } from "../contracts/discovery";
 import type { Location } from "../contracts/locations";
 import { readBounded } from "./discovery";
+import { validBranch } from "./github";
 import { inspectLocation } from "./locations";
 
 function sha(bytes: Buffer) {
@@ -98,6 +99,7 @@ async function changed(ref: Location, files: Map<string, Buffer>) {
   return files.size > 0;
 }
 export async function gitStatus(ref: Location): Promise<Status> {
+  let info: Status["tracking"];
   let branch = "Unavailable";
   try {
     if (ref.kind !== "git" || ref.platform !== process.platform) throw Error("Invalid root");
@@ -115,12 +117,33 @@ export async function gitStatus(ref: Location): Promise<Status> {
       branch = name;
       const parts = name.split("/");
       const dir = join(git, "refs", "heads", ...parts.slice(0, -1));
-      await inspectLocation(dir, "folder");
-      oid = (await readBounded(join(dir, parts.at(-1) ?? ""), 128)).toString().trim();
+      try {
+        await inspectLocation(dir, "folder");
+        oid = (await readBounded(join(dir, parts.at(-1) ?? ""), 128)).toString().trim();
+      } catch (error) {
+        if (
+          (error as NodeJS.ErrnoException).code !== "ENOENT" &&
+          (error as { code?: string }).code !== "missing"
+        )
+          throw error;
+        const packed = await readBounded(join(git, "packed-refs"), 2097152).catch(() => null);
+        oid =
+          packed
+            ?.toString()
+            .split(/\r?\n/)
+            .find((line) => line.slice(40) === ` refs/heads/${name}`)
+            ?.slice(0, 40) ?? "";
+      }
     } else if (/^[a-f0-9]{40}$/.test(oid)) branch = `Detached ${oid.slice(0, 8)}`;
+
+    const config = await readBounded(join(git, "config"), 131072).catch(() => null);
+    if (config) {
+      info = tracking(config.toString(), branch);
+      if (info?.branch && /^[a-f0-9]{40}$/.test(oid)) info.tip = oid;
+    }
     if (!/^[a-f0-9]{40}$/.test(oid)) throw Error("Invalid commit");
     const { files, tree } = index(await readBounded(join(git, "index"), 4194304));
-    if (await changed(ref, files)) return { branch, state: "Changes" };
+    if (await changed(ref, files)) return { tracking: info, branch, state: "Changes" };
     const folder = join(git, "objects", oid.slice(0, 2));
     await inspectLocation(folder, "folder");
     const commit = inflateSync(await readBounded(join(folder, oid.slice(2)), 1048576), {
@@ -130,8 +153,46 @@ export async function gitStatus(ref: Location): Promise<Status> {
     if (!/^commit \d+$/.test(header ?? "")) throw Error("Invalid commit");
     const head = /^tree ([a-f0-9]{40})\n/.exec(body ?? "");
     if (!head || sha(commit).toString("hex") !== oid) throw Error("Invalid commit");
-    return { branch, state: head[1] === tree ? "Clean" : "Changes" };
+    return { tracking: info, branch, state: head[1] === tree ? "Clean" : "Changes" };
   } catch {
-    return { branch, state: "Unknown" };
+    return { tracking: info, branch, state: "Unknown" };
   }
+}
+
+// Read only simple local remote and upstream declarations. Never resolve includes or rewrites.
+export function tracking(config: string, branch: string): Status["tracking"] {
+  const urls = new Map<string, string>();
+  let section = "",
+    key = "",
+    remote = "",
+    merge = "";
+  for (const raw of config.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("[")) {
+      const match = /^\[(remote|branch)\s+"([\w./-]+)"\]$/i.exec(line);
+      section = match?.[1]?.toLowerCase() ?? "";
+      key = match?.[2] ?? "";
+      continue;
+    }
+    const pair = /^(url|remote|merge)\s*=\s*(\S+)$/i.exec(line);
+    const field = pair?.[1]?.toLowerCase(),
+      value = pair?.[2] ?? "";
+    if (section === "remote" && field === "url" && !urls.has(key)) urls.set(key, value);
+    if (section === "branch" && key === branch) {
+      if (field === "remote") remote = value;
+      if (field === "merge") merge = value;
+    }
+  }
+  const name = remote || (urls.has("origin") ? "origin" : urls.keys().next().value);
+  if (!name || !urls.has(name)) return { name: urls.size ? "No matching upstream" : "No remote" };
+  const slug =
+    /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)\/?$/i
+      .exec(urls.get(name) ?? "")?.[1]
+      ?.replace(/\.git$/i, "");
+  const target = merge.startsWith("refs/heads/") ? merge.slice(11) : "";
+  return {
+    name,
+    ...(repoName.safeParse(slug).success ? { repo: slug } : {}),
+    ...(remote && validBranch(target) ? { branch: target } : {}),
+  };
 }

@@ -43,7 +43,7 @@ export const change = z
   .refine((v) => (v.id === undefined ? v.expectedRevision === 0 : v.expectedRevision > 0));
 export type Change = z.infer<typeof change>;
 
-import { type Discovery, remote, report, status } from "./discovery";
+import { category, type Discovery, design, remote, report, status } from "./discovery";
 export const event = z.strictObject({
   github: remote.nullable().optional(),
   revision: z.number().int().positive(),
@@ -108,12 +108,33 @@ export const workResult = z.discriminatedUnion("ok", [
 export type WorkResult = z.infer<typeof workResult>;
 export const discoveryResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("scan"), report }),
+  z.strictObject({
+    kind: z.literal("watch"),
+    path: z.string().nullable(),
+    count: z.int(),
+    limited: z.boolean(),
+    available: z.boolean(),
+  }),
+  z.strictObject({ kind: z.literal("batch"), projects: project.array().max(25) }),
+  z.strictObject({ kind: z.literal("group"), categories: category.array().max(25) }),
+  z.strictObject({ kind: z.literal("design"), design }),
   z.strictObject({ kind: z.literal("image"), bytes: z.instanceof(Uint8Array) }),
   z.strictObject({ kind: z.literal("project"), project }),
   z.strictObject({ kind: z.literal("status"), status }),
   z.strictObject({
     kind: z.literal("error"),
-    reason: z.enum(["cancelled", "denied", "limited", "offline", "unsafe", "changed", "invalid"]),
+    reason: z.enum([
+      "provider",
+      "credential",
+      "quota",
+      "cancelled",
+      "denied",
+      "limited",
+      "offline",
+      "unsafe",
+      "changed",
+      "invalid",
+    ]),
   }),
   z.strictObject({ kind: z.literal("discard") }),
 ]);

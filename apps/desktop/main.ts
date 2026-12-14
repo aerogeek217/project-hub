@@ -144,7 +144,21 @@ app
         },
       });
     });
-    const discover = discoverySession(store);
+    const discover = discoverySession(
+      store,
+      inspectTask,
+      fetch,
+      smoke
+        ? undefined
+        : {
+            profile: app.getPath("userData"),
+            key: async () => {
+              const key = (await clipboard.readText()).trim();
+              if (/^(sk-|github_pat_)[A-Za-z0-9_-]{20,}$/.test(key)) await clipboard.clear();
+              return key;
+            },
+          },
+    );
     ipcMain.handle("portfolio:discover", async (event, ...args) => {
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
