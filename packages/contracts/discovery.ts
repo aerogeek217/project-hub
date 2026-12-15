@@ -34,6 +34,16 @@ export const candidate = z.strictObject({
     )
     .max(8),
 });
+export const correction = z.enum([
+  "Project",
+  "Container",
+  "Children",
+  "Contents",
+  "Exclude",
+  "Restore",
+  "Undo",
+]);
+export type Correction = z.infer<typeof correction>;
 export const role = z.enum(["Auto", "Container", "Project", "Ignore"]);
 export type Role = z.infer<typeof role>;
 export const decisions = z.strictObject({ location, role }).array().max(10000);
@@ -171,6 +181,11 @@ export const watchRoot = z.strictObject({
 export const watches = watchRoot.array().max(32);
 export type WatchRoot = z.infer<typeof watchRoot>;
 export const discovery = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("arrange"),
+    operation: correction,
+    ids: id.array().max(3000),
+  }),
   z.strictObject({ action: z.literal("boundary"), id, role, remember: z.boolean() }),
   z.strictObject({ action: z.literal("resetBoundaries"), id }),
   z.strictObject({ action: z.literal("ai") }),

@@ -60,20 +60,23 @@ If a drive disconnects, keep working in the catalog. Reconnect it and refresh th
 
 Choose **Discover** and select a trusted local folder. The browser uses sample folders only. Review matches from Git, code, electronics, CAD, readme and photo markers. If a limit is reached, scan a smaller folder. Results expire after thirty minutes. Close to discard unimported matches.
 
-**Review folder roles** shows all safely scanned directories, including empty folders. Search by name or path, or expand a project with the arrow beside it. **Show project contents** opens the same review when Hub finds nested candidates. A README or photo collection above other matches usually indicates a container. Git roots, package manifests and KiCad project files are stronger signals. These are suggestions.
+**All identified projects start included.** Checkboxes select projects for editing. Clearing them preserves assignments and inclusion. Use the arrows to expand project contents, search by path, or choose a depth to collapse deeper branches. Search changes what you see. Review import still includes projects outside the search.
 
-- **Auto** uses local markers and the parent’s role.
-- **Project** offers a folder for import even without markers. Its contents stay out of bulk selection. For example, expand Power Supply and mark Firmware as Project to track both separately while keeping Docs and Photos inside Power Supply.
-- **Container** looks for projects inside the folder and excludes the folder itself. It can reopen discovery under an existing project.
-- **Ignore** excludes the whole branch. Remembered ignores skip traversal on later scans.
+Right-click a row or use its **•••** button. To correct several branches together, check them and open **Bulk actions**.
 
-Choose **Return to assignments** and select the projects you want. A new match is never selected for you. Changes last for this review. Choose **Remember this decision** and confirm to reuse it for the same folder in later manual and watched scans. **Reset folder** clears one decision. **Reset entire root** clears decisions for the scanned root and its descendants, including overlapping watches. Rescan after resetting a saved ignore to see previously skipped contents. These choices stay on this device, separate from the catalog. Removing a watch leaves manual scan decisions intact.
+- **Make immediate children projects** is the fastest starting point when a folder such as Electronics contains one folder per project. It turns Electronics into a container, treats each immediate child as a project and groups its descendants as contents.
+- **Treat descendants as project contents** keeps the selected parent project and folds any nested projects back into it.
+- **Make project** promotes a folder even if it has no detected markers. For example, expand Power Supply and promote Firmware while keeping Docs and Photos inside Power Supply.
+- **Make folder** turns a mistaken project into a container and lets Hub look for projects beneath it.
+- **Exclude branch** removes the folder and everything below it from the import. Use **Show excluded** and **Restore branch** to bring it back. **Undo** reverses the last folder correction.
 
-Expand folders to see selected and total project counts. Check multiple branches or individual projects. Use **Only** to narrow the selection without losing changes. For example, select Completed and apply Completed status. Choose **Only** on Electronics and apply a category. Blank bulk fields preserve earlier assignments. Select Completed again to review the entire group. Edit individual rows and inspect all pages before choosing **Import … without covers**. A stale or conflicting folder cancels the batch. Click a project title to review it with a cover. Status, priority, categories and tags you applied carry over between the two views during the scan.
+For example, check Completed, set the Completed status and click **Apply to selection**. Clear the selection, check Electronics and apply a category. Blank fields keep the earlier values. Click a project title to import just that project with a cover. Applied fields carry over.
+
+Choose **Review import** to check the complete list. Expand any row to edit its assignments. Exclude unwanted branches or go back to the tree before choosing **Import … without covers**. A stale or conflicting folder cancels the batch. Ordinary corrections last for this scan and never write to your project folders.
 
 Review up to 500 new matches per scan. After importing a batch, scan again to find more. Already linked folders do not count toward the 500, and Project Hub still checks their subfolders. If the scan reaches a time, depth or directory limit, choose a smaller subtree.
 
-In **Settings → Watched folders**, add trusted roots, set each interval (1–1,440 minutes), pause automatic checks or remove a watch. Exclude exact folder names, one per line, at every depth. Save each watch separately. **Rescan and review** checks a saved root even while paused. Counts and availability reflect the last scan. Already linked projects are excluded. Watches run only while the portfolio is available. Scans stop at ten levels or earlier when limited. Choose smaller roots if needed.
+In **Settings → Watched folders**, add trusted roots, set each interval (1–1,440 minutes), pause automatic checks or remove a watch. Exclude exact folder names, one per line, at every depth. Save each watch separately. **Rescan and review** checks a saved root even while paused. In a watched review, use a corrected row’s **••• → Save for watch** to save its individual rule. **Reset watch rule** clears one rule. **Reset watch rules** clears rules under the root, including overlapping watches. Rescan after resetting a previously skipped branch. Saved rules apply to watched scans only. Counts and availability reflect the last scan. Already linked projects are excluded. Watches run only while the portfolio is available. Scans stop at ten levels or earlier when limited. Choose smaller roots if needed.
 
 Select a match, adjust the title and optionally suggest a category offline. Choose **Use** to apply a suggestion. Preview an existing PNG, JPEG or WebP to select a cover. Existing CAD and 3D renders require approval. Project Hub never launches a model viewer. Choose **Import selected project** and confirm the folder. Each import creates one linked project. Replace the cover later with **Edit project**.
 
@@ -180,7 +183,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.16.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.17.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

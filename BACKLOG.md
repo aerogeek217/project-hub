@@ -24,3 +24,4 @@ Git is authoritative until the Phase 3 handover. Claim a task in a PR, cite its 
 | B17 · implemented | Housekeeping settings | H10, H05, A03. Verify Windows protection, key lifecycle, request permissions, fake-provider metering and denial at cap. |
 | B18 · implemented | Flexible project definitions and pickers | H06, H11, S03. Retire starter values safely and share keyboard label selection across creation and discovery. |
 | B19 · implemented | Nested discovery | H08–H09, H12, D01, S03. Group project contents, allow manual exceptions and verify remembered decisions on each scan. |
+| B20 · implemented | One-tree collection import | H08, H12–H13, S03. Separate editing from inclusion, correct branches in bulk, undo and review the whole import. |

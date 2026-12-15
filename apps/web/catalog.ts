@@ -230,11 +230,9 @@ import {
   type Candidate,
   type Directory,
   type Discovery,
-  decisions,
   discovery,
-  type Role,
 } from "../../packages/contracts/discovery";
-import { remember, resolveFolders, within } from "../../packages/core/boundaries";
+import { FolderEdits, resolveFolders } from "../../packages/core/boundaries";
 import { imported, recordRemote } from "../../packages/core/discovery";
 import { duplicate } from "../../packages/core/locations";
 
@@ -298,8 +296,7 @@ function samplesForReview() {
   return rows;
 }
 const examples = samplesForReview();
-const temporary = new Map<string, Role>();
-const rulesKey = "hub.demo.folders.v1";
+let edits = new FolderEdits();
 export async function discover(input: Discovery): Promise<DiscoveryResult> {
   try {
     const cmd = discovery.parse(input);
@@ -307,11 +304,10 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
     const { projects } = readDemo();
     const now = new Date().toISOString();
     function review() {
-      const saved = decisions.parse(JSON.parse(localStorage.getItem(rulesKey) ?? "[]"));
       return resolveFolders(
         { directories: examples, items: [], limited: false, skipped: 1 },
-        saved,
-        temporary,
+        [],
+        edits.overrides,
         (l) => projects.some((p) => p.locations.some((r) => duplicate(l, r))),
       );
     }
@@ -342,32 +338,18 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
       case "poll":
         return { kind: "error", reason: "invalid" };
       case "discard":
+        edits = new FolderEdits();
         return { kind: "discard" };
       case "scan":
-        temporary.clear();
+        edits = new FolderEdits();
         return { kind: "scan", report: review() };
       case "boundary":
-      case "resetBoundaries": {
-        const node = examples.find((r) => r.location.id === cmd.id);
-        if (!node) throw new Conflict();
-        if (cmd.action === "resetBoundaries" || cmd.remember) {
-          const saved = decisions.parse(JSON.parse(localStorage.getItem(rulesKey) ?? "[]"));
-          localStorage.setItem(
-            rulesKey,
-            JSON.stringify(
-              remember(saved, node.location, cmd.action === "boundary" ? cmd.role : undefined),
-            ),
-          );
-          for (const r of examples)
-            if (
-              cmd.action === "resetBoundaries"
-                ? within(node.location, r.location)
-                : cmd.id === r.location.id
-            )
-              temporary.delete(r.location.id);
-        } else temporary.set(cmd.id, cmd.role);
+      case "resetBoundaries":
+        return { kind: "error", reason: "invalid" };
+      case "arrange":
+        if (!edits.correct(review().directories ?? [], cmd.operation, cmd.ids))
+          throw new Conflict();
         return { kind: "scan", report: review() };
-      }
       case "compare":
       case "status":
         return {

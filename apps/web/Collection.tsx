@@ -1,12 +1,18 @@
-import { ChevronDown, ChevronRight, Folder } from "lucide-react";
-import { type ReactNode, useContext, useMemo, useState } from "react";
-import { type Candidate, discovery, type Provider } from "../../packages/contracts/discovery";
+import { ArrowLeft, ClipboardCheck } from "lucide-react";
+import { type ReactNode, useCallback, useContext, useRef, useState } from "react";
+import {
+  type Candidate,
+  type Directory,
+  type Discovery,
+  discovery,
+  type Provider,
+} from "../../packages/contracts/discovery";
 import { display, labelIds, type Preferences } from "../../packages/contracts/preferences";
-import { confidence } from "../../packages/core/boundaries";
 import { classify } from "../../packages/core/discovery";
 import { demo, discover } from "./catalog";
+import { ImportTree } from "./ImportTree";
 import { Labels } from "./Labels";
-import { Config, Options } from "./Settings";
+import { Config, Mark, Options } from "./Settings";
 
 export interface Assignment {
   status: string;
@@ -69,45 +75,11 @@ export function Attributes({
     </div>
   );
 }
-interface Branch {
-  name: string;
-  children: Map<string, Branch>;
-  projects: Candidate[];
-  ids: string[];
-}
-function branch(name: string): Branch {
-  return { name, children: new Map(), projects: [], ids: [] };
-}
-export function tree(items: Candidate[]) {
-  const root = branch("");
-  for (const item of items) {
-    let node = root;
-    for (const name of item.folders ?? []) {
-      if (!node.children.has(name)) node.children.set(name, branch(name));
-      const child = node.children.get(name);
-      if (!child) throw Error();
-      node = child;
-      node.ids.push(item.location.id);
-    }
-    node.projects.push(item);
-  }
-  // A project can be a container too. Keep its own checkbox distinct from its subtree.
-  function nest(parent: Branch) {
-    for (const child of parent.children.values()) nest(child);
-    parent.projects = parent.projects.filter((item) => {
-      const sep = item.location.platform === "win32" ? "\\" : "/";
-      const child = parent.children.get(item.location.path.split(sep).at(-1) ?? "");
-      if (!child) return true;
-      child.projects.unshift(item);
-      child.ids.unshift(item.location.id);
-      return false;
-    });
-  }
-  nest(root);
-  return root;
-}
 const blank = { status: "", priority: "", categories: "", tags: "" };
 export function Collection({
+  rows,
+  watched,
+  update,
   items,
   focus,
   review,
@@ -117,6 +89,9 @@ export function Collection({
   message,
   ai,
 }: {
+  rows: Directory[];
+  watched: boolean;
+  update: (cmd: Discovery) => Promise<boolean>;
   items: Candidate[];
   focus?: Candidate;
   review: (values: Assignment, assign: (v: Assignment) => void) => ReactNode;
@@ -127,14 +102,20 @@ export function Collection({
   ai: (run: (provider: Provider, feature?: "tags" | "categories") => Promise<void>) => ReactNode;
 }) {
   const p = useContext(Config);
-  const root = useMemo(() => tree(items), [items]);
   const [checked, set] = useState(new Set<string>());
-  const ids = new Set(items.filter((c) => checked.has(c.location.id)).map((c) => c.location.id));
+  const [reviewing, reviewAll] = useState(false);
+  const [undo, history] = useState(0);
+  const pane = useRef<HTMLDivElement>(null);
   const [changes, edit] = useState(new Map<string, Assignment>());
   const [bulk, fill] = useState(blank);
   const [page, turn] = useState(0);
-  const [collapsed, fold] = useState(new Set<Branch>());
-  const chosen = items.filter((item) => ids.has(item.location.id));
+  const chosen = items.filter((i) => checked.has(i.location.id));
+  const shown = reviewing ? items : chosen;
+  const current = Math.max(0, Math.min(page, Math.ceil(shown.length / 20) - 1));
+  function go(n = 0) {
+    turn(n);
+    pane.current?.scrollTo(0, 0);
+  }
   function row(item: Candidate) {
     return (
       changes.get(item.location.id) ?? {
@@ -143,259 +124,338 @@ export function Collection({
       }
     );
   }
-  function pick(next: Set<string>) {
-    set(next);
-    select(undefined);
-    turn(0);
-    fill(blank);
-    message("");
-  }
-  function toggle(group: string[], checked: boolean) {
-    const next = new Set(ids);
-    for (const id of group)
-      if (checked) next.add(id);
-      else next.delete(id);
-    pick(next);
-  }
+  const pick = useCallback(
+    (next: Set<string>) => {
+      set(next);
+      select(undefined);
+      go();
+      fill(blank);
+      message("");
+    },
+    [select, message],
+  );
+  const preview = useCallback(
+    (id: string) => {
+      pick(new Set());
+      select(items.find((i) => i.location.id === id));
+    },
+    [items, pick, select],
+  );
+  const adjust = useCallback(
+    async (cmd: Discovery) => {
+      if (!(await update(cmd))) return false;
+      history((n) =>
+        cmd.action !== "arrange"
+          ? 0
+          : cmd.operation === "Undo"
+            ? Math.max(n - 1, 0)
+            : Math.min(n + 1, 100),
+      );
+      set(new Set());
+      fill(blank);
+      if (!reviewing) go();
+      return true;
+    },
+    [update, reviewing],
+  );
   function apply(patch: (i: number) => Partial<Assignment>, targets = chosen) {
     const next = new Map(changes);
     for (const [i, item] of targets.entries())
       next.set(item.location.id, { ...row(item), ...patch(i) });
     edit(next);
   }
-  function draw(node: Branch): ReactNode {
-    return (
-      <>
-        {Array.from(node.children.values()).map((child) => {
-          const count = child.ids.filter((id) => ids.has(id)).length;
-          const open = !collapsed.has(child);
-          return (
-            <div key={child.name}>
-              <div className="folder">
-                <input
-                  type="checkbox"
-                  aria-label={`Select folder ${child.name}`}
-                  ref={(el) => {
-                    if (el) el.indeterminate = count > 0 && count < child.ids.length;
-                  }}
-                  checked={count === child.ids.length}
-                  onChange={(e) => toggle(child.ids, e.target.checked)}
-                />
-                <button
-                  className="tree-toggle"
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => {
-                    const next = new Set(collapsed);
-                    if (open) next.add(child);
-                    else next.delete(child);
-                    fold(next);
-                  }}
-                >
-                  {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                  <Folder size={15} />
-                  <b>{child.name}</b>
-                  <small>
-                    {count}/{child.ids.length}
-                  </small>
-                </button>
-                <button
-                  type="button"
-                  className="text-link"
-                  aria-label={`Only ${child.name}`}
-                  onClick={() => pick(new Set(child.ids))}
-                >
-                  Only
-                </button>
-              </div>
-              {open && <div className="children">{draw(child)}</div>}
-            </div>
-          );
-        })}
-        {node.projects.map((item) => (
-          <div key={item.location.id} className="leaf">
-            <input
-              type="checkbox"
-              aria-label={`Select ${item.title}`}
-              checked={ids.has(item.location.id)}
-              onChange={(e) => toggle([item.location.id], e.target.checked)}
-            />
-            <button
-              type="button"
-              className="ticket"
-              aria-pressed={item === focus}
-              onClick={() => {
-                pick(new Set());
-                select(item);
-              }}
-            >
-              <b>{item.title}</b>
-              <small>
-                {item.signals.length
-                  ? `${confidence(item)} · ${item.signals.join(" · ")}`
-                  : "Marked as project"}
-              </small>
-            </button>
-          </div>
-        ))}
-      </>
-    );
-  }
-  const batch = discovery.safeParse({
-    action: "batch",
-    rows: chosen.map((item) => ({ id: item.location.id, ...metadata(p, row(item)) })),
-  });
+  const batch = reviewing
+    ? discovery.safeParse({
+        action: "batch",
+        rows: items.map((item) => ({ id: item.location.id, ...metadata(p, row(item)) })),
+      })
+    : undefined;
+  const pending = Object.values(bulk).some((v) => v.trim());
+  const excluded = rows.filter((r) => r.state === "Ignored").length;
   return (
     <>
-      {!!items.length && (
-        <div className="actions">
-          <button
-            type="button"
-            onClick={() =>
-              pick(new Set(ids.size ? [] : items.slice(0, 25).map((i) => i.location.id)))
-            }
-          >
-            {ids.size ? "Clear selection" : "Select up to 25"}
-          </button>
-          <button type="button" onClick={() => pick(new Set(items.map((i) => i.location.id)))}>
-            Select all {items.length}
-          </button>
-          {!!chosen.length && (
-            <button
-              type="button"
-              disabled={!batch.success}
-              onClick={async () => {
-                if (!batch.success) return;
-                busy(true);
-                const result = await discover(batch.data);
-                if (result.kind === "batch") {
-                  imported(ids, result.projects);
-                  pick(new Set());
-                  message(
-                    `Imported ${result.projects.length} projects. Source files stay in place.`,
-                  );
-                } else
-                  message(
-                    result.kind === "error" && result.reason === "cancelled"
-                      ? "Cancelled. Nothing changed."
-                      : "Could not import. Check assignments and rescan if a folder changed or expired.",
-                  );
-                busy(false);
-              }}
-            >
-              Import {chosen.length} without covers
-            </button>
+      <div className={reviewing ? "collection final-review" : "collection"}>
+        <div hidden={reviewing}>
+          <ImportTree
+            rows={rows}
+            watched={watched}
+            picked={checked}
+            pick={pick}
+            preview={preview}
+            adjust={adjust}
+            undo={undo}
+          />
+        </div>
+        <div className="assignment-pane" ref={pane}>
+          {reviewing && (
+            <div className="row">
+              <h3>Review import · {items.length} projects</h3>
+              <small>All included projects, without covers</small>
+            </div>
+          )}
+          {!reviewing && !!chosen.length && (
+            <>
+              <div className="plan-step">
+                <b>Apply to {chosen.length} selected</b>
+                <Attributes bulk values={bulk} change={(patch) => fill({ ...bulk, ...patch })} />
+                <div className="row">
+                  {pending ? (
+                    <button type="button" className="text-link" onClick={() => fill(blank)}>
+                      Discard bulk edits
+                    </button>
+                  ) : (
+                    <small>Blank fields keep each project’s values.</small>
+                  )}
+                  <button
+                    className="primary"
+                    type="button"
+                    disabled={!pending}
+                    onClick={() => {
+                      const patch = Object.fromEntries(
+                        Object.entries(bulk).filter(([, v]) => v.trim()),
+                      );
+                      apply(() => patch);
+                      fill(blank);
+                    }}
+                  >
+                    Apply to selection
+                  </button>
+                </div>
+              </div>
+              {!demo &&
+                (chosen.length <= 25 ? (
+                  ai(async (provider, feature) => {
+                    busy(true);
+                    const result = await discover({
+                      action: "group",
+                      feature,
+                      provider,
+                      ids: chosen.map((i) => i.location.id),
+                    });
+                    if (result.kind === "tags") {
+                      apply((i) => {
+                        const item = chosen[i];
+                        const tags = item ? row(item).tags : "";
+                        const value = display(p.tags, result.tags[i] ?? "");
+                        return {
+                          tags: tags
+                            .split(",")
+                            .some((t) => t.trim().toLowerCase() === value.toLowerCase())
+                            ? tags
+                            : [tags, value].filter(Boolean).join(", "),
+                        };
+                      });
+                      message("Review suggested tags before importing.");
+                    } else if (result.kind === "group") {
+                      apply((i) => ({
+                        categories: display(p.categories, result.categories[i] ?? ""),
+                      }));
+                      message("Review AI suggestions before importing.");
+                    } else
+                      message(
+                        result.kind === "error"
+                          ? `AI request · ${result.reason}`
+                          : "No suggestions.",
+                      );
+                    busy(false);
+                  })
+                ) : (
+                  <p>For optional AI suggestions select at most 25 projects.</p>
+                ))}
+            </>
+          )}
+          {shown.length ? (
+            <>
+              {!reviewing && <h3>Review assignments</h3>}
+              {batch && !batch.success && (
+                <p role="alert">
+                  Check labels. Use up to 32 unique values per field, each at most 80 characters.
+                </p>
+              )}
+              {shown.length > 20 && (
+                <div className="row">
+                  <button
+                    className="soft"
+                    type="button"
+                    disabled={!current}
+                    onClick={() => go(current - 1)}
+                  >
+                    Previous
+                  </button>
+                  Page {current + 1} of {Math.ceil(shown.length / 20)}
+                  <button
+                    className="soft"
+                    type="button"
+                    disabled={(current + 1) * 20 >= shown.length}
+                    onClick={() => go(current + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+              {shown.slice(current * 20, current * 20 + 20).map((item) => {
+                const values = row(item);
+                const controls = (
+                  <Attributes values={values} change={(patch) => apply(() => patch, [item])} />
+                );
+                const exclude = (
+                  <button
+                    className="text-link"
+                    type="button"
+                    aria-label={`Exclude ${item.title}`}
+                    onClick={() =>
+                      void adjust({
+                        action: "arrange",
+                        operation: "Exclude",
+                        ids: [item.location.id],
+                      })
+                    }
+                  >
+                    Exclude branch
+                  </button>
+                );
+                return reviewing ? (
+                  <article className="summary-line" key={item.location.id}>
+                    <details>
+                      <summary>
+                        <span>
+                          <b>{item.title}</b>
+                          <small>{item.location.path}</small>
+                        </span>
+                        <span>
+                          <Mark rows={p.statuses} id={values.status} />
+                        </span>
+                        <span>
+                          <Mark rows={p.priorities} id={values.priority} />
+                        </span>
+                        <span>
+                          {values.categories || "Uncategorized"}
+                          <small>{values.tags}</small>
+                        </span>
+                      </summary>
+                      {controls}
+                    </details>
+                    {exclude}
+                  </article>
+                ) : (
+                  <article key={item.location.id}>
+                    <div className="row">
+                      <b>{item.title}</b>
+                      {exclude}
+                    </div>
+                    <small>{item.location.path}</small>
+                    {controls}
+                  </article>
+                );
+              })}
+            </>
+          ) : focus ? (
+            review(changes.get(focus.location.id) ?? initial(p), (values) =>
+              apply(() => values, [focus]),
+            )
+          ) : (
+            <div className="scan-guide">
+              <ClipboardCheck size={24} />
+              <h3>
+                {checked.size
+                  ? "Folders selected"
+                  : items.length
+                    ? "Ready to organize"
+                    : "No remaining matches"}
+              </h3>
+              {checked.size > 0 && (
+                <p>
+                  Choose <b>Bulk actions</b> to classify these folders or exclude them from import.
+                </p>
+              )}
+              <p>
+                Every detected project is included. Check folders to edit multiple projects, or
+                click a project for a cover preview.
+              </p>
+              <p>
+                Use the <b>•••</b> menu or right-click to correct a folder or exclude a branch.
+              </p>
+              <p>
+                For a folder of projects, choose <b>Make immediate children projects</b> to group
+                each child with its contents.
+              </p>
+            </div>
           )}
         </div>
-      )}
-      <div className="collection">
-        <div className="folder-tree">{draw(root)}</div>
-        {chosen.length ? (
-          <div>
-            <div className="plan-step">
-              <b>Apply to {chosen.length} selected</b>
-              <Attributes bulk values={bulk} change={(patch) => fill({ ...bulk, ...patch })} />
-              <div className="row">
-                <small>Blank fields keep each project’s values.</small>
-                <button
-                  className="primary"
-                  type="button"
-                  disabled={!Object.values(bulk).some((v) => v.trim())}
-                  onClick={() => {
-                    const patch = Object.fromEntries(
-                      Object.entries(bulk).filter(([, v]) => v.trim()),
+      </div>
+      <footer className="scan-summary">
+        <div>
+          <b>{items.length} included</b> ·{" "}
+          {reviewing ? null : <>{chosen.length} selected for editing · </>}
+          {excluded} excluded {excluded === 1 ? "branch" : "branches"}
+        </div>
+        {reviewing ? (
+          <>
+            {undo > 0 && (
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => void adjust({ action: "arrange", operation: "Undo", ids: [] })}
+              >
+                Undo correction
+              </button>
+            )}
+            <button
+              type="button"
+              className="soft"
+              onClick={() => {
+                reviewAll(false);
+                go();
+              }}
+            >
+              <ArrowLeft size={15} /> Back to folders
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={!batch?.success}
+              onClick={async () => {
+                if (!batch?.success) return;
+                busy(true);
+                try {
+                  const result = await discover(batch.data);
+                  if (result.kind === "batch") {
+                    imported(new Set(items.map((i) => i.location.id)), result.projects);
+                    pick(new Set());
+                    reviewAll(false);
+                    message(
+                      `Imported ${result.projects.length} projects. Source files stay in place.`,
                     );
-                    apply(() => patch);
-                    fill(blank);
-                  }}
-                >
-                  Apply to selection
-                </button>
-              </div>
-            </div>
-            {!demo &&
-              (chosen.length <= 25 ? (
-                ai(async (provider, feature) => {
-                  busy(true);
-                  const result = await discover({
-                    action: "group",
-                    feature,
-                    provider,
-                    ids: chosen.map((i) => i.location.id),
-                  });
-                  if (result.kind === "tags") {
-                    apply((i) => {
-                      const item = chosen[i];
-                      const tags = item ? row(item).tags : "";
-                      const value = display(p.tags, result.tags[i] ?? "");
-                      return {
-                        tags: tags
-                          .split(",")
-                          .some((t) => t.trim().toLowerCase() === value.toLowerCase())
-                          ? tags
-                          : [tags, value].filter(Boolean).join(", "),
-                      };
-                    });
-                    message("Review suggested tags before importing.");
-                  } else if (result.kind === "group") {
-                    apply((i) => ({
-                      categories: display(p.categories, result.categories[i] ?? ""),
-                    }));
-                    message("Review AI suggestions before importing.");
                   } else
                     message(
-                      result.kind === "error" ? `AI request · ${result.reason}` : "No suggestions.",
+                      result.kind === "error" && result.reason === "cancelled"
+                        ? "Cancelled. Nothing changed."
+                        : "Could not import. Check assignments and rescan if a folder changed or expired.",
                     );
+                } finally {
                   busy(false);
-                })
-              ) : (
-                <p>For optional AI suggestions select at most 25 projects.</p>
-              ))}
-            <h3>Review assignments</h3>
-            <p>
-              Categories start from local markers. Use Only to narrow the selection and keep earlier
-              edits.
-            </p>
-            {!batch.success && (
-              <p role="alert">
-                Check labels. Use up to 32 unique values, each at most 80 characters.
-              </p>
-            )}
-            {chosen.length > 20 && (
-              <div className="row">
-                <button
-                  className="soft"
-                  type="button"
-                  disabled={!page}
-                  onClick={() => turn(page - 1)}
-                >
-                  Previous
-                </button>
-                Page {page + 1} of {Math.ceil(chosen.length / 20)}
-                <button
-                  className="soft"
-                  type="button"
-                  disabled={(page + 1) * 20 >= chosen.length}
-                  onClick={() => turn(page + 1)}
-                >
-                  Next
-                </button>
-              </div>
-            )}
-            {chosen.slice(page * 20, page * 20 + 20).map((item) => (
-              <article key={item.location.id}>
-                <b>{item.title}</b>
-                <small>{item.location.path}</small>
-                <Attributes values={row(item)} change={(patch) => apply(() => patch, [item])} />
-              </article>
-            ))}
-          </div>
+                }
+              }}
+            >
+              Import {items.length} without covers
+            </button>
+          </>
         ) : (
-          review((focus && changes.get(focus.location.id)) ?? initial(p), (values) => {
-            if (focus) apply(() => values, [focus]);
-          })
+          <button
+            type="button"
+            className="primary"
+            disabled={!items.length || pending}
+            title={pending ? "Apply or discard pending bulk edits" : undefined}
+            onClick={() => {
+              select(undefined);
+              reviewAll(true);
+              go();
+            }}
+          >
+            Review import
+          </button>
         )}
-      </div>
+      </footer>
     </>
   );
 }

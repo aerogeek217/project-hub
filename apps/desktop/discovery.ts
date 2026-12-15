@@ -8,7 +8,6 @@ import {
   decisions,
   discovery,
   type Report,
-  type Role,
   report,
   status,
   type WatchRoot,
@@ -19,7 +18,13 @@ import type { Location } from "../../packages/contracts/locations";
 import { location as folder } from "../../packages/contracts/locations";
 import { display } from "../../packages/contracts/preferences";
 import { Conflict } from "../../packages/core";
-import { decisionKey, remember, resolveFolders, within } from "../../packages/core/boundaries";
+import {
+  decisionKey,
+  FolderEdits,
+  remember,
+  resolveFolders,
+  within,
+} from "../../packages/core/boundaries";
 import { duplicate } from "../../packages/core/locations";
 import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
@@ -107,12 +112,14 @@ export function discoverySession(
       : [];
   }
   let source: Report | undefined;
-  let overrides = new Map<string, Role>();
+  let edits = new FolderEdits();
+  let watchReview = false;
   let items: Candidate[] = [];
   function clear() {
     source = undefined;
     items = [];
-    overrides.clear();
+    edits = new FolderEdits();
+    watchReview = false;
     expires = 0;
   }
   let expires = 0;
@@ -151,13 +158,25 @@ export function discoverySession(
         clear();
         return { kind: "discard" };
       }
+      if (cmd.action === "arrange") {
+        if (!source?.directories || expires < Date.now()) return changed;
+        const saved = watchReview ? readRules() : [];
+        const linked = store.linkedLocations();
+        p.authorize();
+        const visible = resolveFolders(source, saved, edits.overrides, linked).directories;
+        if (!visible || !edits.correct(visible, cmd.operation, cmd.ids)) return changed;
+        const resolved = resolveFolders(source, saved, edits.overrides, linked);
+        items = resolved.items;
+        return { kind: "scan", report: resolved };
+      }
       if (cmd.action === "boundary" || cmd.action === "resetBoundaries") {
+        if (!watchReview) return changed;
         const node = source?.directories?.find((c) => c.location.id === cmd.id);
         if (!source || !node || expires < Date.now()) return changed;
         const location = node.location;
         const reset = cmd.action === "resetBoundaries";
         let saved = readRules();
-        const next = new Map(overrides);
+        const next = edits.overrides;
         if (reset || cmd.remember) {
           if (!rulesFile) return changed;
           if (
@@ -167,7 +186,7 @@ export function discoverySession(
                 location.path,
                 reset
                   ? "Clear choices for this folder and its descendants."
-                  : `${cmd.role} for future scans and watches.`,
+                  : `${cmd.role} for future watched scans.`,
                 "Only local settings change. No folders are modified.",
               ].join("\n"),
             ))
@@ -185,7 +204,7 @@ export function discoverySession(
         const resolved = resolveFolders(source, saved, next, store.linkedLocations());
         p.authorize();
         if (rulesFile && (reset || cmd.remember)) saveSetting(rulesFile, saved);
-        overrides = next;
+        edits.resetOverrides(next);
         items = resolved.items;
         return { kind: "scan", report: resolved };
       }
@@ -277,7 +296,7 @@ export function discoverySession(
               exclusions: watch?.exclusions,
               linked: store.linkedKeys(),
               ignored: new Set(
-                readRules()
+                (watch ? readRules() : [])
                   .filter((r) => r.role === "Ignore")
                   .map((r) => decisionKey(r.location)),
               ),
@@ -292,12 +311,13 @@ export function discoverySession(
         p.authorize();
         const resolved = resolveFolders(
           found,
-          readRules(),
-          poll ? undefined : overrides,
+          watch ? readRules() : [],
+          poll ? undefined : edits.overrides,
           store.linkedLocations(),
         );
         const result = record(true, resolved.items.length, resolved.limited);
         if (poll) return result;
+        watchReview = !!watch;
         source = found;
         items = resolved.items;
         expires = Date.now() + 1800000;
