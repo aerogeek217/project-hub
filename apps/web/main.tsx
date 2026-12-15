@@ -21,6 +21,7 @@ import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import "./work.css";
 import "./planning.css";
+import "./import.css";
 import { ArrowUpRight, Boxes, Database, LayoutGrid, List, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";

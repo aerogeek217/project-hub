@@ -710,7 +710,7 @@ test("remembered ignores prune the branch, survive restarts and never follow rep
     );
   try {
     const call = create();
-    const first = await call({ action: "scan" }, p);
+    const first = await call({ action: "watch" }, p);
     if (first.kind !== "scan") throw Error();
     const id = first.report.directories?.find((d) => d.title === "Archive")?.location.id;
     const command = { action: "boundary", id, role: "Ignore", remember: true };
@@ -720,7 +720,10 @@ test("remembered ignores prune the branch, survive restarts and never follow rep
     });
     expect(await call({ ...command, path: root }, p)).toMatchObject({ reason: "invalid" });
     expect(await call(command, p)).toMatchObject({ report: { items: [] } });
-    const second = await create()({ action: "scan" }, p);
+    expect(await create()({ action: "scan" }, p)).toMatchObject({
+      report: { items: [{ title: "Child" }] },
+    });
+    const second = await create()({ action: "watched" }, p);
     if (second.kind !== "scan") throw Error();
     expect(second.report.directories?.find((d) => d.title === "Archive")).toMatchObject({
       pruned: true,
@@ -730,9 +733,74 @@ test("remembered ignores prune the branch, survive restarts and never follow rep
     renameSync(branch, join(profile, "Elsewhere"));
     mkdirSync(branch);
     writeFileSync(join(branch, "main.ino"), "");
-    expect(await create()({ action: "scan" }, p)).toMatchObject({
+    expect(await create()({ action: "watched" }, p)).toMatchObject({
       report: { items: [{ title: "Archive" }] },
     });
+  } finally {
+    db.close();
+  }
+});
+
+test("one-time bulk folder corrections, exclusion and undo stay inside the scan", async () => {
+  const root = temp(),
+    profile = temp(),
+    db = await openCatalog(":memory:");
+  const collection = join(root, "Electronics");
+  for (const title of ["Radio", "Clock", "Lamp"]) {
+    const code = join(collection, title, "Firmware");
+    mkdirSync(code, { recursive: true });
+    writeFileSync(join(code, "package.json"), "{}");
+  }
+  const call = discoverySession(
+    db,
+    async (t) => (t.kind === "scan" ? scan(t.root, t.exclusions, t.linked, t.ignored) : null),
+    fetch,
+    { profile },
+  );
+  const p = {
+    authorize() {},
+    choose: async () => root,
+    confirm: async () => {
+      throw Error("Unexpected prompt");
+    },
+  };
+  try {
+    const first = await call({ action: "scan" }, p);
+    if (first.kind !== "scan") throw Error();
+    const id = (title: string) =>
+      first.report.directories?.find((c) => c.title === title)?.location.id;
+    const adjust = (operation: string, ...ids: unknown[]) =>
+      call({ action: "arrange", operation, ids }, p);
+    const titles = async (operation: string, ...ids: unknown[]) => {
+      const res = await adjust(operation, ...ids);
+      if (res.kind !== "scan") throw Error(JSON.stringify(res));
+      return res.report.items.map((c) => c.title).sort();
+    };
+    expect(await titles("Children", id("Electronics"))).toEqual(["Clock", "Lamp", "Radio"]);
+    expect(await adjust("Exclude", id("Clock"), crypto.randomUUID())).toMatchObject({
+      kind: "error",
+    });
+    expect(await titles("Exclude", id("Clock"), id("Radio"))).toEqual(["Lamp"]);
+    expect(await call({ action: "batch", rows: [{ id: id("Radio") }] }, p)).toMatchObject({
+      kind: "error",
+    });
+    expect(await titles("Restore", id("Clock"))).toEqual(["Clock", "Lamp"]);
+    expect(await titles("Undo")).toEqual(["Lamp"]);
+    expect(await titles("Undo")).toEqual(["Clock", "Lamp", "Radio"]);
+    expect(await titles("Container", id("Clock"), id("Radio"))).toEqual([
+      "Firmware",
+      "Firmware",
+      "Lamp",
+    ]);
+    expect(await titles("Contents", id("Electronics"))).toEqual(["Electronics"]);
+    expect(
+      await call({ action: "boundary", id: id("Clock"), role: "Project", remember: true }, p),
+    ).toMatchObject({ kind: "error" });
+    const fresh = await call({ action: "scan" }, p);
+    if (fresh.kind !== "scan") throw Error();
+    expect(fresh.report.items.map((c) => c.title)).toEqual(["Firmware", "Firmware", "Firmware"]);
+    expect(await adjust("Exclude", id("Clock"))).toMatchObject({ kind: "error" });
+    expect(await adjust("Undo")).toMatchObject({ kind: "error" });
   } finally {
     db.close();
   }

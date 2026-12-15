@@ -14,7 +14,6 @@ import { display } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
 import { cached, classify } from "../../packages/core/discovery";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
-import { Boundaries } from "./Boundaries";
 import { type Assignment, Attributes, Collection, metadata } from "./Collection";
 import { demo, discover, submit } from "./catalog";
 import { Config } from "./Settings";
@@ -49,7 +48,7 @@ export function DiscoveryView({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [report, setReport] = useState<Report>();
-  const [roles, manage] = useState(false);
+  const [watchMode, setWatchMode] = useState(false);
   function imported(ids: Set<string>) {
     if (!report) return;
     setReport({
@@ -64,18 +63,24 @@ export function DiscoveryView({
     setBusy(true);
     try {
       const result = await discover(cmd);
-      if (result.kind !== "scan") return setMessage(failure(result));
+      if (result.kind !== "scan") {
+        setMessage(failure(result));
+        return false;
+      }
       setReport(result.report);
       setSelected(undefined);
       setMessage(
-        cmd.action === "resetBoundaries"
-          ? "Root decisions reset."
-          : cmd.action === "boundary" && cmd.remember
-            ? cmd.role === "Auto"
-              ? "Folder reset."
-              : "Decision saved on this device."
-            : "Review updated. Import still requires approval.",
+        cmd.action === "arrange"
+          ? ""
+          : cmd.action === "resetBoundaries"
+            ? "Root decisions reset."
+            : cmd.action === "boundary" && cmd.remember
+              ? cmd.role === "Auto"
+                ? "Folder reset."
+                : "Decision saved on this device."
+              : "Review updated. Import still requires approval.",
       );
+      return true;
     } finally {
       setBusy(false);
     }
@@ -89,10 +94,10 @@ export function DiscoveryView({
     };
   }, []);
 
-  async function scan(action: "scan" | "watch" | "watched" = "scan") {
+  async function scan(action: "scan" | "watched" = "scan") {
     setBusy(true);
     setSelected(undefined);
-    manage(false);
+    setWatchMode(action !== "scan");
     setReport(undefined);
     setMessage("");
     const result = await discover(
@@ -127,20 +132,17 @@ export function DiscoveryView({
         </button>
       </div>
       <fieldset className="workspace-body" disabled={busy}>
-        <div className="row">
-          <small>
-            {demo
-              ? "Synthetic folders only. Your files stay private."
-              : "Choose a trusted local folder. Scans names up to ten levels deep and skips links."}
+        <div className="row scan-source">
+          <small title={report?.directories?.[0]?.location.path}>
+            {report?.directories?.[0]?.location.path ??
+              (demo
+                ? "Synthetic folders only. Your files stay private."
+                : "Choose a trusted local folder. Scans names up to ten levels deep and skips links.")}
+            {report?.skipped ? ` · ${report.skipped} skipped during scan` : ""}
           </small>
-          <button className="soft" type="button" onClick={() => scan()}>
-            <FolderSearch size={15} /> {demo ? "Scan sample folders" : "Choose folder to scan"}
-          </button>
-        </div>
-        {!demo && (
           <div className="actions">
-            <button type="button" onClick={() => scan("watch")}>
-              Watch a folder
+            <button className="soft" type="button" onClick={() => scan()}>
+              <FolderSearch size={15} /> {demo ? "Scan sample folders" : "Choose folder to scan"}
             </button>
             {watched && (
               <button type="button" onClick={() => scan("watched")}>
@@ -148,67 +150,57 @@ export function DiscoveryView({
               </button>
             )}
           </div>
-        )}
-        <p role="status">{busy ? "Working…" : message}</p>
+        </div>
+        <div className="scan-message" role="status">
+          {busy ? "Working…" : message}
+        </div>
         {report ? (
           <>
-            <div className="row">
-              <p>
-                {report.items.length} new {report.items.length === 1 ? "match" : "matches"} ·{" "}
-                {report.skipped} skipped{" "}
-                {report.limited &&
-                  "· Scan limit reached. Choose a smaller folder for more results."}
+            {report.limited && (
+              <p className="warning">
+                Scan limit reached. Review the included projects, then rescan or choose a smaller
+                branch.
               </p>
-              {!!report.directories?.length && !roles && (
-                <button type="button" className="soft" onClick={() => manage(true)}>
-                  Review folder roles
-                </button>
-              )}
-            </div>
-            {report.directories && (
-              <FolderNotice rows={report.directories} open={roles} manage={() => manage(true)} />
             )}
-            {roles && report.directories && (
-              <Boundaries rows={report.directories} close={() => manage(false)} run={adjust} />
-            )}
-            <div hidden={roles}>
-              <Collection
-                items={report.items}
-                focus={selected}
-                select={setSelected}
-                imported={(ids, projects) => {
-                  projects.forEach(add);
-                  imported(ids);
-                }}
-                ai={(run) => <ProviderChoice run={run} label="Organize selection" />}
-                busy={setBusy}
-                message={setMessage}
-                review={(values, assign) =>
-                  selected ? (
-                    <Review
-                      values={values}
-                      assign={assign}
-                      key={selected.location.id}
-                      item={selected}
-                      busy={setBusy}
-                      message={setMessage}
-                      add={(p) => {
-                        add(p);
-                        imported(new Set([selected.location.id]));
-                        setSelected(undefined);
-                        setMessage(`Imported ${p.title}. The original files stay in place.`);
-                      }}
-                    />
-                  ) : (
-                    <p>
-                      {report.items.length
-                        ? "Select a match to review the folder and cover options."
-                        : "No remaining matches. Already linked folders are excluded."}
-                    </p>
-                  )
-                }
-              />
-            </div>
+            <Collection
+              rows={report.directories ?? []}
+              watched={watchMode}
+              update={adjust}
+              items={report.items}
+              focus={selected}
+              select={setSelected}
+              imported={(ids, projects) => {
+                projects.forEach(add);
+                imported(ids);
+              }}
+              ai={(run) => <ProviderChoice run={run} label="Organize selection" />}
+              busy={setBusy}
+              message={setMessage}
+              review={(values, assign) =>
+                selected ? (
+                  <Review
+                    values={values}
+                    assign={assign}
+                    key={selected.location.id}
+                    item={selected}
+                    busy={setBusy}
+                    message={setMessage}
+                    add={(p) => {
+                      add(p);
+                      imported(new Set([selected.location.id]));
+                      setSelected(undefined);
+                      setMessage(`Imported ${p.title}. The original files stay in place.`);
+                    }}
+                  />
+                ) : (
+                  <p>
+                    {report.items.length
+                      ? "Select a match to review the folder and cover options."
+                      : "No remaining matches. Already linked folders are excluded."}
+                  </p>
+                )
+              }
+            />
           </>
         ) : (
           <div className="blank">
@@ -221,28 +213,6 @@ export function DiscoveryView({
         )}
       </fieldset>
     </dialog>
-  );
-}
-function FolderNotice({
-  rows,
-  open,
-  manage,
-}: {
-  rows: NonNullable<Report["directories"]>;
-  open: boolean;
-  manage: () => void;
-}) {
-  const count = rows.filter((c) => c.state === "Contents" && c.signals.length).length;
-  if (open || !count) return null;
-  return (
-    <div className="row nested-notice">
-      <span>
-        {count} potential nested {count === 1 ? "project" : "projects"} excluded from bulk selection
-      </span>
-      <button type="button" className="text-link" onClick={manage}>
-        Show project contents
-      </button>
-    </div>
   );
 }
 function Review({

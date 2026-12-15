@@ -1,4 +1,11 @@
-import type { Candidate, Decisions, Directory, Report, Role } from "../contracts/discovery";
+import type {
+  Candidate,
+  Correction,
+  Decisions,
+  Directory,
+  Report,
+  Role,
+} from "../contracts/discovery";
 import type { Location } from "../contracts/locations";
 import { locationKeys } from "./locations";
 
@@ -89,4 +96,77 @@ export function resolveFolders(
     });
   }
   return { ...source, items, directories, limited };
+}
+
+// Excluding a branch masks any earlier corrections. Restore reveals them again.
+type Draft = { roles: Map<string, Role>; excluded: Set<string> };
+export class FolderEdits {
+  private current: Draft = { roles: new Map(), excluded: new Set() };
+  private history: Draft[] = [];
+  get overrides() {
+    const out = new Map(this.current.roles);
+    for (const id of this.current.excluded) out.set(id, "Ignore");
+    return out;
+  }
+  resetOverrides(roles: Map<string, Role>) {
+    const excluded = new Set<string>();
+    for (const id of this.current.excluded)
+      if (roles.get(id) === "Ignore") {
+        excluded.add(id);
+        const prior = this.current.roles.get(id);
+        if (prior) roles.set(id, prior);
+        else roles.delete(id);
+      }
+    this.current = { roles, excluded };
+    this.history = [];
+  }
+  correct(rows: Directory[], operation: Correction, ids: string[]) {
+    if (operation === "Undo") {
+      if (ids.length || !this.history.length) return false;
+      const previous = this.history.pop();
+      if (!previous) return false;
+      this.current = previous;
+      return true;
+    }
+    const targets = new Set(ids);
+    const known = new Set(rows.map((r) => r.location.id));
+    if (!ids.length || targets.size !== ids.length || ids.some((id) => !known.has(id)))
+      return false;
+    const roles = new Map(this.current.roles),
+      excluded = new Set(this.current.excluded);
+    const beneath = new Set<string>();
+    // Parents precede children. Process the entire selection in one pass.
+    for (const row of rows) {
+      const id = row.location.id;
+      if (targets.has(id)) {
+        switch (operation) {
+          case "Exclude":
+            excluded.add(id);
+            break;
+          case "Restore":
+            if (!excluded.delete(id)) roles.set(id, "Auto");
+            break;
+          case "Children":
+            roles.set(id, "Container");
+            beneath.add(id);
+            break;
+          case "Contents":
+            roles.set(id, "Project");
+            beneath.add(id);
+            break;
+          default:
+            roles.set(id, operation);
+        }
+      } else if (row.parent && beneath.has(row.parent)) {
+        beneath.add(id);
+        if (row.state !== "Ignored" && !excluded.has(id)) {
+          roles.set(id, operation === "Children" && targets.has(row.parent) ? "Project" : "Auto");
+        }
+      }
+    }
+    this.history.push(this.current);
+    if (this.history.length > 100) this.history.shift();
+    this.current = { roles, excluded };
+    return true;
+  }
 }

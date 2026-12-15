@@ -91,7 +91,8 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
       </div>
       <p>
         Scan local folders while the portfolio is open. Review matches before importing. Settings
-        for each location are saved separately.
+        for each location are saved separately. Use Rescan and review to save or reset rules from a
+        folder’s menu.
       </p>
       <small role="status">{busy ? "Checking…" : message}</small>
       {roots.map((r) => {
