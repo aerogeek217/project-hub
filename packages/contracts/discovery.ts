@@ -85,6 +85,44 @@ export const status = z.strictObject({
 });
 export const provider = z.enum(["OpenAI", "Claude"]);
 export type Provider = z.infer<typeof provider>;
+const rate = z.number().min(0.001).max(10000);
+const model = z.strictObject({
+  model: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,99}$/)
+    .refine((v) => !/^sk-|^github_pat_/i.test(v)),
+  input: rate,
+  output: rate,
+});
+export const aiSettings = z.strictObject({
+  enabled: z.boolean(),
+  categories: z.boolean(),
+  tags: z.boolean(),
+  covers: z.boolean(),
+  preferred: provider,
+  OpenAI: model,
+  Claude: model,
+  dailyCents: z.int().min(0).max(100000),
+  attempts: z.int().min(0).max(100),
+});
+export type AISettings = z.infer<typeof aiSettings>;
+export const usage = z.strictObject({
+  day: z.iso.date(),
+  count: z.int().nonnegative(),
+  micros: z.int().nonnegative().default(0),
+  input: z.int().nonnegative().default(0),
+  output: z.int().nonnegative().default(0),
+  unconfirmed: z.int().nonnegative().default(0),
+});
+export const aiState = z.strictObject({
+  kind: z.literal("ai"),
+  settings: aiSettings,
+  usage,
+  secure: z.boolean(),
+  stored: z.strictObject({ OpenAI: z.boolean(), Claude: z.boolean() }),
+});
+export type AIState = z.infer<typeof aiState>;
 export const design = z.strictObject({
   tone: z.enum(["marine", "sunset", "forest"]),
   shape: z.enum(["orbit", "grid", "wave"]),
@@ -118,6 +156,9 @@ export const watchRoot = z.strictObject({
 export const watches = watchRoot.array().max(32);
 export type WatchRoot = z.infer<typeof watchRoot>;
 export const discovery = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("ai") }),
+  z.strictObject({ action: z.literal("saveAI"), settings: aiSettings }),
+  z.strictObject({ action: z.enum(["storeKey", "removeKey", "testAI"]), provider }),
   z.strictObject({ action: z.enum(["scan", "watch", "watches"]) }),
   z.strictObject({ action: z.enum(["watched", "poll", "unwatch"]), id: id.optional() }),
   z.strictObject({ action: z.literal("configureWatch"), id, ...watchFields }),
@@ -129,7 +170,12 @@ export const discovery = z.discriminatedUnion("action", [
       .min(1)
       .max(500),
   }),
-  z.strictObject({ action: z.literal("group"), provider, ids: id.array().min(1).max(25) }),
+  z.strictObject({
+    action: z.literal("group"),
+    feature: z.enum(["categories", "tags"]).optional(),
+    provider,
+    ids: id.array().min(1).max(25),
+  }),
   z.strictObject({ action: z.literal("design"), provider, ...target }),
   z.strictObject({ action: z.literal("discard") }),
   z.strictObject({

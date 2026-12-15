@@ -44,7 +44,16 @@ export const change = z
   .refine((v) => (v.id === undefined ? v.expectedRevision === 0 : v.expectedRevision > 0));
 export type Change = z.infer<typeof change>;
 
-import { category, type Discovery, design, remote, report, status, watches } from "./discovery";
+import {
+  aiState,
+  category,
+  type Discovery,
+  design,
+  remote,
+  report,
+  status,
+  watches,
+} from "./discovery";
 export const event = z.strictObject({
   github: remote.nullable().optional(),
   revision: z.number().int().positive(),
@@ -108,6 +117,7 @@ export const workResult = z.discriminatedUnion("ok", [
 ]);
 export type WorkResult = z.infer<typeof workResult>;
 export const discoveryResult = z.discriminatedUnion("kind", [
+  aiState,
   z.strictObject({ kind: z.literal("scan"), report }),
   z.strictObject({
     kind: z.literal("watch"),
@@ -118,6 +128,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("watches"), roots: watches }),
   z.strictObject({ kind: z.literal("batch"), projects: project.array().max(500) }),
+  z.strictObject({ kind: z.literal("tags"), tags: category.array().max(25) }),
   z.strictObject({ kind: z.literal("group"), categories: category.array().max(25) }),
   z.strictObject({ kind: z.literal("design"), design }),
   z.strictObject({ kind: z.literal("image"), bytes: z.instanceof(Uint8Array) }),
@@ -129,6 +140,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
       "provider",
       "credential",
       "quota",
+      "disabled",
       "cancelled",
       "denied",
       "limited",

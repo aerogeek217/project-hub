@@ -247,6 +247,11 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
         writeDemo([...created, ...projects]);
         return { kind: "batch", projects: created };
       }
+      case "ai":
+      case "saveAI":
+      case "storeKey":
+      case "removeKey":
+      case "testAI":
       case "group":
       case "design":
       case "watches":

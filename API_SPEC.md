@@ -78,3 +78,7 @@ The same desktop discovery command accepts watch (picker and approval), watches 
 ## Catalog configuration
 
 The bundled main frame reads portfolio.preferences() and submits the complete validated record with its loaded revision to portfolio.preferences(record). The owner rejects stale revisions, changed meanings and deletion of referenced definitions. Work fields accept optional stageId, kindId and priority. A missing priority inherits the project's priority. CLI and MCP continue to use semantic stages and kinds. See ADR 0018.
+
+## Housekeeping controls
+
+Desktop discovery accepts ai, saveAI, storeKey, removeKey and testAI. Requests never contain a credential. The response contains nonsecret settings, key presence by provider, protection availability and UTC usage. Group accepts an optional categories or tags feature with up to 25 active candidate IDs. The owner enforces the master switch, feature, budget, provider, review expiration and approval. See ADR 0020.

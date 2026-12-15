@@ -14,6 +14,7 @@ import {
 import { stages } from "../../packages/contracts/work";
 import { configure } from "../../packages/core/preferences";
 import { demo } from "./catalog";
+import { Providers } from "./Providers";
 import { WatchSettings } from "./Watches";
 
 const storage = "hub.definitions.v1";
@@ -134,6 +135,16 @@ export function Settings({
             <button
               type="button"
               className="ticket"
+              aria-pressed={panel === "ai"}
+              onClick={() => panelSet("ai")}
+            >
+              AI providers
+            </button>
+          )}
+          {!demo && (
+            <button
+              type="button"
+              className="ticket"
               aria-pressed={panel === "watch"}
               onClick={() => panelSet("watch")}
             >
@@ -141,7 +152,9 @@ export function Settings({
             </button>
           )}
         </div>
-        {panel === "watch" ? (
+        {panel === "ai" ? (
+          <Providers />
+        ) : panel === "watch" ? (
           <WatchSettings review={review} />
         ) : (
           <div className="reading">

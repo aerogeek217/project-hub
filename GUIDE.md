@@ -74,9 +74,13 @@ To save public GitHub statistics, enter owner/name, choose **Link GitHub** and c
 
 ## Optional AI for housekeeping
 
-In a discovery batch, expand **Optional AI** to request categories from the selected folder names and marker types. In project details, **Design a cover** sends only the title for a palette and pattern, then draws the preview locally. Review before importing or choosing **Replace cover**. Categories group projects inside Hub. No files move.
+Paid housekeeping starts off. On desktop, open **Settings → AI providers** to enable it. Choose OpenAI or Anthropic Claude as the default, enter model IDs and verify input and output prices per million tokens with the provider. Set daily attempts and estimated US cents. Zero prevents generation. Permit categories, organization tags and cover previews independently. Choose **Save provider settings** and confirm the limits. Disabling AI stops provider requests and keeps stored keys available for later removal.
 
-Select OpenAI or Claude and copy a matching API key. Confirm only after checking the data, model and provider pricing. These are billed API services independent of chat or coding subscriptions. Both AI and authenticated branch checks use the system clipboard once per request. Hub clears recognized credentials after reading. Disable clipboard history and sync before copying secrets. No keys are saved by Hub. Up to ten AI attempts per UTC day, including failures. Set financial limits with the provider. See [security](SECURITY.md).
+On Windows, turn off clipboard sync and history, copy a provider API key and choose **Save key from clipboard**. Approve the native prompt. Hub clears recognized keys and saves an encrypted copy for this Windows user. Use **Replace** to rotate a key or **Remove key** to forget it locally. Revoke keys separately at the provider. Without a saved key, copy one before each request. **Test connection** checks model access without generating content or sending project data. GitHub tokens remain one-use only.
+
+Select up to 25 discovery matches and expand **Optional AI**. Request categories or a shared tag for related projects. Confirm only after checking the folder names, marker types, model and estimated cost. Inspect assignments before importing. **Design a cover** sends only the project title and draws the returned palette and pattern locally. Review before replacing the cover. No request plans or implements a project.
+
+Settings shows today's UTC attempts, reported tokens and estimated spend. An interrupted or unmetered attempt retains the full estimate. Verify example rates before use. Actual bills depend on provider accounting and prices. Set spending limits with the provider too. These API services are billed separately from chat or coding subscriptions. No credentials, watch settings or paid usage counters are transferred in catalog backups or exports. See [security](SECURITY.md).
 
 ## Named launches
 

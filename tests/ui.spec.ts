@@ -760,3 +760,96 @@ test("folder selection preserves broader assignments through overrides and atomi
   await click("Scan sample folders");
   await expect(d).toContainText("No remaining matches");
 });
+
+test("desktop settings manage watch scope and provider permissions with a synthetic bridge", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const { initialAI } = await import("../apps/desktop/housekeeping");
+  await page.addInitScript(
+    ({ prefs, ai }) => {
+      const stored = { OpenAI: false, Claude: false };
+      let roots: unknown[] = [];
+      Object.assign(window, {
+        portfolio: {
+          list: async () => ({ version: 2, projects: [] }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          discover: async (cmd: import("../packages/contracts/discovery").Discovery) => {
+            if (cmd.action === "saveAI") ai = cmd.settings;
+            if (cmd.action === "storeKey" || cmd.action === "removeKey")
+              stored[cmd.provider] = cmd.action === "storeKey";
+            if (cmd.action === "watch") {
+              roots = [
+                {
+                  location: {
+                    id: crypto.randomUUID(),
+                    kind: "folder",
+                    path: "D:/Projects",
+                    platform: "win32",
+                    device: "1",
+                    fileId: "3",
+                    rootDevice: "1",
+                  },
+                  enabled: true,
+                  minutes: 5,
+                  exclusions: [],
+                },
+              ];
+            }
+            if (cmd.action === "unwatch") roots = [];
+            if (cmd.action === "configureWatch") {
+              roots = roots.map((r) => ({
+                ...(r as object),
+                enabled: cmd.enabled,
+                minutes: cmd.minutes,
+                exclusions: cmd.exclusions,
+              }));
+            }
+            return ["watch", "watches", "configureWatch", "unwatch"].includes(cmd.action)
+              ? { kind: "watches", roots }
+              : {
+                  kind: "ai",
+                  settings: ai,
+                  secure: true,
+                  usage: { day: "2026-11-03", count: 0 },
+                  stored,
+                };
+          },
+        },
+      });
+    },
+    { prefs: defaults(), ai: initialAI() },
+  );
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.setViewportSize({ width: 1340, height: 1080 });
+  await page.goto("/");
+  await click("Settings");
+  await click("Watched folders");
+  await click("Add folder");
+  await page.getByLabel("Automatic scans").uncheck();
+  await page.getByLabel("Interval in minutes").fill("10");
+  await page.getByLabel("Skip these folder names").fill("Generated");
+  await click("Save watch");
+  await expect(page.getByText("Watch saved.")).toBeVisible();
+  await click("AI providers");
+  await expect(page.getByLabel("Enable AI")).not.toBeChecked();
+  await page.getByLabel("Enable AI").check();
+  await page.getByLabel("Cover previews").uncheck();
+  await page.getByLabel("Default provider").selectOption("Claude");
+  await click("Save provider settings");
+  await expect(page.getByText("Provider settings saved.")).toBeVisible();
+  const claude = page.locator(".providers article").last();
+  await claude.getByText("Save key from clipboard").click();
+  await expect(claude.getByText("Key saved")).toBeVisible();
+  await claude.getByText("Test connection").click();
+  await expect(page.getByText("Model connection verified.")).toBeVisible();
+  await page.screenshot({ path: "test-results/providers.png" });
+  await click("Remove key");
+  await expect(claude.getByText("No saved key")).toBeVisible();
+  await click("Watched folders");
+  await expect(page.getByLabel("Interval in minutes")).toHaveValue("10");
+  await expect(page.getByLabel("Automatic scans")).not.toBeChecked();
+  await click("Remove watch");
+  await expect(page.getByLabel("Automatic scans")).toHaveCount(0);
+});

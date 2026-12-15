@@ -54,3 +54,4 @@ F01 and F05 require runner evidence. Manual Windows release checks are tracked i
 - H07 exposes project work through global Issues. Combine project, type, stage, priority, assignee, blocked, overdue, unassigned and review filters. Edit the same issue from both views offline.
 - H08 expands H03 to a bounded tree with counts, partial selection, bulk metadata and individual overrides. Review 500 projects per scan at most. A duplicate cancels the transaction.
 - H09 stores multiple picked watches. Disable, reschedule, exclude a named directory, manually review and forget one without affecting another.
+- H10 starts paid AI disabled. Configure the preferred provider, model IDs, category, tag and cover permissions, attempt and spending limits. Test model access without sending catalog data. Save, replace or remove a Windows-protected key without returning it to the renderer. Reserve before dispatch and retain maximum estimates for unknown usage.
