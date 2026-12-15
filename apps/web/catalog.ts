@@ -226,7 +226,15 @@ export async function submitWork(p: Project, action: WorkInput): Promise<WorkRes
 }
 
 import { type DiscoveryResult, discoveryResult } from "../../packages/contracts";
-import { type Candidate, type Discovery, discovery } from "../../packages/contracts/discovery";
+import {
+  type Candidate,
+  type Directory,
+  type Discovery,
+  decisions,
+  discovery,
+  type Role,
+} from "../../packages/contracts/discovery";
+import { remember, resolveFolders, within } from "../../packages/core/boundaries";
 import { imported, recordRemote } from "../../packages/core/discovery";
 import { duplicate } from "../../packages/core/locations";
 
@@ -257,17 +265,60 @@ function sampleMatch(title: string, git: boolean): Candidate {
     ],
   };
 }
-const examples = [sampleMatch("Orbit Planner", true), sampleMatch("Desk Lamp", false)];
+function samplesForReview() {
+  const rows: Directory[] = [];
+  function add(title: string, parent?: Directory, source?: Candidate): Directory {
+    const path = parent ? `${parent.location.path}\\${title}` : `D:\\${title}`;
+    const row: Directory = source ?? {
+      title,
+      signals: [],
+      images: [],
+      folders: parent ? [...(parent.folders ?? []), parent.title] : [],
+      location: {
+        platform: "win32",
+        path,
+        id: crypto.randomUUID(),
+        kind: "folder",
+        device: "4",
+        rootDevice: "4",
+        fileId: String(900 + rows.length),
+      },
+    };
+    if (parent) row.parent = parent.location.id;
+    rows.push(row);
+    return row;
+  }
+  const root = add("Projects"),
+    completed = add("Completed", root);
+  add("Orbit Planner", add("Software", completed), sampleMatch("Orbit Planner", true));
+  const lamp = add("Desk Lamp", add("Electronics", completed), sampleMatch("Desk Lamp", false));
+  add("Firmware", lamp).signals.push("Arduino");
+  add("Photos", lamp).signals.push("Photos");
+  add("Workbench", root);
+  return rows;
+}
+const examples = samplesForReview();
+const temporary = new Map<string, Role>();
+const rulesKey = "hub.demo.folders.v1";
 export async function discover(input: Discovery): Promise<DiscoveryResult> {
   try {
     const cmd = discovery.parse(input);
     if (!demo) return discoveryResult.parse(await window.portfolio?.discover(cmd));
     const { projects } = readDemo();
     const now = new Date().toISOString();
+    function review() {
+      const saved = decisions.parse(JSON.parse(localStorage.getItem(rulesKey) ?? "[]"));
+      return resolveFolders(
+        { directories: examples, items: [], limited: false, skipped: 1 },
+        saved,
+        temporary,
+        (l) => projects.some((p) => p.locations.some((r) => duplicate(l, r))),
+      );
+    }
     switch (cmd.action) {
       case "batch": {
         const created = cmd.rows.map(({ id, ...metadata }) => {
-          const item = examples.find((c) => c.location.id === id);
+          const item = review().items.find((c) => c.location.id === id);
           if (!item || projects.some((p) => p.locations.some((l) => duplicate(l, item.location))))
             throw new Conflict();
           return imported(item.location, { title: item.title, ...metadata }, now).linked;
@@ -293,16 +344,30 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
       case "discard":
         return { kind: "discard" };
       case "scan":
-        return {
-          kind: "scan",
-          report: {
-            items: examples.filter(
-              (item) => !projects.some((p) => p.locations.some((l) => duplicate(l, item.location))),
+        temporary.clear();
+        return { kind: "scan", report: review() };
+      case "boundary":
+      case "resetBoundaries": {
+        const node = examples.find((r) => r.location.id === cmd.id);
+        if (!node) throw new Conflict();
+        if (cmd.action === "resetBoundaries" || cmd.remember) {
+          const saved = decisions.parse(JSON.parse(localStorage.getItem(rulesKey) ?? "[]"));
+          localStorage.setItem(
+            rulesKey,
+            JSON.stringify(
+              remember(saved, node.location, cmd.action === "boundary" ? cmd.role : undefined),
             ),
-            limited: false,
-            skipped: 1,
-          },
-        };
+          );
+          for (const r of examples)
+            if (
+              cmd.action === "resetBoundaries"
+                ? within(node.location, r.location)
+                : cmd.id === r.location.id
+            )
+              temporary.delete(r.location.id);
+        } else temporary.set(cmd.id, cmd.role);
+        return { kind: "scan", report: review() };
+      }
       case "compare":
       case "status":
         return {
@@ -348,7 +413,7 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
         return { kind: "image", bytes: Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)) };
       }
       case "import": {
-        const item = examples.find((c) => c.location.id === cmd.candidateId);
+        const item = review().items.find((c) => c.location.id === cmd.candidateId);
         if (!item || projects.some((p) => p.locations.some((l) => duplicate(l, item.location))))
           throw new Conflict();
         const { linked } = imported(item.location, cmd.selection, now);

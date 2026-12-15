@@ -932,3 +932,47 @@ test("replace defaults, toggle completion and choose multiple colored labels by 
     "Mechanical",
   );
 });
+
+test("review nested folders, remember project boundaries and reset a root offline", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1340, height: 980 });
+  await page.goto("/");
+  const d = page.getByRole("dialog");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const select = (title: string) => d.locator(".role-pick").filter({ hasText: title }).click();
+  const role = d.getByRole("combobox", { name: "Folder role" });
+  await click("Discover");
+  await click("Scan sample folders");
+  await expect(d).toContainText("2 potential nested projects");
+  await click("Select all 2");
+  await expect(d.locator("article")).toHaveCount(2);
+  await click("Show project contents");
+  await expect(d.locator(".role-pick").filter({ hasText: "Firmware" })).toHaveCount(0);
+  await click("Show contents of Desk Lamp");
+  await select("Firmware");
+  await role.selectOption("Project");
+  await click("Remember this decision");
+  await expect(d).toContainText("Decision saved");
+  await page.screenshot({ path: "test-results/roles.png" });
+  await select("Workbench");
+  await role.selectOption("Project");
+  await click("Return to assignments");
+  await expect(d.getByRole("button", { name: "Select all 4" })).toBeVisible();
+  await expect(d.locator("article")).toHaveCount(2);
+  await click("Close discovery");
+  await page.reload();
+  await click("Discover");
+  await click("Scan sample folders");
+  await expect(d.getByRole("button", { name: "Select all 3" })).toBeVisible();
+  await click("Review folder roles");
+  await select("Desk Lamp");
+  await role.selectOption("Container");
+  await expect(d).toContainText("3 new matches");
+  await role.selectOption("Ignore");
+  await expect(d).toContainText("1 new match");
+  await click("Reset entire root");
+  await click("Return to assignments");
+  await click("Select all 2");
+  await expect(d.locator("article")).toHaveCount(2);
+});

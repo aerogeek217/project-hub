@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Folder } from "lucide-react";
 import { type ReactNode, useContext, useMemo, useState } from "react";
 import { type Candidate, discovery, type Provider } from "../../packages/contracts/discovery";
 import { display, labelIds, type Preferences } from "../../packages/contracts/preferences";
+import { confidence } from "../../packages/core/boundaries";
 import { classify } from "../../packages/core/discovery";
 import { demo, discover } from "./catalog";
 import { Labels } from "./Labels";
@@ -127,7 +128,8 @@ export function Collection({
 }) {
   const p = useContext(Config);
   const root = useMemo(() => tree(items), [items]);
-  const [ids, set] = useState(new Set<string>());
+  const [checked, set] = useState(new Set<string>());
+  const ids = new Set(items.filter((c) => checked.has(c.location.id)).map((c) => c.location.id));
   const [changes, edit] = useState(new Map<string, Assignment>());
   const [bulk, fill] = useState(blank);
   const [page, turn] = useState(0);
@@ -228,7 +230,11 @@ export function Collection({
               }}
             >
               <b>{item.title}</b>
-              <small>{item.signals.join(" · ")}</small>
+              <small>
+                {item.signals.length
+                  ? `${confidence(item)} · ${item.signals.join(" · ")}`
+                  : "Marked as project"}
+              </small>
             </button>
           </div>
         ))}

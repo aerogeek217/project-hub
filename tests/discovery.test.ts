@@ -624,8 +624,115 @@ test("linked projects do not consume the candidate budget or hide nested matches
   try {
     db.importCandidate(await inspectLocation(root, "folder"), { title: "Linked" });
     const found = await scan(root, [], db.linkedKeys());
-    expect(found.items.map((i) => i.title)).toEqual(["Nested"]);
+    expect(found.items).toHaveLength(0);
+    expect(found.directories?.find((d) => d.title === "Nested")?.state).toBe("Contents");
     expect(found.skipped).toBe(1);
+  } finally {
+    db.close();
+  }
+});
+
+test("project contents stay out of bulk import until promoted and remembered by identity", async () => {
+  const profile = temp(),
+    root = temp();
+  const project = join(root, "Radio"),
+    code = join(project, "Firmware"),
+    docs = join(project, "Docs"),
+    manual = join(root, "Workbench");
+  for (const path of [project, code, docs, manual]) mkdirSync(path);
+  writeFileSync(join(project, "Radio.kicad_pro"), "");
+  writeFileSync(join(code, "package.json"), "");
+  writeFileSync(join(docs, "README.md"), "");
+  const db = await openCatalog(":memory:");
+  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+  const create = () =>
+    discoverySession(
+      db,
+      async (t) => (t.kind === "scan" ? scan(t.root, t.exclusions, t.linked, t.ignored) : null),
+      fetch,
+      { profile },
+    );
+  try {
+    let call = create();
+    const first = await call({ action: "watch" }, p);
+    if (first.kind !== "scan") throw Error();
+    expect(first.report.items.map((c) => c.title)).toEqual(["Radio"]);
+    const id = (title: string) =>
+      first.report.directories?.find((c) => c.title === title)?.location.id;
+    const change = (title: string, role: string, remember = true) =>
+      call({ action: "boundary", id: id(title), role, remember }, p);
+    expect(await call({ action: "batch", rows: [{ id: id("Firmware") }] }, p)).toMatchObject({
+      kind: "error",
+    });
+    expect(await change("Firmware", "Project")).toMatchObject({ kind: "scan" });
+    expect(await change("Workbench", "Project")).toMatchObject({ kind: "scan" });
+    expect(await change("Radio", "Ignore", false)).toMatchObject({
+      report: { items: [{ title: "Workbench" }] },
+    });
+    expect(await call({ action: "poll" }, p)).toMatchObject({ count: 3 });
+    call = create();
+    expect(
+      await call({ action: "boundary", id: id("Firmware"), role: "Project", remember: true }, p),
+    ).toMatchObject({ kind: "error" });
+    const reopened = await call({ action: "watched" }, p);
+    if (reopened.kind !== "scan") throw Error();
+    expect(reopened.report.items.map((c) => c.title).sort()).toEqual([
+      "Firmware",
+      "Radio",
+      "Workbench",
+    ]);
+    const rootId = reopened.report.directories?.find((c) => c.location.path === root)?.location.id;
+    expect(await call({ action: "resetBoundaries", id: rootId }, p)).toMatchObject({
+      report: { items: [{ title: "Radio" }] },
+    });
+    expect(await create()({ action: "poll" }, p)).toMatchObject({ count: 1 });
+  } finally {
+    db.close();
+  }
+});
+
+test("remembered ignores prune the branch, survive restarts and never follow replacements", async () => {
+  const { renameSync } = await import("node:fs");
+  const root = temp(),
+    profile = temp(),
+    branch = join(root, "Archive"),
+    child = join(branch, "Child");
+  mkdirSync(child, { recursive: true });
+  writeFileSync(join(child, "package.json"), "{}");
+  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+  const db = await openCatalog(":memory:");
+  const create = () =>
+    discoverySession(
+      db,
+      async (t) => (t.kind === "scan" ? scan(t.root, t.exclusions, t.linked, t.ignored) : null),
+      fetch,
+      { profile },
+    );
+  try {
+    const call = create();
+    const first = await call({ action: "scan" }, p);
+    if (first.kind !== "scan") throw Error();
+    const id = first.report.directories?.find((d) => d.title === "Archive")?.location.id;
+    const command = { action: "boundary", id, role: "Ignore", remember: true };
+    expect(await call(command, { ...p, confirm: async () => false })).toEqual({
+      kind: "error",
+      reason: "cancelled",
+    });
+    expect(await call({ ...command, path: root }, p)).toMatchObject({ reason: "invalid" });
+    expect(await call(command, p)).toMatchObject({ report: { items: [] } });
+    const second = await create()({ action: "scan" }, p);
+    if (second.kind !== "scan") throw Error();
+    expect(second.report.directories?.find((d) => d.title === "Archive")).toMatchObject({
+      pruned: true,
+      remembered: true,
+    });
+    expect(JSON.stringify(second)).not.toContain("Child");
+    renameSync(branch, join(profile, "Elsewhere"));
+    mkdirSync(branch);
+    writeFileSync(join(branch, "main.ino"), "");
+    expect(await create()({ action: "scan" }, p)).toMatchObject({
+      report: { items: [{ title: "Archive" }] },
+    });
   } finally {
     db.close();
   }

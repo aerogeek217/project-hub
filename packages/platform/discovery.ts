@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, open, opendir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { type Candidate, type Report, report, type Signal } from "../contracts/discovery";
+import { decisionKey, resolveFolders } from "../core/boundaries";
 import { locationKeys } from "../core/locations";
 import { inspectLocation, validatePath } from "./locations";
 
@@ -12,6 +13,7 @@ const markers: [RegExp, Signal][] = [
   [/\.(sln|csproj)$/i, "C#"],
   [/\.(step|stp|fcstd|dxf)$/i, "CAD"],
   [/\.(stl|blend|3mf|obj)$/i, "3D"],
+  [/\.kicad_pro$/i, "KiCad"],
   [/\.kicad_(pcb|pro|sch)$/i, "PCB"],
   [/\.ino$/i, "Arduino"],
   [/^readme(\.md|\.txt)?$/i, "Readme"],
@@ -35,15 +37,17 @@ export async function scan(
   root: string,
   exclusions: string[] = [],
   linked = new Set<string>(),
+  ignored = new Set<string>(),
 ): Promise<Report> {
   const base = await inspectLocation(root, "folder");
-  const result: Report = { items: [], limited: false, skipped: 0 };
+  const directories: NonNullable<Report["directories"]> = [];
+  const result: Report = { directories, items: [], limited: false, skipped: 0 };
   const excluded = new Set(exclusions.map((name) => name.toLowerCase()));
-  const queue: [string, string[]][] = [[root, []]];
+  const queue: [string, string[], string?][] = [[root, []]];
   const visited = new Set<string>();
   let remaining = 30000;
-  for (const [path, folders] of queue) {
-    if (result.items.length >= 500 || remaining <= 0) {
+  for (const [path, folders, parent] of queue) {
+    if (remaining <= 0) {
       result.limited = true;
       break;
     }
@@ -56,6 +60,20 @@ export async function scan(
       }
       visited.add(key);
       const known = locationKeys(folder).some((k) => linked.has(k));
+      if (ignored.has(decisionKey(folder))) {
+        directories.push({
+          location: folder,
+          title: basename(path).trim().slice(0, 160) || "Project",
+          folders: folders.length ? [basename(root) || root, ...folders.slice(0, -1)] : [],
+          parent,
+          linked: known,
+          signals: [],
+          images: [],
+          pruned: true,
+        });
+        result.skipped++;
+        continue;
+      }
       const signals = new Set<Signal>();
       const images: Candidate["images"] = [];
       let git = false;
@@ -86,7 +104,8 @@ export async function scan(
               result.skipped++;
               continue;
             }
-            if (folders.length < 10 && queue.length < 3000) queue.push([child, [...folders, name]]);
+            if (folders.length < 10 && queue.length < 3000)
+              queue.push([child, [...folders, name], folder.id]);
             else result.limited = true;
           } else if (!known && entry.isFile()) {
             for (const [pattern, label] of markers) if (pattern.test(name)) signals.add(label);
@@ -109,12 +128,9 @@ export async function scan(
           result.skipped++;
         }
       }
-      if (known) {
-        result.skipped++;
-        continue;
-      }
+      if (known) result.skipped++;
       let location = folder;
-      if (git) {
+      if (git && !known) {
         try {
           location = await inspectLocation(path, "git", folder);
           signals.add("Git");
@@ -123,11 +139,13 @@ export async function scan(
         }
       }
       if (!signals.size && images.length >= 2) signals.add("Photos");
-      if (!signals.size) continue;
+
       if (signals.has("3D") || signals.has("CAD"))
         for (const image of images) image.kind = "Render";
       images.sort((a, b) => scores[b.kind] - scores[a.kind] || a.name.localeCompare(b.name));
-      result.items.push({
+      directories.push({
+        parent,
+        linked: known,
         location,
         folders: folders.length ? [basename(root) || root, ...folders.slice(0, -1)] : [],
         title: basename(path).trim().slice(0, 160) || "Project",
@@ -138,7 +156,7 @@ export async function scan(
       result.skipped++;
     }
   }
-  return report.parse(result);
+  return report.parse(resolveFolders(result));
 }
 // Always bound the read, even if a file grows between stat and open.
 export async function readBounded(path: string, max: number, expected?: string) {

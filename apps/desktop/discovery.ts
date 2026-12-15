@@ -4,7 +4,11 @@ import { Worker } from "node:worker_threads";
 import type { DiscoveryResult } from "../../packages/contracts";
 import {
   type Candidate,
+  type Decisions,
+  decisions,
   discovery,
+  type Report,
+  type Role,
   report,
   status,
   type WatchRoot,
@@ -15,6 +19,7 @@ import type { Location } from "../../packages/contracts/locations";
 import { location as folder } from "../../packages/contracts/locations";
 import { display } from "../../packages/contracts/preferences";
 import { Conflict } from "../../packages/core";
+import { decisionKey, remember, resolveFolders, within } from "../../packages/core/boundaries";
 import { duplicate } from "../../packages/core/locations";
 import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
@@ -23,7 +28,13 @@ import type { openCatalog } from "../../packages/sqlite";
 import { ask, controlAI, type ProviderOptions, saveSetting } from "./housekeeping";
 
 type Task =
-  | { kind: "scan"; root: string; exclusions?: string[]; linked?: Set<string> }
+  | {
+      kind: "scan";
+      root: string;
+      exclusions?: string[];
+      linked?: Set<string>;
+      ignored?: Set<string>;
+    }
   | { kind: "status"; location: Location };
 export function inspectTask(workerData: Task) {
   return new Promise<unknown>((resolve, reject) => {
@@ -89,7 +100,21 @@ export function discoverySession(
       ...(row.tags ?? []).map((id) => `#${display(prefs.tags, id)}`),
     ].join(" · ");
   }
+  const rulesFile = options && join(options.profile, "folder-roles-v1.json");
+  function readRules(): Decisions {
+    return rulesFile && existsSync(rulesFile)
+      ? decisions.parse(JSON.parse(readFileSync(rulesFile, "utf8")))
+      : [];
+  }
+  let source: Report | undefined;
+  let overrides = new Map<string, Role>();
   let items: Candidate[] = [];
+  function clear() {
+    source = undefined;
+    items = [];
+    overrides.clear();
+    expires = 0;
+  }
   let expires = 0;
   let busy = false;
   let polling = false;
@@ -123,8 +148,46 @@ export function discoverySession(
       } as const;
       if (cmd.action === "watches") return { kind: "watches", roots: getWatches() };
       if (cmd.action === "discard") {
-        items = [];
+        clear();
         return { kind: "discard" };
+      }
+      if (cmd.action === "boundary" || cmd.action === "resetBoundaries") {
+        const node = source?.directories?.find((c) => c.location.id === cmd.id);
+        if (!source || !node || expires < Date.now()) return changed;
+        const location = node.location;
+        const reset = cmd.action === "resetBoundaries";
+        let saved = readRules();
+        const next = new Map(overrides);
+        if (reset || cmd.remember) {
+          if (!rulesFile) return changed;
+          if (
+            !(await p.confirm(
+              reset ? "Reset folder decisions for this branch?" : "Remember this folder decision?",
+              [
+                location.path,
+                reset
+                  ? "Clear choices for this folder and its descendants."
+                  : `${cmd.role} for future scans and watches.`,
+                "Only local settings change. No folders are modified.",
+              ].join("\n"),
+            ))
+          )
+            return cancel;
+          if ((await checkLocation(location)) !== "available" || expires < Date.now())
+            return changed;
+          p.authorize();
+          saved = decisions.parse(remember(saved, location, reset ? undefined : cmd.role));
+          if (reset) {
+            for (const c of source.directories ?? [])
+              if (within(location, c.location)) next.delete(c.location.id);
+          } else next.delete(cmd.id);
+        } else next.set(cmd.id, cmd.role);
+        const resolved = resolveFolders(source, saved, next, store.linkedLocations());
+        p.authorize();
+        if (rulesFile && (reset || cmd.remember)) saveSetting(rulesFile, saved);
+        overrides = next;
+        items = resolved.items;
+        return { kind: "scan", report: resolved };
       }
       if (
         cmd.action === "scan" ||
@@ -138,7 +201,7 @@ export function discoverySession(
         let watch: WatchRoot | undefined;
         let root: string;
         if (cmd.action === "scan" || cmd.action === "watch") {
-          items = [];
+          clear();
           const picked = await p.choose();
           if (!picked) return cancel;
           p.authorize();
@@ -189,7 +252,7 @@ export function discoverySession(
             return { kind: "watches", roots };
           }
           if (poll && !watch.enabled) return empty;
-          if (!poll) items = [];
+          if (!poll) clear();
         }
         function record(available: boolean, count: number, limited: boolean) {
           const result = { kind: "watch" as const, path: root, count, available, limited };
@@ -213,6 +276,11 @@ export function discoverySession(
               root,
               exclusions: watch?.exclusions,
               linked: store.linkedKeys(),
+              ignored: new Set(
+                readRules()
+                  .filter((r) => r.role === "Ignore")
+                  .map((r) => decisionKey(r.location)),
+              ),
             }),
           );
           if (watch && (await checkLocation(watch.location)) !== "available")
@@ -222,16 +290,18 @@ export function discoverySession(
           throw error;
         }
         p.authorize();
-        const linked = store.linkedLocations();
-        const fresh = found.items.filter((i) => !linked(i.location));
-        const result = record(true, fresh.length, found.limited);
+        const resolved = resolveFolders(
+          found,
+          readRules(),
+          poll ? undefined : overrides,
+          store.linkedLocations(),
+        );
+        const result = record(true, resolved.items.length, resolved.limited);
         if (poll) return result;
-        items = fresh;
+        source = found;
+        items = resolved.items;
         expires = Date.now() + 1800000;
-        return {
-          kind: "scan",
-          report: { ...found, items, skipped: found.skipped + found.items.length - items.length },
-        };
+        return { kind: "scan", report: resolved };
       }
       if (cmd.action === "image" || cmd.action === "import") {
         const item = items.find((c) => c.location.id === cmd.candidateId);
