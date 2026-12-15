@@ -5,7 +5,7 @@ import { defaults, display } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { issueStandard } from "../../packages/core/standard";
 import { ClientAccess } from "./ClientAccess";
-import { CoverDesigner, DiscoveryView, Repository, Watch } from "./Discovery";
+import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
 import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
@@ -15,6 +15,7 @@ import { type Destination, Planning } from "./Planning";
 import { Queue } from "./Queue";
 import { Config, Mark, Options, Settings, Suggestions, settings } from "./Settings";
 import { Shortcuts } from "./Shortcuts";
+import { Watch } from "./Watches";
 import { Workspace } from "./Workspace";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
@@ -216,7 +217,7 @@ function App() {
   const [issues, showIssues] = useState(false);
   const [entries, setEntries] = useState<PlanningEntry[]>();
   const [planning, showPlanning] = useState<Destination>();
-  const [discovering, showDiscovery] = useState<boolean | "watched">(false);
+  const [discovering, showDiscovery] = useState<boolean | string>(false);
   const [queue, showQueue] = useState(false);
   const [failed, setFailed] = useState(false);
   const [query, search] = useState("");
@@ -351,7 +352,7 @@ function App() {
             </button>
           )}
         </div>
-        {!demo && !discovering && <Watch open={() => showDiscovery("watched")} />}
+        {!demo && !discovering && !preferences && <Watch open={showDiscovery} />}
         <div className="row bar">
           <nav aria-label="Project status">
             {["All", ...prefs.statuses.map((r) => r.id)].map((s) => (
@@ -487,6 +488,10 @@ function App() {
         )}
         {preferences && projects && (
           <Settings
+            review={(id) => {
+              showSettings(false);
+              showDiscovery(id);
+            }}
             projects={projects}
             saved={(p) => {
               reset();
@@ -508,7 +513,7 @@ function App() {
         )}
         {discovering && (
           <DiscoveryView
-            watched={discovering === "watched"}
+            watched={typeof discovering === "string" ? discovering : undefined}
             close={() => showDiscovery(false)}
             add={(project) => {
               reset();

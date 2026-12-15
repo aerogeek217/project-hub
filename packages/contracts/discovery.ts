@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { location } from "./locations";
+import { label, labels, priorityKey, statusKey } from "./preferences";
 
 const id = z.uuid();
 export const signal = z.enum([
@@ -16,6 +17,7 @@ export const signal = z.enum([
   "Photos",
 ]);
 export const candidate = z.strictObject({
+  folders: z.string().array().max(12).optional(),
   location,
   title: z.string().min(1).max(160),
   signals: signal.array(),
@@ -32,11 +34,18 @@ export const candidate = z.strictObject({
     .max(8),
 });
 export const report = z.strictObject({
-  items: candidate.array().max(100),
+  items: candidate.array().max(500),
   limited: z.boolean(),
   skipped: z.int().nonnegative(),
 });
+const metadata = {
+  status: statusKey.optional(),
+  priority: priorityKey.optional(),
+  tags: labels.optional(),
+  categories: labels.optional(),
+};
 export const selection = z.strictObject({
+  ...metadata,
   title: z.string().trim().min(1).max(160),
   category: z
     .string()
@@ -82,11 +91,43 @@ export const design = z.strictObject({
 });
 export const category = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 &-]{0,39}$/);
 const target = { projectId: z.string().min(1), revision: z.int().positive() };
+const watchFields = {
+  enabled: z.boolean(),
+  minutes: z.int().min(1).max(1440),
+  exclusions: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .regex(/^[^/\\\r\n]+$/)
+    .array()
+    .max(64),
+};
+export const watchRoot = z.strictObject({
+  location: location.extend({ kind: z.literal("folder") }),
+  ...watchFields,
+  last: z
+    .strictObject({
+      at: z.iso.datetime(),
+      available: z.boolean(),
+      count: z.int().nonnegative(),
+      limited: z.boolean(),
+    })
+    .optional(),
+});
+export const watches = watchRoot.array().max(32);
+export type WatchRoot = z.infer<typeof watchRoot>;
 export const discovery = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.enum(["scan", "watch", "watched", "poll", "unwatch"]) }),
+  z.strictObject({ action: z.enum(["scan", "watch", "watches"]) }),
+  z.strictObject({ action: z.enum(["watched", "poll", "unwatch"]), id: id.optional() }),
+  z.strictObject({ action: z.literal("configureWatch"), id, ...watchFields }),
   z.strictObject({
     action: z.literal("batch"),
-    rows: z.strictObject({ id, category }).array().min(1).max(25),
+    rows: z
+      .strictObject({ id, category: label.optional(), ...metadata })
+      .array()
+      .min(1)
+      .max(500),
   }),
   z.strictObject({ action: z.literal("group"), provider, ids: id.array().min(1).max(25) }),
   z.strictObject({ action: z.literal("design"), provider, ...target }),

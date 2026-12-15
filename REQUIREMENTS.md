@@ -52,3 +52,5 @@ F01 and F05 require runner evidence. Manual Windows release checks are tracked i
 - H05 optionally requests categories or cover parameters from Claude or OpenAI after owner review. No provider dependency for planning, development, tests or local workflows.
 - H06 supports ordered, colored definitions, defaults and completion mappings. Rename a stage without changing claims or dependencies. Reject remapping and removal of referenced definitions. Restore v12 and v13 backups.
 - H07 exposes project work through global Issues. Combine project, type, stage, priority, assignee, blocked, overdue, unassigned and review filters. Edit the same issue from both views offline.
+- H08 expands H03 to a bounded tree with counts, partial selection, bulk metadata and individual overrides. Review 500 projects per scan at most. A duplicate cancels the transaction.
+- H09 stores multiple picked watches. Disable, reschedule, exclude a named directory, manually review and forget one without affecting another.

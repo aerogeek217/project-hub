@@ -167,7 +167,7 @@ app
         async choose() {
           if (smoke) return;
           const selected = await dialog.showOpenDialog(win, {
-            title: "Scan this local folder and up to five levels of subfolders",
+            title: "Scan this local folder and up to ten levels of subfolders",
             properties: ["openDirectory", "dontAddToRecent"],
           });
           return selected.canceled ? undefined : selected.filePaths[0];

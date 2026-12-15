@@ -718,3 +718,45 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
   await expect(d.locator("tbody tr")).toHaveCount(1);
   await expect(d.locator("tbody")).toContainText("Done");
 });
+
+test("folder selection preserves broader assignments through overrides and atomic review", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const d = page.getByRole("dialog");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Discover");
+  await click("Scan sample folders");
+  const completed = d.getByRole("checkbox", { name: "Select folder Completed" });
+  await completed.check();
+  const bulk = d.locator(".plan-step");
+  await bulk.getByLabel("Status").selectOption("Completed");
+  await bulk.getByLabel("Tags").fill("Archive");
+  await click("Apply to selection");
+  await click("Only Electronics");
+  await expect(completed).toHaveJSProperty("indeterminate", true);
+  await bulk.getByLabel("Categories").fill("Electronics");
+  await bulk.getByLabel("Priority").selectOption("High");
+  await click("Apply to selection");
+  await completed.check();
+  await d.locator("article").filter({ hasText: "Orbit Planner" }).getByLabel("Tags").fill("Legacy");
+  await page.setViewportSize({ width: 1360, height: 1120 });
+  await d.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await d.getByRole("heading", { name: "Review assignments" }).click();
+  await page.screenshot({ path: "test-results/tree.png" });
+  await click("Import 2 without covers");
+  await expect(d).toContainText("Imported 2 projects");
+  await click("Close discovery");
+  await page.reload();
+  await click("Completed 2");
+  await page.getByRole("combobox", { name: "Tag", exact: true }).selectOption("Archive");
+  await page.getByRole("combobox", { name: "Priority", exact: true }).selectOption("High");
+  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(page.locator(".card")).toContainText("Electronics");
+  await expect(page.locator(".card")).toContainText("Desk Lamp");
+  await click("Discover");
+  await click("Scan sample folders");
+  await expect(d).toContainText("No remaining matches");
+});

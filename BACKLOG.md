@@ -20,3 +20,4 @@ Git is authoritative until the Phase 3 handover. Claim a task in a PR, cite its 
 | B13 · implemented | Harness-first tracking and shortcuts | H01–H02 with scoped issue writes and per-launch approval. |
 | B14 · implemented | Collection onboarding and housekeeping | H03–H05 with bounded watch, reviewed batches, remote comparison and opt-in API requests. |
 | B15 · implemented | Catalog definitions and cross-project work | H06–H07, W01–W03 and C06. Verify legacy restoration, protected mappings and shared issue edits. |
+| B16 · implemented | Folder selection and watch management | H08–H09, D01, S03. Preserve assignments across overlapping selections and roll back late conflicts. |

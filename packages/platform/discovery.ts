@@ -30,14 +30,15 @@ function identity(info: {
 }) {
   return [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(":");
 }
-export async function scan(root: string): Promise<Report> {
+export async function scan(root: string, exclusions: string[] = []): Promise<Report> {
   const base = await inspectLocation(root, "folder");
   const result: Report = { items: [], limited: false, skipped: 0 };
-  const queue: [string, number][] = [[root, 0]];
+  const excluded = new Set(exclusions.map((name) => name.toLowerCase()));
+  const queue: [string, string[]][] = [[root, []]];
   const visited = new Set<string>();
-  let remaining = 5000;
-  for (const [path, depth] of queue) {
-    if (result.items.length >= 100 || remaining <= 0) {
+  let remaining = 30000;
+  for (const [path, folders] of queue) {
+    if (result.items.length >= 500 || remaining <= 0) {
       result.limited = true;
       break;
     }
@@ -75,7 +76,11 @@ export async function scan(root: string): Promise<Report> {
         try {
           validatePath(child, process.platform);
           if (entry.isDirectory()) {
-            if (depth < 5 && queue.length < 500) queue.push([child, depth + 1]);
+            if (excluded.has(name.toLowerCase())) {
+              result.skipped++;
+              continue;
+            }
+            if (folders.length < 10 && queue.length < 3000) queue.push([child, [...folders, name]]);
             else result.limited = true;
           } else if (entry.isFile()) {
             for (const [pattern, label] of markers) if (pattern.test(name)) signals.add(label);
@@ -114,6 +119,7 @@ export async function scan(root: string): Promise<Report> {
       images.sort((a, b) => scores[b.kind] - scores[a.kind] || a.name.localeCompare(b.name));
       result.items.push({
         location,
+        folders: folders.length ? [basename(root) || root, ...folders.slice(0, -1)] : [],
         title: basename(path).trim().slice(0, 160) || "Project",
         signals: [...signals],
         images: images.slice(0, 8),

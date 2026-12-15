@@ -14,6 +14,7 @@ import {
 import { stages } from "../../packages/contracts/work";
 import { configure } from "../../packages/core/preferences";
 import { demo } from "./catalog";
+import { WatchSettings } from "./Watches";
 
 const storage = "hub.definitions.v1";
 export async function settings(input?: Preferences, projects: Project[] = []) {
@@ -61,10 +62,12 @@ export function Mark({ rows, id }: { rows: Definition[]; id: string }) {
   );
 }
 export function Settings({
+  review,
   projects,
   close,
   saved,
 }: {
+  review: (id: string) => void;
   projects: Project[];
   close: () => void;
   saved: (p: Preferences) => void;
@@ -72,6 +75,7 @@ export function Settings({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
   const [p, set] = useState(useContext(Config));
+  const [panel, panelSet] = useState("definitions");
   const [tab, choose] = useState<Group>("statuses");
   const [message, say] = useState("");
   const [name, type] = useState("");
@@ -114,8 +118,9 @@ export function Settings({
               type="button"
               key={key}
               className="ticket"
-              aria-pressed={tab === key}
+              aria-pressed={panel === "definitions" && tab === key}
               onClick={() => {
+                panelSet("definitions");
                 choose(key);
                 type("");
                 map("");
@@ -125,142 +130,167 @@ export function Settings({
               {groups[key]}
             </button>
           ))}
+          {!demo && (
+            <button
+              type="button"
+              className="ticket"
+              aria-pressed={panel === "watch"}
+              onClick={() => panelSet("watch")}
+            >
+              Watched folders
+            </button>
+          )}
         </div>
-        <div className="reading">
-          <div className="row">
-            <h3>{groups[tab]}</h3>
-            {field && (
+        {panel === "watch" ? (
+          <WatchSettings review={review} />
+        ) : (
+          <div className="reading">
+            <div className="row">
+              <h3>{groups[tab]}</h3>
+              {field && (
+                <label>
+                  Default
+                  <select value={p[field]} onChange={(e) => set({ ...p, [field]: e.target.value })}>
+                    <Options
+                      rows={rows.filter((r) => tab !== "stages" || r.semantic === "To do")}
+                    />
+                  </select>
+                </label>
+              )}
+            </div>
+            <p>
+              Renaming updates display names across the catalog. Built-in and previously used
+              definitions are protected.
+              {tab === "stages" &&
+                " Only To do stages allow open dependencies. Claims move work to Doing. Only the owner can mark it Done."}
+            </p>
+            {rows.map((r, i) => {
+              function change(patch: Partial<Definition>) {
+                replace(rows.map((row) => (row === r ? { ...r, ...patch } : row)));
+              }
+              return (
+                <div className="definition" key={r.id}>
+                  <input
+                    type="color"
+                    aria-label={`${r.name} color`}
+                    value={r.color}
+                    onChange={(e) => change({ color: e.target.value })}
+                  />
+                  <input
+                    aria-label={`Name ${i + 1}`}
+                    maxLength={80}
+                    value={r.name}
+                    onChange={(e) => change({ name: e.target.value })}
+                  />
+                  <small>{r.semantic}</small>
+                  <button
+                    type="button"
+                    aria-label={`Move up ${r.name}`}
+                    disabled={!i}
+                    onClick={() => move(i, -1)}
+                  >
+                    <ArrowUp size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Move down ${r.name}`}
+                    disabled={i === rows.length - 1}
+                    onClick={() => move(i, 1)}
+                  >
+                    <ArrowDown size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${r.name}`}
+                    disabled={
+                      (!label && base[tab].some((x) => x.id === r.id)) ||
+                      !!(field && p[field] === r.id)
+                    }
+                    onClick={() => replace(rows.filter((x) => x !== r))}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              );
+            })}
+            <form
+              className="definition-add"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const id = label ? name.trim() : crypto.randomUUID();
+                if (
+                  !name.trim() ||
+                  rows.some(
+                    (r) => r.id === id || r.name.toLowerCase() === name.trim().toLowerCase(),
+                  )
+                )
+                  return say("Choose a unique name.");
+                replace([
+                  ...rows,
+                  {
+                    id,
+                    name: name.trim(),
+                    color: "#397e82",
+                    semantic: tab === "kinds" ? "Issue" : meaning || meanings[0],
+                  },
+                ]);
+                type("");
+              }}
+            >
               <label>
-                Default
-                <select value={p[field]} onChange={(e) => set({ ...p, [field]: e.target.value })}>
-                  <Options rows={rows.filter((r) => tab !== "stages" || r.semantic === "To do")} />
-                </select>
-              </label>
-            )}
-          </div>
-          <p>
-            Renaming updates display names across the catalog. Built-in and previously used
-            definitions are protected.
-            {tab === "stages" &&
-              " Only To do stages allow open dependencies. Claims move work to Doing. Only the owner can mark it Done."}
-          </p>
-          {rows.map((r, i) => {
-            function change(patch: Partial<Definition>) {
-              replace(rows.map((row) => (row === r ? { ...r, ...patch } : row)));
-            }
-            return (
-              <div className="definition" key={r.id}>
+                New name
                 <input
-                  type="color"
-                  aria-label={`${r.name} color`}
-                  value={r.color}
-                  onChange={(e) => change({ color: e.target.value })}
-                />
-                <input
-                  aria-label={`Name ${i + 1}`}
+                  value={name}
                   maxLength={80}
-                  value={r.name}
-                  onChange={(e) => change({ name: e.target.value })}
+                  required
+                  onChange={(e) => type(e.target.value)}
                 />
-                <small>{r.semantic}</small>
-                <button
-                  type="button"
-                  aria-label={`Move up ${r.name}`}
-                  disabled={!i}
-                  onClick={() => move(i, -1)}
-                >
-                  <ArrowUp size={16} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Move down ${r.name}`}
-                  disabled={i === rows.length - 1}
-                  onClick={() => move(i, 1)}
-                >
-                  <ArrowDown size={16} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Remove ${r.name}`}
-                  disabled={
-                    (!label && base[tab].some((x) => x.id === r.id)) ||
-                    !!(field && p[field] === r.id)
-                  }
-                  onClick={() => replace(rows.filter((x) => x !== r))}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            );
-          })}
-          <form
-            className="definition-add"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const id = label ? name.trim() : crypto.randomUUID();
-              if (
-                !name.trim() ||
-                rows.some((r) => r.id === id || r.name.toLowerCase() === name.trim().toLowerCase())
-              )
-                return say("Choose a unique name.");
-              replace([
-                ...rows,
-                {
-                  id,
-                  name: name.trim(),
-                  color: "#397e82",
-                  semantic: tab === "kinds" ? "Issue" : meaning || meanings[0],
-                },
-              ]);
-              type("");
+              </label>
+              {!!meanings.length && (
+                <label>
+                  Behaves like
+                  <select value={meaning || meanings[0]} onChange={(e) => map(e.target.value)}>
+                    {meanings.map((m) => (
+                      <option key={m}>{m}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button type="submit" className="soft">
+                <Plus size={14} /> Add
+              </button>
+            </form>
+          </div>
+        )}
+      </div>
+      {panel === "definitions" && (
+        <footer>
+          {message && <span role="alert">{message}</span>}
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            className="primary"
+            onClick={async () => {
+              wait(true);
+              try {
+                saved(await settings(preferences.parse(p), projects));
+                close();
+              } catch {
+                say(
+                  "Could not save. Check duplicate or empty names, defaults and removals. Definitions in history must be kept.",
+                );
+              } finally {
+                wait(false);
+              }
             }}
           >
-            <label>
-              New name
-              <input value={name} maxLength={80} required onChange={(e) => type(e.target.value)} />
-            </label>
-            {!!meanings.length && (
-              <label>
-                Behaves like
-                <select value={meaning || meanings[0]} onChange={(e) => map(e.target.value)}>
-                  {meanings.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button type="submit" className="soft">
-              <Plus size={14} /> Add
-            </button>
-          </form>
-        </div>
-      </div>
-      <footer>
-        {message && <span role="alert">{message}</span>}
-        <button type="button" onClick={close}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          className="primary"
-          onClick={async () => {
-            wait(true);
-            try {
-              saved(await settings(preferences.parse(p), projects));
-              close();
-            } catch {
-              say(
-                "Could not save. Check duplicate or empty names, defaults and removals. Definitions in history must be kept.",
-              );
-            } finally {
-              wait(false);
-            }
-          }}
-        >
-          Save settings
-        </button>
-      </footer>
+            Save settings
+          </button>
+        </footer>
+      )}
     </dialog>
   );
 }
