@@ -60,7 +60,7 @@ If a drive disconnects, keep working in the catalog. Reconnect it and refresh th
 
 Choose **Discover** and select a trusted local folder. The browser uses sample folders only. Review matches from Git, code, electronics, CAD, readme and photo markers. If a limit is reached, scan a smaller folder. Results expire after thirty minutes. Close to discard unimported matches.
 
-**All identified projects start included.** Checkboxes select projects for editing. Clearing them preserves assignments and inclusion. Use the arrows to expand project contents, search by path, or choose a depth to collapse deeper branches. Search changes what you see. Review import still includes projects outside the search.
+**All identified projects start included.** Checkboxes select projects for editing. Folder corrections keep your other checkmarks. A newly promoted project is selected for editing only if you had checked that row. Clearing the checkboxes preserves assignments and inclusion. Use the arrows to expand project contents, search by path, or choose a depth to collapse deeper branches. Search changes what you see. Review import still includes projects outside the search.
 
 Right-click a row or use its **•••** button. To correct several branches together, check them and open **Bulk actions**.
 
@@ -76,7 +76,7 @@ Choose **Review import** to check the complete list. Expand any row to edit its 
 
 Review up to 500 new matches per scan. After importing a batch, scan again to find more. Already linked folders do not count toward the 500, and Project Hub still checks their subfolders. If the scan reaches a time, depth or directory limit, choose a smaller subtree.
 
-In **Settings → Watched folders**, add trusted roots, set each interval (1–1,440 minutes), pause automatic checks or remove a watch. Exclude exact folder names, one per line, at every depth. Save each watch separately. **Rescan and review** checks a saved root even while paused. In a watched review, use a corrected row’s **••• → Save for watch** to save its individual rule. **Reset watch rule** clears one rule. **Reset watch rules** clears rules under the root, including overlapping watches. Rescan after resetting a previously skipped branch. Saved rules apply to watched scans only. Counts and availability reflect the last scan. Already linked projects are excluded. Watches run only while the portfolio is available. Scans stop at ten levels or earlier when limited. Choose smaller roots if needed.
+In **Settings → Watched folders**, add trusted roots, set each interval (1–1,440 minutes), pause automatic checks or remove a watch. Exclude exact folder names, one per line, at every depth. Save each watch separately. On the portfolio, **Review matches** opens a fresh review even while an automatic scan is running. **Rescan and review** checks a saved root even while paused. In a watched review, use a corrected row’s **••• → Save for watch** to save its individual rule. **Reset watch rule** clears one rule. **Reset watch rules** clears rules under the root, including overlapping watches. Rescan after resetting a previously skipped branch. Saved rules apply to watched scans only. Counts and availability reflect the last scan. Already linked projects are excluded. Watches run only while the portfolio is available. Scans stop at ten levels or earlier when limited. Choose smaller roots if needed.
 
 Select a match, adjust the title and optionally suggest a category offline. Choose **Use** to apply a suggestion. Preview an existing PNG, JPEG or WebP to select a cover. Existing CAD and 3D renders require approval. Project Hub never launches a model viewer. Choose **Import selected project** and confirm the folder. Each import creates one linked project. Replace the cover later with **Edit project**.
 
@@ -183,7 +183,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.17.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.17.1.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

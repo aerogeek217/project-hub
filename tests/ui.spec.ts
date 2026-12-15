@@ -1003,6 +1003,46 @@ test("correct folders in place and review all included projects independently of
   await expect(page.locator(".card")).toContainText("Workbench");
 });
 
+test("folder corrections retain checked rows and keep new matches out of partial groups", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const d = page.getByRole("dialog");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const check = (name: string) => d.getByLabel(`Select ${name}`, { exact: true });
+  await click("Discover");
+  await click("Scan sample folders");
+  await check("folder Completed").check();
+  await check("folder Workbench").check();
+  const status = d.locator(".plan-step").getByLabel("Status");
+  await status.selectOption("Completed");
+  await click("Actions for Workbench");
+  await click("Make project");
+  await expect(check("Orbit Planner")).toBeChecked();
+  await expect(check("Desk Lamp")).toBeChecked();
+  await expect(check("Workbench")).toBeChecked();
+  await expect(status).toHaveValue("Completed");
+  await expect(d.getByText("Apply to 3 selected")).toBeVisible();
+  await click("Expand Desk Lamp");
+  await click("Actions for Firmware");
+  await click("Make project");
+  await expect(check("Firmware")).not.toBeChecked();
+  await expect(check("folder Completed")).toHaveJSProperty("indeterminate", true);
+  await expect(d.getByText("Apply to 3 selected")).toBeVisible();
+  await click("Actions for Workbench");
+  await click("Exclude branch");
+  await expect(d.getByText("Apply to 2 selected")).toBeVisible();
+  await click("Bulk actions");
+  await expect(d.locator(".scan-menu strong")).toHaveText("2 selected branches");
+  await page.keyboard.press("Escape");
+  await click("Undo");
+  await expect(check("Desk Lamp")).toBeChecked();
+  await expect(check("Orbit Planner")).toBeChecked();
+  await expect(check("Workbench")).not.toBeChecked();
+  await click("Clear selection");
+  await expect(check("Desk Lamp")).not.toBeChecked();
+});
+
 test("review 400 assignments in pages without losing unselected projects", async ({ page }) => {
   const { defaults } = await import("../packages/contracts/preferences");
   const root = crypto.randomUUID();

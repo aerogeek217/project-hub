@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { Worker } from "node:worker_threads";
 import type { DiscoveryResult } from "../../packages/contracts";
 import {
@@ -279,7 +280,14 @@ export function discoverySession(
             p.authorize();
             const latest = getWatches();
             const target = latest.find((r) => r.location.id === watch?.location.id);
-            if (!target || JSON.stringify(target) !== JSON.stringify(watch)) throw new Conflict();
+            if (!target) throw new Conflict();
+            // The startup poll may finish while a manual review is scanning.
+            // Compare the entire watch configuration, independent of scan summaries.
+            const { last: previous, ...original } = watch;
+            const { last: current, ...settings } = target;
+            if (!isDeepStrictEqual(settings, original)) throw new Conflict();
+            // A late poll must not overwrite the newer review's summary.
+            if (poll && !isDeepStrictEqual(current, previous)) return result;
             target.last = { available, count, limited, at: new Date().toISOString() };
             save(latest);
           }

@@ -229,6 +229,120 @@ test("GitHub requires consent, keeps dated metadata through failures, migration 
   }
 });
 
+function gate() {
+  let open!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { wait, open };
+}
+test.each(["poll", "review"])(
+  "first watched review survives startup when %s finishes first",
+  async (first) => {
+    const root = temp(),
+      profile = temp(),
+      db = await openCatalog(":memory:");
+    const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+    function project(name: string) {
+      mkdirSync(join(root, name));
+      writeFileSync(join(root, name, "package.json"), "{}");
+    }
+    try {
+      const setup = discoverySession(db, async () => scan(root), fetch, { profile });
+      await setup({ action: "watch" }, p);
+      const watches = await setup({ action: "watches" }, p);
+      if (watches.kind !== "watches" || !watches.roots[0]) throw Error("Missing watch");
+      const id = watches.roots[0].location.id;
+      const pollReady = gate(),
+        reviewReady = gate(),
+        finishPoll = gate(),
+        finishReview = gate();
+      let inspectingPoll = true;
+      const call = discoverySession(
+        db,
+        async () => {
+          const report = await scan(root);
+          if (inspectingPoll) {
+            inspectingPoll = false;
+            pollReady.open();
+            await finishPoll.wait;
+          } else {
+            reviewReady.open();
+            await finishReview.wait;
+          }
+          return report;
+        },
+        fetch,
+        { profile },
+      );
+      project("Radio");
+      const poll = call({ action: "poll", id }, p);
+      await pollReady.wait;
+      project("Clock");
+      const review = call({ action: "watched", id }, p);
+      await reviewReady.wait;
+      if (first === "poll") {
+        finishPoll.open();
+        await poll;
+        finishReview.open();
+      } else {
+        finishReview.open();
+        await review;
+        finishPoll.open();
+      }
+      const [background, result] = await Promise.all([poll, review]);
+      expect(result).toMatchObject({ kind: "scan" });
+      expect(background).toMatchObject({ kind: "watch" });
+      expect(await call({ action: "watches" }, p)).toMatchObject({
+        roots: [{ last: { count: 2 } }],
+      });
+      if (result.kind !== "scan") throw Error("Missing review");
+      const ids = result.report.items.map((i) => i.location.id);
+      expect(ids).toHaveLength(2);
+      expect(await call({ action: "arrange", operation: "Exclude", ids }, p)).toMatchObject({
+        kind: "scan",
+        report: { items: [] },
+      });
+    } finally {
+      db.close();
+    }
+  },
+);
+test("a changed watch configuration still invalidates an in-flight review", async () => {
+  const root = temp(),
+    profile = temp(),
+    db = await openCatalog(":memory:");
+  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+  try {
+    const setup = discoverySession(db, async () => scan(root), fetch, { profile });
+    await setup({ action: "watch" }, p);
+    const watches = await setup({ action: "watches" }, p);
+    if (watches.kind !== "watches" || !watches.roots[0]) throw Error("Missing watch");
+    const id = watches.roots[0].location.id;
+    const review = discoverySession(
+      db,
+      async () => {
+        const report = await scan(root);
+        await setup(
+          { action: "configureWatch", id, enabled: true, minutes: 5, exclusions: ["Archive"] },
+          p,
+        );
+        return report;
+      },
+      fetch,
+      { profile },
+    );
+    expect(await review({ action: "watched", id }, p)).toMatchObject({
+      kind: "error",
+      reason: "changed",
+    });
+    expect(await setup({ action: "watches" }, p)).toMatchObject({
+      roots: [{ exclusions: ["Archive"] }],
+    });
+  } finally {
+    db.close();
+  }
+});
 test("watch survives restart, polls preserve review and batch approval is atomic", async () => {
   const root = temp(),
     profile = temp(),
