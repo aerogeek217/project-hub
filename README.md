@@ -10,7 +10,7 @@ A local-first Windows workspace for projects spread across folders, drives and G
 
 1. Open **Discover** and choose a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
 2. Right-click a folder to correct detection. Choose **Make immediate children projects** to classify a whole collection at once. Exclude branches, promote exceptions or undo a correction in the same tree.
-3. Check folders to edit status, priority, categories and tags. All detected projects start included. **Review import** shows the full list, even after clearing the selection.
+3. Check projects or whole folders to import. Apply status, priority, categories and tags. **Review import** shows only checked projects, including any hidden by search.
 4. Use **Settings → Watched folders** to manage multiple local roots, scan intervals and exclusions. You decide what gets added.
 
 Your files stay where they are. Each project can link to multiple folders. If a drive goes missing, the project stays in the catalog and you can relink it later.

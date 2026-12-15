@@ -284,19 +284,16 @@ export const ImportTree = memo(function ImportTree({
       <div className="scan-buttons">
         <button
           type="button"
-          onClick={() =>
-            pick(
-              new Set(
-                rows
-                  .filter(
-                    (r) =>
-                      r.state === "Project" &&
-                      (!query || r.location.path.toLowerCase().includes(query)),
-                  )
-                  .map((r) => r.location.id),
-              ),
-            )
-          }
+          onClick={() => {
+            const next = new Set(picked);
+            for (const r of rows)
+              if (
+                r.state === "Project" &&
+                (!query || r.location.path.toLowerCase().includes(query))
+              )
+                next.add(r.location.id);
+            pick(next);
+          }}
         >
           {query ? "Select matches" : "Select all"}
         </button>

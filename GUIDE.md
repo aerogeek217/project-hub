@@ -60,7 +60,7 @@ If a drive disconnects, keep working in the catalog. Reconnect it and refresh th
 
 Choose **Discover** and select a trusted local folder. The browser uses sample folders only. Review matches from Git, code, electronics, CAD, readme and photo markers. If a limit is reached, scan a smaller folder. Results expire after thirty minutes. Close to discard unimported matches.
 
-**All identified projects start included.** Checkboxes select projects for editing. Folder corrections keep your other checkmarks. A newly promoted project is selected for editing only if you had checked that row. Clearing the checkboxes preserves assignments and inclusion. Use the arrows to expand project contents, search by path, or choose a depth to collapse deeper branches. Search changes what you see. Review import still includes projects outside the search.
+**Only checked projects will be imported.** A new scan starts with nothing checked. Check a folder to select its descendant projects. Check a project to select that project alone. Search filters the tree without clearing checks. **Select matches** adds matching projects. Clearing checks preserves applied assignments. The footer separates the import count from the number detected.
 
 Right-click a row or use its **•••** button. To correct several branches together, check them and open **Bulk actions**.
 
@@ -70,9 +70,9 @@ Right-click a row or use its **•••** button. To correct several branches t
 - **Make folder** turns a mistaken project into a container and lets Hub look for projects beneath it.
 - **Exclude branch** removes the folder and everything below it from the import. Use **Show excluded** and **Restore branch** to bring it back. **Undo** reverses the last folder correction.
 
-For example, check Completed, set the Completed status and click **Apply to selection**. Clear the selection, check Electronics and apply a category. Blank fields keep the earlier values. Click a project title to import just that project with a cover. Applied fields carry over.
+For example, check Completed, set the Completed status and click **Apply to selection**. Clear the selection, check Electronics and apply a category. Blank fields keep the earlier values. Recheck Completed to import the whole group. For a single cover, click a project title and check **Include this project** before importing it individually. Applied fields carry over.
 
-Choose **Review import** to check the complete list. Expand any row to edit its assignments. Exclude unwanted branches or go back to the tree before choosing **Import … without covers**. A stale or conflicting folder cancels the batch. Ordinary corrections last for this scan and never write to your project folders.
+Choose **Review import** to review just the checked projects. Expand any row to edit its assignments. Exclude unwanted branches or go back to the tree before choosing **Import … projects**. Batch imports omit covers. A stale or conflicting folder cancels the batch. Ordinary corrections last for this scan and never write to your project folders.
 
 Review up to 500 new matches per scan. After importing a batch, scan again to find more. Already linked folders do not count toward the 500, and Project Hub still checks their subfolders. If the scan reaches a time, depth or directory limit, choose a smaller subtree.
 
@@ -183,7 +183,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.17.1.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.17.2.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

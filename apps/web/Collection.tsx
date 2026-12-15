@@ -95,7 +95,12 @@ export function Collection({
   update: (cmd: Discovery) => Promise<Report | undefined>;
   items: Candidate[];
   focus?: Candidate;
-  review: (values: Assignment, assign: (v: Assignment) => void) => ReactNode;
+  review: (
+    values: Assignment,
+    assign: (v: Assignment) => void,
+    checked: boolean,
+    done: () => void,
+  ) => ReactNode;
   select: (item?: Candidate) => void;
   imported: (ids: Set<string>, projects: import("../../packages/contracts").Project[]) => void;
   busy: (v: boolean) => void;
@@ -111,7 +116,8 @@ export function Collection({
   const [bulk, fill] = useState(blank);
   const [page, turn] = useState(0);
   const chosen = items.filter((i) => checked.has(i.location.id));
-  const shown = reviewing ? items : chosen;
+  const count = `${chosen.length} project${chosen.length === 1 ? "" : "s"}`;
+  const shown = focus ? [] : chosen;
   const current = Math.max(0, Math.min(page, Math.ceil(shown.length / 20) - 1));
   function go(n = 0) {
     turn(n);
@@ -137,10 +143,10 @@ export function Collection({
   );
   const preview = useCallback(
     (id: string) => {
-      pick(new Set());
+      message("");
       select(items.find((i) => i.location.id === id));
     },
-    [items, pick, select],
+    [items, message, select],
   );
   const adjust = useCallback(
     async (cmd: Discovery) => {
@@ -169,7 +175,7 @@ export function Collection({
   const batch = reviewing
     ? discovery.safeParse({
         action: "batch",
-        rows: items.map((item) => ({ id: item.location.id, ...metadata(p, row(item)) })),
+        rows: chosen.map((item) => ({ id: item.location.id, ...metadata(p, row(item)) })),
       })
     : undefined;
   const pending = Object.values(bulk).some((v) => v.trim());
@@ -191,11 +197,11 @@ export function Collection({
         <div className="assignment-pane" ref={pane}>
           {reviewing && (
             <div className="row">
-              <h3>Review import · {items.length} projects</h3>
-              <small>All included projects, without covers</small>
+              <h3>Review import · {count}</h3>
+              <small>Checked projects only · No covers in batch imports</small>
             </div>
           )}
-          {!reviewing && !!chosen.length && (
+          {!reviewing && !focus && !!chosen.length && (
             <>
               <div className="plan-step">
                 <b>Apply to {chosen.length} selected</b>
@@ -269,7 +275,7 @@ export function Collection({
           {shown.length ? (
             <>
               {!reviewing && <h3>Review assignments</h3>}
-              {batch && !batch.success && (
+              {batch && chosen.length > 0 && !batch.success && (
                 <p role="alert">
                   Check labels. Use up to 32 unique values per field, each at most 80 characters.
                 </p>
@@ -351,10 +357,39 @@ export function Collection({
                 );
               })}
             </>
+          ) : reviewing ? (
+            <p>No projects checked. Go back to select projects or undo the last exclusion.</p>
           ) : focus ? (
-            review(changes.get(focus.location.id) ?? initial(p), (values) =>
-              apply(() => values, [focus]),
-            )
+            <>
+              <div className="row">
+                <label className="gate">
+                  <input
+                    type="checkbox"
+                    checked={checked.has(focus.location.id)}
+                    onChange={(e) => {
+                      const next = new Set(checked);
+                      if (e.target.checked) next.add(focus.location.id);
+                      else next.delete(focus.location.id);
+                      set(retainedChecks(rows, next));
+                    }}
+                  />
+                  Include this project
+                </label>
+                <button type="button" className="text-link" onClick={() => select(undefined)}>
+                  Back to selection
+                </button>
+              </div>
+              {review(
+                changes.get(focus.location.id) ?? initial(p),
+                (values) => apply(() => values, [focus]),
+                checked.has(focus.location.id),
+                () => {
+                  const next = new Set(checked);
+                  next.delete(focus.location.id);
+                  set(retainedChecks(rows, next));
+                },
+              )}
+            </>
           ) : (
             <div className="scan-guide">
               <ClipboardCheck size={24} />
@@ -371,7 +406,7 @@ export function Collection({
                 </p>
               )}
               <p>
-                Every detected project is included. Check folders to edit multiple projects, or
+                Check the projects to import. Check a folder to select all projects under it, or
                 click a project for a cover preview.
               </p>
               <p>
@@ -387,9 +422,8 @@ export function Collection({
       </div>
       <footer className="scan-summary">
         <div>
-          <b>{items.length} included</b> ·{" "}
-          {reviewing ? null : <>{chosen.length} selected for editing · </>}
-          {excluded} excluded {excluded === 1 ? "branch" : "branches"}
+          <b>{chosen.length} selected for import</b> · {items.length} detected · {excluded} excluded{" "}
+          {excluded === 1 ? "branch" : "branches"}
         </div>
         {reviewing ? (
           <>
@@ -422,12 +456,10 @@ export function Collection({
                 try {
                   const result = await discover(batch.data);
                   if (result.kind === "batch") {
-                    imported(new Set(items.map((i) => i.location.id)), result.projects);
+                    imported(new Set(chosen.map((i) => i.location.id)), result.projects);
                     pick(new Set());
                     reviewAll(false);
-                    message(
-                      `Imported ${result.projects.length} projects. Source files stay in place.`,
-                    );
+                    message(`Imported ${count}. Source files stay in place.`);
                   } else
                     message(
                       result.kind === "error" && result.reason === "cancelled"
@@ -439,14 +471,14 @@ export function Collection({
                 }
               }}
             >
-              Import {items.length} without covers
+              Import {count}
             </button>
           </>
         ) : (
           <button
             type="button"
             className="primary"
-            disabled={!items.length || pending}
+            disabled={!chosen.length || pending || !!focus}
             title={pending ? "Apply or discard pending bulk edits" : undefined}
             onClick={() => {
               select(undefined);

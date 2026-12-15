@@ -158,8 +158,7 @@ export function DiscoveryView({
           <>
             {report.limited && (
               <p className="warning">
-                Scan limit reached. Review the included projects, then rescan or choose a smaller
-                branch.
+                Scan limit reached. Review checked projects, then rescan or choose a smaller branch.
               </p>
             )}
             <Collection
@@ -176,9 +175,10 @@ export function DiscoveryView({
               ai={(run) => <ProviderChoice run={run} label="Organize selection" />}
               busy={setBusy}
               message={setMessage}
-              review={(values, assign) =>
+              review={(values, assign, checked, done) =>
                 selected ? (
                   <Review
+                    checked={checked}
                     values={values}
                     assign={assign}
                     key={selected.location.id}
@@ -186,6 +186,7 @@ export function DiscoveryView({
                     busy={setBusy}
                     message={setMessage}
                     add={(p) => {
+                      done();
                       add(p);
                       imported(new Set([selected.location.id]));
                       setSelected(undefined);
@@ -216,6 +217,7 @@ export function DiscoveryView({
   );
 }
 function Review({
+  checked,
   values,
   assign,
   item,
@@ -223,6 +225,7 @@ function Review({
   message,
   add,
 }: {
+  checked: boolean;
   values: Assignment;
   assign: (v: Assignment) => void;
   item: Candidate;
@@ -258,6 +261,7 @@ function Review({
       className="single-import"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (!checked) return;
         busy(true);
         const result = await discover({
           action: "import",
@@ -317,7 +321,7 @@ function Review({
         You can replace the cover later in Edit project.
       </small>
       <footer>
-        <button className="primary" type="submit">
+        <button className="primary" type="submit" disabled={!checked}>
           Import selected project
         </button>
       </footer>
