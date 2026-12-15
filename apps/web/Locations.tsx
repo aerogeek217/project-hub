@@ -8,6 +8,7 @@ import {
   type LocationAction,
 } from "../../packages/contracts/locations";
 import { changeLocation, demo } from "./catalog";
+import { Help } from "./Help";
 import { MoveDialog } from "./Moves";
 
 const states: Record<Availability, string> = {
@@ -136,7 +137,12 @@ export function Locations({ project, update }: Props) {
         />
       )}
       <div className="row">
-        <h3>Linked locations</h3>
+        <h3>
+          Linked locations{" "}
+          <Help label="About linked locations">
+            Link a folder or Git repository. Linking and unlinking leave files in place.
+          </Help>
+        </h3>
         {!demo && project.locations.length > 0 && (
           <button
             type="button"
@@ -147,9 +153,6 @@ export function Locations({ project, update }: Props) {
           </button>
         )}
       </div>
-      {!project.locations.length && (
-        <small>Link folders or Git repositories. Files stay in place.</small>
-      )}
       {project.locations.map((r) => {
         const Icon = r.kind === "git" ? GitFork : Folder;
         const state = status(r);

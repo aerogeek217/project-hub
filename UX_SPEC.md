@@ -15,7 +15,7 @@ Project Hub identifies the data source at the top of the page. Demo workspace st
 8. Work opens a wider project view with a shared selection across Board, Roadmap, Table and Hierarchy. The inspector has keyboard-operable stage and lane selectors, dependency links, assignment details, claim controls and activity. Reload work recovers the current worker after a conflict.
 9. Knowledge searches current project documents and displays source revisions, activity and earlier versions. Evidence and source text always render literally.
 10. Revisit queue includes all projects, shows the ordering reason and opens project details. Snoozing persists a new calendar date and reorders the queue.
-11. Draft with sources starts with nothing selected. Preview exactly the approved excerpts, show simulated pricing and review the cited proposal. Reject without editing the project. Saving checks the original project revision.
+11. Draft a brief or next action starts with nothing selected. Preview exactly the approved excerpts, show simulated pricing and review the cited proposal. Reject without editing the project. Saving checks the original project revision.
 12. Desktop CLI and MCP access shows scope, expiry and revocation. Require native confirmation before copying a grant. Refresh project after external changes.
 13. Desktop Back up reports success or failure. See README for offline restore into a new directory.
 
@@ -45,3 +45,7 @@ Tools exposes quarantine, validation evidence and activation. Runs shows bound i
 ## Collection controls
 
 The header opens Issues and Settings. Issues filters a projection of project work and reuses the editor and inspector. Settings separates catalog definitions from device-specific providers and watches. Discovery keeps selections separate from draft assignments. A folder checkbox selects descendant projects for editing and import and a mixed box indicates partial selection. Use the row menu or Bulk actions to correct boundaries, exclude branches or undo. Review only checked projects, including checked matches outside the current search. Provider suggestions are optional, reviewed and never move files.
+
+The project overview keeps its close button above the artwork and within the viewport. Escape and clicking the backdrop dismiss it. **Tools & runs** groups the local tool registry, workflows, evaluation and team controls. Contextual help appears on hover or focus. Escape dismisses focused help before closing the dialog. Keep consequences and confirmation prompts visible.
+
+**Show linked** reveals existing projects and their contents in both search and the tree. They cannot be imported again. A newly identified nested project stays visible when its linked parent is hidden.

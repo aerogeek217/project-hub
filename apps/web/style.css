@@ -158,3 +158,8 @@ dialog .chipbox button{display:inline-flex;align-items:center;gap:4px;max-width:
 .work label.completion{display:flex;gap:5px;flex:0 0 112px;font-size:12px}
 .completion input{width:auto;accent-color:#155747}
 .remap{background:#edf5f1;padding:12px;border-radius:8px;display:grid;gap:8px}
+.project-close{position:sticky;top:10px;z-index:5;height:0}
+.project-close .close{top:0;box-shadow:0 1px 8px #142c2840;color:#17463e}
+dialog button.hint{display:inline-grid;place-items:center;vertical-align:middle;color:#28675c;background:transparent;border:0;padding:4px;margin:0 2px;border-radius:50%}
+dialog button.hint:hover,dialog button.hint:focus-visible{background:#dceee8}
+.hint-body{position:fixed;inset:auto;margin:0;border:0;padding:10px 12px;color:white;background:#203c38;box-shadow:0 3px 12px #082d2926;border-radius:8px;font:400 13px/1.5 'Inter Variable',sans-serif;letter-spacing:normal;max-width:min(290px,94vw);pointer-events:none}

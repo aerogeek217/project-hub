@@ -52,23 +52,28 @@ function Detail({
   const [page, setPage] = useState<"Work" | "Knowledge" | "Operations">();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    ref.current?.setAttribute("closedby", "any");
     ref.current?.showModal();
   }, []);
   return (
     <dialog
       className={page ? "wide" : undefined}
       ref={ref}
-      onClose={close}
+      onClose={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
       aria-label={project.title}
     >
-      <button
-        type="button"
-        className="close"
-        aria-label="Close"
-        onClick={() => ref.current?.close()}
-      >
-        <X />
-      </button>
+      <div className="project-close">
+        <button
+          type="button"
+          className="close"
+          aria-label="Close"
+          onClick={() => ref.current?.close()}
+        >
+          <X />
+        </button>
+      </div>
       {page === "Operations" ? (
         <OperationsView update={update} project={project} back={() => setPage(undefined)} />
       ) : page ? (
@@ -127,8 +132,12 @@ function Detail({
               <button type="button" onClick={() => setPage("Work")}>
                 Work
               </button>
-              <button type="button" onClick={() => setPage("Operations")}>
-                Operations
+              <button
+                type="button"
+                title="Validate local tools, run workflows and review results"
+                onClick={() => setPage("Operations")}
+              >
+                Tools &amp; runs
               </button>
               <button type="button" onClick={() => setPage("Knowledge")}>
                 Knowledge

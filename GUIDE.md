@@ -88,7 +88,7 @@ For example, check Completed, set the Completed status and click **Apply to sele
 
 Choose **Review import** to review just the checked projects. Expand any row to edit its assignments. Exclude unwanted branches or go back to the tree before choosing **Import … projects**. Batch imports omit covers. A stale or conflicting folder cancels the batch. Ordinary corrections last for this scan and never write to your project folders.
 
-Review up to 500 new matches per scan. After importing a batch, scan again to find more. Already linked folders do not count toward the 500, and Project Hub still checks their subfolders. If the scan reaches a time, depth or directory limit, choose a smaller subtree.
+Review up to 500 new matches per scan. After importing a batch, scan again to find more. **Show linked** reveals linked projects and their contents. You can still promote a nested folder to a project and turn the filter off again. Already linked folders do not count toward the 500, and Project Hub still checks their subfolders. If the scan reaches a time, depth or directory limit, choose a smaller subtree.
 
 In **Settings → Watched folders**, add trusted roots, set each interval (1–1,440 minutes), pause automatic checks or remove a watch. Exclude exact folder names, one per line, at every depth. Save each watch separately. On the portfolio, **Review matches** opens a fresh review even while an automatic scan is running. **Rescan and review** checks a saved root even while paused. In a watched review, use a corrected row’s **••• → Save for watch** to save its individual rule. **Reset watch rule** clears one rule. **Reset watch rules** clears rules under the root, including overlapping watches. Rescan after resetting a previously skipped branch. Saved rules apply to watched scans only. Counts and availability reflect the last scan. Already linked projects are excluded. Watches run only while the portfolio is available. Scans stop at ten levels or earlier when limited. Choose smaller roots if needed.
 
@@ -145,9 +145,9 @@ Use **Preview promotion** to review the brief, requirements, prototype plan, not
 
 Open **Workflows** to publish a skill or workflow. Describe each step, its expected evidence and any human approval. Pin a specific skill version when composing workflows. **New version** preserves older instructions. Use the version selector to review them or **Use as template** to start a separate series. Instructions are for manual use only. No credentials are required.
 
-## Draft with sources
+## Draft a brief or next action
 
-Open a project and expand **Draft with sources**. Choose a resume brief or next action. The local template is free. The Anthropic simulation exercises accounting with fictional prices. Both run offline without credentials. Each task remembers its selection while the panel is mounted.
+Open a project and expand **Draft a brief or next action**. Choose a resume brief or next action. The local template is free. The Anthropic simulation exercises accounting with fictional prices. Both run offline without credentials. Each task remembers its selection while the panel is mounted.
 
 Check up to four excerpts from current project fields or knowledge documents. Leave private documents unchecked. Review the exact excerpts, citations, estimated tokens and maximum simulated cost before choosing **Generate draft**. Rejecting a draft leaves the project unchanged. Saving replaces only the chosen field, with a new revision. Find the cited version in project history or Knowledge.
 
@@ -155,19 +155,19 @@ Desktop limits simulated usage to 100 cents per catalog per UTC day. The demo us
 
 ## Supervised operations
 
-Open a project and choose **Operations**. Propose a missing word or character counter or paste a compatible manifest. Review its implementation and restrictions, add it to quarantine, run isolated validation and approve that version. External installations and AI tools stay inactive. No arbitrary code runs.
+Open a project and choose **Tools & runs**. Propose a missing word or character counter or paste a compatible manifest. Review its implementation and restrictions, add it to quarantine, run isolated validation and approve that version. External installations and AI tools stay inactive. No arbitrary code runs.
 
 Choose **Use in run**. Supply up to 500 characters, plan the review and inspect each input before approval. The local extract, planner, catalog lookup, human decision, tool and validation steps each leave evidence. Closing the view preserves progress. Reconcile an unresolved attempt before deciding whether to retry. Cancel to stop the run. Desktop approvals are single-use. The demo simulates consent. Never include secrets in tool records or run inputs.
 
 ## Automation and evaluation
 
-In **Operations → Runs**, choose **Parallel review** to load an editable graph. Each step consumes source text or the output of a named prerequisite. Choose **Run to next gate** to process ready work. Inspect the results, then approve human steps individually. Cancel and resume retain completed work. A failed step can be retried without rerunning successful steps.
+In **Tools & runs → Runs**, choose **Parallel review** to load an editable graph. Each step consumes source text or the output of a named prerequisite. Choose **Run to next gate** to process ready work. Inspect the results, then approve human steps individually. Cancel and resume retain completed work. A failed step can be retried without rerunning successful steps.
 
 In **Evaluation**, compare an active tool with another registered version of the same ID and capability. For a local regression drill, copy the words manifest, change its version to 2.0.0 and adapter to builtin.spaces, then quarantine and compare. Inspect the failing cases before proposing another version. See [ADR 0014](docs/adr/0014-automation.md).
 
 ## Local review team
 
-Open **Operations → Team** on a project. Describe one goal and the evidence you expect. Authorize the planner and reviewer for up to 30 minutes. A first pass costs two local actions, with no monetary cost. Allow additional actions if you want to revise the draft.
+Open **Tools & runs → Team** on a project. Describe one goal and the evidence you expect. Authorize the planner and reviewer for up to 30 minutes. A first pass costs two local actions, with no monetary cost. Allow additional actions if you want to revise the draft.
 
 Run the planner, inspect the draft and approve handoff. Run the reviewer. Its English-language rules check that the title is descriptive and the expected evidence is observable. You remain responsible for correctness. Override a draft to change it and require another review. Revoke either role to stop the assignment. Confirm publication to create a single issue in **Work**. Review earlier decisions under **Team audit**. See [ADR 0015](docs/adr/0015-team.md).
 
@@ -197,7 +197,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.18.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.18.1.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

@@ -365,7 +365,12 @@ test("offline context is opt-in and rejecting a cited draft preserves the brief"
   await dialog.getByLabel("Document body").fill("Do not share this");
   await click("Save document");
   await click("← Project overview");
-  await dialog.getByText("Draft with sources").click();
+  await dialog.getByText("Draft a brief or next action").click();
+  const help = dialog.getByRole("button", { name: "How drafting works" });
+  await help.focus();
+  await expect(dialog.getByRole("tooltip")).toContainText("Only checked notes");
+  await help.press("Escape");
+  await expect(dialog.getByRole("tooltip")).toHaveCount(0);
   const brief = "Tune the oscillator and test the new filter circuit.";
   await dialog.getByLabel("Include Brief").check();
   await dialog.getByLabel("Draft model").selectOption("anthropic-sim");
@@ -555,7 +560,7 @@ test("quarantine and advance one approved operation at a time", async ({ page })
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await page.goto("/");
   await page.getByText("Pocket Synth").click();
-  await click("Operations");
+  await click("Tools & runs");
   await click("Propose words counter");
   await click("Add to quarantine");
   await expect(page.getByText("Quarantined", { exact: true })).toBeVisible();
@@ -567,7 +572,7 @@ test("quarantine and advance one approved operation at a time", async ({ page })
   await click("Approve draft");
   await page.reload();
   await page.getByText("Pocket Synth").click();
-  await click("Operations");
+  await click("Tools & runs");
   await click("Runs");
   for (const name of ["proposal", "context", "review", "measure", "check"])
     await click(`Approve ${name}`);
@@ -581,7 +586,7 @@ test("automated graph stops for owner approval and compares two tool versions", 
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await page.goto("/");
   await page.getByText("Pocket Synth").click();
-  await click("Operations");
+  await click("Tools & runs");
   await click("Propose words counter");
   const field = page.getByLabel("Manifest JSON");
   const spec = JSON.parse(await field.inputValue());
@@ -608,7 +613,7 @@ test("owner gates two scoped agents and publishes exactly one reviewed issue", a
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await page.goto("/");
   await page.getByText("Pocket Synth").click();
-  await click("Operations");
+  await click("Tools & runs");
   await click("Team");
   await page.getByLabel("Goal", { exact: true }).fill("Inspect panel");
   await page.getByLabel("Expected evidence", { exact: true }).fill("Log three readings");
@@ -1241,4 +1246,54 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await click("Done");
   await expect(page.locator(".location-row")).toContainText("E:\\Projects\\Desk Lamp");
   await expect(page.getByRole("dialog")).toContainText("Completed");
+});
+
+test("project close stays above the cover and follows scrolling, with light dismiss", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 990, height: 540 });
+  await page.goto("/");
+  const d = page.getByRole("dialog");
+  const open = () => page.getByText("Pocket Synth").first().click();
+  await open();
+  const close = d.getByRole("button", { name: "Close", exact: true });
+  await page.screenshot({ path: "test-results/overview.png" });
+  await close.click();
+  await open();
+  await d.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(close).toBeInViewport();
+  await close.click();
+  await open();
+  await page.mouse.click(6, 6);
+  await expect(d).toHaveCount(0);
+  await open();
+  await page.keyboard.press("Escape");
+  await expect(d).toHaveCount(0);
+});
+test("linked projects and their contents stay hidden until requested", async ({ page }) => {
+  await page.goto("/");
+  const d = page.getByRole("dialog");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Discover");
+  await click("Scan sample folders");
+  await d.getByLabel("Select Desk Lamp", { exact: true }).check();
+  await click("Review import");
+  await click("Import 1 project");
+  await expect(d.getByText("Desk Lamp", { exact: true })).toHaveCount(0);
+  await click("Scan sample folders");
+  await d.getByLabel("Select Orbit Planner", { exact: true }).check();
+  await d.getByLabel("Search folders").fill("Desk Lamp");
+  await expect(d.locator(".scan-line")).toHaveCount(0);
+  await d.getByLabel("Show linked").check();
+  await expect(d.locator(".scan-line").filter({ hasText: "Linked" })).toHaveCount(1);
+  await expect(d.getByLabel("Select Desk Lamp", { exact: true })).toHaveCount(0);
+  await click("Actions for Firmware");
+  await click("Make project");
+  await d.getByLabel("Show linked").uncheck();
+  await expect(d.getByLabel("Select Firmware", { exact: true })).toBeVisible();
+  await d.getByLabel("Search folders").fill("");
+  await expect(d.getByLabel("Select Orbit Planner", { exact: true })).toBeChecked();
+  await expect(d).toContainText("1 selected for import");
 });

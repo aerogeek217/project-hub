@@ -10,7 +10,7 @@ A local-first Windows workspace for projects spread across folders, drives and G
 
 1. Open **Discover** and choose a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
 2. Right-click a folder to correct detection. Choose **Make immediate children projects** to classify a whole collection at once. Exclude branches, promote exceptions or undo a correction in the same tree.
-3. Check projects or whole folders to import. Apply status, priority, categories and tags. **Review import** shows only checked projects, including any hidden by search.
+3. Check projects or whole folders to import. **Show linked** reveals previously imported projects. Apply status, priority, categories and tags. **Review import** shows only checked projects, including any hidden by search.
 4. Use **Settings → Watched folders** to manage multiple local roots, scan intervals and exclusions. You decide what gets added.
 
 Import leaves your files in place. Each project can link to multiple folders. If a drive goes missing, the project stays in the catalog and you can relink it later.
@@ -44,6 +44,10 @@ These examples use a simulated desktop connection. Read the [move and recovery g
 Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
+
+Open a project to use **Tools & runs** for local tools and workflow approvals, or **Draft a brief or next action** to preview text from selected notes offline. Close with the X, Escape or a click outside the window.
+
+![Project overview with close button and drafting controls](docs/screenshots/overview.png)
 
 Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
 

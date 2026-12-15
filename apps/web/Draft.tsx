@@ -12,6 +12,7 @@ import {
 } from "../../packages/core/inference";
 import { adapters } from "../../packages/inference";
 import { demo, submit } from "./catalog";
+import { Help } from "./Help";
 
 let used = 0;
 const holds = new Map<string, number>();
@@ -107,10 +108,15 @@ export function Draft({ project, update }: { project: Project; update: (p: Proje
   }
   return (
     <details className="draft">
-      <summary>Draft with sources</summary>
+      <summary title="Use selected project notes to draft a brief or next action offline">
+        Draft a brief or next action
+      </summary>
       <p>
-        Offline simulation. No API key, network request or real charge. Select up to four excerpts.
-        Unchecked documents stay out of the draft.
+        Offline · Select up to four excerpts{" "}
+        <Help label="How drafting works">
+          Only checked notes go into the template or simulation. No data leaves your device and
+          there’s no charge. Review the result before replacing the current text.
+        </Help>
       </p>
       <fieldset disabled={busy || !!draft}>
         <div className="pair">

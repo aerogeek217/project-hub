@@ -13,6 +13,7 @@ import {
 import { stages } from "../../packages/contracts/work";
 import { references } from "../../packages/core/preferences";
 import { demo, demoSettings, load } from "./catalog";
+import { Help } from "./Help";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { WatchSettings } from "./Watches";
@@ -183,7 +184,18 @@ export function Settings({
         ) : (
           <div className="reading">
             <div className="row">
-              <h3>{groups[tab]}</h3>
+              <h3>
+                {groups[tab]}{" "}
+                <Help label="About these definitions">
+                  {flexible
+                    ? tab === "statuses"
+                      ? "Completed statuses are hidden from the revisit queue by default."
+                      : "Priorities sort from highest to lowest."
+                    : tab === "stages"
+                      ? "Only To do stages allow open dependencies. Claims move work to Doing. Owners mark it Done."
+                      : "Renaming updates names throughout the catalog. Used definitions are protected."}
+                </Help>
+              </h3>
               {field && (
                 <label>
                   Default
@@ -195,15 +207,7 @@ export function Settings({
                 </label>
               )}
             </div>
-            <p>
-              {flexible
-                ? tab === "statuses"
-                  ? "Completed statuses are hidden from the revisit queue by default."
-                  : "Priorities sort from highest to lowest."
-                : "Renaming updates names throughout the catalog. Used definitions are protected."}
-              {tab === "stages" &&
-                " Only To do stages allow open dependencies. Claims move work to Doing. Only the owner can mark it Done."}
-            </p>
+
             {rows.map((r, i) => {
               function change(patch: Partial<Definition>) {
                 replace(rows.map((row) => (row === r ? { ...r, ...patch } : row)));
