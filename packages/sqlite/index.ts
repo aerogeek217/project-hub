@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { change, fields, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
 import { launchEvent } from "../contracts/launches";
-import { type Location, locationAction } from "../contracts/locations";
+import { type Location, location, locationAction } from "../contracts/locations";
 import { type Operations, operations } from "../contracts/operations";
 import { planningCommand, planningEntry } from "../contracts/planning";
 import { defaults, preferences, upgradePreferences } from "../contracts/preferences";
@@ -355,6 +355,11 @@ export async function openCatalog(path: string) {
       },
       linkedKeys,
       linkedLocations,
+      locationList: () =>
+        db
+          .prepare("SELECT id,kind,path,platform,rootDevice,device,fileId FROM project_location")
+          .all()
+          .map((row) => location.parse(row)),
       importCandidate(r: Location, input: Selection) {
         return transaction(db, () => insertCandidate(r, input));
       },

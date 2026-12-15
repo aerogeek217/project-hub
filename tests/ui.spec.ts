@@ -1133,3 +1133,112 @@ test("review exactly the checked projects across filtered pages", async ({ page 
   await expect(d.locator("article")).toContainText("Model 400");
   await expect(d.locator("article").getByLabel("Priority")).toHaveValue("High");
 });
+
+test("desktop destinations suggest status moves and allow manual balancing", async ({ page }) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  await page.setViewportSize({ width: 1280, height: 880 });
+  await page.addInitScript((prefs) => {
+    const loc = (path: string) => ({
+      id: crypto.randomUUID(),
+      kind: "folder" as const,
+      path,
+      device: path[0] ?? "D",
+      platform: "win32",
+      rootDevice: "D",
+      fileId: crypto.randomUUID(),
+    });
+    let source = loc("D:\\Work\\Desk Lamp");
+    let project = {
+      id: "lamp",
+      title: "Desk Lamp",
+      status: "Active",
+      revision: 1,
+      history: [],
+      locations: [source],
+    };
+    const places: import("../packages/contracts/moves").PlaceInfo[] = [
+      {
+        location: loc("D:\\Projects"),
+        name: "Main SSD",
+        statuses: ["Active"],
+        free: 92 * 1024 ** 3,
+      },
+      {
+        location: loc("E:\\Projects"),
+        name: "Work drive",
+        statuses: ["Active"],
+        free: 486 * 1024 ** 3,
+      },
+    ];
+    Object.assign(window, {
+      portfolio: {
+        list: async () => ({ version: 2, projects: [project] }),
+        planning: async () => [],
+        preferences: async () => prefs,
+        checkLocations: async () => ({ [source.id]: "available" }),
+        access: async () => null,
+        usage: async () => 0,
+        discover: async () => ({ kind: "watches", roots: [] }),
+        save: async (cmd: { fields: { status: string } }) => {
+          project = { ...project, status: cmd.fields.status, revision: 2 };
+          return { ok: true, project };
+        },
+        destinations: async (cmd: import("../packages/contracts/moves").MoveCommand) => {
+          if (cmd.action === "add")
+            places.push({
+              location: loc("F:\\Completed"),
+              name: cmd.name,
+              statuses: cmd.statuses,
+              free: 786 * 1024 ** 3,
+            });
+          if (cmd.action === "move") {
+            const target = places.find((p) => p.location.id === cmd.id);
+            if (
+              !target ||
+              cmd.expectedRevision !== 2 ||
+              cmd.locationId !== source.id ||
+              cmd.projectId !== project.id
+            )
+              throw Error();
+            source = { ...source, path: target.location.path + "\\Desk Lamp" };
+            project = { ...project, revision: 3, locations: [source] };
+            return { kind: "moved", project, cleanupPending: false };
+          }
+          return { kind: "places", places };
+        },
+      },
+    });
+  }, defaults());
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click({ timeout: 4500 });
+  await click("Settings");
+  await click("Project locations");
+  await click("Add location");
+  await page.getByLabel("Location name").fill("Archive");
+  await page.getByRole("checkbox", { name: "Completed", exact: true }).check();
+  await click("Choose folder");
+  await expect(page.getByText("F:\\Completed", { exact: true })).toBeVisible();
+  await page.getByRole("dialog").screenshot({ path: "test-results/places.png" });
+  await click("Close settings");
+  await page.locator(".card").click();
+  await click("Edit project");
+  await page.locator('select[name="status"]').selectOption("Completed");
+  await click("Save changes");
+  const d = page.getByRole("dialog", { name: "Move project folder" });
+  await expect(d).toContainText("F:\\Completed\\Desk Lamp");
+  await expect(d.getByLabel("Destination").locator("option")).toHaveCount(1);
+  await click("Keep here");
+  await expect(page.locator(".card")).toContainText("Completed");
+  await page.locator(".card").click();
+  await expect(page.locator(".location-row")).toContainText("D:\\Work\\Desk Lamp");
+  await click("Move");
+  await d.getByLabel("Destination").selectOption({ index: 1 });
+  await expect(d).toContainText("E:\\Projects\\Desk Lamp");
+  await d.screenshot({ path: "test-results/move.png" });
+  await click("Review move");
+  await expect(d).toContainText("Project folder moved");
+  await click("Done");
+  await expect(page.locator(".location-row")).toContainText("E:\\Projects\\Desk Lamp");
+  await expect(page.getByRole("dialog")).toContainText("Completed");
+});

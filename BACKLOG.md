@@ -25,3 +25,4 @@ Git is authoritative until the Phase 3 handover. Claim a task in a PR, cite its 
 | B18 · implemented | Flexible project definitions and pickers | H06, H11, S03. Retire starter values safely and share keyboard label selection across creation and discovery. |
 | B19 · implemented | Nested discovery | H08–H09, H12, D01, S03. Group project contents, allow manual exceptions and verify remembered decisions on each scan. |
 | B20 · implemented | One-tree collection import | H08–H09, H12–H13, S03. Import only checked projects, preserve checks across corrections, undo and review the whole import even during startup polling. |
+| B21 · implemented | Owner-confirmed folder moves | H14, C02, S03. Save destinations by status, show disk space, offer manual transfers and retain the catalog link after verification. |

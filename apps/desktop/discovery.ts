@@ -67,6 +67,14 @@ interface Prompts {
   confirm(message: string, detail: string): Promise<boolean>;
   authorize(): void;
 }
+export function readWatches(watchFile?: string): WatchRoot[] {
+  if (!watchFile || !existsSync(watchFile)) return [];
+  const data = JSON.parse(readFileSync(watchFile, "utf8"));
+  if (Array.isArray(data)) return watches.parse(data);
+  return [
+    watchRoot.parse({ location: folder.parse(data), enabled: true, minutes: 5, exclusions: [] }),
+  ];
+}
 export function discoverySession(
   store: Awaited<ReturnType<typeof openCatalog>>,
   inspect = inspectTask,
@@ -74,14 +82,7 @@ export function discoverySession(
   options?: ProviderOptions,
 ) {
   const watchFile = options && join(options.profile, "watch-v1.json");
-  function getWatches(): WatchRoot[] {
-    if (!watchFile || !existsSync(watchFile)) return [];
-    const data = JSON.parse(readFileSync(watchFile, "utf8"));
-    if (Array.isArray(data)) return watches.parse(data);
-    return [
-      watchRoot.parse({ location: folder.parse(data), enabled: true, minutes: 5, exclusions: [] }),
-    ];
-  }
+  const getWatches = () => readWatches(watchFile);
   function save(roots: WatchRoot[]) {
     if (!watchFile) throw Error();
     if (!roots.length) rmSync(watchFile, { force: true });

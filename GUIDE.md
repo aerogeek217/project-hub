@@ -56,6 +56,20 @@ For Git choose a working tree with its own .git directory. Use **Add folder** fo
 
 If a drive disconnects, keep working in the catalog. Reconnect it and refresh the locations. If you moved a directory or its identity changed, choose **Relink** and compare both paths. Confirm a different identity only if you recognize the replacement. **Detach** removes a link even while offline. Neither action changes external files. Back up the original files separately. Snapshots and exports can contain current and historical paths.
 
+## Move a project folder
+
+In the desktop app, open **Settings → Project locations → Add location**. Name the location, optionally check one or more statuses and choose an existing parent folder. Add up to 64 destinations on this device. Assign Active to two working drives to choose between them, or leave a destination unchecked for manual use. **Edit location** changes the name and status suggestions. Removing a destination leaves files and links in place.
+
+- **After a status change**, save the new status in Edit project. If a matching destination is configured, select the linked folder and destination. **Keep here** retains the status and leaves files alone. Imports, status definition changes and starting the app never initiate moves.
+- **On demand**, open the project and choose **Move** beside the desired linked location. Compare free space, select a destination and check the full path. The folder keeps its name. For a project spanning multiple folders, move each link separately.
+- **Before confirming**, back up the project files separately, close editors and stop sync. Check both paths in **Review move** and approve the native prompt. Keep the drives connected. If the destination name already exists, choose another parent. Hub does not merge folders.
+
+Use trusted, ordinary local folders. Hub rejects overlapping project links, nested saved roots, symbolic links, junctions, special files, detected nested mounts and cross-disk hard links. Scans stop beyond 256 levels or 500,000 entries. Resolve dependencies such as absolute paths in other tools yourself. Moving a linked folder updates its existing link and history. It does not rewrite project files, shortcut definitions or watch settings.
+
+On the same volume Hub renames the folder. Between volumes Hub checks space, copies files, verifies SHA-256 file contents and updates the link before removing unchanged originals. Permissions, timestamps and filesystem-specific metadata can differ. For projects requiring exact metadata, move them with a suitable external tool and choose **Relink**.
+
+**Interrupted move** — Open Settings → Project locations. Check both paths against your separate backup. A partial copy may exist alongside the original or cleanup may have stopped after the new link was saved. Preserve both until you know which files are complete. Use Relink if the catalog points at the wrong folder. **I checked both paths** dismisses the notice and re-enables moves. It never deletes or retries anything. Restoring a catalog backup or downgrading cannot reverse a physical move.
+
 ## Discover projects
 
 Choose **Discover** and select a trusted local folder. The browser uses sample folders only. Review matches from Git, code, electronics, CAD, readme and photo markers. If a limit is reached, scan a smaller folder. Results expire after thirty minutes. Close to discard unimported matches.
@@ -183,7 +197,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.17.2.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.18.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 
