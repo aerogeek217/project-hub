@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, open, opendir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { type Candidate, type Report, report, type Signal } from "../contracts/discovery";
+import { locationKeys } from "../core/locations";
 import { inspectLocation, validatePath } from "./locations";
 
 const markers: [RegExp, Signal][] = [
@@ -30,7 +31,11 @@ function identity(info: {
 }) {
   return [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(":");
 }
-export async function scan(root: string, exclusions: string[] = []): Promise<Report> {
+export async function scan(
+  root: string,
+  exclusions: string[] = [],
+  linked = new Set<string>(),
+): Promise<Report> {
   const base = await inspectLocation(root, "folder");
   const result: Report = { items: [], limited: false, skipped: 0 };
   const excluded = new Set(exclusions.map((name) => name.toLowerCase()));
@@ -50,6 +55,7 @@ export async function scan(root: string, exclusions: string[] = []): Promise<Rep
         continue;
       }
       visited.add(key);
+      const known = locationKeys(folder).some((k) => linked.has(k));
       const signals = new Set<Signal>();
       const images: Candidate["images"] = [];
       let git = false;
@@ -82,7 +88,7 @@ export async function scan(root: string, exclusions: string[] = []): Promise<Rep
             }
             if (folders.length < 10 && queue.length < 3000) queue.push([child, [...folders, name]]);
             else result.limited = true;
-          } else if (entry.isFile()) {
+          } else if (!known && entry.isFile()) {
             for (const [pattern, label] of markers) if (pattern.test(name)) signals.add(label);
             if (/\.(png|jpe?g|webp)$/i.test(name) && name.length <= 255) {
               const info = await lstat(child);
@@ -102,6 +108,10 @@ export async function scan(root: string, exclusions: string[] = []): Promise<Rep
         } catch {
           result.skipped++;
         }
+      }
+      if (known) {
+        result.skipped++;
+        continue;
       }
       let location = folder;
       if (git) {

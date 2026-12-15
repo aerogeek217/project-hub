@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
   type Definition,
@@ -12,7 +12,7 @@ import {
   statuses,
 } from "../../packages/contracts/preferences";
 import { stages } from "../../packages/contracts/work";
-import { configure } from "../../packages/core/preferences";
+import { configure, references } from "../../packages/core/preferences";
 import { demo } from "./catalog";
 import { Providers } from "./Providers";
 import { WatchSettings } from "./Watches";
@@ -53,11 +53,20 @@ export function Suggestions() {
     </>
   );
 }
-export function Mark({ rows, id }: { rows: Definition[]; id: string }) {
+export function Mark({
+  rows,
+  id,
+  prefix = "",
+}: {
+  rows: Definition[];
+  id: string;
+  prefix?: string;
+}) {
   const row = rows.find((r) => r.id === id);
   return (
     <>
       <i className="dot" style={{ background: row?.color }} />
+      {prefix}
       {row?.name ?? id}
     </>
   );
@@ -83,6 +92,7 @@ export function Settings({
   const [meaning, map] = useState("");
   const [busy, wait] = useState(false);
   const rows = p[tab];
+  const used = useMemo(() => references(projects), [projects]);
   const base = defaults();
   const meanings = tab === "stages" ? stages : tab === "statuses" ? statuses : [];
   const label = tab === "categories" || tab === "tags";
@@ -216,6 +226,7 @@ export function Settings({
                     type="button"
                     aria-label={`Remove ${r.name}`}
                     disabled={
+                      used.get(tab)?.has(r.id) ||
                       (!label && base[tab].some((x) => x.id === r.id)) ||
                       !!(field && p[field] === r.id)
                     }

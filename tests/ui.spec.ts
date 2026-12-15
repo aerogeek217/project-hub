@@ -853,3 +853,39 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   await click("Remove watch");
   await expect(page.getByLabel("Automatic scans")).toHaveCount(0);
 });
+
+test("single cover review keeps tree edits and renamed classification colors", async ({ page }) => {
+  await page.goto("/");
+  const d = page.getByRole("dialog");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Settings");
+  await click("Categories");
+  await d.getByLabel("Software color").fill("#8934ab");
+  await d.getByLabel("Name 1", { exact: true }).fill("Programs");
+  await click("Tags");
+  await expect(d.getByRole("button", { name: "Remove Audio" })).toBeDisabled();
+  await click("Save settings");
+  await click("Discover");
+  await click("Scan sample folders");
+  await d.getByRole("checkbox", { name: "Select folder Completed" }).check();
+  await d.locator(".plan-step").getByLabel("Status").selectOption("Completed");
+  await d.locator(".plan-step").getByLabel("Tags").fill("Imported");
+  await click("Apply to selection");
+  await d.getByRole("button", { name: /Orbit Planner/ }).click();
+  await expect(d.getByLabel("Tags")).toHaveValue("Imported");
+  await expect(d.getByLabel("Category")).toHaveValue("Programs");
+  await click("Preview · screenshot.png");
+  await click("Import selected project");
+  await expect(d).toContainText("Imported Orbit Planner");
+  await click("Close discovery");
+  await click("Completed 1");
+  await page
+    .getByRole("combobox", { name: "Category", exact: true })
+    .selectOption({ label: "Programs" });
+  await page.getByRole("button", { name: /Orbit Planner/ }).click();
+  await expect(d).toContainText("#Imported");
+  await expect(d.locator(".classification .dot").first()).toHaveCSS(
+    "background-color",
+    "rgb(137, 52, 171)",
+  );
+});

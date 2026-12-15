@@ -383,7 +383,7 @@ test("two watches retain independent exclusions, availability and reviewed metad
   const create = () =>
     discoverySession(
       db,
-      async (task) => (task.kind === "scan" ? scan(task.root, task.exclusions) : null),
+      async (task) => (task.kind === "scan" ? scan(task.root, task.exclusions, task.linked) : null),
       fetch,
       { profile },
     );
@@ -612,4 +612,21 @@ test("organization suggestions require their own permission and cannot race the 
   expect(both).toContainEqual({ kind: "tags", tags: ["Studio"] });
   expect(both).toContainEqual({ kind: "error", reason: "quota" });
   expect(calls).toBe(1);
+});
+
+test("linked projects do not consume the candidate budget or hide nested matches", async () => {
+  const root = temp();
+  const nested = join(root, "Nested");
+  mkdirSync(nested);
+  writeFileSync(join(root, "README.md"), "top");
+  writeFileSync(join(nested, "README.md"), "child");
+  const db = await openCatalog(":memory:");
+  try {
+    db.importCandidate(await inspectLocation(root, "folder"), { title: "Linked" });
+    const found = await scan(root, [], db.linkedKeys());
+    expect(found.items.map((i) => i.title)).toEqual(["Nested"]);
+    expect(found.skipped).toBe(1);
+  } finally {
+    db.close();
+  }
 });

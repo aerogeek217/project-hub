@@ -11,7 +11,7 @@ import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
 import { applyLaunch } from "../core/launches";
-import { applyLocation, updateList } from "../core/locations";
+import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
 import { preparePlan, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
@@ -208,33 +208,30 @@ export async function openCatalog(path: string) {
       if (input.cover) writeCover(path, next.cover, input.cover.jpeg);
       return next;
     }
-    function linkedLocations() {
-      const identities = new Set<string>(),
-        paths = new Set<string>();
-      function keys(r: Pick<Location, "platform" | "path" | "device" | "fileId">) {
-        return [
-          JSON.stringify([r.platform, r.device, r.fileId]),
-          JSON.stringify([r.platform, r.platform === "win32" ? r.path.toLowerCase() : r.path]),
-        ] as const;
-      }
+    function linkedKeys() {
+      const linked = new Set<string>();
       for (const row of db
         .prepare("SELECT platform,path,device,fileId FROM project_location")
         .iterate()) {
-        const [id, path] = keys({
+        const [id, path] = locationKeys({
           platform: String(row.platform),
           path: String(row.path),
           device: String(row.device),
           fileId: String(row.fileId),
         });
-        identities.add(id);
-        paths.add(path);
+        linked.add(id);
+        linked.add(path);
       }
+      return linked;
+    }
+    function linkedLocations() {
+      const linked = linkedKeys();
       return (r: Location, reserve = false) => {
-        const [id, path] = keys(r);
-        if (identities.has(id) || paths.has(path)) return true;
+        const [id, path] = locationKeys(r);
+        if (linked.has(id) || linked.has(path)) return true;
         if (reserve) {
-          identities.add(id);
-          paths.add(path);
+          linked.add(id);
+          linked.add(path);
         }
         return false;
       };
@@ -340,6 +337,7 @@ export async function openCatalog(path: string) {
           ).run(id, data.revision, JSON.stringify(operations.parse(data)));
         });
       },
+      linkedKeys,
       linkedLocations,
       importCandidate(r: Location, input: Selection) {
         return transaction(db, () => insertCandidate(r, input));

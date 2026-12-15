@@ -124,3 +124,5 @@ dialog.issues{width:min(1160px,96vw)}
 .issues table{margin-top:18px}
 .issues tbody tr:hover{background:#f7faf8}
 .issues .gate select{width:auto}
+.classification{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.classification span{overflow-wrap:anywhere}

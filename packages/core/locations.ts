@@ -69,3 +69,10 @@ export function applyLocation(
     history: [...current.history, item],
   });
 }
+
+export function locationKeys(r: Pick<Location, "platform" | "path" | "device" | "fileId">) {
+  return [
+    JSON.stringify([r.platform, r.device, r.fileId]),
+    JSON.stringify([r.platform, r.platform === "win32" ? r.path.toLowerCase() : r.path]),
+  ] as const;
+}

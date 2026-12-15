@@ -14,7 +14,7 @@ import { display } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
 import { cached, classify } from "../../packages/core/discovery";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
-import { Attributes, Collection, initial, metadata } from "./Collection";
+import { type Assignment, Attributes, Collection, metadata } from "./Collection";
 import { demo, discover, submit } from "./catalog";
 import { Config } from "./Settings";
 
@@ -137,9 +137,11 @@ export function DiscoveryView({
               ai={(run) => <ProviderChoice run={run} label="Organize selection" />}
               busy={setBusy}
               message={setMessage}
-              review={
+              review={(values, assign) =>
                 selected ? (
                   <Review
+                    values={values}
+                    assign={assign}
                     key={selected.location.id}
                     item={selected}
                     busy={setBusy}
@@ -175,11 +177,15 @@ export function DiscoveryView({
   );
 }
 function Review({
+  values,
+  assign,
   item,
   busy,
   message,
   add,
 }: {
+  values: Assignment;
+  assign: (v: Assignment) => void;
   item: Candidate;
   busy: (value: boolean) => void;
   message: (text: string) => void;
@@ -187,7 +193,7 @@ function Review({
 }) {
   const [title, setTitle] = useState(item.title);
   const prefs = useContext(Config);
-  const [values, assign] = useState(() => initial(prefs));
+
   const [suggestion, suggest] = useState("");
   const [cover, setCover] = useState<DraftCover>();
   async function preview(image: Candidate["images"][number]) {

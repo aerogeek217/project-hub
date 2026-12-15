@@ -17,9 +17,7 @@ export function withLabels(p: Preferences, projects: Project[]) {
   }
   return next;
 }
-export function configure(current: Preferences, input: unknown, projects: Project[]) {
-  const next = preferences.parse(input);
-  if (current.revision !== next.revision) throw new Conflict();
+export function references(projects: Project[]) {
   const used = new Map<Group, Set<string>>();
   for (const key of keys) used.set(key, new Set());
   function record(f: Fields) {
@@ -40,6 +38,12 @@ export function configure(current: Preferences, input: unknown, projects: Projec
       }
     }
   }
+  return used;
+}
+export function configure(current: Preferences, input: unknown, projects: Project[]) {
+  const next = preferences.parse(input);
+  if (current.revision !== next.revision) throw new Conflict();
+  const used = references(projects);
   for (const key of keys) {
     const existing = new Map(next[key].map((r) => [r.id, r]));
     for (const r of current[key]) {
