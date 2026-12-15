@@ -13,6 +13,7 @@ import { bound, latest, operate, phase, ready } from "../../packages/core/operat
 import { implementations, proposeTool } from "../../packages/core/tools";
 import { demo, demoOperations } from "./catalog";
 import { Evaluation } from "./Evaluation";
+import { Help } from "./Help";
 import { Teams } from "./Team";
 export type Send = (action: Action) => Promise<boolean>;
 export function OperationsView({
@@ -52,9 +53,9 @@ export function OperationsView({
         warn(
           {
             invalid: "Unavailable operation. Check the definition, pins and limits.",
-            conflict: "State changed or duplicate version. Reload operations.",
+            conflict: "State changed or duplicate version. Reload tools and runs.",
             denied: "Approval declined, expired or unavailable.",
-            storage: "Unable to save. Reload operations.",
+            storage: "Unable to save. Reload tools and runs.",
           }[result.reason],
         );
         return false;
@@ -88,11 +89,17 @@ export function OperationsView({
           disabled={busy}
           onClick={() => send({ type: "read" })}
         >
-          Reload operations
+          Reload tools and runs
         </button>
       </div>
-      <h2>{project.title} · Operations</h2>
-      <nav aria-label="Operations">
+      <h2>
+        {project.title} · Tools &amp; runs{" "}
+        <Help label="About tools and runs">
+          Validate local tools, start workflows, approve individual steps and review results.
+          Evaluation compares runs. Team manages participants.
+        </Help>
+      </h2>
+      <nav aria-label="Tools and runs">
         {["Tools", "Runs", "Evaluation", "Team"].map((t) => (
           <button key={t} type="button" aria-pressed={tab === t} onClick={() => view(t)}>
             {t}
@@ -117,11 +124,13 @@ export function OperationsView({
             <Evaluation data={data} send={send} />
           ) : tab === "Tools" ? (
             <>
-              <h3>Tool registry</h3>
-              <p>
-                Review a generated recipe or paste a manifest. Only built-in calculations can run.
-                Imported claims grant no access.
-              </p>
+              <h3>
+                Tool registry{" "}
+                <Help label="About tool recipes">
+                  Start with a generated recipe or paste a manifest. Only built-in calculations can
+                  run. Imported claims grant no access.
+                </Help>
+              </h3>
               <div className="actions">
                 {(["words", "characters"] as const).map((kind) => (
                   <button

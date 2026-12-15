@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Discovery, WatchRoot } from "../../packages/contracts/discovery";
 import { discover } from "./catalog";
+import { Help } from "./Help";
 
 function summary(root: WatchRoot) {
   const last = root.last;
@@ -84,16 +85,18 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
   return (
     <fieldset className="workspace-body reading" disabled={busy}>
       <div className="row">
-        <h3>Watched folders</h3>
+        <h3>
+          Watched folders{" "}
+          <Help label="About watched folders">
+            Hub scans while the portfolio is open. Review matches before importing. Use the folder
+            menu during review to save or reset rules for each location.
+          </Help>
+        </h3>
         <button className="soft" type="button" onClick={() => run({ action: "watch" })}>
           Add folder
         </button>
       </div>
-      <p>
-        Scan local folders while the portfolio is open. Review matches before importing. Settings
-        for each location are saved separately. Use Rescan and review to save or reset rules from a
-        folder’s menu.
-      </p>
+
       <small role="status">{busy ? "Checking…" : message}</small>
       {roots.map((r) => {
         const id = r.location.id;

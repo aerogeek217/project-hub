@@ -35,6 +35,19 @@ function index(rows: Directory[]) {
   return { nodes, roots };
 }
 
+// Keep independent project matches reachable, even below an already linked project.
+function unlinked(rows: Directory[]) {
+  const hidden = new Map<string, string | undefined>();
+  const visible: Directory[] = [];
+  for (const row of rows) {
+    const inside = !!row.parent && hidden.has(row.parent);
+    const parent = inside && row.parent ? hidden.get(row.parent) : row.parent;
+    if (row.linked || (inside && row.state === "Contents")) {
+      hidden.set(row.location.id, parent);
+    } else visible.push(inside ? { ...row, parent } : row);
+  }
+  return visible;
+}
 function selectable(row: Directory) {
   return !row.linked && row.state !== "Ignored" && row.state !== "Limited";
 }
@@ -82,7 +95,12 @@ export const ImportTree = memo(function ImportTree({
   watched,
   undo,
 }: Props) {
-  const { nodes, roots } = useMemo(() => index(rows), [rows]);
+  const [showLinked, reveal] = useState(false);
+  const linked = rows.filter((r) => r.linked).length;
+  const { nodes, roots } = useMemo(
+    () => index(showLinked ? rows : unlinked(rows)),
+    [rows, showLinked],
+  );
   const [filter, search] = useState("");
   const [depth, expand] = useState(-1);
   const [opened, setOpen] = useState(new Map<string, boolean>());
@@ -145,7 +163,7 @@ export const ImportTree = memo(function ImportTree({
     const folder = row.state === "Container";
     const project = row.state === "Project";
     const ignored = row.state === "Ignored";
-    if ((ignored && !showExcluded) || (row.linked && !children.length)) return null;
+    if (ignored && !showExcluded) return null;
     const total = projects.length;
     const count = projects.filter((p) => picked.has(p)).length;
     const group = folder && total > 0;
@@ -341,12 +359,37 @@ export const ImportTree = memo(function ImportTree({
           />
           Show excluded ({excluded})
         </label>
-        {watched && roots[0] && (
+        {linked > 0 && (
+          <label className="gate">
+            <input
+              type="checkbox"
+              checked={showLinked}
+              onChange={(e) => {
+                reveal(e.target.checked);
+                if (e.target.checked) {
+                  const next = new Map(opened);
+                  const all = index(rows);
+                  for (const r of rows)
+                    if (r.linked) {
+                      let parent = r.parent;
+                      while (parent) {
+                        next.set(parent, true);
+                        parent = all.nodes.get(parent)?.row.parent;
+                      }
+                    }
+                  setOpen(next);
+                }
+              }}
+            />{" "}
+            Show linked ({linked})
+          </label>
+        )}
+        {watched && rows[0] && (
           <button
             className="text-link"
             type="button"
             onClick={() => {
-              if (roots[0]) void adjust({ action: "resetBoundaries", id: roots[0].id });
+              if (rows[0]) void adjust({ action: "resetBoundaries", id: rows[0].location.id });
             }}
           >
             Reset watch rules

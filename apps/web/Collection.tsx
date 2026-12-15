@@ -11,6 +11,7 @@ import {
 import { display, labelIds, type Preferences } from "../../packages/contracts/preferences";
 import { classify } from "../../packages/core/discovery";
 import { demo, discover } from "./catalog";
+import { Help } from "./Help";
 import { ImportTree, retainedChecks } from "./ImportTree";
 import { Labels } from "./Labels";
 import { Config, Mark, Options } from "./Settings";
@@ -204,7 +205,12 @@ export function Collection({
           {!reviewing && !focus && !!chosen.length && (
             <>
               <div className="plan-step">
-                <b>Apply to {chosen.length} selected</b>
+                <b>
+                  Apply to {chosen.length} selected{" "}
+                  <Help label="About bulk edits">
+                    Blank fields keep each project’s values. Review individual assignments below.
+                  </Help>
+                </b>
                 <Attributes bulk values={bulk} change={(patch) => fill({ ...bulk, ...patch })} />
                 <div className="row">
                   {pending ? (
@@ -212,7 +218,7 @@ export function Collection({
                       Discard bulk edits
                     </button>
                   ) : (
-                    <small>Blank fields keep each project’s values.</small>
+                    <span />
                   )}
                   <button
                     className="primary"
@@ -400,22 +406,17 @@ export function Collection({
                     ? "Ready to organize"
                     : "No remaining matches"}
               </h3>
-              {checked.size > 0 && (
+              {(items.length > 0 || checked.size > 0) && (
                 <p>
-                  Choose <b>Bulk actions</b> to classify these folders or exclude them from import.
+                  {checked.size
+                    ? "Use Bulk actions to classify or exclude folders."
+                    : "Check projects to import or click a name to preview."}
+                  <Help label="How to select projects">
+                    Check a folder to include all its projects. Right-click or use the folder menu
+                    to exclude a branch, correct a match or make immediate children projects.
+                  </Help>
                 </p>
               )}
-              <p>
-                Check the projects to import. Check a folder to select all projects under it, or
-                click a project for a cover preview.
-              </p>
-              <p>
-                Use the <b>•••</b> menu or right-click to correct a folder or exclude a branch.
-              </p>
-              <p>
-                For a folder of projects, choose <b>Make immediate children projects</b> to group
-                each child with its contents.
-              </p>
             </div>
           )}
         </div>

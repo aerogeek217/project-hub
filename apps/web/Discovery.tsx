@@ -487,7 +487,7 @@ function ProviderChoice({
       ? info.settings.covers
       : info.settings.categories || info.settings.tags)
   )
-    return <small>Optional AI is off. Manage it in Settings → AI providers.</small>;
+    return null;
   return (
     <details>
       <summary>Optional AI · {label}</summary>
