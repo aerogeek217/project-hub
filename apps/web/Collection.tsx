@@ -6,11 +6,12 @@ import {
   type Discovery,
   discovery,
   type Provider,
+  type Report,
 } from "../../packages/contracts/discovery";
 import { display, labelIds, type Preferences } from "../../packages/contracts/preferences";
 import { classify } from "../../packages/core/discovery";
 import { demo, discover } from "./catalog";
-import { ImportTree } from "./ImportTree";
+import { ImportTree, retainedChecks } from "./ImportTree";
 import { Labels } from "./Labels";
 import { Config, Mark, Options } from "./Settings";
 
@@ -91,7 +92,7 @@ export function Collection({
 }: {
   rows: Directory[];
   watched: boolean;
-  update: (cmd: Discovery) => Promise<boolean>;
+  update: (cmd: Discovery) => Promise<Report | undefined>;
   items: Candidate[];
   focus?: Candidate;
   review: (values: Assignment, assign: (v: Assignment) => void) => ReactNode;
@@ -143,7 +144,8 @@ export function Collection({
   );
   const adjust = useCallback(
     async (cmd: Discovery) => {
-      if (!(await update(cmd))) return false;
+      const report = await update(cmd);
+      if (!report) return false;
       history((n) =>
         cmd.action !== "arrange"
           ? 0
@@ -151,12 +153,12 @@ export function Collection({
             ? Math.max(n - 1, 0)
             : Math.min(n + 1, 100),
       );
-      set(new Set());
-      fill(blank);
-      if (!reviewing) go();
+      const next = retainedChecks(report.directories ?? [], checked);
+      set(next);
+      if (!report.items.some((item) => next.has(item.location.id))) fill(blank);
       return true;
     },
-    [update, reviewing],
+    [update, checked],
   );
   function apply(patch: (i: number) => Partial<Assignment>, targets = chosen) {
     const next = new Map(changes);

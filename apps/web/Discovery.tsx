@@ -65,7 +65,7 @@ export function DiscoveryView({
       const result = await discover(cmd);
       if (result.kind !== "scan") {
         setMessage(failure(result));
-        return false;
+        return;
       }
       setReport(result.report);
       setSelected(undefined);
@@ -80,7 +80,7 @@ export function DiscoveryView({
                 : "Decision saved on this device."
               : "Review updated. Import still requires approval.",
       );
-      return true;
+      return result.report;
     } finally {
       setBusy(false);
     }

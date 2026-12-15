@@ -35,6 +35,23 @@ function index(rows: Directory[]) {
   return { nodes, roots };
 }
 
+function selectable(row: Directory) {
+  return !row.linked && row.state !== "Ignored" && row.state !== "Limited";
+}
+
+export function retainedChecks(rows: Directory[], picked: Set<string>) {
+  const next = new Set<string>();
+  if (!picked.size) return next;
+  for (const { id, row, projects } of index(rows).nodes.values()) {
+    if (!picked.has(id) || !selectable(row)) continue;
+    // A newly promoted child can make a previously selected group partial.
+    // Keep the checked descendants, but never target that entire group in bulk.
+    if (row.state === "Container" && projects.some((p) => !picked.has(p))) continue;
+    next.add(id);
+  }
+  return next;
+}
+
 interface Props {
   rows: Directory[];
   picked: Set<string>;
@@ -177,7 +194,7 @@ export const ImportTree = memo(function ImportTree({
           ) : (
             <span />
           )}
-          {ignored || row.linked || row.state === "Limited" ? (
+          {!selectable(row) ? (
             <span />
           ) : (
             <input
