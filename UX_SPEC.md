@@ -41,3 +41,7 @@ Network and provider failures stay local to the requesting feature. Never block 
 ## Project operations
 
 Tools exposes quarantine, validation evidence and activation. Runs shows bound inputs before approval, checkpoints, failed dependencies, cancellation and recovery. Evaluation compares two versions with failed examples. Team shows scoped grants, remaining budget, handoff, override, revocation and owner-only issue creation with a chronological audit.
+
+## Collection controls
+
+The header opens Issues and Settings. Issues filters a projection of project work and reuses the editor and inspector. Settings separates catalog definitions from device-specific providers and watches. Discovery keeps selections separate from draft assignments. A checked folder selects descendants, a mixed box indicates partial selection, and Only narrows the checked set. Preview editable assignments before import. Provider suggestions are optional, reviewed and never move files.

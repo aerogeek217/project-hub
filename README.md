@@ -31,14 +31,21 @@ Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or
 
 ![Pocket Synth board with six issues across To do, Doing, Review and Done, alongside the selected issue](docs/screenshots/work.png)
 
-*Screenshots show the running browser demo with synthetic projects.*
+*Portfolio, discovery and Issues screenshots use synthetic browser demo projects. The provider settings example uses a simulated desktop connection.*
 
 ## Work with your own tools
 
 - **Coding agents** can use the [CLI or MCP bridge](CLIENTS.md) with a time-limited grant. Plan in your harness. Agents check for existing issues, claim work, record progress and submit evidence for review. You mark work done.
 - **Git** shows the configured remote and local changes. Compare the tracked branch with GitHub on demand, including private repositories with an optional read-only token.
 - **Shortcuts** open a Windows application you choose, optionally with one linked folder. Every launch requires confirmation.
-- **Optional AI** can suggest categories or design a cover pattern using OpenAI or Claude. Each paid request requires approval. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).
+- **Optional AI** can suggest categories, group related projects with tags or design a cover pattern using OpenAI or Claude. Each paid request requires approval. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).
+
+<details>
+<summary>See provider permissions and daily limits</summary>
+
+![Provider settings with separate permissions, usage and key management](docs/screenshots/providers.png)
+
+</details>
 
 ## Try it on Windows
 

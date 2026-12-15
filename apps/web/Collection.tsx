@@ -126,7 +126,7 @@ export function Collection({
   imported: (ids: Set<string>, projects: import("../../packages/contracts").Project[]) => void;
   busy: (v: boolean) => void;
   message: (s: string) => void;
-  ai: (run: (provider: Provider) => Promise<void>) => ReactNode;
+  ai: (run: (provider: Provider, feature?: "tags" | "categories") => Promise<void>) => ReactNode;
 }) {
   const p = useContext(Config);
   const root = useMemo(() => tree(items), [items]);
@@ -312,21 +312,34 @@ export function Collection({
             </div>
             {!demo &&
               (chosen.length <= 25 ? (
-                ai(async (provider) => {
+                ai(async (provider, feature) => {
                   busy(true);
                   const result = await discover({
                     action: "group",
+                    feature,
                     provider,
                     ids: chosen.map((i) => i.location.id),
                   });
-                  if (result.kind === "group") {
+                  if (result.kind === "tags") {
+                    apply((i) => {
+                      const item = chosen[i];
+                      const tags = item ? row(item).tags : "";
+                      const value = result.tags[i] ?? "";
+                      return {
+                        tags: tags
+                          .split(",")
+                          .some((t) => t.trim().toLowerCase() === value.toLowerCase())
+                          ? tags
+                          : [tags, value].filter(Boolean).join(", "),
+                      };
+                    });
+                    message("Review suggested tags before importing.");
+                  } else if (result.kind === "group") {
                     apply((i) => ({ categories: result.categories[i] ?? "" }));
                     message("Review AI suggestions before importing.");
                   } else
                     message(
-                      result.kind === "error"
-                        ? `Category request · ${result.reason}`
-                        : "No suggestions.",
+                      result.kind === "error" ? `AI request · ${result.reason}` : "No suggestions.",
                     );
                   busy(false);
                 })

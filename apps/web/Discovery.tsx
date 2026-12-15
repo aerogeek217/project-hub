@@ -2,7 +2,7 @@ import { FolderSearch, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { DiscoveryResult, Project } from "../../packages/contracts";
 import { change } from "../../packages/contracts";
-import type { Provider } from "../../packages/contracts/discovery";
+import type { AIState, Provider } from "../../packages/contracts/discovery";
 import {
   type Candidate,
   type Discovery,
@@ -19,6 +19,7 @@ import { demo, discover, submit } from "./catalog";
 import { Config } from "./Settings";
 
 const messages = {
+  disabled: "Enable this feature in Settings → AI providers.",
   quota: "Daily limit reached. Try again tomorrow (UTC).",
   provider: "Provider rejected the request. Check the key, model access and balance.",
   credential: "Copy a matching API key or a fine-grained GitHub token first.",
@@ -133,7 +134,7 @@ export function DiscoveryView({
                   items: report.items.filter((i) => !ids.has(i.location.id)),
                 });
               }}
-              ai={(run) => <ProviderChoice run={run} label="Suggest categories" />}
+              ai={(run) => <ProviderChoice run={run} label="Organize selection" />}
               busy={setBusy}
               message={setMessage}
               review={
@@ -418,16 +419,35 @@ function ProviderChoice({
   run,
   label,
 }: {
-  run: (provider: Provider) => Promise<void>;
+  run: (provider: Provider, feature?: "categories" | "tags") => Promise<void>;
   label: string;
 }) {
   const [provider, select] = useState<Provider>("OpenAI");
+  const [info, set] = useState<AIState>();
+  useEffect(() => {
+    void discover({ action: "ai" }).then((value) => {
+      if (value.kind === "ai") {
+        set(value);
+        select(value.settings.preferred);
+      }
+    });
+  }, []);
+  if (
+    !info?.settings.enabled ||
+    !(label === "Preview cover"
+      ? info.settings.covers
+      : info.settings.categories || info.settings.tags)
+  )
+    return <small>Optional AI is off. Manage it in Settings → AI providers.</small>;
   return (
     <details>
       <summary>Optional AI · {label}</summary>
       <p>
-        Copy your API key first. Confirmation sends the displayed input, reads and clears your
-        clipboard and may incur charges. Clipboard history may retain the key.
+        {info.settings[provider].model} ·{" "}
+        {info.stored[provider]
+          ? "Uses your saved key."
+          : "Copy a matching API key first. Hub clears recognized keys, but clipboard history may retain a copy."}{" "}
+        Confirmation sends the reviewed input and may incur charges.
       </p>
       <select
         aria-label="Provider"
@@ -437,9 +457,26 @@ function ProviderChoice({
         <option>OpenAI</option>
         <option>Claude</option>
       </select>
-      <button type="button" onClick={() => run(provider)}>
-        {label}
-      </button>
+      <div className="actions">
+        {label === "Preview cover" ? (
+          <button type="button" onClick={() => run(provider)}>
+            {label}
+          </button>
+        ) : (
+          <>
+            {info.settings.categories && (
+              <button type="button" onClick={() => run(provider, "categories")}>
+                Suggest categories
+              </button>
+            )}
+            {info.settings.tags && (
+              <button type="button" onClick={() => run(provider, "tags")}>
+                Suggest tags
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </details>
   );
 }

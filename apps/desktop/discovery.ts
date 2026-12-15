@@ -20,7 +20,7 @@ import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import type { openCatalog } from "../../packages/sqlite";
-import { ask, saveSetting } from "./housekeeping";
+import { ask, controlAI, type ProviderOptions, saveSetting } from "./housekeeping";
 
 type Task =
   { kind: "scan"; root: string; exclusions?: string[] } | { kind: "status"; location: Location };
@@ -53,7 +53,7 @@ export function discoverySession(
   store: Awaited<ReturnType<typeof openCatalog>>,
   inspect = inspectTask,
   request: typeof fetch = fetch,
-  options?: { profile: string; key?: () => string | Promise<string> },
+  options?: ProviderOptions,
 ) {
   const watchFile = options && join(options.profile, "watch-v1.json");
   function getWatches(): WatchRoot[] {
@@ -103,6 +103,16 @@ export function discoverySession(
     const cancel = { kind: "error", reason: "cancelled" } as const;
     const changed = { kind: "error", reason: "changed" } as const;
     try {
+      if (
+        cmd.action === "ai" ||
+        cmd.action === "saveAI" ||
+        cmd.action === "storeKey" ||
+        cmd.action === "removeKey" ||
+        cmd.action === "testAI"
+      ) {
+        if (!options) return { kind: "error", reason: "unsafe" };
+        return await controlAI(cmd, options, p, request);
+      }
       const empty = {
         kind: "watch",
         path: null,
@@ -275,6 +285,7 @@ export function discoverySession(
             options,
             p,
             request,
+            cmd.feature,
           );
         }
         const rows = chosen.map(({ location, title }, i) => ({

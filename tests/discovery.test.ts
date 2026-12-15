@@ -285,10 +285,11 @@ test("remote metadata follows upstream without leaking URLs or reading includes"
 });
 
 test("one-shot housekeeping sends only reviewed inputs and rejects unsafe output", async () => {
-  const { ask } = await import("../apps/desktop/housekeeping");
+  const { ask, initialAI, saveSetting } = await import("../apps/desktop/housekeeping");
   let calls = 0;
   const options = { profile: temp(), key: () => `sk-${"x".repeat(25)}` };
   const p = { authorize() {}, confirm: async () => false };
+  saveSetting(join(options.profile, "housekeeping.json"), { ...initialAI(), enabled: true });
   const send: typeof fetch = async (url, init) => {
     calls++;
     expect(url).toBe("https://api.openai.com/v1/responses");
@@ -466,4 +467,149 @@ test("a large batch rolls back late conflicts and retains links after reopening"
   } finally {
     again.close();
   }
+});
+
+test("housekeeping stores only sealed keys, enforces permissions and accounts for failures", async () => {
+  const profile = temp(),
+    db = await openCatalog(join(profile, "catalog.sqlite"));
+  const p = { authorize() {}, confirm: async () => true, choose: async () => undefined };
+  let secret = `sk-${"A".repeat(28)}`;
+  const sealed = new Map<string, string>();
+  const vault = {
+    async encrypt(value: string) {
+      const id = crypto.randomUUID();
+      sealed.set(id, value);
+      return Buffer.from(id);
+    },
+    async decrypt(bytes: Buffer) {
+      return sealed.get(bytes.toString()) ?? "";
+    },
+  };
+  const project = db.save({
+    version: 2,
+    requestId: crypto.randomUUID(),
+    expectedRevision: 0,
+    fields: { title: "Lamp" },
+  });
+  const design = { action: "design", provider: "OpenAI", projectId: project.id, revision: 1 };
+  let calls = 0,
+    reads = 0;
+  const create = () =>
+    discoverySession(
+      db,
+      undefined,
+      async (url, init) => {
+        calls++;
+        expect(init?.redirect).toBe("error");
+        expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${secret}`);
+        if (init?.method === "GET") {
+          expect(String(url)).toBe("https://api.openai.com/v1/models/model-1");
+          return Response.json({ id: "model-1" });
+        }
+        if (calls === 3) throw Error(secret);
+        return Response.json({
+          usage: { input_tokens: 100, output_tokens: 30 },
+          output: [
+            { content: [{ type: "output_text", text: '{"tone":"marine","shape":"grid"}' }] },
+          ],
+        });
+      },
+      {
+        profile,
+        key: () => {
+          reads++;
+          return secret;
+        },
+        vault,
+      },
+    );
+  try {
+    const call = create();
+    const state = await call({ action: "ai" }, p);
+    if (state.kind !== "ai") throw Error("No provider controls");
+    const prefs = state.settings;
+    expect(await call(design, p)).toMatchObject({ reason: "disabled" });
+    const save = { action: "storeKey", provider: "OpenAI" };
+    expect(await call({ ...save, key: secret }, p)).toMatchObject({ reason: "invalid" });
+    expect(await call(save, { ...p, confirm: async () => false })).toMatchObject({
+      reason: "cancelled",
+    });
+    expect(reads).toBe(0);
+    expect(await call(save, p)).toMatchObject({ stored: { OpenAI: true } });
+    secret = `sk-${"B".repeat(28)}`;
+    expect(await call(save, p)).toMatchObject({ stored: { OpenAI: true } });
+    const restarted = create();
+    prefs.enabled = true;
+    prefs.covers = false;
+    prefs.OpenAI.model = "model-1";
+    prefs.OpenAI.input = 1;
+    prefs.OpenAI.output = 1;
+    prefs.dailyCents = 1;
+    await restarted({ action: "saveAI", settings: prefs }, p);
+    expect(await restarted(design, p)).toMatchObject({ reason: "disabled" });
+    expect(calls).toBe(0);
+    prefs.covers = true;
+    await restarted({ action: "saveAI", settings: prefs }, p);
+    expect(await restarted({ action: "testAI", provider: "OpenAI" }, p)).toMatchObject({
+      kind: "ai",
+    });
+    expect(await restarted(design, p)).toMatchObject({ kind: "design" });
+    const state2 = await restarted({ action: "ai" }, p);
+    expect(state2).toMatchObject({ usage: { count: 1, input: 100, output: 30, micros: 130 } });
+    const failure = await restarted(design, p);
+    expect(failure).toMatchObject({ kind: "error" });
+    expect(await restarted(design, p)).toMatchObject({ reason: "quota" });
+    expect([reads, calls]).toEqual([2, 3]);
+    expect(JSON.stringify([state2, failure])).not.toContain(secret);
+    const { saveBackup } = await import("../packages/sqlite/recovery");
+    const { exportCatalog } = await import("../packages/sqlite/export");
+    const backup = await saveBackup(join(profile, "catalog.sqlite"));
+    const out = temp();
+    await exportCatalog(profile, join(out, "export"));
+    const { readdirSync } = await import("node:fs");
+    for (const dir of [profile, backup, join(out, "export")])
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isFile())
+          expect(readFileSync(join(dir, entry.name)).includes(secret)).toBe(false);
+      }
+    expect(readdirSync(backup)).not.toContain("OpenAI.sealed.json");
+    expect(readdirSync(join(out, "export"))).not.toContain("OpenAI.sealed.json");
+    expect(await restarted({ action: "removeKey", provider: "OpenAI" }, p)).toMatchObject({
+      stored: { OpenAI: false },
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test("organization suggestions require their own permission and cannot race the daily cap", async () => {
+  const { ask, initialAI, saveSetting } = await import("../apps/desktop/housekeeping");
+  const options = { profile: temp(), key: () => `sk-ant-${"z".repeat(28)}` };
+  const settings = { ...initialAI(), enabled: true, attempts: 1, tags: false };
+  const file = join(options.profile, "housekeeping.json");
+  saveSetting(file, settings);
+  let calls = 0;
+  const send: typeof fetch = async (url, init) => {
+    calls++;
+    expect(url).toBe("https://api.anthropic.com/v1/messages");
+    expect(new Headers(init?.headers).get("x-api-key")).toBe(options.key());
+    expect(JSON.parse(String(init?.body)).system).toContain("organization tag");
+    return Response.json({ content: [{ type: "text", text: '["Studio"]' }] });
+  };
+  const run = () =>
+    ask(
+      "Claude",
+      [{ title: "Lamp", signals: ["CAD"] }],
+      options,
+      { authorize() {}, confirm: async () => true },
+      send,
+      "tags",
+    );
+  expect(await run()).toMatchObject({ reason: "disabled" });
+  expect(calls).toBe(0);
+  saveSetting(file, { ...settings, tags: true });
+  const both = await Promise.all([run(), run()]);
+  expect(both).toContainEqual({ kind: "tags", tags: ["Studio"] });
+  expect(both).toContainEqual({ kind: "error", reason: "quota" });
+  expect(calls).toBe(1);
 });
