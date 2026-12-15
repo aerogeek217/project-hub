@@ -13,7 +13,7 @@ A local-first Windows workspace for projects spread across folders, drives and G
 3. Check projects or whole folders to import. Apply status, priority, categories and tags. **Review import** shows only checked projects, including any hidden by search.
 4. Use **Settings → Watched folders** to manage multiple local roots, scan intervals and exclusions. You decide what gets added.
 
-Your files stay where they are. Each project can link to multiple folders. If a drive goes missing, the project stays in the catalog and you can relink it later.
+Import leaves your files in place. Each project can link to multiple folders. If a drive goes missing, the project stays in the catalog and you can relink it later.
 
 <details>
 <summary>See the folder tree and import review</summary>
@@ -21,6 +21,21 @@ Your files stay where they are. Each project can link to multiple folders. If a 
 ![Correcting the Desk Lamp project and its nested folders in the import tree](docs/screenshots/import-actions.png)
 
 ![Reviewing assignments for two projects in the Completed folder](docs/screenshots/discovery.png)
+
+</details>
+
+## Move a project between disks
+
+In the desktop app, open **Settings → Project locations** to name destinations and choose the statuses that suggest them. For example, assign Active to two working drives and Completed to an archive. A status change offers a move you can decline. For manual balancing, open **Linked locations → Move**, compare free space and review both paths. Each folder move requires separate confirmation.
+
+<details>
+<summary>See project locations and a manual move</summary>
+
+![Two working drives and an archive with status suggestions](docs/screenshots/places.png)
+
+![Choosing a different drive for a linked project folder](docs/screenshots/move.png)
+
+These examples use a simulated desktop connection. Read the [move and recovery guide](GUIDE.md#move-a-project-folder) before transferring files.
 
 </details>
 

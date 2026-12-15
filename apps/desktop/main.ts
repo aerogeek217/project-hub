@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,6 +16,7 @@ import { change, coverKey, type Result, type WorkResult } from "../../packages/c
 import { access } from "../../packages/contracts/clients";
 import { report } from "../../packages/contracts/discovery";
 import { draftRequest } from "../../packages/contracts/inference";
+import { moveCommand } from "../../packages/contracts/moves";
 import { operationRequest } from "../../packages/contracts/operations";
 import { type PlanningResult, planningCommand } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
@@ -34,6 +35,7 @@ import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
 import { discoverySession, inspectTask } from "./discovery";
 import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
+import { moveSession } from "./moves";
 
 const smoke = process.argv.includes("--smoke");
 app
@@ -88,6 +90,47 @@ app
       )
         throw Error("Invalid caller");
     }
+    const profile = app.getPath("userData");
+    const destinations = moveSession(store, profile);
+    let moving = false;
+    win.on("close", (event) => {
+      if (moving) event.preventDefault();
+    });
+    ipcMain.handle("portfolio:destinations", async (event, ...args) => {
+      authorize(event);
+      const parsed = moveCommand.safeParse(args[0]);
+      if (smoke || args.length !== 1 || !parsed.success)
+        return { kind: "error", reason: "invalid" };
+      if (moving) return { kind: "error", reason: "busy" };
+      moving = parsed.data.action === "move";
+      try {
+        return await destinations(parsed.data, {
+          authorize: () => authorize(event),
+          async choose() {
+            const picked = await dialog.showOpenDialog(win, {
+              title: "Choose a parent folder for projects",
+              properties: ["openDirectory", "dontAddToRecent"],
+            });
+            authorize(event);
+            return picked.canceled ? undefined : picked.filePaths[0];
+          },
+          async confirm(message, detail) {
+            const answer = await dialog.showMessageBox(win, {
+              type: "warning",
+              message,
+              detail,
+              buttons: ["Cancel", "Move folder"],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            authorize(event);
+            return answer.response === 1;
+          },
+        });
+      } finally {
+        if (parsed.data.action === "move") moving = false;
+      }
+    });
     const shortcuts = shortcutSession(app.getPath("userData"), store.get);
     ipcMain.handle("portfolio:shortcut", async (event, ...args) => {
       authorize(event);
@@ -404,6 +447,14 @@ app
       });
     });
     await win.loadFile(page);
+    if (!smoke && existsSync(join(profile, "pending-move-v1.json"))) {
+      await dialog.showMessageBox(win, {
+        type: "warning",
+        message: "Check an unfinished project move",
+        detail:
+          "Open Settings → Project locations to review the original and destination paths before moving more folders. No cleanup will run automatically.",
+      });
+    }
     if (smoke) {
       const ok = await win.webContents.executeJavaScript(
         `(async()=>{for(let i=0;i<100;i++){if(document.querySelector('[data-empty="local"]')){
@@ -419,6 +470,7 @@ app
         const draft=await window.portfolio.draft({task:"resume",model:"fake",sources:["brief"],projectId:project.id,expectedRevision:3})
         const idea=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:0,action:{type:"idea",title:"Idea",category:"General",prompt:"",text:"Plan"}})
         const skill=await window.portfolio.plan({requestId:crypto.randomUUID(),expected:1,action:{type:"publish",kind:"Skill",content:{title:"Test",purpose:"Inspect",steps:[{gate:true,instruction:"Check",evidence:"Notes"}]}}})
+        if((await window.portfolio.destinations({action:"move",path:"."})).reason!=="invalid")return false
         if((await window.portfolio.discover({action:"scan",root:"."})).reason!=="invalid")return false
         return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,

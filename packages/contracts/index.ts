@@ -154,9 +154,17 @@ export const discoveryResult = z.discriminatedUnion("kind", [
 ]);
 export type DiscoveryResult = z.infer<typeof discoveryResult>;
 
+import { listing, type MoveCommand, moveError } from "./moves";
 import type { OperationRequest, OperationResult } from "./operations";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
+export const moveResult = z.discriminatedUnion("kind", [
+  listing,
+  z.strictObject({ kind: z.literal("moved"), project, cleanupPending: z.boolean() }),
+  z.strictObject({ kind: z.literal("error"), reason: moveError }),
+]);
+export type MoveResult = z.infer<typeof moveResult>;
 export interface Portfolio {
+  destinations(input: MoveCommand): Promise<MoveResult>;
   preferences(input?: Preferences): Promise<Preferences>;
   shortcut(input: Shortcut): Promise<ShortcutResult>;
   operate(input: OperationRequest): Promise<OperationResult>;

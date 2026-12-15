@@ -10,6 +10,7 @@ import { Draft } from "./Draft";
 import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
+import { MoveDialog } from "./Moves";
 import { OperationsView } from "./Operations";
 import { type Destination, Planning } from "./Planning";
 import { Queue } from "./Queue";
@@ -239,6 +240,7 @@ function App() {
   const [query, search] = useState("");
   const [status, filter] = useState("All");
   const [grid, setGrid] = useState(true);
+  const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState(false);
   const [backup, setBackup] = useState("");
   function close() {
@@ -565,11 +567,20 @@ function App() {
             refresh={setProjects}
           />
         )}
+        {suggestMove && (
+          <MoveDialog
+            project={suggestMove}
+            close={() => suggest(undefined)}
+            update={(p) => setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)))}
+          />
+        )}
         {editing ? (
           <Editor
             project={selected}
             close={close}
             saved={(p) => {
+              if (!demo && selected && selected.status !== p.status && p.locations.length)
+                suggest(p);
               setProjects((old) => [p, ...(old ?? []).filter((item) => item.id !== p.id)]);
               reset();
               close();

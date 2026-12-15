@@ -86,3 +86,9 @@ The desktop can send selected folder names and markers or a project title to api
 ## Stored provider credentials
 
 Only Windows desktop offers persistent API keys. Native consent authorizes clipboard import into Electron safeStorage for the current Windows user. Keep the application profile private, including Local State, sealed files and usage data. Project Hub snapshots and exports omit those files. Same-user software can still access OS-protected secrets. Removing a saved key does not revoke it. Revoke exposed keys at the provider. Use **Settings → AI providers** to disable external AI requests. Connection tests disclose the configured model ID and credential to the selected provider after confirmation. Prices are estimates. Set provider-side billing limits. See [ADR 0020](docs/adr/0020-provider-settings.md).
+
+## User-approved project moves
+
+B21 is a distinct desktop-only write operation. A native picker grants a destination parent. Only the main process computes the child path from a stored source. No status transition, import, provider, service or external agent grants write permission. Require fresh native consent with both paths and a cancel default. Validate identities, revision, overlaps, configuration and collision checks. Reject unsafe entries and avoid recursive deletion. Cross-volume transfers verify ordinary file contents and commit the relink before removing individually checked originals. Close applications and use trusted quiescent directories. Path-based checks cannot defeat hostile concurrent swaps, undetectable mounts, platform aliases or storage failure. Keep independent external backups.
+
+Destination settings and unfinished-move notices contain local paths. The device profile holds these outside SQLite and catalog backups. Recovery shows both paths and blocks further moves until acknowledged. Never auto-resume cleanup.

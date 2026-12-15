@@ -13,6 +13,7 @@ import {
 import { stages } from "../../packages/contracts/work";
 import { references } from "../../packages/core/preferences";
 import { demo, demoSettings, load } from "./catalog";
+import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { WatchSettings } from "./Watches";
 
@@ -156,6 +157,16 @@ export function Settings({
             <button
               type="button"
               className="ticket"
+              aria-pressed={panel === "places"}
+              onClick={() => panelSet("places")}
+            >
+              Project locations
+            </button>
+          )}
+          {!demo && (
+            <button
+              type="button"
+              className="ticket"
               aria-pressed={panel === "watch"}
               onClick={() => panelSet("watch")}
             >
@@ -163,7 +174,9 @@ export function Settings({
             </button>
           )}
         </div>
-        {panel === "ai" ? (
+        {panel === "places" ? (
+          <PlaceSettings />
+        ) : panel === "ai" ? (
           <Providers />
         ) : panel === "watch" ? (
           <WatchSettings review={review} />
