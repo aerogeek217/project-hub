@@ -195,6 +195,10 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 ## Windows builds and test releases
 
+If setup stalls, check for a hidden confirmation window, then cancel setup. Let any active project transfers finish. If setup stays unresponsive with no disk activity, save your work and restart Windows. Avoid running multiple installers or deleting the previous installation or profile.
+
+**Run without setup.** Close Project Hub and setup. Download **project-hub-windows-x64-no-setup** from a successful main build, extract all files into a new local folder outside the existing installation and launch **Project Hub.exe** there. This unsigned build uses the same Windows user profile, catalog and settings. Keep all the extracted files together. For a backup while the app is closed, copy the whole `%APPDATA%\Project Hub` directory to a separate safe location. Continue to back up project files independently.
+
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
 1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.18.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.

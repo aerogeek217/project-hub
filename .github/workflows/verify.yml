@@ -44,6 +44,14 @@ jobs:
           $setup = @(Get-ChildItem release/Project-Hub-Setup-*.exe)
           if ($setup.Count -ne 1) { throw 'Expected one NSIS installer' }
           Get-FileHash $setup[0].FullName | ForEach-Object { "$($_.Hash)  $($setup[0].Name)" } | Set-Content release/SHA256SUMS.txt
+      - name: Provide the tested Windows app without setup
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: project-hub-windows-x64-no-setup
+          path: release/win-unpacked/
+          if-no-files-found: error
+          retention-days: 14
       - name: Install silently and launch the installed app
         if: runner.os == 'Windows'
         shell: pwsh

@@ -67,7 +67,9 @@ Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or
 
 ## Try it on Windows
 
-Download **project-hub-windows-x64** from a successful [main workflow run](https://github.com/aerogeek217/project-hub/actions/workflows/verify.yml?query=branch%3Amain). Extract the ZIP and [verify the installer checksum](GUIDE.md#windows-builds-and-test-releases). Builds are unsigned and intended for testing.
+For a setup-free start, choose **project-hub-windows-x64-no-setup** from a successful main build. Extract the entire archive to a new local folder and open **Project Hub.exe**. Keep the supporting files beside it. Close other copies first. It uses the same Windows profile and catalog.
+
+For the installer, download **project-hub-windows-x64** from a successful [main workflow run](https://github.com/aerogeek217/project-hub/actions/workflows/verify.yml?query=branch%3Amain). Extract the ZIP and [verify the installer checksum](GUIDE.md#windows-builds-and-test-releases). Builds are unsigned and intended for testing.
 
 The desktop app stores the catalog in local SQLite. No account or paid API key is required. [Back up the catalog](GUIDE.md#catalog-and-recovery) and keep separate backups of your project files.
 
