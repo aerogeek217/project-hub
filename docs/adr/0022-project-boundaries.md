@@ -1,0 +1,7 @@
+# 0022 · Project boundaries during discovery
+
+B19, H08–H09, H12. Refines ADR 0019. Keep bounded directory metadata for the current review. Evaluate parents first. A project, including an existing link, absorbs automatic descendants. A child can be explicitly promoted, and a container reopens detection beneath it. Low-confidence README and photo markers above other detected candidates default to a container. Markerless folders remain available for manual promotion. Exclude ignored branches before resolving nested matches. Saved ignores prune subsequent walks. Scan bounds still apply, with at most 500 eligible imports after boundary evaluation.
+
+The desktop owner resolves current review UUIDs and holds eligible IDs separately. Temporary decisions never change background polls. Confirm and recheck folder identity before saving or resetting. Store up to 10,000 decisions in folder-roles-v1.json under the local profile, keyed by platform, path, root device and filesystem identity. Windows paths compare without case. A same-path replacement with different identity does not inherit a decision. Reused filesystem IDs remain a limitation. A branch reset clears saved choices at and beneath that path on the same device. Removing a watch preserves these independent decisions.
+
+No schema change from v14. To revert, keep a separate copy of the profile and use the previous schema 14 build. Older builds ignore the roles file and can suggest subfolders again. Never open schema 14 using a schema 13 binary.

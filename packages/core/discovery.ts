@@ -16,6 +16,7 @@ const examples: [string, Signal[]][] = [
   ["Software", ["Python"]],
   ["Software", ["Rust"]],
   ["Software", ["C#"]],
+  ["Electronics", ["KiCad"]],
   ["Electronics", ["PCB", "Arduino"]],
   ["Electronics", ["Arduino", "Git"]],
   ["Electronics", ["PCB", "CAD"]],

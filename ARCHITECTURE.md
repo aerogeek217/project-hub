@@ -32,7 +32,7 @@ Use a dedicated owner process before background indexing or concurrent writes. E
 | Risk | Interim control | Decision point and evidence |
 |---|---|---|
 | Electron and Node ship distinct SQLite engines | Exercise both, no native extensions | Before bulk operations compare migrations, FTS tokenization and backup restore across runtimes. |
-| Synchronous reads stall UI and full snapshots grow | Small catalog, synchronous writes | 10,000-project benchmark in ADR 0005. Discovery uses a worker capped at 20 seconds and 500 matches. Keep full portfolio pagination open before bulk imports. |
+| Synchronous reads stall UI and full snapshots grow | Small catalog, synchronous writes | 10,000-project benchmark in ADR 0005. Discovery uses a worker capped at 20 seconds and 3,000 directories. At most 500 eligible matches enter each review. The owner resolves folder roles before exposing import IDs. Keep full portfolio pagination open before bulk imports. |
 | Removable drives, case, UNC and junction aliases | Store references separately | Use device and directory IDs as hints. Reject UNC and junctions. See [ADR 0006](docs/adr/0006-locations.md). Test physical removable media before release. |
 | Concurrent offline clients and stale edits | Revision checks and atomic transactions | Electron main owns desktop writes. See [ADR 0008](docs/adr/0008-work.md) for the race test, 30-minute lease and recovery rules. |
 | Model cost, disclosure and prompt injection | Live housekeeping off by default | Offline drafting stays local. Native approval and Windows user protection apply to optional housekeeping. See [ADR 0020](docs/adr/0020-provider-settings.md). |

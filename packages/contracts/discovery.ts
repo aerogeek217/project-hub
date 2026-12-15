@@ -12,6 +12,7 @@ export const signal = z.enum([
   "CAD",
   "3D",
   "PCB",
+  "KiCad",
   "Arduino",
   "Readme",
   "Photos",
@@ -33,7 +34,21 @@ export const candidate = z.strictObject({
     )
     .max(8),
 });
+export const role = z.enum(["Auto", "Container", "Project", "Ignore"]);
+export type Role = z.infer<typeof role>;
+export const decisions = z.strictObject({ location, role }).array().max(10000);
+export type Decisions = z.infer<typeof decisions>;
+export const directory = candidate.extend({
+  parent: id.optional(),
+  linked: z.boolean().optional(),
+  pruned: z.boolean().optional(),
+  role: role.optional(),
+  remembered: z.boolean().optional(),
+  state: z.enum(["Container", "Project", "Contents", "Ignored", "Linked", "Limited"]).optional(),
+});
+export type Directory = z.infer<typeof directory>;
 export const report = z.strictObject({
+  directories: directory.array().max(3000).optional(),
   items: candidate.array().max(500),
   limited: z.boolean(),
   skipped: z.int().nonnegative(),
@@ -156,6 +171,8 @@ export const watchRoot = z.strictObject({
 export const watches = watchRoot.array().max(32);
 export type WatchRoot = z.infer<typeof watchRoot>;
 export const discovery = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("boundary"), id, role, remember: z.boolean() }),
+  z.strictObject({ action: z.literal("resetBoundaries"), id }),
   z.strictObject({ action: z.literal("ai") }),
   z.strictObject({ action: z.literal("saveAI"), settings: aiSettings }),
   z.strictObject({ action: z.enum(["storeKey", "removeKey", "testAI"]), provider }),

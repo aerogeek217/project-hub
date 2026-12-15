@@ -60,6 +60,15 @@ If a drive disconnects, keep working in the catalog. Reconnect it and refresh th
 
 Choose **Discover** and select a trusted local folder. The browser uses sample folders only. Review matches from Git, code, electronics, CAD, readme and photo markers. If a limit is reached, scan a smaller folder. Results expire after thirty minutes. Close to discard unimported matches.
 
+**Review folder roles** shows all safely scanned directories, including empty folders. Search by name or path, or expand a project with the arrow beside it. **Show project contents** opens the same review when Hub finds nested candidates. A README or photo collection above other matches usually indicates a container. Git roots, package manifests and KiCad project files are stronger signals. These are suggestions.
+
+- **Auto** uses local markers and the parent’s role.
+- **Project** offers a folder for import even without markers. Its contents stay out of bulk selection. For example, expand Power Supply and mark Firmware as Project to track both separately while keeping Docs and Photos inside Power Supply.
+- **Container** looks for projects inside the folder and excludes the folder itself. It can reopen discovery under an existing project.
+- **Ignore** excludes the whole branch. Remembered ignores skip traversal on later scans.
+
+Choose **Return to assignments** and select the projects you want. A new match is never selected for you. Changes last for this review. Choose **Remember this decision** and confirm to reuse it for the same folder in later manual and watched scans. **Reset folder** clears one decision. **Reset entire root** clears decisions for the scanned root and its descendants, including overlapping watches. Rescan after resetting a saved ignore to see previously skipped contents. These choices stay on this device, separate from the catalog. Removing a watch leaves manual scan decisions intact.
+
 Expand folders to see selected and total project counts. Check multiple branches or individual projects. Use **Only** to narrow the selection without losing changes. For example, select Completed and apply Completed status. Choose **Only** on Electronics and apply a category. Blank bulk fields preserve earlier assignments. Select Completed again to review the entire group. Edit individual rows and inspect all pages before choosing **Import … without covers**. A stale or conflicting folder cancels the batch. Click a project title to review it with a cover. Status, priority, categories and tags you applied carry over between the two views during the scan.
 
 Review up to 500 new matches per scan. After importing a batch, scan again to find more. Already linked folders do not count toward the 500, and Project Hub still checks their subfolders. If the scan reaches a time, depth or directory limit, choose a smaller subtree.
