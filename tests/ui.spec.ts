@@ -1297,3 +1297,68 @@ test("linked projects and their contents stay hidden until requested", async ({ 
   await expect(d.getByLabel("Select Orbit Planner", { exact: true })).toBeChecked();
   await expect(d).toContainText("1 selected for import");
 });
+
+test("Agents shows live session requests and supports individual and total revocation", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  await page.addInitScript((prefs) => {
+    const state: import("../packages/contracts/clients").AccessState = {
+      grants: [],
+      events: [],
+      changes: 0,
+    };
+    Object.assign(window, {
+      portfolio: {
+        list: async () => ({ version: 2, projects: [] }),
+        planning: async () => [],
+        preferences: async () => prefs,
+        discover: async () => ({ kind: "watches", roots: [] }),
+        access: async (cmd: import("../packages/contracts/clients").Access) => {
+          const now = Date.now();
+          if (cmd.type === "session") {
+            state.grants.push({ id: crypto.randomUUID(), name: cmd.name, started: now });
+            const event: import("../packages/contracts/clients").Activity = {
+              id: crypto.randomUUID(),
+              name: cmd.name,
+              action: "work · comment",
+              project: "Pocket Synth",
+              started: now,
+              status: "Running",
+            };
+            state.events.unshift(event);
+            setTimeout(() => {
+              event.status = "Completed";
+            }, 850);
+          }
+          if (cmd.type === "revoke")
+            state.grants = state.grants.filter((g) => cmd.id && g.id !== cmd.id);
+          return structuredClone(state);
+        },
+      },
+    });
+  }, defaults());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  const d = page.getByRole("dialog", { name: "Agent access and activity" });
+  async function add(name: string) {
+    await d.getByLabel("Agent name").fill(name);
+    await d.getByRole("button", { name: "Review access" }).click();
+    await expect(d.getByRole("button", { name: "Revoke " + name })).toBeVisible();
+  }
+  await add("Planner");
+  await expect(d).toContainText("Completed");
+  await add("Reviewer");
+  await expect(d).toContainText("Running");
+  await page.screenshot({ path: "test-results/agents.png" });
+  await d.getByRole("button", { name: "Close agents" }).click();
+  await page.getByRole("button", { name: /Agents · 2/ }).click();
+  await d.getByRole("button", { name: "Revoke Planner" }).click();
+  await expect(d.getByRole("button", { name: "Revoke Reviewer" })).toBeVisible();
+  await expect(d.getByRole("button", { name: "Revoke Planner" })).toHaveCount(0);
+  await add("Assistant");
+  await d.getByRole("button", { name: "Revoke all" }).click();
+  await expect(d.getByRole("button", { name: /Revoke/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(d).toHaveCount(0);
+});

@@ -163,3 +163,21 @@ dialog .chipbox button{display:inline-flex;align-items:center;gap:4px;max-width:
 dialog button.hint{display:inline-grid;place-items:center;vertical-align:middle;color:#28675c;background:transparent;border:0;padding:4px;margin:0 2px;border-radius:50%}
 dialog button.hint:hover,dialog button.hint:focus-visible{background:#dceee8}
 .hint-body{position:fixed;inset:auto;margin:0;border:0;padding:10px 12px;color:white;background:#203c38;box-shadow:0 3px 12px #082d2926;border-radius:8px;font:400 13px/1.5 'Inter Variable',sans-serif;letter-spacing:normal;max-width:min(290px,94vw);pointer-events:none}
+dialog.agent-panel{width:min(710px,94vw);min-height:350px}
+.agent-panel .agent-head{background:white;position:sticky;top:0;z-index:1;border-bottom:1px solid #dee9e3;padding:14px 22px}
+.agent-panel h2{font-size:21px;display:flex;gap:8px;align-items:center;margin:0}
+.agent-panel section{padding:8px 22px 24px}
+.agent-panel form{padding:14px 0;display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.agent-panel label{flex:1 1 150px;min-width:0}
+.agent-panel label:has(select){flex-basis:225px}
+.agent-panel small,.agent-panel code{display:block;overflow-wrap:anywhere;line-height:1.6;color:#506a60}
+.agent-panel details{margin:12px 0}
+.agent-panel [role=status]:not(:empty){background:#eaf5f0;padding:10px;border-radius:8px}
+.agent-item{display:flex;align-items:center;gap:16px;border-bottom:1px solid #e1eae4;padding:12px 0;font-size:13px}
+.agent-item div{flex:1;overflow-wrap:anywhere}
+.agent-item strong{display:inline;font-size:14px;letter-spacing:normal}
+.agent-panel p code{display:inline}
+.agent-item time{color:#576760;font-size:12px}
+.agent-item span{color:#804014;background:#fff3e8;border-radius:8px;padding:5px 8px;font-size:12px}
+.agent-item [data-result=Running]{background:#e9f1ff;color:#205491}
+.agent-item [data-result=Completed]{background:#e5f1eb;color:#125446}

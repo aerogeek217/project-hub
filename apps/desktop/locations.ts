@@ -15,6 +15,7 @@ type Store = {
   setLocation(action: LocationAction, candidate: Location | null): Project;
 };
 export interface Prompts {
+  authorize?(): void;
   choose(kind: Location["kind"]): Promise<string | undefined>;
   confirm(title: string, detail: string): Promise<boolean>;
 }
@@ -57,6 +58,7 @@ export async function manageLocation(
       const state = await checkLocation(candidate);
       if (state !== "available") return { ok: false, reason: state };
     }
+    prompts.authorize?.();
     return { ok: true, project: store.setLocation(action, candidate) };
   } catch (error) {
     if (error instanceof Conflict) return { ok: false, reason: "conflict" };

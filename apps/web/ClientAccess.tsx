@@ -1,97 +1,249 @@
-import { useEffect, useState } from "react";
+import { Activity, Bot, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { Access, Permission } from "../../packages/contracts/clients";
-import { load } from "./catalog";
-export function ClientAccess({
-  project,
-  update,
-}: {
-  project: Project;
-  update: (p: Project) => void;
-}) {
-  const [current, setCurrent] = useState<Permission | null>(null);
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+import type { Access, AccessState } from "../../packages/contracts/clients";
+import { Help } from "./Help";
+
+export function useActivity(open: boolean) {
+  const [state, set] = useState<AccessState>({ grants: [], events: [], changes: 0 });
+  const [error, report] = useState(false);
+  const seq = useRef(0);
   useEffect(() => {
+    if (!window.portfolio?.access) return;
     let active = true;
-    function refresh() {
-      window.portfolio
-        ?.access({ type: "status" })
-        .then((p) => {
-          if (active) setCurrent(p);
-        })
-        .catch(() => {
-          if (active) setMessage("Access status unavailable.");
-        });
-    }
-    refresh();
-    const timer = setInterval(refresh, 30000);
+    const refresh = async () => {
+      const id = ++seq.current;
+      try {
+        const next = await window.portfolio?.access({ type: "status" });
+        if (active && id === seq.current && next) {
+          set(next);
+          report(false);
+        }
+      } catch {
+        if (active) report(true);
+      }
+    };
+    void refresh();
+    const timer = setInterval(refresh, open ? 1000 : 4000);
     return () => {
       active = false;
       clearInterval(timer);
     };
+  }, [open]);
+  return {
+    state,
+    error,
+    update: (next: AccessState) => {
+      seq.current++;
+      set(next);
+      report(false);
+    },
+  };
+}
+type ActivityState = ReturnType<typeof useActivity>;
+export function AgentButton({ activity, open }: { activity: ActivityState; open: () => void }) {
+  const count = activity.state.grants.length;
+  const running = activity.state.events.filter((e) => e.status === "Running").length;
+  return (
+    <button
+      className="soft"
+      type="button"
+      onClick={open}
+      title="CLI and MCP access and live agent activity"
+    >
+      <Bot size={16} /> Agents{activity.error ? " · ?" : count ? ` · ${count}` : ""}
+      {running > 0 && <b> · {running} running</b>}
+    </button>
+  );
+}
+const time = (t: number) => new Date(t).toLocaleTimeString();
+export function ClientAccess({
+  projects,
+  project,
+  activity,
+  close,
+}: {
+  projects: Project[];
+  project?: Project;
+  activity: ActivityState;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const { grants, events, script } = activity.state;
+  const [name, rename] = useState("");
+  const [mode, choose] = useState("session");
+  const [id, pick] = useState(project?.id ?? projects[0]?.id ?? "");
+  const [message, tell] = useState("");
+  const [busy, wait] = useState(false);
+  useEffect(() => {
+    ref.current?.setAttribute("closedby", "any");
+    ref.current?.showModal();
   }, []);
-  async function request(action: Access) {
-    setBusy(true);
-    setMessage("");
+  async function send(input: Access) {
+    wait(true);
+    tell("");
     try {
-      const permission = await window.portfolio?.access(action);
-      setCurrent(permission ?? null);
-      if (action.type === "grant" && permission && permission.expires !== current?.expires)
-        setMessage("Grant copied. Keep it private.");
-      if (action.type === "revoke") setMessage("Access revoked.");
+      const next = await window.portfolio?.access(input);
+      if (!next) throw Error();
+      activity.update(next);
+      if (input.type === "revoke") tell("Access revoked.");
+      else if (input.type !== "status") {
+        const created = next.grants.find((g) => g.name === input.name);
+        if (created) {
+          tell("Grant copied. Keep it private and clear the clipboard after setup.");
+          rename("");
+        } else tell("Cancelled.");
+      }
     } catch {
-      setMessage("Could not change access. Refresh the project.");
+      tell("Could not change access. Check the name and try again.");
     } finally {
-      setBusy(false);
+      wait(false);
     }
   }
+  const duplicate = grants.some((g) => g.name.toLowerCase() === name.trim().toLowerCase());
+  const titles = new Map(projects.map((p) => [p.id, p.title]));
   return (
-    <details className="locations">
-      <summary>CLI and MCP access</summary>
-      <p>
-        {current
-          ? `${current.projectId === project.id ? "This project" : "Another project"} · ${current.write ? "Work updates" : "Read only"} until ${new Date(current.expires).toLocaleTimeString()}`
-          : "No active grant"}
-      </p>
-      <p>One project for one hour. A new grant replaces the previous one. Keep Project Hub open.</p>
-      <div className="actions">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => request({ type: "grant", projectId: project.id, write: false })}
-        >
-          Grant read access
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => request({ type: "grant", projectId: project.id, write: true })}
-        >
-          Grant work updates
-        </button>
-        {current && (
-          <button type="button" disabled={busy} onClick={() => request({ type: "revoke" })}>
-            Revoke access
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              const latest = (await load()).find((p) => p.id === project.id);
-              if (!latest) throw Error();
-              update(latest);
-              setMessage("Project refreshed.");
-            } catch {
-              setMessage("Could not refresh.");
-            }
-          }}
-        >
-          Refresh project
+    <dialog
+      ref={ref}
+      className="agent-panel"
+      aria-label="Agent access and activity"
+      onClose={close}
+    >
+      <div className="row agent-head">
+        <h2>
+          <Activity size={20} /> Agents
+        </h2>
+        <button type="button" aria-label="Close agents" onClick={close}>
+          <X />
         </button>
       </div>
-      <p role="status">{message}</p>
-    </details>
+      <section>
+        <div className="row">
+          <h3>
+            CLI and MCP access{" "}
+            <Help label="About agent access">
+              Copy a separate grant for each trusted agent. Give its local client the grant through
+              PROJECT_HUB_GRANT. Never paste it in chat. Closing this window keeps agents connected.
+            </Help>
+          </h3>
+          {grants.length > 1 && (
+            <button
+              type="button"
+              disabled={busy}
+              className="text-link"
+              onClick={() => send({ type: "revoke" })}
+            >
+              Revoke all
+            </button>
+          )}
+        </div>
+        {grants.map((g) => (
+          <div className="agent-item" key={g.id}>
+            <div>
+              <strong>{g.name}</strong>
+              <small>
+                {g.scope
+                  ? `${titles.get(g.scope.projectId) ?? "Project"} · ${g.scope.write ? "Issue updates" : "Read issues"} until ${time(g.scope.expires)}`
+                  : "Full access · Until Hub closes"}
+              </small>
+            </div>
+            <button
+              type="button"
+              className="soft"
+              disabled={busy}
+              aria-label={`Revoke ${g.name}`}
+              onClick={() => send({ type: "revoke", id: g.id })}
+            >
+              Revoke
+            </button>
+          </div>
+        ))}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!name.trim() || duplicate || busy) return;
+            void send(
+              mode === "session"
+                ? { type: "session", name: name.trim() }
+                : { type: "grant", projectId: id, name: name.trim(), write: mode === "write" },
+            );
+          }}
+        >
+          <label>
+            Agent name
+            <input
+              required
+              placeholder="Name this agent"
+              maxLength={50}
+              value={name}
+              onChange={(e) => rename(e.target.value)}
+            />
+          </label>
+          <label>
+            Access
+            <select value={mode} onChange={(e) => choose(e.target.value)}>
+              <option value="session">Full access while Hub is open</option>
+              {projects.length > 0 && (
+                <>
+                  <option value="read">Read issues · 1 hour</option>
+                  <option value="write">Update issues · 1 hour</option>
+                </>
+              )}
+            </select>
+          </label>
+          {mode !== "session" && (
+            <label>
+              Project
+              <select value={id} onChange={(e) => pick(e.target.value)}>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button className="primary" type="submit" disabled={busy || duplicate || !name.trim()}>
+            Review access
+          </button>
+        </form>
+        {mode === "session" && (
+          <small>
+            Can read and change all projects, notes and settings. Native confirmations still apply.
+          </small>
+        )}
+        {script && (
+          <details>
+            <summary>Client setup</summary>
+            <code>{script}</code>
+            <p>
+              Set PROJECT_HUB_GRANT for the trusted client. Run this script with Node 24 and the
+              argument <code>mcp</code> or the CLI command <code>projects</code> for full access.
+            </p>
+          </details>
+        )}
+        <div role="status">
+          {activity.error ? "Activity unavailable." : duplicate ? "Choose a unique name." : message}
+        </div>
+        <h3>
+          Live activity{" "}
+          <Help label="About activity">
+            Hub requests from all granted clients, including the last 100 results. Cleared when Hub
+            exits. Other actions in your agent’s own workspace are outside this log.
+          </Help>
+        </h3>
+        {!events.length && <p>No agent requests yet.</p>}
+        {events.map((e) => (
+          <div key={e.id} className="agent-item">
+            <time>{time(e.started)}</time>
+            <div>
+              <strong>{e.name}</strong> · {e.action}
+              {e.project && <small>{e.project}</small>}
+            </div>
+            <span data-result={e.status}>{e.status}</span>
+          </div>
+        ))}
+      </section>
+    </dialog>
   );
 }

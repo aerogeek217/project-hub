@@ -13,6 +13,7 @@ export async function manageLaunch(
   confirm: (prompt: string) => Promise<boolean>,
   run = execute,
   clock = () => performance.now(),
+  authorize?: () => void,
 ): Promise<LaunchResult> {
   const parsed = launchAction.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
@@ -29,6 +30,7 @@ export async function manageLaunch(
     if (action.action !== "run") {
       const data =
         action.action === "add" ? await prepare(action) : { action: "remove", name: action.name };
+      authorize?.();
       return { ok: true, project: store.recordLaunch(id, rev, data) };
     }
     const item = launches(project).get(action.name);
@@ -53,6 +55,7 @@ export async function manageLaunch(
     current();
     const elapsed = clock() - before;
     if (elapsed < 0 || elapsed >= 60000) return { ok: false, reason: "conflict" };
+    authorize?.();
     started = true;
     const exit = await run(fresh, item.argv);
     return {

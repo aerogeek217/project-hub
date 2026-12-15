@@ -53,11 +53,11 @@ Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or
 
 ![Pocket Synth board with six issues across To do, Doing, Review and Done, alongside the selected issue](docs/screenshots/work.png)
 
-*Portfolio, discovery and Issues screenshots use synthetic browser demo projects. The provider settings example uses a simulated desktop connection.*
+*Portfolio, discovery and Issues screenshots use synthetic browser demo projects. The provider settings and Agents examples use a simulated desktop connection.*
 
 ## Work with your own tools
 
-- **Coding agents** can use the [CLI or MCP bridge](CLIENTS.md) with a time-limited grant. Plan in your harness. Agents check for existing issues, claim work, record progress and submit evidence for review. You mark work done.
+- **Coding agents** can use [CLI or MCP](CLIENTS.md). Open **Agents** to grant full access until Hub closes or limit access to issues in one project for an hour. Review requests and revoke access at any time. Folder moves, launches and paid requests still require your approval.
 - **Git** shows the configured remote and local changes. Compare the tracked branch with GitHub on demand, including private repositories with an optional read-only token.
 - **Shortcuts** open a Windows application you choose, optionally with one linked folder. Every launch requires confirmation.
 - **Optional AI** can suggest categories, group related projects with tags or design a cover pattern using OpenAI or Claude. Each paid request requires approval. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).
@@ -68,6 +68,8 @@ Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or
 ![Provider settings with separate permissions, usage and key management](docs/screenshots/providers.png)
 
 </details>
+
+![Agents window showing active grants and live requests](docs/screenshots/agents.png)
 
 ## Try it on Windows
 

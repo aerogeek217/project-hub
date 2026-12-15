@@ -49,7 +49,7 @@ Only the owner assigns the caller identity, timestamps and lease expiration. Ass
 
 ## External work clients
 
-Only a native desktop confirmation can create a temporary project grant. Keep grant material out of model context, logs and persisted settings. Work titles can be sensitive. Sharing a grant with an external model host can disclose the granted projection. Clear clipboard history and revoke when done. See ADR 0009 for lease identity, local transport and trust boundaries.
+Only a native desktop confirmation can create a grant. Full sessions share all projects, paths, notes, planning and settings, including future entries. They allow direct edits and owner actions through the same validated desktop commands. Treat the holder as trusted with your catalog. Normal native prompts still apply. Agents cannot grant access or answer native prompts. Use separate grants per client, see [ADR 0026](docs/adr/0026-agent-sessions.md). Keep grant material out of model context, logs and persisted settings. Work titles can be sensitive. Sharing a grant with an external model host can disclose the granted projection. Clear clipboard history and revoke when done. See ADR 0009 for lease identity, local transport and trust boundaries.
 
 ## Offline inference
 
@@ -57,7 +57,7 @@ The planning and drafting adapters are credential-free simulations. No external 
 
 ## Planning
 
-Store source citations, transcripts and step instructions as untrusted plaintext. Never fetch a source, run a step or grant authority based on a remembered gate. The project work grant excludes the planning journal. Promoting creates ordinary project and issue titles that become visible if that project is later shared. Protect planning.json and backups as private data.
+Store source citations, transcripts and step instructions as untrusted plaintext. Never fetch a source, run a step or grant authority based on a remembered gate. Limited project grants exclude the planning journal. Full sessions include it. Promoting creates ordinary project and issue titles that become visible if that project is later shared. Protect planning.json and backups as private data.
 
 ## Discovery and repositories
 
