@@ -43,23 +43,47 @@ export const demo = location.protocol !== "file:" && !window.portfolio;
 const key = "hub.demo.v2";
 
 import { type Operations, operations } from "../../packages/contracts/operations";
+import {
+  defaults,
+  type Preferences,
+  preferences,
+  upgradePreferences,
+} from "../../packages/contracts/preferences";
 import { empty } from "../../packages/core/operations";
+import { configure } from "../../packages/core/preferences";
 
 const browserData = snapshot.extend({
+  definitions: preferences.optional(),
   operations: operations.extend({ projectId: z.string() }).array().default([]),
   planning: planningEntry.array().default([]),
 });
-function readDemo() {
+function readDemo(): z.infer<typeof browserData> {
   const raw = localStorage.getItem(key);
   return raw
     ? browserData.parse(JSON.parse(raw))
     : { version: 2 as const, projects: samples, planning: [], operations: [] };
 }
-function writeDemo(projects: Project[], planning = readDemo().planning) {
+export function demoSettings(input?: Preferences) {
+  const data = readDemo();
+  const legacy = localStorage.getItem("hub.definitions.v1");
+  const current =
+    ("definitions" in data && data.definitions) ||
+    (legacy ? upgradePreferences(JSON.parse(legacy)) : defaults());
+  if (!input) return current;
+  const updated = new Map<string, Project>();
+  const definitions = configure(current, input, data.projects, (p) => updated.set(p.id, p));
   localStorage.setItem(
     key,
-    JSON.stringify({ version: 2, projects, planning, operations: readDemo().operations }),
+    JSON.stringify({
+      ...data,
+      definitions,
+      projects: data.projects.map((p) => updated.get(p.id) ?? p),
+    }),
   );
+  return definitions;
+}
+function writeDemo(projects: Project[], planning = readDemo().planning) {
+  localStorage.setItem(key, JSON.stringify({ ...readDemo(), projects, planning }));
 }
 export async function loadPlanning() {
   return demo
@@ -75,7 +99,12 @@ export async function storePlan(entries: PlanningEntry[], action: Action): Promi
   if (!request.success) return { ok: false, reason: "invalid" };
   try {
     if (!demo) return planningResult.parse(await window.portfolio?.plan(request.data));
-    const { entry, versions } = await preparePlan(entries, request.data, new Date());
+    const { entry, versions } = await preparePlan(
+      entries,
+      request.data,
+      new Date(),
+      demoSettings(),
+    );
     const latest = readDemo();
     const previous = replayPlan(latest.planning, request.data);
     if (previous) return { ok: true, entry: previous };

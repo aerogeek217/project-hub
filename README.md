@@ -23,7 +23,7 @@ Your files stay where they are. Each project can link to multiple folders. If a 
 
 ## Keep work connected to the project
 
-Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. **Issues** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
+Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 

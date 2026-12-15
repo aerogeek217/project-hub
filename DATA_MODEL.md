@@ -1,6 +1,8 @@
 # Data model
 
-## Implemented schema v13
+## Implemented schema v14
+
+Schema 14 converts project status mappings to completion flags and keeps retired names for history. Upgrade backs up schemas 1–13. See [ADR 0021](docs/adr/0021-flexible-definitions.md).
 
 Schema 13 adds the single revisioned definitions row described in [ADR 0018](docs/adr/0018-definitions.md). Exports include definitions.json to interpret stable IDs. Project status accepts Completed and configured IDs.
 

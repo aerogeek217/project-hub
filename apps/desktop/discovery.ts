@@ -81,8 +81,8 @@ export function discoverySession(
     prefs = store.preferences(),
   ) {
     return [
-      display(prefs.statuses, row.status ?? "Planned"),
-      display(prefs.priorities, row.priority ?? "Normal"),
+      display(prefs.statuses, row.status ?? prefs.defaultStatus),
+      display(prefs.priorities, row.priority ?? prefs.defaultPriority),
       ...(row.categories ?? (row.category ? [row.category] : [])).map((id) =>
         display(prefs.categories, id),
       ),

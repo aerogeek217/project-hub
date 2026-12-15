@@ -7,7 +7,8 @@ import {
   preferences,
 } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
-import { Conflict } from "./index";
+import { applyChange, Conflict, details } from "./index";
+import { applyWork, workspace } from "./work";
 export function withLabels(p: Preferences, projects: Project[]) {
   const next = { ...p };
   for (const key of ["categories", "tags"] as const) {
@@ -40,18 +41,82 @@ export function references(projects: Project[]) {
   }
   return used;
 }
-export function configure(current: Preferences, input: unknown, projects: Project[]) {
+export function configure(
+  current: Preferences,
+  input: unknown,
+  projects: Project[],
+  write: (p: Project) => void,
+) {
   const next = preferences.parse(input);
   if (current.revision !== next.revision) throw new Conflict();
   const used = references(projects);
+  const start = current.retired.length;
+  if (JSON.stringify(next.retired.slice(0, start)) !== JSON.stringify(current.retired))
+    throw new Conflict();
+  const removals = next.retired.slice(start);
+  const statuses = new Map<string, string>(),
+    priorities = new Map<string, string>();
+  for (const { group, id, name, replacement } of removals) {
+    if (
+      !current[group].some((r) => r.id === id && r.name === name) ||
+      !next[group].some((r) => r.id === replacement)
+    )
+      throw new Conflict();
+    (group === "statuses" ? statuses : priorities).set(id, replacement);
+  }
   for (const key of keys) {
     const existing = new Map(next[key].map((r) => [r.id, r]));
     for (const r of current[key]) {
       const row = existing.get(r.id);
+      if (key === "statuses" || key === "priorities") {
+        if (!row && !(key === "statuses" ? statuses : priorities).has(r.id)) throw new Conflict();
+        continue;
+      }
       if (row ? r.semantic !== row.semantic : used.get(key)?.has(r.id))
         throw Error("Protected definition");
     }
   }
+  const now = new Date();
+  if (removals.length)
+    for (let p of projects) {
+      const status = statuses.get(p.status),
+        priority = priorities.get(p.priority);
+      if (status || priority) {
+        p = applyChange(
+          p,
+          {
+            version: 2,
+            id: p.id,
+            requestId: crypto.randomUUID(),
+            expectedRevision: p.revision,
+            fields: { ...details(p), status: status ?? p.status, priority: priority ?? p.priority },
+          },
+          p.id,
+          now.toISOString(),
+        );
+        write(p);
+      }
+      if (priorities.size)
+        for (const item of workspace(p).items.values()) {
+          if (!item.priority) continue;
+          const to = priorities.get(item.priority);
+          if (!to) continue;
+          const { id, lease, revision, ...fields } = item;
+          if (lease && Date.parse(lease.until) > now.getTime()) throw new Conflict();
+          p = applyWork(
+            p,
+            {
+              projectId: p.id,
+              requestId: crypto.randomUUID(),
+              expectedRevision: p.revision,
+              action: { type: "edit", id, fields: { ...fields, priority: to } },
+            },
+            "owner",
+            now,
+          );
+          write(p);
+        }
+    }
   return { ...next, revision: next.revision + 1 };
 }
 export function checkFields(p: Preferences, fields: Fields) {

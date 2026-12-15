@@ -6,7 +6,7 @@ import { launchEvent } from "../contracts/launches";
 import { type Location, locationAction } from "../contracts/locations";
 import { type Operations, operations } from "../contracts/operations";
 import { planningCommand, planningEntry } from "../contracts/planning";
-import { defaults, preferences } from "../contracts/preferences";
+import { defaults, preferences, upgradePreferences } from "../contracts/preferences";
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
@@ -150,14 +150,20 @@ export async function openCatalog(path: string) {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 13)
+    if (typeof initial === "number" && initial >= 1 && initial < 14)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (initial !== 13) db.exec("PRAGMA foreign_keys=OFF");
+    if (initial !== 13 && initial !== 14) db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
-      else if (v !== 13) throw Error("Unsupported catalog version");
+      else if (v === 13 && v === initial) {
+        const prefs = upgradePreferences(
+          JSON.parse(String(db.prepare("SELECT record FROM definitions WHERE id=1").get()?.record)),
+        );
+        db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(prefs));
+      } else if (v !== 14) throw Error("Unsupported catalog version");
+      if (v !== 14) db.exec("PRAGMA user_version=14");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -190,7 +196,15 @@ export async function openCatalog(path: string) {
       prefs = readPreferences(),
     ) {
       if (linked(r, true)) throw new Conflict();
-      const { initial, linked: next } = imported(r, input, new Date().toISOString());
+      const { initial, linked: next } = imported(
+        r,
+        {
+          ...input,
+          status: input.status ?? prefs.defaultStatus,
+          priority: input.priority ?? prefs.defaultPriority,
+        },
+        new Date().toISOString(),
+      );
       checkFields(prefs, initial);
       persist(db, initial, null, null);
       persist(db, next, null, null);
@@ -291,6 +305,7 @@ export async function openCatalog(path: string) {
             readPreferences(),
             input,
             portfolio.all().map((row) => project.parse(unpack(row))),
+            (p) => persist(db, p, null, null),
           );
           db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
           return next;
@@ -303,11 +318,12 @@ export async function openCatalog(path: string) {
         const prior = replayPlan(entries, cmd);
         if (prior) return prior;
         // Hash definitions outside the write lock, then recheck the sequence under BEGIN IMMEDIATE.
-        const { entry, versions } = await preparePlan(entries, cmd, new Date());
+        const { entry, versions } = await preparePlan(entries, cmd, new Date(), readPreferences());
         return transaction(db, () => {
           const replayed = replayPlan(planning(), cmd);
           if (replayed) return replayed;
           if (entry.projectId && get(entry.projectId)) throw new Conflict();
+          if (versions[0]) checkFields(readPreferences(), versions[0]);
           for (const p of versions) persist(db, p, null, null);
           db.prepare("INSERT INTO planning VALUES(?,?,?,?,?)").run(
             cmd.expected,
@@ -414,7 +430,19 @@ export async function openCatalog(path: string) {
         return transaction(db, () => {
           const previous = replay(command.requestId, payload);
           if (previous) return previous;
-          checkFields(readPreferences(), command.fields);
+          const prefs = readPreferences();
+          if (
+            !command.id &&
+            input &&
+            typeof input === "object" &&
+            "fields" in input &&
+            input.fields &&
+            typeof input.fields === "object"
+          ) {
+            if (!("status" in input.fields)) command.fields.status = prefs.defaultStatus;
+            if (!("priority" in input.fields)) command.fields.priority = prefs.defaultPriority;
+          }
+          checkFields(prefs, command.fields);
           const next = applyChange(
             command.id ? get(command.id) : undefined,
             command,
