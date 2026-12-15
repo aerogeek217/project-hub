@@ -1,7 +1,7 @@
 import { Settings as Gear, ListChecks } from "lucide-react";
 import { useContext } from "react";
 import type { PlanningEntry } from "../../packages/contracts/planning";
-import { defaults, display } from "../../packages/contracts/preferences";
+import { defaults, display, historical } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { issueStandard } from "../../packages/core/standard";
 import { ClientAccess } from "./ClientAccess";
@@ -13,7 +13,7 @@ import { describeLaunch, Launches } from "./Launches";
 import { OperationsView } from "./Operations";
 import { type Destination, Planning } from "./Planning";
 import { Queue } from "./Queue";
-import { Config, Mark, Options, Settings, Suggestions, settings } from "./Settings";
+import { Config, Mark, Options, Settings, settings } from "./Settings";
 import { Shortcuts } from "./Shortcuts";
 import { Watch } from "./Watches";
 import { Workspace } from "./Workspace";
@@ -196,8 +196,8 @@ function Detail({
                         </p>
                       )}
                       <p>
-                        {item.after.title} · {display(prefs.statuses, item.after.status)} ·{" "}
-                        {display(prefs.priorities, item.after.priority)}
+                        {item.after.title} · {historical(prefs, "statuses", item.after.status)} ·{" "}
+                        {historical(prefs, "priorities", item.after.priority)}
                       </p>
                       <p>
                         {[
@@ -298,7 +298,6 @@ function App() {
   ] as const;
   return (
     <Config.Provider value={prefs}>
-      <Suggestions />
       <header>
         <div className="wrap">
           <span className="logo">
@@ -508,7 +507,8 @@ function App() {
               showDiscovery(id);
             }}
             projects={projects}
-            saved={(p) => {
+            saved={(p, updated) => {
+              setProjects(updated);
               reset();
               setConfig(p);
             }}

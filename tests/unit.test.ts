@@ -46,9 +46,9 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project; PRAGMA user_version=14");
+      db.exec("DELETE FROM project; PRAGMA user_version=15");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(14);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(15);
     } finally {
       db.close();
     }
@@ -160,7 +160,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 13 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 14 : 1);
         if (valid)
           expect(
             check
@@ -480,6 +480,97 @@ test("v12 migrates with rollback snapshot, preserves mapped work and definitions
     expect(copy.preferences()).toEqual(renamed);
     expect(copy.get(p.id)).toEqual(item);
     copy.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("retire built-ins atomically across projects and issue overrides, retaining history", async () => {
+  const db = await openCatalog(":memory:");
+  try {
+    const p = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Radio" },
+    });
+    const prev = db.work(
+      {
+        requestId: crypto.randomUUID(),
+        projectId: p.id,
+        expectedRevision: 1,
+        action: { type: "create", fields: { kind: "Issue", title: "Tune", priority: "Normal" } },
+      },
+      "owner",
+    );
+    const before = db.preferences();
+    const next = {
+      ...before,
+      defaultStatus: "Active",
+      defaultPriority: "High",
+      statuses: before.statuses.filter((r) => r.id !== "Planned"),
+      priorities: before.priorities.filter((r) => r.id !== "Normal"),
+      retired: [
+        { group: "statuses", id: "Planned", name: "Planned", replacement: "Active" },
+        { group: "priorities", id: "Normal", name: "Normal", replacement: "High" },
+      ],
+    };
+    expect(() => db.configure({ ...next, retired: next.retired.slice(0, 1) })).toThrow();
+    expect(db.get(p.id)).toEqual(prev);
+    db.configure(next);
+    const changed = db.get(p.id);
+    expect(changed).toMatchObject({ priority: "High", status: "Active", revision: 4 });
+    expect(changed?.history.slice(0, 2)).toEqual(prev.history);
+    expect(changed?.history.at(-1)?.work).toMatchObject({ item: { priority: "High" } });
+    expect(
+      db.save({
+        version: 2,
+        requestId: crypto.randomUUID(),
+        expectedRevision: 0,
+        fields: { title: "Another" },
+      }),
+    ).toMatchObject({ priority: "High", status: "Active" });
+  } finally {
+    db.close();
+  }
+});
+
+test("schema 13 status aliases upgrade with a reversible snapshot and completion flags", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-upgrade-"));
+  const path = join(dir, "catalog.sqlite");
+  try {
+    const store = await openCatalog(path);
+    const { retired, ...prefs } = store.preferences();
+    store.close();
+    const id = crypto.randomUUID();
+    const legacy = {
+      ...prefs,
+      statuses: [
+        ...prefs.statuses.map(({ completed, ...row }) => ({ ...row, semantic: row.id })),
+        { id, color: "#223344", name: "Filed", semantic: "Completed" },
+      ],
+    };
+    const db = new DatabaseSync(path);
+    db.prepare("UPDATE definitions SET record=?").run(JSON.stringify(legacy));
+    db.exec("PRAGMA user_version=13");
+    db.close();
+    const migrated = await openCatalog(path);
+    expect(migrated.preferences().statuses.at(-1)).toMatchObject({ id, completed: true });
+    migrated.close();
+    const { readdirSync } = await import("node:fs");
+    const { restoreBackup, saveBackup } = await import("../packages/sqlite/recovery");
+    const base = `${path}.backups`;
+    restoreBackup(join(base, readdirSync(base)[0] ?? ""), join(dir, "prior"));
+    const prior = new DatabaseSync(join(dir, "prior", "catalog.sqlite"));
+    expect(prior.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
+    expect(
+      JSON.parse(String(prior.prepare("SELECT record FROM definitions").get()?.record)),
+    ).toEqual(legacy);
+    prior.close();
+    restoreBackup(await saveBackup(path), join(dir, "latest"));
+    const restored = await openCatalog(join(dir, "latest", "catalog.sqlite"));
+    expect(restored.preferences().statuses.at(-1)?.completed).toBe(true);
+    restored.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

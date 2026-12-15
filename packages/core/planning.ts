@@ -90,13 +90,22 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
     },
   };
 }
-function projectVersions(draft: Proposal, category: string, projectId: string, now: Date) {
+type InitialDefaults = { defaultPriority: string; defaultStatus: string };
+function projectVersions(
+  draft: Proposal,
+  category: string,
+  projectId: string,
+  now: Date,
+  prefs?: InitialDefaults,
+) {
   const initial = change.parse({
     version: 2,
     requestId: crypto.randomUUID(),
     expectedRevision: 0,
     fields: {
       title: draft.title,
+      status: prefs?.defaultStatus,
+      priority: prefs?.defaultPriority,
       brief: draft.brief,
       categories: [category],
       nextAction: draft.issues[0]?.title,
@@ -183,7 +192,12 @@ export function replayPlan(entries: PlanningEntry[], cmd: Command) {
   if (entries.length !== cmd.expected || entries.some((e) => e.requestId === cmd.requestId))
     throw new Conflict();
 }
-export async function preparePlan(entries: PlanningEntry[], cmd: Command, now: Date) {
+export async function preparePlan(
+  entries: PlanningEntry[],
+  cmd: Command,
+  now: Date,
+  prefs?: InitialDefaults,
+) {
   const entry: PlanningEntry = { ...cmd, at: now.toISOString() };
   const { action: a, requestId: id } = cmd;
   let versions: Project[] = [];
@@ -200,7 +214,7 @@ export async function preparePlan(entries: PlanningEntry[], cmd: Command, now: D
       entry.reply = followUp(a);
     } else {
       entry.projectId = crypto.randomUUID();
-      const built = projectVersions(a.draft, idea.category, entry.projectId, now);
+      const built = projectVersions(a.draft, idea.category, entry.projectId, now, prefs);
       versions = built.versions;
       entry.children = built.children;
       entry.publication = await publish(entries, id, "Workflow", a.draft.workflow);

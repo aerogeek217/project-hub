@@ -4,6 +4,7 @@ import { type Candidate, discovery, type Provider } from "../../packages/contrac
 import { display, labelIds, type Preferences } from "../../packages/contracts/preferences";
 import { classify } from "../../packages/core/discovery";
 import { demo, discover } from "./catalog";
+import { Labels } from "./Labels";
 import { Config, Options } from "./Settings";
 
 export interface Assignment {
@@ -50,24 +51,20 @@ export function Attributes({
           <Options rows={p.priorities} />
         </select>
       </label>
-      <label>
-        {single ? "Category" : "Categories"}
-        <input
-          list="categories"
-          placeholder={bulk ? "Keep categories" : "Comma separated"}
-          value={values.categories}
-          onChange={(e) => change({ categories: e.target.value })}
-        />
-      </label>
-      <label>
-        Tags
-        <input
-          list="tags"
-          placeholder={bulk ? "Keep tags" : "Comma separated"}
-          value={values.tags}
-          onChange={(e) => change({ tags: e.target.value })}
-        />
-      </label>
+      <Labels
+        label={single ? "Category" : "Categories"}
+        rows={p.categories}
+        placeholder={bulk ? "Keep categories" : undefined}
+        value={values.categories}
+        change={(categories) => change({ categories })}
+      />
+      <Labels
+        label="Tags"
+        rows={p.tags}
+        placeholder={bulk ? "Keep tags" : undefined}
+        value={values.tags}
+        change={(tags) => change({ tags })}
+      />
     </div>
   );
 }

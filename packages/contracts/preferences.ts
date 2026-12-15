@@ -31,6 +31,7 @@ const definition = z.strictObject({
   name: label,
   color: z.string().regex(/^#[a-fA-F0-9]{6}$/),
   semantic: label.optional(),
+  completed: z.boolean().optional(),
 });
 export type Definition = z.infer<typeof definition>;
 const collection = definition.array().max(5000);
@@ -38,6 +39,15 @@ const fixed = { statuses, priorities, kinds, stages, lanes };
 export const preferences = z
   .strictObject({
     revision: z.int().nonnegative(),
+    retired: z
+      .strictObject({
+        group: z.enum(["statuses", "priorities"]),
+        id: label,
+        name: label,
+        replacement: label,
+      })
+      .array()
+      .default([]),
     statuses: collection,
     priorities: collection,
     categories: collection,
@@ -57,7 +67,7 @@ export const preferences = z
       const names = new Set<string>(),
         ids = new Set<string>();
       const base: readonly string[] = key === "tags" || key === "categories" ? [] : fixed[key];
-      for (const { name, id, semantic } of rows) {
+      for (const { name, id, semantic, completed: rowCompleted } of rows) {
         if (
           names.has(isLabel ? name : name.toLowerCase()) ||
           ids.has(id) ||
@@ -66,11 +76,12 @@ export const preferences = z
           return false;
         names.add(isLabel ? name : name.toLowerCase());
         ids.add(id);
+        if (key !== "statuses" && rowCompleted !== undefined) return false;
         if (key === "tags" || key === "categories") {
           if (semantic || (id !== name && aliases.has(name))) return false;
         } else {
           if (!base.includes(id) && !z.uuid().safeParse(id).success) return false;
-          if (key === "statuses" || key === "stages" || key === "kinds") {
+          if (key === "stages" || key === "kinds") {
             if (
               !semantic ||
               !base.includes(semantic) ||
@@ -80,7 +91,11 @@ export const preferences = z
           } else if (semantic) return false;
         }
       }
-      if (!base.every((id) => ids.has(id))) return false;
+      if (key === "statuses" || key === "priorities") {
+        const retired = p.retired.filter((r) => r.group === key).map((r) => r.id);
+        if (new Set(retired).size !== retired.length || retired.some((id) => ids.has(id)))
+          return false;
+      } else if (!base.every((id) => ids.has(id))) return false;
     }
     return (
       p.statuses.some((r) => r.id === p.defaultStatus) &&
@@ -101,7 +116,8 @@ export function definitions(names: readonly string[], map = false): Definition[]
 export function defaults(): Preferences {
   return {
     revision: 0,
-    statuses: definitions(statuses, true),
+    retired: [],
+    statuses: definitions(statuses).map((r) => ({ ...r, completed: r.id === "Completed" })),
     priorities: definitions(priorities),
     categories: definitions(["Software", "Electronics", "Design", "Photography", "General"]),
     tags: [],
@@ -122,4 +138,19 @@ export function labelIds(rows: Definition[], text: string) {
     .map((x) => x.trim())
     .filter(Boolean)
     .map((x) => rows.find((r) => r.name === x)?.id ?? x);
+}
+
+// Only schema 13 and pre-upgrade browser demos stored status aliases.
+export function upgradePreferences(raw: unknown) {
+  const old = z.object({ statuses: collection }).passthrough().parse(raw);
+  return preferences.parse({
+    ...old,
+    statuses: old.statuses.map(({ semantic, ...r }) => ({
+      ...r,
+      completed: r.completed ?? semantic === "Completed",
+    })),
+  });
+}
+export function historical(p: Preferences, group: "statuses" | "priorities", id: string) {
+  return p.retired.find((r) => r.group === group && r.id === id)?.name ?? display(p[group], id);
 }

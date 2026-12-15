@@ -77,7 +77,7 @@ The same desktop discovery command accepts watch (picker and approval), watches 
 
 ## Catalog configuration
 
-The bundled main frame reads portfolio.preferences() and submits the complete validated record with its loaded revision to portfolio.preferences(record). The owner rejects stale revisions, changed meanings and deletion of referenced definitions. Work fields accept optional stageId, kindId and priority. A missing priority inherits the project's priority. CLI and MCP continue to use semantic stages and kinds. See ADR 0018.
+The bundled main frame reads portfolio.preferences() and submits the complete validated record with its loaded revision to portfolio.preferences(record). The owner rejects stale revisions, changes to issue stage mappings and unsafe removals. Project statuses accept a completed flag. Retiring a project status or priority requires an appended retired entry with its original ID, group, name and live replacement ID. Work fields accept optional stageId, kindId and priority. A missing priority inherits the project's priority. CLI and MCP continue to use semantic stages and kinds. See ADR 0018.
 
 ## Housekeeping controls
 

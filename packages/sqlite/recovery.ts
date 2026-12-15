@@ -31,6 +31,7 @@ const manifest = z.strictObject({
     z.literal(11),
     z.literal(12),
     z.literal(13),
+    z.literal(14),
   ]),
   database: digest,
   artifacts: digest.array().max(10000),
@@ -64,7 +65,8 @@ function inspect(file: string, keys: string[]) {
         version !== 10 &&
         version !== 11 &&
         version !== 12 &&
-        version !== 13) ||
+        version !== 13 &&
+        version !== 14) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )

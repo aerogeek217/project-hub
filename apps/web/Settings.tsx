@@ -9,46 +9,29 @@ import {
   keys,
   type Preferences,
   preferences,
-  statuses,
 } from "../../packages/contracts/preferences";
 import { stages } from "../../packages/contracts/work";
-import { configure, references } from "../../packages/core/preferences";
-import { demo } from "./catalog";
+import { references } from "../../packages/core/preferences";
+import { demo, demoSettings, load } from "./catalog";
 import { Providers } from "./Providers";
 import { WatchSettings } from "./Watches";
 
-const storage = "hub.definitions.v1";
-export async function settings(input?: Preferences, projects: Project[] = []) {
-  if (!demo) return preferences.parse(await window.portfolio?.preferences(input));
-  const body = localStorage.getItem(storage);
-  const current = body ? preferences.parse(JSON.parse(body)) : defaults();
-  if (!input) return current;
-  const next = configure(current, input, projects);
-  localStorage.setItem(storage, JSON.stringify(next));
-  return next;
+export async function settings(input?: Preferences) {
+  return demo ? demoSettings(input) : preferences.parse(await window.portfolio?.preferences(input));
 }
 export const Config = createContext(defaults());
 export function Options({ rows }: { rows: Definition[] }) {
   return (
     <>
       {rows.map((row) => (
-        <option key={row.id} value={row.id}>
+        <option
+          key={row.id}
+          value={row.id}
+          data-color=""
+          style={{ "--option-color": row.color } as React.CSSProperties}
+        >
           {row.name}
         </option>
-      ))}
-    </>
-  );
-}
-export function Suggestions() {
-  const prefs = useContext(Config);
-  return (
-    <>
-      {(["tags", "categories"] as const).map((k) => (
-        <datalist key={k} id={k}>
-          {prefs[k].map((r) => (
-            <option key={r.id} value={r.name} />
-          ))}
-        </datalist>
       ))}
     </>
   );
@@ -80,11 +63,13 @@ export function Settings({
   review: (id: string) => void;
   projects: Project[];
   close: () => void;
-  saved: (p: Preferences) => void;
+  saved: (p: Preferences, projects: Project[]) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
-  const [p, set] = useState(useContext(Config));
+  const original = useContext(Config);
+  const [p, set] = useState(original);
+  const [removing, remove] = useState("");
   const [panel, panelSet] = useState("definitions");
   const [tab, choose] = useState<Group>("statuses");
   const [message, say] = useState("");
@@ -94,7 +79,22 @@ export function Settings({
   const rows = p[tab];
   const used = useMemo(() => references(projects), [projects]);
   const base = defaults();
-  const meanings = tab === "stages" ? stages : tab === "statuses" ? statuses : [];
+  const flexible = tab === "statuses" || tab === "priorities";
+  const meanings = tab === "stages" ? stages : [];
+  function retire(row: Definition, replacement: string) {
+    if (tab !== "statuses" && tab !== "priorities") return;
+    const prior = original[tab].find((r) => r.id === row.id);
+    const retired = p.retired.map((r) =>
+      r.group === tab && r.replacement === row.id && !original.retired.includes(r)
+        ? { ...r, replacement }
+        : r,
+    );
+    if (prior) retired.push({ group: tab, id: row.id, name: prior.name, replacement });
+    const next = { ...p, retired, [tab]: rows.filter((r) => r.id !== row.id) };
+    if (field && p[field] === row.id) next[field] = replacement;
+    set(next);
+    remove("");
+  }
   const label = tab === "categories" || tab === "tags";
   const field =
     tab === "statuses"
@@ -133,6 +133,7 @@ export function Settings({
               onClick={() => {
                 panelSet("definitions");
                 choose(key);
+                remove("");
                 type("");
                 map("");
                 say("");
@@ -182,8 +183,11 @@ export function Settings({
               )}
             </div>
             <p>
-              Renaming updates display names across the catalog. Built-in and previously used
-              definitions are protected.
+              {flexible
+                ? tab === "statuses"
+                  ? "Completed statuses are hidden from the revisit queue by default."
+                  : "Priorities sort from highest to lowest."
+                : "Renaming updates names throughout the catalog. Used definitions are protected."}
               {tab === "stages" &&
                 " Only To do stages allow open dependencies. Claims move work to Doing. Only the owner can mark it Done."}
             </p>
@@ -192,48 +196,89 @@ export function Settings({
                 replace(rows.map((row) => (row === r ? { ...r, ...patch } : row)));
               }
               return (
-                <div className="definition" key={r.id}>
-                  <input
-                    type="color"
-                    aria-label={`${r.name} color`}
-                    value={r.color}
-                    onChange={(e) => change({ color: e.target.value })}
-                  />
-                  <input
-                    aria-label={`Name ${i + 1}`}
-                    maxLength={80}
-                    value={r.name}
-                    onChange={(e) => change({ name: e.target.value })}
-                  />
-                  <small>{r.semantic}</small>
-                  <button
-                    type="button"
-                    aria-label={`Move up ${r.name}`}
-                    disabled={!i}
-                    onClick={() => move(i, -1)}
-                  >
-                    <ArrowUp size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Move down ${r.name}`}
-                    disabled={i === rows.length - 1}
-                    onClick={() => move(i, 1)}
-                  >
-                    <ArrowDown size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${r.name}`}
-                    disabled={
-                      used.get(tab)?.has(r.id) ||
-                      (!label && base[tab].some((x) => x.id === r.id)) ||
-                      !!(field && p[field] === r.id)
-                    }
-                    onClick={() => replace(rows.filter((x) => x !== r))}
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                <div key={r.id}>
+                  <div className="definition">
+                    <input
+                      type="color"
+                      aria-label={`${r.name} color`}
+                      value={r.color}
+                      onChange={(e) => change({ color: e.target.value })}
+                    />
+                    <input
+                      aria-label={`Name ${i + 1}`}
+                      maxLength={80}
+                      value={r.name}
+                      onChange={(e) => change({ name: e.target.value })}
+                    />
+                    {tab === "statuses" ? (
+                      <label className="completion">
+                        <input
+                          type="checkbox"
+                          aria-label={`${r.name} counts as completed`}
+                          checked={!!r.completed}
+                          onChange={(e) => change({ completed: e.target.checked })}
+                        />
+                        Counts as completed
+                      </label>
+                    ) : (
+                      <small>{tab === "priorities" ? `Rank ${i + 1}` : r.semantic}</small>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Move up ${r.name}`}
+                      disabled={!i}
+                      onClick={() => move(i, -1)}
+                    >
+                      <ArrowUp size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move down ${r.name}`}
+                      disabled={i === rows.length - 1}
+                      onClick={() => move(i, 1)}
+                    >
+                      <ArrowDown size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${r.name}`}
+                      disabled={
+                        flexible
+                          ? rows.length === 1
+                          : used.get(tab)?.has(r.id) ||
+                            (!label && base[tab].some((x) => x.id === r.id)) ||
+                            !!(field && p[field] === r.id)
+                      }
+                      onClick={() =>
+                        flexible ? remove(r.id) : replace(rows.filter((x) => x !== r))
+                      }
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                  {flexible && removing === r.id && (
+                    <div className="remap">
+                      <p>
+                        Remove {r.name}? Reassign current uses and any default. History keeps the
+                        old name. Changes apply when you save.
+                      </p>
+                      <label>
+                        Replace {r.name} with
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value) retire(r, e.target.value);
+                          }}
+                        >
+                          <option value="">Choose replacement…</option>
+                          <Options rows={rows.filter((x) => x !== r)} />
+                        </select>
+                      </label>
+                      <button className="soft" type="button" onClick={() => remove("")}>
+                        Keep {r.name}
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -300,11 +345,12 @@ export function Settings({
             onClick={async () => {
               wait(true);
               try {
-                saved(await settings(preferences.parse(p), projects));
+                const updated = await settings(preferences.parse(p));
+                saved(updated, await load());
                 close();
               } catch {
                 say(
-                  "Could not save. Check duplicate or empty names, defaults and removals. Definitions in history must be kept.",
+                  "Could not save. Check duplicate or empty names, defaults and removals. Release active claims before reassigning issue priorities.",
                 );
               } finally {
                 wait(false);

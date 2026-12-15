@@ -3,6 +3,7 @@ import { change, type Project } from "../../packages/contracts";
 import { display, labelIds } from "../../packages/contracts/preferences";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { submit } from "./catalog";
+import { Labels } from "./Labels";
 import { Config, Options } from "./Settings";
 export function Editor({
   project: p,
@@ -14,6 +15,10 @@ export function Editor({
   saved: (item: Project) => void;
 }) {
   const prefs = useContext(Config);
+  const [categories, setCategories] = useState(
+    p?.categories.map((id) => display(prefs.categories, id)).join(", ") ?? "",
+  );
+  const [tags, setTags] = useState(p?.tags.map((id) => display(prefs.tags, id)).join(", ") ?? "");
   const ref = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [cover, setCover] = useState(p?.cover);
@@ -160,24 +165,14 @@ export function Editor({
           </label>
         </div>
         <div className="pair">
-          <label>
-            Categories
-            <input
-              name="categories"
-              list="categories"
-              placeholder="Comma separated"
-              defaultValue={p?.categories.map((id) => display(prefs.categories, id)).join(", ")}
-            />
-          </label>
-          <label>
-            Tags
-            <input
-              name="tags"
-              list="tags"
-              placeholder="Comma separated"
-              defaultValue={p?.tags.map((id) => display(prefs.tags, id)).join(", ")}
-            />
-          </label>
+          <Labels
+            name="categories"
+            label="Categories"
+            rows={prefs.categories}
+            value={categories}
+            change={setCategories}
+          />
+          <Labels name="tags" label="Tags" rows={prefs.tags} value={tags} change={setTags} />
         </div>
         <label>
           Status brief

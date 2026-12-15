@@ -17,7 +17,7 @@ export function Queue({
   const prefs = useContext(Config);
   const [showCompleted, toggle] = useState(false);
   const active = projects.filter(
-    (p) => prefs.statuses.find((s) => s.id === p.status)?.semantic !== "Completed",
+    (p) => prefs.statuses.find((s) => s.id === p.status)?.completed !== true,
   );
   const ref = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");

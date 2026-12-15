@@ -51,8 +51,8 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await page.getByRole("button", { name: /Studio clock/ }).click();
   await page.getByRole("button", { name: "Edit project" }).click();
   await page.getByLabel("Title").fill("Workshop clock");
-  await page.getByLabel("Categories").fill("Electronics, Art");
-  await page.getByLabel("Tags").fill("brass, led");
+  await page.getByLabel("Categories", { exact: true }).fill("Electronics, Art");
+  await page.getByLabel("Tags", { exact: true }).fill("brass, led");
   await page.getByRole("combobox", { name: "Status" }).selectOption("Paused");
   await page.getByLabel("Next action").fill("Buy parts");
   await page.screenshot({ path: "test-results/editor.png" });
@@ -507,7 +507,7 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await click("Scan sample folders");
   await d.getByRole("button", { name: /Orbit Planner/ }).click();
   await click("Suggest category offline");
-  await expect(d.getByLabel("Category")).toHaveValue("");
+  await expect(d.getByLabel("Category", { exact: true })).toHaveValue("");
   await click("Use Software");
   await click("Preview · screenshot.png");
   await expect(d.locator("img")).toHaveJSProperty("naturalWidth", 960);
@@ -634,7 +634,7 @@ test("review offline categories and import a selection once", async ({ page }) =
   await click("Discover");
   await click("Scan sample folders");
   await click("Select up to 25");
-  await expect(page.locator("input[value=Software]")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove Software" })).toBeVisible();
   await click("Import 2 without covers");
   await expect(page.getByText(/Imported 2 projects/)).toBeVisible();
   await click("Close discovery");
@@ -652,7 +652,7 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
   await click("Settings");
   await context.setOffline(true);
   await d.getByLabel("New name").fill("Waiting for parts");
-  await d.getByLabel("Behaves like").selectOption("Paused");
+  await expect(d.getByLabel("Behaves like")).toHaveCount(0);
   await click("Add");
   await d.getByLabel("Default").selectOption({ label: "Waiting for parts" });
   await click("Issue stages");
@@ -731,15 +731,24 @@ test("folder selection preserves broader assignments through overrides and atomi
   await completed.check();
   const bulk = d.locator(".plan-step");
   await bulk.getByLabel("Status").selectOption("Completed");
-  await bulk.getByLabel("Tags").fill("Archive");
+  await bulk.getByLabel("Tags", { exact: true }).fill("Archive");
   await click("Apply to selection");
   await click("Only Electronics");
   await expect(completed).toHaveJSProperty("indeterminate", true);
-  await bulk.getByLabel("Categories").fill("Electronics");
+  await bulk.getByLabel("Categories", { exact: true }).fill("Elec");
+  await expect(bulk.locator(".chipbox:has(input:focus)")).toHaveCSS("outline-width", "2px");
+  await expect(bulk.locator(".labels label").first()).toHaveCSS("outline-style", "none");
+  await page.screenshot({ path: "test-results/picker.png" });
+  await bulk.getByRole("option", { name: "Electronics" }).click();
+  await bulk.getByLabel("Categories", { exact: true }).press("Escape");
   await bulk.getByLabel("Priority").selectOption("High");
   await click("Apply to selection");
   await completed.check();
-  await d.locator("article").filter({ hasText: "Orbit Planner" }).getByLabel("Tags").fill("Legacy");
+  await d
+    .locator("article")
+    .filter({ hasText: "Orbit Planner" })
+    .getByLabel("Tags", { exact: true })
+    .fill("Legacy");
   await page.setViewportSize({ width: 1360, height: 1120 });
   await d.evaluate((el) => {
     el.scrollTop = 0;
@@ -869,11 +878,11 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await click("Scan sample folders");
   await d.getByRole("checkbox", { name: "Select folder Completed" }).check();
   await d.locator(".plan-step").getByLabel("Status").selectOption("Completed");
-  await d.locator(".plan-step").getByLabel("Tags").fill("Imported");
+  await d.locator(".plan-step").getByLabel("Tags", { exact: true }).fill("Imported");
   await click("Apply to selection");
   await d.getByRole("button", { name: /Orbit Planner/ }).click();
-  await expect(d.getByLabel("Tags")).toHaveValue("Imported");
-  await expect(d.getByLabel("Category")).toHaveValue("Programs");
+  await expect(d.getByRole("button", { name: "Remove Imported" })).toBeVisible();
+  await expect(d.getByRole("button", { name: "Remove Programs" })).toBeVisible();
   await click("Preview · screenshot.png");
   await click("Import selected project");
   await expect(d).toContainText("Imported Orbit Planner");
@@ -887,5 +896,39 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await expect(d.locator(".classification .dot").first()).toHaveCSS(
     "background-color",
     "rgb(137, 52, 171)",
+  );
+});
+
+test("replace defaults, toggle completion and choose multiple colored labels by keyboard", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const d = page.getByRole("dialog");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Settings");
+  await d.getByLabel("Active counts as completed").check();
+  await click("Remove Planned");
+  await d.getByLabel("Replace Planned with").selectOption("Active");
+  await click("Priorities");
+  await click("Remove Normal");
+  await d.getByLabel("Replace Normal with").selectOption("Low");
+  await click("Save settings");
+  await page.reload();
+  await click("New project");
+  await expect(d.getByRole("combobox", { name: "Status", exact: true })).toHaveValue("Active");
+  await expect(d.getByRole("combobox", { name: "Priority", exact: true })).toHaveValue("Low");
+  const input = d.getByLabel("Categories", { exact: true });
+  await input.fill("Soft");
+  await expect(d.getByRole("option", { name: "Software" })).toBeVisible();
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await expect(d.getByRole("button", { name: "Remove Software" })).toBeVisible();
+  await input.fill("Mechanical");
+  await input.press("Enter");
+  await click("Remove Software");
+  await d.getByLabel("Title").fill("A new thing");
+  await click("Create project");
+  await expect(page.locator(".card").filter({ hasText: "A new thing" })).toContainText(
+    "Mechanical",
   );
 });
