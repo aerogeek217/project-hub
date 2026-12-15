@@ -50,3 +50,5 @@ F01 and F05 require runner evidence. Manual Windows release checks are tracked i
 - H03 scans a saved root while open, shows unlinked matches and creates up to 25 reviewed projects atomically without changing external files.
 - H04 reports the configured remote offline and compares a tracked GitHub branch after consent without executing Git or uploading local content.
 - H05 optionally requests categories or cover parameters from Claude or OpenAI after owner review. No provider dependency for planning, development, tests or local workflows.
+- H06 supports ordered, colored definitions, defaults and completion mappings. Rename a stage without changing claims or dependencies. Reject remapping and removal of referenced definitions. Restore v12 and v13 backups.
+- H07 exposes project work through global Issues. Combine project, type, stage, priority, assignee, blocked, overdue, unassigned and review filters. Edit the same issue from both views offline.

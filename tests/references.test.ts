@@ -286,7 +286,7 @@ test.each([3, 4, 5, 6, 7])(
       });
       db.close();
       const legacy = new DatabaseSync(path);
-      legacy.exec("DROP TABLE operations; DROP TABLE planning");
+      legacy.exec("DROP TABLE definitions; DROP TABLE operations; DROP TABLE planning");
       if (version < 7) legacy.exec("DROP TABLE inference_usage");
       if (version === 3) legacy.exec("DROP TABLE project_location");
       legacy.exec(`PRAGMA user_version=${version}`);

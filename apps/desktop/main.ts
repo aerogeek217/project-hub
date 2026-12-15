@@ -186,6 +186,15 @@ app
         },
       });
     });
+    ipcMain.handle("portfolio:preferences", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      try {
+        return args[0] === undefined ? store.preferences() : store.configure(args[0]);
+      } catch {
+        throw Error("Invalid or protected definitions");
+      }
+    });
     ipcMain.handle("portfolio:list", (event, ...args) => {
       authorize(event);
       if (args.length) throw Error("Invalid request");
@@ -388,6 +397,7 @@ app
       const ok = await win.webContents.executeJavaScript(
         `(async()=>{for(let i=0;i<100;i++){if(document.querySelector('[data-empty="local"]')){
         if(window.require)return false
+        if(!(await window.portfolio.preferences()).statuses.some(s=>s.id==="Completed"))return false
         const request={version:2,requestId:crypto.randomUUID(),expectedRevision:0,fields:{title:"Smoke"}}
         const {project}=await window.portfolio.save(request)
         if((await window.portfolio.shortcut({type:"list"})).status!=="unavailable")return false

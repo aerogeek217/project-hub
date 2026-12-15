@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { type Item, lanes, stages } from "../../packages/contracts/work";
+import type { Item } from "../../packages/contracts/work";
+import { stageFields } from "../../packages/core/preferences";
 import { blockedBy } from "../../packages/core/work";
+import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
 
 export function Inspector({
@@ -19,6 +21,7 @@ export function Inspector({
   send: Send;
   edit: () => void;
 }) {
+  const prefs = useContext(Config);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -48,7 +51,7 @@ export function Inspector({
     <aside className="inspector">
       <div className="row">
         <small>
-          {item.kind} · v{item.revision}
+          <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} /> · v{item.revision}
         </small>
         <button className="soft" type="button" onClick={edit}>
           Edit item
@@ -62,18 +65,16 @@ export function Inspector({
         <label>
           Move to stage
           <select
-            value={item.stage}
+            value={item.stageId ?? item.stage}
             onChange={(e) =>
               send({
                 type: "edit",
                 id,
-                fields: { ...fields, stage: stages[e.target.selectedIndex] },
+                fields: { ...fields, ...stageFields(prefs, e.target.value) },
               })
             }
           >
-            {stages.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
+            <Options rows={prefs.stages} />
           </select>
         </label>
         <label>
@@ -81,16 +82,18 @@ export function Inspector({
           <select
             value={item.lane}
             onChange={(e) =>
-              send({ type: "edit", id, fields: { ...fields, lane: lanes[e.target.selectedIndex] } })
+              send({ type: "edit", id, fields: { ...fields, lane: e.target.value } })
             }
           >
-            {lanes.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
+            <Options rows={prefs.lanes} />
           </select>
         </label>
       </div>
       <dl>
+        <dt>Priority</dt>
+        <dd>
+          <Mark rows={prefs.priorities} id={item.priority ?? project.priority} />
+        </dd>
         {item.parent && (
           <>
             <dt>Parent</dt>
@@ -246,7 +249,8 @@ export function Inspector({
                   v{revision} · {work.type} · {new Date(at).toLocaleString()}
                 </small>
                 <p>
-                  {work.item.stage} · {work.item.lane}
+                  <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} /> ·{" "}
+                  <Mark rows={prefs.lanes} id={work.item.lane} />
                   {work.item.worker && ` · ${work.item.worker.name}`}
                 </p>
                 {work.note && <p>{work.note}</p>}

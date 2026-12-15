@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
-import { kinds, lanes, stages, workFields } from "../../packages/contracts/work";
+import { workFields } from "../../packages/contracts/work";
+import { stageFields } from "../../packages/core/preferences";
+import { Config, Options } from "./Settings";
 
 export function roleValue(data: FormData, name: string): Participant | null {
   const value = String(data.get(name) ?? "").trim();
@@ -37,7 +39,8 @@ export function WorkForm({
   send: Send;
   cancel: () => void;
 }) {
-  const [kind, setKind] = useState<string>(item?.kind ?? "Issue");
+  const prefs = useContext(Config);
+  const [kind, setKind] = useState<string>(item?.kindId ?? item?.kind ?? "Issue");
   const [error, setError] = useState("");
   const others = items.filter((x) => x.id !== item?.id);
   const options = others.map((x) => (
@@ -54,14 +57,16 @@ export function WorkForm({
         const input = {
           title: data.get("title"),
           description: data.get("description"),
-          kind,
+          kind: prefs.kinds.find((r) => r.id === kind)?.semantic,
+          kindId: kind === prefs.kinds.find((r) => r.id === kind)?.semantic ? undefined : kind,
+          priority: data.get("priority") || undefined,
           parent: data.get("parent") || null,
           milestone: data.get("milestone") || null,
           dependencies: data.getAll("dependencies"),
           assignee: roleValue(data, "Assignee"),
           worker: roleValue(data, "Worker"),
           reviewer: roleValue(data, "Reviewer"),
-          stage: data.get("stage"),
+          ...stageFields(prefs, String(data.get("stage"))),
           lane: data.get("lane"),
           start: data.get("start") || null,
           due: data.get("due") || null,
@@ -92,10 +97,12 @@ export function WorkForm({
         </label>
         <label>
           Item kind
-          <select disabled={!!item} value={kind} onChange={(e) => setKind(e.target.value)}>
-            {kinds.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
+          <select
+            disabled={!!item && item.kind !== "Issue"}
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+          >
+            <Options rows={prefs.kinds.filter((r) => !item || r.semantic === item.kind)} />
           </select>
         </label>
         <label>
@@ -122,18 +129,21 @@ export function WorkForm({
         )}
         <label>
           Stage
-          <select name="stage" defaultValue={item?.stage}>
-            {stages.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
+          <select name="stage" defaultValue={item?.stageId ?? item?.stage ?? prefs.defaultStage}>
+            <Options rows={prefs.stages} />
           </select>
         </label>
         <label>
           Roadmap lane
           <select name="lane" defaultValue={item?.lane}>
-            {lanes.map((l) => (
-              <option key={l}>{l}</option>
-            ))}
+            <Options rows={prefs.lanes} />
+          </select>
+        </label>
+        <label>
+          Issue priority
+          <select name="priority" defaultValue={item?.priority ?? ""}>
+            <option value="">Use project priority</option>
+            <Options rows={prefs.priorities} />
           </select>
         </label>
         <label>

@@ -1,4 +1,5 @@
 import { type Change, type Project, project, type Snapshot, snapshot } from "../contracts";
+import { display, type Preferences } from "../contracts/preferences";
 export interface Catalog {
   all(): unknown[];
 }
@@ -13,20 +14,20 @@ export interface Facets {
 function fold(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
-export function indexPortfolio(projects: Project[]) {
+export function indexPortfolio(projects: Project[], prefs?: Preferences) {
   const rows = projects.map((project) => ({
     project,
     text: fold(
       [
         project.title,
-        project.status,
-        project.priority,
+        prefs ? display(prefs.statuses, project.status) : project.status,
+        prefs ? display(prefs.priorities, project.priority) : project.priority,
         project.brief,
         project.nextAction,
         project.resumeConditions,
         project.revisitDate,
-        ...project.categories,
-        ...project.tags,
+        ...project.categories.map((id) => (prefs ? display(prefs.categories, id) : id)),
+        ...project.tags.map((id) => (prefs ? display(prefs.tags, id) : id)),
         ...project.locations.map((r) => r.path),
       ].join("\n"),
     ),

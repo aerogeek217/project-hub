@@ -74,3 +74,7 @@ The client now includes standard, inspect and issue. Review requires note, evide
 ### Collection utilities (B14)
 
 The same desktop discovery command accepts watch (picker and approval), poll (summary only), watched (new review), unwatch, batch (1–25 distinct IDs and categories), group (review IDs and provider), design (project revision and provider) and compare (same target as status and optional token flag). Credentials never cross the bridge. Polling preserves pending reviews. See [ADR 0017](docs/adr/0017-collection.md).
+
+## Catalog configuration
+
+The bundled main frame reads portfolio.preferences() and submits the complete validated record with its loaded revision to portfolio.preferences(record). The owner rejects stale revisions, changed meanings and deletion of referenced definitions. Work fields accept optional stageId, kindId and priority. A missing priority inherits the project's priority. CLI and MCP continue to use semantic stages and kinds. See ADR 0018.

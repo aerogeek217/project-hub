@@ -4,6 +4,7 @@ import type { DraftRequest, DraftResult } from "./inference";
 import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 import type { Command, PlanningEntry, PlanningResult } from "./planning";
+import { type Preferences, priorityKey, statusKey } from "./preferences";
 import { type WorkCommand, workEvent } from "./work";
 
 const labels = z
@@ -22,8 +23,8 @@ export const coverKey = z.string().regex(/^[a-f0-9]{64}$/);
 export const fields = z.strictObject({
   cover: coverKey.optional(),
   title: z.string().trim().min(1).max(160),
-  status: z.enum(["Active", "Paused", "Planned"]).default("Planned"),
-  priority: z.enum(["Low", "Normal", "High"]).default("Normal"),
+  status: statusKey.default("Planned"),
+  priority: priorityKey.default("Normal"),
   categories: labels,
   tags: labels,
   brief: z.string().max(16000).default(""),
@@ -143,6 +144,7 @@ export type DiscoveryResult = z.infer<typeof discoveryResult>;
 import type { OperationRequest, OperationResult } from "./operations";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
 export interface Portfolio {
+  preferences(input?: Preferences): Promise<Preferences>;
   shortcut(input: Shortcut): Promise<ShortcutResult>;
   operate(input: OperationRequest): Promise<OperationResult>;
   discover(input: Discovery): Promise<DiscoveryResult>;

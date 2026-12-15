@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { type Item, lanes, stages, type WorkInput } from "../../packages/contracts/work";
+import type { Item, WorkInput } from "../../packages/contracts/work";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { Inspector } from "./Inspector";
 import { Knowledge } from "./Knowledge";
+import { Config, Mark } from "./Settings";
 import { WorkForm } from "./WorkForm";
 
-const messages = {
+export const messages = {
   claimed: "This item has an active claim. Release it before changing worker.",
   cycle: "That link creates a cycle. Choose a different parent or dependency.",
   blocked:
@@ -50,6 +51,7 @@ export function Workspace({
   initial: "Work" | "Knowledge";
   back: () => void;
 }) {
+  const prefs = useContext(Config);
   const [page, setPage] = useState(initial);
   const [view, setView] = useState("Board");
   const [selected, select] = useState<string>();
@@ -90,7 +92,11 @@ export function Workspace({
         onClick={() => choose(item.id)}
       >
         <small>
-          {item.kind} · {view === "Board" ? item.lane : item.stage}
+          <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} /> ·{" "}
+          <Mark
+            rows={view === "Board" ? prefs.lanes : prefs.stages}
+            id={view === "Board" ? item.lane : (item.stageId ?? item.stage)}
+          />
         </small>
         <b>{item.title}</b>
         {item.parent && <small>↳ {items.get(item.parent)?.title}</small>}
@@ -207,12 +213,16 @@ export function Workspace({
                                 {item.title}
                               </button>
                               <small>
-                                {item.kind}
+                                <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} />
                                 {item.parent && ` · ${items.get(item.parent)?.title}`}
                               </small>
                             </td>
-                            <td>{item.stage}</td>
-                            <td>{item.lane}</td>
+                            <td>
+                              <Mark rows={prefs.stages} id={item.stageId ?? item.stage} />
+                            </td>
+                            <td>
+                              <Mark rows={prefs.lanes} id={item.lane} />
+                            </td>
                             <td>{item.assignee?.name ?? "—"}</td>
                             <td>{item.due ?? "—"}</td>
                           </tr>
@@ -228,13 +238,15 @@ export function Workspace({
                   ))
                 ) : (
                   <div className={view === "Board" ? "columns" : "columns roadmap"}>
-                    {(view === "Board" ? stages : lanes).map((name) => {
+                    {(view === "Board" ? prefs.stages : prefs.lanes).map(({ id, name, color }) => {
                       const cards = list.filter(
-                        (item) => (view === "Board" ? item.stage : item.lane) === name,
+                        (item) =>
+                          (view === "Board" ? (item.stageId ?? item.stage) : item.lane) === id,
                       );
                       return (
                         <div className="lane" key={name}>
                           <h3>
+                            <i className="dot" style={{ background: color }} />
                             {name}
                             <span>{cards.length}</span>
                           </h3>
