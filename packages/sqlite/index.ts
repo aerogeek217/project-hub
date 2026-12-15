@@ -183,10 +183,15 @@ export async function openCatalog(path: string) {
           FROM history h WHERE h.projectId=p.id) history
       FROM project p`;
     // Read only the four identity columns once per review. No project history crosses IPC.
-    function insertCandidate(r: Location, input: Selection) {
-      if (linkedLocations()(r)) throw new Conflict();
+    function insertCandidate(
+      r: Location,
+      input: Selection,
+      linked = linkedLocations(),
+      prefs = readPreferences(),
+    ) {
+      if (linked(r, true)) throw new Conflict();
       const { initial, linked: next } = imported(r, input, new Date().toISOString());
-      checkFields(readPreferences(), initial);
+      checkFields(prefs, initial);
       persist(db, initial, null, null);
       persist(db, next, null, null);
       db.prepare("INSERT INTO project_location VALUES(?,?,?,?,?,?,?,?,?)").run(
@@ -224,9 +229,14 @@ export async function openCatalog(path: string) {
         identities.add(id);
         paths.add(path);
       }
-      return (r: Location) => {
+      return (r: Location, reserve = false) => {
         const [id, path] = keys(r);
-        return identities.has(id) || paths.has(path);
+        if (identities.has(id) || paths.has(path)) return true;
+        if (reserve) {
+          identities.add(id);
+          paths.add(path);
+        }
+        return false;
       };
     }
     const byId = db.prepare(`${query} WHERE p.id=?`);
@@ -334,12 +344,19 @@ export async function openCatalog(path: string) {
       importCandidate(r: Location, input: Selection) {
         return transaction(db, () => insertCandidate(r, input));
       },
-      importBatch(rows: { location: Location; title: string; category: string }[]) {
-        return transaction(db, () =>
-          rows.map(({ location, title, category }) =>
-            insertCandidate(location, { title, category }),
-          ),
-        );
+      importBatch(rows: ({ location: Location } & Omit<Selection, "cover">)[]) {
+        return transaction(db, () => {
+          const linked = linkedLocations(),
+            prefs = readPreferences();
+          return rows.map(({ location, title, category, categories, tags, status, priority }) =>
+            insertCandidate(
+              location,
+              { title, category, categories, tags, status, priority },
+              linked,
+              prefs,
+            ),
+          );
+        });
       },
       recordRemote(id: string, revision: number, value: Remote | null) {
         return transaction(db, () => {

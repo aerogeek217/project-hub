@@ -1,5 +1,5 @@
 import { FolderSearch, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { DiscoveryResult, Project } from "../../packages/contracts";
 import { change } from "../../packages/contracts";
 import type { Provider } from "../../packages/contracts/discovery";
@@ -10,10 +10,13 @@ import {
   repoName,
   type Status,
 } from "../../packages/contracts/discovery";
+import { display } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
 import { cached, classify } from "../../packages/core/discovery";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
+import { Attributes, Collection, initial, metadata } from "./Collection";
 import { demo, discover, submit } from "./catalog";
+import { Config } from "./Settings";
 
 const messages = {
   quota: "Daily limit reached. Try again tomorrow (UTC).",
@@ -35,7 +38,7 @@ export function DiscoveryView({
   add,
   watched,
 }: {
-  watched: boolean;
+  watched?: string;
   close: () => void;
   add: (p: Project) => void;
 }) {
@@ -52,14 +55,15 @@ export function DiscoveryView({
       void discover({ action: "discard" });
     };
   }, []);
-  const [rows, pick] = useState<{ id: string; category: string }[]>([]);
+
   async function scan(action: "scan" | "watch" | "watched" = "scan") {
-    pick([]);
     setBusy(true);
     setSelected(undefined);
     setReport(undefined);
     setMessage("");
-    const result = await discover({ action });
+    const result = await discover(
+      action === "watched" ? { action, id: initialWatch.current } : { action },
+    );
     if (result.kind === "scan") setReport(result.report);
     else if (result.kind === "watch")
       setMessage(result.path ? "Watched folder unavailable." : "Choose a folder to watch first.");
@@ -68,7 +72,7 @@ export function DiscoveryView({
   }
   return (
     <dialog
-      className="wide work studio"
+      className="wide work studio discovery"
       ref={ref}
       aria-label="Project discovery"
       onClose={close}
@@ -93,7 +97,7 @@ export function DiscoveryView({
           <small>
             {demo
               ? "Synthetic folders only. Your files stay private."
-              : "Choose a trusted local folder. Scans names up to five levels deep and skips links."}
+              : "Choose a trusted local folder. Scans names up to ten levels deep and skips links."}
           </small>
           <button className="soft" type="button" onClick={() => scan()}>
             <FolderSearch size={15} /> {demo ? "Scan sample folders" : "Choose folder to scan"}
@@ -104,9 +108,11 @@ export function DiscoveryView({
             <button type="button" onClick={() => scan("watch")}>
               Watch a folder
             </button>
-            <button type="button" onClick={() => scan("watched")}>
-              Scan watched folder
-            </button>
+            {watched && (
+              <button type="button" onClick={() => scan("watched")}>
+                Rescan watched folder
+              </button>
+            )}
           </div>
         )}
         <p role="status">{busy ? "Working…" : message}</p>
@@ -116,151 +122,43 @@ export function DiscoveryView({
               {report.items.length} new matches · {report.skipped} skipped{" "}
               {report.limited && "· Scan limit reached. Choose a smaller folder for more results."}
             </p>
-            {report.items.length > 0 && (
-              <div className="actions">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelected(undefined);
-                    pick(
-                      rows.length
-                        ? []
-                        : report.items
-                            .slice(0, 25)
-                            .map((i) => ({ id: i.location.id, category: classify(i.signals) })),
-                    );
-                  }}
-                >
-                  {rows.length ? "Clear selection" : "Select up to 25"}
-                </button>
-                {rows.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={
-                      !rows.every((r) => /^[A-Za-z0-9][A-Za-z0-9 &-]{0,39}$/.test(r.category))
-                    }
-                    onClick={async () => {
-                      setBusy(true);
-                      const result = await discover({ action: "batch", rows });
-                      if (result.kind === "batch") {
-                        result.projects.forEach(add);
-                        setReport({
-                          ...report,
-                          items: report.items.filter(
-                            (i) => !rows.some((r) => r.id === i.location.id),
-                          ),
-                        });
-                        pick([]);
-                        setMessage(
-                          `Imported ${result.projects.length} projects. Source files stay in place.`,
-                        );
-                      } else setMessage(failure(result));
-                      setBusy(false);
+            <Collection
+              items={report.items}
+              focus={selected}
+              select={setSelected}
+              imported={(ids, projects) => {
+                projects.forEach(add);
+                setReport({
+                  ...report,
+                  items: report.items.filter((i) => !ids.has(i.location.id)),
+                });
+              }}
+              ai={(run) => <ProviderChoice run={run} label="Suggest categories" />}
+              busy={setBusy}
+              message={setMessage}
+              review={
+                selected ? (
+                  <Review
+                    key={selected.location.id}
+                    item={selected}
+                    busy={setBusy}
+                    message={setMessage}
+                    add={(p) => {
+                      add(p);
+                      setReport({ ...report, items: report.items.filter((i) => i !== selected) });
+                      setSelected(undefined);
+                      setMessage(`Imported ${p.title}. The original files stay in place.`);
                     }}
-                  >
-                    Import {rows.length} without covers
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="plan-split">
-              <div className="plan-index">
-                {report.items.map((item) => (
-                  <div key={item.location.id} className="actions">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${item.title}`}
-                      checked={rows.some((r) => r.id === item.location.id)}
-                      disabled={rows.length >= 25 && !rows.some((r) => r.id === item.location.id)}
-                      onChange={(e) => {
-                        setSelected(undefined);
-                        pick(
-                          e.target.checked
-                            ? [...rows, { id: item.location.id, category: classify(item.signals) }]
-                            : rows.filter((r) => r.id !== item.location.id),
-                        );
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="ticket"
-                      aria-pressed={item === selected}
-                      onClick={() => {
-                        pick([]);
-                        setSelected(item);
-                        setMessage("");
-                      }}
-                    >
-                      <b>{item.title}</b>
-                      <small>{item.signals.join(" · ")}</small>
-                    </button>
-                  </div>
-                ))}
-              </div>
-              {rows.length ? (
-                <section>
-                  <h3>Review categories</h3>
-                  <p>Local suggestions use folder markers. Edit them before importing.</p>
-                  {!demo && (
-                    <ProviderChoice
-                      run={async (provider) => {
-                        setBusy(true);
-                        const result = await discover({
-                          action: "group",
-                          ids: rows.map((r) => r.id),
-                          provider,
-                        });
-                        if (result.kind === "group") {
-                          pick(
-                            rows.map((r, i) => ({
-                              ...r,
-                              category: result.categories[i] ?? r.category,
-                            })),
-                          );
-                          setMessage("Review AI suggestions before importing.");
-                        } else setMessage(failure(result));
-                        setBusy(false);
-                      }}
-                      label="Suggest categories"
-                    />
-                  )}
-                  {rows.map((row) => (
-                    <label key={row.id}>
-                      {report.items.find((i) => i.location.id === row.id)?.location.path}
-                      <input
-                        value={row.category}
-                        maxLength={40}
-                        pattern="[A-Za-z0-9][A-Za-z0-9 &\-]{0,39}"
-                        onChange={(e) =>
-                          pick(
-                            rows.map((r) => (r === row ? { ...r, category: e.target.value } : r)),
-                          )
-                        }
-                      />
-                    </label>
-                  ))}
-                </section>
-              ) : selected ? (
-                <Review
-                  key={selected.location.id}
-                  item={selected}
-                  busy={setBusy}
-                  message={setMessage}
-                  add={(p) => {
-                    add(p);
-                    setReport({ ...report, items: report.items.filter((i) => i !== selected) });
-                    setSelected(undefined);
-                    setMessage(`Imported ${p.title}. The original files stay in place.`);
-                  }}
-                />
-              ) : (
-                <p>
-                  {report.items.length
-                    ? "Select a match to review the folder and cover options."
-                    : "No remaining matches. Already linked folders are excluded."}
-                </p>
-              )}
-            </div>
+                  />
+                ) : (
+                  <p>
+                    {report.items.length
+                      ? "Select a match to review the folder and cover options."
+                      : "No remaining matches. Already linked folders are excluded."}
+                  </p>
+                )
+              }
+            />
           </>
         ) : (
           <div className="blank">
@@ -287,7 +185,8 @@ function Review({
   add: (p: Project) => void;
 }) {
   const [title, setTitle] = useState(item.title);
-  const [category, setCategory] = useState("");
+  const prefs = useContext(Config);
+  const [values, assign] = useState(() => initial(prefs));
   const [suggestion, suggest] = useState("");
   const [cover, setCover] = useState<DraftCover>();
   async function preview(image: Candidate["images"][number]) {
@@ -317,7 +216,7 @@ function Review({
         const result = await discover({
           action: "import",
           candidateId: item.location.id,
-          selection: { title, category: category.trim() || undefined, cover },
+          selection: { title, ...metadata(prefs, values), cover },
         });
         if (result.kind === "project") add(result.project);
         else message(failure(result));
@@ -332,16 +231,16 @@ function Review({
         Project title
         <input required maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
       </label>
-      <label>
-        Category
-        <input maxLength={80} value={category} onChange={(e) => setCategory(e.target.value)} />
-      </label>
+      <Attributes single values={values} change={(patch) => assign({ ...values, ...patch })} />
       <div className="actions">
-        <button type="button" onClick={() => suggest(classify(item.signals))}>
+        <button
+          type="button"
+          onClick={() => suggest(display(prefs.categories, classify(item.signals)))}
+        >
           Suggest category offline
         </button>
         {suggestion && (
-          <button type="button" onClick={() => setCategory(suggestion)}>
+          <button type="button" onClick={() => assign({ ...values, categories: suggestion })}>
             Use {suggestion}
           </button>
         )}
@@ -512,53 +411,6 @@ export function Repository({
         <p role="status">{busy ? "Checking…" : error}</p>
       </fieldset>
     </details>
-  );
-}
-
-export function Watch({ open }: { open: () => void }) {
-  const [info, set] = useState<Extract<DiscoveryResult, { kind: "watch" }>>();
-  const [error, warn] = useState(false);
-  useEffect(() => {
-    let active = true;
-    async function poll() {
-      const result = await discover({ action: "poll" });
-      if (!active) return;
-      if (result.kind === "watch") {
-        set(result);
-        warn(false);
-      } else if (result.kind === "error" && result.reason !== "changed") warn(true);
-    }
-    void poll();
-    const timer = setInterval(poll, 300000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, []);
-  if (!info?.path && !error) return null;
-  return (
-    <div className="actions">
-      <small>
-        Watching {info?.path} ·{" "}
-        {error || !info?.available ? "Unavailable" : `${info.count} new matches`}{" "}
-        {info?.limited && "· Scan limited"}
-      </small>
-      <button type="button" onClick={open}>
-        Review matches
-      </button>
-      <button
-        type="button"
-        onClick={async () => {
-          const result = await discover({ action: "unwatch" });
-          if (result.kind === "watch") {
-            set(result);
-            warn(false);
-          } else warn(true);
-        }}
-      >
-        Stop watching
-      </button>
-    </div>
   );
 }
 

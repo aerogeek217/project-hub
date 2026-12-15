@@ -79,6 +79,6 @@ A work grant can inspect issue text and recent activity and create To do issues.
 
 ## Optional collection utilities
 
-Watching persists a local path and identity separately from backups. Stop watching to remove it. Keep watched roots on trusted drives. Remote checks disclose the approved owner, repository and branch to api.github.com. Use fine-grained tokens limited to read-only Contents for private comparisons. Public statistics remain unauthenticated.
+Watches persist paths, identities and scan summaries separately from backups. Remove a watch in Settings to forget it. See ADR 0019. Keep watched roots on trusted drives. Remote checks disclose the approved owner, repository and branch to api.github.com. Use fine-grained tokens limited to read-only Contents for private comparisons. Public statistics remain unauthenticated.
 
 The desktop can send selected folder names and markers or a project title to api.openai.com or api.anthropic.com. These names may themselves be sensitive. Review before approval. Never place credentials in project data. Disable clipboard history, synchronization and clipboard managers before copying a key. Hub clears matching credential formats on read but cannot erase history. Provider fees and retention policies apply. Set spending controls at the provider. Local request counts can be reset by a user who controls the profile. See [ADR 0017](docs/adr/0017-collection.md).

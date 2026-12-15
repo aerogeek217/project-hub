@@ -9,15 +9,15 @@ A local-first Windows workspace for projects spread across folders, drives and G
 ## Bring in an existing collection
 
 1. Open **Discover** and choose a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
-2. Choose **Select up to 25** to review local category suggestions and import a batch. Open a single match to preview a cover before importing.
-3. Choose **Watch a folder** to check one location for new matches roughly every five minutes while Hub is open. You decide what gets added.
+2. Expand folders or select entire branches. Apply a status, priority, categories and tags, then review individual projects before importing.
+3. Use **Settings → Watched folders** to manage multiple local roots, scan intervals and exclusions. You decide what gets added.
 
 Your files stay where they are. Each project can link to multiple folders. If a drive goes missing, the project stays in the catalog and you can relink it later.
 
 <details>
-<summary>See the discovery and cover preview</summary>
+<summary>See the folder tree and import review</summary>
 
-![Reviewing an Orbit Planner folder, its software category and a local cover image](docs/screenshots/discovery.png)
+![Reviewing assignments for two projects in the Completed folder](docs/screenshots/discovery.png)
 
 </details>
 

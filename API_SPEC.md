@@ -73,7 +73,7 @@ The client now includes standard, inspect and issue. Review requires note, evide
 
 ### Collection utilities (B14)
 
-The same desktop discovery command accepts watch (picker and approval), poll (summary only), watched (new review), unwatch, batch (1–25 distinct IDs and categories), group (review IDs and provider), design (project revision and provider) and compare (same target as status and optional token flag). Credentials never cross the bridge. Polling preserves pending reviews. See [ADR 0017](docs/adr/0017-collection.md).
+The same desktop discovery command accepts watch (picker and approval), watches (list), configureWatch (ID, enabled, minutes, exclusions), poll (summary only), watched (new review), unwatch, batch (1–500 distinct IDs with status, priority, categories and tags), group (review IDs and provider), design (project revision and provider) and compare (same target as status and optional token flag). Credentials never cross the bridge. Polling preserves pending reviews. See [ADR 0017](docs/adr/0017-collection.md).
 
 ## Catalog configuration
 

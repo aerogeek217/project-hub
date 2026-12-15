@@ -367,3 +367,103 @@ test("private branch comparison discloses only the approved target and a one-use
     db.close();
   }
 });
+
+test("two watches retain independent exclusions, availability and reviewed metadata", async () => {
+  const root = temp(),
+    other = temp(),
+    profile = temp(),
+    db = await openCatalog(":memory:");
+  const path = join(root, "Completed", "Electronics", "Lamp");
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, "lamp.ino"), "demo");
+  mkdirSync(join(root, "Ignore"));
+  writeFileSync(join(root, "Ignore", "README.md"), "sample");
+  const p = { authorize() {}, choose: async () => root, confirm: async () => true };
+  const create = () =>
+    discoverySession(
+      db,
+      async (task) => (task.kind === "scan" ? scan(task.root, task.exclusions) : null),
+      fetch,
+      { profile },
+    );
+  try {
+    const call = create();
+    await call({ action: "watch" }, p);
+    await call({ action: "watch" }, { ...p, choose: async () => other });
+    const list = await call({ action: "watches" }, p);
+    if (list.kind !== "watches" || !list.roots[0] || !list.roots[1]) throw Error("Missing roots");
+    const id = list.roots[0].location.id;
+    expect(
+      await call(
+        { action: "configureWatch", id, enabled: false, minutes: 12, exclusions: ["Ignore"] },
+        p,
+      ),
+    ).toMatchObject({ kind: "watches" });
+    const again = create();
+    expect(await again({ action: "poll", id }, p)).toMatchObject({ path: null });
+    const result = await again({ action: "watched", id }, p);
+    if (result.kind !== "scan" || !result.report.items[0]) throw Error();
+    expect(result.report.items).toHaveLength(1);
+    expect(result.report.items[0].folders?.slice(-2)).toEqual(["Completed", "Electronics"]);
+    const row = {
+      id: result.report.items[0].location.id,
+      categories: ["Electronics", "Hobby"],
+      tags: ["LED"],
+      priority: "High",
+      status: "Completed",
+    };
+    expect(await again({ action: "batch", rows: [row] }, p)).toMatchObject({
+      kind: "batch",
+      projects: [
+        {
+          tags: ["LED"],
+          categories: ["Electronics", "Hobby"],
+          status: "Completed",
+          priority: "High",
+        },
+      ],
+    });
+    expect(await again({ action: "watched", id }, p)).toMatchObject({ report: { items: [] } });
+    expect(readFileSync(join(path, "lamp.ino"), "utf8")).toBe("demo");
+    await again({ action: "unwatch", id }, p);
+    expect(await again({ action: "watches" }, p)).toMatchObject({
+      roots: [{ location: { path: other } }],
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test("a large batch rolls back late conflicts and retains links after reopening", async () => {
+  const path = join(temp(), "catalog.sqlite");
+  const db = await openCatalog(path);
+  const base = await inspectLocation(temp(), "folder");
+  const rows = Array.from({ length: 500 }, (_, i) => ({
+    location: {
+      ...base,
+      path: join(base.path, String(i)),
+      fileId: String(i),
+      id: crypto.randomUUID(),
+    },
+    title: `Board ${i}`,
+    status: "Completed",
+    tags: ["test"],
+  }));
+  try {
+    expect(() =>
+      db.importBatch([...rows.slice(0, -1), rows[0] as (typeof rows)[number]]),
+    ).toThrow();
+    expect(db.all()).toHaveLength(0);
+    expect(db.importBatch(rows)).toHaveLength(500);
+  } finally {
+    db.close();
+  }
+  const again = await openCatalog(path);
+  try {
+    const linked = again.linkedLocations();
+    expect(rows.every((r) => linked(r.location))).toBe(true);
+    expect(again.all()).toHaveLength(500);
+  } finally {
+    again.close();
+  }
+});

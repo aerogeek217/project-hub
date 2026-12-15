@@ -2,17 +2,28 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { DiscoveryResult } from "../../packages/contracts";
-import { type Candidate, discovery, report, status } from "../../packages/contracts/discovery";
+import {
+  type Candidate,
+  discovery,
+  report,
+  status,
+  type WatchRoot,
+  watches,
+  watchRoot,
+} from "../../packages/contracts/discovery";
 import type { Location } from "../../packages/contracts/locations";
 import { location as folder } from "../../packages/contracts/locations";
+import { display } from "../../packages/contracts/preferences";
 import { Conflict } from "../../packages/core";
+import { duplicate } from "../../packages/core/locations";
 import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import type { openCatalog } from "../../packages/sqlite";
 import { ask, saveSetting } from "./housekeeping";
 
-type Task = { kind: "scan"; root: string } | { kind: "status"; location: Location };
+type Task =
+  { kind: "scan"; root: string; exclusions?: string[] } | { kind: "status"; location: Location };
 export function inspectTask(workerData: Task) {
   return new Promise<unknown>((resolve, reject) => {
     // Node worker startup needs a real file in packaged builds.
@@ -45,6 +56,38 @@ export function discoverySession(
   options?: { profile: string; key?: () => string | Promise<string> },
 ) {
   const watchFile = options && join(options.profile, "watch-v1.json");
+  function getWatches(): WatchRoot[] {
+    if (!watchFile || !existsSync(watchFile)) return [];
+    const data = JSON.parse(readFileSync(watchFile, "utf8"));
+    if (Array.isArray(data)) return watches.parse(data);
+    return [
+      watchRoot.parse({ location: folder.parse(data), enabled: true, minutes: 5, exclusions: [] }),
+    ];
+  }
+  function save(roots: WatchRoot[]) {
+    if (!watchFile) throw Error();
+    if (!roots.length) rmSync(watchFile, { force: true });
+    else saveSetting(watchFile, watches.parse(roots));
+  }
+  function describe(
+    row: {
+      status?: string;
+      priority?: string;
+      category?: string;
+      categories?: string[];
+      tags?: string[];
+    },
+    prefs = store.preferences(),
+  ) {
+    return [
+      display(prefs.statuses, row.status ?? "Planned"),
+      display(prefs.priorities, row.priority ?? "Normal"),
+      ...(row.categories ?? (row.category ? [row.category] : [])).map((id) =>
+        display(prefs.categories, id),
+      ),
+      ...(row.tags ?? []).map((id) => `#${display(prefs.tags, id)}`),
+    ].join(" · ");
+  }
   let items: Candidate[] = [];
   let expires = 0;
   let busy = false;
@@ -67,53 +110,108 @@ export function discoverySession(
         available: true,
         limited: false,
       } as const;
-      if (cmd.action === "unwatch") {
-        if (watchFile) rmSync(watchFile, { force: true });
-        return empty;
+      if (cmd.action === "watches") return { kind: "watches", roots: getWatches() };
+      if (cmd.action === "discard") {
+        items = [];
+        return { kind: "discard" };
       }
-      if (cmd.action === "poll" || cmd.action === "watched") {
-        if (!watchFile || !existsSync(watchFile)) return empty;
-        const saved = folder.parse(JSON.parse(readFileSync(watchFile, "utf8")));
-        if (saved.kind !== "folder" || (await checkLocation(saved)) !== "available")
-          return { ...empty, path: saved.path, available: false };
-        const found = report.parse(await inspect({ kind: "scan", root: saved.path }));
-        if ((await checkLocation(saved)) !== "available") return changed;
+      if (
+        cmd.action === "scan" ||
+        cmd.action === "watch" ||
+        cmd.action === "poll" ||
+        cmd.action === "watched" ||
+        cmd.action === "unwatch" ||
+        cmd.action === "configureWatch"
+      ) {
+        const roots = cmd.action === "scan" ? [] : getWatches();
+        let watch: WatchRoot | undefined;
+        let root: string;
+        if (cmd.action === "scan" || cmd.action === "watch") {
+          items = [];
+          const picked = await p.choose();
+          if (!picked) return cancel;
+          p.authorize();
+          root = picked;
+          if (cmd.action === "watch") {
+            if (
+              !watchFile ||
+              !(await p.confirm(
+                "Watch this folder while Hub is open?",
+                `${root}\nScan locally up to ten levels deep every five minutes. No automatic imports or network requests.`,
+              ))
+            )
+              return cancel;
+            const location = await inspectLocation(root, "folder");
+            p.authorize();
+            if (roots.some((r) => duplicate(r.location, location)) || roots.length >= 32)
+              return { kind: "error", reason: "invalid" };
+            watch = watchRoot.parse({ location, minutes: 5, enabled: true, exclusions: [] });
+            roots.push(watch);
+            save(roots);
+          }
+        } else {
+          const id = "id" in cmd ? cmd.id : undefined;
+          watch = id ? roots.find((r) => r.location.id === id) : roots[0];
+          if (!watch) return empty;
+          root = watch.location.path;
+          if (cmd.action === "unwatch") {
+            save(roots.filter((r) => r !== watch));
+            return empty;
+          }
+          if (cmd.action === "configureWatch") {
+            const { minutes, enabled, exclusions } = cmd;
+            if (
+              enabled &&
+              !(await p.confirm(
+                "Update automatic scanning?",
+                [
+                  root,
+                  `Every ${minutes} minutes`,
+                  `Skip folders named ${exclusions.join(", ") || "none"}`,
+                ].join("\n"),
+              ))
+            )
+              return cancel;
+            p.authorize();
+            Object.assign(watch, { minutes, enabled, exclusions });
+            save(roots);
+            return { kind: "watches", roots };
+          }
+          if (poll && !watch.enabled) return empty;
+          if (!poll) items = [];
+        }
+        function record(available: boolean, count: number, limited: boolean) {
+          const result = { kind: "watch" as const, path: root, count, available, limited };
+          if (watch) {
+            p.authorize();
+            const latest = getWatches();
+            const target = latest.find((r) => r.location.id === watch?.location.id);
+            if (!target || JSON.stringify(target) !== JSON.stringify(watch)) throw new Conflict();
+            target.last = { available, count, limited, at: new Date().toISOString() };
+            save(latest);
+          }
+          return result;
+        }
+        let found: import("../../packages/contracts/discovery").Report;
+        try {
+          if (watch && (await checkLocation(watch.location)) !== "available")
+            return record(false, 0, false);
+          found = report.parse(
+            await inspect({ kind: "scan", root, exclusions: watch?.exclusions }),
+          );
+          if (watch && (await checkLocation(watch.location)) !== "available")
+            return record(false, 0, false);
+        } catch (error) {
+          if (watch) return record(false, 0, false);
+          throw error;
+        }
         p.authorize();
         const linked = store.linkedLocations();
         const fresh = found.items.filter((i) => !linked(i.location));
-        if (cmd.action === "poll")
-          return { ...empty, path: saved.path, count: fresh.length, limited: found.limited };
+        const result = record(true, fresh.length, found.limited);
+        if (poll) return result;
         items = fresh;
-        expires = Date.now() + 600000;
-        return {
-          kind: "scan",
-          report: { ...found, items, skipped: found.skipped + found.items.length - items.length },
-        };
-      }
-      if (cmd.action === "discard" || cmd.action === "scan" || cmd.action === "watch") {
-        items = [];
-        if (cmd.action === "discard") return { kind: "discard" };
-        const root = await p.choose();
-        if (!root) return cancel;
-        p.authorize();
-        if (cmd.action === "watch") {
-          if (
-            !watchFile ||
-            !(await p.confirm(
-              "Watch this folder while Hub is open?",
-              `${root}\nReplace any previous watch. Check names locally up to five levels deep every five minutes. No automatic imports or network requests.`,
-            ))
-          )
-            return cancel;
-          const saved = await inspectLocation(root, "folder");
-          p.authorize();
-          saveSetting(watchFile, saved);
-        }
-        const found = report.parse(await inspect({ kind: "scan", root }));
-        p.authorize();
-        const linked = store.linkedLocations();
-        items = found.items.filter((item) => !linked(item.location));
-        expires = Date.now() + 600000;
+        expires = Date.now() + 1800000;
         return {
           kind: "scan",
           report: { ...found, items, skipped: found.skipped + found.items.length - items.length },
@@ -146,7 +244,7 @@ export function discoverySession(
             [
               item.location.path,
               cmd.selection.title,
-              cmd.selection.category,
+              describe(cmd.selection),
               cmd.selection.cover ? "Save the selected cover." : "No cover.",
             ]
               .filter(Boolean)
@@ -164,8 +262,9 @@ export function discoverySession(
       if (cmd.action === "batch" || cmd.action === "group") {
         const ids = cmd.action === "batch" ? cmd.rows.map((r) => r.id) : cmd.ids;
         if (expires < Date.now() || new Set(ids).size !== ids.length) return changed;
+        const byId = new Map(items.map((i) => [i.location.id, i]));
         const chosen = ids.map((id) => {
-          const item = items.find((c) => c.location.id === id);
+          const item = byId.get(id);
           if (!item) throw new Conflict();
           return item;
         });
@@ -181,12 +280,19 @@ export function discoverySession(
         const rows = chosen.map(({ location, title }, i) => ({
           location,
           title,
-          category: cmd.rows[i]?.category ?? "",
+          ...cmd.rows[i],
         }));
+        const prefs = store.preferences();
         if (
           !(await p.confirm(
-            "Import these projects without covers?",
-            rows.map((r) => `${r.title} · ${r.category}\n${r.location.path}`).join("\n\n"),
+            `Import ${rows.length} projects without covers?`,
+            rows
+              .slice(0, 12)
+              .map((r) => `${r.title} · ${describe(r, prefs)}\n${r.location.path}`)
+              .join("\n\n") +
+              (rows.length > 12
+                ? `\n… plus ${rows.length - 12} more from the reviewed selection.`
+                : ""),
           ))
         )
           return cancel;

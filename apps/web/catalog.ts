@@ -205,12 +205,13 @@ function sampleMatch(title: string, git: boolean): Candidate {
   const uuid = () => crypto.randomUUID();
   return {
     title,
+    folders: ["Projects", "Completed", git ? "Software" : "Electronics"],
     location: {
       id: uuid(),
       device: "4",
       rootDevice: "4",
       platform: "win32",
-      path: `D:\\Ideas\\${title}`,
+      path: ["D:", "Projects", "Completed", git ? "Software" : "Electronics", title].join("\\"),
       kind: git ? "git" : "folder",
       fileId: git ? "820" : "821",
     },
@@ -236,11 +237,11 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
     const now = new Date().toISOString();
     switch (cmd.action) {
       case "batch": {
-        const created = cmd.rows.map(({ id, category }) => {
+        const created = cmd.rows.map(({ id, ...metadata }) => {
           const item = examples.find((c) => c.location.id === id);
           if (!item || projects.some((p) => p.locations.some((l) => duplicate(l, item.location))))
             throw new Conflict();
-          return imported(item.location, { title: item.title, category }, now).linked;
+          return imported(item.location, { title: item.title, ...metadata }, now).linked;
         });
         if (new Set(cmd.rows.map((r) => r.id)).size !== created.length) throw new Conflict();
         writeDemo([...created, ...projects]);
@@ -248,6 +249,8 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
       }
       case "group":
       case "design":
+      case "watches":
+      case "configureWatch":
       case "watch":
       case "unwatch":
       case "watched":

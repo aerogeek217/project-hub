@@ -36,14 +36,21 @@ export function classify(signals: Signal[]) {
   return category;
 }
 export function imported(location: Location, input: Selection, at: string) {
-  const { title, category, cover } = selection.parse(input);
+  const { title, category, cover, status, priority, tags, categories } = selection.parse(input);
   const initial = applyChange(
     undefined,
     change.parse({
       version: 2,
       requestId: crypto.randomUUID(),
       expectedRevision: 0,
-      fields: { title, categories: category ? [category] : [], cover: cover?.digest },
+      fields: {
+        title,
+        status,
+        priority,
+        tags,
+        categories: categories ?? (category ? [category] : []),
+        cover: cover?.digest,
+      },
     }),
     crypto.randomUUID(),
     at,
