@@ -1,13 +1,19 @@
+import { Settings as Gear, ListChecks } from "lucide-react";
+import { useContext } from "react";
 import type { PlanningEntry } from "../../packages/contracts/planning";
+import { defaults, display } from "../../packages/contracts/preferences";
+import { withLabels } from "../../packages/core/preferences";
 import { issueStandard } from "../../packages/core/standard";
 import { ClientAccess } from "./ClientAccess";
 import { CoverDesigner, DiscoveryView, Repository, Watch } from "./Discovery";
 import { Draft } from "./Draft";
+import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
 import { OperationsView } from "./Operations";
 import { type Destination, Planning } from "./Planning";
 import { Queue } from "./Queue";
+import { Config, Mark, Options, Settings, Suggestions, settings } from "./Settings";
 import { Shortcuts } from "./Shortcuts";
 import { Workspace } from "./Workspace";
 import "@fontsource-variable/inter/index.css";
@@ -39,6 +45,7 @@ function Detail({
   edit: () => void;
   update: (item: Project) => void;
 }) {
+  const prefs = useContext(Config);
   const [page, setPage] = useState<"Work" | "Knowledge" | "Operations">();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -73,12 +80,16 @@ function Detail({
           <Artwork {...project} />
           <section>
             <small>
-              {project.categories.join(" · ") || "Uncategorized"} · {project.status} ·{" "}
-              {project.priority} priority
+              {project.categories.map((id) => display(prefs.categories, id)).join(" · ") ||
+                "Uncategorized"}{" "}
+              · {display(prefs.statuses, project.status)} ·{" "}
+              {display(prefs.priorities, project.priority)} priority
             </small>
             <h2>{project.title}</h2>
             <p>{project.brief || "No status brief yet."}</p>
-            {project.tags.length > 0 && <p>{project.tags.map((t) => `#${t}`).join(" ")}</p>}
+            {project.tags.length > 0 && (
+              <p>{project.tags.map((t) => `#${display(prefs.tags, t)}`).join(" ")}</p>
+            )}
             {project.nextAction && (
               <p>
                 <b>Next action</b> {project.nextAction}
@@ -169,7 +180,8 @@ function Detail({
                         </p>
                       )}
                       <p>
-                        {item.after.title} · {item.after.status} · {item.after.priority}
+                        {item.after.title} · {display(prefs.statuses, item.after.status)} ·{" "}
+                        {display(prefs.priorities, item.after.priority)}
                       </p>
                       <p>
                         {[
@@ -177,8 +189,8 @@ function Detail({
                           item.after.nextAction,
                           item.after.resumeConditions,
                           item.after.revisitDate,
-                          ...item.after.categories,
-                          ...item.after.tags,
+                          ...item.after.categories.map((x) => display(prefs.categories, x)),
+                          ...item.after.tags.map((x) => display(prefs.tags, x)),
                         ]
                           .filter(Boolean)
                           .join(" · ")}
@@ -198,6 +210,10 @@ function Detail({
 }
 function App() {
   const [projects, setProjects] = useState<Project[]>();
+  const [config, setConfig] = useState(defaults);
+  const prefs = useMemo(() => withLabels(config, projects ?? []), [config, projects]);
+  const [preferences, showSettings] = useState(false);
+  const [issues, showIssues] = useState(false);
   const [entries, setEntries] = useState<PlanningEntry[]>();
   const [planning, showPlanning] = useState<Destination>();
   const [discovering, showDiscovery] = useState<boolean | "watched">(false);
@@ -214,8 +230,9 @@ function App() {
   }
   const [selected, select] = useState<Project>();
   useEffect(() => {
-    Promise.all([load(), loadPlanning()])
-      .then(([projects, records]) => {
+    Promise.all([load(), loadPlanning(), settings()])
+      .then(([projects, records, stored]) => {
+        setConfig(stored);
         setProjects(projects);
         setEntries(records);
       })
@@ -224,7 +241,7 @@ function App() {
   const input = useRef<HTMLInputElement>(null);
   const [facets, setFacets] = useState<Facets>({});
   const [limit, setLimit] = useState(24);
-  const index = useMemo(() => indexPortfolio(projects ?? []), [projects]);
+  const index = useMemo(() => indexPortfolio(projects ?? [], prefs), [projects, prefs]);
   const matches = useMemo(() => index.search(query, facets), [index, query, facets]);
   const visible = status === "All" ? matches : matches.filter((p) => p.status === status);
   const narrowed = query || status !== "All" || Object.values(facets).some(Boolean);
@@ -236,7 +253,16 @@ function App() {
   }
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (selected || editing || queue || planning || discovering || e.isComposing) return;
+      if (
+        document.querySelector("dialog[open]") ||
+        selected ||
+        editing ||
+        queue ||
+        planning ||
+        discovering ||
+        e.isComposing
+      )
+        return;
       if (
         ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") ||
         (e.key === "/" && e.target !== input.current)
@@ -250,18 +276,31 @@ function App() {
     return () => window.removeEventListener("keydown", shortcut);
   }, [selected, editing, queue, planning, discovering]);
   const selectors = [
-    ["category", "categories", index.categories],
-    ["tag", "tags", index.tags],
-    ["priority", "priorities", ["High", "Normal", "Low"]],
+    ["category", "categories", prefs.categories],
+    ["tag", "tags", prefs.tags],
+    ["priority", "priorities", prefs.priorities],
   ] as const;
   return (
-    <>
+    <Config.Provider value={prefs}>
+      <Suggestions />
       <header>
         <div className="wrap">
           <span className="logo">
             <Boxes size={24} />
           </span>
           Project Hub
+          {projects && (
+            <>
+              <button className="soft" type="button" onClick={() => showIssues(true)}>
+                <ListChecks size={16} />
+                Issues
+              </button>
+              <button className="soft" type="button" onClick={() => showSettings(true)}>
+                <Gear size={16} />
+                Settings
+              </button>
+            </>
+          )}
           {!demo && (
             <button
               className="backup"
@@ -315,7 +354,7 @@ function App() {
         {!demo && !discovering && <Watch open={() => showDiscovery("watched")} />}
         <div className="row bar">
           <nav aria-label="Project status">
-            {["All", "Active", "Planned", "Paused"].map((s) => (
+            {["All", ...prefs.statuses.map((r) => r.id)].map((s) => (
               <button
                 key={s}
                 type="button"
@@ -325,7 +364,7 @@ function App() {
                   setLimit(24);
                 }}
               >
-                {s}{" "}
+                {display(prefs.statuses, s)}{" "}
                 <span>
                   {s === "All" ? matches.length : matches.filter((p) => p.status === s).length}
                 </span>
@@ -386,9 +425,7 @@ function App() {
                 }}
               >
                 <option value="">All {plural}</option>
-                {options.map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
+                <Options rows={options} />
               </select>
             ))}
             {narrowed && (
@@ -429,10 +466,15 @@ function App() {
               <button type="button" className="card" key={p.id} onClick={() => select(p)}>
                 <Artwork {...p} />
                 <div className="info">
-                  <small>{p.categories.join(" · ") || "Uncategorized"}</small>
+                  <small>
+                    {p.categories.map((id) => display(prefs.categories, id)).join(" · ") ||
+                      "Uncategorized"}
+                  </small>
                   <strong>{p.title}</strong>
                 </div>
-                <span className={`state ${p.status}`}>{p.status}</span>
+                <span className="state">
+                  <Mark rows={prefs.statuses} id={p.status} />
+                </span>
                 <ArrowUpRight className="arrow" size={18} />
               </button>
             ))}
@@ -442,6 +484,27 @@ function App() {
           <button type="button" className="more" onClick={() => setLimit(limit + 24)}>
             Show more ({visible.length - limit} remaining)
           </button>
+        )}
+        {preferences && projects && (
+          <Settings
+            projects={projects}
+            saved={(p) => {
+              reset();
+              setConfig(p);
+            }}
+            close={() => showSettings(false)}
+          />
+        )}
+        {issues && projects && (
+          <Issues
+            projects={projects}
+            refresh={setProjects}
+            open={(p) => {
+              showIssues(false);
+              select(p);
+            }}
+            close={() => showIssues(false)}
+          />
         )}
         {discovering && (
           <DiscoveryView
@@ -510,7 +573,7 @@ function App() {
           )
         )}
       </main>
-    </>
+    </Config.Provider>
   );
 }
 const root = document.getElementById("root");

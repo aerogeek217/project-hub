@@ -95,7 +95,7 @@ function update(
           JSON.stringify(a.fields.worker) !== JSON.stringify(current.worker))
       )
         throw new WorkError("claimed");
-      Object.assign(item, a.fields);
+      Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, a.fields);
       if (item.stage === "Done" || item.stage === "To do") item.lease = null;
       break;
     case "claim":
@@ -103,6 +103,7 @@ function update(
       if (item.stage === "Done") throw new WorkError("blocked");
       item.worker = a.worker;
       item.stage = "Doing";
+      delete item.stageId;
       item.lease = lease;
       break;
     default:
@@ -115,6 +116,7 @@ function update(
       if (a.type === "release") item.lease = null;
       if (a.type === "progress" || a.type === "review") {
         item.lease = lease;
+        delete item.stageId;
         item.stage = a.type === "review" ? "Review" : "Doing";
       }
   }

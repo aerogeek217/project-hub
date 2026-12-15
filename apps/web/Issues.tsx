@@ -1,0 +1,391 @@
+import { Plus, RefreshCw, X } from "lucide-react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import { display } from "../../packages/contracts/preferences";
+import type { Item, WorkInput } from "../../packages/contracts/work";
+import { blockedBy, localDay, workspace } from "../../packages/core/work";
+import { load, submitWork } from "./catalog";
+import { Inspector } from "./Inspector";
+import { Config, Mark, Options } from "./Settings";
+import { WorkForm } from "./WorkForm";
+import { messages } from "./Workspace";
+
+function person(i: Item) {
+  return i.assignee ? `${i.assignee.name} · ${i.assignee.kind}` : "";
+}
+export function Issues({
+  projects,
+  refresh,
+  open,
+  close,
+}: {
+  projects: Project[];
+  refresh: (ps: Project[]) => void;
+  open: (p: Project) => void;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const prefs = useContext(Config);
+  const [filters, set] = useState({
+    query: "",
+    project: "",
+    stage: "",
+    priority: "",
+    kind: "",
+    assignee: "",
+    sort: "Due date",
+    blocked: false,
+    overdue: false,
+    review: false,
+    unassigned: false,
+  });
+  const [selection, select] = useState<{ project: string; id?: string; editing?: boolean }>();
+  const [busy, wait] = useState(false);
+  const [error, say] = useState("");
+  const [limit, more] = useState(100);
+  async function reload() {
+    wait(true);
+    try {
+      refresh(await load());
+      say("");
+      select(undefined);
+    } catch {
+      say(messages.storage);
+    } finally {
+      wait(false);
+    }
+  }
+  useEffect(() => {
+    ref.current?.showModal();
+    void reload();
+  }, []);
+  const all = useMemo(
+    () =>
+      projects.flatMap((p) => {
+        const { items } = workspace(p);
+        return [...items.values()].map((i) => ({
+          p,
+          i,
+          priority: i.priority ?? p.priority,
+          stage: i.stageId ?? i.stage,
+          kind: i.kindId ?? i.kind,
+          blocked: !!blockedBy(i, items).length,
+          updated: p.history[i.revision - 1]?.at ?? "",
+        }));
+      }),
+    [projects],
+  );
+  const p = projects.find((p) => p.id === selection?.project);
+  const items = p ? workspace(p).items : new Map<string, Item>();
+  const item = selection?.id ? items.get(selection.id) : undefined;
+  const today = localDay(new Date());
+  const options = { stage: prefs.stages, priority: prefs.priorities, kind: prefs.kinds };
+  const f = filters;
+  const rows = all
+    .filter(
+      ({ p, i, priority, stage, kind, blocked }) =>
+        (!f.project || f.project === p.id) &&
+        (!f.stage || f.stage === stage) &&
+        (!f.priority || f.priority === priority) &&
+        (!f.kind || f.kind === kind) &&
+        (!f.assignee || f.assignee === person(i)) &&
+        (!f.unassigned || !i.assignee) &&
+        (!f.review || i.stage === "Review") &&
+        (!f.overdue || (i.stage !== "Done" && i.due && i.due < today)) &&
+        (!f.blocked || blocked) &&
+        [
+          i.title,
+          i.description,
+          i.id,
+          person(i),
+          p.title,
+          display(prefs.kinds, kind),
+          display(prefs.stages, stage),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(f.query.trim().toLowerCase()),
+    )
+    .sort((a, b) => {
+      switch (f.sort) {
+        case "Recently updated":
+          return b.updated.localeCompare(a.updated);
+        case "Project":
+          return a.p.title.localeCompare(b.p.title);
+        case "Title":
+          return a.i.title.localeCompare(b.i.title);
+        case "Priority":
+          return (
+            prefs.priorities.findIndex((r) => r.id === a.priority) -
+            prefs.priorities.findIndex((r) => r.id === b.priority)
+          );
+        case "Stage":
+          return (
+            prefs.stages.findIndex((r) => r.id === a.stage) -
+            prefs.stages.findIndex((r) => r.id === b.stage)
+          );
+        case "Assignee":
+          return person(a.i).localeCompare(person(b.i));
+        default:
+          return (a.i.due ?? "9999-99-99").localeCompare(b.i.due ?? "9999-99-99");
+      }
+    });
+  async function send(action: WorkInput) {
+    if (!p) return false;
+    wait(true);
+    try {
+      const result = await submitWork(p, action);
+      if (!result.ok) {
+        say(messages[result.reason]);
+        return false;
+      }
+      refresh(projects.map((x) => (x.id === p.id ? result.project : x)));
+      const work = result.project.history.at(-1)?.work;
+      if (work && "item" in work) select({ project: p.id, id: work.item.id });
+      say("");
+      return true;
+    } catch {
+      say(messages.storage);
+      return false;
+    } finally {
+      wait(false);
+    }
+  }
+  const projectOptions = projects.map((x) => (
+    <option key={x.id} value={x.id}>
+      {x.title}
+    </option>
+  ));
+  return (
+    <dialog className="wide studio work issues" aria-label="Issues" ref={ref} onClose={close}>
+      <div className="row studio-head">
+        <h2>Issues</h2>
+        <div className="actions">
+          <button type="button" disabled={busy} onClick={reload}>
+            <RefreshCw size={15} />
+            Reload work
+          </button>
+          <button type="button" aria-label="Close issues" onClick={close}>
+            <X size={18} />
+          </button>
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <fieldset className="workspace-body" disabled={busy}>
+        {selection ? (
+          <>
+            <div className="row">
+              <button
+                className="text-link"
+                type="button"
+                onClick={() => {
+                  select(undefined);
+                  say("");
+                }}
+              >
+                ← All issues
+              </button>
+              {p && (
+                <button type="button" className="soft" onClick={() => open(p)}>
+                  Open {p.title}
+                </button>
+              )}
+            </div>
+            {!selection.id && (
+              <label className="choose-project">
+                Project
+                <select
+                  value={selection.project}
+                  onChange={(e) => select({ project: e.target.value })}
+                >
+                  <option value="">Choose a project</option>
+                  {projectOptions}
+                </select>
+              </label>
+            )}
+            {p &&
+              (selection.editing || !item ? (
+                <WorkForm
+                  key={p.id}
+                  item={item}
+                  items={[...items.values()]}
+                  send={send}
+                  cancel={() => {
+                    say("");
+                    select(item ? { project: p.id, id: item.id } : undefined);
+                  }}
+                />
+              ) : (
+                <Inspector
+                  key={item.id}
+                  item={item}
+                  items={items}
+                  project={p}
+                  select={(id) => select({ project: p.id, id })}
+                  send={send}
+                  edit={() => select({ ...selection, editing: true })}
+                />
+              ))}
+          </>
+        ) : (
+          <>
+            <div className="row">
+              <input
+                type="search"
+                placeholder="Search issues…"
+                aria-label="Search issues"
+                value={f.query}
+                onChange={(e) => set({ ...f, query: e.target.value })}
+              />
+              <button
+                className="primary"
+                type="button"
+                disabled={!projects.length}
+                onClick={() => select({ project: f.project })}
+              >
+                <Plus size={16} />
+                New issue
+              </button>
+            </div>
+            <div className="issue-filters">
+              <select
+                aria-label="Project"
+                value={f.project}
+                onChange={(e) => set({ ...f, project: e.target.value })}
+              >
+                <option value="">All projects</option>
+                {projectOptions}
+              </select>
+              {(["stage", "priority", "kind"] as const).map((key) => (
+                <select
+                  key={key}
+                  aria-label={key === "kind" ? "Type" : key === "stage" ? "Status" : "Priority"}
+                  value={f[key]}
+                  onChange={(e) => set({ ...f, [key]: e.target.value })}
+                >
+                  <option value="">
+                    All {key === "kind" ? "types" : key === "stage" ? "stages" : "priorities"}
+                  </option>
+                  <Options rows={options[key]} />
+                </select>
+              ))}
+              <select
+                aria-label="Assignee"
+                value={f.assignee}
+                onChange={(e) => set({ ...f, assignee: e.target.value })}
+              >
+                <option value="">All assignees</option>
+                {Array.from(new Set(all.map((r) => person(r.i)).filter(Boolean)))
+                  .sort()
+                  .map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+              </select>
+            </div>
+            <div className="row">
+              <div className="switches">
+                {(["blocked", "overdue", "unassigned", "review"] as const).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={f[key]}
+                    onClick={() => set({ ...f, [key]: !f[key] })}
+                  >
+                    {key === "review"
+                      ? "Awaiting review"
+                      : key.charAt(0).toUpperCase() + key.slice(1)}
+                  </button>
+                ))}
+              </div>
+              <label className="gate">
+                Sort
+                <select value={f.sort} onChange={(e) => set({ ...f, sort: e.target.value })}>
+                  {[
+                    "Due date",
+                    "Recently updated",
+                    "Priority",
+                    "Stage",
+                    "Project",
+                    "Title",
+                    "Assignee",
+                  ].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {!rows.length ? (
+              <p className="blank">
+                {!projects.length
+                  ? "Create a project first."
+                  : all.length
+                    ? "No issues match these filters."
+                    : "No issues yet. Choose New issue to get started."}
+              </p>
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        `Work item · ${rows.length}`,
+                        "Project",
+                        "Stage",
+                        "Priority",
+                        "Assignee",
+                        "Due",
+                      ].map((x) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.slice(0, limit).map(({ p, i, stage, priority, kind, blocked }) => (
+                      <tr key={p.id + i.id}>
+                        <td>
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={() => select({ project: p.id, id: i.id })}
+                          >
+                            {i.title}
+                          </button>
+                          <small>
+                            <Mark rows={prefs.kinds} id={kind} />
+                            {blocked && " · Blocked"}
+                          </small>
+                        </td>
+                        <td>
+                          <button type="button" className="text-link" onClick={() => open(p)}>
+                            {p.title}
+                          </button>
+                        </td>
+                        <td>
+                          <Mark rows={prefs.stages} id={stage} />
+                        </td>
+                        <td>
+                          <Mark rows={prefs.priorities} id={priority} />
+                        </td>
+                        <td>{person(i) || "Unassigned"}</td>
+                        <td
+                          className={i.stage !== "Done" && i.due && i.due < today ? "warning" : ""}
+                        >
+                          {i.due ?? "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {limit < rows.length && (
+                  <button className="more" type="button" onClick={() => more(limit + 100)}>
+                    Show more
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </fieldset>
+    </dialog>
+  );
+}

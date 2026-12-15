@@ -164,7 +164,7 @@ test("GitHub requires consent, keeps dated metadata through failures, migration 
   const p = prior.importCandidate(ref, { title: "Sample" });
   prior.close();
   const sql = new DatabaseSync(file);
-  sql.exec("DROP TABLE operations; PRAGMA user_version=8");
+  sql.exec("DROP TABLE definitions; DROP TABLE operations; PRAGMA user_version=8");
   sql.close();
   const db = await openCatalog(file);
   let code = 200,

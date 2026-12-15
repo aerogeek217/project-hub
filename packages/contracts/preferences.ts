@@ -1,0 +1,125 @@
+import { z } from "zod";
+import { kinds, lanes, stages } from "./work";
+
+export const statuses = ["Active", "Planned", "Paused", "Completed"] as const;
+export const priorities = ["High", "Normal", "Low"] as const;
+export const groups = {
+  statuses: "Project statuses",
+  priorities: "Priorities",
+  categories: "Categories",
+  tags: "Tags",
+  kinds: "Issue types",
+  stages: "Issue stages",
+  lanes: "Roadmap lanes",
+};
+export type Group = keyof typeof groups;
+export const keys = Object.keys(groups) as Group[];
+export const label = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^,\r\n]+$/);
+export const labels = label
+  .array()
+  .max(32)
+  .refine((xs) => new Set(xs.map((x) => x.toLowerCase())).size === xs.length);
+export const statusKey = z.union([z.enum(statuses), z.uuid()]);
+export const priorityKey = z.union([z.enum(priorities), z.uuid()]);
+const definition = z.strictObject({
+  id: label,
+  name: label,
+  color: z.string().regex(/^#[a-fA-F0-9]{6}$/),
+  semantic: label.optional(),
+});
+export type Definition = z.infer<typeof definition>;
+const collection = definition.array().max(5000);
+const fixed = { statuses, priorities, kinds, stages, lanes };
+export const preferences = z
+  .strictObject({
+    revision: z.int().nonnegative(),
+    statuses: collection,
+    priorities: collection,
+    categories: collection,
+    tags: collection,
+    kinds: collection,
+    stages: collection,
+    lanes: collection,
+    defaultStatus: statusKey,
+    defaultStage: label,
+    defaultPriority: priorityKey,
+  })
+  .refine((p) => {
+    for (const key of keys) {
+      const rows = p[key];
+      const aliases = new Set(rows.map((r) => r.id));
+      const isLabel = key === "tags" || key === "categories";
+      const names = new Set<string>(),
+        ids = new Set<string>();
+      const base: readonly string[] = key === "tags" || key === "categories" ? [] : fixed[key];
+      for (const { name, id, semantic } of rows) {
+        if (
+          names.has(isLabel ? name : name.toLowerCase()) ||
+          ids.has(id) ||
+          (key === "statuses" && name.toLowerCase() === "all")
+        )
+          return false;
+        names.add(isLabel ? name : name.toLowerCase());
+        ids.add(id);
+        if (key === "tags" || key === "categories") {
+          if (semantic || (id !== name && aliases.has(name))) return false;
+        } else {
+          if (!base.includes(id) && !z.uuid().safeParse(id).success) return false;
+          if (key === "statuses" || key === "stages" || key === "kinds") {
+            if (
+              !semantic ||
+              !base.includes(semantic) ||
+              (base.includes(id) ? semantic !== id : key === "kinds" && semantic !== "Issue")
+            )
+              return false;
+          } else if (semantic) return false;
+        }
+      }
+      if (!base.every((id) => ids.has(id))) return false;
+    }
+    return (
+      p.statuses.some((r) => r.id === p.defaultStatus) &&
+      p.priorities.some((r) => r.id === p.defaultPriority) &&
+      p.stages.some((r) => r.id === p.defaultStage && r.semantic === "To do")
+    );
+  });
+export type Preferences = z.infer<typeof preferences>;
+const colors = ["#218467", "#4775af", "#bc7919", "#7862a9"];
+export function definitions(names: readonly string[], map = false): Definition[] {
+  return names.map((id, i) => ({
+    id,
+    name: id,
+    color: colors[i % 4] ?? "#218467",
+    ...(map ? { semantic: id } : {}),
+  }));
+}
+export function defaults(): Preferences {
+  return {
+    revision: 0,
+    statuses: definitions(statuses, true),
+    priorities: definitions(priorities),
+    categories: definitions(["Software", "Electronics", "Design", "Photography", "General"]),
+    tags: [],
+    kinds: definitions(kinds, true),
+    stages: definitions(stages, true),
+    lanes: definitions(lanes),
+    defaultStage: "To do",
+    defaultStatus: "Planned",
+    defaultPriority: "Normal",
+  };
+}
+export function display(rows: Definition[], id: string) {
+  return rows.find((r) => r.id === id)?.name ?? id;
+}
+export function labelIds(rows: Definition[], text: string) {
+  return text
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((x) => rows.find((r) => r.name === x)?.id ?? x);
+}

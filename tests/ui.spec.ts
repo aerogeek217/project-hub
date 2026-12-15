@@ -641,3 +641,80 @@ test("review offline categories and import a selection once", async ({ page }) =
   await page.reload();
   await expect(page.getByText("Orbit Planner")).toBeVisible();
 });
+
+test("configure a workflow, triage shared issues and retain owner edits offline", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  const d = page.getByRole("dialog");
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("Settings");
+  await context.setOffline(true);
+  await d.getByLabel("New name").fill("Waiting for parts");
+  await d.getByLabel("Behaves like").selectOption("Paused");
+  await click("Add");
+  await d.getByLabel("Default").selectOption({ label: "Waiting for parts" });
+  await click("Issue stages");
+  await d.getByLabel("New name").fill("Inspection");
+  await d.getByLabel("Behaves like").selectOption("Review");
+  await click("Add");
+  await click("Issue types");
+  await d.getByLabel("New name").fill("Repair");
+  await click("Add");
+  await click("Save settings");
+  await click("New project");
+  await expect(
+    d.getByRole("combobox", { name: "Status", exact: true }).locator("option:checked"),
+  ).toHaveText("Waiting for parts");
+  await d.getByLabel("Title").fill("New build");
+  await click("Create project");
+  await click("Issues");
+  for (const [index, title] of [
+    "Align knobs",
+    "Check clearance",
+    "Review filter",
+    "Order capacitors",
+  ].entries()) {
+    await click("New issue");
+    await d
+      .getByRole("combobox", { name: "Project", exact: true })
+      .selectOption(index % 2 ? "bench" : "synth");
+    await d.getByLabel("Item title").fill(title);
+    await d.getByLabel("Item kind").selectOption({ label: "Repair" });
+    await d
+      .getByRole("combobox", { name: "Stage", exact: true })
+      .selectOption({ label: index % 2 ? "To do" : "Inspection" });
+    await d.getByLabel("Issue priority").selectOption(index % 2 ? "Normal" : "High");
+    if (!index) await d.getByLabel("Due date").fill("2020-01-01");
+    if (index === 1) await d.getByLabel("Assignee name").fill("Jamie");
+    if (index === 3) await d.getByRole("checkbox", { name: "Check clearance" }).check();
+    await click("Save item");
+    await click("← All issues");
+  }
+  await page.screenshot({ path: "test-results/issues.png" });
+  await click("Blocked");
+  await expect(d.locator("tbody tr")).toHaveCount(1);
+  await click("Blocked");
+  await click("Awaiting review");
+  await expect(d.locator("tbody tr")).toHaveCount(2);
+  await click("Overdue");
+  await expect(d.locator("tbody tr")).toHaveCount(1);
+  await click("Align knobs");
+  await click("Edit item");
+  await d.getByLabel("Assignee name").fill("Sam");
+  await click("Save item");
+  await d.getByLabel("Move to stage").selectOption("Done");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Done");
+  await click("Open Pocket Synth");
+  await click("Work");
+  await d.getByRole("button", { name: /Align knobs/ }).click();
+  await expect(d.locator(".inspector")).toContainText("Sam");
+  await expect(d.locator(".inspector")).toContainText("Inspection");
+  await context.setOffline(false);
+  await page.reload();
+  await click("Issues");
+  await d.getByRole("combobox", { name: "Assignee", exact: true }).selectOption("Sam · Human");
+  await expect(d.locator("tbody tr")).toHaveCount(1);
+  await expect(d.locator("tbody")).toContainText("Done");
+});

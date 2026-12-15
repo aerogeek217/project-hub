@@ -33,7 +33,7 @@ test("role separation, handoff, override, revocation, budget, atomic issue and r
   });
   initial.close();
   const old = new DatabaseSync(file);
-  old.exec("PRAGMA user_version=11");
+  old.exec("DROP TABLE definitions; PRAGMA user_version=11");
   old.close();
   const db = await openCatalog(file);
   const inject = new DatabaseSync(file);

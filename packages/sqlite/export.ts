@@ -14,6 +14,7 @@ export async function exportCatalog(profile: string, destination: string) {
     const data = list(store);
     const planning = store.planning();
     stage(destination, (dir) => {
+      writeFileSync(join(dir, "definitions.json"), JSON.stringify(store.preferences(), null, 2));
       writeFileSync(join(dir, "projects.json"), JSON.stringify(data, null, 2));
       const records = data.projects
         .map((p) => ({ projectId: p.id, ...store.readOperations(p.id) }))

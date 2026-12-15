@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { localDay, revisit } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
+import { Config } from "./Settings";
 export function Queue({
   projects,
   open,
@@ -13,6 +14,11 @@ export function Queue({
   close: () => void;
   refresh: (p: Project[]) => void;
 }) {
+  const prefs = useContext(Config);
+  const [showCompleted, toggle] = useState(false);
+  const active = projects.filter(
+    (p) => prefs.statuses.find((s) => s.id === p.status)?.semantic !== "Completed",
+  );
   const ref = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,7 +41,17 @@ export function Queue({
         new revisit date.
       </p>
       {error && <p role="alert">{error}</p>}
-      {revisit(projects, now).map(({ project, reason, date }) => (
+      {active.length < projects.length && (
+        <button
+          type="button"
+          className="soft"
+          aria-pressed={showCompleted}
+          onClick={() => toggle(!showCompleted)}
+        >
+          {showCompleted ? "Hide" : "Show"} completed ({projects.length - active.length})
+        </button>
+      )}
+      {revisit(showCompleted ? projects : active, now).map(({ project, reason, date }) => (
         <article className="row" key={project.id}>
           <button type="button" className="queue-title" onClick={() => open(project)}>
             <small>

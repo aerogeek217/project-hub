@@ -23,6 +23,10 @@ Your files stay where they are. Each project can link to multiple folders. If a 
 
 ## Keep work connected to the project
 
+Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. **Issues** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
+
+![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
+
 Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
 
 ![Pocket Synth board with six issues across To do, Doing, Review and Done, alongside the selected issue](docs/screenshots/work.png)

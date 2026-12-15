@@ -1,14 +1,9 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
 import { change, type Project } from "../../packages/contracts";
+import { display, labelIds } from "../../packages/contracts/preferences";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { submit } from "./catalog";
-
-function split(text: string) {
-  return text
-    .split(",")
-    .map((v) => v.trim())
-    .filter(Boolean);
-}
+import { Config, Options } from "./Settings";
 export function Editor({
   project: p,
   close,
@@ -18,6 +13,7 @@ export function Editor({
   close: () => void;
   saved: (item: Project) => void;
 }) {
+  const prefs = useContext(Config);
   const ref = useRef<HTMLDialogElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [cover, setCover] = useState(p?.cover);
@@ -54,8 +50,8 @@ export function Editor({
       ...data,
       cover,
       title,
-      categories: split(String(data.categories)),
-      tags: split(String(data.tags)),
+      categories: labelIds(prefs.categories, String(data.categories)),
+      tags: labelIds(prefs.tags, String(data.tags)),
       revisitDate: data.revisitDate || null,
     };
     const body = JSON.stringify(fields);
@@ -152,18 +148,14 @@ export function Editor({
         <div className="pair">
           <label>
             Status
-            <select name="status" defaultValue={p?.status ?? "Planned"}>
-              {["Planned", "Active", "Paused"].map((s) => (
-                <option key={s}>{s}</option>
-              ))}
+            <select name="status" defaultValue={p?.status ?? prefs.defaultStatus}>
+              <Options rows={prefs.statuses} />
             </select>
           </label>
           <label>
             Priority
-            <select name="priority" defaultValue={p?.priority ?? "Normal"}>
-              {["Low", "Normal", "High"].map((s) => (
-                <option key={s}>{s}</option>
-              ))}
+            <select name="priority" defaultValue={p?.priority ?? prefs.defaultPriority}>
+              <Options rows={prefs.priorities} />
             </select>
           </label>
         </div>
@@ -172,13 +164,19 @@ export function Editor({
             Categories
             <input
               name="categories"
+              list="categories"
               placeholder="Comma separated"
-              defaultValue={p?.categories.join(", ")}
+              defaultValue={p?.categories.map((id) => display(prefs.categories, id)).join(", ")}
             />
           </label>
           <label>
             Tags
-            <input name="tags" placeholder="Comma separated" defaultValue={p?.tags.join(", ")} />
+            <input
+              name="tags"
+              list="tags"
+              placeholder="Comma separated"
+              defaultValue={p?.tags.map((id) => display(prefs.tags, id)).join(", ")}
+            />
           </label>
         </div>
         <label>

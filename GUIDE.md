@@ -143,7 +143,7 @@ Run the planner, inspect the draft and approve handoff. Run the reviewer. Its En
 
 Choose **New project**, enter a title and create it. Open a card, select **Edit project**, then save. Categories and tags are comma separated. Change history shows prior versions. A stale revision is rejected. Copy unsaved changes before reloading. Desktop data lives in catalog.sqlite in the Electron user data directory, normally `%APPDATA%\Project Hub` on packaged Windows. Browser storage is separate.
 
-**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v11 catalog first takes a migration snapshot. Schema v12 includes operations, comparisons and review teams. Keep the artifacts folder with the database.
+**Back up** takes a manual snapshot. Desktop startup and hourly checks create one daily copy per UTC day, including on an empty first start. Back up after important edits. Keep an off-device copy of the complete snapshot directory. Snapshots are plaintext and retained until you remove them. Monitor free space. Opening a v1 through v12 catalog first takes a migration snapshot. Schema v13 includes catalog definitions. Exported definitions.json maps IDs to display names. Keep the artifacts folder with the database.
 
 ### Recovery drill
 
@@ -165,7 +165,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.14.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.15.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 
@@ -176,3 +176,11 @@ Start with [vision](VISION.md), [requirements](REQUIREMENTS.md), [roadmap](ROADM
 ## Working with a harness
 
 Use **Agent issue standard** and **CLI and MCP access** in a project. See [client setup and issue rules](CLIENTS.md). Use **Application shortcuts** in Windows to register a trusted .exe. Review the full application path and optional linked folder before every launch. After an application update, remove and register its shortcut again.
+
+## Settings and Issues
+
+Open **Settings** in the header. Choose a group, adjust names, colors and order or add a definition. Select a default project status, priority and starting issue stage. **Save settings** applies the changes across this catalog. Renames also update the names shown for old revisions. Built-in workflow entries and definitions used in history are protected. Categories and tags still accept comma-separated values.
+
+Choose **Behaves like** when adding a status or stage. For example, map Waiting for Parts to Paused and Inspection to Review. Completed projects are hidden from the revisit queue until you choose **Show completed**. Completion of a project never closes its work automatically. Use a To do stage for waiting work. Open prerequisites still block progress. Agent claims and reviews use the built-in Doing and Review stages.
+
+Open **Issues** to search and sort across projects. Combine filters or use **Awaiting review** to include every review stage. Overdue means unfinished work due before today locally. Priorities follow the project unless overridden. Choose a project name to open it, or a work title for its dependencies, activity, assignments and controls. **New issue** uses the project filter when set. **Reload work** refreshes external changes and discards unsaved edits.

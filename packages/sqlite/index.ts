@@ -6,6 +6,7 @@ import { launchEvent } from "../contracts/launches";
 import { type Location, locationAction } from "../contracts/locations";
 import { type Operations, operations } from "../contracts/operations";
 import { planningCommand, planningEntry } from "../contracts/planning";
+import { defaults, preferences } from "../contracts/preferences";
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
@@ -13,6 +14,7 @@ import { applyLaunch } from "../core/launches";
 import { applyLocation, updateList } from "../core/locations";
 import { empty } from "../core/operations";
 import { preparePlan, replayPlan } from "../core/planning";
+import { checkFields, checkItem, configure } from "../core/preferences";
 import { applyWork } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
@@ -29,24 +31,28 @@ function transaction<T>(db: DatabaseSync, run: () => T) {
     throw error;
   }
 }
-const schema = `
-CREATE TABLE project (
+const projectTable = `CREATE TABLE project (
  key INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL, revision INTEGER NOT NULL,
- title TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('Active','Paused','Planned')),
+ title TEXT NOT NULL, status TEXT NOT NULL,
  brief TEXT NOT NULL, priority TEXT NOT NULL, nextAction TEXT NOT NULL,
  resumeConditions TEXT NOT NULL, revisitDate TEXT, cover TEXT
 ) STRICT;
-CREATE TABLE label(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,UNIQUE(kind,name)) STRICT;
-CREATE TABLE membership(projectId TEXT REFERENCES project(id),labelId INTEGER REFERENCES label(id),position INTEGER NOT NULL,PRIMARY KEY(projectId,labelId)) STRICT;
-CREATE TABLE history(projectId TEXT REFERENCES project(id),revision INTEGER NOT NULL,record TEXT NOT NULL,requestId TEXT UNIQUE,command TEXT,PRIMARY KEY(projectId,revision)) STRICT;
-CREATE VIRTUAL TABLE project_search USING fts5(title,brief,content='project',content_rowid='key');
-CREATE TRIGGER project_insert AFTER INSERT ON project BEGIN
+`;
+const triggers = `CREATE TRIGGER project_insert AFTER INSERT ON project BEGIN
  INSERT INTO project_search(rowid,title,brief) VALUES(new.key,new.title,new.brief); END;
 CREATE TRIGGER project_delete AFTER DELETE ON project BEGIN
  INSERT INTO project_search(project_search,rowid,title,brief) VALUES('delete',old.key,old.title,old.brief); END;
 CREATE TRIGGER project_update AFTER UPDATE ON project BEGIN
  INSERT INTO project_search(project_search,rowid,title,brief) VALUES('delete',old.key,old.title,old.brief);
  INSERT INTO project_search(rowid,title,brief) VALUES(new.key,new.title,new.brief); END;
+`;
+const schema = `
+${projectTable}
+CREATE TABLE label(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,name TEXT NOT NULL,UNIQUE(kind,name)) STRICT;
+CREATE TABLE membership(projectId TEXT REFERENCES project(id),labelId INTEGER REFERENCES label(id),position INTEGER NOT NULL,PRIMARY KEY(projectId,labelId)) STRICT;
+CREATE TABLE history(projectId TEXT REFERENCES project(id),revision INTEGER NOT NULL,record TEXT NOT NULL,requestId TEXT UNIQUE,command TEXT,PRIMARY KEY(projectId,revision)) STRICT;
+CREATE VIRTUAL TABLE project_search USING fts5(title,brief,content='project',content_rowid='key');
+${triggers}
 PRAGMA user_version=3;`;
 
 function persist(db: DatabaseSync, p: Project, requestId: string | null, command: string | null) {
@@ -109,7 +115,18 @@ function migrate(db: DatabaseSync, version: number) {
     db.exec(
       "CREATE TABLE operations(projectId TEXT PRIMARY KEY REFERENCES project(id), revision INTEGER NOT NULL, record TEXT NOT NULL) STRICT; PRAGMA user_version=10",
     );
-  db.exec("PRAGMA user_version=12");
+  // Preserve primary keys and FTS rowids while replacing the old status CHECK.
+  if (version >= 2) {
+    db.exec(projectTable.replace("TABLE project ", "TABLE replacement "));
+    db.exec(
+      "INSERT INTO replacement SELECT * FROM project; DROP TABLE project; ALTER TABLE replacement RENAME TO project;",
+    );
+    db.exec(triggers);
+  }
+  db.exec(
+    "CREATE TABLE definitions(id INTEGER PRIMARY KEY CHECK(id=1), record TEXT NOT NULL) STRICT; PRAGMA user_version=13",
+  );
+  db.prepare("INSERT INTO definitions VALUES(1,?)").run(JSON.stringify(defaults()));
   for (const { id, category, ...row } of legacy) {
     const after = fields.parse({ ...row, categories: [category] });
     const initial = {
@@ -133,13 +150,22 @@ export async function openCatalog(path: string) {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 12)
+    if (typeof initial === "number" && initial >= 1 && initial < 13)
       await saveBackup(path, "migration");
+    // SQLite table rebuild procedure. Check all references before commit.
+    if (initial !== 13) db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
-      if (typeof v === "number" && v >= 0 && v < 12 && v === initial) migrate(db, v);
-      else if (v !== 12) throw Error("Unsupported catalog version");
+      if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
+      else if (v !== 13) throw Error("Unsupported catalog version");
     });
+    db.exec("PRAGMA foreign_keys=ON");
+    function readPreferences() {
+      return preferences.parse(
+        JSON.parse(String(db.prepare("SELECT record FROM definitions WHERE id=1").get()?.record)),
+      );
+    }
+    readPreferences();
     // Aggregate ordered children in SQLite so loading the portfolio costs one
     // statement regardless of the number of projects. Validate at the boundary.
     const query = `
@@ -160,6 +186,7 @@ export async function openCatalog(path: string) {
     function insertCandidate(r: Location, input: Selection) {
       if (linkedLocations()(r)) throw new Conflict();
       const { initial, linked: next } = imported(r, input, new Date().toISOString());
+      checkFields(readPreferences(), initial);
       persist(db, initial, null, null);
       persist(db, next, null, null);
       db.prepare("INSERT INTO project_location VALUES(?,?,?,?,?,?,?,?,?)").run(
@@ -250,6 +277,18 @@ export async function openCatalog(path: string) {
     }
     return {
       get,
+      preferences: readPreferences,
+      configure(input: unknown) {
+        return transaction(db, () => {
+          const next = configure(
+            readPreferences(),
+            input,
+            portfolio.all().map((row) => project.parse(unpack(row))),
+          );
+          db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
+          return next;
+        });
+      },
       planning,
       async plan(input: unknown) {
         const cmd = planningCommand.parse(input);
@@ -318,6 +357,8 @@ export async function openCatalog(path: string) {
           if (previous) return previous;
           const current = get(cmd.projectId);
           if (!current) throw new Conflict();
+          if (cmd.action.type === "create" || cmd.action.type === "edit")
+            checkItem(readPreferences(), cmd.action.fields);
           const next = applyWork(current, cmd, client, new Date());
           persist(db, next, cmd.requestId, payload);
           return next;
@@ -358,6 +399,7 @@ export async function openCatalog(path: string) {
         return transaction(db, () => {
           const previous = replay(command.requestId, payload);
           if (previous) return previous;
+          checkFields(readPreferences(), command.fields);
           const next = applyChange(
             command.id ? get(command.id) : undefined,
             command,

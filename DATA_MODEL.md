@@ -1,6 +1,8 @@
 # Data model
 
-## Implemented schema v12
+## Implemented schema v13
+
+Schema 13 adds the single revisioned definitions row described in [ADR 0018](docs/adr/0018-definitions.md). Exports include definitions.json to interpret stable IDs. Project status accepts Completed and configured IDs.
 
 Schema 11 added graphs and evaluations. Schema 12 adds role grants, review decisions, action counts and links to issues. Earlier operations have no teams. See [ADR 0015](docs/adr/0015-team.md).
 

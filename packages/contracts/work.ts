@@ -13,12 +13,15 @@ export const stages = ["To do", "Doing", "Review", "Done"] as const;
 export const topics = ["Decision", "Requirement", "Research", "Design"] as const;
 export const workFields = z.strictObject({
   kind: z.enum(kinds),
+  kindId: id.optional(),
+  stageId: id.optional(),
+  priority: z.union([z.enum(["Low", "Normal", "High"]), id]).optional(),
   title,
   description: z.string().max(8000).default(""),
   parent: id.nullable().default(null),
   milestone: id.nullable().default(null),
   dependencies: id.array().max(64).default([]),
-  lane: z.enum(lanes).default("Now"),
+  lane: z.union([z.enum(lanes), id]).default("Now"),
   stage: z.enum(stages).default("To do"),
   start: z.iso.date().nullable().default(null),
   due: z.iso.date().nullable().default(null),

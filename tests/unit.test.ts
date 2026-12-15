@@ -46,9 +46,9 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project; PRAGMA user_version=13");
+      db.exec("DELETE FROM project; PRAGMA user_version=14");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(13);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(14);
     } finally {
       db.close();
     }
@@ -160,7 +160,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 12 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 13 : 1);
         if (valid)
           expect(
             check
@@ -398,7 +398,7 @@ test("v2 catalog upgrades without altering history and keeps its pre-migration b
     current.close();
     const old = new DatabaseSync(path);
     old.exec(
-      "DROP TABLE operations; DROP TABLE planning; DROP TABLE inference_usage; DROP TABLE project_location; ALTER TABLE project DROP COLUMN cover; PRAGMA user_version=2",
+      "DROP TABLE definitions; DROP TABLE operations; DROP TABLE planning; DROP TABLE inference_usage; DROP TABLE project_location; ALTER TABLE project DROP COLUMN cover; PRAGMA user_version=2",
     );
     old.close();
     const upgraded = await openCatalog(path);
@@ -416,6 +416,70 @@ test("v2 catalog upgrades without altering history and keeps its pre-migration b
     } finally {
       saved.close();
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("v12 migrates with rollback snapshot, preserves mapped work and definitions on restore", async () => {
+  const { saveBackup, restoreBackup } = await import("../packages/sqlite/recovery");
+  const { readdirSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "hub-map-"));
+  try {
+    const path = join(dir, "catalog.sqlite");
+    const old = await openCatalog(path);
+    const p = old.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Legacy", tags: ["One"] },
+    });
+    old.close();
+    const db = new DatabaseSync(path);
+    db.exec("DROP TABLE definitions; PRAGMA user_version=12");
+    db.close();
+    const store = await openCatalog(path);
+    expect(store.get(p.id)).toEqual(p);
+    const prefs = store.preferences();
+    const id = crypto.randomUUID();
+    const stage = { id, name: "Checking", semantic: "Review" as const, color: "#abcdef" };
+    prefs.stages.push(stage);
+    const saved = store.configure(prefs);
+    expect(() => store.configure(prefs)).toThrow();
+    const create = (stage: string, dependencies: string[] = []) =>
+      store.work(
+        {
+          requestId: crypto.randomUUID(),
+          projectId: p.id,
+          expectedRevision: store.get(p.id)?.revision,
+          action: {
+            type: "create",
+            fields: { title: "Check", kind: "Issue", stage, stageId: id, dependencies },
+          },
+        },
+        "desktop",
+      );
+    expect(() => create("Done")).toThrow();
+    const item = create("Review");
+    const work = item.history.at(-1)?.work;
+    if (!work || !("item" in work)) throw Error();
+    expect(() => create("Review", [work.item.id])).toThrow();
+    expect(() => store.configure({ ...saved, stages: prefs.stages.slice(0, -1) })).toThrow();
+    stage.name = "QA";
+    prefs.revision = saved.revision;
+    const renamed = store.configure(prefs);
+    store.close();
+    const base = `${path}.backups`;
+    const snapshot = join(base, readdirSync(base)[0] ?? "");
+    restoreBackup(snapshot, join(dir, "rollback"));
+    const previous = new DatabaseSync(join(dir, "rollback", "catalog.sqlite"));
+    expect(previous.prepare("PRAGMA user_version").get()?.user_version).toBe(12);
+    previous.close();
+    restoreBackup(await saveBackup(path), join(dir, "restore"));
+    const copy = await openCatalog(join(dir, "restore", "catalog.sqlite"));
+    expect(copy.preferences()).toEqual(renamed);
+    expect(copy.get(p.id)).toEqual(item);
+    copy.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

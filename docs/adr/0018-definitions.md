@@ -1,0 +1,7 @@
+# 0018 · Catalog definitions and global work
+
+B15, H06–H07. Store one validated, revisioned definitions record per catalog. Preserve existing field values as stable IDs. Custom statuses, priorities, stages, lanes and issue types use UUIDs. Categories and tags retain their original text keys so existing memberships and free entry still work. Resolve display names on input and presentation. A rename applies to historical displays as well. Never reuse a referenced ID with a new meaning. Validate mappings in the owner under the write lock. Definition edits inspect the whole history, a deliberate cost for infrequent changes.
+
+Custom stages map to To do, Doing, Review or Done. An alias of To do can represent a backlog or a waiting state. Actual blockers are derived from dependencies. Work transitions, lease expiration, review evidence and owner closure still operate on semantic states. Claims and review commands select canonical stages. External clients see the original semantic kind and stage. The global list projects existing events and shares the project editor and inspector. No extra grant or issue store.
+
+Schema 13 rebuilds the project table to lift the old status constraint. Preserve integer keys, FTS rows, links, membership and events. Check foreign keys and integrity inside the migration transaction, then re-enable enforcement. Back up schemas 1–12 before any change. Downgrade by keeping the updated profile and restoring the matching pre-migration snapshot in a new directory with its original build. Later edits stay in the retained profile.
