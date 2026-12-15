@@ -1,26 +1,55 @@
-# Local work clients
+# Connecting local agents
 
-Build the checkout with Node 24, the pinned pnpm, `pnpm install --frozen-lockfile` and `pnpm build`. Start the desktop app. Open a project → **CLI and MCP access**. Select read access or work updates, inspect the native prompt and copy the grant. Keep the desktop open. A grant lasts one hour. Only one may be active. Use **Revoke access** to end it and **Refresh project** to see external changes.
+In the desktop app choose **Agents**. Enter a unique agent name. Choose **Full access while Hub is open** to let a trusted agent manage all current and future projects. Alternatively, choose **Read issues** or **Update issues** for one project for one hour. Click **Review access** and approve the native prompt to copy a private grant. Use separate grants to identify agents in **Live activity**. Revoke individually or all at once. All grants expire on exit.
 
-Use a trusted local shell. For PowerShell on Windows, after copying the grant, run
+The Windows installer includes the client. Find the exact path in **Agents → Client setup**. Run it with Node 24. For development build the checkout with the pinned pnpm, `pnpm install --frozen-lockfile` and `pnpm build`. The script in a checkout is `dist/client.cjs`.
+
+## CLI
+
+In a private PowerShell session set the path to the one shown in Hub. Disable clipboard history and sync before copying the grant.
 
 ```powershell
+$client = 'C:\path\resources\client.cjs'
 $env:PROJECT_HUB_GRANT = (Get-Clipboard -Raw).Trim()
 Set-Clipboard -Value ''
-'{}' | node dist/client.cjs list
+'{}' | node $client projects
 ```
 
-The CLI takes an operation and one line of UTF-8 JSON on stdin. To claim an item use its id and the **project** revision returned by list. For example, after choosing the work item, substitute its UUID and the current revision.
+The CLI takes an operation and one line of UTF-8 JSON on stdin. With full access, take the desired project ID from `projects`. With limited access skip that call and omit projectId. To claim an issue supply its UUID and the latest project revision from `list`.
 
 ```powershell
-@{id='ITEM-UUID'; expectedRevision=3; requestId=[guid]::NewGuid().ToString()} | ConvertTo-Json -Compress | node dist/client.cjs claim
+@{projectId='PROJECT-ID'} | ConvertTo-Json -Compress | node $client list
+@{projectId='PROJECT-ID';id='ITEM-UUID';expectedRevision=3;requestId=[guid]::NewGuid().ToString()} | ConvertTo-Json -Compress | node $client claim
 ```
 
 Remove the variable with `Remove-Item Env:PROJECT_HUB_GRANT` when finished. Avoid shell history, clipboard sync and inherited environments of unrelated programs. Never paste this grant into chat.
 
+## Full access commands
+
+Both transports use the same tools. The following commands require full access. An agent can change data without a prompt whenever the desktop would allow the same action. Grant this only to a trusted client. A model host may send private results to its provider.
+
+| Tool | Inputs | Result |
+|---|---|---|
+| projects | Optional offset | Up to 50 summaries and next offset |
+| project | projectId | Project, linked locations, notes and history |
+| schema | method | JSON schema for the method's input, or null for no input |
+| desktop | method, input when required, optional jpeg for save | Desktop command result or a failure code |
+
+For example, read settings before preparing a project edit.
+
+```powershell
+'{"method":"preferences"}' | node $client desktop
+'{"method":"save"}' | node $client schema
+'{"projectId":"PROJECT-ID"}' | node $client project
+```
+
+Use `schema` before `desktop`. The method names are `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `operate`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `launch`, `shortcut` and `backup`. Examples include saving a knowledge document through work, reviewing a workflow through operate, and proposing a move through destinations. Preserve all existing project fields when saving an edit. Supply the latest revisions and a fresh UUID inside input for commands requiring requestId. The outer requestId identifies the call. It does not make an arbitrary desktop action safe to replay.
+
+Each agent has its own scan selection and lease identity. Hub still requires native pickers and the normal confirmations, including for imports, moves, external launches and paid requests. Agents cannot grant access, confirm prompts, retrieve saved keys or run arbitrary filesystem commands. After a timeout or revocation inspect current state before attempting any more work.
+
 ## MCP over stdio
 
-Use the absolute Node executable and absolute built script path. The arguments are the script path and `mcp`. Supply PROJECT_HUB_GRANT through a private per-server environment or a trusted launcher. Restart the server after replacing the grant. Verify with list before enabling writes. The optional [agent skill](skills/project-hub/SKILL.md) describes safe tool use.
+Use the absolute Node executable and absolute built script path. The arguments are the script path and `mcp`. Supply PROJECT_HUB_GRANT through a private per-server environment or a trusted launcher. Restart the server after replacing the grant. Verify with projects for full access or list for limited access. The optional [agent skill](skills/project-hub/SKILL.md) describes safe tool use.
 
 | Host | Setup | Compatibility evidence |
 |---|---|---|
@@ -54,4 +83,4 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 | handoff | expectedRevision, id, kind, recipient, note | Give the next worker context and release |
 | release | expectedRevision, id | End the lease after review or before stopping |
 
-Only the owner closes issues. Standard, list and inspect may omit requestId. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.
+Only close issues when the owner delegates closure through a full-access session. Standard, list and inspect may omit requestId. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.

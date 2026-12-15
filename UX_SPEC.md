@@ -16,7 +16,7 @@ Project Hub identifies the data source at the top of the page. Demo workspace st
 9. Knowledge searches current project documents and displays source revisions, activity and earlier versions. Evidence and source text always render literally.
 10. Revisit queue includes all projects, shows the ordering reason and opens project details. Snoozing persists a new calendar date and reorders the queue.
 11. Draft a brief or next action starts with nothing selected. Preview exactly the approved excerpts, show simulated pricing and review the cited proposal. Reject without editing the project. Saving checks the original project revision.
-12. Desktop CLI and MCP access shows scope, expiry and revocation. Require native confirmation before copying a grant. Refresh project after external changes.
+12. Agents shows named CLI and MCP grants, scope, expiry, individual and global revocation, running actions and 100 recent outcomes. Require native confirmation before copying a grant. Refresh the portfolio after agent edits when other views close.
 13. Desktop Back up reports success or failure. See README for offline restore into a new directory.
 
 14. Ideas resumes independent conversations, offers reusable category prompts and compares alternatives. Preview and edit the proposed work before promotion. Cancel writes nothing. A promoted thread and its project link to each other.

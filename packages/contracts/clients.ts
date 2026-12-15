@@ -33,11 +33,68 @@ export const envelope = z.strictObject({
   ),
   payload: z.unknown(),
 });
+const name = z
+  .string()
+  .trim()
+  .min(1)
+  .max(50)
+  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+const projectId = z.string().min(1);
+const method = z.enum([
+  "preferences",
+  "save",
+  "cover",
+  "planning",
+  "plan",
+  "draft",
+  "usage",
+  "work",
+  "operate",
+  "discover",
+  "destinations",
+  "manageLocation",
+  "checkLocations",
+  "launch",
+  "shortcut",
+  "backup",
+]);
+export type Method = z.infer<typeof method>;
+export const tools = {
+  ...operations,
+  projects: z.strictObject({ offset: z.int().nonnegative().optional() }),
+  project: z.strictObject({ projectId }),
+  schema: z.strictObject({ method }),
+  desktop: z.strictObject({
+    method,
+    input: z.unknown().optional(),
+    jpeg: z.string().max(1000000).optional(),
+  }),
+};
+export const agentEnvelope = envelope.extend({
+  operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
+  payload: z.record(z.string(), z.unknown()),
+});
 export const access = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("grant"), projectId: z.string().min(1), write: z.boolean() }),
-  z.strictObject({ type: z.literal("revoke") }),
+  z.strictObject({ type: z.literal("session"), name }),
+  z.strictObject({ type: z.literal("grant"), name, projectId, write: z.boolean() }),
+  z.strictObject({ type: z.literal("revoke"), id: id.optional() }),
   z.strictObject({ type: z.literal("status") }),
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
 export type Grant = { projectId: string; write: boolean; client: string };
+export type SessionInfo = { id: string; name: string; started: number; scope?: Permission };
+export type Activity = {
+  id: string;
+  name: string;
+  action: string;
+  project?: string;
+  started: number;
+  status: "Running" | "Completed" | "Denied" | "Cancelled" | "Failed" | "Revoked";
+};
+export type AccessState = {
+  grants: SessionInfo[];
+  events: Activity[];
+  changes: number;
+  script?: string;
+};

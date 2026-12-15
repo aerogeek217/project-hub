@@ -312,13 +312,14 @@ export async function openCatalog(path: string) {
         });
       },
       planning,
-      async plan(input: unknown) {
+      async plan(input: unknown, authorize?: () => void) {
         const cmd = planningCommand.parse(input);
         const entries = planning();
         const prior = replayPlan(entries, cmd);
         if (prior) return prior;
         // Hash definitions outside the write lock, then recheck the sequence under BEGIN IMMEDIATE.
         const { entry, versions } = await preparePlan(entries, cmd, new Date(), readPreferences());
+        authorize?.();
         return transaction(db, () => {
           const replayed = replayPlan(planning(), cmd);
           if (replayed) return replayed;

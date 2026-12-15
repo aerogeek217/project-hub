@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Access, Permission } from "./clients";
+import type { Access, AccessState } from "./clients";
 import type { DraftRequest, DraftResult } from "./inference";
 import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
@@ -173,7 +173,7 @@ export interface Portfolio {
   plan(input: Command): Promise<PlanningResult>;
   draft(input: DraftRequest): Promise<DraftResult>;
   usage(): Promise<number>;
-  access(input: Access): Promise<Permission | null>;
+  access(input: Access): Promise<AccessState>;
   work(input: WorkCommand): Promise<WorkResult>;
   launch(input: LaunchAction): Promise<LaunchResult>;
   manageLocation(input: LocationAction): Promise<LocationResult>;

@@ -14,7 +14,7 @@ The service prints a version 2 snapshot and exits. Run node dist/service.cjs wit
 | portfolio.manageLocation(action) | Require projectId, expectedRevision and action. Use attach with kind folder or git, or relink or detach with locationId. Desktop selects paths and requests confirmation. Returns ok with updated project or a failure reason including cancelled or conflict. |
 | portfolio.planning() | Ordered planning journal independent of project snapshots. |
 | portfolio.plan(input) | Strict requestId UUID, expected journal length and action (idea, turn, promote or publish). Returns ok with the accepted entry, or invalid, conflict or storage. An identical retry returns the same entry. See packages/contracts/planning.ts. |
-| portfolio.access(input) | Desktop grant, status or revoke. A native grant prompt copies a temporary token after confirmation. The bridge returns only projectId, write and expires or null. |
+| portfolio.access(input) | Desktop-only session or scoped grant, status and revoke (optional id). A native prompt copies the secret. Returns grants, events, a change counter and client path. |
 | portfolio.draft(input) | Supply projectId, expectedRevision, task (resume or nextAction), model (fake or anthropic-sim) and one to four distinct source IDs. Owner resolves excerpts from current fields or document IDs. Returns text and simulated actual usage, or invalid, conflict, budget, interrupted or storage. Save separately with portfolio.save. |
 | portfolio.usage() | Integer simulated cents reserved or consumed today in UTC. |
 | portfolio.work(input) | Require requestId UUID, projectId, expectedRevision and strict action. Supports create, edit, claim, progress, review, handoff, release, comment, attach, document and snooze. Returns the revised project or conflict, cycle, blocked, claimed, expired, invalid or storage. See packages/contracts/work.ts and ADR 0008. |
@@ -45,9 +45,13 @@ Version operation envelopes independently from SQLite. Require requestId, operat
 
 Map invalid input, unsupported version, forbidden, missing, conflict, busy, budget exceeded and internal errors to stable codes with safe message, requestId and retryable flag. Only retry transient reads or idempotent requests. Publish CLI exit-code and MCP error mappings and run the same conformance suite before A04. Prefer local stdio. Any network API needs a new threat review.
 
-## Shipped work clients v1
+## Local agents v1
 
-See [client setup](CLIENTS.md). Both transports forward schemaVersion 1, operation, requestId and payload. Caller scope is assigned by the desktop. One grant addresses one project. Project IDs, actor overrides, lease data and extra fields in tool input are rejected. Each mutation uses requestId as its retry key and requires item id and expectedRevision. Replaying an identical command with the same grant returns its original revision.
+Full sessions add projects, project, schema and desktop. See [ADR 0026](docs/adr/0026-agent-sessions.md) and [command formats](CLIENTS.md#full-access-commands). A desktop call wraps a method-specific input. Its top-level requestId is for correlation only. Individual commands keep their own revision, replay and approval rules.
+
+### Issue operations
+
+See [client setup](CLIENTS.md). Both transports forward schemaVersion 1, operation, requestId and payload. Caller scope is assigned by the desktop. Limited issue grants bind one project and reject other project IDs. Full sessions require projectId on issue calls except standard. Both reject caller-supplied lease identity and unknown fields. Each mutation uses requestId as its retry key and requires item id and expectedRevision. Replaying an identical command with the same grant returns its original revision.
 
 | Operation | Additional inputs |
 |---|---|
@@ -56,7 +60,7 @@ See [client setup](CLIENTS.md). Both transports forward schemaVersion 1, operati
 | progress, review | note |
 | handoff | note, recipient and kind (Human or Agent) |
 
-CLI status 0 indicates success, 2 invalid input, 3 forbidden, 4 unavailable or expired grant, 5 domain or storage error. MCP uses newline-delimited JSON-RPC initialization, ping, tools/list and tools/call. Tool results are JSON text with isError on denial or failure. Protocol errors use -32700, -32600, -32601, -32602 or -32002. Requests are limited to 32,768 characters per line. The owner connection times out after five seconds. Never assume a timeout means a write failed.
+CLI status 0 indicates success, 2 invalid input, 3 forbidden, 4 unavailable or expired grant, 5 domain or storage error. MCP uses newline-delimited JSON-RPC initialization, ping, tools/list and tools/call. Tool results are JSON text with isError on denial or failure. Protocol errors use -32700, -32600, -32601, -32602 or -32002. The CLI accepts lines of up to 2,097,152 characters. Owner framing limits requests to 2 Mi characters and responses to 32 Mi characters, including authentication. Unauthenticated requests have a five-second idle timeout. Clients wait up to 15 idle minutes for responses to allow time for native prompts. Never assume a timeout means a write failed.
 
 ## Discovery
 
@@ -68,7 +72,7 @@ portfolio.operate accepts projectId, projectRevision, expected operations revisi
 
 Schema 11 adds optional steps on start, automate for graph runs, resume and evaluate with exact baseline and candidate digests. A stale cancellation can stop scheduling for its specific run. All other mutations require the current operations revision.
 
-Schema 12 adds a team action with open, delegate, handoff, override, revoke and publish commands. The owner resolves role, project, grant, remaining budget and stage. Publication returns the updated project alongside operations. Neither the CLI nor MCP can issue these commands.
+Schema 12 adds a team action with open, delegate, handoff, override, revoke and publish commands. The owner resolves role, project, grant, remaining budget and stage. Publication returns the updated project alongside operations. Only full sessions can request these commands through CLI and MCP. Owner approvals remain native.
 
 The client now includes standard, inspect and issue. Review requires note, evidence, verification and remaining. See CLIENTS.md. The Windows-only shortcut bridge lists, adds via native picker, removes or opens by stored UUID. Open also checks project revision and optional location UUID. No arbitrary path or argv is accepted.
 

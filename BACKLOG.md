@@ -27,3 +27,4 @@ Git is authoritative until the Phase 3 handover. Claim a task in a PR, cite its 
 | B20 · implemented | One-tree collection import | H08–H09, H12–H13, S03. Import only checked projects, preserve checks across corrections, undo and review the whole import even during startup polling. |
 | B21 · implemented | Owner-confirmed folder moves | H14, C02, S03. Save destinations by status, show disk space, offer manual transfers and retain the catalog link after verification. |
 | B22 · implemented | Project overview and discovery | H15, H13, D01. Verify the cover cannot block dismissal, linked visibility preserves selections and new nested projects, and keyboard users can reach help. |
+| B23 · implemented | Trusted local agents | H16, A04, H01, S03. Verify full sessions across projects, standard issue scope, identity isolation, live activity, native approvals, expiry and revocation. |

@@ -40,3 +40,5 @@ Use a dedicated owner process before background indexing or concurrent writes. E
 | Shipping unsigned binaries and backups | CI artifacts for testers only | Before release decide certificate owner, recovery keys, backup retention and update trust. |
 
 See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.md), [writes](docs/adr/0004-project-writes.md) and [ADRs](docs/adr/0001-foundation.md). Record changes in superseding ADRs with evidence.
+
+[ADR 0026](docs/adr/0026-agent-sessions.md) extends the local channel with named, opt-in owner sessions. Electron main owns the grant registry, agent-specific scan state, shared command handlers and the bounded activity list. Neither renderer nor client can approve its own grant.

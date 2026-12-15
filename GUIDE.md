@@ -122,9 +122,15 @@ Only this file metadata check is supported. The browser demo saves and displays 
 
 On desktop choose **Review and run**. Verify the resolved directory, file names and origin. **Cancel** is the default. **Run once** expires after 60 seconds. Exit 0 means all named regular files were present. Exit 1 indicates a missing or unavailable file or runtime error. Other errors and timeouts need investigation. Results appear in change history. Relinking changes where future checks run. A detached link disables its checks.
 
-## Work and knowledge
+## Connecting an agent
 
-See [CLI and MCP access](CLIENTS.md) for temporary, project-scoped external clients.
+Open **Agents** in the portfolio header, name a trusted client and select **Full access while Hub is open**. Choose **Review access** and read the native confirmation before copying the grant. Give the grant to the client through its private environment as described in [Client setup](CLIENTS.md). Create a separate grant for each agent. Use **Read issues** or **Update issues** to restrict an agent to one project for an hour.
+
+Full access covers every current and future project, notes, locations, planning and settings. The agent can change catalog data directly. Hub still asks you before moving a folder, launching a shortcut or sending a paid request. Only you can grant access. A model host can send returned content to its own provider. Choose the limited mode for work that needs only the issue tracker.
+
+The header shows how many grants are active. Open **Agents** to see running requests and the latest 100 outcomes. The list covers requests made through Hub only. Close this window to keep working. The portfolio refreshes after changes when you return from project views and editors. Reopen a project to see the latest state. **Revoke** ends one grant. **Revoke all** or exiting Hub ends all grants. Completed changes remain. Issue claims have their own 30-minute leases. Make a new grant after restarting.
+
+## Work and knowledge
 
 Open a project and select **Work**. Choose **New item** to add an epic, milestone, issue or subtask. Subtasks require a parent. Use **Depends on** to identify prerequisites. They must be done before the item can start. A cycle or a dependency outside the project is rejected.
 
@@ -197,7 +203,7 @@ Restore stages and verifies a **new** profile without changing the active one. T
 
 The Verify and package workflow runs on PRs, main pushes and manual dispatch. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. Download project-hub-windows-x64 from a trusted green run within 14 days. No release is automatically published.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.18.1.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
+1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.19.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions.
 3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 

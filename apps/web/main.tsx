@@ -4,7 +4,7 @@ import type { PlanningEntry } from "../../packages/contracts/planning";
 import { defaults, display, historical } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { issueStandard } from "../../packages/core/standard";
-import { ClientAccess } from "./ClientAccess";
+import { AgentButton, ClientAccess, useActivity } from "./ClientAccess";
 import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
 import { Issues } from "./Issues";
@@ -39,9 +39,11 @@ function Detail({
   edit,
   update,
   promotion,
+  agents,
   showPlanning,
 }: {
   project: Project;
+  agents: () => void;
   promotion?: PlanningEntry;
   showPlanning: (dest: Destination) => void;
   close: () => void;
@@ -176,7 +178,11 @@ function Detail({
                 ))}
               </ol>
             </details>
-            {!demo && <ClientAccess project={project} update={update} />}
+            {!demo && (
+              <button type="button" className="text-link" onClick={agents}>
+                CLI and MCP access
+              </button>
+            )}
             {!!project.history.length && (
               <details>
                 <summary>Change history ({project.history.length})</summary>
@@ -251,6 +257,8 @@ function App() {
   const [grid, setGrid] = useState(true);
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState(false);
+  const [agents, showAgents] = useState(false);
+  const activity = useActivity(agents);
   const [backup, setBackup] = useState("");
   function close() {
     setEditing(false);
@@ -266,6 +274,36 @@ function App() {
       })
       .catch(() => setFailed(true));
   }, []);
+  const changes = activity.state.changes;
+  const synced = useRef(0);
+  const blocked = !!(
+    editing ||
+    preferences ||
+    issues ||
+    discovering ||
+    planning ||
+    queue ||
+    selected ||
+    suggestMove
+  );
+  useEffect(() => {
+    if (blocked || changes === synced.current) return;
+    let live = true;
+    Promise.all([load(), loadPlanning(), settings()])
+      .then(([rows, records, stored]) => {
+        if (!live) return;
+        setConfig(stored);
+        setProjects(rows);
+        setEntries(records);
+        synced.current = changes;
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [changes, blocked]);
   const input = useRef<HTMLInputElement>(null);
   const [facets, setFacets] = useState<Facets>({});
   const [limit, setLimit] = useState(24);
@@ -322,6 +360,7 @@ function App() {
                 <ListChecks size={16} />
                 Issues
               </button>
+              {!demo && <AgentButton activity={activity} open={() => showAgents(true)} />}
               <button className="soft" type="button" onClick={() => showSettings(true)}>
                 <Gear size={16} />
                 Settings
@@ -583,6 +622,14 @@ function App() {
             update={(p) => setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)))}
           />
         )}
+        {agents && projects && (
+          <ClientAccess
+            projects={projects}
+            project={selected}
+            activity={activity}
+            close={() => showAgents(false)}
+          />
+        )}
         {editing ? (
           <Editor
             project={selected}
@@ -598,6 +645,7 @@ function App() {
         ) : (
           selected && (
             <Detail
+              agents={() => showAgents(true)}
               promotion={entries?.find((e) => e.projectId === selected.id)}
               showPlanning={(dest) => {
                 close();

@@ -13,7 +13,7 @@ import {
   session,
 } from "electron";
 import { change, coverKey, type Result, type WorkResult } from "../../packages/contracts";
-import { access } from "../../packages/contracts/clients";
+import { access, type Method } from "../../packages/contracts/clients";
 import { report } from "../../packages/contracts/discovery";
 import { draftRequest } from "../../packages/contracts/inference";
 import { moveCommand } from "../../packages/contracts/moves";
@@ -26,12 +26,13 @@ import { operate } from "../../packages/core/operations";
 import { InvalidPlan } from "../../packages/core/planning";
 import { WorkError } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
-import { openChannel } from "../../packages/platform/channel";
+import { callOwner } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
+import { type Caller, type Handler, Sessions } from "./agents";
 import { discoverySession, inspectTask } from "./discovery";
 import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
@@ -96,8 +97,26 @@ app
     win.on("close", (event) => {
       if (moving) event.preventDefault();
     });
-    ipcMain.handle("portfolio:destinations", async (event, ...args) => {
+    const commands = new Map<Method, Handler>();
+    function register(method: Method, run: Handler) {
+      commands.set(method, run);
+      ipcMain.handle(`portfolio:${method}`, (event, ...args) => {
+        authorize(event);
+        return run({ authorize: () => authorize(event) }, ...args);
+      });
+    }
+    function prompt(ctx: Caller, message: string) {
+      ctx.authorize();
+      return ctx.name ? `Agent “${ctx.name}” · ${message}` : message;
+    }
+    ipcMain.handle("portfolio:list", (event, ...args) => {
       authorize(event);
+      if (args.length) throw Error("Invalid request");
+      return list(store);
+    });
+
+    register("destinations", async (event, ...args) => {
+      event.authorize();
       const parsed = moveCommand.safeParse(args[0]);
       if (smoke || args.length !== 1 || !parsed.success)
         return { kind: "error", reason: "invalid" };
@@ -105,25 +124,25 @@ app
       moving = parsed.data.action === "move";
       try {
         return await destinations(parsed.data, {
-          authorize: () => authorize(event),
+          authorize: event.authorize,
           async choose() {
             const picked = await dialog.showOpenDialog(win, {
-              title: "Choose a parent folder for projects",
+              title: prompt(event, "Choose a parent folder for projects"),
               properties: ["openDirectory", "dontAddToRecent"],
             });
-            authorize(event);
+            event.authorize();
             return picked.canceled ? undefined : picked.filePaths[0];
           },
           async confirm(message, detail) {
             const answer = await dialog.showMessageBox(win, {
               type: "warning",
-              message,
+              message: prompt(event, message),
               detail,
               buttons: ["Cancel", "Move folder"],
               defaultId: 0,
               cancelId: 0,
             });
-            authorize(event);
+            event.authorize();
             return answer.response === 1;
           },
         });
@@ -132,37 +151,37 @@ app
       }
     });
     const shortcuts = shortcutSession(app.getPath("userData"), store.get);
-    ipcMain.handle("portfolio:shortcut", async (event, ...args) => {
-      authorize(event);
+    register("shortcut", async (event, ...args) => {
+      event.authorize();
       if (args.length !== 1 || smoke || process.platform !== "win32")
         return { status: "unavailable", items: [] };
       return shortcuts(args[0], {
-        authorize: () => authorize(event),
+        authorize: event.authorize,
         async choose() {
           const result = await dialog.showOpenDialog(win, {
-            title: "Choose a trusted application",
+            title: prompt(event, "Choose a trusted application"),
             properties: ["openFile", "dontAddToRecent"],
             filters: [{ name: "Windows applications", extensions: ["exe"] }],
           });
-          authorize(event);
+          event.authorize();
           return result.canceled ? undefined : result.filePaths[0];
         },
         async confirm(detail) {
           const choice = await dialog.showMessageBox(win, {
             type: "question",
-            message: "Application shortcut",
+            message: prompt(event, "Application shortcut"),
             detail,
             buttons: ["Cancel", "Confirm"],
             defaultId: 0,
             cancelId: 0,
           });
-          authorize(event);
+          event.authorize();
           return choice.response === 1;
         },
       });
     });
-    ipcMain.handle("portfolio:operate", async (event, ...args) => {
-      authorize(event);
+    register("operate", async (event, ...args) => {
+      event.authorize();
       const req = operationRequest.safeParse(args[0]);
       if (args.length !== 1 || !req.success) return { ok: false, reason: "invalid" };
       const id = req.data.projectId;
@@ -170,20 +189,20 @@ app
         project: () => store.get(id),
         read: () => store.readOperations(id),
         write: (data, expected, updated) => {
-          authorize(event);
+          event.authorize();
           store.writeOperations(id, data, expected, updated);
         },
         approve: async (detail) => {
           if (smoke) return false;
           const result = await dialog.showMessageBox(win, {
             type: "question",
-            message: "Approve this operation once?",
+            message: prompt(event, "Approve this operation once?"),
             detail,
             buttons: ["Cancel", "Approve"],
             defaultId: 0,
             cancelId: 0,
           });
-          authorize(event);
+          event.authorize();
           return result.response === 1;
         },
       });
@@ -197,51 +216,68 @@ app
             decrypt: async (bytes: Buffer) => (await safeStorage.decryptStringAsync(bytes)).result,
           }
         : undefined;
-    const discover = discoverySession(
-      store,
-      inspectTask,
-      fetch,
-      smoke
-        ? undefined
-        : {
-            vault,
-            profile: app.getPath("userData"),
-            key: async () => {
-              const key = (await clipboard.readText()).trim();
-              if (/^(sk-|github_pat_)[A-Za-z0-9_-]{20,}$/.test(key)) await clipboard.clear();
-              return key;
+    const makeScanner = () =>
+      discoverySession(
+        store,
+        inspectTask,
+        fetch,
+        smoke
+          ? undefined
+          : {
+              vault,
+              profile: app.getPath("userData"),
+              key: async () => {
+                const key = (await clipboard.readText()).trim();
+                if (/^(sk-|github_pat_)[A-Za-z0-9_-]{20,}$/.test(key)) await clipboard.clear();
+                return key;
+              },
             },
-          },
-    );
-    ipcMain.handle("portfolio:discover", async (event, ...args) => {
-      authorize(event);
+      );
+    const scans = new Map<string, ReturnType<typeof makeScanner>>();
+    let interacting = false;
+    register("discover", async (event, ...args) => {
+      event.authorize();
       if (args.length !== 1) throw Error("Invalid request");
-      return discover(args[0], {
-        authorize: () => authorize(event),
-        async choose() {
-          if (smoke) return;
-          const selected = await dialog.showOpenDialog(win, {
-            title: "Scan this local folder and up to ten levels of subfolders",
-            properties: ["openDirectory", "dontAddToRecent"],
-          });
-          return selected.canceled ? undefined : selected.filePaths[0];
-        },
-        async confirm(message, detail) {
-          if (smoke) return false;
-          const result = await dialog.showMessageBox(win, {
-            type: "question",
-            message,
-            detail,
-            buttons: ["Cancel", "Confirm"],
-            defaultId: 0,
-            cancelId: 0,
-          });
-          return result.response === 1;
-        },
-      });
+      const key = event.client ?? "desktop";
+      const discover = scans.get(key) ?? makeScanner();
+      scans.set(key, discover);
+      // Isolate scan selections, serialize changes to watch rules and provider budgets.
+      const polling =
+        args[0] && typeof args[0] === "object" && "action" in args[0] && args[0].action === "poll";
+      if (interacting) return { kind: "error", reason: "changed" };
+      if (!polling) interacting = true;
+      try {
+        return await discover(args[0], {
+          authorize: event.authorize,
+          async choose() {
+            if (smoke) return;
+            const selected = await dialog.showOpenDialog(win, {
+              title: prompt(event, "Scan this local folder and up to ten levels of subfolders"),
+              properties: ["openDirectory", "dontAddToRecent"],
+            });
+            event.authorize();
+            return selected.canceled ? undefined : selected.filePaths[0];
+          },
+          async confirm(message, detail) {
+            if (smoke) return false;
+            const result = await dialog.showMessageBox(win, {
+              type: "question",
+              message: prompt(event, message),
+              detail,
+              buttons: ["Cancel", "Confirm"],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            event.authorize();
+            return result.response === 1;
+          },
+        });
+      } finally {
+        if (!polling) interacting = false;
+      }
     });
-    ipcMain.handle("portfolio:preferences", (event, ...args) => {
-      authorize(event);
+    register("preferences", (event, ...args) => {
+      event.authorize();
       if (args.length !== 1) throw Error("Invalid request");
       try {
         return args[0] === undefined ? store.preferences() : store.configure(args[0]);
@@ -249,23 +285,17 @@ app
         throw Error("Invalid or protected definitions");
       }
     });
-    ipcMain.handle("portfolio:list", (event, ...args) => {
-      authorize(event);
-      if (args.length) throw Error("Invalid request");
-      return list(store);
-    });
-    let channel: Awaited<ReturnType<typeof openChannel>> | undefined;
-    ipcMain.handle("portfolio:planning", (event, ...args) => {
-      authorize(event);
+    register("planning", (event, ...args) => {
+      event.authorize();
       if (args.length) throw Error("Invalid request");
       return store.planning();
     });
-    ipcMain.handle("portfolio:plan", async (event, ...args): Promise<PlanningResult> => {
-      authorize(event);
+    register("plan", async (event, ...args): Promise<PlanningResult> => {
+      event.authorize();
       const parsed = planningCommand.safeParse(args[0]);
       if (args.length !== 1 || !parsed.success) return { ok: false, reason: "invalid" };
       try {
-        return { ok: true, entry: await store.plan(parsed.data) };
+        return { ok: true, entry: await store.plan(parsed.data, event.authorize) };
       } catch (error) {
         return {
           ok: false,
@@ -278,13 +308,13 @@ app
         };
       }
     });
-    ipcMain.handle("portfolio:usage", (event, ...args) => {
-      authorize(event);
+    register("usage", (event, ...args) => {
+      event.authorize();
       if (args.length) throw Error("Invalid request");
       return store.ledger.used();
     });
-    ipcMain.handle("portfolio:draft", async (event, ...args) => {
-      authorize(event);
+    register("draft", async (event, ...args) => {
+      event.authorize();
       const req = draftRequest.safeParse(args[0]);
       if (args.length !== 1 || !req.success) return { ok: false, reason: "invalid" };
       try {
@@ -295,61 +325,12 @@ app
         return { ok: false, reason: "storage" };
       }
     });
-    let granting = false;
-    app.once("will-quit", () => channel?.close());
-    ipcMain.handle("portfolio:access", async (event, ...args) => {
-      authorize(event);
-      const parsed = access.safeParse(args[0]);
-      if (smoke || args.length !== 1 || !parsed.success) throw Error("Invalid request");
-      const action = parsed.data;
-      if (action.type === "status")
-        return channel && channel.info.expires > Date.now() ? channel.info : null;
-      if (granting) throw Error("Busy");
-      if (action.type === "revoke") {
-        channel?.close();
-        channel = undefined;
-        return null;
-      }
-      const p = store.get(action.projectId);
-      if (!p) throw Error("Unknown project");
-      granting = true;
-      try {
-        const choice = await dialog.showMessageBox(win, {
-          type: "question",
-          message: action.write
-            ? "Allow work updates for one hour?"
-            : "Allow work listing for one hour?",
-          detail: [
-            JSON.stringify(p.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
-            p.id,
-            "Shares the project title and work list, including titles and dependency IDs.",
-            action.write
-              ? "Shares work descriptions and recent activity notes. Allows issue creation, claims, progress, review, handoff and release."
-              : "Read only.",
-            "Replaces any existing grant. Anyone with the token can use it. Clipboard history or sync may retain it. Paste only into trusted local client settings.",
-          ].join("\n\n"),
-          buttons: ["Cancel", "Copy grant"],
-          defaultId: 0,
-          cancelId: 0,
-        });
-        authorize(event);
-        if (choice.response !== 1) return channel?.info ?? null;
-        if (store.get(p.id)?.revision !== p.revision) throw Error("Changed");
-        const next = await openChannel(store, p.id, action.write);
-        channel?.close();
-        channel = next;
-        clipboard.writeText(next.secret);
-        return channel.info;
-      } finally {
-        granting = false;
-      }
-    });
-    ipcMain.handle("portfolio:work", (event, ...args): WorkResult => {
-      authorize(event);
+    register("work", (event, ...args): WorkResult => {
+      event.authorize();
       const input = workCommand.safeParse(args[0]);
       if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
       try {
-        return { ok: true, project: store.work(input.data, "desktop-owner") };
+        return { ok: true, project: store.work(input.data, event.client ?? "desktop-owner") };
       } catch (e) {
         return {
           ok: false,
@@ -358,8 +339,8 @@ app
         };
       }
     });
-    ipcMain.handle("portfolio:save", (event, ...args): Result => {
-      authorize(event);
+    register("save", (event, ...args): Result => {
+      event.authorize();
       const parsed = change.safeParse(args[0]);
       if (
         args.length !== 2 ||
@@ -373,15 +354,15 @@ app
         return { ok: false, reason: error instanceof Conflict ? "conflict" : "storage" };
       }
     });
-    ipcMain.handle("portfolio:cover", (event, ...args) => {
-      authorize(event);
+    register("cover", (event, ...args) => {
+      event.authorize();
       const [id, key] = args;
       if (args.length !== 2 || typeof id !== "string" || !coverKey.safeParse(key).success)
         return null;
-      return store.cover(id, key);
+      return store.cover(id, coverKey.parse(key));
     });
-    ipcMain.handle("portfolio:backup", async (event, ...args) => {
-      authorize(event);
+    register("backup", async (event, ...args) => {
+      event.authorize();
       if (args.length || smoke) throw Error("Invalid request");
       try {
         await saveBackup(path);
@@ -391,29 +372,36 @@ app
       }
     });
     let launching = false;
-    ipcMain.handle("portfolio:launch", async (event, ...args) => {
-      authorize(event);
+    register("launch", async (event, ...args) => {
+      event.authorize();
       if (smoke || args.length !== 1 || launching) return { ok: false, reason: "conflict" };
       launching = true;
       try {
-        return await manageLaunch(store, args[0], async (detail) => {
-          const answer = await dialog.showMessageBox(win, {
-            type: "question",
-            message: "Run this file check once?",
-            detail,
-            buttons: ["Cancel", "Run once"],
-            defaultId: 0,
-            cancelId: 0,
-          });
-          authorize(event);
-          return answer.response === 1;
-        });
+        return await manageLaunch(
+          store,
+          args[0],
+          async (detail) => {
+            const answer = await dialog.showMessageBox(win, {
+              type: "question",
+              message: prompt(event, "Run this file check once?"),
+              detail,
+              buttons: ["Cancel", "Run once"],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            event.authorize();
+            return answer.response === 1;
+          },
+          execute,
+          undefined,
+          event.authorize,
+        );
       } finally {
         launching = false;
       }
     });
-    ipcMain.handle("portfolio:checkLocations", async (event, ...args) => {
-      authorize(event);
+    register("checkLocations", async (event, ...args) => {
+      event.authorize();
       if (args.length !== 1 || typeof args[0] !== "string") throw Error("Invalid request");
       const project = store.get(args[0]);
       if (!project) throw Error("Project unavailable");
@@ -421,30 +409,111 @@ app
         await Promise.all(project.locations.map(async (r) => [r.id, await checkLocation(r)])),
       );
     });
-    ipcMain.handle("portfolio:manageLocation", async (event, ...args) => {
-      authorize(event);
+    register("manageLocation", async (event, ...args) => {
+      event.authorize();
       if (args.length !== 1 || smoke) throw Error("Invalid request");
       return manageLocation(store, args[0], {
+        authorize: event.authorize,
         async choose(kind) {
           const picked = await dialog.showOpenDialog(win, {
-            title: kind === "git" ? "Choose a Git working tree" : "Choose a project folder",
+            title: prompt(
+              event,
+              kind === "git" ? "Choose a Git working tree" : "Choose a project folder",
+            ),
             properties: ["openDirectory", "dontAddToRecent"],
           });
+          event.authorize();
           return picked.canceled ? undefined : picked.filePaths[0];
         },
         async confirm(message, detail) {
           const result = await dialog.showMessageBox(win, {
             type: "question",
-            message,
+            message: prompt(event, message),
             detail,
             buttons: ["Cancel", "Confirm"],
             defaultId: 0,
             cancelId: 0,
           });
-          authorize(event);
+          event.authorize();
           return result.response === 1;
         },
       });
+    });
+    let granting = false;
+    const agents = new Sessions(
+      store,
+      (caller, method, ...args) => {
+        const run = commands.get(method);
+        if (!run || win.isDestroyed()) throw Error("Unavailable");
+        return run(caller, ...args);
+      },
+      Date.now,
+      (id) => scans.delete(id),
+    );
+    const endSessions = () => agents.close();
+    win.once("closed", endSessions);
+    win.webContents.on("render-process-gone", endSessions);
+    app.once("will-quit", endSessions);
+    ipcMain.handle("portfolio:access", async (event, ...args) => {
+      authorize(event);
+      const parsed = access.safeParse(args[0]);
+      if (args.length !== 1 || !parsed.success) throw Error("Invalid request");
+      const action = parsed.data;
+      const status = () => ({
+        ...agents.status(),
+        script: join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs"),
+      });
+      if (action.type === "status") return status();
+      if (smoke || granting) throw Error("Unavailable");
+      if (action.type === "revoke") {
+        agents.close(action.id);
+        return status();
+      }
+      if (agents.status().grants.some((g) => g.name.toLowerCase() === action.name.toLowerCase()))
+        throw Error("Use a different agent name");
+      const p = action.type === "grant" ? store.get(action.projectId) : undefined;
+      if (action.type === "grant" && !p) throw Error("Unknown project");
+      granting = true;
+      try {
+        const choice = await dialog.showMessageBox(win, {
+          type: "warning",
+          message:
+            action.type === "session"
+              ? "Allow full access while Project Hub is open?"
+              : action.write
+                ? "Allow issue updates for one hour?"
+                : "Allow issue listing for one hour?",
+          detail: [
+            `Agent · ${action.name}`,
+            action.type === "session"
+              ? "All current and future projects, private notes, planning, linked paths, history and settings. The holder can read and change data as you, including creating projects and closing issues. Native confirmations still apply to moves, launches and paid requests. Access ends on revoke or app exit."
+              : [
+                  JSON.stringify(p?.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
+                  action.write
+                    ? "Share work descriptions and recent activity. Allow issue creation, claims, progress, review, handoff and release."
+                    : "Share the project title and work list, including titles and dependency IDs.",
+                ].join("\n"),
+            "Anyone with the token can use it. Clipboard history or sync may retain it. Use only with a trusted local client. A connected model may receive returned data.",
+          ].join("\n\n"),
+          buttons: ["Cancel", "Copy grant"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        authorize(event);
+        if (choice.response !== 1) return status();
+        if (p && store.get(p.id)?.revision !== p.revision) throw Error("Changed");
+        const grant = await agents.open(action);
+        try {
+          authorize(event);
+          clipboard.writeText(grant.secret);
+        } catch (error) {
+          agents.close(grant.id);
+          throw error;
+        }
+        return status();
+      } finally {
+        granting = false;
+      }
     });
     await win.loadFile(page);
     if (!smoke && existsSync(join(profile, "pending-move-v1.json"))) {
@@ -475,6 +544,21 @@ app
         return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
+      const synthetic = await agents.open({ type: "session", name: "Smoke" });
+      const agentResult = await callOwner(synthetic.secret, {
+        schemaVersion: 1,
+        requestId: crypto.randomUUID(),
+        operation: "desktop",
+        payload: { method: "preferences" },
+      });
+      agents.close();
+      if (
+        !agentResult ||
+        typeof agentResult !== "object" ||
+        !("ok" in agentResult) ||
+        !agentResult.ok
+      )
+        throw Error("Agent bridge smoke failed");
       const fixture = mkdtempSync(join(tmpdir(), "Project Hub smoke "));
       let checked = false;
       try {

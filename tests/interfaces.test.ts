@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { expect, test } from "vitest";
+import { inputs, Sessions } from "../apps/desktop/agents";
 import { dispatch } from "../packages/core/clients";
-import { callOwner, openChannel } from "../packages/platform/channel";
+import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 
 test("list is scoped and a read grant cannot claim", async () => {
@@ -65,8 +66,28 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
         "owner",
       );
       let now = Date.now();
-      const read = await openChannel(db, p.id, false);
-      const write = await openChannel(db, p.id, true, () => now);
+      const sessions = new Sessions(
+        db,
+        (_ctx, method, input) => {
+          if (method === "usage") return 0;
+          if (method === "save") return { ok: true, project: db.save(input) };
+          throw Error("unexpected");
+        },
+        () => now,
+      );
+      const read = await sessions.open({
+        type: "grant",
+        name: "List",
+        projectId: p.id,
+        write: false,
+      });
+      const write = await sessions.open({
+        type: "grant",
+        name: "Issues",
+        projectId: p.id,
+        write: true,
+      });
+      const full = await sessions.open({ type: "session", name: mode });
       async function run(secret: string, name: string, args: unknown) {
         const child = spawn(process.execPath, [file, mode === "cli" ? name : "mcp"], {
           env: { ...process.env, PROJECT_HUB_GRANT: secret },
@@ -114,10 +135,37 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(9);
+        expect(rows[1].result.tools).toHaveLength(13);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {
+        expect(await run(full.secret, "projects", {})).toMatchObject({ ok: true });
+        expect(
+          await run(full.secret, "desktop", {
+            method: "save",
+            input: {
+              version: 2,
+              requestId: crypto.randomUUID(),
+              expectedRevision: 0,
+              fields: { title: "Created via " + mode },
+            },
+          }),
+        ).toMatchObject({ ok: true, result: { project: { title: "Created via " + mode } } });
+        expect(await run(write.secret, "desktop", { method: "usage" })).toMatchObject({
+          reason: "forbidden",
+        });
+        expect(await run(full.secret, "list", { projectId: p.id })).toMatchObject({
+          ok: true,
+          title: mode,
+        });
+        expect(await run(full.secret, "desktop", { method: "usage" })).toMatchObject({
+          ok: true,
+          result: 0,
+        });
+        expect(await run(full.secret, "schema", { method: "work" })).toMatchObject({
+          ok: true,
+          schema: { type: "object" },
+        });
         expect(await run(read.secret, "list", {})).toMatchObject({
           ok: true,
           title: mode,
@@ -147,8 +195,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
         now += 3600000;
         expect(await run(write.secret, "list", {})).toMatchObject({ reason: "unavailable" });
       } finally {
-        read.close();
-        write.close();
+        sessions.close();
       }
       expect(await callOwner(read.secret, {})).toMatchObject({ reason: "unavailable" });
     }
@@ -209,6 +256,140 @@ test("harness issue standard requires scope, acceptance, claim and review eviden
       note: expect.stringContaining("Report 42"),
     });
   } finally {
+    db.close();
+  }
+});
+
+test("owner sessions outlive an hour, isolate grants and redact activity on revocation", async () => {
+  const db = await openCatalog(":memory:");
+  let now = Date.now();
+  let resume = () => {};
+  const wait = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let ran = false;
+  const sessions = new Sessions(
+    db,
+    async (ctx, method, input) => {
+      if (method === "save") return { ok: true, project: db.save(input) };
+      if (method === "destinations") return { kind: "error", reason: "cancelled" };
+      if (method === "work") return { ok: true, project: db.work(input, ctx.client ?? "") };
+      if (method === "backup") {
+        await wait;
+        ctx.authorize();
+        ran = true;
+        return true;
+      }
+      throw Error("unexpected");
+    },
+    () => now,
+  );
+  try {
+    const grant = await sessions.open({ type: "session", name: "Assistant" });
+    const other = await sessions.open({ type: "session", name: "Reviewer" });
+    const call = (operation: string, payload: unknown, secret = grant.secret) =>
+      callOwner(secret, { operation, payload, schemaVersion: 1, requestId: crypto.randomUUID() });
+    for (const method of Object.keys(inputs))
+      expect(await call("schema", { method }), method).toMatchObject({ ok: true });
+    const scopedProject = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Fixture" },
+    });
+    const scoped = await sessions.open({
+      type: "grant",
+      projectId: scopedProject.id,
+      write: true,
+      name: "Scoped",
+    });
+    expect(await call("projects", {}, scoped.secret)).toMatchObject({ reason: "forbidden" });
+    expect(await call("desktop", { method: "backup" }, scoped.secret)).toMatchObject({
+      reason: "forbidden",
+    });
+    expect(await call("list", { projectId: "another" }, scoped.secret)).toMatchObject({
+      reason: "forbidden",
+    });
+    now += 3600001;
+    expect(sessions.status().grants).toHaveLength(2);
+    expect(await call("desktop", { method: "access" })).toMatchObject({ ok: false });
+    expect(
+      await call("desktop", {
+        method: "save",
+        input: {
+          version: 2,
+          requestId: crypto.randomUUID(),
+          expectedRevision: 0,
+          fields: { title: "New", brief: "HIDDEN TEXT" },
+        },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(await call("projects", {}, other.secret)).toMatchObject({
+      projects: expect.arrayContaining([expect.objectContaining({ title: "New" })]),
+    });
+    expect(await call("project", { projectId: scopedProject.id })).toMatchObject({
+      project: { title: "Fixture" },
+    });
+    expect(await call("list", { projectId: scopedProject.id })).toMatchObject({ title: "Fixture" });
+    const projectId = scopedProject.id;
+    const issue = crypto.randomUUID();
+    expect(
+      await call("desktop", {
+        method: "work",
+        input: {
+          projectId,
+          requestId: issue,
+          expectedRevision: 1,
+          action: { type: "create", fields: { kind: "Issue", title: "Match client" } },
+        },
+      }),
+    ).toMatchObject({ ok: true });
+    expect(await call("claim", { projectId, id: issue, expectedRevision: 2 })).toMatchObject({
+      revision: 3,
+    });
+    const progress = {
+      method: "work",
+      input: {
+        projectId,
+        requestId: crypto.randomUUID(),
+        expectedRevision: 3,
+        action: { type: "progress", id: issue, note: "HIDDEN TEXT" },
+      },
+    };
+    expect(await call("desktop", progress, other.secret)).toMatchObject({ ok: false });
+    expect(await call("desktop", progress)).toMatchObject({ ok: true });
+    expect(
+      await call("desktop", {
+        method: "destinations",
+        input: {
+          action: "move",
+          projectId,
+          expectedRevision: 4,
+          id: crypto.randomUUID(),
+          locationId: crypto.randomUUID(),
+        },
+      }),
+    ).toMatchObject({ reason: "cancelled" });
+    expect(sessions.status().events[0]).toMatchObject({
+      status: "Cancelled",
+      action: "destinations · move",
+    });
+    const pending = call("desktop", { method: "backup" });
+    await expect.poll(() => sessions.status().events[0]?.status).toBe("Running");
+    const status = JSON.stringify(sessions.status());
+    expect(status).not.toContain("HIDDEN TEXT");
+    expect(status).not.toContain(grant.secret);
+    sessions.close(grant.id);
+    resume();
+    expect(await pending).toMatchObject({ ok: false });
+    expect(ran).toBe(false);
+    expect(await call("projects", {})).toMatchObject({ reason: "unavailable" });
+    expect(await call("projects", {}, other.secret)).toMatchObject({ ok: true });
+    sessions.close();
+    expect(await call("projects", {}, other.secret)).toMatchObject({ reason: "unavailable" });
+  } finally {
+    resume();
+    sessions.close();
     db.close();
   }
 });
