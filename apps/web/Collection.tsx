@@ -121,7 +121,7 @@ export function Collection({
 }: {
   items: Candidate[];
   focus?: Candidate;
-  review: ReactNode;
+  review: (values: Assignment, assign: (v: Assignment) => void) => ReactNode;
   select: (item?: Candidate) => void;
   imported: (ids: Set<string>, projects: import("../../packages/contracts").Project[]) => void;
   busy: (v: boolean) => void;
@@ -324,7 +324,7 @@ export function Collection({
                     apply((i) => {
                       const item = chosen[i];
                       const tags = item ? row(item).tags : "";
-                      const value = result.tags[i] ?? "";
+                      const value = display(p.tags, result.tags[i] ?? "");
                       return {
                         tags: tags
                           .split(",")
@@ -335,7 +335,9 @@ export function Collection({
                     });
                     message("Review suggested tags before importing.");
                   } else if (result.kind === "group") {
-                    apply((i) => ({ categories: result.categories[i] ?? "" }));
+                    apply((i) => ({
+                      categories: display(p.categories, result.categories[i] ?? ""),
+                    }));
                     message("Review AI suggestions before importing.");
                   } else
                     message(
@@ -386,7 +388,9 @@ export function Collection({
             ))}
           </div>
         ) : (
-          review
+          review((focus && changes.get(focus.location.id)) ?? initial(p), (values) => {
+            if (focus) apply(() => values, [focus]);
+          })
         )}
       </div>
     </>

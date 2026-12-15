@@ -4,6 +4,6 @@ import { gitStatus } from "../../packages/platform/git";
 
 const result =
   workerData.kind === "scan"
-    ? scan(workerData.root, workerData.exclusions)
+    ? scan(workerData.root, workerData.exclusions, workerData.linked)
     : gitStatus(workerData.location);
 result.then((value) => parentPort?.postMessage(value)).catch(() => parentPort?.postMessage(null));

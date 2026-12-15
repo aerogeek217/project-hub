@@ -23,7 +23,8 @@ import type { openCatalog } from "../../packages/sqlite";
 import { ask, controlAI, type ProviderOptions, saveSetting } from "./housekeeping";
 
 type Task =
-  { kind: "scan"; root: string; exclusions?: string[] } | { kind: "status"; location: Location };
+  | { kind: "scan"; root: string; exclusions?: string[]; linked?: Set<string> }
+  | { kind: "status"; location: Location };
 export function inspectTask(workerData: Task) {
   return new Promise<unknown>((resolve, reject) => {
     // Node worker startup needs a real file in packaged builds.
@@ -207,7 +208,12 @@ export function discoverySession(
           if (watch && (await checkLocation(watch.location)) !== "available")
             return record(false, 0, false);
           found = report.parse(
-            await inspect({ kind: "scan", root, exclusions: watch?.exclusions }),
+            await inspect({
+              kind: "scan",
+              root,
+              exclusions: watch?.exclusions,
+              linked: store.linkedKeys(),
+            }),
           );
           if (watch && (await checkLocation(watch.location)) !== "available")
             return record(false, 0, false);

@@ -80,16 +80,31 @@ function Detail({
         <>
           <Artwork {...project} />
           <section>
-            <small>
-              {project.categories.map((id) => display(prefs.categories, id)).join(" · ") ||
-                "Uncategorized"}{" "}
-              · {display(prefs.statuses, project.status)} ·{" "}
-              {display(prefs.priorities, project.priority)} priority
+            <small className="classification">
+              {project.categories.length
+                ? project.categories.map((id) => (
+                    <span key={id}>
+                      <Mark rows={prefs.categories} id={id} />
+                    </span>
+                  ))
+                : "Uncategorized"}
+              <span>
+                <Mark rows={prefs.statuses} id={project.status} />
+              </span>
+              <span>
+                <Mark rows={prefs.priorities} id={project.priority} /> priority
+              </span>
             </small>
             <h2>{project.title}</h2>
             <p>{project.brief || "No status brief yet."}</p>
             {project.tags.length > 0 && (
-              <p>{project.tags.map((t) => `#${display(prefs.tags, t)}`).join(" ")}</p>
+              <p className="classification">
+                {project.tags.map((id) => (
+                  <span key={id}>
+                    <Mark rows={prefs.tags} id={id} prefix="#" />
+                  </span>
+                ))}
+              </p>
             )}
             {project.nextAction && (
               <p>
