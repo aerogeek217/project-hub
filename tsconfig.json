@@ -16,6 +16,7 @@
     "apps",
     "packages",
     "tests",
-    "playwright.config.ts"
+    "playwright.config.ts",
+    "vitest.config.ts"
   ]
 }
