@@ -511,6 +511,8 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await click("Use Software");
   await click("Preview · screenshot.png");
   await expect(d.locator("img")).toHaveJSProperty("naturalWidth", 960);
+  await expect(d.getByRole("button", { name: "Import selected project" })).toBeDisabled();
+  await d.getByLabel("Include this project").check();
   await click("Preview · damaged.png");
   await expect(d).toContainText("Invalid or oversized");
   await click("Import selected project");
@@ -636,7 +638,7 @@ test("review offline categories and import a selection once", async ({ page }) =
   await click("Select all");
   await expect(page.getByRole("button", { name: "Remove Software" })).toBeVisible();
   await click("Review import");
-  await click("Import 2 without covers");
+  await click("Import 2 projects");
   await expect(page.getByText(/Imported 2 projects/)).toBeVisible();
   await click("Close discovery");
   await page.reload();
@@ -758,7 +760,7 @@ test("folder selection preserves broader assignments through overrides and atomi
   await d.getByRole("heading", { name: "Review assignments" }).click();
   await page.screenshot({ path: "test-results/tree.png" });
   await click("Review import");
-  await click("Import 2 without covers");
+  await click("Import 2 projects");
   await expect(d).toContainText("Imported 2 projects");
   await click("Close discovery");
   await page.reload();
@@ -936,9 +938,7 @@ test("replace defaults, toggle completion and choose multiple colored labels by 
   );
 });
 
-test("correct folders in place and review all included projects independently of selection", async ({
-  page,
-}) => {
+test("folder corrections never add unchecked projects to the import", async ({ page }) => {
   await page.setViewportSize({ width: 1340, height: 925 });
   await page.goto("/");
   const d = page.getByRole("dialog");
@@ -947,57 +947,63 @@ test("correct folders in place and review all included projects independently of
   await click("Scan sample folders");
   await expect(d.getByText("Review folder roles")).toHaveCount(0);
   await expect(d.getByRole("button", { name: /^Only / })).toHaveCount(0);
-  await expect(d).toContainText("2 included");
+  await expect(d).toContainText("2 detected");
   await click("Expand Desk Lamp");
   await d.getByRole("button", { name: "Firmware", exact: true }).click({ button: "right" });
   await click("Make project");
-  await expect(d).toContainText("3 included");
+  await expect(d).toContainText("3 detected");
   await click("Actions for Desk Lamp");
   await page.screenshot({ path: "test-results/actions.png" });
   await click("Treat descendants as project contents");
-  await expect(d).toContainText("2 included");
+  await expect(d).toContainText("2 detected");
   await click("Undo");
-  await expect(d).toContainText("3 included");
+  await expect(d).toContainText("3 detected");
   await click("Actions for Firmware");
   await click("Exclude branch");
-  await expect(d).toContainText("2 included");
+  await expect(d).toContainText("2 detected");
   await d.getByLabel("Show excluded").check();
   await click("Actions for Firmware");
   await click("Restore branch");
-  await expect(d).toContainText("3 included");
+  await expect(d).toContainText("3 detected");
   await click("Actions for Desk Lamp");
   await click("Make immediate children projects");
-  await expect(d).toContainText("3 included");
+  await expect(d).toContainText("3 detected");
   await d.getByLabel("Select Photos", { exact: true }).check();
   await d.getByLabel("Select Firmware", { exact: true }).check();
   await click("Bulk actions");
   await click("Exclude selected branches");
-  await expect(d).toContainText("1 included");
+  await expect(d).toContainText("1 detected");
   await click("Close discovery");
   await click("Discover");
   await click("Scan sample folders");
-  await expect(d).toContainText("2 included");
+  await expect(d).toContainText("2 detected");
   await d.getByLabel("Expand to depth").selectOption("0");
   await expect(d.getByText("Desk Lamp", { exact: true })).toHaveCount(0);
   await d.getByLabel("Search folders").fill("workbench");
   await click("Actions for Workbench");
   await click("Make project");
-  await expect(d).toContainText("3 included");
+  await expect(d).toContainText("3 detected");
   await d.getByLabel("Search folders").fill("");
   await d.getByLabel("Expand to depth").selectOption("-1");
   await d.getByLabel("Select Workbench", { exact: true }).check();
   await d.locator(".plan-step").getByLabel("Status").selectOption("Completed");
   await click("Apply to selection");
   await click("Clear selection");
+  await expect(d.getByRole("button", { name: "Review import" })).toBeDisabled();
+  await d.getByLabel("Select Workbench", { exact: true }).check();
+  await d.getByLabel("Select Desk Lamp", { exact: true }).check();
   await click("Review import");
-  await expect(d).toContainText("Review import · 3 projects");
-  await click("Exclude Desk Lamp");
   await expect(d).toContainText("Review import · 2 projects");
+  await expect(d.locator(".summary-line")).toHaveCount(2);
+  await expect(d.locator(".assignment-pane")).not.toContainText("Orbit Planner");
+  await click("Exclude Desk Lamp");
+  await expect(d).toContainText("Review import · 1 project");
   await click("Back to folders");
-  await expect(d.getByText("2 included")).toBeVisible();
+  await expect(d).toContainText("2 detected");
   await click("Review import");
-  await click("Import 2 without covers");
-  await expect(d).toContainText("Imported 2 projects");
+  await click("Import 1 project");
+  await expect(d).toContainText("Imported 1 project.");
+  await expect(d.getByLabel("Select Orbit Planner")).not.toBeChecked();
   await click("Close discovery");
   await click("Completed 1");
   await expect(page.locator(".card")).toContainText("Workbench");
@@ -1043,7 +1049,7 @@ test("folder corrections retain checked rows and keep new matches out of partial
   await expect(check("Desk Lamp")).not.toBeChecked();
 });
 
-test("review 400 assignments in pages without losing unselected projects", async ({ page }) => {
+test("review exactly the checked projects across filtered pages", async ({ page }) => {
   const { defaults } = await import("../packages/contracts/preferences");
   const root = crypto.randomUUID();
   const directories = Array.from({ length: 401 }, (_, i) => ({
@@ -1100,6 +1106,19 @@ test("review 400 assignments in pages without losing unselected projects", async
   await d.locator(".plan-step").getByLabel("Priority").selectOption("High");
   await click("Apply to selection");
   await click("Review import");
+  await expect(d).toContainText("Review import · 1 project");
+  await expect(d.locator(".summary-line")).toHaveCount(1);
+  await expect(d.locator(".summary-line")).toContainText("Model 400");
+  await click("Back to folders");
+  await d.getByLabel("Search folders").fill("");
+  for (let i = 1; i <= 19; i++) await d.getByLabel(`Select Model ${i}`, { exact: true }).check();
+  await expect(d).toContainText("20 selected for import · 400 detected");
+  await click("Review import");
+  await expect(d.locator(".summary-line")).toHaveCount(20);
+  await expect(d.getByRole("button", { name: "Import 20 projects" })).toBeEnabled();
+  await click("Back to folders");
+  await click("Select all");
+  await click("Review import");
   await expect(d).toContainText("Review import · 400 projects");
   await expect(d.locator(".summary-line")).toHaveCount(20);
   await expect(d.locator(".summary-line").first()).toContainText("Completed");
@@ -1109,6 +1128,8 @@ test("review 400 assignments in pages without losing unselected projects", async
   await d.locator("details[open]").getByLabel("Priority").selectOption("High");
   await expect(d.locator(".summary-line summary").first()).toContainText("High");
   await click("Back to folders");
+  await click("Clear selection");
+  await d.getByLabel("Select Model 400", { exact: true }).check();
   await expect(d.locator("article")).toContainText("Model 400");
   await expect(d.locator("article").getByLabel("Priority")).toHaveValue("High");
 });
