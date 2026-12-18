@@ -58,6 +58,7 @@ export function Editor({
       categories: labelIds(prefs.categories, String(data.categories)),
       tags: labelIds(prefs.tags, String(data.tags)),
       revisitDate: data.revisitDate || null,
+      key: String(data.key ?? "").trim() || undefined,
     };
     const body = JSON.stringify(fields);
     if (retry.current.body !== body) retry.current = { body, id: crypto.randomUUID() };
@@ -70,7 +71,7 @@ export function Editor({
     });
     if (!parsed.success) {
       setError(
-        "Check the date and labels. Use up to 32 unique labels of at most 80 characters each.",
+        "Check the date, labels and key prefix. Use up to 32 unique labels of at most 80 characters each, and a prefix of 2 to 6 letters or digits that starts with a letter.",
       );
       return;
     }
@@ -85,6 +86,10 @@ export function Editor({
         setError(
           "This project has changed. Copy your edits, then reload to see the latest version.",
         );
+        return;
+      }
+      if (response.reason === "taken") {
+        setError("Another project uses or used that key prefix. Choose a different one.");
         return;
       }
       setError("Could not save. Check the values and available storage.");
@@ -149,6 +154,22 @@ export function Editor({
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Give your project a name"
           />
+        </label>
+        <label>
+          Key prefix
+          <input
+            name="key"
+            defaultValue={p?.key}
+            maxLength={6}
+            autoComplete="off"
+            spellCheck={false}
+            pattern="[A-Za-z][A-Za-z0-9]{1,5}"
+            placeholder={p ? undefined : "Suggested from the title"}
+            aria-describedby="key-help"
+          />
+          <small id="key-help">
+            Issues read {p?.key ?? "PS"}-12. Earlier prefixes keep working after a change.
+          </small>
         </label>
         <div className="pair">
           <label>

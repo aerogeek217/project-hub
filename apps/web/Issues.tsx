@@ -3,6 +3,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item, WorkInput } from "../../packages/contracts/work";
+import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, localDay, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { Inspector } from "./Inspector";
@@ -63,9 +64,11 @@ export function Issues({
     () =>
       projects.flatMap((p) => {
         const { items } = workspace(p);
+        const keys = itemKeys(p);
         return [...items.values()].map((i) => ({
           p,
           i,
+          key: keys.get(i.id) ?? "",
           priority: i.priority ?? p.priority,
           stage: i.stageId ?? i.stage,
           kind: i.kindId ?? i.kind,
@@ -83,7 +86,7 @@ export function Issues({
   const f = filters;
   const rows = all
     .filter(
-      ({ p, i, priority, stage, kind, blocked }) =>
+      ({ p, i, key, priority, stage, kind, blocked }) =>
         (!f.project || f.project === p.id) &&
         (!f.stage || f.stage === stage) &&
         (!f.priority || f.priority === priority) &&
@@ -97,6 +100,7 @@ export function Issues({
           i.title,
           i.description,
           i.id,
+          key,
           person(i),
           p.title,
           display(prefs.kinds, kind),
@@ -340,7 +344,7 @@ export function Issues({
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.slice(0, limit).map(({ p, i, stage, priority, kind, blocked }) => (
+                    {rows.slice(0, limit).map(({ p, i, key, stage, priority, kind, blocked }) => (
                       <tr key={p.id + i.id}>
                         <td>
                           <button
@@ -351,6 +355,7 @@ export function Issues({
                             {i.title}
                           </button>
                           <small>
+                            <span className="key">{key}</span> ·{" "}
                             <Mark rows={prefs.kinds} id={kind} />
                             {blocked && " · Blocked"}
                           </small>

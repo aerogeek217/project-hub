@@ -1375,6 +1375,58 @@ test("areas open in place, quick add survives a conflict and Plan opens items", 
   expect(await d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
+test("issue keys show on work, copy as a branch, search and survive a prefix change", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  const click = async (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await click("New project");
+  await page.getByLabel("Title").fill("Studio clock");
+  await click("Create project");
+  await page.getByRole("button", { name: /Studio clock/ }).click();
+  const d = page.getByRole("dialog");
+  await expect(d.locator(".project-bar .prefix")).toHaveText("SC");
+  await click("Work");
+  await click("New item");
+  await d.getByLabel("Item title").fill("Gear train");
+  await click("Save item");
+  await expect(d.locator(".ticket").first()).toContainText("SC-1");
+  await expect(d.locator(".inspector .key")).toHaveText("SC-1");
+  await click("Copy branch name");
+  await expect(d.locator(".inspector")).toContainText("Copied sc-1-gear-train");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("sc-1-gear-train");
+  await click("Details");
+  await click("Edit project");
+  await page.getByLabel("Key prefix").fill("clk");
+  await click("Save changes");
+  await page.getByRole("button", { name: /Studio clock/ }).click();
+  await expect(d.locator(".project-bar .prefix")).toHaveText("CLK");
+  await click("Details");
+  await d.getByText("Change history", { exact: false }).click();
+  await expect(d).toContainText("Key prefix · SC → CLK");
+  await click("Work");
+  await expect(d.locator(".ticket").first()).toContainText("CLK-1");
+  await page.keyboard.press("Escape");
+  await page.getByRole("searchbox").fill("sc-1");
+  await expect(page.locator(".card")).toHaveCount(1);
+  await page.getByRole("searchbox").fill("CLK-1");
+  await expect(page.locator(".card")).toContainText("Studio clock");
+  await page.getByRole("searchbox").fill("");
+  await click("New project");
+  await page.getByLabel("Title").fill("Spare clock");
+  await page.getByLabel("Key prefix").fill("sc");
+  await click("Create project");
+  await expect(page.getByRole("alert")).toContainText(
+    "Another project uses or used that key prefix",
+  );
+  await page.getByLabel("Key prefix").fill("");
+  await click("Create project");
+  await page.getByRole("button", { name: /Spare clock/ }).click();
+  await expect(d.locator(".project-bar .prefix")).toHaveText("SCP");
+});
+
 test("project close stays above the cover and follows scrolling, with light dismiss", async ({
   page,
 }) => {

@@ -2,11 +2,36 @@ import type { Project } from "../contracts";
 import { envelope, type Grant, operations } from "../contracts/clients";
 import type { WorkInput } from "../contracts/work";
 import { Conflict } from "./index";
+import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { issueStandard } from "./standard";
 import { WorkError, workspace } from "./work";
 export interface Owner {
   get(id: string): Project | undefined;
   work(input: unknown, client: string): Project;
+  /** Project holding a prefix, current or retired. */
+  keyOwner?(prefix: string): string | undefined;
+}
+class Unresolved extends Error {}
+/**
+ * Resolve an item ID or key within one project. A key whose prefix belongs to
+ * another project, or no project, fails like an unknown item, so keys cannot
+ * probe outside the grant (ADR 0029).
+ */
+export function resolveItem(db: Owner, projectId: string, ref: string) {
+  const key = parseKey(ref);
+  if (!key) return ref;
+  const p = db.get(projectId);
+  const owner = db.keyOwner
+    ? db.keyOwner(key.prefix)
+    : p?.key === key.prefix
+      ? projectId
+      : undefined;
+  const id = p && owner === projectId ? itemByNumber(p, key.number) : undefined;
+  if (!id) throw new Unresolved();
+  return id;
+}
+function keyOf(p: Project | undefined, id: string) {
+  return formatKey(p?.key, p ? itemNumbers(p).get(id) : undefined, id);
 }
 export function dispatch(db: Owner, grant: Grant, input: unknown) {
   const parsed = envelope.safeParse(input);
@@ -21,8 +46,14 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     if (operation === "standard") return { ok: true, requestId, standard: issueStandard };
     if (operation === "issue") {
       if (!grant.write) return fail("forbidden");
-      const { expectedRevision, title, scope, acceptance, dependencies } =
-        operations.issue.parse(payload);
+      const {
+        expectedRevision,
+        title,
+        scope,
+        acceptance,
+        dependencies: refs,
+      } = operations.issue.parse(payload);
+      const dependencies = refs.map((ref) => resolveItem(db, projectId, ref));
       const action: WorkInput = {
         type: "create",
         fields: {
@@ -33,11 +64,17 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         },
       };
       const updated = db.work({ projectId, requestId, expectedRevision, action }, client);
-      return { ok: true, requestId, id: requestId, revision: updated.revision };
+      return {
+        ok: true,
+        requestId,
+        id: requestId,
+        key: keyOf(updated, requestId),
+        revision: updated.revision,
+      };
     }
     if (operation === "inspect") {
       if (!grant.write) return fail("forbidden");
-      const { id } = operations.inspect.parse(payload);
+      const id = resolveItem(db, projectId, operations.inspect.parse(payload).id);
       const p = db.get(projectId);
       const item = p && workspace(p).items.get(id);
       if (!item || !p) return fail("unavailable");
@@ -53,6 +90,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         requestId,
         revision: p.revision,
         id,
+        key: keyOf(p, id),
         title: item.title,
         description: item.description,
         stage: item.stage,
@@ -64,12 +102,14 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
       const { items } = workspace(p);
+      const numbers = itemNumbers(p);
       const offset = operations.list.parse(payload).offset ?? 0;
       const rows = [...items.values()]
         .slice(offset, offset + 25)
         .map(({ id, kind, title, stage, lane, lease, dependencies }) => ({
           kind,
           id,
+          key: formatKey(p.key, numbers.get(id), id),
           title,
           stage,
           lane,
@@ -88,7 +128,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     }
     if (!grant.write) return fail("forbidden");
     if (!("id" in data) || !("expectedRevision" in data)) return fail("invalid");
-    const { id, expectedRevision } = data;
+    const id = resolveItem(db, projectId, data.id);
+    const { expectedRevision } = data;
     let action: WorkInput;
     if (operation === "handoff") {
       const transfer = operations.handoff.parse(payload);
@@ -113,8 +154,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           ? { type: "claim", id, worker: { kind: "Agent", name: "External client" } }
           : { type: "release", id };
     const result = db.work({ projectId, requestId, expectedRevision, action }, client);
-    return { ok: true, requestId, id, revision: result.revision };
+    return { ok: true, requestId, id, key: keyOf(result, id), revision: result.revision };
   } catch (error) {
+    if (error instanceof Unresolved) return fail("unavailable");
     return fail(
       error instanceof Conflict
         ? "conflict"

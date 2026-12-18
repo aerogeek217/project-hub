@@ -1,6 +1,8 @@
 # Data model
 
-## Implemented schema v14
+## Implemented schema v15
+
+Schema 15 adds `project_key(key, projectId, current)` with the upper-case prefix as primary key and at most one current row per project. Retired prefixes stay as rows with current 0, so earlier keys keep resolving and no other project can take them. Upgrade backs up schemas 1–14, then assigns prefixes to existing projects in creation order from their titles' initials. Project fields gain an optional `key`. A change records it in history like other fields, and a save that omits it keeps the current prefix. Item numbers are not stored: an item's number is its position among the project's item create events. Exports add keys.json with current and retired prefixes. See [ADR 0029](docs/adr/0029-issue-keys.md).
 
 Schema 14 converts project status mappings to completion flags and keeps retired names for history. Upgrade backs up schemas 1–13. See [ADR 0021](docs/adr/0021-flexible-definitions.md).
 

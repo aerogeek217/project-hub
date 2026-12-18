@@ -23,6 +23,7 @@ import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, list } from "../../packages/core";
 import { dispatch, type Owner } from "../../packages/core/clients";
+import { parseKey } from "../../packages/core/keys";
 import { listen } from "../../packages/platform/channel";
 
 export type Caller = { authorize: () => void; client?: string; name?: string };
@@ -144,7 +145,10 @@ export class Sessions {
         const { projectId: target, ...args } = payload;
         if (info.scope && target !== undefined && target !== info.scope.projectId)
           return fail("forbidden");
-        const projectId = info.scope?.projectId ?? target ?? "";
+        // An owner session may name an item by key alone; its prefix selects the project.
+        const key = typeof args.id === "string" ? parseKey(args.id) : null;
+        const projectId =
+          info.scope?.projectId ?? target ?? (key && this.db.keyOwner?.(key.prefix)) ?? "";
         if (typeof projectId !== "string" || (!projectId && operation !== "standard"))
           return fail("invalid");
         project(projectId);

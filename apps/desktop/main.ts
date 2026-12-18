@@ -22,6 +22,7 @@ import { type PlanningResult, planningCommand } from "../../packages/contracts/p
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
 import { generate } from "../../packages/core/inference";
+import { PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
 import { InvalidPlan } from "../../packages/core/planning";
 import { WorkError } from "../../packages/core/work";
@@ -351,7 +352,15 @@ app
       try {
         return { ok: true, project: store.save(parsed.data, args[1]) };
       } catch (error) {
-        return { ok: false, reason: error instanceof Conflict ? "conflict" : "storage" };
+        return {
+          ok: false,
+          reason:
+            error instanceof Conflict
+              ? "conflict"
+              : error instanceof PrefixTaken
+                ? "taken"
+                : "storage",
+        };
       }
     });
     register("cover", (event, ...args) => {

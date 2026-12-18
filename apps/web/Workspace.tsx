@@ -1,6 +1,7 @@
 import { useContext, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
+import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { Inspector } from "./Inspector";
@@ -63,6 +64,7 @@ export function Workspace({
   const [error, setError] = useState("");
   const { items, documents } = workspace(project);
   const list = [...items.values()];
+  const keys = itemKeys(project);
   const current = selected ? items.get(selected) : undefined;
   function choose(id: string) {
     select(id);
@@ -94,6 +96,7 @@ export function Workspace({
         onClick={() => choose(item.id)}
       >
         <small>
+          <span className="key">{keys.get(item.id)}</span> ·{" "}
           <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} /> ·{" "}
           <Mark
             rows={view === "Board" ? prefs.lanes : prefs.stages}

@@ -10,6 +10,7 @@ import { defaults, preferences, upgradePreferences } from "../contracts/preferen
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
+import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
@@ -55,6 +56,33 @@ CREATE VIRTUAL TABLE project_search USING fts5(title,brief,content='project',con
 ${triggers}
 PRAGMA user_version=3;`;
 
+// One current prefix per project; retired prefixes stay as aliases (ADR 0029).
+const keyTable = `CREATE TABLE IF NOT EXISTS project_key(
+ key TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),current INTEGER NOT NULL CHECK(current IN (0,1))
+) STRICT;
+CREATE UNIQUE INDEX IF NOT EXISTS project_key_current ON project_key(projectId) WHERE current=1;`;
+/** Make `p.key` current, or keep the current prefix, or suggest one for a project without. */
+function syncKey(db: DatabaseSync, p: Pick<Project, "id" | "title" | "key">) {
+  const current = db
+    .prepare("SELECT key FROM project_key WHERE projectId=? AND current=1")
+    .get(p.id)?.key;
+  const wanted =
+    p.key ??
+    (typeof current === "string"
+      ? current
+      : suggestPrefix(
+          p.title,
+          (k) => !!db.prepare("SELECT 1 FROM project_key WHERE key=?").get(k),
+        ));
+  if (wanted === current) return;
+  const owner = db.prepare("SELECT projectId FROM project_key WHERE key=?").get(wanted)?.projectId;
+  if (owner !== undefined && owner !== p.id) throw new PrefixTaken();
+  db.prepare("UPDATE project_key SET current=0 WHERE projectId=?").run(p.id);
+  db.prepare("INSERT INTO project_key VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET current=1").run(
+    wanted,
+    p.id,
+  );
+}
 function persist(db: DatabaseSync, p: Project, requestId: string | null, command: string | null) {
   db.prepare(`INSERT INTO project(id,revision,title,status,brief,priority,nextAction,resumeConditions,revisitDate,cover)
  VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,title=excluded.title,
@@ -71,6 +99,7 @@ function persist(db: DatabaseSync, p: Project, requestId: string | null, command
     p.revisitDate,
     p.cover ?? null,
   );
+  syncKey(db, p);
   db.prepare("DELETE FROM membership WHERE projectId=?").run(p.id);
   for (const kind of ["categories", "tags"] as const) {
     p[kind].forEach((name, i) => {
@@ -150,20 +179,31 @@ export async function openCatalog(path: string) {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 14)
+    if (typeof initial === "number" && initial >= 1 && initial < 15)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (initial !== 13 && initial !== 14) db.exec("PRAGMA foreign_keys=OFF");
+    if (initial !== 13 && initial !== 14 && initial !== 15) db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
+      if (typeof v === "number" && v < 15) db.exec(keyTable);
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
       else if (v === 13 && v === initial) {
         const prefs = upgradePreferences(
           JSON.parse(String(db.prepare("SELECT record FROM definitions WHERE id=1").get()?.record)),
         );
         db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(prefs));
-      } else if (v !== 14) throw Error("Unsupported catalog version");
-      if (v !== 14) db.exec("PRAGMA user_version=14");
+      } else if (v !== 14 && v !== 15) throw Error("Unsupported catalog version");
+      if (v !== 15) {
+        // Schema 15: prefixes for existing projects in creation order (ADR 0029).
+        for (const row of db
+          .prepare(
+            "SELECT p.id,p.title FROM project p WHERE NOT EXISTS (SELECT 1 FROM project_key k WHERE k.projectId=p.id AND k.current=1) ORDER BY p.key",
+          )
+          .all())
+          syncKey(db, { id: String(row.id), title: String(row.title) });
+        db.exec("PRAGMA user_version=15");
+        if (db.prepare("PRAGMA foreign_key_check").get()) throw Error("Migration failed");
+      }
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -176,6 +216,7 @@ export async function openCatalog(path: string) {
     // statement regardless of the number of projects. Validate at the boundary.
     const query = `
       SELECT p.id, p.revision, p.title, p.status, p.brief, p.priority,
+        (SELECT k.key FROM project_key k WHERE k.projectId=p.id AND k.current=1) key,
         p.nextAction, p.resumeConditions, p.revisitDate, p.cover,
         (SELECT json_group_array(name ORDER BY position)
           FROM membership m JOIN label l ON m.labelId=l.id
@@ -220,7 +261,7 @@ export async function openCatalog(path: string) {
         r.fileId,
       );
       if (input.cover) writeCover(path, next.cover, input.cover.jpeg);
-      return next;
+      return get(next.id) ?? next;
     }
     function linkedKeys() {
       const linked = new Set<string>();
@@ -256,6 +297,7 @@ export async function openCatalog(path: string) {
       return {
         ...row,
         cover: row.cover ?? undefined,
+        key: row.key ?? undefined,
         categories: JSON.parse(String(row.categories)),
         tags: JSON.parse(String(row.tags)),
         locations: JSON.parse(String(row.locations)),
@@ -278,6 +320,7 @@ export async function openCatalog(path: string) {
         if (!p || !item) throw Error("Missing history");
         return project.parse({
           ...item.after,
+          key: item.after.key ?? p.key,
           id: p.id,
           revision,
           history: p.history.slice(0, revision),
@@ -298,6 +341,22 @@ export async function openCatalog(path: string) {
     }
     return {
       get,
+      /** Project holding a prefix, current or retired. */
+      keyOwner(prefix: string) {
+        const row = db.prepare("SELECT projectId FROM project_key WHERE key=?").get(prefix);
+        return row ? String(row.projectId) : undefined;
+      },
+      prefixes: () =>
+        db
+          .prepare(
+            "SELECT key,projectId,current FROM project_key ORDER BY projectId,current DESC,key",
+          )
+          .all()
+          .map((r) => ({
+            key: String(r.key),
+            projectId: String(r.projectId),
+            current: r.current === 1,
+          })),
       preferences: readPreferences,
       configure(input: unknown) {
         return transaction(db, () => {
@@ -459,7 +518,8 @@ export async function openCatalog(path: string) {
           if (jpeg !== undefined) writeCover(path, next.cover, jpeg);
           else if (next.cover && next.history.at(-1)?.before?.cover !== next.cover)
             throw Error("Missing cover data");
-          return next;
+          // Return the assigned prefix when the owner left it blank.
+          return get(next.id) ?? next;
         });
       },
       close: () => db.close(),

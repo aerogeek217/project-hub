@@ -1,18 +1,20 @@
 import { z } from "zod";
 
 const id = z.uuid();
-const write = { id, expectedRevision: z.number().int().positive() };
+/** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
+const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)]);
+const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
   standard: z.strictObject({}),
-  inspect: z.strictObject({ id }),
+  inspect: z.strictObject({ id: ref }),
   issue: z.strictObject({
     expectedRevision: write.expectedRevision,
     title: z.string().trim().min(1).max(160),
     scope: note,
     acceptance: note,
-    dependencies: id.array().max(64),
+    dependencies: ref.array().max(64),
   }),
   claim: z.strictObject(write),
   progress: z.strictObject({ ...write, note }),

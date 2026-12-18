@@ -15,7 +15,7 @@ Set-Clipboard -Value ''
 '{}' | node $client projects
 ```
 
-The CLI takes an operation and one line of UTF-8 JSON on stdin. With full access, take the desired project ID from `projects`. With limited access skip that call and omit projectId. To claim an issue supply its UUID and the latest project revision from `list`.
+The CLI takes an operation and one line of UTF-8 JSON on stdin. With full access, take the desired project ID from `projects`. With limited access skip that call and omit projectId. To claim an issue supply its UUID or its key, such as `PS-12`, and the latest project revision from `list`. Keys resolve inside your grant's project, and earlier prefixes keep working after a rename. An unknown key and a key from another project both return `unavailable`. With full access a key alone selects its project. Replies include both `id` and `key`.
 
 ```powershell
 @{projectId='PROJECT-ID'} | ConvertTo-Json -Compress | node $client list
@@ -75,8 +75,8 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 |---|---|---|
 | standard | None | Read rules before work |
 | list | Optional offset | Check project revision and dependencies |
-| inspect | id | Read scope, acceptance and recent activity |
-| issue | expectedRevision, title, scope, acceptance, dependencies | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. |
+| inspect | id or key | Read scope, acceptance and recent activity |
+| issue | expectedRevision, title, scope, acceptance, dependencies | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. The reply includes its key. Dependencies accept IDs or keys. |
 | claim | expectedRevision, id | Obtain a 30-minute lease before work |
 | progress | expectedRevision, id, note | Record changes, checks, blockers and next action |
 | review | expectedRevision, id, note, evidence, verification, remaining | Submit findings, a commit or artifact reference, results including skipped checks, and residual risk |

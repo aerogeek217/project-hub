@@ -1,6 +1,6 @@
 # 0029 · Short issue keys
 
-Proposed for B28, H20, W01 and H07. Amends ADRs 0027 and 0028.
+Accepted for B28. Covers H20, W01 and H07. Amends ADRs 0027 and 0028.
 
 Items are identified only by UUIDs. People and agents need a short name to say, type, search and put in a branch name, such as PS-12. Give each project a key prefix and each item a number within its project. The UUID stays the identity in every contract, event and grant. The key is an alias that the owner resolves to a UUID before any scope or revision check.
 

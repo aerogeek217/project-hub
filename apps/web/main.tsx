@@ -89,6 +89,7 @@ function Detail({
       </div>
       <div className="project-bar">
         <h2>{project.title}</h2>
+        {project.key && <small className="prefix">{project.key}</small>}
         <nav aria-label="Project views">
           {projectTabs.map((t) => (
             <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
@@ -227,6 +228,12 @@ function Detail({
                         <p>{item.github ? `GitHub · ${item.github.repo}` : "GitHub unlinked"}</p>
                       )}
                       {item.work && <p>{summary(item)}</p>}
+                      {item.after.key && item.before?.key !== item.after.key && (
+                        <p>
+                          Key prefix ·{" "}
+                          {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}
+                        </p>
+                      )}
                       {item.launch && <p>{describeLaunch(item.launch)}</p>}
                       {item.location && (
                         <p>

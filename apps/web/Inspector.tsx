@@ -1,6 +1,7 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
 import { blockedBy } from "../../packages/core/work";
 import { Config, Mark, Options } from "./Settings";
@@ -30,6 +31,12 @@ export function Inspector({
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [transfer, setTransfer] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const key = useMemo(
+    () => itemKeys(project).get(item.id) ?? item.id.slice(0, 8),
+    [project, item.id],
+  );
+  useEffect(() => setCopied(false), [item.id]);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
@@ -56,6 +63,24 @@ export function Inspector({
         <button className="soft" type="button" onClick={edit}>
           Edit item
         </button>
+      </div>
+      <div className="key-row">
+        <span className="key">{key}</span>
+        <button
+          type="button"
+          className="text-link"
+          onClick={() => {
+            void navigator.clipboard?.writeText(branchName(key, item.title)).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          Copy branch name
+        </button>
+        <span role="status" className="quiet">
+          {copied ? `Copied ${branchName(key, item.title)}` : ""}
+        </span>
       </div>
       <h2 ref={heading} tabIndex={-1}>
         {item.title}

@@ -20,8 +20,12 @@ const labels = z
   .refine((xs) => new Set(xs.map((x) => x.toLowerCase())).size === xs.length, "Duplicate label")
   .default([]);
 export const coverKey = z.string().regex(/^[a-f0-9]{64}$/);
+/** Issue key prefix (ADR 0029): 2 to 6 ASCII letters or digits, starting with a letter. */
+export const prefixPattern = /^[A-Z][A-Z0-9]{1,5}$/;
+export const projectKey = z.string().trim().toUpperCase().regex(prefixPattern);
 export const fields = z.strictObject({
   cover: coverKey.optional(),
+  key: projectKey.optional(),
   title: z.string().trim().min(1).max(160),
   status: statusKey.default("Planned"),
   priority: priorityKey.default("Normal"),
@@ -76,7 +80,10 @@ export const snapshot = z.strictObject({ version: z.literal(2), projects: projec
 export type Snapshot = z.infer<typeof snapshot>;
 export const result = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), project }),
-  z.strictObject({ ok: z.literal(false), reason: z.enum(["conflict", "invalid", "storage"]) }),
+  z.strictObject({
+    ok: z.literal(false),
+    reason: z.enum(["conflict", "invalid", "storage", "taken"]),
+  }),
 ]);
 export type Result = z.infer<typeof result>;
 export const locationResult = z.discriminatedUnion("ok", [

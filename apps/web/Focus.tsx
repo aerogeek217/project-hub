@@ -12,6 +12,7 @@ import {
   quickAdd,
   waiting,
 } from "../../packages/core/focus";
+import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { Config, Mark } from "./Settings";
@@ -124,7 +125,7 @@ export function Legend({ data }: { data: FocusData }) {
   );
 }
 
-export function NextUp({ data }: { data: FocusData }) {
+export function NextUp({ data, keys }: { data: FocusData; keys: Map<string, string> }) {
   const areaTitle = new Map<string, string>();
   for (const a of data.areas) for (const i of a.items) areaTitle.set(i.id, a.title);
   return (
@@ -134,12 +135,13 @@ export function NextUp({ data }: { data: FocusData }) {
         <ol className="next-up">
           {data.nextUp.map((item) => (
             <li key={item.id}>
-              <span>{item.title}</span>
-              {item.assignee ? (
-                <Avatar who={item.assignee} queued />
-              ) : (
-                <small>{areaTitle.get(item.id)}</small>
-              )}
+              <span className="next-main">
+                <span>{item.title}</span>
+                <small>
+                  <span className="key">{keys.get(item.id)}</span> · {areaTitle.get(item.id)}
+                </small>
+              </span>
+              {item.assignee && <Avatar who={item.assignee} queued />}
             </li>
           ))}
         </ol>
@@ -171,16 +173,19 @@ export function Ideas({ data }: { data: FocusData }) {
 function ItemRow({
   item,
   items,
+  keys,
   openItem,
 }: {
   item: Item;
   items: Map<string, Item>;
+  keys: Map<string, string>;
   openItem?: (id: string) => void;
 }) {
   const wait = waiting(item);
   const blocked = item.stage !== "Done" && blockedBy(item, items).length > 0;
   const body = (
     <>
+      <small className="key">{keys.get(item.id)}</small>
       <span>{item.title}</span>
       {wait && <small className="tile-status wait">Waiting on {item.reviewer?.name}</small>}
       {blocked && <small className="tile-status blocked">Blocked</small>}
@@ -203,11 +208,13 @@ function ItemRow({
 function AreaPanel({
   area,
   items,
+  keys,
   close,
   openItem,
 }: {
   area: Area;
   items: Map<string, Item>;
+  keys: Map<string, string>;
   close: () => void;
   openItem?: (id: string) => void;
 }) {
@@ -237,7 +244,13 @@ function AreaPanel({
               {list.length ? (
                 <ul className="item-rows">
                   {list.map((item) => (
-                    <ItemRow key={item.id} item={item} items={items} openItem={openItem} />
+                    <ItemRow
+                      key={item.id}
+                      item={item}
+                      items={items}
+                      keys={keys}
+                      openItem={openItem}
+                    />
                   ))}
                 </ul>
               ) : (
@@ -358,6 +371,7 @@ export function FocusView({
   const data = useFocus(project);
   const prefs = useContext(Config);
   const { items } = useMemo(() => workspace(project), [project]);
+  const keys = useMemo(() => itemKeys(project), [project]);
   const area = data.areas.find((a) => a.id === openId) ?? null;
   const tiles = useRef<HTMLDivElement>(null);
   const [restore, setRestore] = useState<string | null>(null);
@@ -414,7 +428,13 @@ export function FocusView({
                       </button>
                     ))}
                 </nav>
-                <AreaPanel area={area} items={items} close={close} openItem={openItem} />
+                <AreaPanel
+                  area={area}
+                  items={items}
+                  keys={keys}
+                  close={close}
+                  openItem={openItem}
+                />
               </>
             ) : (
               <div className="tiles" ref={tiles}>
@@ -434,7 +454,7 @@ export function FocusView({
       </div>
       <aside className="focus-side" aria-label="Add, next up and ideas">
         <QuickAdd project={project} area={area} update={update} />
-        <NextUp data={data} />
+        <NextUp data={data} keys={keys} />
         <Ideas data={data} />
       </aside>
     </div>
@@ -453,6 +473,7 @@ export function PlanView({
 }) {
   const data = useFocus(project);
   const { items } = useMemo(() => workspace(project), [project]);
+  const keys = useMemo(() => itemKeys(project), [project]);
   const limit = 5;
   if (!data.areas.length)
     return (
@@ -492,7 +513,13 @@ export function PlanView({
                   <td key={b.id} data-label={b.label}>
                     <ul className="item-rows">
                       {list.slice(0, limit).map((item) => (
-                        <ItemRow key={item.id} item={item} items={items} openItem={openItem} />
+                        <ItemRow
+                          key={item.id}
+                          item={item}
+                          items={items}
+                          keys={keys}
+                          openItem={openItem}
+                        />
                       ))}
                     </ul>
                     {list.length > limit && (
