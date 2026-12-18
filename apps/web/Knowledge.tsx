@@ -14,6 +14,7 @@ export function summary(e: Entry) {
         : e.after.title;
   if (w.type === "document") return `${w.document.kind} · ${w.document.title}`;
   if (w.type === "snooze") return `Revisit · ${w.date}`;
+  if (w.type === "order") return `Next up reordered · ${w.ids.length}`;
   return `${w.type} · ${w.item.title}`;
 }
 function Source({ entry }: { entry?: Entry }) {

@@ -109,6 +109,8 @@ export function Workspace({
         {item.assignee && <span>{item.assignee.name}</span>}
         {item.due && <small>Due {item.due}</small>}
         {!!blockers.length && <em>Blocked · {blockers.length}</em>}
+        {item.suggestion === "open" && <em>Suggested · {item.creator?.name}</em>}
+        {item.suggestion === "dismissed" && <em>Dismissed</em>}
       </button>
     );
   }

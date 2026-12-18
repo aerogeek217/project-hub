@@ -1427,6 +1427,64 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await expect(d.locator(".project-bar .prefix")).toHaveText("SCP");
 });
 
+test("owner accepts or dismisses agent ideas and reorders Next up without changing priority", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const card = page.getByRole("button", { name: /Pocket Synth/ });
+  await card.click();
+  const d = page.getByRole("dialog");
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  const add = async (title: string) => {
+    await d.getByLabel("Add to project").fill(title);
+    await press("Add");
+    await expect(d.getByLabel("Add to project")).toHaveValue("");
+  };
+  await d.getByRole("radio", { name: "Planned" }).check();
+  for (const title of ["Cut panel", "Drill jacks", "Paint case"]) await add(title);
+  await d.getByRole("radio", { name: "Idea" }).check();
+  for (const title of ["Notch mode", "Wavefolder"]) await add(title);
+  const rows = d.locator(".next-up li .next-main > span:first-child");
+  await expect(rows).toHaveText(["Cut panel", "Drill jacks", "Paint case"]);
+  await d.getByRole("button", { name: "Move Paint case up" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks"]);
+  // Synthetic agent suggestions: the browser demo has no agents to create them.
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem("hub.demo.v2") ?? "{}");
+    for (const p of data.projects)
+      for (const h of p.history)
+        if (h.work?.type === "create" && ["Notch mode", "Wavefolder"].includes(h.work.item.title))
+          Object.assign(h.work.item, {
+            suggestion: "open",
+            creator: { kind: "Agent", name: "Builder" },
+          });
+    localStorage.setItem("hub.demo.v2", JSON.stringify(data));
+  });
+  await page.reload();
+  await card.click();
+  await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks"]);
+  await expect(d.locator(".review-count")).toHaveText("2 to review");
+  await expect(d.locator(".suggestions")).toContainText("from Builder");
+  await press("Accept Notch mode");
+  await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks", "Notch mode"]);
+  await press("Dismiss Wavefolder");
+  await expect(d.locator(".suggestions")).toHaveCount(0);
+  await expect(d.locator(".dismissed-note")).toHaveText("1 dismissed · find them in Work");
+  await press("Work");
+  const ticket = d.locator(".ticket").filter({ hasText: "Wavefolder" });
+  await expect(ticket).toContainText("Dismissed");
+  await ticket.click();
+  await expect(d.locator(".suggestion-row")).toContainText("Dismissed");
+  await press("Restore");
+  await expect(ticket).not.toContainText("Dismissed");
+  await d.locator(".ticket").filter({ hasText: "Drill jacks" }).click();
+  await expect(d.locator(".inspector")).toContainText("Normal");
+  await press("Focus");
+  await expect(d.locator(".idea-chips")).toContainText("Wavefolder");
+  await expect(d.locator(".dismissed-note")).toHaveCount(0);
+});
+
 test("project close stays above the cover and follows scrolling, with light dismiss", async ({
   page,
 }) => {

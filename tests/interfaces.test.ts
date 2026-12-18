@@ -135,7 +135,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(13);
+        expect(rows[1].result.tools).toHaveLength(14);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {

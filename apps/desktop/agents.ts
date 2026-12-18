@@ -154,7 +154,7 @@ export class Sessions {
         project(projectId);
         const reply = dispatch(
           this.db,
-          { client: info.id, projectId, write: info.scope?.write ?? true },
+          { client: info.id, projectId, write: info.scope?.write ?? true, name: info.name },
           { ...parsed.data, payload: args },
         );
         if (!reply.ok) fail(field(reply, "reason"));

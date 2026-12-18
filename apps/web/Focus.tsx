@@ -1,6 +1,7 @@
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { Item, Participant } from "../../packages/contracts/work";
+import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
 import {
   type AddAs,
   type Area,
@@ -10,6 +11,7 @@ import {
   focus,
   initials,
   quickAdd,
+  reorder,
   waiting,
 } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
@@ -125,16 +127,88 @@ export function Legend({ data }: { data: FocusData }) {
   );
 }
 
-export function NextUp({ data, keys }: { data: FocusData; keys: Map<string, string> }) {
+/** Send one work action from Focus; a failure shows Reload work like the Work tab. */
+function useAct(project: Project, update: (p: Project) => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function act(action: WorkInput) {
+    setBusy(true);
+    const result = await submitWork(project, action);
+    setBusy(false);
+    if (!result.ok) {
+      setError(messages[result.reason]);
+      return false;
+    }
+    update(result.project);
+    setError("");
+    return true;
+  }
+  const alert = error ? (
+    <p role="alert" className="focus-alert">
+      {error}{" "}
+      <button
+        type="button"
+        className="text-link"
+        onClick={async () => {
+          try {
+            const p = (await load()).find((row) => row.id === project.id);
+            if (!p) throw Error();
+            update(p);
+            setError("");
+          } catch {
+            setError(messages.storage);
+          }
+        }}
+      >
+        Reload work
+      </button>
+    </p>
+  ) : null;
+  return { act, busy, alert };
+}
+type Act = ReturnType<typeof useAct>;
+
+export function NextUp({
+  data,
+  keys,
+  work,
+}: {
+  data: FocusData;
+  keys: Map<string, string>;
+  work?: Act;
+}) {
   const areaTitle = new Map<string, string>();
   for (const a of data.areas) for (const i of a.items) areaTitle.set(i.id, a.title);
+  const ids = data.nextUp.map((i) => i.id);
+  const [dragged, setDragged] = useState<string>();
+  // Record the order shown, so reordering never changes priority (ADR 0027).
+  const move = (order: string[]) => {
+    if (work && order.join() !== ids.join()) void work.act({ type: "order", ids: order });
+  };
   return (
     <section aria-labelledby="next-up">
       <h3 id="next-up">Next up</h3>
       {data.nextUp.length ? (
         <ol className="next-up">
-          {data.nextUp.map((item) => (
-            <li key={item.id}>
+          {data.nextUp.map((item, index) => (
+            <li
+              key={item.id}
+              draggable={!!work && !work.busy}
+              className={dragged === item.id ? "dragging" : undefined}
+              onDragStart={(e) => {
+                setDragged(item.id);
+                e.dataTransfer.effectAllowed = "move";
+              }}
+              onDragEnd={() => setDragged(undefined)}
+              onDragOver={(e) => {
+                if (dragged) e.preventDefault();
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragged) move(reorder(ids, dragged, index - ids.indexOf(dragged)));
+                setDragged(undefined);
+              }}
+            >
               <span className="next-main">
                 <span>{item.title}</span>
                 <small>
@@ -142,6 +216,26 @@ export function NextUp({ data, keys }: { data: FocusData; keys: Map<string, stri
                 </small>
               </span>
               {item.assignee && <Avatar who={item.assignee} queued />}
+              {work && (
+                <span className="move">
+                  <button
+                    type="button"
+                    aria-label={`Move ${item.title} up`}
+                    disabled={work.busy || index === 0}
+                    onClick={() => move(reorder(ids, item.id, -1))}
+                  >
+                    <ChevronUp size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Move ${item.title} down`}
+                    disabled={work.busy || index === ids.length - 1}
+                    onClick={() => move(reorder(ids, item.id, 1))}
+                  >
+                    <ChevronDown size={14} />
+                  </button>
+                </span>
+              )}
             </li>
           ))}
         </ol>
@@ -152,10 +246,60 @@ export function NextUp({ data, keys }: { data: FocusData; keys: Map<string, stri
   );
 }
 
-export function Ideas({ data }: { data: FocusData }) {
+export function Ideas({
+  data,
+  keys,
+  work,
+}: {
+  data: FocusData;
+  keys: Map<string, string>;
+  work?: Act;
+}) {
+  const open = data.suggestions;
   return (
     <section aria-labelledby="focus-ideas">
-      <h3 id="focus-ideas">Ideas</h3>
+      <h3 id="focus-ideas">
+        Ideas
+        {open.length > 0 && <span className="review-count">{open.length} to review</span>}
+      </h3>
+      {open.length > 0 && (
+        <ul className="suggestions" aria-label="Suggested by agents">
+          {open.map((item) => (
+            <li key={item.id}>
+              <Avatar who={item.creator ?? null} />
+              <span className="next-main">
+                <span>{item.title}</span>
+                <small>
+                  <span className="key">{keys.get(item.id)}</span> · from{" "}
+                  {item.creator?.name ?? "an agent"}
+                </small>
+              </span>
+              {work && (
+                <span className="decide">
+                  <button
+                    type="button"
+                    className="soft"
+                    aria-label={`Accept ${item.title}`}
+                    disabled={work.busy}
+                    onClick={() => void work.act({ type: "accept", id: item.id })}
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    className="text-link"
+                    aria-label={`Dismiss ${item.title}`}
+                    disabled={work.busy}
+                    onClick={() => void work.act({ type: "dismiss", id: item.id })}
+                  >
+                    Dismiss
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {data.ideas.length ? (
         <ul className="idea-chips">
           {data.ideas.map((item) => (
@@ -163,7 +307,10 @@ export function Ideas({ data }: { data: FocusData }) {
           ))}
         </ul>
       ) : (
-        <p className="quiet">Items in the Later lane appear here.</p>
+        !open.length && <p className="quiet">Items in the Later lane appear here.</p>
+      )}
+      {data.dismissed > 0 && (
+        <p className="quiet dismissed-note">{data.dismissed} dismissed · find them in Work</p>
       )}
     </section>
   );
@@ -372,6 +519,7 @@ export function FocusView({
   const prefs = useContext(Config);
   const { items } = useMemo(() => workspace(project), [project]);
   const keys = useMemo(() => itemKeys(project), [project]);
+  const work = useAct(project, update);
   const area = data.areas.find((a) => a.id === openId) ?? null;
   const tiles = useRef<HTMLDivElement>(null);
   const [restore, setRestore] = useState<string | null>(null);
@@ -454,8 +602,9 @@ export function FocusView({
       </div>
       <aside className="focus-side" aria-label="Add, next up and ideas">
         <QuickAdd project={project} area={area} update={update} />
-        <NextUp data={data} keys={keys} />
-        <Ideas data={data} />
+        {work.alert}
+        <NextUp data={data} keys={keys} work={work} />
+        <Ideas data={data} keys={keys} work={work} />
       </aside>
     </div>
   );

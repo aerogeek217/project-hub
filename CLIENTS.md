@@ -76,6 +76,7 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 | standard | None | Read rules before work |
 | list | Optional offset | Check project revision and dependencies |
 | inspect | id or key | Read scope, acceptance and recent activity |
+| idea | expectedRevision, title, note (optional) | Suggest an idea. It waits in the owner's Ideas until accepted or dismissed and never counts as planned before that. The request UUID becomes its ID and the reply includes its key. |
 | issue | expectedRevision, title, scope, acceptance, dependencies | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. The reply includes its key. Dependencies accept IDs or keys. |
 | claim | expectedRevision, id | Obtain a 30-minute lease before work |
 | progress | expectedRevision, id, note | Record changes, checks, blockers and next action |

@@ -28,18 +28,23 @@ export type Focus = {
   areas: Area[];
   nextUp: Item[];
   ideas: Item[];
+  /** Agent ideas waiting for the owner to accept or dismiss. */
+  suggestions: Item[];
+  dismissed: number;
   done: number;
   total: number;
   waiting: number;
 };
 
-/** Containers are areas or markers, not work to count. */
+/** Containers are areas or markers, not work to count. Dismissed items are hidden. */
 function counted(item: Item) {
-  return item.kind === "Issue" || item.kind === "Subtask";
+  return (item.kind === "Issue" || item.kind === "Subtask") && item.suggestion !== "dismissed";
 }
 
 /** Ideas are uncommitted To do items in the Later lane (ADR 0027). */
 export function bucket(item: Item): Bucket {
+  // An agent idea is not planned until the owner accepts it, whatever its lane.
+  if (item.suggestion === "open") return "ideas";
   if (item.stage === "Done") return "done";
   if (item.stage === "Doing" || item.stage === "Review") return "inWork";
   return item.lane === "Later" ? "ideas" : "planned";
@@ -121,10 +126,14 @@ export function focus(p: Project, rank: (priority: string) => number, now = new 
   if (other) list.push(other);
   const priority = (i: Item) => rank(i.priority ?? p.priority);
   const lane = (i: Item) => (i.lane === "Now" ? 0 : 1);
+  // The owner's latest explicit order comes first; the rest follow the default rule.
+  const explicit = new Map(nextUpOrder(p).map((id, i) => [id, i]));
+  const placed = (i: Item) => explicit.get(i.id) ?? Number.POSITIVE_INFINITY;
   const nextUp = work
     .filter((i) => bucket(i) === "planned" && (i.lane === "Now" || i.lane === "Next"))
     .sort(
       (a, b) =>
+        placed(a) - placed(b) ||
         lane(a) - lane(b) ||
         priority(a) - priority(b) ||
         (a.due ?? "9999-12-31").localeCompare(b.due ?? "9999-12-31") ||
@@ -134,11 +143,32 @@ export function focus(p: Project, rank: (priority: string) => number, now = new 
   return {
     areas: list,
     nextUp,
-    ideas: work.filter((i) => bucket(i) === "ideas"),
+    ideas: work.filter((i) => bucket(i) === "ideas" && i.suggestion !== "open"),
+    suggestions: work.filter((i) => i.suggestion === "open"),
+    dismissed: [...items.values()].filter((i) => i.suggestion === "dismissed").length,
     done: work.filter((i) => i.stage === "Done").length,
     total: work.length,
     waiting: work.filter(waiting).length,
   };
+}
+
+/** Item IDs of the newest Next up order event, or none. */
+export function nextUpOrder(p: Project) {
+  for (let i = p.history.length - 1; i >= 0; i--) {
+    const work = p.history[i]?.work;
+    if (work?.type === "order") return work.ids;
+  }
+  return [];
+}
+
+/** Move one Next up item by `step` places and return the order to record. */
+export function reorder(ids: string[], id: string, step: number) {
+  const from = ids.indexOf(id);
+  const to = Math.max(0, Math.min(ids.length - 1, from + step));
+  if (from < 0 || from === to) return ids;
+  const next = ids.slice();
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
 }
 
 export type AddAs = "idea" | "planned";

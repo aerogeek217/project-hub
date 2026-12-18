@@ -16,6 +16,12 @@ export const operations = {
     acceptance: note,
     dependencies: ref.array().max(64),
   }),
+  /** Suggest an idea for the owner to accept or dismiss (ADR 0027). */
+  idea: z.strictObject({
+    expectedRevision: write.expectedRevision,
+    title: z.string().trim().min(1).max(160),
+    note: note.optional(),
+  }),
   claim: z.strictObject(write),
   progress: z.strictObject({ ...write, note }),
   review: z.strictObject({ ...write, note, evidence: note, verification: note, remaining: note }),
@@ -84,7 +90,7 @@ export const access = z.discriminatedUnion("type", [
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
-export type Grant = { projectId: string; write: boolean; client: string };
+export type Grant = { projectId: string; write: boolean; client: string; name?: string };
 export type SessionInfo = { id: string; name: string; started: number; scope?: Permission };
 export type Activity = {
   id: string;

@@ -9,7 +9,7 @@
 .project-bar .needs::before{content:"";width:7px;height:7px;border-radius:50%;background:#c26a00}
 .focus{display:flex;flex-wrap:wrap;min-height:520px;font-size:14px}
 .focus-main{flex:999 1 520px;min-width:0;padding:22px}
-.focus-side{flex:1 1 260px;max-width:360px;border-left:1px solid #e6eae8;padding:20px;display:flex;flex-direction:column;gap:22px;box-sizing:border-box}
+.focus-side{flex:1 1 300px;max-width:380px;border-left:1px solid #e6eae8;padding:20px;display:flex;flex-direction:column;gap:22px;box-sizing:border-box}
 .focus h3{margin:0 0 8px;font-size:12px;font-weight:620;color:#53635e;text-transform:none}
 .focus .quiet,.focus .now.quiet{color:#5b6965}
 .legend{display:flex;gap:16px;align-items:center;font-size:12px;color:#53635e;margin-bottom:14px}
@@ -78,3 +78,20 @@ button.item-row:hover{background:#f1f5f3}
 .ticket .key{background:none;padding:0;border-radius:0;color:#53635e}
 .item-row .key{flex:none}
 .next-main{flex:1;min-width:0;display:flex;flex-direction:column;padding:5px 0}
+.review-count{margin-left:8px;padding:1px 8px;border-radius:10px;background:#fdf1df;color:#7a4600;font-size:11.5px;font-weight:600}
+.suggestions{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
+.suggestions li{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:4px 8px;padding:8px;border:1px dashed #9db8e3;border-radius:8px}
+.suggestions .next-main{padding:0}
+.decide{grid-column:2;display:flex;align-items:center;gap:12px}
+.decide .soft{padding:3px 10px;font-size:12.5px}
+.decide .text-link{font-size:12px}
+.dismissed-note{margin:8px 0 0;font-size:12px}
+.next-up .move{display:flex;flex-direction:column;opacity:0}
+.next-up li:hover .move,.next-up li:focus-within .move{opacity:1}
+@media(hover:none){.next-up .move{opacity:1}}
+.next-up .move button{padding:0 4px;line-height:0;background:none;color:#53635e}
+.next-up .move button:disabled{visibility:hidden}
+.next-up li[draggable=true]{cursor:grab}
+.next-up li.dragging{opacity:.5}
+.focus-alert{margin:0;font-size:12.5px;color:#8a2f1d}
+.suggestion-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px dashed #9db8e3;border-radius:8px;font-size:13px}

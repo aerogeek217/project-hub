@@ -30,11 +30,20 @@ export const workFields = z.strictObject({
   reviewer: actor.nullable().default(null),
 });
 const revision = z.number().int().positive();
+/** Agent ideas wait for the owner (ADR 0027): open until accepted or dismissed. */
+export const suggestions = ["open", "accepted", "dismissed"] as const;
 const item = workFields.extend({
   id,
   revision,
   lease: z.strictObject({ client: z.string().min(1).max(128), until: z.iso.datetime() }).nullable(),
+  creator: actor.optional(),
+  suggestion: z.enum(suggestions).optional(),
 });
+/** Explicit Next up order, newest event wins. Reordering changes no priority. */
+const order = id
+  .array()
+  .max(50)
+  .refine((ids) => new Set(ids).size === ids.length);
 const docFields = z.strictObject({ kind: z.enum(topics), title, body: text, source: revision });
 const document = docFields.extend({ id, revision });
 const attachment = z.strictObject({
@@ -50,7 +59,15 @@ const attachment = z.strictObject({
     .refine((s) => !s.includes("\0") && new TextEncoder().encode(s).length <= 32768),
 });
 const action = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("create"), fields: workFields }),
+  z.strictObject({
+    type: z.literal("create"),
+    fields: workFields,
+    creator: actor.optional(),
+    suggest: z.literal(true).optional(),
+  }),
+  z.strictObject({ type: z.literal("accept"), id }),
+  z.strictObject({ type: z.literal("dismiss"), id }),
+  z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("edit"), id, fields: workFields }),
   z.strictObject({ type: z.literal("claim"), id, worker: actor }),
   z.strictObject({ type: z.literal("progress"), id, note: text }),
@@ -71,8 +88,11 @@ export const workCommand = z.strictObject({
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
+  z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({
     type: z.enum([
+      "accept",
+      "dismiss",
       "create",
       "edit",
       "claim",

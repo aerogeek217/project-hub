@@ -85,6 +85,37 @@ export function Inspector({
       <h2 ref={heading} tabIndex={-1}>
         {item.title}
       </h2>
+      {item.suggestion === "open" || item.suggestion === "dismissed" ? (
+        <div className="suggestion-row">
+          <span>
+            {item.suggestion === "open"
+              ? `Suggested by ${item.creator?.name ?? "an agent"} · waiting for you`
+              : "Dismissed · hidden from Focus and Plan"}
+          </span>
+          <button
+            type="button"
+            className="soft"
+            onClick={() => send({ type: "accept", id: item.id })}
+          >
+            {item.suggestion === "open" ? "Accept idea" : "Restore"}
+          </button>
+          {item.suggestion === "open" && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => send({ type: "dismiss", id: item.id })}
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      ) : (
+        item.creator && (
+          <small className="quiet">
+            Created by {item.creator.name} · {item.creator.kind.toLowerCase()}
+          </small>
+        )
+      )}
       {item.description && <p>{item.description}</p>}
       <div className="pair">
         <label>

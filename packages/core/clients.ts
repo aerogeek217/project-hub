@@ -41,6 +41,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
   const params = operations[operation].safeParse(payload);
   if (!params.success) return fail("invalid");
   const { projectId, client } = grant;
+  const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
   try {
     const data = params.data;
     if (operation === "standard") return { ok: true, requestId, standard: issueStandard };
@@ -62,6 +63,25 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           description: `Scope\n${scope}\n\nAcceptance criteria\n${acceptance}`,
           dependencies,
         },
+        creator,
+      };
+      const updated = db.work({ projectId, requestId, expectedRevision, action }, client);
+      return {
+        ok: true,
+        requestId,
+        id: requestId,
+        key: keyOf(updated, requestId),
+        revision: updated.revision,
+      };
+    }
+    if (operation === "idea") {
+      if (!grant.write) return fail("forbidden");
+      const { expectedRevision, title, note } = operations.idea.parse(payload);
+      const action: WorkInput = {
+        type: "create",
+        fields: { kind: "Issue", title, description: note ?? "" },
+        creator,
+        suggest: true,
       };
       const updated = db.work({ projectId, requestId, expectedRevision, action }, client);
       return {

@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v15
+## Implemented schema v16
+
+Schema 16 changes no tables. Work items gain optional `creator` (the agent that created them) and `suggestion` (open, accepted or dismissed), and history gains accept, dismiss and order events. An order event holds the Next up item IDs the owner arranged. The version bump makes older binaries refuse this history instead of misreading it. Upgrade backs up schemas 1–15 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. Changes after the snapshot stay only in the retained profile. See [ADR 0027](docs/adr/0027-focus-view.md).
+
+## Schema v15
 
 Schema 15 adds `project_key(key, projectId, current)` with the upper-case prefix as primary key and at most one current row per project. Retired prefixes stay as rows with current 0, so earlier keys keep resolving and no other project can take them. Upgrade backs up schemas 1–14, then assigns prefixes to existing projects in creation order from their titles' initials. Project fields gain an optional `key`. A change records it in history like other fields, and a save that omits it keeps the current prefix. Item numbers are not stored: an item's number is its position among the project's item create events. Exports add keys.json with current and retired prefixes. See [ADR 0029](docs/adr/0029-issue-keys.md).
 
