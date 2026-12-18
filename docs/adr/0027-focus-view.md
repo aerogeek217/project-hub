@@ -1,6 +1,6 @@
 # 0027 · Focus project view
 
-Proposed for B24–B26, H17, H18 and H15. Builds on ADRs 0008 and 0026. B27 needs its own ADR before implementation.
+Proposed for B24–B26, H17, H18 and H15. Builds on ADRs 0008 and 0026. Harness sessions follow ADR 0028.
 
 Returning to a project currently means reading a dialog, then opening a dense board. With agents working in several projects, the owner needs to see at a glance what is planned, what is in work, who is working on it and what waits on them, and to add an item without leaving that view. Open a project as a page in the main area instead of a dialog. Its tabs are Focus, Plan, Board and Notes, and Focus is the default. Board and Notes are the existing Work and Knowledge views. Escape returns to the portfolio and restores focus to the project's row, which keeps the intent of H15.
 
@@ -12,4 +12,4 @@ B26 adds what the projection cannot derive. Agents may create ideas through H01 
 
 Rejected alternatives were a fixed Idea stage, which would break stored stage definitions that must contain every built-in semantic, and a separate area table, which duplicates the epic hierarchy. If areas need to differ from epics later, revisit this decision.
 
-Security impact is unchanged for B24 and B25. The renderer reads the existing projection and writes through existing validated commands. Titles render as inert text. Harness sessions in other tools are out of scope here. B27 decides whether and how Hub reads them.
+Security impact is unchanged for B24 and B25. The renderer reads the existing projection and writes through existing validated commands. Titles render as inert text. Harness sessions in other tools follow ADR 0028.
