@@ -35,6 +35,7 @@ Use headings, labeled search, pressed states, text alongside status colors, visi
 | Resume | Show last brief, next step, blockers, decisions and revisit reason. | Label machine drafts with sources. Preserve previous brief on rejection. |
 | Launch and pipelines | Inspect inputs, permissions, cost and expected outputs. | Default to cancel. Distinguish partial effects from retryable failures. |
 | Recovery | Review backup age, integrity and export destinations. | Show dry-run conflicts and external references before switching profiles. |
+| Focus | Open a project to areas, next up and ideas, see who works where and add an item in place. See ADR 0027. | Keep typed text on a revision conflict. Show quiet sessions as quiet, not waiting. |
 
 Network and provider failures stay local to the requesting feature. Never block navigation behind account setup, show fabricated progress or offer an inert control as a working action.
 
