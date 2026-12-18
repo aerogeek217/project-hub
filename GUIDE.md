@@ -50,7 +50,7 @@ Run `pnpm benchmark` to load 10,000 synthetic projects and measure search and fi
 
 ## Link folders and repositories
 
-Open a project and choose **Add folder** or **Add repository** under **Linked locations**. Choose a directory and confirm the path. Repeat for up to 64 distinct locations per project. Search includes current paths. The browser demo uses simulated locations and a drive switch.
+Open a project, select **Details** and choose **Add folder** or **Add repository** under **Linked locations**. Choose a directory and confirm the path. Repeat for up to 64 distinct locations per project. Search includes current paths. The browser demo uses simulated locations and a drive switch.
 
 For Git choose a working tree with its own .git directory. Use **Add folder** for linked worktrees and submodules with .git files. UNC paths, symlinks and junctions are unsupported.
 
@@ -61,7 +61,7 @@ If a drive disconnects, keep working in the catalog. Reconnect it and refresh th
 In the desktop app, open **Settings → Project locations → Add location**. Name the location, optionally check one or more statuses and choose an existing parent folder. Add up to 64 destinations on this device. Assign Active to two working drives to choose between them, or leave a destination unchecked for manual use. **Edit location** changes the name and status suggestions. Removing a destination leaves files and links in place.
 
 - **After a status change**, save the new status in Edit project. If a matching destination is configured, select the linked folder and destination. **Keep here** retains the status and leaves files alone. Imports, status definition changes and starting the app never initiate moves.
-- **On demand**, open the project and choose **Move** beside the desired linked location. Compare free space, select a destination and check the full path. The folder keeps its name. For a project spanning multiple folders, move each link separately.
+- **On demand**, open the project, select **Details** and choose **Move** beside the desired linked location. Compare free space, select a destination and check the full path. The folder keeps its name. For a project spanning multiple folders, move each link separately.
 - **Before confirming**, back up the project files separately, close editors and stop sync. Check both paths in **Review move** and approve the native prompt. Keep the drives connected. If the destination name already exists, choose another parent. Hub does not merge folders.
 
 Use trusted, ordinary local folders. Hub rejects overlapping project links, nested saved roots, symbolic links, junctions, special files, detected nested mounts and cross-disk hard links. Scans stop beyond 256 levels or 500,000 entries. Resolve dependencies such as absolute paths in other tools yourself. Moving a linked folder updates its existing link and history. It does not rewrite project files, shortcut definitions or watch settings.
@@ -94,7 +94,7 @@ In **Settings → Watched folders**, add trusted roots, set each interval (1–1
 
 Select a match, adjust the title and optionally suggest a category offline. Choose **Use** to apply a suggestion. Preview an existing PNG, JPEG or WebP to select a cover. Existing CAD and 3D renders require approval. Project Hub never launches a model viewer. Choose **Import selected project** and confirm the folder. Each import creates one linked project. Replace the cover later with **Edit project**.
 
-In project details, expand **Git and GitHub**. **Check local status** compares an attached Git working tree offline. It counts ignored files and raw line-ending differences. Some repositories, including packed histories, can show Unknown. See [comparison limits](docs/adr/0012-discovery.md).
+In a project's **Details**, expand **Git and GitHub**. **Check local status** compares an attached Git working tree offline. It counts ignored files and raw line-ending differences. Some repositories, including packed histories, can show Unknown. See [comparison limits](docs/adr/0012-discovery.md).
 
 Local status also shows the configured remote and tracked branch for ordinary Git configurations. **Compare GitHub branch** checks the current commit against that upstream on github.com once. **Compare with clipboard token** supports private repositories. Copy a fine-grained github_pat_ token limited to read-only Contents on the chosen repository. Confirm the exact destination. A tip mismatch can mean ahead, behind or diverged. Working tree changes are independent of tip equality. If the branch has no supported upstream, Hub cannot compare. No fetch, pull, push or repository management.
 
@@ -132,7 +132,9 @@ The header shows how many grants are active. Open **Agents** to see running requ
 
 ## Work and knowledge
 
-Open a project and select **Work**. Choose **New item** to add an epic, milestone, issue or subtask. Subtasks require a parent. Use **Depends on** to identify prerequisites. They must be done before the item can start. A cycle or a dependency outside the project is rejected.
+A project opens on **Focus**. Each top-level epic is an area. Its tile shows a bar of done, in-work and planned items, the item in work and who holds it. A circle marks a person and a square marks an agent. Items without an epic appear under **Other**. **Next up** lists five to-do items from the Now and Next lanes, by priority, due date and age. **Ideas** lists to-do items in the Later lane. Amber marks only a review waiting on a person, and the count appears beside the tabs. See [ADR 0027](docs/adr/0027-focus-view.md).
+
+Select **Work** to edit items. Choose **New item** to add an epic, milestone, issue or subtask. Subtasks require a parent. Use **Depends on** to identify prerequisites. They must be done before the item can start. A cycle or a dependency outside the project is rejected.
 
 - **Board** groups items by stage. Select a card and use **Move to stage** to advance or return it. **Roadmap** groups by Now, Next and Later. Dates are optional. **Table** and **Hierarchy** keep the same selection.
 - **Edit item** sets the assignee, worker and reviewer independently. Each can be a human or agent. These labels are for planning. No agent is invoked.
@@ -147,13 +149,13 @@ Open **Revisit queue** from the portfolio to see all projects, regardless of fil
 
 Open **Ideas** and choose **New idea**. Start freeform, customize a category prompt or reuse the prompt from an earlier idea. Return to the thread to add messages. The offline guide uses fixed prompts and never visits links or calls a provider. Record your own findings and cite a source for research. Add two alternatives to compare them side by side.
 
-Use **Preview promotion** to review the brief, requirements, prototype plan, notes, milestone, ordered issues and workflow. Each extracted section starts with at most 4,000 characters. Edit the text or choose an existing workflow version to copy. Cancel discards the preview. **Promote once** creates the linked records together and preserves the complete conversation as read-only. From project details, **Source idea** and **Project workflow** reopen the original records.
+Use **Preview promotion** to review the brief, requirements, prototype plan, notes, milestone, ordered issues and workflow. Each extracted section starts with at most 4,000 characters. Edit the text or choose an existing workflow version to copy. Cancel discards the preview. **Promote once** creates the linked records together and preserves the complete conversation as read-only. From a project's **Details**, **Source idea** and **Project workflow** reopen the original records.
 
 Open **Workflows** to publish a skill or workflow. Describe each step, its expected evidence and any human approval. Pin a specific skill version when composing workflows. **New version** preserves older instructions. Use the version selector to review them or **Use as template** to start a separate series. Instructions are for manual use only. No credentials are required.
 
 ## Draft a brief or next action
 
-Open a project and expand **Draft a brief or next action**. Choose a resume brief or next action. The local template is free. The Anthropic simulation exercises accounting with fictional prices. Both run offline without credentials. Each task remembers its selection while the panel is mounted.
+Open a project, select **Details** and expand **Draft a brief or next action**. Choose a resume brief or next action. The local template is free. The Anthropic simulation exercises accounting with fictional prices. Both run offline without credentials. Each task remembers its selection while the panel is mounted.
 
 Check up to four excerpts from current project fields or knowledge documents. Leave private documents unchecked. Review the exact excerpts, citations, estimated tokens and maximum simulated cost before choosing **Generate draft**. Rejecting a draft leaves the project unchanged. Saving replaces only the chosen field, with a new revision. Find the cited version in project history or Knowledge.
 

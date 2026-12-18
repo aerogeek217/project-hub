@@ -1,0 +1,127 @@
+import { expect, test } from "vitest";
+import { type Project, project } from "../packages/contracts";
+import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { areaOf, focus, initials, otherArea } from "../packages/core/focus";
+import { applyWork, workspace } from "../packages/core/work";
+
+const now = new Date(2026, 2, 14, 12);
+const rank = (id: string) => ["High", "Normal", "Low"].indexOf(id);
+function fixture() {
+  const fields = { title: "Pocket Synth" };
+  return project.parse({
+    ...fields,
+    id: "synth",
+    revision: 1,
+    history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: now.toISOString() }],
+  });
+}
+function run(p: Project, action: WorkInput, client = "owner") {
+  const cmd = workCommand.parse({
+    projectId: p.id,
+    requestId: crypto.randomUUID(),
+    expectedRevision: p.revision,
+    action,
+  });
+  return { p: applyWork(p, cmd, client, now), id: cmd.requestId };
+}
+function build() {
+  let p = fixture();
+  const ids: Record<string, string> = {};
+  const add = (key: string, fields: Record<string, unknown>) => {
+    const r = run(p, { type: "create", fields: { kind: "Issue", ...fields } as never });
+    p = r.p;
+    ids[key] = r.id;
+  };
+  add("filter", { kind: "Epic", title: "Filter" });
+  add("parts", { kind: "Epic", title: "Parts" });
+  add("tune", { title: "Tune resonance", parent: ids.filter, stage: "Review" });
+  p = run(p, {
+    type: "edit",
+    id: ids.tune as string,
+    fields: {
+      kind: "Issue",
+      title: "Tune resonance",
+      parent: ids.filter as string,
+      stage: "Review",
+      reviewer: { kind: "Human", name: "Alex" },
+      worker: { kind: "Agent", name: "Reviewer" },
+    },
+  }).p;
+  add("demo", { title: "Record demo", parent: ids.filter, lane: "Next" });
+  add("topology", { title: "Pick topology", parent: ids.filter, stage: "Done" });
+  add("ladder", { title: "Ladder variant", parent: ids.filter, lane: "Later" });
+  add("sub", { kind: "Epic", title: "Nested", parent: ids.parts });
+  add("bom", { title: "Generate BOM", parent: ids.sub, lane: "Now", priority: "Low" });
+  add("order", {
+    title: "Order parts",
+    parent: ids.parts,
+    lane: "Now",
+    priority: "High",
+    dependencies: [ids.bom],
+  });
+  add("loose", { title: "Loose task", lane: "Now", due: "2026-03-20" });
+  add("milestone", { kind: "Milestone", title: "v1" });
+  return { p, ids };
+}
+
+test("areas come from top-level epics and items join their topmost epic", () => {
+  const { p, ids } = build();
+  const { items } = workspace(p);
+  expect(areaOf(items.get(ids.bom as string) as never, items)).toBe(ids.parts);
+  expect(areaOf(items.get(ids.sub as string) as never, items)).toBe(ids.parts);
+  const f = focus(p, rank, now);
+  expect(f.areas.map((a) => a.title)).toEqual(["Filter", "Parts", "Other"]);
+  const filter = f.areas[0];
+  expect(filter?.counts).toEqual({ ideas: 1, planned: 1, inWork: 1, done: 1 });
+  expect(filter?.current?.item.title).toBe("Tune resonance");
+  expect(filter?.current?.waiting).toBe(true);
+  expect(filter?.current?.who).toEqual({ kind: "Human", name: "Alex" });
+  const parts = f.areas[1];
+  expect(parts?.counts.planned).toBe(2);
+  expect(parts?.blocked).toBe(1);
+  expect(parts?.current).toBeNull();
+  expect(f.areas[2]?.id).toBe(otherArea);
+});
+
+test("next up orders Now before Next, then priority, due date and creation", () => {
+  const { p } = build();
+  const f = focus(p, rank, now);
+  expect(f.nextUp.map((i) => i.title)).toEqual([
+    "Order parts",
+    "Loose task",
+    "Generate BOM",
+    "Record demo",
+  ]);
+  expect(f.ideas.map((i) => i.title)).toEqual(["Ladder variant"]);
+  expect(f.total).toBe(7);
+  expect(f.done).toBe(1);
+  expect(f.waiting).toBe(1);
+});
+
+test("an empty project has no areas and no Other area", () => {
+  const f = focus(fixture(), rank, now);
+  expect(f.areas).toEqual([]);
+  expect(f.nextUp).toEqual([]);
+  expect(f.total).toBe(0);
+});
+
+test("a claimed item shows its live holder, and a lapsed claim still shows the worker", () => {
+  let { p, ids } = build();
+  p = run(p, {
+    type: "claim",
+    id: ids.bom as string,
+    worker: { kind: "Agent", name: "Builder" },
+  }).p;
+  const parts = focus(p, rank, now).areas[1];
+  expect(parts?.current?.item.title).toBe("Generate BOM");
+  expect(parts?.current?.who?.name).toBe("Builder");
+  expect(parts?.current?.waiting).toBe(false);
+  const later = focus(p, rank, new Date(now.getTime() + 60 * 60 * 1000)).areas[1];
+  expect(later?.current?.who?.name).toBe("Builder");
+});
+
+test("initials use two words or the first two letters", () => {
+  expect(initials("Alex Lee")).toBe("AL");
+  expect(initials("Reviewer")).toBe("RE");
+  expect(initials("  gemini cli agent ")).toBe("GC");
+});

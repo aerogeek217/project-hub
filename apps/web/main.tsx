@@ -7,6 +7,7 @@ import { issueStandard } from "../../packages/core/standard";
 import { AgentButton, ClientAccess, useActivity } from "./ClientAccess";
 import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
+import { FocusView, useFocus } from "./Focus";
 import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -23,6 +24,7 @@ import "./style.css";
 import "./work.css";
 import "./planning.css";
 import "./import.css";
+import "./focus.css";
 import { ArrowUpRight, Boxes, Database, LayoutGrid, List, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -33,6 +35,8 @@ import { demo, load, loadPlanning } from "./catalog";
 import { Editor } from "./Editor";
 import { Locations } from "./Locations";
 
+const projectTabs = ["Focus", "Work", "Knowledge", "Tools & runs", "Details"] as const;
+type ProjectTab = (typeof projectTabs)[number];
 function Detail({
   project,
   close,
@@ -51,7 +55,8 @@ function Detail({
   update: (item: Project) => void;
 }) {
   const prefs = useContext(Config);
-  const [page, setPage] = useState<"Work" | "Knowledge" | "Operations">();
+  const [tab, setTab] = useState<ProjectTab>("Focus");
+  const waiting = useFocus(project).waiting;
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.setAttribute("closedby", "any");
@@ -59,7 +64,7 @@ function Detail({
   }, []);
   return (
     <dialog
-      className={page ? "wide" : undefined}
+      className="project-view"
       ref={ref}
       onClose={(e) => {
         if (e.target === e.currentTarget) close();
@@ -76,15 +81,27 @@ function Detail({
           <X />
         </button>
       </div>
-      {page === "Operations" ? (
-        <OperationsView update={update} project={project} back={() => setPage(undefined)} />
-      ) : page ? (
-        <Workspace
-          project={project}
-          initial={page}
-          update={update}
-          back={() => setPage(undefined)}
-        />
+      <div className="project-bar">
+        <h2>{project.title}</h2>
+        <nav aria-label="Project views">
+          {projectTabs.map((t) => (
+            <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
+              {t}
+            </button>
+          ))}
+        </nav>
+        {waiting > 0 && (
+          <span className="needs">
+            {waiting} waiting on {waiting === 1 ? "a person" : "people"}
+          </span>
+        )}
+      </div>
+      {tab === "Focus" ? (
+        <FocusView project={project} />
+      ) : tab === "Tools & runs" ? (
+        <OperationsView update={update} project={project} back={() => setTab("Details")} />
+      ) : tab === "Work" || tab === "Knowledge" ? (
+        <Workspace key={tab} project={project} initial={tab} update={update} />
       ) : (
         <>
           <Artwork {...project} />
@@ -130,21 +147,6 @@ function Detail({
                 <b>Revisit</b> {project.revisitDate}
               </p>
             )}
-            <div className="actions">
-              <button type="button" onClick={() => setPage("Work")}>
-                Work
-              </button>
-              <button
-                type="button"
-                title="Validate local tools, run workflows and review results"
-                onClick={() => setPage("Operations")}
-              >
-                Tools &amp; runs
-              </button>
-              <button type="button" onClick={() => setPage("Knowledge")}>
-                Knowledge
-              </button>
-            </div>
             {promotion && promotion.action.type === "promote" && (
               <div className="actions origin">
                 <button

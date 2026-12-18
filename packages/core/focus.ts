@@ -1,0 +1,142 @@
+import type { Project } from "../contracts";
+import type { Item, Participant } from "../contracts/work";
+import { workspace } from "./work";
+
+/** Area key for items with no epic ancestor. */
+export const otherArea = "other";
+export const nextUpLimit = 5;
+
+export type Bucket = "ideas" | "planned" | "inWork" | "done";
+export type Holder = { item: Item; who: Participant | null; waiting: boolean };
+export type Area = {
+  id: string;
+  title: string;
+  epic: Item | null;
+  items: Item[];
+  counts: Record<Bucket, number>;
+  blocked: number;
+  current: Holder | null;
+};
+export type Focus = {
+  areas: Area[];
+  nextUp: Item[];
+  ideas: Item[];
+  done: number;
+  total: number;
+  waiting: number;
+};
+
+/** Containers are areas or markers, not work to count. */
+function counted(item: Item) {
+  return item.kind === "Issue" || item.kind === "Subtask";
+}
+
+/** Ideas are uncommitted To do items in the Later lane (ADR 0027). */
+export function bucket(item: Item): Bucket {
+  if (item.stage === "Done") return "done";
+  if (item.stage === "Doing" || item.stage === "Review") return "inWork";
+  return item.lane === "Later" ? "ideas" : "planned";
+}
+
+/** Something waits on a person: a Review item with a human reviewer. */
+export function waiting(item: Item) {
+  return item.stage === "Review" && item.reviewer?.kind === "Human";
+}
+
+/** Topmost epic ancestor, or the item itself when it is a top-level epic. */
+export function areaOf(item: Item, items: Map<string, Item>) {
+  let area: Item | undefined = item.kind === "Epic" ? item : undefined;
+  const seen = new Set<string>([item.id]);
+  let parent = item.parent ? items.get(item.parent) : undefined;
+  while (parent && !seen.has(parent.id)) {
+    seen.add(parent.id);
+    if (parent.kind === "Epic") area = parent;
+    parent = parent.parent ? items.get(parent.parent) : undefined;
+  }
+  return area?.id ?? otherArea;
+}
+
+function blocked(item: Item, items: Map<string, Item>) {
+  return item.stage !== "Done" && item.dependencies.some((id) => items.get(id)?.stage !== "Done");
+}
+
+function holder(list: Item[], now: Date): Holder | null {
+  const active = list.filter((i) => bucket(i) === "inWork");
+  if (!active.length) return null;
+  const live = (i: Item) => !!i.lease && Date.parse(i.lease.until) > now.getTime();
+  const pick =
+    active.find(waiting) ??
+    active.filter(live).sort((a, b) => b.revision - a.revision)[0] ??
+    active.slice().sort((a, b) => b.revision - a.revision)[0];
+  if (!pick) return null;
+  const wait = waiting(pick);
+  return { item: pick, who: wait ? pick.reviewer : pick.worker, waiting: wait };
+}
+
+/**
+ * Read projection for the Focus view. Pure: derives everything from the
+ * project's work events, adds no fields and writes nothing.
+ * `rank` orders priority IDs, lower first, and receives the project's
+ * priority for items that inherit it.
+ */
+export function focus(p: Project, rank: (priority: string) => number, now = new Date()): Focus {
+  const { items } = workspace(p);
+  const order = new Map([...items.keys()].map((id, i) => [id, i]));
+  const areas = new Map<string, Area>();
+  const make = (id: string, epic: Item | null): Area => ({
+    id,
+    title: epic?.title ?? "Other",
+    epic,
+    items: [],
+    counts: { ideas: 0, planned: 0, inWork: 0, done: 0 },
+    blocked: 0,
+    current: null,
+  });
+  for (const item of items.values())
+    if (item.kind === "Epic" && areaOf(item, items) === item.id)
+      areas.set(item.id, make(item.id, item));
+  const work = [...items.values()].filter(counted);
+  for (const item of work) {
+    const id = areaOf(item, items);
+    let area = areas.get(id);
+    if (!area) {
+      area = make(otherArea, null);
+      areas.set(otherArea, area);
+    }
+    area.items.push(item);
+    area.counts[bucket(item)]++;
+    if (blocked(item, items)) area.blocked++;
+  }
+  for (const area of areas.values()) area.current = holder(area.items, now);
+  const other = areas.get(otherArea);
+  areas.delete(otherArea);
+  const list = [...areas.values()];
+  if (other) list.push(other);
+  const priority = (i: Item) => rank(i.priority ?? p.priority);
+  const lane = (i: Item) => (i.lane === "Now" ? 0 : 1);
+  const nextUp = work
+    .filter((i) => bucket(i) === "planned" && (i.lane === "Now" || i.lane === "Next"))
+    .sort(
+      (a, b) =>
+        lane(a) - lane(b) ||
+        priority(a) - priority(b) ||
+        (a.due ?? "9999-12-31").localeCompare(b.due ?? "9999-12-31") ||
+        (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+    )
+    .slice(0, nextUpLimit);
+  return {
+    areas: list,
+    nextUp,
+    ideas: work.filter((i) => bucket(i) === "ideas"),
+    done: work.filter((i) => i.stage === "Done").length,
+    total: work.length,
+    waiting: work.filter(waiting).length,
+  };
+}
+
+/** Initials for an avatar: first letters of up to two words. */
+export function initials(name: string) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? `${words[0]?.[0]}${words[1]?.[0]}` : name.slice(0, 2);
+  return letters.toUpperCase();
+}

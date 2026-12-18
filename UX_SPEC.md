@@ -6,13 +6,13 @@ Project Hub identifies the data source at the top of the page. Demo workspace st
 
 1. Open Projects. Loading resolves to a grid, a first-use empty explanation or a generic catalog error. Errors must never be replaced by samples.
 2. Use Ctrl+K, Cmd+K or / to search all current fields. Match every word, ignoring case and diacritics. Combine one exact category, tag, priority and status. Status counts reflect search and other facets. Clear filters resets all constraints and focuses search. Grid and list share matching projects, detail selection and 24-item increments.
-3. Open a project by click or keyboard. Read the preview, category, status and brief. Close with Escape or the close button and return to the triggering card. View and filters last for the session only.
+3. Open a project by click or keyboard. It opens on Focus, which shows the status, brief and next action, then one tile per area with a Done, In work and Planned bar, the current item and who holds it. A circle marks a person and a square marks an agent. Next up and Ideas sit beside the tiles. Amber marks only work waiting on a person, and its count appears beside the tabs. Work, Knowledge, Tools & runs and Details hold the rest. Details shows the preview, category, status and brief. Close with Escape or the close button and return to the triggering card. View and filters last for the session only. See ADR 0027.
 
-4. New project accepts a title alone. Edit from details, then save or cancel. Saving clears filters and puts the project first. A conflict keeps the editor open. Change history displays the latest revision first.
+4. New project accepts a title alone. Edit from Details, then save or cancel. Saving clears filters and puts the project first. A conflict keeps the editor open. Change history displays the latest revision first.
 5. Preview a manual cover, replace it or return to initials or the original sample illustration. Cancel leaves saved data unchanged. Missing images must not prevent opening details.
 6. In Linked locations, add folders or Git roots. Check availability on open, focus, refresh and every 30 seconds while details are open. Preserve missing links. Show both paths before relinking and confirm before detaching. Desktop Project locations shows disk space and status suggestions. Move offers the linked folder, target and resulting path. Declining retains the saved status. Require a native cancel-first prompt to move files.
 7. Named launches appear after linking a location. Add a local check or import JSON. Show origin and arguments, preview resolved effects in a native confirmation, default to cancel and show exit results in history. The browser demo has no run action.
-8. Work opens a wider project view with a shared selection across Board, Roadmap, Table and Hierarchy. The inspector has keyboard-operable stage and lane selectors, dependency links, assignment details, claim controls and activity. Reload work recovers the current worker after a conflict.
+8. Work has a shared selection across Board, Roadmap, Table and Hierarchy. The inspector has keyboard-operable stage and lane selectors, dependency links, assignment details, claim controls and activity. Reload work recovers the current worker after a conflict.
 9. Knowledge searches current project documents and displays source revisions, activity and earlier versions. Evidence and source text always render literally.
 10. Revisit queue includes all projects, shows the ordering reason and opens project details. Snoozing persists a new calendar date and reorders the queue.
 11. Draft a brief or next action starts with nothing selected. Preview exactly the approved excerpts, show simulated pricing and review the cited proposal. Reject without editing the project. Saving checks the original project revision.
@@ -35,7 +35,7 @@ Use headings, labeled search, pressed states, text alongside status colors, visi
 | Resume | Show last brief, next step, blockers, decisions and revisit reason. | Label machine drafts with sources. Preserve previous brief on rejection. |
 | Launch and pipelines | Inspect inputs, permissions, cost and expected outputs. | Default to cancel. Distinguish partial effects from retryable failures. |
 | Recovery | Review backup age, integrity and export destinations. | Show dry-run conflicts and external references before switching profiles. |
-| Focus | Open a project to areas, next up and ideas, see who works where and add an item in place. See ADR 0027. | Keep typed text on a revision conflict. Show quiet sessions as quiet, not waiting. |
+| Focus | Open an area in place, compare areas in Plan and add an item without leaving Focus. See ADR 0027. | Keep typed text on a revision conflict. Show quiet sessions as quiet, not waiting. |
 
 Network and provider failures stay local to the requesting feature. Never block navigation behind account setup, show fabricated progress or offer an inert control as a working action.
 
@@ -47,6 +47,6 @@ Tools exposes quarantine, validation evidence and activation. Runs shows bound i
 
 The header opens Issues and Settings. Issues filters a projection of project work and reuses the editor and inspector. Settings separates catalog definitions from device-specific providers and watches. Discovery keeps selections separate from draft assignments. A folder checkbox selects descendant projects for editing and import and a mixed box indicates partial selection. Use the row menu or Bulk actions to correct boundaries, exclude branches or undo. Review only checked projects, including checked matches outside the current search. Provider suggestions are optional, reviewed and never move files.
 
-The project overview keeps its close button above the artwork and within the viewport. Escape and clicking the backdrop dismiss it. **Tools & runs** groups the local tool registry, workflows, evaluation and team controls. Contextual help appears on hover or focus. Escape dismisses focused help before closing the dialog. Keep consequences and confirmation prompts visible.
+The project view keeps its close button and tabs above the artwork and within the viewport. Escape and clicking the backdrop dismiss it. **Tools & runs** groups the local tool registry, workflows, evaluation and team controls. Contextual help appears on hover or focus. Escape dismisses focused help before closing the dialog. Keep consequences and confirmation prompts visible.
 
 **Show linked** reveals existing projects and their contents in both search and the tree. They cannot be imported again. A newly identified nested project stays visible when its linked parent is hidden.

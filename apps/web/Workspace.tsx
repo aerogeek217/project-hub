@@ -44,15 +44,14 @@ export function Workspace({
   project,
   update,
   initial,
-  back,
 }: {
   project: Project;
   update: (p: Project) => void;
+  /** The project view's tab bar owns the title and switches between Work and Knowledge. */
   initial: "Work" | "Knowledge";
-  back: () => void;
 }) {
   const prefs = useContext(Config);
-  const [page, setPage] = useState(initial);
+  const page = initial;
   const [view, setView] = useState("Board");
   const [selected, select] = useState<string>();
   const [mode, setMode] = useState<"create" | "edit">();
@@ -109,26 +108,6 @@ export function Workspace({
   }
   return (
     <section className="work">
-      <button type="button" className="text-link" onClick={back}>
-        ← Project overview
-      </button>
-      <h2>{project.title}</h2>
-      <nav aria-label="Project workspace">
-        {(["Work", "Knowledge"] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            aria-pressed={page === tab}
-            onClick={() => {
-              setPage(tab);
-              setMode(undefined);
-              setError("");
-            }}
-          >
-            {tab}
-          </button>
-        ))}
-      </nav>
       {error && (
         <p role="alert">
           {error}{" "}

@@ -49,6 +49,7 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await page.getByLabel("Title").fill("Studio clock");
   await page.getByRole("button", { name: "Create project" }).click();
   await page.getByRole("button", { name: /Studio clock/ }).click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await page.getByRole("button", { name: "Edit project" }).click();
   await page.getByLabel("Title").fill("Workshop clock");
   await page.getByLabel("Categories", { exact: true }).fill("Electronics, Art");
@@ -61,6 +62,7 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await page.reload();
   await page.getByRole("button", { name: /Workshop clock/ }).click();
   await expect(page.getByRole("dialog")).toContainText("Buy parts");
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await page.getByText("Change history", { exact: false }).click();
   await expect(page.getByRole("dialog")).toContainText("Studio clock");
 });
@@ -111,12 +113,14 @@ test("reject non-images and preview, persist, replace and remove a cover", async
   const original = await card.locator("img").getAttribute("src");
   const replacement = await page.locator(".art").last().screenshot();
   await card.click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await expect(page.locator("dialog img")).toHaveAttribute("src", original ?? "");
   await page.getByText("Edit project").click();
   await file.setInputFiles({ name: "new.png", mimeType: "image/png", buffer: replacement });
   await page.getByText("Save changes").click();
   await expect(card.locator("img")).not.toHaveAttribute("src", original ?? "");
   await card.click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await page.getByText("Edit project").click();
   await page.getByText("Remove cover").click();
   await page.getByText("Save changes").click();
@@ -155,6 +159,7 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await page.goto("/");
   await page.getByText("Pocket Synth").click();
   const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   for (const [button, option] of [
     ["Add folder", "Design"],
     ["Add folder", "Photos"],
@@ -168,6 +173,7 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await expect(dialog.locator(".location-row")).toHaveCount(4);
   await page.reload();
   await page.getByText("Pocket Synth").click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await dialog.getByLabel("Demo drive E: connected").uncheck();
   const row = dialog.locator(".location-row").filter({ hasText: "Firmware" });
   await expect(row).toContainText("Drive offline");
@@ -195,6 +201,7 @@ test("named checks distinguish local and manifest entries and never execute in d
   await page.goto("/");
   await page.getByText("Pocket Synth").click();
   const d = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await d.getByText("Add folder").click();
   await d.getByLabel("Sample location").selectOption({ label: "Design" });
   await d.getByText("Confirm attachment").click();
@@ -220,6 +227,7 @@ test("named checks distinguish local and manifest entries and never execute in d
   await expect(d.locator(".launches article")).toHaveCount(2);
   await page.reload();
   await page.getByText("Pocket Synth").click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await expect(d.locator(".launches article").last()).toContainText("manifest");
   await expect(d.getByText("Review and run")).toHaveCount(0);
   await d.getByText("Remove launch").first().click();
@@ -364,7 +372,7 @@ test("offline context is opt-in and rejecting a cited draft preserves the brief"
   await dialog.getByLabel("Document title").fill("Private decision");
   await dialog.getByLabel("Document body").fill("Do not share this");
   await click("Save document");
-  await click("← Project overview");
+  await click("Details");
   await dialog.getByText("Draft a brief or next action").click();
   const help = dialog.getByRole("button", { name: "How drafting works" });
   await help.focus();
@@ -443,11 +451,12 @@ test("independent conversation, editable promotion and linked project survive re
   await expect(dialog.locator(".ticket")).toHaveCount(4);
   await click("Knowledge");
   await expect(dialog).toContainText("Check moisture");
-  await click("← Project overview");
+  await click("Details");
   await click("Source idea");
   await expect(dialog).toContainText("Field notes");
   await expect(dialog.getByText("Preview promotion")).toHaveCount(0);
   await click("Open project");
+  await click("Details");
   await click("Project workflow");
   await expect(dialog).toContainText("Approved acceptance criteria");
   await page.reload();
@@ -527,6 +536,7 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 960);
   const original = await card.locator("img").getAttribute("src");
   await card.click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await d.getByText("Git and GitHub").click();
   await click("Check local status");
   await expect(d).toContainText("main · Changes");
@@ -550,6 +560,7 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await expect(card.locator("img")).not.toHaveAttribute("src", original ?? "");
   await expect(page.getByText("Desk Lamp", { exact: true })).toHaveCount(0);
   await card.click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await d.getByText("Git and GitHub").click();
   await expect(d.getByText(/Cached ·/)).toBeVisible();
   await click("Unlink GitHub");
@@ -902,6 +913,7 @@ test("single cover review keeps tree edits and renamed classification colors", a
     .getByRole("combobox", { name: "Category", exact: true })
     .selectOption({ label: "Programs" });
   await page.getByRole("button", { name: /Orbit Planner/ }).click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await expect(d).toContainText("#Imported");
   await expect(d.locator(".classification .dot").first()).toHaveCSS(
     "background-color",
@@ -1227,6 +1239,7 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await page.getByRole("dialog").screenshot({ path: "test-results/places.png" });
   await click("Close settings");
   await page.locator(".card").click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await click("Edit project");
   await page.locator('select[name="status"]').selectOption("Completed");
   await click("Save changes");
@@ -1236,6 +1249,7 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await click("Keep here");
   await expect(page.locator(".card")).toContainText("Completed");
   await page.locator(".card").click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   await expect(page.locator(".location-row")).toContainText("D:\\Work\\Desk Lamp");
   await click("Move");
   await d.getByLabel("Destination").selectOption({ index: 1 });
@@ -1246,6 +1260,52 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await click("Done");
   await expect(page.locator(".location-row")).toContainText("E:\\Projects\\Desk Lamp");
   await expect(page.getByRole("dialog")).toContainText("Completed");
+});
+
+test("focus summarizes areas, next up and ideas, and closes back to the card", async ({ page }) => {
+  await page.goto("/");
+  const card = page.getByRole("button", { name: /Pocket Synth/ });
+  await card.click();
+  const d = page.getByRole("dialog");
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  await expect(d.getByRole("button", { name: "Focus", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(d.getByRole("heading", { name: "No work yet" })).toBeVisible();
+  await press("Work");
+  const add = async (title: string, parent?: string) => {
+    await press("New item");
+    await d.getByLabel("Item title").fill(title);
+    if (parent) await d.getByLabel("Parent item").selectOption({ label: parent });
+    else await d.getByLabel("Item kind").selectOption("Epic");
+    await press("Save item");
+  };
+  await add("Filter");
+  await add("Cutoff knob", "Filter");
+  await press("Claim");
+  await add("Resonance", "Filter");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Case sketch");
+  await press("Save item");
+  await d.getByLabel("Move to lane").selectOption("Later");
+  await press("Focus");
+  const tile = d.locator(".tile").filter({ hasText: "Filter" });
+  await expect(tile).toContainText("Cutoff knob");
+  await expect(tile).toContainText("0 of 2 done, 1 in work, 1 planned");
+  await expect(d.locator(".tile")).toHaveCount(2);
+  await expect(d.locator(".legend")).toContainText("0 of 3 done");
+  await expect(d.locator(".next-up")).toContainText("Resonance");
+  await expect(d.locator(".next-up")).not.toContainText("Case sketch");
+  await expect(d.locator(".idea-chips")).toContainText("Case sketch");
+  await page.setViewportSize({ width: 360, height: 740 });
+  const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  await expect(d).toHaveCount(0);
+  await expect(card).toBeFocused();
+  await card.click();
+  await expect(d.locator(".tile")).toHaveCount(2);
 });
 
 test("project close stays above the cover and follows scrolling, with light dismiss", async ({
