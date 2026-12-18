@@ -17,19 +17,21 @@ import {
 import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
+import { SessionsPanel, useHolds } from "./Harness";
 import { Config, Mark } from "./Settings";
 import { messages } from "./Workspace";
 
 export function useFocus(project: Project): FocusData {
   const prefs = useContext(Config);
+  const holds = useHolds(project.id);
   return useMemo(() => {
     const order = prefs.priorities.map((r) => r.id);
     const rank = (id: string) => {
       const i = order.indexOf(id);
       return i < 0 ? order.length : i;
     };
-    return focus(project, rank);
-  }, [project, prefs]);
+    return focus(project, rank, new Date(), holds);
+  }, [project, prefs, holds]);
 }
 
 /** Agents are squares, people are circles. The name is always in the label. */
@@ -62,6 +64,12 @@ export function StageBar({ area }: { area: Pick<Area, "counts"> }) {
 
 export function status(area: Area) {
   const c = area.current;
+  // A harness session's state is shown as its source reported it (ADR 0028).
+  if (c?.session)
+    return {
+      text: `${c.session.text} · ${c.session.name}`,
+      tone: c.waiting ? ("wait" as const) : "",
+    };
   if (c?.waiting)
     return { text: `Waiting on ${c.item.reviewer?.name ?? "you"}`, tone: "wait" as const };
   if (c?.who)
@@ -601,6 +609,7 @@ export function FocusView({
         )}
       </div>
       <aside className="focus-side" aria-label="Add, next up and ideas">
+        <SessionsPanel holds={data.sessions} keys={keys} openItem={openItem} />
         <QuickAdd project={project} area={area} update={update} />
         {work.alert}
         <NextUp data={data} keys={keys} work={work} />

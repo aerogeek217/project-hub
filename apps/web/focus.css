@@ -95,3 +95,23 @@ button.item-row:hover{background:#f1f5f3}
 .next-up li.dragging{opacity:.5}
 .focus-alert{margin:0;font-size:12.5px;color:#8a2f1d}
 .suggestion-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px dashed #9db8e3;border-radius:8px;font-size:13px}
+/* Harness sessions (ADR 0028): text from other programs wraps and never overflows. */
+.focus-sessions ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.focus-sessions li{display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:4px 8px;padding:6px 0;border-bottom:1px solid #eef1ef}
+.focus-sessions li>div{display:flex;flex-direction:column;min-width:0}
+.focus-sessions b,.focus-sessions small{overflow-wrap:anywhere}
+.focus-sessions .waiting-text{color:#5b6965}
+.focus-sessions .text-link{font-size:12px;padding:0}
+.harness-settings label.check{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding-bottom:10px}
+.harness-settings label.check input{width:auto;margin:0}
+.harness-state{margin:4px 0 10px;color:#3e5149}
+.harness-state.absent,.harness-state.slow,.harness-state.oversized,.harness-state.invalid{color:#8a4b14}
+.harness-list{list-style:none;margin:12px 0;padding:0}
+.harness-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid #eef1ef}
+.harness-list li.waiting{box-shadow:inset 3px 0 #d99a3d;padding-left:10px}
+.harness-list strong{overflow-wrap:anywhere}
+.harness-list .tile-status{justify-self:end;text-align:right}
+.harness-list .harness-link{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:13px}
+.harness-list .harness-link small{display:inline;line-height:inherit}
+.harness-list .harness-link select{max-width:100%}
+@media(max-width:650px){.harness-list li{grid-template-columns:1fr}.harness-list .tile-status{justify-self:start;text-align:left}}

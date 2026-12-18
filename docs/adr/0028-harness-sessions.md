@@ -1,6 +1,6 @@
 # 0028 · Read-only harness sessions
 
-Proposed for B27, H19, S01–S03 and O01. Complements ADRs 0016, 0026 and 0027.
+Accepted for B27, H19, S01–S03 and O01. Complements ADRs 0016, 0026 and 0027.
 
 Work increasingly runs in external harnesses such as Claude Code, Codex and Gemini CLI, on this computer and others. Hub owns the issues but cannot see which sessions are working, waiting or stuck. Agent Lookout already reads about thirty harnesses and serves one normalized snapshot on a loopback HTTP API. Use it as an optional source instead of reimplementing harness readers. Hub only reads. It never starts, stops, answers or jumps to a session, and never calls an Agent Lookout route that acts.
 
@@ -13,5 +13,7 @@ Show status as Agent Lookout reports it, with its time. Show Needs you only when
 Agent Lookout has no authentication. Any local process can read it, and any process that holds the port can impersonate it. Hub sends nothing worth stealing, so impersonation can mislead the display but cannot exfiltrate data. On shared computers, another account could bind the port while Agent Lookout is stopped. Label the source by port and show the version that `/api/health` reports. Folder names, branch names and waiting text can be sensitive. They stay in memory and are visible to anyone who can see the Agents view.
 
 Rejected alternatives: reading harness transcripts directly needs a broad filesystem bridge that SECURITY forbids. Bundling Agent Lookout in the desktop main process would bring its file readers and dependencies inside Hub's trust boundary. A Hub-only status-file convention would cover only cooperative agents. Jump to an editor is out of scope for B27. A later item can reuse H02 shortcuts, which already require per-launch consent, to open a linked folder.
+
+Implementation notes for B27: the one preload method, `harness`, returns the in-memory projection and also saves the two device-local settings, enabled and port, in `harness-v1.json`, and manual links. None of them reaches Agent Lookout. A source reports waits when its `capabilities` mark Needs you as yes. Partly counts as no, so its sessions show quiet time. Waiting text is kept only for sessions that need you. A failed read clears the sessions and states why: nothing answering, slower than two seconds, more than 1 MiB, or an answer that does not validate. Manual links are offered only for sessions in the current snapshot and only to existing projects and items. The renderer computes links from the catalog it already has, so the main process holds no project index. Sessions on another machine never link by folder. Two items sharing an ID prefix link neither, and a folder inside two projects' locations at the same depth links neither.
 
 No catalog migration. Roll back by disabling the source or installing the previous build. Delete `harness-links-v1.json` to forget manual links. Tests use a deterministic fake source on an ephemeral loopback port, including malformed, oversized, slow and missing responses. They contact no real harness or Agent Lookout.

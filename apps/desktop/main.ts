@@ -25,7 +25,7 @@ import { generate } from "../../packages/core/inference";
 import { PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
 import { InvalidPlan } from "../../packages/core/planning";
-import { WorkError } from "../../packages/core/work";
+import { WorkError, workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
@@ -35,6 +35,7 @@ import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
 import { type Caller, type Handler, Sessions } from "./agents";
 import { discoverySession, inspectTask } from "./discovery";
+import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
@@ -114,6 +115,23 @@ app
       authorize(event);
       if (args.length) throw Error("Invalid request");
       return list(store);
+    });
+    // Read-only harness sessions (ADR 0028). Not a client method: agents never reach it.
+    const harness = harnessSource({
+      profile,
+      platform: process.platform,
+      readOnly: smoke,
+      valid: ({ projectId, itemId }) => {
+        const p = store.get(projectId);
+        return !!p && (!itemId || workspace(p).items.has(itemId));
+      },
+    });
+    harness.windowOpen(true);
+    win.on("closed", () => harness.stop());
+    ipcMain.handle("portfolio:harness", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      return harness.request(args[0]);
     });
 
     register("destinations", async (event, ...args) => {
@@ -541,6 +559,8 @@ app
         const request={version:2,requestId:crypto.randomUUID(),expectedRevision:0,fields:{title:"Smoke"}}
         const {project}=await window.portfolio.save(request)
         if((await window.portfolio.shortcut({type:"list"})).status!=="unavailable")return false
+        const harness=await window.portfolio.harness({type:"status"})
+        if(harness.state!=="off"||harness.sessions.length||await window.portfolio.harness({type:"configure",enabled:true,port:4777}).then(()=>true,()=>false))return false
         const ops=await window.portfolio.operate({projectId:project.id,projectRevision:1,expected:0,action:{type:"read"}})
         if(!ops.ok||ops.data.revision!==0)return false
         const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated",brief:"Test context"}})

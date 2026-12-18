@@ -220,7 +220,9 @@ Start with [vision](VISION.md), [requirements](REQUIREMENTS.md), [roadmap](ROADM
 
 ## Working with a harness
 
-Use **Agent issue standard** and **CLI and MCP access** in a project. See [client setup and issue rules](CLIENTS.md). Use **Application shortcuts** in Windows to register a trusted .exe. Review the full application path and optional linked folder before every launch. After an application update, remove and register its shortcut again.
+Use **Agent issue standard** and **CLI and MCP access** in a project. See [client setup and issue rules](CLIENTS.md).
+
+To watch sessions in Claude Code, Codex and other harnesses, run Agent Lookout on this computer. In **Agents → Harness sessions**, check **Read Agent Lookout** and keep port 4777 or enter its port. Hub only reads: it cannot start, stop or answer a session. Name branches with the issue key, for example with **Copy branch name** (`ps-12-filter-sweep`), and the session links to that issue. Otherwise a session links to the project whose linked folder contains its working folder, or choose a project or issue beside it. Focus then shows the session as the area's current holder and lists it under **Sessions**. **Needs you** appears only when Agent Lookout reports it. Harnesses that cannot report waiting show how long the session has been quiet instead. Turn the checkbox off to stop reading. Use **Application shortcuts** in Windows to register a trusted .exe. Review the full application path and optional linked folder before every launch. After an application update, remove and register its shortcut again.
 
 ## Settings and Issues
 

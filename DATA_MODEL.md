@@ -57,4 +57,6 @@ Create consistent SQLite snapshots using the backup API, collect referenced immu
 
 ## Project destinations
 
+Harness sessions (ADR 0028) change no schema. The desktop profile stores harness-v1.json with the enabled flag and port and harness-links-v1.json with manual links from an Agent Lookout session ID to a project ID and optional item ID. Links are pruned when Agent Lookout answers without the session. The session snapshot stays in memory and never enters the catalog, backups, exports or logs. Delete either file to reset it.
+
 Schema 14 is unchanged. The desktop profile stores destinations-v1.json with picked parent identities, display names and status IDs. Missing status IDs stop suggesting a destination. Free space is queried on demand. A pending-move-v1.json notice records a unique ID and both paths. A successful move reuses a relink transaction with a stable location ID and a new project revision. Restores and downgrades do not undo external file moves.

@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item, Participant, WorkInput } from "../contracts/work";
+import type { SessionHold } from "./harness";
 import { workspace } from "./work";
 
 /** Area key for items with no epic ancestor. */
@@ -14,7 +15,13 @@ export const buckets: { id: Bucket; label: string }[] = [
   { id: "inWork", label: "In work" },
   { id: "done", label: "Done" },
 ];
-export type Holder = { item: Item; who: Participant | null; waiting: boolean };
+export type Holder = {
+  item: Item;
+  who: Participant | null;
+  waiting: boolean;
+  /** A linked harness session holding the item (ADR 0028). */
+  session?: SessionHold;
+};
 export type Area = {
   id: string;
   title: string;
@@ -34,6 +41,10 @@ export type Focus = {
   done: number;
   total: number;
   waiting: number;
+  /** Harness sessions linked to this project, needing you first. */
+  sessions: SessionHold[];
+  /** Linked sessions whose source reports they need you. */
+  sessionsWaiting: number;
 };
 
 /** Containers are areas or markers, not work to count. Dismissed items are hidden. */
@@ -72,17 +83,26 @@ function blocked(item: Item, items: Map<string, Item>) {
   return item.stage !== "Done" && item.dependencies.some((id) => items.get(id)?.stage !== "Done");
 }
 
-function holder(list: Item[], now: Date): Holder | null {
+function holder(list: Item[], now: Date, holds: SessionHold[]): Holder | null {
+  // A linked session is the current holder; amber only for a reported wait (ADR 0028).
+  const open = new Map(list.filter((i) => i.stage !== "Done").map((i) => [i.id, i]));
+  const mine = holds.filter((h) => h.itemId && open.has(h.itemId));
+  const session = mine.find((h) => h.needsYou) ?? mine[0];
+  const sessionItem = session?.itemId ? open.get(session.itemId) : undefined;
+  const asAgent = (h: SessionHold): Participant => ({ kind: "Agent", name: h.name.slice(0, 80) });
+  if (session?.needsYou && sessionItem)
+    return { item: sessionItem, who: asAgent(session), waiting: true, session };
   const active = list.filter((i) => bucket(i) === "inWork");
+  const review = active.find(waiting);
+  if (review) return { item: review, who: review.reviewer, waiting: true };
+  if (session && sessionItem)
+    return { item: sessionItem, who: asAgent(session), waiting: false, session };
   if (!active.length) return null;
   const live = (i: Item) => !!i.lease && Date.parse(i.lease.until) > now.getTime();
   const pick =
-    active.find(waiting) ??
     active.filter(live).sort((a, b) => b.revision - a.revision)[0] ??
     active.slice().sort((a, b) => b.revision - a.revision)[0];
-  if (!pick) return null;
-  const wait = waiting(pick);
-  return { item: pick, who: wait ? pick.reviewer : pick.worker, waiting: wait };
+  return pick ? { item: pick, who: pick.worker, waiting: false } : null;
 }
 
 /**
@@ -91,7 +111,12 @@ function holder(list: Item[], now: Date): Holder | null {
  * `rank` orders priority IDs, lower first, and receives the project's
  * priority for items that inherit it.
  */
-export function focus(p: Project, rank: (priority: string) => number, now = new Date()): Focus {
+export function focus(
+  p: Project,
+  rank: (priority: string) => number,
+  now = new Date(),
+  holds: SessionHold[] = [],
+): Focus {
   const { items } = workspace(p);
   const order = new Map([...items.keys()].map((id, i) => [id, i]));
   const areas = new Map<string, Area>();
@@ -119,7 +144,7 @@ export function focus(p: Project, rank: (priority: string) => number, now = new 
     area.counts[bucket(item)]++;
     if (blocked(item, items)) area.blocked++;
   }
-  for (const area of areas.values()) area.current = holder(area.items, now);
+  for (const area of areas.values()) area.current = holder(area.items, now, holds);
   const other = areas.get(otherArea);
   areas.delete(otherArea);
   const list = [...areas.values()];
@@ -149,6 +174,8 @@ export function focus(p: Project, rank: (priority: string) => number, now = new 
     done: work.filter((i) => i.stage === "Done").length,
     total: work.length,
     waiting: work.filter(waiting).length,
+    sessions: holds,
+    sessionsWaiting: holds.filter((h) => h.needsYou).length,
   };
 }
 

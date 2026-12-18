@@ -1599,3 +1599,141 @@ test("Agents shows live session requests and supports individual and total revoc
   await page.keyboard.press("Escape");
   await expect(d).toHaveCount(0);
 });
+
+test("harness sessions are opt-in, read-only, linked by key or by hand, and shown in Focus", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const { readFileSync } = await import("node:fs");
+  // Synthetic catalog (PS-1 Audio epic, PS-2 Filter sweep, FDL-1 Hinge) and a
+  // synthetic Agent Lookout snapshot. No real harness, port or project.
+  const { projects } = JSON.parse(
+    readFileSync(new URL("./fixtures/harness-projects.json", import.meta.url), "utf8"),
+  );
+  await page.addInitScript(
+    ({ prefs, projects }) => {
+      const now = Date.now();
+      type State = import("../packages/contracts/harness").HarnessState;
+      const state: State = {
+        enabled: false,
+        port: 4777,
+        platform: "linux",
+        state: "off",
+        sources: [],
+        sessions: [],
+        links: {},
+      };
+      const calls: string[] = [];
+      Object.assign(window, {
+        harnessCalls: calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          access: async () => ({ grants: [], events: [], changes: 0 }),
+          harness: async (cmd: import("../packages/contracts/harness").HarnessRequest) => {
+            calls.push(cmd.type);
+            if (cmd.type === "configure") {
+              Object.assign(state, {
+                enabled: cmd.enabled,
+                port: cmd.port,
+                state: cmd.enabled ? "ok" : "off",
+                version: "0.2.32",
+                checkedAt: now,
+                generatedAt: now,
+                sources: [
+                  { id: "claude-code", label: "Claude Code", state: "ok", reportsWaits: true },
+                  { id: "codex", label: "Codex", state: "ok", reportsWaits: false },
+                ],
+                sessions: cmd.enabled
+                  ? [
+                      {
+                        id: "claude-code:1",
+                        source: "claude-code",
+                        name: "Sweep agent",
+                        cwd: "/work/synth",
+                        branch: "ps-2-filter-sweep",
+                        status: "needs-you",
+                        waitingReason: "permission",
+                        waitingText: "Run: npm test",
+                        startedAt: now - 3_600_000,
+                        statusSince: now - 60_000,
+                        stale: false,
+                      },
+                      {
+                        id: "codex:2",
+                        source: "codex",
+                        name: '<img src=x onerror="window.pwned=1"> hinge',
+                        cwd: null,
+                        status: "working",
+                        startedAt: now - 3_600_000,
+                        statusSince: now - 3_000_000,
+                        lastWriteAt: now - 720_000,
+                        stale: false,
+                      },
+                    ]
+                  : [],
+              });
+            }
+            if (cmd.type === "link") {
+              if (cmd.link) state.links[cmd.sessionId] = cmd.link;
+              else delete state.links[cmd.sessionId];
+            }
+            return structuredClone(state);
+          },
+        },
+      });
+    },
+    { prefs: defaults(), projects },
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  const d = page.getByRole("dialog", { name: "Agent access and activity" });
+  await expect(d).toContainText("Off. Hub reads nothing until you turn it on.");
+  await d.getByRole("checkbox", { name: "Read Agent Lookout" }).check();
+  await expect(d).toContainText("Agent Lookout 0.2.32 · port 4777");
+  const list = d.getByRole("list", { name: "Harness sessions" });
+  const sweep = list.getByRole("listitem").filter({ hasText: "Sweep agent" });
+  await expect(sweep).toContainText("Needs you · permission");
+  await expect(sweep).toContainText("Run: npm test");
+  await expect(sweep).toContainText("PS-2 · Pocket Synth by key");
+  const hinge = list.getByRole("listitem").filter({ hasText: "hinge" });
+  // A source that cannot report waits shows quiet time, never Needs you.
+  await expect(hinge).toContainText("Working · quiet 12 min");
+  await expect(hinge).not.toContainText("Needs you");
+  await expect(hinge.locator("img")).toHaveCount(0);
+  const name = '<img src=x onerror="window.pwned=1"> hinge';
+  await hinge
+    .getByRole("combobox", { name: `Link ${name}` })
+    .selectOption({ label: "FDL-1 Hinge" });
+  await expect(hinge).toContainText("FDL-1 · Fold Desk Lamp by you");
+  await list.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/harness.png" });
+  await hinge.getByRole("button", { name: `Unlink ${name}` }).click();
+  await expect(hinge.getByRole("combobox")).toBeVisible();
+  expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined();
+  expect(
+    await page.evaluate(() => [
+      ...new Set((window as unknown as { harnessCalls: string[] }).harnessCalls),
+    ]),
+  ).toEqual(["status", "configure", "link"]);
+  await d.getByRole("button", { name: "Close agents" }).click();
+  await expect(page.getByRole("button", { name: /Agents · 1 need you/ })).toBeVisible();
+
+  await page.getByRole("button", { name: /Pocket Synth/ }).click();
+  const p = page.getByRole("dialog", { name: "Pocket Synth" });
+  await expect(p.locator(".project-bar")).toContainText("1 session needs you");
+  const tile = p.locator(".tile", { hasText: "Audio" });
+  await expect(tile).toHaveClass(/waiting/);
+  await expect(tile).toContainText("Filter sweep");
+  await expect(tile).toContainText("Needs you · permission · Sweep agent");
+  const sessions = p.getByRole("region", { name: "Sessions" });
+  await expect(sessions).toContainText("Sweep agent");
+  await page.screenshot({ path: "test-results/harness-focus.png" });
+  await sessions.getByRole("button", { name: "PS-2" }).click();
+  await expect(p.getByRole("button", { name: "Work", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

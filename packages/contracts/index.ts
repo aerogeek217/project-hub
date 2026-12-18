@@ -161,6 +161,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
 ]);
 export type DiscoveryResult = z.infer<typeof discoveryResult>;
 
+import type { HarnessRequest, HarnessState } from "./harness";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { OperationRequest, OperationResult } from "./operations";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
@@ -190,4 +191,6 @@ export interface Portfolio {
   save(input: Change, jpeg?: string): Promise<Result>;
   cover(id: string, key: string): Promise<string | null>;
   backup(): Promise<boolean>;
+  /** Read-only harness sessions; optional so test doubles may leave it out. */
+  harness?(input: HarnessRequest): Promise<HarnessState>;
 }

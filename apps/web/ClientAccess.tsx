@@ -2,6 +2,7 @@ import { Activity, Bot, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Access, AccessState } from "../../packages/contracts/clients";
+import { HarnessSection } from "./Harness";
 import { Help } from "./Help";
 
 export function useActivity(open: boolean) {
@@ -41,7 +42,15 @@ export function useActivity(open: boolean) {
   };
 }
 type ActivityState = ReturnType<typeof useActivity>;
-export function AgentButton({ activity, open }: { activity: ActivityState; open: () => void }) {
+export function AgentButton({
+  activity,
+  needsYou = 0,
+  open,
+}: {
+  activity: ActivityState;
+  needsYou?: number;
+  open: () => void;
+}) {
   const count = activity.state.grants.length;
   const running = activity.state.events.filter((e) => e.status === "Running").length;
   return (
@@ -53,6 +62,7 @@ export function AgentButton({ activity, open }: { activity: ActivityState; open:
     >
       <Bot size={16} /> Agents{activity.error ? " · ?" : count ? ` · ${count}` : ""}
       {running > 0 && <b> · {running} running</b>}
+      {needsYou > 0 && <b className="needs-you"> · {needsYou} need you</b>}
     </button>
   );
 }
@@ -244,6 +254,7 @@ export function ClientAccess({
           </div>
         ))}
       </section>
+      <HarnessSection projects={projects} />
     </dialog>
   );
 }

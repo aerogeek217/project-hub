@@ -77,6 +77,10 @@ The planner and reviewer are fixed local routines. Their grants do not authorize
 
 A work grant can inspect issue text and recent activity and create To do issues. Revoke before changing harnesses. Keep private data out of issue text. Every application shortcut requires a native picker and fresh consent. Only choose trusted applications and folders. The program can read, write and make network requests as the Windows user. A digest does not authenticate publishers. See ADR 0016.
 
+## Harness sessions
+
+Reading Agent Lookout is off by default. When on, the desktop main process sends GET requests without a body or cookies to 127.0.0.1 on the chosen port every five seconds while a window is open, waits at most two seconds and reads at most 1 MiB. It keeps only validated session fields in memory, removes control and direction characters and caps their length. Names, folders, branches and waiting text come from other programs and render as inert text, never as paths, commands or links. Agent Lookout has no authentication. Any local process can read it, and a process that takes the port while it is stopped can show misleading sessions, but Hub sends it nothing. Check the version shown beside the port. Manual links are device-local and grant nothing. Hub never matches sessions to grants and never starts, stops or answers a session. See ADR 0028.
+
 ## Optional collection utilities
 
 Watches persist paths, identities and scan summaries separately from backups. Remove a watch in Settings to forget it. Saved discovery decisions are independent. They retain folder paths and identities in the profile until reset. Only an active scan ID can change a role. Ordinary scans ignore saved rules and hold temporary corrections in memory. Saving and resetting individual watch rules require a watched review and native approval. No role grants access to launch applications or edit files. See ADR 0019. Keep watched roots on trusted drives. Remote checks disclose the approved owner, repository and branch to api.github.com. Use fine-grained tokens limited to read-only Contents for private comparisons. Public statistics remain unauthenticated.

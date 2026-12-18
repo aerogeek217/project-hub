@@ -8,6 +8,7 @@ import { AgentButton, ClientAccess, useActivity } from "./ClientAccess";
 import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
 import { FocusView, PlanView, useFocus } from "./Focus";
+import { Harness, needsYouCount, useHarnessSource } from "./Harness";
 import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -62,7 +63,7 @@ function Detail({
     setItem(id);
     setTab("Work");
   };
-  const waiting = useFocus(project).waiting;
+  const { waiting, sessionsWaiting } = useFocus(project);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.setAttribute("closedby", "any");
@@ -102,6 +103,11 @@ function Detail({
             {waiting} waiting on {waiting === 1 ? "a person" : "people"}
           </span>
         )}
+        {sessionsWaiting > 0 && (
+          <span className="needs">
+            {sessionsWaiting} {sessionsWaiting === 1 ? "session needs" : "sessions need"} you
+          </span>
+        )}
       </div>
       {tab === "Focus" ? (
         <FocusView
@@ -132,7 +138,7 @@ function Detail({
         />
       ) : (
         <>
-          <Artwork {...project} />
+          <Artwork id={project.id} title={project.title} cover={project.cover} />
           <section>
             <small className="classification">
               {project.categories.length
@@ -277,6 +283,23 @@ function Detail({
     </dialog>
   );
 }
+/** Catalog definitions and harness sessions for every view. */
+function Providers({
+  prefs,
+  harness,
+  children,
+}: {
+  prefs: ReturnType<typeof withLabels>;
+  harness: ReturnType<typeof useHarnessSource>;
+  children: React.ReactNode;
+}) {
+  return (
+    <Config.Provider value={prefs}>
+      <Harness.Provider value={harness}>{children}</Harness.Provider>
+    </Config.Provider>
+  );
+}
+
 function App() {
   const [projects, setProjects] = useState<Project[]>();
   const [config, setConfig] = useState(defaults);
@@ -295,6 +318,7 @@ function App() {
   const [editing, setEditing] = useState(false);
   const [agents, showAgents] = useState(false);
   const activity = useActivity(agents);
+  const harness = useHarnessSource(projects);
   const [backup, setBackup] = useState("");
   function close() {
     setEditing(false);
@@ -383,7 +407,7 @@ function App() {
     ["priority", "priorities", prefs.priorities],
   ] as const;
   return (
-    <Config.Provider value={prefs}>
+    <Providers prefs={prefs} harness={harness}>
       <header>
         <div className="wrap">
           <span className="logo">
@@ -396,7 +420,13 @@ function App() {
                 <ListChecks size={16} />
                 Issues
               </button>
-              {!demo && <AgentButton activity={activity} open={() => showAgents(true)} />}
+              {!demo && (
+                <AgentButton
+                  activity={activity}
+                  needsYou={needsYouCount(harness)}
+                  open={() => showAgents(true)}
+                />
+              )}
               <button className="soft" type="button" onClick={() => showSettings(true)}>
                 <Gear size={16} />
                 Settings
@@ -566,7 +596,7 @@ function App() {
           <div className={grid ? "grid" : "list"}>
             {visible.slice(0, limit).map((p) => (
               <button type="button" className="card" key={p.id} onClick={() => select(p)}>
-                <Artwork {...p} />
+                <Artwork id={p.id} title={p.title} cover={p.cover} />
                 <div className="info">
                   <small>
                     {p.categories.map((id) => display(prefs.categories, id)).join(" · ") ||
@@ -698,7 +728,7 @@ function App() {
           )
         )}
       </main>
-    </Config.Provider>
+    </Providers>
   );
 }
 const root = document.getElementById("root");
