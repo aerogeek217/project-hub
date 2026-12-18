@@ -7,7 +7,7 @@ import { issueStandard } from "../../packages/core/standard";
 import { AgentButton, ClientAccess, useActivity } from "./ClientAccess";
 import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
-import { FocusView, useFocus } from "./Focus";
+import { FocusView, PlanView, useFocus } from "./Focus";
 import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -35,7 +35,7 @@ import { demo, load, loadPlanning } from "./catalog";
 import { Editor } from "./Editor";
 import { Locations } from "./Locations";
 
-const projectTabs = ["Focus", "Work", "Knowledge", "Tools & runs", "Details"] as const;
+const projectTabs = ["Focus", "Plan", "Work", "Knowledge", "Tools & runs", "Details"] as const;
 type ProjectTab = (typeof projectTabs)[number];
 function Detail({
   project,
@@ -56,6 +56,12 @@ function Detail({
 }) {
   const prefs = useContext(Config);
   const [tab, setTab] = useState<ProjectTab>("Focus");
+  const [area, setArea] = useState<string | null>(null);
+  const [item, setItem] = useState<string>();
+  const openItem = (id: string) => {
+    setItem(id);
+    setTab("Work");
+  };
   const waiting = useFocus(project).waiting;
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -97,11 +103,32 @@ function Detail({
         )}
       </div>
       {tab === "Focus" ? (
-        <FocusView project={project} />
+        <FocusView
+          project={project}
+          area={area}
+          setArea={setArea}
+          update={update}
+          openItem={openItem}
+        />
+      ) : tab === "Plan" ? (
+        <PlanView
+          project={project}
+          openItem={openItem}
+          openArea={(id) => {
+            setArea(id);
+            setTab("Focus");
+          }}
+        />
       ) : tab === "Tools & runs" ? (
         <OperationsView update={update} project={project} back={() => setTab("Details")} />
       ) : tab === "Work" || tab === "Knowledge" ? (
-        <Workspace key={tab} project={project} initial={tab} update={update} />
+        <Workspace
+          key={`${tab}-${item ?? ""}`}
+          project={project}
+          initial={tab}
+          selected={tab === "Work" ? item : undefined}
+          update={update}
+        />
       ) : (
         <>
           <Artwork {...project} />

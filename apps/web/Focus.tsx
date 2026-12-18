@@ -1,8 +1,21 @@
-import { useContext, useMemo } from "react";
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { Participant } from "../../packages/contracts/work";
-import { type Area, type Focus as FocusData, focus, initials } from "../../packages/core/focus";
+import type { Item, Participant } from "../../packages/contracts/work";
+import {
+  type AddAs,
+  type Area,
+  bucket,
+  buckets,
+  type Focus as FocusData,
+  focus,
+  initials,
+  quickAdd,
+  waiting,
+} from "../../packages/core/focus";
+import { blockedBy, workspace } from "../../packages/core/work";
+import { load, submitWork } from "./catalog";
 import { Config, Mark } from "./Settings";
+import { messages } from "./Workspace";
 
 export function useFocus(project: Project): FocusData {
   const prefs = useContext(Config);
@@ -81,7 +94,7 @@ function Tile({ area, open }: { area: Area; open?: (id: string) => void }) {
   );
   const className = `tile${area.current?.waiting ? " waiting" : ""}`;
   return open ? (
-    <button type="button" className={className} onClick={() => open(area.id)}>
+    <button type="button" className={className} data-area={area.id} onClick={() => open(area.id)}>
       {body}
     </button>
   ) : (
@@ -154,17 +167,222 @@ export function Ideas({ data }: { data: FocusData }) {
   );
 }
 
-export function FocusView({
+/** One work item as a row: title, holder and the marks that need attention. */
+function ItemRow({
+  item,
+  items,
+  openItem,
+}: {
+  item: Item;
+  items: Map<string, Item>;
+  openItem?: (id: string) => void;
+}) {
+  const wait = waiting(item);
+  const blocked = item.stage !== "Done" && blockedBy(item, items).length > 0;
+  const body = (
+    <>
+      <span>{item.title}</span>
+      {wait && <small className="tile-status wait">Waiting on {item.reviewer?.name}</small>}
+      {blocked && <small className="tile-status blocked">Blocked</small>}
+      <Avatar who={wait ? item.reviewer : (item.worker ?? item.assignee)} />
+    </>
+  );
+  return (
+    <li>
+      {openItem ? (
+        <button type="button" className="item-row" onClick={() => openItem(item.id)}>
+          {body}
+        </button>
+      ) : (
+        <span className="item-row">{body}</span>
+      )}
+    </li>
+  );
+}
+
+function AreaPanel({
+  area,
+  items,
+  close,
+  openItem,
+}: {
+  area: Area;
+  items: Map<string, Item>;
+  close: () => void;
+  openItem?: (id: string) => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  const s = status(area);
+  return (
+    <section className="area-panel" aria-labelledby="open-area">
+      <header>
+        <h3 id="open-area" tabIndex={-1} ref={heading}>
+          {area.title}
+        </h3>
+        <small className={`tile-status ${s.tone}`}>{s.text}</small>
+        <button type="button" className="soft" onClick={close}>
+          All areas
+        </button>
+      </header>
+      <StageBar area={area} />
+      <div className="area-buckets">
+        {buckets.map((b) => {
+          const list = area.items.filter((i) => bucket(i) === b.id);
+          return (
+            <section key={b.id} aria-label={`${area.title} · ${b.label}`}>
+              <h4>
+                {b.label} <span className="quiet">{list.length}</span>
+              </h4>
+              {list.length ? (
+                <ul className="item-rows">
+                  {list.map((item) => (
+                    <ItemRow key={item.id} item={item} items={items} openItem={openItem} />
+                  ))}
+                </ul>
+              ) : (
+                <p className="quiet">None</p>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Add an idea or planned issue without leaving Focus (ADR 0027). */
+export function QuickAdd({
   project,
-  open,
-  children,
+  area,
+  update,
 }: {
   project: Project;
-  open?: (id: string) => void;
-  children?: React.ReactNode;
+  area: Area | null;
+  update: (p: Project) => void;
+}) {
+  const id = useId();
+  const [title, setTitle] = useState("");
+  const [as, setAs] = useState<AddAs>("idea");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const scope = area?.epic ? area.title : "project";
+  async function add() {
+    const text = title.trim();
+    if (!text) return;
+    setBusy(true);
+    const result = await submitWork(project, quickAdd(text, as, area));
+    setBusy(false);
+    if (!result.ok) {
+      setDone("");
+      setError(messages[result.reason]);
+      return;
+    }
+    update(result.project);
+    setTitle("");
+    setError("");
+    setDone(`Added ${text} to ${as === "idea" ? "Ideas" : "Planned"}.`);
+  }
+  return (
+    <form
+      className="quick-add"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void add();
+      }}
+    >
+      <label htmlFor={id}>Add to {scope}</label>
+      <div className="quick-row">
+        <input
+          id={id}
+          value={title}
+          maxLength={160}
+          autoComplete="off"
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <button type="submit" className="primary" disabled={busy || !title.trim()}>
+          Add
+        </button>
+      </div>
+      <fieldset className="quick-as">
+        <legend className="sr-only">Add as</legend>
+        {(["idea", "planned"] as const).map((v) => (
+          <label key={v}>
+            <input type="radio" name={`${id}-as`} checked={as === v} onChange={() => setAs(v)} />
+            {v === "idea" ? "Idea" : "Planned"}
+          </label>
+        ))}
+      </fieldset>
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button
+            type="button"
+            className="text-link"
+            onClick={async () => {
+              try {
+                const p = (await load()).find((row) => row.id === project.id);
+                if (!p) throw Error();
+                update(p);
+                setError("");
+              } catch {
+                setError(messages.storage);
+              }
+            }}
+          >
+            Reload work
+          </button>
+        </p>
+      )}
+      <p className="sr-only" role="status">
+        {done}
+      </p>
+    </form>
+  );
+}
+
+export function FocusView({
+  project,
+  area: openId,
+  setArea,
+  update,
+  openItem,
+}: {
+  project: Project;
+  area: string | null;
+  setArea: (id: string | null) => void;
+  update: (p: Project) => void;
+  openItem?: (id: string) => void;
 }) {
   const data = useFocus(project);
   const prefs = useContext(Config);
+  const { items } = useMemo(() => workspace(project), [project]);
+  const area = data.areas.find((a) => a.id === openId) ?? null;
+  const tiles = useRef<HTMLDivElement>(null);
+  const [restore, setRestore] = useState<string | null>(null);
+  useEffect(() => {
+    if (!restore || area) return;
+    tiles.current?.querySelector<HTMLElement>(`[data-area="${CSS.escape(restore)}"]`)?.focus();
+    setRestore(null);
+  }, [restore, area]);
+  const close = () => {
+    setRestore(openId);
+    setArea(null);
+  };
+  // Escape closes an open area before the dialog, like focused help (UX_SPEC).
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!area) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      closeRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [area]);
   return (
     <div className="focus">
       <div className="focus-main">
@@ -184,25 +402,111 @@ export function FocusView({
         {data.areas.length ? (
           <>
             <Legend data={data} />
-            <div className="tiles">
-              {data.areas.map((area) => (
-                <Tile key={area.id} area={area} open={open} />
-              ))}
-            </div>
+            {area ? (
+              <>
+                <nav className="area-strip" aria-label="Other areas">
+                  {data.areas
+                    .filter((a) => a.id !== area.id)
+                    .map((a) => (
+                      <button key={a.id} type="button" onClick={() => setArea(a.id)}>
+                        <b>{a.title}</b>
+                        <StageBar area={a} />
+                      </button>
+                    ))}
+                </nav>
+                <AreaPanel area={area} items={items} close={close} openItem={openItem} />
+              </>
+            ) : (
+              <div className="tiles" ref={tiles}>
+                {data.areas.map((a) => (
+                  <Tile key={a.id} area={a} open={setArea} />
+                ))}
+              </div>
+            )}
           </>
         ) : (
           <div className="empty">
             <h3>No work yet</h3>
             Group work into areas by creating epics in Work. Issues under an epic appear in its
-            area.
+            area. Add ideas here.
           </div>
         )}
       </div>
-      <aside className="focus-side" aria-label="Next up and ideas">
+      <aside className="focus-side" aria-label="Add, next up and ideas">
+        <QuickAdd project={project} area={area} update={update} />
         <NextUp data={data} />
         <Ideas data={data} />
-        {children}
       </aside>
+    </div>
+  );
+}
+
+/** Areas against Ideas, Planned, In work and Done (ADR 0027). */
+export function PlanView({
+  project,
+  openArea,
+  openItem,
+}: {
+  project: Project;
+  openArea: (id: string) => void;
+  openItem?: (id: string) => void;
+}) {
+  const data = useFocus(project);
+  const { items } = useMemo(() => workspace(project), [project]);
+  const limit = 5;
+  if (!data.areas.length)
+    return (
+      <div className="focus-main">
+        <div className="empty">
+          <h3>No work yet</h3>
+          Plan compares areas once work exists. Create epics in Work or add ideas in Focus.
+        </div>
+      </div>
+    );
+  return (
+    <div className="focus-main plan-wrap">
+      <table className="plan">
+        <caption className="sr-only">Areas by stage</caption>
+        <thead>
+          <tr>
+            <th scope="col">Area</th>
+            {buckets.map((b) => (
+              <th key={b.id} scope="col">
+                {b.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.areas.map((a) => (
+            <tr key={a.id}>
+              <th scope="row">
+                <button type="button" className="text-link" onClick={() => openArea(a.id)}>
+                  {a.title}
+                </button>
+                <StageBar area={a} />
+              </th>
+              {buckets.map((b) => {
+                const list = a.items.filter((i) => bucket(i) === b.id);
+                return (
+                  <td key={b.id} data-label={b.label}>
+                    <ul className="item-rows">
+                      {list.slice(0, limit).map((item) => (
+                        <ItemRow key={item.id} item={item} items={items} openItem={openItem} />
+                      ))}
+                    </ul>
+                    {list.length > limit && (
+                      <button type="button" className="text-link" onClick={() => openArea(a.id)}>
+                        {list.length - limit} more
+                      </button>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

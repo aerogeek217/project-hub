@@ -132,7 +132,9 @@ The header shows how many grants are active. Open **Agents** to see running requ
 
 ## Work and knowledge
 
-A project opens on **Focus**. Each top-level epic is an area. Its tile shows a bar of done, in-work and planned items, the item in work and who holds it. A circle marks a person and a square marks an agent. Items without an epic appear under **Other**. **Next up** lists five to-do items from the Now and Next lanes, by priority, due date and age. **Ideas** lists to-do items in the Later lane. Amber marks only a review waiting on a person, and the count appears beside the tabs. See [ADR 0027](docs/adr/0027-focus-view.md).
+A project opens on **Focus**. Each top-level epic is an area. Its tile shows a bar of done, in-work and planned items, the item in work and who holds it. A circle marks a person and a square marks an agent. Items without an epic appear under **Other**. **Next up** lists five to-do items from the Now and Next lanes, by priority, due date and age. **Ideas** lists to-do items in the Later lane. Amber marks only a review waiting on a person, and the count appears beside the tabs.
+
+Select a tile to open the area and see each item by bucket. Select an item to edit it in **Work**. **All areas** or Escape returns to the tiles. Type in **Add to** and choose **Idea** or **Planned**. The item joins the open area, or the project with no epic when no area is open. If the project changed elsewhere, your text stays until you choose **Reload work** and add again. **Plan** shows every area against Ideas, Planned, In work and Done. See [ADR 0027](docs/adr/0027-focus-view.md).
 
 Select **Work** to edit items. Choose **New item** to add an epic, milestone, issue or subtask. Subtasks require a parent. Use **Depends on** to identify prerequisites. They must be done before the item can start. A cycle or a dependency outside the project is rejected.
 

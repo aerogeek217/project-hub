@@ -1308,6 +1308,73 @@ test("focus summarizes areas, next up and ideas, and closes back to the card", a
   await expect(d.locator(".tile")).toHaveCount(2);
 });
 
+test("areas open in place, quick add survives a conflict and Plan opens items", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  const card = page.getByRole("button", { name: /Pocket Synth/ });
+  await card.click();
+  const d = page.getByRole("dialog");
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  await press("Work");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Filter");
+  await d.getByLabel("Item kind").selectOption("Epic");
+  await press("Save item");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Cutoff knob");
+  await d.getByLabel("Parent item").selectOption({ label: "Filter" });
+  await press("Save item");
+  await press("Focus");
+  await d.locator(".tile").filter({ hasText: "Filter" }).click();
+  await expect(d.getByRole("heading", { name: "Filter" })).toBeFocused();
+  await expect(d.getByRole("region", { name: "Filter · Planned" })).toContainText("Cutoff knob");
+  await d.getByLabel("Add to Filter").fill("Notch mode");
+  await d.getByLabel("Add to Filter").press("Enter");
+  await expect(d.getByRole("region", { name: "Filter · Ideas" })).toContainText("Notch mode");
+  await expect(d.getByLabel("Add to Filter")).toHaveValue("");
+  await d.getByRole("radio", { name: "Planned" }).check();
+  await d.getByLabel("Add to Filter").fill("Wire jack");
+  await press("Add");
+  await expect(d.getByRole("region", { name: "Filter · Planned" })).toContainText("Wire jack");
+  await expect(d.locator(".next-up")).toContainText("Wire jack");
+  await page.keyboard.press("Escape");
+  await expect(d).toBeVisible();
+  await expect(d.locator(".tile").filter({ hasText: "Filter" })).toBeFocused();
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.getByRole("button", { name: /Pocket Synth/ }).click();
+  await other.getByLabel("Add to project").fill("From elsewhere");
+  await other.getByLabel("Add to project").press("Enter");
+  await expect(other.locator(".idea-chips")).toContainText("From elsewhere");
+  await other.close();
+  await d.getByLabel("Add to project").fill("Write manual");
+  await press("Add");
+  await expect(d.getByRole("alert")).toContainText("The project changed");
+  await expect(d.getByLabel("Add to project")).toHaveValue("Write manual");
+  await press("Reload work");
+  await expect(d.locator(".idea-chips")).toContainText("From elsewhere");
+  await press("Add");
+  await expect(d.locator(".next-up")).toContainText("Write manual");
+  await press("Plan");
+  const row = d.getByRole("row").filter({ hasText: "Filter" });
+  await expect(row.getByRole("cell").nth(0)).toContainText("Notch mode");
+  await expect(row.getByRole("cell").nth(1)).toContainText("Wire jack");
+  await expect(d.getByRole("row").filter({ hasText: "Other" })).toContainText("Write manual");
+  await row.getByRole("button", { name: "Wire jack" }).click();
+  await expect(d.getByRole("button", { name: "Work", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(d.locator(".inspector")).toContainText("Wire jack");
+  await press("Plan");
+  await row.getByRole("button", { name: "Filter" }).click();
+  await expect(d.getByRole("heading", { name: "Filter" })).toBeFocused();
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test("project close stays above the cover and follows scrolling, with light dismiss", async ({
   page,
 }) => {

@@ -44,16 +44,19 @@ export function Workspace({
   project,
   update,
   initial,
+  selected: initialSelection,
 }: {
   project: Project;
   update: (p: Project) => void;
   /** The project view's tab bar owns the title and switches between Work and Knowledge. */
   initial: "Work" | "Knowledge";
+  /** Item to select on open, from Focus or Plan. */
+  selected?: string;
 }) {
   const prefs = useContext(Config);
   const page = initial;
   const [view, setView] = useState("Board");
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState(initialSelection);
   const [mode, setMode] = useState<"create" | "edit">();
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);

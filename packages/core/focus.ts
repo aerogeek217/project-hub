@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import type { Item, Participant } from "../contracts/work";
+import type { Item, Participant, WorkInput } from "../contracts/work";
 import { workspace } from "./work";
 
 /** Area key for items with no epic ancestor. */
@@ -7,6 +7,13 @@ export const otherArea = "other";
 export const nextUpLimit = 5;
 
 export type Bucket = "ideas" | "planned" | "inWork" | "done";
+/** Plan columns, left to right (ADR 0027). */
+export const buckets: { id: Bucket; label: string }[] = [
+  { id: "ideas", label: "Ideas" },
+  { id: "planned", label: "Planned" },
+  { id: "inWork", label: "In work" },
+  { id: "done", label: "Done" },
+];
 export type Holder = { item: Item; who: Participant | null; waiting: boolean };
 export type Area = {
   id: string;
@@ -131,6 +138,25 @@ export function focus(p: Project, rank: (priority: string) => number, now = new 
     done: work.filter((i) => i.stage === "Done").length,
     total: work.length,
     waiting: work.filter(waiting).length,
+  };
+}
+
+export type AddAs = "idea" | "planned";
+/**
+ * Quick add from Focus (ADR 0027): an Issue under the open area's epic, or
+ * with no parent from Other or no open area. An idea goes to the Later lane
+ * and planned work to Next. Sent through the normal create command, so the
+ * revision check and agent grants are unchanged.
+ */
+export function quickAdd(title: string, as: AddAs, area: Area | null): WorkInput {
+  return {
+    type: "create",
+    fields: {
+      kind: "Issue",
+      title: title.trim(),
+      parent: area?.epic?.id ?? null,
+      lane: as === "idea" ? "Later" : "Next",
+    },
   };
 }
 

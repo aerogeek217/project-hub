@@ -1,8 +1,11 @@
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { areaOf, focus, initials, otherArea } from "../packages/core/focus";
+import { Conflict } from "../packages/core";
+import { dispatch } from "../packages/core/clients";
+import { areaOf, bucket, focus, initials, otherArea, quickAdd } from "../packages/core/focus";
 import { applyWork, workspace } from "../packages/core/work";
+import { openCatalog } from "../packages/sqlite";
 
 const now = new Date(2026, 2, 14, 12);
 const rank = (id: string) => ["High", "Normal", "Low"].indexOf(id);
@@ -124,4 +127,70 @@ test("initials use two words or the first two letters", () => {
   expect(initials("Alex Lee")).toBe("AL");
   expect(initials("Reviewer")).toBe("RE");
   expect(initials("  gemini cli agent ")).toBe("GC");
+});
+
+test("quick add files ideas and planned work under the open area or Other", () => {
+  let { p } = build();
+  const filter = focus(p, rank, now).areas[0] ?? null;
+  p = run(p, quickAdd("  Notch mode ", "idea", filter)).p;
+  p = run(p, quickAdd("Wire jack", "planned", filter)).p;
+  p = run(p, quickAdd("Write manual", "planned", null)).p;
+  const f = focus(p, rank, now);
+  const added = (title: string) =>
+    [...workspace(p).items.values()].find((i) => i.title === title) as never;
+  expect(f.areas[0]?.items.map((i) => i.title)).toEqual(
+    expect.arrayContaining(["Notch mode", "Wire jack"]),
+  );
+  expect(bucket(added("Notch mode"))).toBe("ideas");
+  expect(bucket(added("Wire jack"))).toBe("planned");
+  expect(f.ideas.map((i) => i.title)).toContain("Notch mode");
+  expect(f.areas.at(-1)?.id).toBe(otherArea);
+  expect(f.areas.at(-1)?.items.map((i) => i.title)).toContain("Write manual");
+  expect(f.nextUp.map((i) => i.title)).toContain("Wire jack");
+});
+
+test("quick add checks the revision and leaves a stale project unchanged", () => {
+  const { p } = build();
+  const action = quickAdd("Late idea", "idea", null);
+  const stale = workCommand.parse({
+    projectId: p.id,
+    requestId: crypto.randomUUID(),
+    expectedRevision: p.revision - 1,
+    action,
+  });
+  expect(() => applyWork(p, stale, "owner", now)).toThrow(Conflict);
+  expect(focus(p, rank, now).ideas.map((i) => i.title)).not.toContain("Late idea");
+});
+
+test("an agent issue through an existing write grant appears in Focus", async () => {
+  const db = await openCatalog(":memory:");
+  try {
+    const p = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Agent intake" },
+    });
+    const grant = { client: "agent", projectId: p.id, write: true };
+    const reply = dispatch(db, grant, {
+      schemaVersion: 1,
+      requestId: crypto.randomUUID(),
+      operation: "issue",
+      payload: {
+        expectedRevision: p.revision,
+        title: "Check limits",
+        scope: "Input stage",
+        acceptance: "Clips at 5 V",
+        dependencies: [],
+      },
+    });
+    expect(reply).toMatchObject({ ok: true });
+    const current = db.get(p.id);
+    if (!current) throw Error("missing project");
+    const f = focus(current, rank, now);
+    expect(f.areas.map((a) => a.id)).toEqual([otherArea]);
+    expect(f.nextUp.map((i) => i.title)).toEqual(["Check limits"]);
+  } finally {
+    db.close();
+  }
 });
