@@ -20,7 +20,8 @@ export type Page =
   | { kind: "portfolio" }
   | { kind: "project"; id: string; tab?: ProjectTab; item?: string }
   | { kind: "issues" }
-  | { kind: "agents"; projectId?: string; view?: "access" | "sessions" | "sources" };
+  | { kind: "agents"; projectId?: string; view?: "access" | "sessions" | "sources" }
+  | { kind: "inbox"; tab?: "approvals" | "reviews" | "handoffs" | "revisits" | "all" };
 
 type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);

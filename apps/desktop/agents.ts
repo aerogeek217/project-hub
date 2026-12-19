@@ -23,10 +23,50 @@ import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, list } from "../../packages/core";
 import { dispatch, type Owner } from "../../packages/core/clients";
+import { Gate } from "../../packages/core/inbox";
 import { parseKey } from "../../packages/core/keys";
 import { listen } from "../../packages/platform/channel";
 
-export type Caller = { authorize: () => void; client?: string; name?: string };
+/**
+ * Ask the owner before a gated action. The owner's own calls prompt at once.
+ * An agent's call waits in the inbox, and the native confirmation opens only
+ * when the owner approves there (ADR 0032).
+ */
+export async function ask(
+  gate: Gate,
+  caller: Caller,
+  message: string,
+  detail: string,
+  native: () => Promise<boolean>,
+) {
+  if (!caller.client) return native();
+  const { decision, comment } = await gate.hold(
+    {
+      client: caller.client,
+      agent: caller.name ?? "Agent",
+      action: caller.action ?? "Request",
+      message,
+      detail,
+      projectId: caller.project?.id,
+      project: caller.project?.title,
+    },
+    native,
+  );
+  if (decision !== "approved") caller.held = { decision, comment };
+  caller.authorize();
+  return decision === "approved";
+}
+
+export type Caller = {
+  authorize: () => void;
+  client?: string;
+  name?: string;
+  /** Set for agent calls, to describe a held request (ADR 0032). */
+  action?: string;
+  project?: { id: string | null; title: string | null };
+  /** Set when a held request ends without approval; the agent gets this reason. */
+  held?: { decision: "denied" | "expired"; comment?: string };
+};
 export type Handler = (caller: Caller, ...args: unknown[]) => unknown;
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
 type Approval = Extract<Access, { type: "grant" | "session" }>;
@@ -80,6 +120,7 @@ export class Sessions {
     private invoke: Invoke,
     private now = Date.now,
     private cleanup?: (id: string) => void,
+    readonly gate = new Gate(now),
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -95,6 +136,8 @@ export class Sessions {
       if (id && key !== id) continue;
       this.active.delete(key);
       channel.close();
+      // A revoked or expired grant ends its held requests.
+      this.gate.close(key);
       this.cleanup?.(key);
       for (const [event, agent] of this.running) if (agent === key) event.status = "Revoked";
     }
@@ -129,10 +172,16 @@ export class Sessions {
       action: parsed.success ? parsed.data.operation : "Invalid request",
     };
     this.running.set(event, info.id);
-    const fail = (reason: unknown) => {
+    const fail = (reason: unknown, extra: Record<string, unknown> = {}) => {
       event.status =
-        reason === "cancelled" ? "Cancelled" : reason === "forbidden" ? "Denied" : "Failed";
-      return { ok: false, reason };
+        reason === "cancelled"
+          ? "Cancelled"
+          : reason === "forbidden" || reason === "denied"
+            ? "Denied"
+            : reason === "expired"
+              ? "Expired"
+              : "Failed";
+      return { ok: false, reason, ...extra };
     };
     const project = (id: unknown) => {
       if (typeof id === "string") event.project = this.db.get(id)?.title;
@@ -220,11 +269,24 @@ export class Sessions {
         }
         return inputs[method] === empty ? [] : [value];
       };
-      const result = await this.invoke(
-        { client: info.id, name: info.name, authorize },
-        method,
-        ...args(),
-      );
+      const target =
+        method === "checkLocations" ? data : field(data, method === "save" ? "id" : "projectId");
+      const caller: Caller = {
+        client: info.id,
+        name: info.name,
+        authorize,
+        action: event.action,
+        project: {
+          id: typeof target === "string" ? target : null,
+          title: event.project ?? null,
+        },
+      };
+      const result = await this.invoke(caller, method, ...args());
+      if (caller.held)
+        return fail(
+          caller.held.decision,
+          caller.held.comment ? { comment: caller.held.comment } : {},
+        );
       authorize();
       const reason = outcome(result);
       if (reason) return fail(reason);

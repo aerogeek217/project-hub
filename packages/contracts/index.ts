@@ -162,6 +162,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
 export type DiscoveryResult = z.infer<typeof discoveryResult>;
 
 import type { HarnessRequest, HarnessState } from "./harness";
+import type { InboxRequest, InboxResult } from "./inbox";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { OperationRequest, OperationResult } from "./operations";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
@@ -193,4 +194,6 @@ export interface Portfolio {
   backup(): Promise<boolean>;
   /** Read-only harness sessions; optional so test doubles may leave it out. */
   harness?(input: HarnessRequest): Promise<HarnessState>;
+  /** Owner inbox of held agent requests (ADR 0032); desktop only, not a client method. */
+  inbox?(input: InboxRequest): Promise<InboxResult>;
 }

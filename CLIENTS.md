@@ -35,6 +35,8 @@ Both transports use the same tools. The following commands require full access. 
 | schema | method | JSON schema for the method's input, or null for no input |
 | desktop | method, input when required, optional jpeg for save | Desktop command result or a failure code |
 
+A desktop command that needs a native confirmation, such as a folder move or a file check, waits in the owner's **Inbox** instead of prompting at once. Keep the call open for up to ten minutes. If the owner approves and confirms, it returns the command result. Otherwise it fails with `denied`, which may carry the owner's `comment`, `cancelled`, or `expired` when nobody decided in time. If the grant is revoked or Hub exits while it waits, the connection closes and the client reports `unavailable`. The CLI exits with code 5 for `denied`, `cancelled` and `expired`. See [ADR 0032](docs/adr/0032-owner-inbox.md).
+
 For example, read settings before preparing a project edit.
 
 ```powershell

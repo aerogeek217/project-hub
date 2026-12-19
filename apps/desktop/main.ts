@@ -9,18 +9,21 @@ import {
   dialog,
   type IpcMainInvokeEvent,
   ipcMain,
+  Notification,
   safeStorage,
   session,
 } from "electron";
 import { change, coverKey, type Result, type WorkResult } from "../../packages/contracts";
 import { access, type Method } from "../../packages/contracts/clients";
 import { report } from "../../packages/contracts/discovery";
+import { inboxRequest } from "../../packages/contracts/inbox";
 import { draftRequest } from "../../packages/contracts/inference";
 import { moveCommand } from "../../packages/contracts/moves";
 import { operationRequest } from "../../packages/contracts/operations";
 import { type PlanningResult, planningCommand } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
+import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
 import { PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
@@ -33,7 +36,7 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
-import { type Caller, type Handler, Sessions } from "./agents";
+import { ask, type Caller, type Handler, Sessions } from "./agents";
 import { discoverySession, inspectTask } from "./discovery";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
@@ -97,7 +100,18 @@ app
     const destinations = moveSession(store, profile);
     let moving = false;
     win.on("close", (event) => {
-      if (moving) event.preventDefault();
+      if (!moving) return;
+      event.preventDefault();
+      // A move held in the inbox ends as expired so the window can close once it unwinds.
+      if (!agents.gate.list().length) return;
+      agents.gate.close();
+      const retry = (left: number) =>
+        setTimeout(() => {
+          if (win.isDestroyed()) return;
+          if (!moving) win.close();
+          else if (left) retry(left - 1);
+        }, 50);
+      retry(40);
     });
     const commands = new Map<Method, Handler>();
     function register(method: Method, run: Handler) {
@@ -153,16 +167,18 @@ app
             return picked.canceled ? undefined : picked.filePaths[0];
           },
           async confirm(message, detail) {
-            const answer = await dialog.showMessageBox(win, {
-              type: "warning",
-              message: prompt(event, message),
-              detail,
-              buttons: ["Cancel", "Move folder"],
-              defaultId: 0,
-              cancelId: 0,
+            return ask(agents.gate, event, message, detail, async () => {
+              const answer = await dialog.showMessageBox(win, {
+                type: "warning",
+                message: prompt(event, message),
+                detail,
+                buttons: ["Cancel", "Move folder"],
+                defaultId: 0,
+                cancelId: 0,
+              });
+              event.authorize();
+              return answer.response === 1;
             });
-            event.authorize();
-            return answer.response === 1;
           },
         });
       } finally {
@@ -186,16 +202,18 @@ app
           return result.canceled ? undefined : result.filePaths[0];
         },
         async confirm(detail) {
-          const choice = await dialog.showMessageBox(win, {
-            type: "question",
-            message: prompt(event, "Application shortcut"),
-            detail,
-            buttons: ["Cancel", "Confirm"],
-            defaultId: 0,
-            cancelId: 0,
+          return ask(agents.gate, event, "Application shortcut", detail, async () => {
+            const choice = await dialog.showMessageBox(win, {
+              type: "question",
+              message: prompt(event, "Application shortcut"),
+              detail,
+              buttons: ["Cancel", "Confirm"],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            event.authorize();
+            return choice.response === 1;
           });
-          event.authorize();
-          return choice.response === 1;
         },
       });
     });
@@ -212,17 +230,19 @@ app
           store.writeOperations(id, data, expected, updated);
         },
         approve: async (detail) => {
-          if (smoke) return false;
-          const result = await dialog.showMessageBox(win, {
-            type: "question",
-            message: prompt(event, "Approve this operation once?"),
-            detail,
-            buttons: ["Cancel", "Approve"],
-            defaultId: 0,
-            cancelId: 0,
+          return ask(agents.gate, event, "Approve this operation once?", detail, async () => {
+            if (smoke) return false;
+            const result = await dialog.showMessageBox(win, {
+              type: "question",
+              message: prompt(event, "Approve this operation once?"),
+              detail,
+              buttons: ["Cancel", "Approve"],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            event.authorize();
+            return result.response === 1;
           });
-          event.authorize();
-          return result.response === 1;
         },
       });
     });
@@ -278,17 +298,19 @@ app
             return selected.canceled ? undefined : selected.filePaths[0];
           },
           async confirm(message, detail) {
-            if (smoke) return false;
-            const result = await dialog.showMessageBox(win, {
-              type: "question",
-              message: prompt(event, message),
-              detail,
-              buttons: ["Cancel", "Confirm"],
-              defaultId: 0,
-              cancelId: 0,
+            return ask(agents.gate, event, message, detail, async () => {
+              if (smoke) return false;
+              const result = await dialog.showMessageBox(win, {
+                type: "question",
+                message: prompt(event, message),
+                detail,
+                buttons: ["Cancel", "Confirm"],
+                defaultId: 0,
+                cancelId: 0,
+              });
+              event.authorize();
+              return result.response === 1;
             });
-            event.authorize();
-            return result.response === 1;
           },
         });
       } finally {
@@ -408,16 +430,18 @@ app
           store,
           args[0],
           async (detail) => {
-            const answer = await dialog.showMessageBox(win, {
-              type: "question",
-              message: prompt(event, "Run this file check once?"),
-              detail,
-              buttons: ["Cancel", "Run once"],
-              defaultId: 0,
-              cancelId: 0,
+            return ask(agents.gate, event, "Run this file check once?", detail, async () => {
+              const answer = await dialog.showMessageBox(win, {
+                type: "question",
+                message: prompt(event, "Run this file check once?"),
+                detail,
+                buttons: ["Cancel", "Run once"],
+                defaultId: 0,
+                cancelId: 0,
+              });
+              event.authorize();
+              return answer.response === 1;
             });
-            event.authorize();
-            return answer.response === 1;
           },
           execute,
           undefined,
@@ -453,16 +477,18 @@ app
           return picked.canceled ? undefined : picked.filePaths[0];
         },
         async confirm(message, detail) {
-          const result = await dialog.showMessageBox(win, {
-            type: "question",
-            message: prompt(event, message),
-            detail,
-            buttons: ["Cancel", "Confirm"],
-            defaultId: 0,
-            cancelId: 0,
+          return ask(agents.gate, event, message, detail, async () => {
+            const result = await dialog.showMessageBox(win, {
+              type: "question",
+              message: prompt(event, message),
+              detail,
+              buttons: ["Cancel", "Confirm"],
+              defaultId: 0,
+              cancelId: 0,
+            });
+            event.authorize();
+            return result.response === 1;
           });
-          event.authorize();
-          return result.response === 1;
         },
       });
     });
@@ -476,8 +502,34 @@ app
       },
       Date.now,
       (id) => scans.delete(id),
+      // Agent requests for gated actions wait here, in memory only (ADR 0032).
+      new Gate(Date.now, (request) => {
+        if (smoke || !Notification.isSupported()) return;
+        new Notification({
+          title: "Project Hub",
+          body: `${request.agent} is waiting for you: ${request.message}`.slice(0, 200),
+        }).show();
+      }),
     );
-    const endSessions = () => agents.close();
+    // Exit ends every held request; revocation ends a grant's own in Sessions.close.
+    const endSessions = () => {
+      agents.gate.close();
+      agents.close();
+    };
+    ipcMain.handle("portfolio:inbox", async (event, ...args) => {
+      authorize(event);
+      const parsed = inboxRequest.safeParse(args[0]);
+      if (args.length !== 1 || !parsed.success) throw Error("Invalid request");
+      const request = parsed.data;
+      const outcome =
+        request.type === "approve"
+          ? await agents.gate.approve(request.id)
+          : request.type === "deny"
+            ? agents.gate.deny(request.id, request.comment)
+            : undefined;
+      authorize(event);
+      return { state: { pending: agents.gate.list() }, ...(outcome ? { outcome } : {}) };
+    });
     win.once("closed", endSessions);
     win.webContents.on("render-process-gone", endSessions);
     app.once("will-quit", endSessions);
@@ -580,7 +632,38 @@ app
         operation: "desktop",
         payload: { method: "preferences" },
       });
+      // Owner inbox (ADR 0032): a held request lists, denies with a comment, and expires on revoke.
+      const held = agents.gate.hold(
+        {
+          client: synthetic.id,
+          agent: "Smoke",
+          action: "destinations · move",
+          message: "Move folder?",
+          detail: "Synthetic",
+        },
+        async () => false,
+      );
+      const inboxed = await win.webContents.executeJavaScript(
+        `(async()=>{const a=await window.portfolio.inbox({type:"list"})
+        if(a.state.pending.length!==1||a.state.pending[0].agent!=="Smoke")return false
+        const b=await window.portfolio.inbox({type:"deny",id:a.state.pending[0].id,comment:"Not now"})
+        if(b.outcome!=="denied"||b.state.pending.length)return false
+        return window.portfolio.inbox({type:"approve",id:"x"}).then(()=>false,()=>true)})()`,
+      );
+      const denied = await held;
+      const later = agents.gate.hold(
+        { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
+        async () => false,
+      );
       agents.close();
+      const revoked = await later;
+      if (
+        !inboxed ||
+        denied.decision !== "denied" ||
+        denied.comment !== "Not now" ||
+        revoked.decision !== "expired"
+      )
+        throw Error("Inbox smoke failed");
       if (
         !agentResult ||
         typeof agentResult !== "object" ||

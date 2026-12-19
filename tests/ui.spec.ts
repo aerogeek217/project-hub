@@ -2379,3 +2379,274 @@ test("card densities, status board and bulk changes save each project with a rev
   await bulk.getByRole("button", { name: "Clear selection" }).click();
   await expect(bulk).toHaveCount(0);
 });
+
+test("inbox gathers held agent requests, reviews, handoffs and revisits with keys (B34)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const at = new Date(2026, 2, 14, 12);
+  const iso = (minutes: number) => new Date(at.getTime() + minutes * 60_000).toISOString();
+  type Raw = {
+    id: string;
+    title: string;
+    revision: number;
+    fields: Record<string, unknown>;
+    history: Record<string, unknown>[];
+    [k: string]: unknown;
+  };
+  const make = (title: string, over: Record<string, unknown> = {}): Raw => {
+    const fields = { title, status: "Active", key: title.slice(0, 2).toUpperCase(), ...over };
+    return {
+      ...fields,
+      fields,
+      id: crypto.randomUUID(),
+      revision: 1,
+      locations: [],
+      history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: iso(-600) }],
+    };
+  };
+  const item = (title: string, over: Record<string, unknown> = {}) => ({
+    kind: "Issue",
+    title,
+    description: "",
+    parent: null,
+    milestone: null,
+    dependencies: [],
+    lane: "Now",
+    stage: "To do",
+    start: null,
+    due: null,
+    assignee: null,
+    worker: null,
+    reviewer: null,
+    id: crypto.randomUUID(),
+    revision: 1,
+    lease: null,
+    ...over,
+  });
+  const add = (p: Raw, work: Record<string, unknown>, minutes: number): Raw => {
+    const revision = p.revision + 1;
+    const w = work.item ? { ...work, item: { ...(work.item as object), revision } } : work;
+    return {
+      ...p,
+      revision,
+      history: [
+        ...p.history,
+        { revision, at: iso(minutes), actor: "Owner", before: p.fields, after: p.fields, work: w },
+      ],
+    };
+  };
+  const agent = { kind: "Agent", name: "Builder" };
+  const filter = item("Filter sweep", { reviewer: { kind: "Human", name: "Owner" } });
+  let synth = add(make("Synth"), { type: "create", item: filter }, -60);
+  synth = add(
+    synth,
+    {
+      type: "review",
+      item: {
+        ...filter,
+        stage: "Review",
+        worker: agent,
+        lease: { client: "agent", until: iso(20) },
+      },
+      note: "Ready: resonance fixed",
+    },
+    -10,
+  );
+  const wire = item("Wire switch");
+  let lamp = add(make("Lamp"), { type: "create", item: wire }, -90);
+  lamp = add(
+    lamp,
+    {
+      type: "handoff",
+      item: { ...wire, stage: "Doing", worker: { kind: "Human", name: "Mika" } },
+      note: "Needs a soldering iron",
+    },
+    -30,
+  );
+  const desk = make("Desk", { revisitDate: "2026-03-14", nextAction: "Order bulbs" });
+  const projects = [synth, lamp, desk].map(({ fields: _f, ...p }) => p);
+  const pending = [
+    {
+      id: crypto.randomUUID(),
+      agent: "Builder",
+      action: "destinations · move",
+      message: "Move this folder to Archive?",
+      detail: "From D:\\Work\\Lamp\nTo F:\\Archive\\Lamp",
+      projectId: lamp.id,
+      project: "Lamp",
+      created: at.getTime() - 3 * 60_000,
+      expires: at.getTime() + 7 * 60_000,
+      confirming: false,
+    },
+    {
+      id: crypto.randomUUID(),
+      agent: "Tester",
+      action: "launch · run",
+      message: "Run this file check once?",
+      detail: "npm test",
+      projectId: null,
+      project: null,
+      created: at.getTime() - 60_000,
+      expires: at.getTime() + 9 * 60_000,
+      confirming: false,
+    },
+  ];
+  await page.clock.install({ time: at });
+  await page.addInitScript(
+    ({ projects, prefs, pending, fields }) => {
+      const calls: unknown[] = [];
+      let held = [...pending];
+      let prompts = 0;
+      const state = () => ({ pending: held });
+      Object.assign(window, {
+        calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          checkLocations: async () => ({}),
+          access: async () => null,
+          usage: async () => 0,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          inbox: async (req: { type: string; id?: string; comment?: string }) => {
+            calls.push(req);
+            if (req.type === "approve") {
+              // The owner cancels the first native confirmation, then confirms.
+              if (++prompts === 1) return { state: state(), outcome: "cancelled" };
+              held = held.filter((r) => r.id !== req.id);
+              return { state: state(), outcome: "approved" };
+            }
+            if (req.type === "deny") {
+              held = held.filter((r) => r.id !== req.id);
+              return { state: state(), outcome: "denied" };
+            }
+            return { state: state() };
+          },
+          work: async (cmd: {
+            projectId: string;
+            expectedRevision: number;
+            action: { type: string; date?: string; id?: string; note?: string };
+          }) => {
+            calls.push(cmd.action);
+            const p = projects.find((r) => r.id === cmd.projectId) as (typeof projects)[number];
+            if (cmd.action.type === "edit") return { ok: false, reason: "claimed" };
+            const revision = p.revision + 1;
+            const before = fields[p.id];
+            const after =
+              cmd.action.type === "snooze" ? { ...before, revisitDate: cmd.action.date } : before;
+            const last = [...p.history].reverse().find((h) => (h as { work?: unknown }).work) as {
+              work: { item: unknown };
+            };
+            const work =
+              cmd.action.type === "snooze"
+                ? { type: "snooze", date: cmd.action.date }
+                : { type: "comment", item: last.work.item, note: cmd.action.note };
+            const next = {
+              ...p,
+              ...after,
+              revision,
+              history: [
+                ...p.history,
+                { revision, at: new Date().toISOString(), actor: "Owner", before, after, work },
+              ],
+            };
+            projects.splice(projects.indexOf(p), 1, next);
+            return { ok: true, project: next };
+          },
+        },
+      });
+    },
+    {
+      projects,
+      prefs: defaults(),
+      pending,
+      fields: Object.fromEntries([synth, lamp, desk].map((p) => [p.id, p.fields])),
+    },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  const calls = () => page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
+  await page.getByRole("button", { name: "Inbox, 5 waiting" }).click();
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  const tabs = inbox.getByRole("navigation", { name: "Inbox views" });
+  await expect(tabs.getByRole("button", { name: "Approvals 2" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const rows = inbox.locator(".inbox-row");
+  const status = inbox.getByRole("status");
+  await expect(rows).toHaveCount(2);
+  await rows.first().focus();
+  const details = inbox.getByRole("complementary", { name: "Details" });
+  await expect(details).toContainText("From D:\\Work\\Lamp");
+  await expect(details).toContainText("Builder");
+  await inbox.screenshot({ path: "test-results/inbox.png" });
+
+  // a opens the native confirmation; cancelling there keeps the request waiting.
+  await page.keyboard.press("a");
+  await expect(status).toHaveText("Cancelled at the confirmation. The request is still waiting.");
+  await expect(rows).toHaveCount(2);
+  await page.keyboard.press("a");
+  await expect(status).toHaveText("Approved. The agent's request goes ahead.");
+  await expect(rows).toHaveCount(1);
+
+  // d starts a denial with an optional comment for the agent.
+  await rows.first().focus();
+  await expect(details).toContainText("npm test");
+  await page.keyboard.press("d");
+  await expect(details.getByLabel("Comment for the agent (optional)")).toBeFocused();
+  await page.keyboard.type("Use the fake runner");
+  await details.getByRole("button", { name: "Deny", exact: true }).click();
+  await expect(status).toHaveText("Denied. The agent was told.");
+  await expect(inbox).toContainText("Nothing is waiting on you here.");
+  expect((await calls()).filter((c) => (c as { type: string }).type !== "list")).toEqual([
+    { type: "approve", id: pending[0]?.id },
+    { type: "approve", id: pending[0]?.id },
+    { type: "deny", id: pending[1]?.id, comment: "Use the fake runner" },
+  ]);
+
+  // Reviews, handoffs and revisits, oldest first, with j and k.
+  await tabs.getByRole("button", { name: "All 3" }).click();
+  await expect(rows).toHaveText([
+    /Review.*Filter sweep.*SY-1.*Builder/s,
+    /Handoff.*Wire switch.*LA-1/s,
+    /Revisit.*Desk.*Order bulbs/s,
+  ]);
+  await rows.first().focus();
+  // A claimed item cannot be closed from the inbox, and the reason is given.
+  await page.keyboard.press("a");
+  await expect(status).toHaveText(
+    "An agent holds this item. Open it to release the claim, or wait for its lease to end.",
+  );
+  await page.keyboard.press("d");
+  await page.keyboard.type("Add a test");
+  await details.getByRole("button", { name: "Send back" }).click();
+  await expect(status).toHaveText("Asked for changes on SY-1.");
+  await rows.first().focus();
+  await page.keyboard.press("j");
+  await expect(rows.nth(1)).toBeFocused();
+  await expect(details).toContainText("Needs a soldering iron");
+  await page.keyboard.press("j");
+  await page.keyboard.press("k");
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press("j");
+  await page.keyboard.press("e");
+  await expect(status).toHaveText("Snoozed Desk for 7 days.");
+  await expect(rows).toHaveCount(2);
+  expect(
+    (await calls())
+      .filter((c) => !("type" in (c as object)) || (c as { type: string }).type !== "list")
+      .slice(3),
+  ).toEqual([
+    expect.objectContaining({ type: "edit", fields: expect.objectContaining({ stage: "Done" }) }),
+    expect.objectContaining({ type: "comment", note: "Changes requested: Add a test" }),
+    { type: "snooze", date: "2026-03-21" },
+  ]);
+  // Enter opens the handoff's item in its project, and Back returns to the inbox.
+  await rows.nth(1).focus();
+  await page.keyboard.press("Enter");
+  await expect(view(page)).toHaveAccessibleName("Lamp");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(inbox).toBeVisible();
+});

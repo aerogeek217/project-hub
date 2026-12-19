@@ -98,7 +98,7 @@ export type Activity = {
   action: string;
   project?: string;
   started: number;
-  status: "Running" | "Completed" | "Denied" | "Cancelled" | "Failed" | "Revoked";
+  status: "Running" | "Completed" | "Denied" | "Cancelled" | "Failed" | "Revoked" | "Expired";
 };
 export type AccessState = {
   grants: SessionInfo[];

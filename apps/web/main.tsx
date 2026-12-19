@@ -1,4 +1,4 @@
-import { Settings as Gear, ListChecks } from "lucide-react";
+import { Settings as Gear, Inbox as InboxIcon, ListChecks } from "lucide-react";
 import { useContext } from "react";
 import type { HarnessSession } from "../../packages/contracts/harness";
 import type { PlanningEntry } from "../../packages/contracts/planning";
@@ -17,6 +17,7 @@ import {
   useHoldsByProject,
   workingCount,
 } from "./Harness";
+import { Inbox, useInbox, useOwnerRows } from "./Inbox";
 import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -63,6 +64,7 @@ import "./focus.css";
 import "./shell.css";
 import "./table.css";
 import "./cards.css";
+import "./inbox.css";
 import { Boxes, Columns3, Database, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -351,6 +353,9 @@ function App() {
   const [fromSession, setFromSession] = useState<HarnessSession>();
   const activity = useActivity(page.kind === "agents");
   const harness = useHarnessSource(projects);
+  const inbox = useInbox();
+  const ownerRows = useOwnerRows(projects);
+  const inboxCount = inbox.pending.length + ownerRows.length;
   const [backup, setBackup] = useState("");
   const current =
     page.kind === "project" ? projects?.find((item) => item.id === page.id) : undefined;
@@ -531,6 +536,7 @@ function App() {
     ? [
         { label: "New project", run: () => setEditing("new") },
         { label: "Issues", run: () => nav.go({ kind: "issues" }) },
+        { label: "Inbox", run: () => nav.go({ kind: "inbox" }) },
         ...(demo ? [] : [{ label: "Agents", run: () => nav.go({ kind: "agents" }) }]),
         { label: "Discover projects", run: () => showDiscovery(true) },
         ...(entries
@@ -761,6 +767,17 @@ function App() {
                 <ListChecks size={16} />
                 Issues
               </button>
+              <button
+                className={inbox.pending.length ? "soft inbox-button wait" : "soft inbox-button"}
+                type="button"
+                aria-label={`Inbox, ${inboxCount} waiting`}
+                onClick={() =>
+                  nav.go({ kind: "inbox", tab: inbox.pending.length ? "approvals" : "all" })
+                }
+              >
+                <InboxIcon size={16} />
+                Inbox <span>{inboxCount}</span>
+              </button>
               {!demo && <AgentButton activity={activity} open={() => nav.go({ kind: "agents" })} />}
               {!demo && (
                 <Counts
@@ -855,6 +872,19 @@ function App() {
               refresh={setProjects}
               open={openProject}
               crumbs={<Crumbs path={[home]} current="Issues" back={nav.back} />}
+            />
+          ) : page.kind === "inbox" && projects ? (
+            <Inbox
+              projects={projects}
+              inbox={inbox}
+              rows={ownerRows}
+              refresh={setProjects}
+              open={(p, item) => open(p, item ? "Work" : undefined, item)}
+              openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
+              sessionsWaiting={demo ? 0 : needsYouCount(harness)}
+              tab={page.tab ?? "all"}
+              choose={(tab) => nav.replace({ kind: "inbox", tab })}
+              crumbs={<Crumbs path={[home]} current="Inbox" back={nav.back} />}
             />
           ) : page.kind === "agents" && projects ? (
             <ClientAccess
