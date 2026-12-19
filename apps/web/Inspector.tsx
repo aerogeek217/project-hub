@@ -1,11 +1,13 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import { author } from "../../packages/core";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
 import { blockedBy } from "../../packages/core/work";
 import { SessionDetails } from "./Harness";
+import { Markdown } from "./Markdown";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -129,7 +131,7 @@ export function Inspector({
           ))}
         </section>
       )}
-      {item.description && <p>{item.description}</p>}
+      {item.description && <Markdown text={item.description} />}
       <div className="pair">
         <label>
           Move to stage
@@ -309,20 +311,21 @@ export function Inspector({
         .slice()
         .reverse()
         .map(
-          ({ at, work, revision }) =>
+          ({ at, work, revision, actor, agent }) =>
             work &&
             "item" in work &&
             work.item.id === id && (
               <article key={revision}>
                 <small>
-                  v{revision} · {work.type} · {new Date(at).toLocaleString()}
+                  v{revision} · {work.type} · {author({ actor, agent })} ·{" "}
+                  {new Date(at).toLocaleString()}
                 </small>
                 <p>
                   <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} /> ·{" "}
                   <Mark rows={prefs.lanes} id={work.item.lane} />
                   {work.item.worker && ` · ${work.item.worker.name}`}
                 </p>
-                {work.note && <p>{work.note}</p>}
+                {work.note && <Markdown text={work.note} />}
                 {work.attachment && (
                   <details>
                     <summary>{work.attachment.name}</summary>

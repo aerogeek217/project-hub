@@ -58,17 +58,30 @@ import {
   status,
   watches,
 } from "./discovery";
-export const event = z.strictObject({
-  github: remote.nullable().optional(),
-  revision: z.number().int().positive(),
-  at: z.iso.datetime(),
-  launch: launchEvent.optional(),
-  work: workEvent.optional(),
-  location: locationDelta.optional(),
-  actor: z.enum(["Owner", "Migration"]),
-  before: fields.nullable(),
-  after: fields,
-});
+/** The agent a history entry is attributed to; owner and migration entries name none (B47). */
+export const agentName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+export const event = z
+  .strictObject({
+    github: remote.nullable().optional(),
+    revision: z.number().int().positive(),
+    at: z.iso.datetime(),
+    launch: launchEvent.optional(),
+    work: workEvent.optional(),
+    location: locationDelta.optional(),
+    actor: z.enum(["Owner", "Migration", "Agent"]),
+    agent: agentName.optional(),
+    before: fields.nullable(),
+    after: fields,
+  })
+  .refine((e) => (e.actor === "Agent") === (e.agent !== undefined), {
+    message: "Only agent entries name an agent",
+    path: ["agent"],
+  });
 export const project = fields.extend({
   locations: location.array().max(64).default([]),
   id: z.string().min(1),

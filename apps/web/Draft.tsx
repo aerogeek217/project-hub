@@ -13,6 +13,7 @@ import {
 import { adapters } from "../../packages/inference";
 import { demo, submit } from "./catalog";
 import { Help } from "./Help";
+import { Markdown } from "./Markdown";
 
 let used = 0;
 const holds = new Map<string, number>();
@@ -172,7 +173,7 @@ export function Draft({ project, update }: { project: Project; update: (p: Proje
           {preview.context.map((c) => (
             <article key={c.citation}>
               <small>{c.citation}</small>
-              <p>{c.text}</p>
+              <Markdown text={c.text} />
             </article>
           ))}
           <p>

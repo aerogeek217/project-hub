@@ -187,10 +187,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 16)
+    if (typeof initial === "number" && initial >= 1 && initial < 17)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 16)
+    if (typeof initial !== "number" || initial < 13 || initial > 17)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -201,7 +201,8 @@ export async function openCatalog(path: string, platform: string = process.platf
           JSON.parse(String(db.prepare("SELECT record FROM definitions WHERE id=1").get()?.record)),
         );
         db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(prefs));
-      } else if (v !== 14 && v !== 15 && v !== 16) throw Error("Unsupported catalog version");
+      } else if (v !== 14 && v !== 15 && v !== 16 && v !== 17)
+        throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
         // Schema 15: prefixes for existing projects in creation order (ADR 0029).
         for (const row of db
@@ -214,7 +215,9 @@ export async function openCatalog(path: string, platform: string = process.platf
       }
       // Schema 16 adds agent idea, accept, dismiss and Next up order events (ADR 0027).
       // No table changes: the bump makes older binaries refuse history they cannot read.
-      if (v !== 16) db.exec("PRAGMA user_version=16");
+      // Schema 17 names the agent on history entries it made (ADR 0041). Also no
+      // table changes; the bump keeps older binaries from rejecting those entries.
+      if (v !== 17) db.exec("PRAGMA user_version=17");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -456,7 +459,7 @@ export async function openCatalog(path: string, platform: string = process.platf
         });
       },
       ledger: budget(db),
-      work(input: unknown, client: string) {
+      work(input: unknown, client: string, agent?: string) {
         const cmd = workCommand.parse(input);
         const payload = JSON.stringify([client, cmd]);
         return transaction(db, () => {
@@ -466,7 +469,7 @@ export async function openCatalog(path: string, platform: string = process.platf
           if (!current) throw new Conflict();
           if (cmd.action.type === "create" || cmd.action.type === "edit")
             checkItem(readPreferences(), cmd.action.fields);
-          const next = applyWork(current, cmd, client, new Date());
+          const next = applyWork(current, cmd, client, new Date(), agent);
           persist(db, next, cmd.requestId, payload);
           return next;
         });
@@ -500,7 +503,7 @@ export async function openCatalog(path: string, platform: string = process.platf
         if (!db.prepare("SELECT 1 FROM project WHERE id=? AND cover=?").get(id, key)) return null;
         return readCover(path, key);
       },
-      save(input: unknown, jpeg?: string) {
+      save(input: unknown, jpeg?: string, agent?: string) {
         const command = change.parse(input);
         const payload = JSON.stringify(command);
         return transaction(db, () => {
@@ -524,6 +527,7 @@ export async function openCatalog(path: string, platform: string = process.platf
             command,
             randomUUID(),
             new Date().toISOString(),
+            agent,
           );
           persist(db, next, command.requestId, payload);
           if (jpeg !== undefined) writeCover(path, next.cover, jpeg);

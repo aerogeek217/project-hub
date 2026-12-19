@@ -274,6 +274,11 @@ export function ClientAccess({
               apply.
             </small>
           )}
+          <p className="note choose-one">
+            Connected agents get Hub's workflow guide and live project data when they connect, so
+            they don't need the context folder in Settings. Use that folder only for agents that
+            can't connect. You'll generally use one or the other.
+          </p>
           {mode === "remember" && (
             <small>
               For Claude, Codex and other desktop apps. Hub keeps the grant in a private file and

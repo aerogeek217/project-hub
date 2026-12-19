@@ -71,13 +71,14 @@ import { Boxes, Columns3, Database, LayoutGrid, List, Plus, Search } from "lucid
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
-import { type Facets, indexPortfolio } from "../../packages/core";
+import { author, type Facets, indexPortfolio } from "../../packages/core";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { Artwork } from "./Artwork";
 import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
 import { Locations } from "./Locations";
+import { Markdown } from "./Markdown";
 
 function Detail({
   project,
@@ -180,7 +181,11 @@ function Detail({
               </span>
             </small>
             <h2>{project.title}</h2>
-            <p>{project.brief || "No status brief yet."}</p>
+            {project.brief ? (
+              <Markdown className="brief" text={project.brief} />
+            ) : (
+              <p>No status brief yet.</p>
+            )}
             {project.tags.length > 0 && (
               <p className="classification">
                 {project.tags.map((id) => (
@@ -192,7 +197,7 @@ function Detail({
             )}
             {project.nextAction && (
               <p>
-                <b>Next action</b> {project.nextAction}
+                <b>Next action</b> <Markdown inline text={project.nextAction} />
               </p>
             )}
             {project.resumeConditions && (
@@ -252,7 +257,7 @@ function Detail({
                   .map((item) => (
                     <article key={item.revision}>
                       <small>
-                        {item.actor} · {new Date(item.at).toLocaleString()} · v{item.revision}
+                        {author(item)} · {new Date(item.at).toLocaleString()} · v{item.revision}
                       </small>
                       {item.github !== undefined && (
                         <p>{item.github ? `GitHub · ${item.github.repo}` : "GitHub unlinked"}</p>

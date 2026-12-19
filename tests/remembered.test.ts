@@ -8,6 +8,7 @@ import { afterEach, expect, test } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import { rememberedApps } from "../apps/desktop/remembered";
 import { connectSetup, grantFileName } from "../packages/core/connect";
+import { agentGuide } from "../packages/core/guide";
 import { openCatalog } from "../packages/sqlite";
 
 /* Synthetic catalog, temporary profile and a locally built client only (ADR 0038). */
@@ -137,11 +138,13 @@ test("a remembered app reconnects after a restart with the same setup, until rev
       );
       await exit;
       expect(out).not.toContain(r.secret);
-      const reply = out
+      const lines = out
         .trim()
         .split("\n")
-        .map((l) => JSON.parse(l))
-        .find((m) => m.id === 2);
+        .map((l) => JSON.parse(l));
+      // Every connection starts with the workflow guide (ADR 0039).
+      expect(lines.find((m) => m.id === 1)?.result.instructions).toBe(agentGuide);
+      const reply = lines.find((m) => m.id === 2);
       return JSON.parse(reply.result.content[0].text);
     }
 
@@ -155,6 +158,7 @@ test("a remembered app reconnects after a restart with the same setup, until rev
       ok: true,
       projects: [{ id: p.id, title: "Pocket Synth" }],
     });
+    expect(await call("standard", {})).toMatchObject({ ok: true, standard: agentGuide });
     // The same ID holds a claim across the restart.
     const created = await call("issue", {
       projectId: p.id,

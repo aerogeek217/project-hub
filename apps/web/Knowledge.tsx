@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { type DocumentEntry, topics } from "../../packages/contracts/work";
+import { author } from "../../packages/core";
+import { Markdown } from "./Markdown";
 import type { Send } from "./WorkForm";
 
 type Entry = Project["history"][number];
@@ -26,7 +28,7 @@ function Source({ entry }: { entry?: Entry }) {
         Source · v{entry.revision} · {summary(entry)}
       </summary>
       <small>
-        {entry.actor} · {new Date(entry.at).toLocaleString()}
+        {author(entry)} · {new Date(entry.at).toLocaleString()}
       </small>
       <p>
         {w?.type === "document"
@@ -168,14 +170,14 @@ export function Knowledge({
               </button>
             </div>
             <h2>{doc.title}</h2>
-            <p>{doc.body}</p>
+            <Markdown text={doc.body} />
             <Source entry={history.find((e) => e.revision === doc.source)} />
             <h3>Document activity</h3>
             {history
               .filter((e) => e.work?.type === "document" && e.work.document.id === doc.id)
               .map((e) => (
                 <p key={e.revision}>
-                  v{e.revision} · {e.actor} · {new Date(e.at).toLocaleString()}
+                  v{e.revision} · {author(e)} · {new Date(e.at).toLocaleString()}
                 </p>
               ))}
             <details>
@@ -189,7 +191,7 @@ export function Knowledge({
                       <b>
                         v{revision} · {w.document.title}
                       </b>
-                      <p>{w.document.body}</p>
+                      <Markdown text={w.document.body} />
                       <Source entry={history.find((e) => e.revision === w.document.source)} />
                     </article>
                   ),

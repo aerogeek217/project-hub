@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { localDay, revisit } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
+import { Markdown } from "./Markdown";
 import { Config } from "./Settings";
 export function Queue({
   projects,
@@ -58,7 +59,7 @@ export function Queue({
               {reason} · {date ?? "No activity"}
             </small>
             <b>{project.title}</b>
-            {project.nextAction && <span>{project.nextAction}</span>}
+            {project.nextAction && <Markdown inline text={project.nextAction} />}
           </button>
           <button
             type="button"

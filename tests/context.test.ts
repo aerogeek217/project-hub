@@ -22,6 +22,7 @@ import {
   noteTarget,
   syncedService,
 } from "../packages/core/context";
+import { agentGuide, organization, ownerSees, rules, tools } from "../packages/core/guide";
 import { workspace } from "../packages/core/work";
 import { writeContext } from "../packages/platform/contextFolder";
 import { openCatalog } from "../packages/sqlite";
@@ -425,4 +426,19 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
   } finally {
     db.close();
   }
+});
+
+test("connected agents get the same workflow guide the folder's README carries (B45)", () => {
+  const readme = contextPages([], { now: new Date(2026, 11, 19) }).get("README.md") ?? "";
+  for (const part of [organization, tools, rules, ownerSees]) {
+    expect(readme).toContain(part);
+    expect(agentGuide).toContain(part);
+  }
+  expect(agentGuide.startsWith("# Working with Project Hub")).toBe(true);
+  expect(agentGuide).toContain("You do not need Hub's context folder");
+  expect(agentGuide).toContain("Only the owner marks Done");
+  // The folder-only parts stay out of what connected agents read.
+  expect(agentGuide).not.toContain("handoffs/");
+  expect(agentGuide).not.toContain("NOW.md");
+  expect(readme).toContain("Hub sends you this same workflow guide");
 });
