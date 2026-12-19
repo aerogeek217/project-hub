@@ -1,4 +1,12 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -106,9 +114,9 @@ test("a macOS app bundle is pinned by its executables and opened through Launch 
     expect(added.status).toBe("ok");
     const entry = added.items[0];
     // Case and Unicode variants of the same path are the same shortcut on macOS.
-    // Linux is case-sensitive, so both copies really exist here.
+    // On case-sensitive Linux both copies really exist; on APFS the variant names the same bundle.
     picked = app.replace("Tool Name", "TOOL NAME");
-    cpSync(app, picked, { recursive: true });
+    if (!existsSync(picked)) cpSync(app, picked, { recursive: true });
     expect((await send({ type: "add" })).status).toBe("unavailable");
     picked = join(dir, "Other.app");
     cpSync(app, picked, { recursive: true });

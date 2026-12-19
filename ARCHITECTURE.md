@@ -18,7 +18,7 @@ Keep vertical slices small. Add these packages at the first consumer.
 
 | Boundary | Owns | Forbidden shortcut |
 |---|---|---|
-| platform | Windows paths, file identity, clocks, shell launch, credential vault | Concatenating a shell command in React |
+| platform | Windows and macOS paths, file identity, clocks, shell launch, credential vault | Concatenating a shell command in React |
 | integrations | Read-only Git and Octokit adapters, import normalization | Running hooks or feeding remote text into policy |
 | inference | Provider adapters, context selection, usage reservation and reconciliation | Provider-specific persisted business types |
 | tools | Registry, approval verifier, restricted child processes, validation | Executing a manifest on discovery |

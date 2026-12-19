@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -724,7 +724,8 @@ app
         !agentResult.ok
       )
         throw Error("Agent bridge smoke failed");
-      const fixture = mkdtempSync(join(tmpdir(), "Project Hub smoke "));
+      // macOS temp folders sit under the /var symbolic link, which location checks refuse.
+      const fixture = realpathSync(mkdtempSync(join(tmpdir(), "Project Hub smoke ")));
       let checked = false;
       try {
         writeFileSync(join(fixture, "sample.txt"), "test");
