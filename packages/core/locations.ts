@@ -7,6 +7,7 @@ import {
   location,
 } from "../contracts/locations";
 import { Conflict, details } from "./index";
+import { foldPath } from "./paths";
 
 export function sameDirectory(left: Location, right: Location) {
   return (
@@ -15,10 +16,7 @@ export function sameDirectory(left: Location, right: Location) {
 }
 export function duplicate(a: Location, b: Location) {
   if (a.platform !== b.platform) return false;
-  return (
-    sameDirectory(a, b) ||
-    (a.platform === "win32" ? a.path.toLowerCase() === b.path.toLowerCase() : a.path === b.path)
-  );
+  return sameDirectory(a, b) || foldPath(a.path, a.platform) === foldPath(b.path, b.platform);
 }
 export function previousLocation(current: Project | undefined, action: LocationAction) {
   if (!current || current.id !== action.projectId || current.revision !== action.expectedRevision)
@@ -73,6 +71,6 @@ export function applyLocation(
 export function locationKeys(r: Pick<Location, "platform" | "path" | "device" | "fileId">) {
   return [
     JSON.stringify([r.platform, r.device, r.fileId]),
-    JSON.stringify([r.platform, r.platform === "win32" ? r.path.toLowerCase() : r.path]),
+    JSON.stringify([r.platform, foldPath(r.path, r.platform)]),
   ] as const;
 }

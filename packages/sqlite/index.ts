@@ -173,10 +173,18 @@ function migrate(db: DatabaseSync, version: number) {
   )
     throw Error("Migration failed");
 }
-export async function openCatalog(path: string) {
+/**
+ * On macOS, fsync leaves writes in the drive's cache; F_FULLFSYNC flushes them
+ * (ADR 0034). Other platforms keep SQLite's defaults.
+ */
+export function durability(db: DatabaseSync, platform: string) {
+  if (platform === "darwin") db.exec("PRAGMA fullfsync=ON; PRAGMA checkpoint_fullfsync=ON");
+}
+export async function openCatalog(path: string, platform: string = process.platform) {
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
+    durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
     if (typeof initial === "number" && initial >= 1 && initial < 16)

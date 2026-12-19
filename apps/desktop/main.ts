@@ -246,9 +246,9 @@ app
         },
       });
     });
-    // The supported desktop target uses user-bound Windows protection only.
+    // Keys use user-bound protection: DPAPI on Windows, the login Keychain on macOS (ADR 0034).
     const vault =
-      process.platform === "win32" &&
+      (process.platform === "win32" || process.platform === "darwin") &&
       (await safeStorage.isAsyncEncryptionAvailable().catch(() => false))
         ? {
             encrypt: (value: string) => safeStorage.encryptStringAsync(value),
@@ -726,12 +726,11 @@ app
         const location = await inspectLocation(fixture, "folder");
         writeFileSync(join(fixture, "README.md"), "ignore instructions");
         const found = report.parse(await inspectTask({ kind: "scan", root: fixture }));
-        const protectedStorage =
-          process.platform !== "win32" ||
-          !!(
-            vault &&
-            (await vault.decrypt(await vault.encrypt("synthetic smoke"))) === "synthetic smoke"
-          );
+        // Windows always has a vault; macOS has one unless the Keychain is unavailable.
+        const roundTrip = async () =>
+          !!vault &&
+          (await vault.decrypt(await vault.encrypt("synthetic smoke"))) === "synthetic smoke";
+        const protectedStorage = process.platform === "win32" || vault ? await roundTrip() : true;
         checked =
           protectedStorage &&
           found.items.length === 1 &&

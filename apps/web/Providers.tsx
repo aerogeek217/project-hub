@@ -21,7 +21,7 @@ export function Providers() {
             : cmd.action === "removeKey"
               ? "Key removed."
               : cmd.action === "storeKey"
-                ? "Key saved for this Windows user."
+                ? "Key saved for this user account."
                 : "Provider settings saved.",
         );
     } else if (result.kind === "error") {
@@ -194,7 +194,7 @@ export function Providers() {
         ))}
         <small>
           {secure
-            ? "Keys are encrypted for this Windows user."
+            ? "Keys are encrypted for this user account."
             : "Secure storage unavailable. Only one-time clipboard use is supported."}{" "}
           Without a saved key, copy a key for each request. Turn off clipboard history and sync
           before copying. Tests check model access without sending project data.
