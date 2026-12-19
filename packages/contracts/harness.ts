@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { answeringState } from "./approvals";
 
 /**
  * Read-only harness sessions (ADR 0028). Hub reads Agent Lookout's loopback
@@ -182,6 +183,8 @@ export const harnessState = z.strictObject({
   sessions: harnessSession.array(),
   links: harnessLinks,
   local: localHarness,
+  /** Answering Claude Code permission requests (ADR 0036); absent where unavailable. */
+  answering: answeringState.optional(),
 });
 export type HarnessState = z.infer<typeof harnessState>;
 
@@ -192,6 +195,8 @@ export const harnessRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("configure"), enabled: z.boolean(), port: harnessPort }),
   /** Read Claude Code and Codex on this computer, or stop; also answers the notice (ADR 0035). */
   z.strictObject({ type: z.literal("local"), enabled: z.boolean() }),
+  /** Open or close the approval channel for Claude Code's hook (ADR 0036). */
+  z.strictObject({ type: z.literal("answering"), enabled: z.boolean() }),
   z.strictObject({
     type: z.literal("link"),
     sessionId: harnessSessionId,

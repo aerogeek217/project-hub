@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import type { AnsweringState } from "../../packages/contracts/approvals";
 import {
   defaultHarnessPort,
   type HarnessLink,
@@ -45,6 +46,8 @@ export type HarnessOptions = {
   now?: () => number;
   /** The built-in reader for Claude Code and Codex on this computer (ADR 0035). */
   local?: LocalReader;
+  /** Answering Claude Code permission requests (ADR 0036). */
+  answering?: { state(): AnsweringState; set(on: boolean): Promise<AnsweringState> };
 };
 
 /**
@@ -93,6 +96,7 @@ export function harnessSource(o: HarnessOptions) {
           : {}),
         folders,
       },
+      ...(o.answering ? { answering: o.answering.state() } : {}),
     };
   };
   const live = () => config.enabled || local.enabled;
@@ -172,6 +176,11 @@ export function harnessSource(o: HarnessOptions) {
       if (cmd.type === "refresh") {
         // One poll, shared with any poll already running; never a second loop.
         if (live()) await tick();
+        return state();
+      }
+      if (cmd.type === "answering") {
+        if (!o.answering) throw Error("Unavailable");
+        await o.answering.set(cmd.enabled);
         return state();
       }
       if (cmd.type === "local") {

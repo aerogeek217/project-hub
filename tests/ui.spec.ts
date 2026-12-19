@@ -1739,6 +1739,18 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
           decided: false,
           folders: { claude: "/home/owner/.claude", codex: "/home/owner/.codex" },
         },
+        answering: {
+          enabled: false,
+          listening: false,
+          install: [
+            "claude plugin marketplace add '/home/owner/Project Hub/claude-plugin'",
+            "claude plugin install project-hub@project-hub",
+          ],
+          uninstall: [
+            "claude plugin uninstall project-hub@project-hub",
+            "claude plugin marketplace remove project-hub",
+          ],
+        },
       };
       const calls: string[] = [];
       const saved: unknown[] = [];
@@ -1872,6 +1884,12 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
                 ),
               ];
             }
+            if (cmd.type === "answering" && state.answering)
+              state.answering = {
+                ...state.answering,
+                enabled: cmd.enabled,
+                listening: cmd.enabled,
+              };
             if (cmd.type === "refresh") state.checkedAt = now + 1000;
             if (cmd.type === "link") {
               if (cmd.link) state.links[cmd.sessionId] = cmd.link;
@@ -1903,7 +1921,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await sources.getByRole("checkbox", { name: "Read Agent Lookout" }).check();
   await expect(sources).toContainText("Agent Lookout 0.2.32 · port 4777");
   await sources.getByRole("button", { name: "Read now" }).click();
-  await expect(sources.getByRole("status")).toHaveText("Read just now.");
+  await expect(sources.getByText("Read just now.")).toBeVisible();
   const box = sources.getByRole("article", { name: "build-box · Codex" });
   await expect(box).toContainText("stale");
   await expect(box).toContainText("Read over SSH at 10:02");
@@ -1922,6 +1940,16 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
     "Reads /home/owner/.claude",
   );
   await expect(caps.getByRole("row").filter({ hasText: "Claude Code" })).toHaveCount(1);
+  // B41: answering shows the plugin commands to copy; Hub never runs them.
+  const answers = sources.getByRole("region", { name: "Permission requests" });
+  await expect(answers.getByLabel("Install commands", { exact: true })).toHaveCount(0);
+  await answers
+    .getByRole("checkbox", { name: "Answer Claude Code permission requests from the inbox" })
+    .check();
+  await expect(answers.getByLabel("Install commands", { exact: true })).toContainText(
+    "claude plugin install project-hub@project-hub",
+  );
+  await expect(answers).toContainText("Listening while Hub is open.");
   await page.screenshot({ path: "test-results/sources.png" });
 
   // B31 Sessions: Needs you, then quiet sources labelled as unable to report waits, then the table.
@@ -1972,7 +2000,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
     await page.evaluate(() => [
       ...new Set((window as unknown as { harnessCalls: string[] }).harnessCalls),
     ]),
-  ).toEqual(["status", "local", "configure", "refresh", "link"]);
+  ).toEqual(["status", "local", "configure", "refresh", "answering", "link"]);
   await details.getByRole("button", { name: "Open project" }).click();
   await expect(view(page)).toHaveAccessibleName("Tuner idea");
   await view(page).locator(".crumbs").getByRole("button", { name: "Back" }).click();

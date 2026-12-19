@@ -377,3 +377,37 @@ export function localReader(o: LocalReaderOptions = {}): LocalReader {
     },
   };
 }
+
+/**
+ * One Claude Code session's registry entry, read fresh, for the approval
+ * checks of ADR 0036: whether it waits for permission, and since when.
+ */
+export async function claudeEntry(
+  claudeHome: string,
+  sessionId: string,
+  o: { alive?: (pid: number) => boolean; now?: () => number } = {},
+): Promise<HarnessSession | null> {
+  const dir = join(claudeHome, "sessions");
+  const alive = o.alive ?? processAlive;
+  const t = (o.now ?? Date.now)();
+  let entries: Dirent[];
+  try {
+    entries = await list(dir);
+  } catch {
+    return null;
+  }
+  const want = `${claudeSourceId}:${sessionId}`;
+  for (const e of entries
+    .filter((d) => d.isFile() && d.name.endsWith(".json"))
+    .slice(0, claudeEntriesPerPoll)) {
+    try {
+      const piece = await readPiece(join(dir, e.name), claudeEntryLimit, { all: true });
+      if (!piece?.text.includes(sessionId)) continue;
+      const raw: unknown = JSON.parse(piece.text);
+      const pid = (raw as { pid?: unknown })?.pid;
+      const session = claudeSession(raw, typeof pid === "number" && alive(pid), t);
+      if (session?.id === want) return session;
+    } catch {}
+  }
+  return null;
+}

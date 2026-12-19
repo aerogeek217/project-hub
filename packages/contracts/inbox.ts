@@ -15,7 +15,8 @@ export const pendingRequest = z.strictObject({
   agent: line(80),
   action: line(120),
   message: line(500),
-  detail: z.string().max(4000),
+  /** Up to 16 KiB of a harness request's input, with a short header (ADR 0036). */
+  detail: z.string().max(20_000),
   projectId: z.string().max(80).nullable(),
   project: line(160).nullable(),
   created: z.number().int().nonnegative(),

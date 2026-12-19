@@ -23,6 +23,7 @@ import { operationRequest } from "../../packages/contracts/operations";
 import { type PlanningResult, planningCommand } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
+import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
 import { PrefixTaken } from "../../packages/core/keys";
@@ -32,12 +33,13 @@ import { WorkError, workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
-import { localReader } from "../../packages/platform/localSessions";
+import { claudeEntry, localFolders, localReader } from "../../packages/platform/localSessions";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
 import { ask, type Caller, type Handler, Sessions } from "./agents";
+import { approvalDesk } from "./approvals";
 import { discoverySession, inspectTask } from "./discovery";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
@@ -131,12 +133,53 @@ app
       if (args.length) throw Error("Invalid request");
       return list(store);
     });
+    // Agent requests for gated actions wait here, in memory only (ADR 0032).
+    const gate = new Gate(Date.now, (request) => {
+      if (smoke || !Notification.isSupported()) return;
+      new Notification({
+        title: "Project Hub",
+        body: `${request.agent} is waiting for you: ${request.message}`.slice(0, 200),
+      }).show();
+    });
+    // Claude Code permission requests join the same inbox (ADR 0036). Off until turned on.
+    const claudeHome = localFolders().claude;
+    const answering = approvalDesk({
+      profile,
+      gate,
+      readOnly: smoke,
+      executable: process.execPath,
+      script: join(app.isPackaged ? process.resourcesPath : __dirname, "hook.cjs"),
+      entry: (id) => claudeEntry(claudeHome, id),
+      link: (session) => {
+        const link = linkSessions([session], list(store).projects, {}, process.platform).get(
+          session.id,
+        );
+        const p = link && store.get(link.projectId);
+        return p ? { projectId: p.id, project: p.title } : null;
+      },
+      confirm: async ({ action, message, detail }) => {
+        if (smoke || win.isDestroyed()) return false;
+        const result = await dialog.showMessageBox(win, {
+          type: "warning",
+          message: `Allow Claude Code to use ${action}?`,
+          detail: `${message}\n\n${detail}`.slice(0, 4000),
+          buttons: ["Cancel", "Allow"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        return result.response === 1;
+      },
+    });
+    await answering.open();
+    win.once("closed", () => answering.close());
+    app.once("will-quit", () => answering.close());
     // Read-only harness sessions (ADR 0028). Not a client method: agents never reach it.
     const harness = harnessSource({
       profile,
       platform: process.platform,
       readOnly: smoke,
       local: localReader(),
+      answering,
       valid: ({ projectId, itemId }) => {
         const p = store.get(projectId);
         return !!p && (!itemId || workspace(p).items.has(itemId));
@@ -509,14 +552,7 @@ app
       },
       Date.now,
       (id) => scans.delete(id),
-      // Agent requests for gated actions wait here, in memory only (ADR 0032).
-      new Gate(Date.now, (request) => {
-        if (smoke || !Notification.isSupported()) return;
-        new Notification({
-          title: "Project Hub",
-          body: `${request.agent} is waiting for you: ${request.message}`.slice(0, 200),
-        }).show();
-      }),
+      gate,
     );
     // Exit ends every held request; revocation ends a grant's own in Sessions.close.
     const endSessions = () => {

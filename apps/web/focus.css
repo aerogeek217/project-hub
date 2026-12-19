@@ -161,6 +161,9 @@ button.item-row:hover{background:#f1f5f3}
 .local-sources{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .local-sources li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px}
 .local-sources small{color:#5b6b64;overflow-wrap:anywhere}
+.answering{display:flex;flex-direction:column;gap:6px}
+.answering h3{margin:14px 0 2px}
+.answering .commands{margin:0;padding:8px 10px;background:#f4f6f5;border:1px solid #e3e9e6;border-radius:6px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .capabilities td small,.capabilities th small{display:block;color:#5b6965;font-weight:400}
 .capabilities [data-level=yes]{color:#155747;font-weight:600}
 .capabilities [data-level=no],.capabilities [data-level=partly]{color:#8a4b14}

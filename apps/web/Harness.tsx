@@ -447,6 +447,62 @@ export function SessionsView({
 }
 
 /**
+ * Answering Claude Code permission requests (ADR 0036). Hub shows the plugin
+ * commands to copy; it never runs them.
+ */
+function Answering({ answering }: { answering: NonNullable<HarnessState["answering"]> }) {
+  const { message, busy, send } = useSend();
+  return (
+    <section className="answering" aria-label="Permission requests">
+      <h3>
+        Permission requests{" "}
+        <Help label="About permission requests">
+          With the Project Hub plugin installed in Claude Code, each permission request also waits
+          in Inbox › Approvals. Allow opens a confirmation naming the command; Deny can add a note.
+          Requests stay in memory for at most nine minutes, and whichever answer comes first wins,
+          here or in Claude Code. Codex is not covered.
+        </Help>
+      </h3>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={answering.enabled}
+          disabled={busy}
+          onChange={(e) =>
+            void send(
+              { type: "answering", enabled: e.target.checked },
+              e.target.checked
+                ? "Answering from the inbox."
+                : "Stopped answering. Claude Code asks as usual.",
+            )
+          }
+        />
+        Answer Claude Code permission requests from the inbox
+      </label>
+      {answering.problem && <p className="harness-state invalid">{answering.problem}</p>}
+      {answering.enabled && (
+        <>
+          <p className="note">
+            {answering.listening ? "Listening while Hub is open. " : ""}Install the plugin once by
+            running these in a terminal. Hub never runs them.
+          </p>
+          <pre className="commands" aria-label="Install commands">
+            {answering.install.join("\n")}
+          </pre>
+          <details>
+            <summary>Uninstall</summary>
+            <pre className="commands" aria-label="Uninstall commands">
+              {answering.uninstall.join("\n")}
+            </pre>
+          </details>
+        </>
+      )}
+      <div role="status">{message}</div>
+    </section>
+  );
+}
+
+/**
  * The one-time notice for the built-in reader (ADR 0035): names the folders
  * before Hub reads them. Either answer is saved on this computer.
  */
@@ -547,6 +603,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
             ))}
         </ul>
       )}
+      {state.answering && <Answering answering={state.answering} />}
       <h3>
         Agent Lookout{" "}
         <Help label="About harness sessions">

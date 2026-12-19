@@ -58,7 +58,7 @@ jobs:
           $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$target" -PassThru
           if (!$install.WaitForExit(120000)) { $install.Kill(); throw 'Installation timeout' }
           if ($install.ExitCode -ne 0) { throw "Installer failed with exit $($install.ExitCode)" }
-          if (!(Test-Path (Join-Path $target "resources/client.cjs")) -or !(Test-Path (Join-Path $target "resources/skills/project-hub/SKILL.md"))) { throw "Missing harness resources" }
+          if (!(Test-Path (Join-Path $target "resources/client.cjs")) -or !(Test-Path (Join-Path $target "resources/hook.cjs")) -or !(Test-Path (Join-Path $target "resources/skills/project-hub/SKILL.md"))) { throw "Missing harness resources" }
           $app = Start-Process -FilePath (Join-Path $target 'Project Hub.exe') -ArgumentList '--smoke' -PassThru
           if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Installed application timeout' }
           if ($app.ExitCode -ne 0) { throw "Installed app failed with exit $($app.ExitCode)" }
@@ -87,6 +87,7 @@ jobs:
             codesign --verify --deep --strict "$app"
             test "$(lipo -archs "$app/Contents/MacOS/Project Hub")" = "$arch"
             test -f "$app/Contents/Resources/client.cjs"
+            test -f "$app/Contents/Resources/hook.cjs"
             test -f "$app/Contents/Resources/skills/project-hub/SKILL.md"
           }
           check "release/mac-arm64/Project Hub.app" arm64
