@@ -194,6 +194,7 @@ app
       home: app.getPath("home"),
       readOnly: smoke,
       projects: () => list(store).projects,
+      priorities: () => store.preferences().priorities.map((r) => r.id),
       // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
       record: (projectId, action) => {
         const p = list(store).projects.find((x) => x.id === projectId);
@@ -209,11 +210,12 @@ app
         );
       },
       fingerprint: () =>
-        JSON.stringify(
+        JSON.stringify([
           store
             .all()
             .map((p) => [(p as { id?: unknown }).id, (p as { revision?: unknown }).revision]),
-        ),
+          store.preferences().priorities.map((r) => r.id),
+        ]),
       pick: async () => {
         const chosen = await dialog.showOpenDialog(win, {
           title: "Choose the context folder",

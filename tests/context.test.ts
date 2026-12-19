@@ -87,6 +87,8 @@ test("pages summarize the catalog, leave out opted-out projects and harness sess
         source: 1,
       },
     });
+    add(synth, "Case drawing");
+    act(synth, { type: "create", fields: { kind: "Issue", title: "Wooden case", lane: "Later" } });
     const lamp = make("Fold Desk Lamp");
     const secret = make("Secret Project", "SEC");
     const projects = [get(synth.id), get(lamp.id), get(secret.id)];
@@ -121,7 +123,25 @@ test("pages summarize the catalog, leave out opted-out projects and harness sess
     expect(ps).toContain("- Use ESP32: Cheaper and has Wi-Fi.");
     expect(ps).toMatch(/## Doing\n\n- \*\*PS-1\*\* Filter sweep · held by agent Builder/);
     expect(ps).toContain("→ Owner: Pick a cap colour");
-    expect(pages.get("README.md")).toContain("at most 64 KiB");
+    expect(ps).toMatch(/## Next up\n\n- \*\*PS-3\*\* Case drawing\n/);
+    expect(ps.split("## Next up")[1]?.split("## ")[0]).not.toContain("Wooden case");
+    expect(ps).toContain("Item keys start with `PS-`.");
+    expect(ps).toContain("Leave handoff notes in `projects/PS/handoffs/`.");
+    expect(ps).toContain("[the folder guide](../../README.md)");
+    // The README is the workflow guide an agent is pointed at.
+    const readme = pages.get("README.md") ?? "";
+    for (const heading of [
+      "## How work is organized",
+      "## How to start",
+      "## If you have Project Hub's tools",
+      "## If you do not",
+      "## What the owner sees",
+      "## Rules",
+    ])
+      expect(readme).toContain(heading);
+    expect(readme).toContain("at most 64 KiB");
+    expect(readme).toContain("- Claim a ready issue before editing.");
+    expect(readme).not.toMatch(/\$\{|PROJECT_HUB_GRANT/);
   } finally {
     db.close();
   }

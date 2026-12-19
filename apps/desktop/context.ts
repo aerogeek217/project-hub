@@ -49,6 +49,8 @@ export type ContextOptions = {
   profile: string;
   home: string;
   projects(): Project[];
+  /** Priority IDs, highest first, for the Next up order. */
+  priorities?(): string[];
   /** Changes whenever any project changes; cheap to compute. */
   fingerprint(): string;
   /** The system folder picker. */
@@ -183,7 +185,11 @@ export function contextFolder(o: ContextOptions) {
     if (!force && mark === last) return;
     try {
       const before = manifest.folder === settings.folder ? manifest.files : {};
-      const pages = contextPages(o.projects(), { now: at, excluded: new Set(settings.excluded) });
+      const pages = contextPages(o.projects(), {
+        now: at,
+        excluded: new Set(settings.excluded),
+        ...(o.priorities ? { priorities: o.priorities() } : {}),
+      });
       const result = await writeContext(settings.folder, pages, before);
       manifest = { folder: settings.folder, files: result.manifest };
       save(manifestPath, manifest);
