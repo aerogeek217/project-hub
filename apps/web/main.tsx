@@ -333,7 +333,13 @@ function App() {
   const wide = useWide();
   const [collapsed, collapse] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const [palette, showPalette] = useState(false);
+  // Each opening is a fresh palette, so a late close event from the last one cannot close it.
+  const [palette, setPalette] = useState(0);
+  const openings = useRef(0);
+  const showPalette = useCallback(
+    (open: boolean) => setPalette((current) => (open ? current || ++openings.current : 0)),
+    [],
+  );
   const [preferences, showSettings] = useState(false);
   const [entries, setEntries] = useState<PlanningEntry[]>();
   const [planning, showPlanning] = useState<Destination>();
@@ -933,8 +939,9 @@ function App() {
           )}
         </main>
       </div>
-      {palette && projects && (
+      {palette > 0 && projects && (
         <Palette
+          key={palette}
           projects={projects}
           commands={commands}
           close={() => showPalette(false)}
