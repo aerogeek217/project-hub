@@ -11,9 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 40 || 25 }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,7 +28,12 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - if: runner.os == 'Windows'
         run: pnpm exec playwright install --only-shell chromium
+      - if: runner.os == 'macOS'
+        run: pnpm exec playwright install chromium
+      # macOS temp folders sit under the /var symlink, which location checks refuse (ADR 0034).
       - run: pnpm check
+        env:
+          TMPDIR: ${{ runner.os == 'macOS' && runner.temp || '' }}
       - name: Verify standalone catalog
         run: node -e "require('node:assert/strict').deepEqual(JSON.parse(require('node:child_process').execFileSync(process.execPath,['dist/service.cjs'])),{version:2,projects:[]})"
       - name: Build unsigned x64 installer
@@ -63,6 +68,53 @@ jobs:
           name: project-hub-windows-x64
           path: |
             release/Project-Hub-Setup-*.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build ad hoc signed macOS images
+        if: runner.os == 'macOS'
+        run: pnpm package:mac
+        env:
+          # electron-builder skips all signing on PR builds, which leaves an invalid signature
+          # that Apple silicon refuses to launch. Ad hoc signing uses no certificate or secret.
+          CSC_FOR_PULL_REQUEST: "true"
+      - name: Verify macOS bundles and hash images
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          check() {
+            local app="$1" arch="$2"
+            codesign --verify --deep --strict "$app"
+            test "$(lipo -archs "$app/Contents/MacOS/Project Hub")" = "$arch"
+            test -f "$app/Contents/Resources/client.cjs"
+            test -f "$app/Contents/Resources/skills/project-hub/SKILL.md"
+          }
+          check "release/mac-arm64/Project Hub.app" arm64
+          check "release/mac/Project Hub.app" x86_64
+          shopt -s nullglob
+          images=(release/Project-Hub-*-mac-*.dmg release/Project-Hub-*-mac-*.zip)
+          test "${#images[@]}" -eq 4 || { echo "Expected four macOS images, found ${#images[@]}"; exit 1; }
+          for dmg in release/Project-Hub-*-mac-*.dmg; do hdiutil verify "$dmg"; done
+          (cd release && shasum -a 256 Project-Hub-*-mac-*.dmg Project-Hub-*-mac-*.zip > SHA256SUMS.txt)
+          cat release/SHA256SUMS.txt
+      - name: Install from the arm64 image and launch the installed app
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          mount="$RUNNER_TEMP/project-hub-dmg"
+          target="$RUNNER_TEMP/Applications"
+          mkdir -p "$target"
+          hdiutil attach release/Project-Hub-*-mac-arm64.dmg -nobrowse -readonly -mountpoint "$mount"
+          ditto "$mount/Project Hub.app" "$target/Project Hub.app"
+          hdiutil detach "$mount"
+          perl -e 'alarm shift; exec @ARGV' 90 "$target/Project Hub.app/Contents/MacOS/Project Hub" --smoke
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'macOS'
+        with:
+          name: project-hub-macos
+          path: |
+            release/Project-Hub-*-mac-*.dmg
+            release/Project-Hub-*-mac-*.zip
             release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

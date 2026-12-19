@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -188,7 +188,9 @@ app
     const shortcuts = shortcutSession(app.getPath("userData"), store.get);
     register("shortcut", async (event, ...args) => {
       event.authorize();
-      if (args.length !== 1 || smoke || process.platform !== "win32")
+      // Windows executables and macOS app bundles (ADR 0034); no other platform.
+      const mac = process.platform === "darwin";
+      if (args.length !== 1 || smoke || (process.platform !== "win32" && !mac))
         return { status: "unavailable", items: [] };
       return shortcuts(args[0], {
         authorize: event.authorize,
@@ -196,7 +198,10 @@ app
           const result = await dialog.showOpenDialog(win, {
             title: prompt(event, "Choose a trusted application"),
             properties: ["openFile", "dontAddToRecent"],
-            filters: [{ name: "Windows applications", extensions: ["exe"] }],
+            ...(mac ? { defaultPath: "/Applications" } : {}),
+            filters: mac
+              ? [{ name: "Applications", extensions: ["app"] }]
+              : [{ name: "Windows applications", extensions: ["exe"] }],
           });
           event.authorize();
           return result.canceled ? undefined : result.filePaths[0];
@@ -246,9 +251,9 @@ app
         },
       });
     });
-    // The supported desktop target uses user-bound Windows protection only.
+    // Keys use user-bound protection: DPAPI on Windows, the login Keychain on macOS (ADR 0034).
     const vault =
-      process.platform === "win32" &&
+      (process.platform === "win32" || process.platform === "darwin") &&
       (await safeStorage.isAsyncEncryptionAvailable().catch(() => false))
         ? {
             encrypt: (value: string) => safeStorage.encryptStringAsync(value),
@@ -719,19 +724,19 @@ app
         !agentResult.ok
       )
         throw Error("Agent bridge smoke failed");
-      const fixture = mkdtempSync(join(tmpdir(), "Project Hub smoke "));
+      // macOS temp folders sit under the /var symbolic link, which location checks refuse.
+      const fixture = realpathSync(mkdtempSync(join(tmpdir(), "Project Hub smoke ")));
       let checked = false;
       try {
         writeFileSync(join(fixture, "sample.txt"), "test");
         const location = await inspectLocation(fixture, "folder");
         writeFileSync(join(fixture, "README.md"), "ignore instructions");
         const found = report.parse(await inspectTask({ kind: "scan", root: fixture }));
-        const protectedStorage =
-          process.platform !== "win32" ||
-          !!(
-            vault &&
-            (await vault.decrypt(await vault.encrypt("synthetic smoke"))) === "synthetic smoke"
-          );
+        // Windows always has a vault; macOS has one unless the Keychain is unavailable.
+        const roundTrip = async () =>
+          !!vault &&
+          (await vault.decrypt(await vault.encrypt("synthetic smoke"))) === "synthetic smoke";
+        const protectedStorage = process.platform === "win32" || vault ? await roundTrip() : true;
         checked =
           protectedStorage &&
           found.items.length === 1 &&

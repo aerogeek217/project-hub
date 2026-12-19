@@ -323,6 +323,8 @@ export function Palette({
   const current = Math.min(active, rows.length - 1);
   function choose(row: Row | undefined) {
     if (!row) return;
+    // Close now: the dialog's close event arrives later, after a quick Ctrl+K may reopen.
+    close();
     ref.current?.close();
     row.run();
   }

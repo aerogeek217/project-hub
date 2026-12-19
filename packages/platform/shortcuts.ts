@@ -1,47 +1,109 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import type { Project } from "../contracts";
 import { type ShortcutResult, shortcut, shortcuts } from "../contracts/shortcuts";
+import { foldPath } from "../core/paths";
 import { checkLocation, inspectLocation, validatePath } from "./locations";
 
-async function digest(path: string) {
-  validatePath(path, process.platform);
-  if (extname(path).toLowerCase() !== ".exe") throw Error();
-  await inspectLocation(dirname(path), "folder");
-  const info = await lstat(path);
-  if (!info.isFile() || info.size === 0 || info.size > 536870912) throw Error();
-  const hash = createHash("sha256");
+const sizeLimit = 536870912;
+/** Stream one regular file into the hash, failing if it changes size meanwhile. */
+async function feed(hash: ReturnType<typeof createHash>, path: string, size: bigint | number) {
   let total = 0;
   for await (const chunk of createReadStream(path)) {
     total += chunk.length;
-    if (total > info.size) throw Error();
+    if (total > Number(size)) throw Error();
     hash.update(chunk);
   }
-  if (total !== info.size) throw Error();
+  if (total !== Number(size)) throw Error();
+}
+/** A Windows executable: SHA-256 of the file. */
+async function executableDigest(path: string) {
+  if (extname(path).toLowerCase() !== ".exe") throw Error();
+  const info = await lstat(path);
+  if (!info.isFile() || info.size === 0 || info.size > sizeLimit) throw Error();
+  const hash = createHash("sha256");
+  await feed(hash, path, info.size);
   return hash.digest("hex");
 }
+/**
+ * A macOS app bundle (ADR 0034): SHA-256 over Contents/Info.plist and every
+ * regular file directly in Contents/MacOS, in name order, each preceded by its
+ * name and size. Links, a bundle with no executable and oversized bundles fail.
+ */
+async function bundleDigest(path: string) {
+  if (extname(path).toLowerCase() !== ".app") throw Error();
+  if (!(await lstat(path)).isDirectory()) throw Error();
+  const contents = join(path, "Contents");
+  const macos = join(contents, "MacOS");
+  if (!(await lstat(contents)).isDirectory() || !(await lstat(macos)).isDirectory()) throw Error();
+  const names = (await readdir(macos)).sort();
+  if (!names.length || names.length > 64) throw Error();
+  const files = [
+    { name: "Info.plist", path: join(contents, "Info.plist") },
+    ...names.map((name) => ({ name: `MacOS/${name}`, path: join(macos, name) })),
+  ];
+  const hash = createHash("sha256");
+  let total = 0;
+  for (const file of files) {
+    const info = await lstat(file.path);
+    if (!info.isFile() || info.size === 0) throw Error();
+    total += info.size;
+    if (total > sizeLimit) throw Error();
+    hash.update(`${file.name}\0${info.size}\0`);
+    await feed(hash, file.path, info.size);
+  }
+  return hash.digest("hex");
+}
+async function digest(path: string, platform: string) {
+  validatePath(path, process.platform);
+  await inspectLocation(dirname(path), "folder");
+  return platform === "darwin" ? bundleDigest(path) : executableDigest(path);
+}
+/**
+ * How to start a picked application. On macOS, Launch Services opens the
+ * bundle and hands it the folder as a document, so Gatekeeper still applies.
+ */
+export function launchCommand(path: string, args: string[], platform: string) {
+  const keep =
+    platform === "darwin"
+      ? ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG"]
+      : [
+          "SystemRoot",
+          "WINDIR",
+          "TEMP",
+          "TMP",
+          "USERPROFILE",
+          "APPDATA",
+          "LOCALAPPDATA",
+          "ProgramFiles",
+          "ProgramData",
+          "PATH",
+          "HOMEDRIVE",
+          "HOMEPATH",
+        ];
+  const env: NodeJS.ProcessEnv = {};
+  for (const k of keep) env[k] = process.env[k];
+  if (platform === "darwin")
+    return {
+      file: "/usr/bin/open",
+      args: ["-a", path, ...args],
+      cwd: dirname(path),
+      env: { ...env, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" },
+    };
+  return { file: path, args, cwd: dirname(path), env };
+}
 function openApp(path: string, args: string[]) {
+  const command = launchCommand(path, args, process.platform);
   return new Promise<void>((resolve, reject) => {
-    const env: NodeJS.ProcessEnv = {};
-    for (const k of [
-      "SystemRoot",
-      "WINDIR",
-      "TEMP",
-      "TMP",
-      "USERPROFILE",
-      "APPDATA",
-      "LOCALAPPDATA",
-      "ProgramFiles",
-      "ProgramData",
-      "PATH",
-      "HOMEDRIVE",
-      "HOMEPATH",
-    ])
-      env[k] = process.env[k];
-    const child = spawn(path, args, { cwd: dirname(path), shell: false, stdio: "ignore", env });
+    const child = spawn(command.file, command.args, {
+      cwd: command.cwd,
+      shell: false,
+      stdio: "ignore",
+      env: command.env,
+    });
     child.once("error", reject);
     child.once("spawn", () => {
       child.unref();
@@ -58,6 +120,7 @@ export function shortcutSession(
   profile: string,
   get: (id: string) => Project | undefined,
   open = openApp,
+  platform: string = process.platform,
 ) {
   const file = join(profile, "shortcuts.json");
   let busy = false;
@@ -73,9 +136,9 @@ export function shortcutSession(
       if (cmd.type === "add") {
         const path = await p.choose();
         if (!path) return cancelled;
-        const key = await digest(path);
-        if (items.some((i) => i.path.toLowerCase() === path.toLowerCase()) || items.length >= 64)
-          throw Error();
+        const key = await digest(path, platform);
+        const same = (other: string) => foldPath(other, platform) === foldPath(path, platform);
+        if (items.some((i) => same(i.path)) || items.length >= 64) throw Error();
         if (
           !(await p.confirm(
             `Remember this application on this computer?\n${path}\nSHA-256 · ${key}\nEvery launch requires another approval.`,
@@ -97,12 +160,12 @@ export function shortcutSession(
           const expires = Date.now() + 60000;
           if (
             !(await p.confirm(
-              `Open this application once?\n${item.path}\nSHA-256 · ${item.digest}\nWorking directory · ${dirname(item.path)}\nFolder argument · ${folder?.path ?? "None"}\nThe application runs with your Windows permissions and may write files or access the network. Only open trusted applications and folders.`,
+              `Open this application once?\n${item.path}\nSHA-256 · ${item.digest}\nWorking directory · ${dirname(item.path)}\nFolder argument · ${folder?.path ?? "None"}\nThe application runs with your user permissions and may write files or access the network. Only open trusted applications and folders.`,
             ))
           )
             return cancelled;
           if (
-            (await digest(item.path)) !== item.digest ||
+            (await digest(item.path, platform)) !== item.digest ||
             (folder && (await checkLocation(folder)) !== "available") ||
             get(project.id)?.revision !== cmd.revision ||
             Date.now() >= expires

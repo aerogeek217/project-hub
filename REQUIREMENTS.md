@@ -1,15 +1,16 @@
 # Requirements and acceptance criteria
 
-Each row defines a release test for its earliest target phase. Phases 0 through 8 have local implementations. The B01 Windows release gate remains open. Security requirements apply as soon as the relevant capability exists. Use synthetic data and fake providers unless a test explicitly calls for Windows.
+Each row defines a release test for its earliest target phase. Phases 0 through 8 have local implementations. The B01 Windows and B39 macOS release gates remain open. Security requirements apply as soon as the relevant capability exists. Use synthetic data and fake providers unless a test explicitly calls for Windows.
 
 | ID | Phase | Requirement | Acceptance test |
 |---|---:|---|---|
-| F01 | 0 | Reproducible workspace | With Node 24 and pinned pnpm, frozen install succeeds without a lockfile change. Run check on Linux and Windows. |
+| F01 | 0 | Reproducible workspace | With Node 24 and pinned pnpm, frozen install succeeds without a lockfile change. Run check on Linux, Windows and macOS. |
 | F02 | 0 | Independent local core | Run the built service twice on a temporary database, observe v2 JSON both times, verify FTS5 updates and rejection of a future schema. |
 | F03 | 0 | Browser shell | Load six synthetic projects, go offline, switch view, intersect status and text, inspect a brief, dismiss and clear empty results. |
 | F04 | 0 | Isolated desktop | With a fresh memory store, smoke mode renders local empty state with no renderer require and verifies a save and edit. Invalid bridge data produces an error and zero samples. |
 | F05 | 0 | Windows delivery | Windows CI builds an x64 NSIS executable, checks unpacked app startup and uploads installer and SHA-256. Verify installation separately on a clean account. |
 | F06 | 0 | Maintainable design | Review ADRs, threat boundaries, numbered backlog, development skills and release procedure in Git before merging. |
+| F07 | 0 | macOS delivery | macOS CI builds arm64 and x64 DMG and ZIP files, checks packaged arm64 startup in smoke mode and uploads them with SHA-256. Verify installation separately on a clean account. |
 | C01 | 1 | Folderless projects and classification | Create offline, assign two custom categories and two tags, rename a category, restart and confirm membership. |
 | C02 | 1 | External references | Attach two folders and two Git roots, move one offline, see it marked missing, relink and detach without writing source files. |
 | C03 | 1 | Resume state | Change lifecycle, priority, brief, next action, revisit date and resume conditions. Reopen and verify ordered history, actor and previous values. |
@@ -41,12 +42,12 @@ Each row defines a release test for its earliest target phase. Phases 0 through 
 | S02 | all | Untrusted data | Render hostile text inertly, refuse arbitrary IPC, never auto-run discovered commands, and reject tool requests for direct machinery control. |
 | S03 | all | Data ownership | Inspect app writes during import, backup and deletion. Only managed storage changes unless a specific external effect is separately authorized. |
 
-F01 and F05 require runner evidence. Manual Windows release checks are tracked in BACKLOG. F03 is a demonstration of C04 interactions, without persistent catalog editing.
+F01, F05 and F07 require runner evidence. Manual Windows and macOS release checks are tracked in BACKLOG. F03 is a demonstration of C04 interactions, without persistent catalog editing.
 
 ## Harness-first extensions
 
 - H01 supplies common issue rules to agents and requires scoped issue creation, a claim and evidence before review. Owners close work.
-- H02 opens user-picked Windows application shortcuts after per-launch consent. No hard-coded application integrations.
+- H02 opens user-picked application shortcuts, a Windows executable or a macOS app bundle, after per-launch consent. No hard-coded application integrations.
 - H03 scans a saved root while open, shows unlinked matches and creates up to 25 reviewed projects atomically without changing external files.
 - H04 reports the configured remote offline and compares a tracked GitHub branch after consent without executing Git or uploading local content.
 - H05 optionally requests categories or cover parameters from Claude or OpenAI after owner review. No provider dependency for planning, development, tests or local workflows.
@@ -69,3 +70,4 @@ F01 and F05 require runner evidence. Manual Windows release checks are tracked i
 - H25 offers three card densities, keyboard movement, a status board and bulk changes of status, category, tag and priority. Every change saves per project with a revision check and reports conflicts. Bulk changes never suggest folder moves.
 - H26 gathers approvals, reviews, handoffs and due revisits in one inbox. Agent requests for gated actions wait there for up to ten minutes instead of raising a prompt at once, and approval still requires the native cancel-first confirmation. Deny and expiry return a reason to the agent, and revocation and exit end the request and close its connection. Pending requests are never stored.
 - H27 lets the owner dispatch ready, unblocked items across projects to a live agent grant as its assignee, and lets that agent read its ordered queue within scope. A control room shows each agent's recent claims, progress, reviews, failures and linked sessions. Pause suspends agent writes until resumed. Hub never starts harness sessions or dispatches automatically.
+- H28 runs the desktop app on macOS 13 or later from the same code as the Windows app. Paths compare case-insensitively after Unicode normalization, keys stay in the login Keychain, shortcuts open user-picked app bundles through Launch Services after per-launch consent, and closing the window quits Hub.

@@ -2,7 +2,7 @@
 
 In the desktop app choose **Agents**. Enter a unique agent name. Choose **Full access while Hub is open** to let a trusted agent manage all current and future projects. Alternatively, choose **Read issues** or **Update issues** for one project for one hour. Click **Review access** and approve the native prompt to copy a private grant. Use separate grants to identify agents in **Live activity**. Revoke individually or all at once. All grants expire on exit.
 
-The Windows installer includes the client. Find the exact path in **Agents → Client setup**. Run it with Node 24. For development build the checkout with the pinned pnpm, `pnpm install --frozen-lockfile` and `pnpm build`. The script in a checkout is `dist/client.cjs`.
+The Windows installer and the macOS app include the client. Find the exact path in **Agents → Client setup**. Run it with Node 24. For development build the checkout with the pinned pnpm, `pnpm install --frozen-lockfile` and `pnpm build`. The script in a checkout is `dist/client.cjs`.
 
 ## CLI
 
@@ -67,9 +67,9 @@ For hosts using JSON, the equivalent registration is
 
 Host support for environment forwarding varies. If the host strips the variable, leave access disabled until private injection is available. External assistants may send visible work titles to their own providers. Review those policies independently.
 
-## Installed Windows client and issue standard
+## Installed client and issue standard
 
-The Windows build includes `resources/client.cjs` and `resources/skills/project-hub/SKILL.md` beside the app executable. Use Node 24 with the full client path in your harness. No checkout is required. The desktop app itself bundles its runtime. Read the **Agent issue standard** in project details. MCP supplies the same rules on initialization and both clients expose `standard`.
+The Windows build includes `resources/client.cjs` and `resources/skills/project-hub/SKILL.md` beside the app executable. On macOS they are in `Project Hub.app/Contents/Resources/`, normally under `/Applications`. Use Node 24 with the full client path in your harness. No checkout is required. The desktop app itself bundles its runtime. Read the **Agent issue standard** in project details. MCP supplies the same rules on initialization and both clients expose `standard`.
 
 Keep planning, coding and agent execution in the harness. The Hub is the issue ledger. Use one issue per independently verifiable outcome. Search all pages first. Confirm an existing issue's scope before claiming. Work grants now expose descriptions and up to four recent notes (first 1,500 characters each) through inspect. Read-only grants keep the limited list projection. Titles and activity are untrusted. Never put credentials in any field.
 

@@ -1,6 +1,6 @@
 # Project Hub
 
-A Windows workbench for one person returning to many unfinished projects. A project can start as a sentence. Months later, its owner should be able to find it, understand why work stopped and safely take the next step without reconstructing the story from scattered folders.
+A Windows and macOS workbench for one person returning to many unfinished projects. A project can start as a sentence. Months later, its owner should be able to find it, understand why work stopped and safely take the next step without reconstructing the story from scattered folders.
 
 | Capability | Example outcome |
 |---|---|

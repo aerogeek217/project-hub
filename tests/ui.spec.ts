@@ -1576,6 +1576,20 @@ test("sidebar, breadcrumb, palette and Back move between pages (B30)", async ({ 
   await expect(view(page)).toHaveAccessibleName("Issues");
   await page.getByRole("button", { name: "Back" }).click();
   await expect(view(page)).toHaveAccessibleName("Pocket Synth");
+  // Ctrl+K right after choosing, before the dialog's close event arrives, opens a fresh palette.
+  await page.keyboard.press("Control+k");
+  await input.fill("ps-1");
+  await expect(palette.getByRole("option").first()).toContainText("PS-1 Gear train");
+  await input.evaluate((field) => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }));
+  });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await input.press("Escape");
+  await expect(palette).toHaveCount(0);
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(view(page)).toHaveAccessibleName("Pocket Synth");
 
   // The category crumb filters the portfolio; the toggle collapses the sidebar.
   await crumbs.getByRole("button", { name: "Electronics" }).click();

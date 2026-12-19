@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, parse, relative, sep } from "node:path";
+import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { MoveResult, Project } from "../../packages/contracts";
 import { moveCommand, notice, type Place, places } from "../../packages/contracts/moves";
 import { duplicate } from "../../packages/core/locations";
+import { isVolumeRoot, overlaps, systemRoots, within } from "../../packages/core/paths";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { availableSpace, MoveFailure, moveFolder, unused } from "../../packages/platform/moves";
 import type { openCatalog } from "../../packages/sqlite";
@@ -17,13 +18,10 @@ interface Prompts {
   choose(): Promise<string | undefined>;
   confirm(title: string, detail: string): Promise<boolean>;
 }
-function under(parent: string, child: string) {
-  const part = relative(parent, child);
-  return !isAbsolute(part) && part !== ".." && !part.startsWith(`..${sep}`);
-}
-function overlap(a: string, b: string) {
-  return under(a, b) || under(b, a);
-}
+const platform = process.platform;
+/** `child` is `parent` or inside it, by this platform's comparison rules (ADR 0034). */
+const under = (parent: string, child: string) => within(child, parent, platform);
+const overlap = (a: string, b: string) => overlaps(a, b, platform);
 export function moveSession(store: Awaited<ReturnType<typeof openCatalog>>, profile: string) {
   const file = join(profile, "destinations-v1.json");
   const journal = join(profile, "pending-move-v1.json");
@@ -110,17 +108,14 @@ export function moveSession(store: Awaited<ReturnType<typeof openCatalog>>, prof
           throw new MoveFailure("changed");
         if (
           !source ||
-          source.path === parse(source.path).root ||
+          isVolumeRoot(source.path, platform) ||
           under(source.path, homedir()) ||
           overlap(source.path, profile) ||
           overlap(destination, profile) ||
           overlap(source.path, destination) ||
-          (process.platform === "win32" &&
-            [
-              process.env.SystemRoot,
-              process.env.ProgramFiles,
-              process.env["ProgramFiles(x86)"],
-            ].some((path) => path && (overlap(path, source.path) || overlap(path, destination))))
+          systemRoots(platform, process.env).some(
+            (path) => overlap(path, source.path) || overlap(path, destination),
+          )
         )
           throw new MoveFailure("unsafe");
         const protectedRoots = [...all, ...readWatches(join(profile, "watch-v1.json"))];

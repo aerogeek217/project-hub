@@ -9,6 +9,7 @@ import {
   lookoutSnapshot,
 } from "../contracts/harness";
 import { itemByNumber, prefixesOf } from "./keys";
+import { normalizeFolder, within } from "./paths";
 import { workspace } from "./work";
 
 /**
@@ -75,19 +76,10 @@ export function readSnapshot(
   };
 }
 
-/** Same comparison rules as linked locations: case-insensitive on Windows. */
-export function normalizeFolder(path: string, platform: string) {
-  const win = platform === "win32";
-  let p = win ? path.replaceAll("/", "\\") : path;
-  const root = win ? /^[a-z]:\\$/i : /^\/$/;
-  while (p.length > 1 && !root.test(p) && p.endsWith(win ? "\\" : "/")) p = p.slice(0, -1);
-  return win ? p.toLowerCase() : p;
-}
+/** Same comparison rules as linked locations (ADR 0034). */
+export { normalizeFolder };
 export function inside(folder: string, parent: string, platform: string) {
-  const f = normalizeFolder(folder, platform);
-  const p = normalizeFolder(parent, platform);
-  const sep = platform === "win32" ? "\\" : "/";
-  return f === p || f.startsWith(p.endsWith(sep) ? p : p + sep);
+  return within(folder, parent, platform);
 }
 
 export type SessionLink = HarnessLink & { by: "key" | "id" | "folder" | "manual" };

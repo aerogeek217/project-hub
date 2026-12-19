@@ -27,8 +27,15 @@ async function fixture() {
       expectedRevision: 0,
       fields: { title, priority },
     });
-  const act = (p: Project, action: WorkInput, client = "owner", requestId = crypto.randomUUID()) =>
-    db.work(
+  // History is stamped to the millisecond; give each write its own so order never rests on a tie.
+  const act = (
+    p: Project,
+    action: WorkInput,
+    client = "owner",
+    requestId = crypto.randomUUID(),
+  ) => {
+    const started = Date.now();
+    const result = db.work(
       {
         projectId: p.id,
         requestId,
@@ -37,6 +44,9 @@ async function fixture() {
       },
       client,
     );
+    while (Date.now() === started) {}
+    return result;
+  };
   const add = (p: Project, title: string, fields: Record<string, unknown> = {}) => {
     const id = crypto.randomUUID();
     act(p, { type: "create", fields: { kind: "Issue", title, ...fields } }, "owner", id);

@@ -8,6 +8,7 @@ import type {
 } from "../contracts/discovery";
 import type { Location } from "../contracts/locations";
 import { locationKeys } from "./locations";
+import { foldPath } from "./paths";
 
 export function confidence(c: Candidate) {
   if (c.signals.some((s) => ["JavaScript", "Git", "Python", "Rust", "C#", "KiCad"].includes(s)))
@@ -20,7 +21,7 @@ export function decisionKey(location: Location) {
 }
 export function within(parent: Location, child: Location) {
   if (parent.platform !== child.platform || parent.device !== child.device) return false;
-  const path = (l: Location) => (l.platform === "win32" ? l.path.toLowerCase() : l.path);
+  const path = (l: Location) => foldPath(l.path, l.platform);
   const sep = parent.platform === "win32" ? "\\" : "/";
   const root = path(parent);
   return path(child) === root || path(child).startsWith(root.endsWith(sep) ? root : root + sep);

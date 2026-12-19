@@ -75,7 +75,7 @@ The planner and reviewer are fixed local routines. Their grants do not authorize
 
 ## Harness issue tracking and shortcuts
 
-A work grant can inspect issue text and recent activity and create To do issues. Revoke before changing harnesses. Keep private data out of issue text. Every application shortcut requires a native picker and fresh consent. Only choose trusted applications and folders. The program can read, write and make network requests as the Windows user. A digest does not authenticate publishers. See ADR 0016.
+A work grant can inspect issue text and recent activity and create To do issues. Revoke before changing harnesses. Keep private data out of issue text. Every application shortcut requires a native picker and fresh consent. Only choose trusted applications and folders. The program can read, write and make network requests as the signed-in user. A digest does not authenticate publishers. On macOS the digest covers the bundle's Info.plist and the executables in Contents/MacOS, not its frameworks or resources, and Hub opens the app through Launch Services with `/usr/bin/open`, so Gatekeeper and quarantine checks still apply. See ADRs 0016 and 0034.
 
 ## Harness sessions
 
@@ -89,7 +89,7 @@ The desktop can send selected folder names and markers or a project title to api
 
 ## Stored provider credentials
 
-Only Windows desktop offers persistent API keys. Native consent authorizes clipboard import into Electron safeStorage for the current Windows user. Keep the application profile private, including Local State, sealed files and usage data. Project Hub snapshots and exports omit those files. Same-user software can still access OS-protected secrets. Removing a saved key does not revoke it. Revoke exposed keys at the provider. Use **Settings → AI providers** to disable external AI requests. Connection tests disclose the configured model ID and credential to the selected provider after confirmation. Prices are estimates. Set provider-side billing limits. See [ADR 0020](docs/adr/0020-provider-settings.md).
+Only the Windows and macOS desktop apps offer persistent API keys. Native consent authorizes clipboard import into Electron safeStorage for the current user: DPAPI on Windows, a key in the login Keychain on macOS. On macOS an ad hoc signed update can ask once to allow Keychain access; denying it leaves saved keys unreadable until you save them again (ADR 0034). Keep the application profile private, including Local State, sealed files and usage data. Project Hub snapshots and exports omit those files. Same-user software can still access OS-protected secrets. Removing a saved key does not revoke it. Revoke exposed keys at the provider. Use **Settings → AI providers** to disable external AI requests. Connection tests disclose the configured model ID and credential to the selected provider after confirmation. Prices are estimates. Set provider-side billing limits. See [ADR 0020](docs/adr/0020-provider-settings.md).
 
 ## User-approved project moves
 
