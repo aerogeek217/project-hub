@@ -1,0 +1,11 @@
+# 0032 · Owner inbox
+
+Proposed for B34, H26, H16, W02, W05, S02 and S03. Changes the prompt timing in ADRs 0016, 0025 and 0026.
+
+Things that wait on the owner are scattered. An agent's gated request, such as a folder move, opens a native confirmation at once, interrupting whatever the owner is doing and blocking the agent's call. Reviews sit in Issues, handoffs in item activity, revisits in their own queue, and sessions that need the owner in Agents. An inbox puts them in one keyboard-driven list without changing who may decide.
+
+The inbox has five tabs: Approvals, Reviews, Handoffs, Revisits and All. Approvals are agent requests for gated actions that already need a native confirmation, plus Hub runs waiting at a human gate. Reviews are items in a Review stage with a human reviewer. Handoffs are items handed to a person. Revisits are projects due today. Sessions that need the owner are counted and linked to the Sessions view, because Hub cannot answer them. Each row shows the project, item key, requester, age and one line of consequence. The detail pane shows the full request: the command, inputs, paths, reversibility, cost and the run so far, all as inert text. Keys: j and k move, a approves, d denies, e snoozes a revisit, Enter opens.
+
+**The tradeoff.** Agent requests that need confirmation no longer raise the native prompt by themselves. The desktop holds the request in memory, and the agent's call keeps waiting on the existing local socket for up to ten minutes. Approve in the inbox opens the same cancel-first native confirmation, rechecks revisions and identities, and then acts. Deny returns `denied` to the agent, with an optional owner comment recorded on the item. A request expires, returning `expired`, after ten minutes, when its grant expires or is revoked, or when Hub exits. Pending requests are never written to disk. Clients need no protocol change beyond the new `expired` reason. A desktop notification announces a new request. The renderer still cannot approve anything without the native confirmation. Approving a review or handoff uses the existing work commands, and only the owner closes work.
+
+Physical device control stays out of scope under S02. The board's USB flashing example only illustrates layout. No catalog migration. Roll back with the previous build, which prompts at once again.

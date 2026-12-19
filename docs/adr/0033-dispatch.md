@@ -1,0 +1,13 @@
+# 0033 · Dispatch and control room
+
+Proposed for B35, H27 and O01, with A04, H16, W02, W03 and S03. Builds on ADRs 0015, 0026, 0028 and 0032 and follows the direction in ROADMAP.
+
+The owner runs agents in external harnesses and uses Hub to decide what each should do next. Today that means writing assignments into each project by hand, and nothing shows across projects who is working, idle, blocked or waiting. Hub still does not start, stop or answer harness sessions, so dispatch has to be a ledger decision that agents pull.
+
+**Dispatch.** Ready to dispatch lists items across projects that are To do in the Now or Next lane, have no open blockers and have no worker, in Next up order within each project. Dispatching one sets its agent assignee to the name of a live grant through the existing edit command. A new read-only client operation, `queue`, returns the dispatched items within the grant's scope, in order. The agent then claims through the existing claim, lease and review flow. The grant's own scope is enforced, so dispatching to a project-scoped grant offers only that project's items. Hub does not dispatch automatically. It sets no spending caps for external agents, because it cannot see their costs. The existing 30-minute lease is the time box. Hub's own provider spending stays under H10.
+
+**Control room.** One lane per agent name over the last hour, eight hours or week, built from catalog work events (claim, progress, review, handoff and release) and from linked harness sessions. Counts show running, queued, waiting on the owner (from ADR 0032) and failed. Failed covers runs that failed and items sent back with changes requested. A run row opens the existing Tools & runs detail with its steps and evidence. Take over claims the item for the owner through the existing commands. Cancel uses the existing stop.
+
+**Pause all agents** suspends every grant: reads are still answered, writes and gated requests return `paused` until the owner resumes, and leases keep their expiry. Pause lives in memory and ends when Hub exits, like grants themselves. Revoke all stays separate and final.
+
+Rejected: dispatching by starting a harness session, which would cross ADR 0028's boundary and give Hub a process-launch path for agents. Per-dispatch cost caps were also rejected, because Hub could not enforce them. The `queue` operation discloses item titles that a grant can already list. Its order can reveal the owner's priorities, which is accepted. No catalog migration, since assignments use existing fields. Roll back with the previous build. A client that calls `queue` against an older Hub gets `unsupported`.

@@ -35,6 +35,11 @@ Use headings, labeled search, pressed states, text alongside status colors, visi
 | Resume | Show last brief, next step, blockers, decisions and revisit reason. | Label machine drafts with sources. Preserve previous brief on rejection. |
 | Launch and pipelines | Inspect inputs, permissions, cost and expected outputs. | Default to cancel. Distinguish partial effects from retryable failures. |
 | Recovery | Review backup age, integrity and export destinations. | Show dry-run conflicts and external references before switching profiles. |
+| Workspace shell (ADR 0031) | Move between projects, Issues and Agents without losing place. Ctrl+K finds projects, keys and commands. | Back returns focus to the opener. Narrow windows keep one column. |
+| Portfolio table and cards (ADR 0031) | See next action, open work, agents, location health and why a project needs attention. Peek with Space. | Bulk changes report conflicts per project. Saved views drop retired definitions visibly. |
+| Sessions and Sources (ADR 0030) | See every harness session, what it waits on and how it links. | Off, absent or invalid sources say why. Hub never answers a session. |
+| Inbox (ADR 0032) | Decide approvals, reviews, handoffs and revisits from one list. | Approve opens a cancel-first native confirmation. Expired and revoked requests say so. |
+| Control room (ADR 0033) | Dispatch ready items to agents and see who is working, waiting or failed. | Pause stops agent writes until resumed. Take over claims for the owner. |
 
 Network and provider failures stay local to the requesting feature. Never block navigation behind account setup, show fabricated progress or offer an inert control as a working action.
 
