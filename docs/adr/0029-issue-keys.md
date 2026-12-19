@@ -1,0 +1,15 @@
+# 0029 · Short issue keys
+
+Accepted for B28. Covers H20, W01 and H07. Amends ADRs 0027 and 0028.
+
+Items are identified only by UUIDs. People and agents need a short name to say, type, search and put in a branch name, such as PS-12. Give each project a key prefix and each item a number within its project. The UUID stays the identity in every contract, event and grant. The key is an alias that the owner resolves to a UUID before any scope or revision check.
+
+An item's number is its position among the project's item create events, in revision order, starting at 1. Create events are immutable, append-only and never removed, so numbers need no storage, never change and are never reused. Promotion, imports and restores produce the same numbers from the same history. Documents have no numbers. A number does not imply order of work, priority or completion.
+
+The prefix is 2 to 6 ASCII letters or digits, starting with a letter, stored upper case and matched without regard to case. It is unique across the catalog. Renaming keeps the old prefix as an alias of the same project, so earlier keys, branches and notes still resolve and no other project can take it. Record prefix changes in project history like other fields. Suggest a prefix from the title's initials and add letters until it is free. The owner can change it when creating or editing a project. A project without a prefix shows the first eight characters of each item's ID instead, which ADR 0028 can also match.
+
+Store prefixes in a new `project_key` table with the key as primary key, the project ID and a current flag, one current row per project. The next schema version takes a snapshot first, then assigns prefixes to existing projects in creation order using the same suggestion rule. Exports include current and retired prefixes. Restoring an older backup assigns prefixes on upgrade, so the suggested prefixes can differ from a newer profile. Discovery and collection imports assign prefixes inside their existing transactions. Restore the pre-upgrade snapshot with the matching binary to roll back. Changes after the snapshot stay in the retained profile.
+
+Show keys on cards, the inspector, Issues, Focus and search. Search matches a full key such as `ps-12`. The CLI and MCP accept a key wherever they accept an item ID, resolved inside the caller's existing scope. An unknown key and a key outside the scope return the same not-found error, so keys cannot be used to probe other projects. Responses include both the ID and the key. Writes still require the expected revision and request ID. ADR 0028 matches a branch or session name that contains a key as a separate token, such as `ps-12-filter-sweep`, before trying an ID prefix. Copy branch name uses the key.
+
+Rejected alternatives: a stored per-item counter adds a write and a field to every create event without adding information. Numbering across the whole catalog produces large numbers and loses the project context. Deriving the prefix from the title at read time would change keys whenever a title changes. Keys are not secrets, and a key reveals no more than the item title already does where both are shown.

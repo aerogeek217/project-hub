@@ -20,8 +20,12 @@ const labels = z
   .refine((xs) => new Set(xs.map((x) => x.toLowerCase())).size === xs.length, "Duplicate label")
   .default([]);
 export const coverKey = z.string().regex(/^[a-f0-9]{64}$/);
+/** Issue key prefix (ADR 0029): 2 to 6 ASCII letters or digits, starting with a letter. */
+export const prefixPattern = /^[A-Z][A-Z0-9]{1,5}$/;
+export const projectKey = z.string().trim().toUpperCase().regex(prefixPattern);
 export const fields = z.strictObject({
   cover: coverKey.optional(),
+  key: projectKey.optional(),
   title: z.string().trim().min(1).max(160),
   status: statusKey.default("Planned"),
   priority: priorityKey.default("Normal"),
@@ -76,7 +80,10 @@ export const snapshot = z.strictObject({ version: z.literal(2), projects: projec
 export type Snapshot = z.infer<typeof snapshot>;
 export const result = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), project }),
-  z.strictObject({ ok: z.literal(false), reason: z.enum(["conflict", "invalid", "storage"]) }),
+  z.strictObject({
+    ok: z.literal(false),
+    reason: z.enum(["conflict", "invalid", "storage", "taken"]),
+  }),
 ]);
 export type Result = z.infer<typeof result>;
 export const locationResult = z.discriminatedUnion("ok", [
@@ -154,6 +161,8 @@ export const discoveryResult = z.discriminatedUnion("kind", [
 ]);
 export type DiscoveryResult = z.infer<typeof discoveryResult>;
 
+import type { HarnessRequest, HarnessState } from "./harness";
+import type { InboxRequest, InboxResult } from "./inbox";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { OperationRequest, OperationResult } from "./operations";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
@@ -183,4 +192,8 @@ export interface Portfolio {
   save(input: Change, jpeg?: string): Promise<Result>;
   cover(id: string, key: string): Promise<string | null>;
   backup(): Promise<boolean>;
+  /** Read-only harness sessions; optional so test doubles may leave it out. */
+  harness?(input: HarnessRequest): Promise<HarnessState>;
+  /** Owner inbox of held agent requests (ADR 0032); desktop only, not a client method. */
+  inbox?(input: InboxRequest): Promise<InboxResult>;
 }

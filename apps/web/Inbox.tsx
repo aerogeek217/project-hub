@@ -1,0 +1,476 @@
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import {
+  type InboxRequest,
+  type InboxResult,
+  inboxResult,
+  type PendingRequest,
+} from "../../packages/contracts/inbox";
+import { display } from "../../packages/contracts/preferences";
+import type { WorkInput } from "../../packages/contracts/work";
+import { type OwnerRow, ownerRows } from "../../packages/core/attention";
+import { fieldsOf } from "../../packages/core/control";
+import { localDay } from "../../packages/core/work";
+import { load, submitWork } from "./catalog";
+import { Config } from "./Settings";
+
+export const inboxTabs = [
+  { id: "approvals", label: "Approvals" },
+  { id: "reviews", label: "Reviews" },
+  { id: "handoffs", label: "Handoffs" },
+  { id: "revisits", label: "Revisits" },
+  { id: "all", label: "All" },
+] as const;
+export type InboxTab = (typeof inboxTabs)[number]["id"];
+const pollMs = 2000;
+
+/**
+ * Agent requests held by the desktop (ADR 0032), polled while a window is open.
+ * The demo has no agents, so it has no approvals.
+ */
+export function useInbox() {
+  const [pending, setPending] = useState<PendingRequest[]>([]);
+  const [error, setError] = useState(false);
+  const available = !!window.portfolio?.inbox;
+  async function send(request: InboxRequest): Promise<InboxResult | undefined> {
+    try {
+      const result = inboxResult.parse(await window.portfolio?.inbox?.(request));
+      setPending(result.state.pending);
+      setError(false);
+      return result;
+    } catch {
+      setError(true);
+      return undefined;
+    }
+  }
+  const sending = useRef(send);
+  sending.current = send;
+  useEffect(() => {
+    if (!available) return;
+    void sending.current({ type: "list" });
+    const timer = setInterval(() => void sending.current({ type: "list" }), pollMs);
+    return () => clearInterval(timer);
+  }, [available]);
+  return { pending, error, send, available };
+}
+
+export function useOwnerRows(projects: Project[] | undefined) {
+  const [day, setDay] = useState(() => localDay(new Date()));
+  useEffect(() => {
+    const timer = setInterval(() => setDay(localDay(new Date())), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  // Recomputed when the day changes, so a revisit due today appears.
+  return useMemo(() => ownerRows(projects ?? [], new Date()), [projects, day]);
+}
+
+type Row = { kind: "approval"; id: string; request: PendingRequest } | OwnerRow;
+const tabOf: Record<Row["kind"], InboxTab> = {
+  approval: "approvals",
+  review: "reviews",
+  handoff: "handoffs",
+  revisit: "revisits",
+};
+const kindLabel: Record<Row["kind"], string> = {
+  approval: "Approval",
+  review: "Review",
+  handoff: "Handoff",
+  revisit: "Revisit",
+};
+
+export function age(from: number, now: number) {
+  const minutes = Math.max(0, Math.floor((now - from) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} h`;
+  return `${Math.floor(hours / 24)} days`;
+}
+function since(row: Row, now: number) {
+  if (row.kind === "approval") return age(row.request.created, now);
+  if (!row.since) return "";
+  return row.kind === "revisit" ? `since ${row.since}` : age(Date.parse(row.since), now);
+}
+const said = {
+  approved: "Approved. The agent's request goes ahead.",
+  cancelled: "Cancelled at the confirmation. The request is still waiting.",
+  denied: "Denied. The agent was told.",
+  gone: "This request is no longer waiting.",
+} as const;
+const workErrors: Record<string, string> = {
+  claimed: "An agent holds this item. Open it to release the claim, or wait for its lease to end.",
+  conflict: "This project changed. It has been reloaded; try again.",
+  invalid: "This item can no longer be changed that way.",
+};
+
+export function Inbox({
+  projects,
+  inbox,
+  rows: owner,
+  refresh,
+  open,
+  openSessions,
+  sessionsWaiting,
+  tab,
+  choose,
+  crumbs,
+}: {
+  projects: Project[];
+  inbox: ReturnType<typeof useInbox>;
+  rows: OwnerRow[];
+  refresh: (projects: Project[]) => void;
+  open: (p: Project, item?: string) => void;
+  openSessions: () => void;
+  sessionsWaiting: number;
+  tab: InboxTab;
+  choose: (tab: InboxTab) => void;
+  crumbs: React.ReactNode;
+}) {
+  const prefs = useContext(Config);
+  const [selected, select] = useState<string>();
+  const [message, say] = useState("");
+  const [denying, setDenying] = useState<string>();
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+  const all: Row[] = [
+    ...inbox.pending.map((request) => ({ kind: "approval" as const, id: request.id, request })),
+    ...owner,
+  ];
+  const rows = tab === "all" ? all : all.filter((r) => tabOf[r.kind] === tab);
+  const current = rows.find((r) => r.id === selected) ?? rows[0];
+  const projectOf = (row: Row) =>
+    row.kind === "approval"
+      ? projects.find((p) => p.id === row.request.projectId)
+      : projects.find((p) => p.id === row.project.id);
+
+  async function work(p: Project, action: WorkInput, done: string) {
+    setBusy(true);
+    try {
+      const result = await submitWork(p, action);
+      if (result.ok) {
+        refresh(projects.map((row) => (row.id === p.id ? result.project : row)));
+        say(done);
+        return true;
+      }
+      say(workErrors[result.reason] ?? "Could not save. Check available storage.");
+      if (result.reason === "conflict") refresh(await load());
+      return false;
+    } catch {
+      say("Could not save. Reload to check the catalog.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function approve(row: Row) {
+    if (busy) return;
+    if (row.kind === "approval") {
+      setBusy(true);
+      say("Waiting for the confirmation…");
+      const result = await inbox.send({ type: "approve", id: row.id });
+      setBusy(false);
+      say(result?.outcome ? said[result.outcome] : "Could not reach Hub. Try again.");
+    } else if (row.kind === "review" && row.item) {
+      // Only the item's own fields: an edit rejects creator and other derived keys.
+      const { stageId: _id, ...fields } = fieldsOf(row.item);
+      await work(
+        row.project,
+        { type: "edit", id: row.item.id, fields: { ...fields, stage: "Done" } },
+        `Marked ${row.key ?? row.item.title} done.`,
+      );
+    }
+  }
+  function startDeny(row: Row) {
+    if (row.kind !== "approval" && row.kind !== "review") return;
+    setDenying(row.id);
+    setComment("");
+  }
+  async function deny(row: Row) {
+    if (busy) return;
+    if (row.kind === "approval") {
+      setBusy(true);
+      const result = await inbox.send({
+        type: "deny",
+        id: row.id,
+        comment: comment.trim() || undefined,
+      });
+      setBusy(false);
+      say(result?.outcome ? said[result.outcome] : "Could not reach Hub. Try again.");
+      setDenying(undefined);
+    } else if (row.kind === "review" && row.item && comment.trim()) {
+      if (
+        await work(
+          row.project,
+          { type: "comment", id: row.item.id, note: `Changes requested: ${comment.trim()}` },
+          `Asked for changes on ${row.key ?? row.item.title}.`,
+        )
+      )
+        setDenying(undefined);
+    }
+  }
+  async function snooze(row: Row) {
+    if (row.kind !== "revisit" || busy) return;
+    const p = row.project;
+    const today = localDay(new Date());
+    const from =
+      p.revisitDate && p.revisitDate > today ? new Date(`${p.revisitDate}T12:00:00`) : new Date();
+    await work(p, { type: "snooze", date: localDay(from, 7) }, `Snoozed ${p.title} for 7 days.`);
+  }
+  function openRow(row: Row) {
+    const p = projectOf(row);
+    if (p) open(p, row.kind === "review" || row.kind === "handoff" ? row.item?.id : undefined);
+  }
+  function move(from: HTMLElement, step: number) {
+    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>(".inbox-row") ?? [])];
+    const next = buttons[buttons.indexOf(from as HTMLButtonElement) + step];
+    next?.focus();
+    next?.click();
+  }
+  const counts = (id: InboxTab) =>
+    id === "all" ? all.length : all.filter((r) => tabOf[r.kind] === id).length;
+  return (
+    <section className="page inbox" aria-label="Inbox">
+      <div className="row inbox-head">
+        {crumbs}
+        <nav aria-label="Inbox views">
+          {inboxTabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={tab === t.id}
+              onClick={() => choose(t.id)}
+            >
+              {t.label} <span>{counts(t.id)}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+      {sessionsWaiting > 0 && (
+        <p className="inbox-sessions">
+          {sessionsWaiting} harness {sessionsWaiting === 1 ? "session needs" : "sessions need"} you.
+          Hub cannot answer sessions.{" "}
+          <button type="button" className="link" onClick={openSessions}>
+            Open Sessions
+          </button>
+        </p>
+      )}
+      {inbox.error && (
+        <p role="alert">Could not read held agent requests. Hub keeps them until they expire.</p>
+      )}
+      <p className="inbox-keys">
+        <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> approve · <kbd>d</kbd> deny · <kbd>e</kbd>{" "}
+        snooze · <kbd>Enter</kbd> open
+      </p>
+      <small role="status" className="inbox-message">
+        {message}
+      </small>
+      {!rows.length ? (
+        <p className="empty">Nothing is waiting on you here.</p>
+      ) : (
+        <div className="inbox-body">
+          <ul
+            className="inbox-list"
+            ref={list}
+            aria-label={inboxTabs.find((t) => t.id === tab)?.label}
+          >
+            {rows.map((row) => {
+              const p = projectOf(row);
+              const key = row.kind === "approval" ? null : row.key;
+              return (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    className="inbox-row"
+                    data-kind={row.kind}
+                    aria-current={current?.id === row.id ? "true" : undefined}
+                    onClick={() => select(row.id)}
+                    onFocus={() => select(row.id)}
+                    onKeyDown={(event) => {
+                      if (event.ctrlKey || event.metaKey || event.altKey) return;
+                      const k = event.key;
+                      if (k === "j" || k === "ArrowDown") move(event.currentTarget, 1);
+                      else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
+                      else if (k === "a") void approve(row);
+                      else if (k === "d") startDeny(row);
+                      else if (k === "e") void snooze(row);
+                      else if (k === "Enter") openRow(row);
+                      else return;
+                      event.preventDefault();
+                    }}
+                  >
+                    <span className="inbox-kind">{kindLabel[row.kind]}</span>
+                    <span className="inbox-main">
+                      <strong>
+                        {row.kind === "approval"
+                          ? row.request.message
+                          : (row.item?.title ?? row.project.title)}
+                      </strong>
+                      <small>
+                        {[
+                          p?.title ?? (row.kind === "approval" ? row.request.project : null),
+                          key,
+                          row.kind === "approval" ? row.request.agent : row.requester,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                      <span className="inbox-line">
+                        {row.kind === "approval" ? row.request.action : row.line}
+                      </span>
+                    </span>
+                    <span className="inbox-age">{since(row, now)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {current && (
+            <aside className="inbox-detail" aria-label="Details">
+              {current.kind === "approval" ? (
+                <>
+                  <h2>{current.request.message}</h2>
+                  <dl>
+                    <dt>Agent</dt>
+                    <dd>{current.request.agent}</dd>
+                    <dt>Action</dt>
+                    <dd>{current.request.action}</dd>
+                    <dt>Project</dt>
+                    <dd>{current.request.project ?? "None named"}</dd>
+                    <dt>Waiting</dt>
+                    <dd>{age(current.request.created, now)}</dd>
+                    <dt>Expires</dt>
+                    <dd>in {age(now, current.request.expires)}</dd>
+                  </dl>
+                  <h3>What the confirmation will show</h3>
+                  <pre className="inbox-request">{current.request.detail || "No details."}</pre>
+                  <p className="hint">
+                    Approve opens the native confirmation. Nothing happens unless you confirm there.
+                  </p>
+                </>
+              ) : current.kind === "revisit" ? (
+                <>
+                  <h2>{current.project.title}</h2>
+                  <dl>
+                    <dt>Revisit</dt>
+                    <dd>{current.project.revisitDate}</dd>
+                    <dt>Status</dt>
+                    <dd>{display(prefs.statuses, current.project.status)}</dd>
+                  </dl>
+                  {current.project.nextAction && <p>Next action: {current.project.nextAction}</p>}
+                  {current.project.resumeConditions && (
+                    <p>Resume when: {current.project.resumeConditions}</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <h2>
+                    {current.key && <span className="key">{current.key}</span>}{" "}
+                    {current.item?.title}
+                  </h2>
+                  <dl>
+                    <dt>Project</dt>
+                    <dd>{current.project.title}</dd>
+                    <dt>{current.kind === "review" ? "Sent by" : "Handed over by"}</dt>
+                    <dd>{current.requester ?? "Unknown"}</dd>
+                    {current.kind === "handoff" && (
+                      <>
+                        <dt>Now with</dt>
+                        <dd>{current.item?.worker?.name}</dd>
+                      </>
+                    )}
+                  </dl>
+                  <p className="inbox-note">{current.line}</p>
+                </>
+              )}
+              <div className="actions">
+                {current.kind === "approval" && (
+                  <>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy || current.request.confirming}
+                      onClick={() => void approve(current)}
+                    >
+                      Approve…
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => startDeny(current)}>
+                      Deny…
+                    </button>
+                  </>
+                )}
+                {current.kind === "review" && (
+                  <>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => void approve(current)}
+                    >
+                      Mark done
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => startDeny(current)}>
+                      Request changes…
+                    </button>
+                  </>
+                )}
+                {current.kind === "revisit" && (
+                  <button type="button" disabled={busy} onClick={() => void snooze(current)}>
+                    Snooze 7 days
+                  </button>
+                )}
+                {projectOf(current) && (
+                  <button type="button" onClick={() => openRow(current)}>
+                    Open
+                  </button>
+                )}
+              </div>
+              {denying === current.id && (
+                <form
+                  className="inbox-deny"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void deny(current);
+                  }}
+                >
+                  <label>
+                    {current.kind === "approval"
+                      ? "Comment for the agent (optional)"
+                      : "What needs to change"}
+                    <textarea
+                      // biome-ignore lint/a11y/noAutofocus: the field opens on request, from d or Deny.
+                      autoFocus
+                      maxLength={1000}
+                      required={current.kind === "review"}
+                      value={comment}
+                      onChange={(event) => setComment(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          setDenying(undefined);
+                        }
+                      }}
+                    />
+                  </label>
+                  <div className="actions">
+                    <button type="submit" className="danger" disabled={busy}>
+                      {current.kind === "approval" ? "Deny" : "Send back"}
+                    </button>
+                    <button type="button" onClick={() => setDenying(undefined)}>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+            </aside>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -8,6 +8,7 @@ import {
   agentEnvelope,
   type Method,
   operations,
+  reads,
   type SessionInfo,
   tools,
 } from "../../packages/contracts/clients";
@@ -23,9 +24,57 @@ import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, list } from "../../packages/core";
 import { dispatch, type Owner } from "../../packages/core/clients";
+import { Gate } from "../../packages/core/inbox";
+import { parseKey } from "../../packages/core/keys";
 import { listen } from "../../packages/platform/channel";
 
-export type Caller = { authorize: () => void; client?: string; name?: string };
+/**
+ * Ask the owner before a gated action. The owner's own calls prompt at once.
+ * An agent's call waits in the inbox, and the native confirmation opens only
+ * when the owner approves there (ADR 0032).
+ */
+export async function ask(
+  gate: Gate,
+  caller: Caller,
+  message: string,
+  detail: string,
+  native: () => Promise<boolean>,
+) {
+  if (!caller.client) return native();
+  if (caller.paused?.()) {
+    caller.held = { decision: "paused" };
+    caller.authorize();
+    return false;
+  }
+  const { decision, comment } = await gate.hold(
+    {
+      client: caller.client,
+      agent: caller.name ?? "Agent",
+      action: caller.action ?? "Request",
+      message,
+      detail,
+      projectId: caller.project?.id,
+      project: caller.project?.title,
+    },
+    native,
+  );
+  if (decision !== "approved") caller.held = { decision, comment };
+  caller.authorize();
+  return decision === "approved";
+}
+
+export type Caller = {
+  authorize: () => void;
+  client?: string;
+  name?: string;
+  /** Set for agent calls, to describe a held request (ADR 0032). */
+  action?: string;
+  project?: { id: string | null; title: string | null };
+  /** True while the owner has paused agents; gated requests then fail at once. */
+  paused?: () => boolean;
+  /** Set when a held request ends without approval; the agent gets this reason. */
+  held?: { decision: "denied" | "expired" | "paused"; comment?: string };
+};
 export type Handler = (caller: Caller, ...args: unknown[]) => unknown;
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
 type Approval = Extract<Access, { type: "grant" | "session" }>;
@@ -49,6 +98,9 @@ export const inputs = {
   shortcut,
   backup: empty,
 } satisfies Record<Method, z.ZodType>;
+
+/** Desktop methods that change nothing and spend nothing; answered while paused. */
+const desktopReads = new Set<Method>(["planning", "usage", "cover", "checkLocations"]);
 
 function field(value: unknown, key: string): unknown {
   return value && typeof value === "object" && Object.hasOwn(value, key)
@@ -74,11 +126,13 @@ export class Sessions {
   private running = new Map<Activity, string>();
   private recent: Activity[] = [];
   private changes = 0;
+  private paused = false;
   constructor(
     private db: Owner & Catalog,
     private invoke: Invoke,
     private now = Date.now,
     private cleanup?: (id: string) => void,
+    readonly gate = new Gate(now),
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -87,13 +141,25 @@ export class Sessions {
       grants: Array.from(this.active.values(), (x) => x.info),
       events: [...this.running.keys(), ...this.recent],
       changes: this.changes,
+      paused: this.paused,
     };
+  }
+  /**
+   * Pause or resume every agent (ADR 0033). Reads stay answered; writes and
+   * gated requests fail with `paused`, and held requests end now. Leases keep
+   * their expiry. Pause lives in memory and ends when Hub exits.
+   */
+  pause(on: boolean) {
+    this.paused = on;
+    if (on) this.gate.close(undefined, "paused");
   }
   close(id?: string) {
     for (const [key, channel] of this.active) {
       if (id && key !== id) continue;
       this.active.delete(key);
       channel.close();
+      // A revoked or expired grant ends its held requests.
+      this.gate.close(key);
       this.cleanup?.(key);
       for (const [event, agent] of this.running) if (agent === key) event.status = "Revoked";
     }
@@ -128,10 +194,18 @@ export class Sessions {
       action: parsed.success ? parsed.data.operation : "Invalid request",
     };
     this.running.set(event, info.id);
-    const fail = (reason: unknown) => {
+    const fail = (reason: unknown, extra: Record<string, unknown> = {}) => {
       event.status =
-        reason === "cancelled" ? "Cancelled" : reason === "forbidden" ? "Denied" : "Failed";
-      return { ok: false, reason };
+        reason === "cancelled"
+          ? "Cancelled"
+          : reason === "forbidden" || reason === "denied"
+            ? "Denied"
+            : reason === "expired"
+              ? "Expired"
+              : reason === "paused"
+                ? "Paused"
+                : "Failed";
+      return { ok: false, reason, ...extra };
     };
     const project = (id: unknown) => {
       if (typeof id === "string") event.project = this.db.get(id)?.title;
@@ -144,17 +218,24 @@ export class Sessions {
         const { projectId: target, ...args } = payload;
         if (info.scope && target !== undefined && target !== info.scope.projectId)
           return fail("forbidden");
-        const projectId = info.scope?.projectId ?? target ?? "";
-        if (typeof projectId !== "string" || (!projectId && operation !== "standard"))
+        // An owner session may name an item by key alone; its prefix selects the project.
+        const key = typeof args.id === "string" ? parseKey(args.id) : null;
+        const projectId =
+          info.scope?.projectId ?? target ?? (key && this.db.keyOwner?.(key.prefix)) ?? "";
+        if (
+          typeof projectId !== "string" ||
+          (!projectId && operation !== "standard" && operation !== "queue")
+        )
           return fail("invalid");
+        if (this.paused && !reads.has(operation)) return fail("paused");
         project(projectId);
         const reply = dispatch(
           this.db,
-          { client: info.id, projectId, write: info.scope?.write ?? true },
+          { client: info.id, projectId, write: info.scope?.write ?? true, name: info.name },
           { ...parsed.data, payload: args },
         );
         if (!reply.ok) fail(field(reply, "reason"));
-        else if (!["list", "standard", "inspect"].includes(operation)) this.changes++;
+        else if (!reads.has(operation)) this.changes++;
         return reply;
       }
       if (info.scope) return fail("forbidden");
@@ -208,6 +289,12 @@ export class Sessions {
       project(
         method === "checkLocations" ? data : field(data, method === "save" ? "id" : "projectId"),
       );
+      if (
+        this.paused &&
+        !desktopReads.has(method) &&
+        !(method === "preferences" && value === undefined)
+      )
+        return fail("paused");
       const args = () => {
         if (method === "save") return [value, jpeg];
         if (method === "cover") {
@@ -216,11 +303,25 @@ export class Sessions {
         }
         return inputs[method] === empty ? [] : [value];
       };
-      const result = await this.invoke(
-        { client: info.id, name: info.name, authorize },
-        method,
-        ...args(),
-      );
+      const target =
+        method === "checkLocations" ? data : field(data, method === "save" ? "id" : "projectId");
+      const caller: Caller = {
+        client: info.id,
+        name: info.name,
+        authorize,
+        paused: () => this.paused,
+        action: event.action,
+        project: {
+          id: typeof target === "string" ? target : null,
+          title: event.project ?? null,
+        },
+      };
+      const result = await this.invoke(caller, method, ...args());
+      if (caller.held)
+        return fail(
+          caller.held.decision,
+          caller.held.comment ? { comment: caller.held.comment } : {},
+        );
       authorize();
       const reason = outcome(result);
       if (reason) return fail(reason);

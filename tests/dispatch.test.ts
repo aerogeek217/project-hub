@@ -1,0 +1,283 @@
+import { expect, test } from "vitest";
+import { Sessions } from "../apps/desktop/agents";
+import type { Project } from "../packages/contracts";
+import type { WorkInput } from "../packages/contracts/work";
+import {
+  canTake,
+  changesRequested,
+  controlRoom,
+  dispatchAction,
+  fieldsOf,
+  queueFor,
+  readyToDispatch,
+} from "../packages/core/control";
+import { workspace } from "../packages/core/work";
+import { callOwner } from "../packages/platform/channel";
+import { openCatalog } from "../packages/sqlite";
+
+/* Synthetic projects and agents only; nothing here starts a process (B35). */
+const rank = (p: string) => ({ High: 0, Normal: 1, Low: 2 })[p] ?? 1;
+
+async function fixture() {
+  const db = await openCatalog(":memory:");
+  const make = (title: string, priority = "Normal") =>
+    db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title, priority },
+    });
+  const act = (p: Project, action: WorkInput, client = "owner", requestId = crypto.randomUUID()) =>
+    db.work(
+      {
+        projectId: p.id,
+        requestId,
+        expectedRevision: db.get(p.id)?.revision ?? 0,
+        action,
+      },
+      client,
+    );
+  const add = (p: Project, title: string, fields: Record<string, unknown> = {}) => {
+    const id = crypto.randomUUID();
+    act(p, { type: "create", fields: { kind: "Issue", title, ...fields } }, "owner", id);
+    return id;
+  };
+  const item = (p: Project, id: string) => {
+    const found = workspace(db.get(p.id) as Project).items.get(id);
+    if (!found) throw Error("missing");
+    return found;
+  };
+  const fresh = (p: Project) => db.get(p.id) as Project;
+  return { db, make, act, add, item, fresh };
+}
+
+test("ready to dispatch keeps Next up order and skips blocked, held, idea and later work (B35)", async () => {
+  const { db, make, act, add, item, fresh } = await fixture();
+  try {
+    const low = make("Low project", "Low");
+    const high = make("High project", "High");
+    const next = add(low, "Next item", { lane: "Next" });
+    const now = add(low, "Now item");
+    const dep = add(low, "Dependency");
+    add(low, "Blocked", { dependencies: [dep] });
+    add(low, "Later", { lane: "Later" });
+    add(low, "Doing", { stage: "Doing" });
+    add(low, "Worked", { worker: { kind: "Human", name: "Sam" } });
+    add(low, "Epic", { kind: "Epic" });
+    add(low, "Assigned", { assignee: { kind: "Agent", name: "Builder" } });
+    const human = add(low, "Mine", { assignee: { kind: "Human", name: "Owner" } });
+    const top = add(high, "Urgent");
+    const ready = readyToDispatch([fresh(low), fresh(high)], rank);
+    expect(ready.map((r) => r.item.title)).toEqual([
+      "Urgent",
+      "Now item",
+      "Dependency",
+      "Mine",
+      "Next item",
+    ]);
+    expect(ready[0]?.key).toMatch(/-1$/);
+    // The owner's explicit order wins within a project.
+    act(low, { type: "order", ids: [next, now] });
+    expect(readyToDispatch([fresh(low)], rank).map((r) => r.item.id)[0]).toBe(next);
+    // Dispatch is an ordinary edit that keeps every other field.
+    const before = item(low, human);
+    act(low, dispatchAction(before, "Builder"));
+    const after = item(low, human);
+    expect(after).toMatchObject({
+      ...before,
+      revision: after.revision,
+      assignee: { kind: "Agent", name: "Builder" },
+    });
+    expect(readyToDispatch([fresh(low)], rank).some((r) => r.item.id === human)).toBe(false);
+    expect(readyToDispatch([fresh(high)], rank).map((r) => r.item.id)).toEqual([top]);
+    // A read grant or another project's grant is never offered the item.
+    const scope = (projectId: string, write: boolean) => ({ scope: { projectId, write } });
+    expect(canTake({}, low.id)).toBe(true);
+    expect(canTake(scope(low.id, true), low.id)).toBe(true);
+    expect(canTake(scope(low.id, false), low.id)).toBe(false);
+    expect(canTake(scope(high.id, true), low.id)).toBe(false);
+  } finally {
+    db.close();
+  }
+});
+
+test("the queue lists open dispatched items oldest first within the grant's scope (B35)", async () => {
+  const { db, make, act, add, item, fresh } = await fixture();
+  try {
+    const a = make("Alpha");
+    const b = make("Beta");
+    const first = add(b, "First");
+    const second = add(a, "Second");
+    const other = add(a, "Other agent");
+    const done = add(a, "Finished");
+    act(b, dispatchAction(item(b, first), "Builder"));
+    act(a, dispatchAction(item(a, second), "Builder"));
+    act(a, dispatchAction(item(a, other), "Reviewer"));
+    act(a, dispatchAction(item(a, done), "Builder"));
+    act(a, { type: "edit", id: done, fields: { ...fieldsOf(item(a, done)), stage: "Done" } });
+    const all = queueFor([fresh(a), fresh(b)], "Builder", "c1");
+    expect(all.map((r) => r.title)).toEqual(["First", "Second"]);
+    expect(all[0]).toMatchObject({ project: "Beta", stage: "To do", mine: false, blocked: 0 });
+    expect(queueFor([fresh(a)], "Builder", "c1").map((r) => r.id)).toEqual([second]);
+    // Reassigning removes an item from the old queue and dates it from the new dispatch.
+    act(a, dispatchAction(item(a, second), "Reviewer"));
+    expect(queueFor([fresh(a)], "Builder", "c1")).toEqual([]);
+    expect(queueFor([fresh(a)], "Reviewer", "c1").map((r) => r.title)).toEqual([
+      "Other agent",
+      "Second",
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test("dispatch, claim races and pause go through the agent channel without starting anything (B35)", async () => {
+  const { db, make, act, add, item } = await fixture();
+  const calls: string[] = [];
+  const sessions = new Sessions(db, (ctx, method, input) => {
+    calls.push(method);
+    if (method === "usage") return 0;
+    if (method === "work") return { ok: true, project: db.work(input, ctx.client ?? "") };
+    throw Error("unexpected");
+  });
+  try {
+    const p = make("Fixture");
+    const target = add(p, "Ship");
+    act(p, dispatchAction(item(p, target), "Builder"));
+    const builder = await sessions.open({ type: "session", name: "Builder" });
+    const rival = await sessions.open({
+      type: "grant",
+      name: "Rival",
+      projectId: p.id,
+      write: true,
+    });
+    const reader = await sessions.open({
+      type: "grant",
+      name: "Reader",
+      projectId: p.id,
+      write: false,
+    });
+    const call = (secret: string, operation: string, payload: Record<string, unknown>) =>
+      callOwner(secret, {
+        schemaVersion: 1,
+        requestId: crypto.randomUUID(),
+        operation,
+        payload,
+      }) as Promise<Record<string, unknown> & { items?: { revision: number; key: string }[] }>;
+    const queue = await call(builder.secret, "queue", {});
+    expect(queue).toMatchObject({ ok: true, items: [{ title: "Ship", projectId: p.id }] });
+    expect(await call(reader.secret, "queue", {})).toMatchObject({ ok: true, items: [] });
+    const row = queue.items?.[0];
+    const claim = { projectId: p.id, id: row?.key, expectedRevision: row?.revision };
+    // Pause: reads are answered, writes and gated requests fail as paused.
+    sessions.pause(true);
+    expect(sessions.status().paused).toBe(true);
+    expect(await call(builder.secret, "queue", {})).toMatchObject({ ok: true });
+    expect(await call(builder.secret, "list", { projectId: p.id })).toMatchObject({ ok: true });
+    expect(await call(builder.secret, "desktop", { method: "usage" })).toMatchObject({
+      ok: true,
+    });
+    expect(await call(builder.secret, "claim", claim)).toMatchObject({ reason: "paused" });
+    const comment = {
+      projectId: p.id,
+      requestId: crypto.randomUUID(),
+      expectedRevision: row?.revision,
+      action: { type: "comment", id: target, note: "While paused" },
+    };
+    expect(await call(builder.secret, "desktop", { method: "work", input: comment })).toMatchObject(
+      { reason: "paused" },
+    );
+    expect(sessions.status().events[0]).toMatchObject({
+      status: "Paused",
+      action: "work · comment",
+    });
+    expect(calls).toEqual(["usage"]);
+    sessions.pause(false);
+    // The dispatched agent and a rival race: the first claim wins, the other is told.
+    const [won, lost] = await Promise.all([
+      call(builder.secret, "claim", claim),
+      call(rival.secret, "claim", { ...claim, projectId: undefined }),
+    ]);
+    const results = [won, lost].map((r) => (r.ok ? true : r.reason));
+    expect(results.filter((r) => r === true)).toHaveLength(1);
+    expect(results.some((r) => r === "conflict" || r === "claimed")).toBe(true);
+    // No process starts: dispatch and claims never reach a launch.
+    expect(calls).not.toContain("launch");
+  } finally {
+    sessions.close();
+    db.close();
+  }
+});
+
+test("pausing ends held requests as paused and leaves leases running (B35)", async () => {
+  const sessions = new Sessions(
+    {
+      get: () => undefined,
+      work: () => {
+        throw Error("unexpected");
+      },
+      all: () => [],
+    },
+    () => undefined,
+  );
+  const held = sessions.gate.hold(
+    { client: "c1", agent: "Builder", action: "x", message: "x", detail: "" },
+    async () => true,
+  );
+  sessions.pause(true);
+  expect(await held).toEqual({ decision: "paused", comment: undefined });
+  expect(sessions.gate.list()).toEqual([]);
+  sessions.pause(false);
+  expect(sessions.status().paused).toBe(false);
+});
+
+test("the control room builds one lane per agent from work events and sessions (B35)", async () => {
+  const { db, make, act, add, item, fresh } = await fixture();
+  try {
+    const p = make("Fixture");
+    const running = add(p, "Running");
+    const queued = add(p, "Queued");
+    const sent = add(p, "Sent back");
+    act(p, dispatchAction(item(p, running), "Builder"));
+    act(p, dispatchAction(item(p, queued), "Builder"));
+    act(p, dispatchAction(item(p, sent), "Reviewer"));
+    const worker = { kind: "Agent" as const, name: "Builder" };
+    act(p, { type: "claim", id: running, worker }, "b1");
+    act(p, { type: "progress", id: running, note: "Halfway" }, "b1");
+    const reviewer = { kind: "Agent" as const, name: "Reviewer" };
+    act(p, { type: "claim", id: sent, worker: reviewer }, "r1");
+    const owner = { kind: "Human" as const, name: "Owner" };
+    act(
+      p,
+      { type: "edit", id: sent, fields: { ...fieldsOf(item(p, sent)), reviewer: owner } },
+      "r1",
+    );
+    act(p, { type: "review", id: sent, note: "Done" }, "r1");
+    act(p, { type: "comment", id: sent, note: `${changesRequested} add a test` });
+    const now = Date.now();
+    const holds = new Map([
+      [p.id, [{ id: "s1", name: "Builder", needsYou: true, text: "Waiting", itemId: running }]],
+    ]);
+    const lanes = controlRoom([fresh(p)], holds, now - 3_600_000, now + 1000);
+    const builder = lanes.find((l) => l.name === "Builder");
+    const rev = lanes.find((l) => l.name === "Reviewer");
+    expect(builder).toMatchObject({ queued: 1, waiting: 0, failed: 0 });
+    expect(builder?.running.map((i) => i.title)).toEqual(["Running"]);
+    expect(builder?.events.map((e) => e.type)).toEqual([
+      "dispatch",
+      "dispatch",
+      "claim",
+      "progress",
+    ]);
+    expect(builder?.sessions).toHaveLength(1);
+    expect(rev).toMatchObject({ failed: 1, waiting: 1 });
+    expect(rev?.events.map((e) => e.type)).toEqual(["dispatch", "claim", "review", "changes"]);
+    expect(rev?.events.at(-1)?.note).toBe("add a test");
+    // Older events fall outside the window; current state still shows.
+    const later = controlRoom([fresh(p)], new Map(), now + 3_600_000, now + 7_200_000);
+    expect(later.find((l) => l.name === "Builder")?.events).toEqual([]);
+    expect(later.find((l) => l.name === "Builder")?.queued).toBe(1);
+  } finally {
+    db.close();
+  }
+});
