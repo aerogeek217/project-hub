@@ -7,6 +7,7 @@ import { withLabels } from "../../packages/core/preferences";
 import { issueStandard } from "../../packages/core/standard";
 import { Board, BulkBar, type CardActions, CardGrid, DensityPicker, useDensity } from "./Cards";
 import { AgentButton, ClientAccess, useActivity } from "./ClientAccess";
+import { ControlRoom, setPaused } from "./Control";
 import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
 import { FocusView, PlanView, useFocus } from "./Focus";
@@ -65,6 +66,7 @@ import "./shell.css";
 import "./table.css";
 import "./cards.css";
 import "./inbox.css";
+import "./control.css";
 import { Boxes, Columns3, Database, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -537,7 +539,19 @@ function App() {
         { label: "New project", run: () => setEditing("new") },
         { label: "Issues", run: () => nav.go({ kind: "issues" }) },
         { label: "Inbox", run: () => nav.go({ kind: "inbox" }) },
-        ...(demo ? [] : [{ label: "Agents", run: () => nav.go({ kind: "agents" }) }]),
+        ...(demo
+          ? []
+          : [
+              { label: "Agents", run: () => nav.go({ kind: "agents" }) },
+              {
+                label: "Control room",
+                run: () => nav.go({ kind: "agents", view: "control" }),
+              },
+              {
+                label: activity.state.paused ? "Resume agents" : "Pause all agents",
+                run: () => void setPaused(!activity.state.paused, activity.update),
+              },
+            ]),
         { label: "Discover projects", run: () => showDiscovery(true) },
         ...(entries
           ? [
@@ -902,6 +916,17 @@ function App() {
                 setFromSession(session);
                 setEditing("new");
               }}
+              control={
+                <ControlRoom
+                  projects={projects}
+                  refresh={setProjects}
+                  access={activity.state}
+                  update={activity.update}
+                  pending={inbox.pending}
+                  holds={holds}
+                  open={(p, item) => open(p, item ? "Work" : undefined, item)}
+                />
+              }
             />
           ) : (
             portfolio

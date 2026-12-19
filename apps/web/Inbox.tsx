@@ -9,6 +9,7 @@ import {
 import { display } from "../../packages/contracts/preferences";
 import type { WorkInput } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
+import { fieldsOf } from "../../packages/core/control";
 import { localDay } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { Config } from "./Settings";
@@ -176,10 +177,11 @@ export function Inbox({
       setBusy(false);
       say(result?.outcome ? said[result.outcome] : "Could not reach Hub. Try again.");
     } else if (row.kind === "review" && row.item) {
-      const { id, revision: _r, lease: _l, suggestion: _s, stageId: _id, ...fields } = row.item;
+      // Only the item's own fields: an edit rejects creator and other derived keys.
+      const { stageId: _id, ...fields } = fieldsOf(row.item);
       await work(
         row.project,
-        { type: "edit", id, fields: { ...fields, stage: "Done" } },
+        { type: "edit", id: row.item.id, fields: { ...fields, stage: "Done" } },
         `Marked ${row.key ?? row.item.title} done.`,
       );
     }

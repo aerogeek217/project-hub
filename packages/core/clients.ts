@@ -1,7 +1,8 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, operations } from "../contracts/clients";
 import type { WorkInput } from "../contracts/work";
-import { Conflict } from "./index";
+import { queueFor } from "./control";
+import { Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { issueStandard } from "./standard";
 import { WorkError, workspace } from "./work";
@@ -10,6 +11,8 @@ export interface Owner {
   work(input: unknown, client: string): Project;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
+  /** Every project, for a full session's queue across projects. */
+  all?(): unknown[];
 }
 class Unresolved extends Error {}
 /**
@@ -45,6 +48,16 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
   try {
     const data = params.data;
     if (operation === "standard") return { ok: true, requestId, standard: issueStandard };
+    if (operation === "queue") {
+      // A project grant sees its own project; a full session sees every project.
+      const projects = projectId
+        ? [db.get(projectId)].filter((p) => p !== undefined)
+        : db.all
+          ? list({ all: () => db.all?.() ?? [] }).projects
+          : [];
+      if (projectId && !projects.length) return fail("unavailable");
+      return { ok: true, requestId, items: queueFor(projects, creator.name, client) };
+    }
     if (operation === "issue") {
       if (!grant.write) return fail("forbidden");
       const {
@@ -170,9 +183,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       action = { type: operation, id, note: operations.progress.parse(payload).note };
     else
       action =
-        operation === "claim"
-          ? { type: "claim", id, worker: { kind: "Agent", name: "External client" } }
-          : { type: "release", id };
+        operation === "claim" ? { type: "claim", id, worker: creator } : { type: "release", id };
     const result = db.work({ projectId, requestId, expectedRevision, action }, client);
     return { ok: true, requestId, id, key: keyOf(result, id), revision: result.revision };
   } catch (error) {

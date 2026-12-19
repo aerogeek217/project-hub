@@ -8,6 +8,7 @@ import {
   agentEnvelope,
   type Method,
   operations,
+  reads,
   type SessionInfo,
   tools,
 } from "../../packages/contracts/clients";
@@ -40,6 +41,11 @@ export async function ask(
   native: () => Promise<boolean>,
 ) {
   if (!caller.client) return native();
+  if (caller.paused?.()) {
+    caller.held = { decision: "paused" };
+    caller.authorize();
+    return false;
+  }
   const { decision, comment } = await gate.hold(
     {
       client: caller.client,
@@ -64,8 +70,10 @@ export type Caller = {
   /** Set for agent calls, to describe a held request (ADR 0032). */
   action?: string;
   project?: { id: string | null; title: string | null };
+  /** True while the owner has paused agents; gated requests then fail at once. */
+  paused?: () => boolean;
   /** Set when a held request ends without approval; the agent gets this reason. */
-  held?: { decision: "denied" | "expired"; comment?: string };
+  held?: { decision: "denied" | "expired" | "paused"; comment?: string };
 };
 export type Handler = (caller: Caller, ...args: unknown[]) => unknown;
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
@@ -91,6 +99,9 @@ export const inputs = {
   backup: empty,
 } satisfies Record<Method, z.ZodType>;
 
+/** Desktop methods that change nothing and spend nothing; answered while paused. */
+const desktopReads = new Set<Method>(["planning", "usage", "cover", "checkLocations"]);
+
 function field(value: unknown, key: string): unknown {
   return value && typeof value === "object" && Object.hasOwn(value, key)
     ? Reflect.get(value, key)
@@ -115,6 +126,7 @@ export class Sessions {
   private running = new Map<Activity, string>();
   private recent: Activity[] = [];
   private changes = 0;
+  private paused = false;
   constructor(
     private db: Owner & Catalog,
     private invoke: Invoke,
@@ -129,7 +141,17 @@ export class Sessions {
       grants: Array.from(this.active.values(), (x) => x.info),
       events: [...this.running.keys(), ...this.recent],
       changes: this.changes,
+      paused: this.paused,
     };
+  }
+  /**
+   * Pause or resume every agent (ADR 0033). Reads stay answered; writes and
+   * gated requests fail with `paused`, and held requests end now. Leases keep
+   * their expiry. Pause lives in memory and ends when Hub exits.
+   */
+  pause(on: boolean) {
+    this.paused = on;
+    if (on) this.gate.close(undefined, "paused");
   }
   close(id?: string) {
     for (const [key, channel] of this.active) {
@@ -180,7 +202,9 @@ export class Sessions {
             ? "Denied"
             : reason === "expired"
               ? "Expired"
-              : "Failed";
+              : reason === "paused"
+                ? "Paused"
+                : "Failed";
       return { ok: false, reason, ...extra };
     };
     const project = (id: unknown) => {
@@ -198,8 +222,12 @@ export class Sessions {
         const key = typeof args.id === "string" ? parseKey(args.id) : null;
         const projectId =
           info.scope?.projectId ?? target ?? (key && this.db.keyOwner?.(key.prefix)) ?? "";
-        if (typeof projectId !== "string" || (!projectId && operation !== "standard"))
+        if (
+          typeof projectId !== "string" ||
+          (!projectId && operation !== "standard" && operation !== "queue")
+        )
           return fail("invalid");
+        if (this.paused && !reads.has(operation)) return fail("paused");
         project(projectId);
         const reply = dispatch(
           this.db,
@@ -207,7 +235,7 @@ export class Sessions {
           { ...parsed.data, payload: args },
         );
         if (!reply.ok) fail(field(reply, "reason"));
-        else if (!["list", "standard", "inspect"].includes(operation)) this.changes++;
+        else if (!reads.has(operation)) this.changes++;
         return reply;
       }
       if (info.scope) return fail("forbidden");
@@ -261,6 +289,12 @@ export class Sessions {
       project(
         method === "checkLocations" ? data : field(data, method === "save" ? "id" : "projectId"),
       );
+      if (
+        this.paused &&
+        !desktopReads.has(method) &&
+        !(method === "preferences" && value === undefined)
+      )
+        return fail("paused");
       const args = () => {
         if (method === "save") return [value, jpeg];
         if (method === "cover") {
@@ -275,6 +309,7 @@ export class Sessions {
         client: info.id,
         name: info.name,
         authorize,
+        paused: () => this.paused,
         action: event.action,
         project: {
           id: typeof target === "string" ? target : null,

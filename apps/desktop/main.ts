@@ -543,6 +543,11 @@ app
         script: join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs"),
       });
       if (action.type === "status") return status();
+      // Pause never waits on a dialog, so it works while a grant prompt is open.
+      if (action.type === "pause") {
+        agents.pause(action.paused);
+        return status();
+      }
       if (smoke || granting) throw Error("Unavailable");
       if (action.type === "revoke") {
         agents.close(action.id);
@@ -651,6 +656,49 @@ app
         return window.portfolio.inbox({type:"approve",id:"x"}).then(()=>false,()=>true)})()`,
       );
       const denied = await held;
+      // Dispatch and pause (ADR 0033): the owner assigns the smoke issue and pauses agents;
+      // the queue is still answered, a claim and a held request fail as paused, resume restores.
+      const ask = (operation: string, payload: Record<string, unknown>) =>
+        callOwner(synthetic.secret, {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          operation,
+          payload,
+        }) as Promise<Record<string, unknown>>;
+      const pausedHold = agents.gate.hold(
+        { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
+        async () => false,
+      );
+      const dispatched = await win.webContents.executeJavaScript(
+        `(async()=>{const p=(await window.portfolio.list()).projects[0]
+        const {id,revision,lease,suggestion,stageId,creator,...fields}=p.history[2].work.item
+        const r=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:p.revision,projectId:p.id,action:{type:"edit",id,fields:{...fields,assignee:{kind:"Agent",name:"Smoke"}}}})
+        return r.ok&&(await window.portfolio.access({type:"pause",paused:true})).paused===true})()`,
+      );
+      const queued = await ask("queue", {});
+      const row = Array.isArray(queued.items) ? queued.items[0] : undefined;
+      const claim = () =>
+        ask("claim", {
+          projectId: row?.projectId,
+          id: row?.key,
+          expectedRevision: row?.revision,
+        });
+      const blocked = await claim();
+      const stopped = await pausedHold;
+      const resumed = await win.webContents.executeJavaScript(
+        `window.portfolio.access({type:"pause",paused:false}).then(s=>s.paused===false)`,
+      );
+      const claimed = await claim();
+      if (
+        !dispatched ||
+        !resumed ||
+        queued.ok !== true ||
+        row?.title !== "Smoke issue" ||
+        blocked.reason !== "paused" ||
+        stopped.decision !== "paused" ||
+        claimed.ok !== true
+      )
+        throw Error("Dispatch smoke failed");
       const later = agents.gate.hold(
         { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
         async () => false,

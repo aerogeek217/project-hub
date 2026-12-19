@@ -6,6 +6,7 @@ import { buildSync } from "esbuild";
 import { expect, test } from "vitest";
 import { inputs, Sessions } from "../apps/desktop/agents";
 import { dispatch } from "../packages/core/clients";
+import { dispatchAction } from "../packages/core/control";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 
@@ -122,11 +123,13 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           expect(code).toBe(
             result.ok
               ? 0
-              : result.reason === "forbidden"
-                ? 3
-                : result.reason === "unavailable"
-                  ? 4
-                  : 5,
+              : result.reason === "invalid"
+                ? 2
+                : result.reason === "forbidden"
+                  ? 3
+                  : result.reason === "unavailable"
+                    ? 4
+                    : 5,
           );
           return result;
         }
@@ -135,7 +138,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(14);
+        expect(rows[1].result.tools).toHaveLength(15);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {
@@ -174,20 +177,46 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
         expect(await run(read.secret, "standard", {})).toMatchObject({
           standard: expect.stringContaining("Only the owner marks Done"),
         });
-        const claim = { id, requestId: crypto.randomUUID(), expectedRevision: 2 };
+        // Dispatch (ADR 0033): the owner assigns the item to the write grant by name;
+        // only that agent's queue lists it, and the queue is read-only.
+        const item = db.get(p.id)?.history.at(-1)?.work;
+        if (!item || !("item" in item)) throw Error("fixture");
+        db.work(
+          {
+            projectId: p.id,
+            requestId: crypto.randomUUID(),
+            expectedRevision: 2,
+            action: dispatchAction(item.item, "Issues"),
+          },
+          "owner",
+        );
+        expect(await run(write.secret, "queue", {})).toMatchObject({
+          ok: true,
+          items: [{ id, key: expect.stringMatching(/-1$/), revision: 3, stage: "To do" }],
+        });
+        expect(await run(read.secret, "queue", {})).toMatchObject({ ok: true, items: [] });
+        expect(await run(full.secret, "queue", {})).toMatchObject({ ok: true, items: [] });
+        expect(await run(write.secret, "queue", { projectId: "another" })).toMatchObject({
+          reason: "forbidden",
+        });
+        expect(await run(write.secret, "queue", { extra: 1 })).toMatchObject({ reason: "invalid" });
+        const claim = { id, requestId: crypto.randomUUID(), expectedRevision: 3 };
         expect(await run(read.secret, "claim", claim)).toMatchObject({ reason: "forbidden" });
-        expect(await run(write.secret, "claim", claim)).toMatchObject({ revision: 3 });
-        expect(await run(write.secret, "claim", claim)).toMatchObject({ revision: 3 });
+        expect(await run(write.secret, "claim", claim)).toMatchObject({ revision: 4 });
+        expect(await run(write.secret, "claim", claim)).toMatchObject({ revision: 4 });
+        expect(await run(write.secret, "queue", {})).toMatchObject({
+          items: [{ id, stage: "Doing", mine: true }],
+        });
         expect(
           await run(write.secret, "handoff", {
             id,
             requestId: crypto.randomUUID(),
-            expectedRevision: 3,
+            expectedRevision: 4,
             kind: "Human",
             recipient: "Sam",
             note: "Ready",
           }),
-        ).toMatchObject({ revision: 4 });
+        ).toMatchObject({ revision: 5 });
         expect(db.get(p.id)?.history.at(-1)?.work).toMatchObject({
           type: "handoff",
           item: { lease: null, worker: { name: "Sam" } },

@@ -48,7 +48,7 @@ export type Focus = {
 };
 
 /** Containers are areas or markers, not work to count. Dismissed items are hidden. */
-function counted(item: Item) {
+export function counted(item: Item) {
   return (item.kind === "Issue" || item.kind === "Subtask") && item.suggestion !== "dismissed";
 }
 
@@ -149,21 +149,9 @@ export function focus(
   areas.delete(otherArea);
   const list = [...areas.values()];
   if (other) list.push(other);
-  const priority = (i: Item) => rank(i.priority ?? p.priority);
-  const lane = (i: Item) => (i.lane === "Now" ? 0 : 1);
-  // The owner's latest explicit order comes first; the rest follow the default rule.
-  const explicit = new Map(nextUpOrder(p).map((id, i) => [id, i]));
-  const placed = (i: Item) => explicit.get(i.id) ?? Number.POSITIVE_INFINITY;
   const nextUp = work
     .filter((i) => bucket(i) === "planned" && (i.lane === "Now" || i.lane === "Next"))
-    .sort(
-      (a, b) =>
-        placed(a) - placed(b) ||
-        lane(a) - lane(b) ||
-        priority(a) - priority(b) ||
-        (a.due ?? "9999-12-31").localeCompare(b.due ?? "9999-12-31") ||
-        (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
-    )
+    .sort(nextUpCompare(p, rank, order))
     .slice(0, nextUpLimit);
   return {
     areas: list,
@@ -177,6 +165,28 @@ export function focus(
     sessions: holds,
     sessionsWaiting: holds.filter((h) => h.needsYou).length,
   };
+}
+
+/**
+ * The Next up rule: the owner's latest explicit order first, then Now before
+ * Next, priority, due date and creation order. `order` maps item IDs to their
+ * creation position.
+ */
+export function nextUpCompare(
+  p: Project,
+  rank: (priority: string) => number,
+  order: Map<string, number>,
+) {
+  const priority = (i: Item) => rank(i.priority ?? p.priority);
+  const lane = (i: Item) => (i.lane === "Now" ? 0 : 1);
+  const explicit = new Map(nextUpOrder(p).map((id, i) => [id, i]));
+  const placed = (i: Item) => explicit.get(i.id) ?? Number.POSITIVE_INFINITY;
+  return (a: Item, b: Item) =>
+    placed(a) - placed(b) ||
+    lane(a) - lane(b) ||
+    priority(a) - priority(b) ||
+    (a.due ?? "9999-12-31").localeCompare(b.due ?? "9999-12-31") ||
+    (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
 }
 
 /** Item IDs of the newest Next up order event, or none. */

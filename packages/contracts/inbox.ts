@@ -43,4 +43,4 @@ export const inboxResult = z.strictObject({
 });
 export type InboxResult = z.infer<typeof inboxResult>;
 /** Why a held request ended without approval, as the agent sees it. */
-export type Decision = "approved" | "denied" | "expired";
+export type Decision = "approved" | "denied" | "expired" | "paused";

@@ -32,7 +32,11 @@ export const operations = {
     kind: z.enum(["Agent", "Human"]),
   }),
   release: z.strictObject(write),
+  /** Open items the owner dispatched to this agent, oldest first (ADR 0033). Read-only. */
+  queue: z.strictObject({}),
 };
+/** Operations that change nothing; they stay answered while agents are paused. */
+export const reads = new Set<string>(["list", "standard", "inspect", "queue"]);
 export const envelope = z.strictObject({
   schemaVersion: z.literal(1),
   requestId: id,
@@ -87,6 +91,8 @@ export const access = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("grant"), name, projectId, write: z.boolean() }),
   z.strictObject({ type: z.literal("revoke"), id: id.optional() }),
   z.strictObject({ type: z.literal("status") }),
+  /** Pause or resume every agent's writes and held requests (ADR 0033). */
+  z.strictObject({ type: z.literal("pause"), paused: z.boolean() }),
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
@@ -98,11 +104,21 @@ export type Activity = {
   action: string;
   project?: string;
   started: number;
-  status: "Running" | "Completed" | "Denied" | "Cancelled" | "Failed" | "Revoked" | "Expired";
+  status:
+    | "Running"
+    | "Completed"
+    | "Denied"
+    | "Cancelled"
+    | "Failed"
+    | "Revoked"
+    | "Expired"
+    | "Paused";
 };
 export type AccessState = {
   grants: SessionInfo[];
   events: Activity[];
   changes: number;
   script?: string;
+  /** Agents may read but not write until the owner resumes. */
+  paused?: boolean;
 };

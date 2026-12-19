@@ -1,0 +1,261 @@
+import type { Project } from "../contracts";
+import { type Item, type WorkInput, workFields } from "../contracts/work";
+import { counted, nextUpCompare, waiting } from "./focus";
+import type { SessionHold } from "./harness";
+import { itemKeys } from "./keys";
+import { blockedBy, workspace } from "./work";
+
+/** An edit replaces every field, so start from the item's own (ADR 0033). */
+export function fieldsOf(item: Item) {
+  const fields: Record<string, unknown> = {};
+  for (const key of workFields.keyof().options)
+    if (item[key] !== undefined) fields[key] = item[key];
+  return fields as Extract<WorkInput, { type: "edit" }>["fields"];
+}
+
+/** The owner's comment that sends a review back (ADR 0032). */
+export const changesRequested = "Changes requested:";
+
+const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
+const agentAssigned = (item: Item) => item.assignee?.kind === "Agent";
+
+export type Ready = { project: Project; item: Item; key?: string };
+/**
+ * Items an agent could start now: To do in the Now or Next lane, accepted,
+ * unblocked, with no worker, no live claim and no agent assignee. Projects
+ * follow their priority; items keep Next up order within each project.
+ */
+export function readyToDispatch(
+  projects: Project[],
+  rank: (priority: string) => number,
+  now = Date.now(),
+): Ready[] {
+  const out: Ready[] = [];
+  const sorted = projects
+    .slice()
+    .sort((a, b) => rank(a.priority) - rank(b.priority) || a.title.localeCompare(b.title));
+  for (const p of sorted) {
+    const { items } = workspace(p);
+    const order = new Map([...items.keys()].map((id, i) => [id, i]));
+    const keys = itemKeys(p);
+    const ready = [...items.values()]
+      .filter(
+        (i) =>
+          counted(i) &&
+          i.suggestion !== "open" &&
+          i.stage === "To do" &&
+          (i.lane === "Now" || i.lane === "Next") &&
+          !i.worker &&
+          !agentAssigned(i) &&
+          !live(i, now) &&
+          !blockedBy(i, items).length,
+      )
+      .sort(nextUpCompare(p, rank, order));
+    for (const item of ready) out.push({ project: p, item, key: keys.get(item.id) });
+  }
+  return out;
+}
+
+/** Assign an item to a named agent through the ordinary edit command. */
+export function dispatchAction(item: Item, agent: string): WorkInput {
+  return {
+    type: "edit",
+    id: item.id,
+    fields: { ...fieldsOf(item), assignee: { kind: "Agent", name: agent } },
+  };
+}
+
+/**
+ * Where a grant may take work: a full session anywhere, a project grant only
+ * in its own project and only with write access.
+ */
+export function canTake(
+  grant: { scope?: { projectId: string; write: boolean } },
+  projectId: string,
+) {
+  return !grant.scope || (grant.scope.write && grant.scope.projectId === projectId);
+}
+
+export type QueueRow = {
+  projectId: string;
+  project: string;
+  revision: number;
+  id: string;
+  key: string;
+  title: string;
+  stage: Item["stage"];
+  lane: string;
+  blocked: number;
+  claimedUntil: string | null;
+  mine: boolean;
+  dispatched: string | null;
+};
+export const queueLimit = 50;
+/**
+ * Open items assigned to the named agent, oldest dispatch first. Titles are
+ * the owner's data; clients treat them as untrusted.
+ */
+export function queueFor(projects: Project[], agent: string, client: string, now = Date.now()) {
+  const rows: QueueRow[] = [];
+  for (const p of projects) {
+    const keys = itemKeys(p);
+    const since = new Map<string, string>();
+    for (const h of p.history) {
+      const w = h.work;
+      if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+      const mine = w.item.assignee?.kind === "Agent" && w.item.assignee.name === agent;
+      if (!mine) since.delete(w.item.id);
+      else if (!since.has(w.item.id)) since.set(w.item.id, h.at);
+    }
+    const { items } = workspace(p);
+    for (const [id, at] of since) {
+      const item = items.get(id);
+      if (!item || item.stage === "Done" || item.suggestion === "dismissed") continue;
+      rows.push({
+        projectId: p.id,
+        project: p.title,
+        revision: p.revision,
+        id,
+        key: keys.get(id) ?? id,
+        title: item.title,
+        stage: item.stage,
+        lane: item.lane,
+        blocked: blockedBy(item, items).length,
+        claimedUntil: item.lease?.until ?? null,
+        mine: item.lease?.client === client && live(item, now),
+        dispatched: at,
+      });
+    }
+  }
+  return rows
+    .sort((a, b) => (a.dispatched ?? "").localeCompare(b.dispatched ?? ""))
+    .slice(0, queueLimit);
+}
+
+export const windows = [
+  { id: "hour", label: "Last hour", ms: 3_600_000 },
+  { id: "day", label: "Last 8 hours", ms: 8 * 3_600_000 },
+  { id: "week", label: "Last week", ms: 7 * 86_400_000 },
+] as const;
+export type LaneEvent = {
+  at: string;
+  type: "dispatch" | "claim" | "progress" | "review" | "handoff" | "release" | "changes";
+  project: Project;
+  item: Item;
+  key?: string;
+  note?: string;
+};
+export type Lane = {
+  name: string;
+  events: LaneEvent[];
+  /** Items the agent holds under a live lease. */
+  running: Item[];
+  /** Items it was working on whose lease ended; the owner can take them over. */
+  stalled: Item[];
+  /** Assigned To do items nobody has claimed. */
+  queued: number;
+  /** Reviews it sent that wait on a person. */
+  waiting: number;
+  /** Open items sent back with changes requested. */
+  failed: number;
+  sessions: SessionHold[];
+};
+
+/**
+ * One lane per agent name from catalog work events and linked harness
+ * sessions (ADR 0033). Read-only: derives everything and writes nothing.
+ * Lanes with something running or waiting come first.
+ */
+export function controlRoom(
+  projects: Project[],
+  holds: Map<string, SessionHold[]>,
+  since: number,
+  now = Date.now(),
+): Lane[] {
+  const lanes = new Map<string, Lane>();
+  const lane = (name: string) => {
+    let found = lanes.get(name);
+    if (!found) {
+      found = {
+        name,
+        events: [],
+        running: [],
+        stalled: [],
+        queued: 0,
+        waiting: 0,
+        failed: 0,
+        sessions: [],
+      };
+      lanes.set(name, found);
+    }
+    return found;
+  };
+  for (const p of projects) {
+    const keys = itemKeys(p);
+    const workers = new Map<string, string | null>();
+    const assignees = new Map<string, string | null>();
+    const sentBack = new Set<string>();
+    for (const h of p.history) {
+      const w = h.work;
+      if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+      const id = w.item.id;
+      const before = workers.get(id) ?? null;
+      const agent = w.item.worker?.kind === "Agent" ? w.item.worker.name : null;
+      workers.set(id, agent);
+      const assigned = agentAssigned(w.item) ? (w.item.assignee?.name ?? null) : null;
+      const wasAssigned = assignees.get(id) ?? null;
+      assignees.set(id, assigned);
+      if (w.type === "review") sentBack.delete(id);
+      const back =
+        w.type === "comment" && typeof w.note === "string" && w.note.startsWith(changesRequested);
+      if (back) sentBack.add(id);
+      const at = Date.parse(h.at);
+      if (at < since) continue;
+      const base = { at: h.at, project: p, item: w.item, key: keys.get(id) };
+      const note = "note" in w && typeof w.note === "string" ? w.note : undefined;
+      if (assigned && assigned !== wasAssigned)
+        lane(assigned).events.push({ ...base, type: "dispatch" });
+      if (back && agent)
+        lane(agent).events.push({
+          ...base,
+          type: "changes",
+          note: note?.slice(changesRequested.length).trim(),
+        });
+      if (w.type === "handoff" && before)
+        lane(before).events.push({ ...base, type: "handoff", note });
+      else if (
+        agent &&
+        (w.type === "claim" || w.type === "progress" || w.type === "review" || w.type === "release")
+      )
+        lane(agent).events.push({ ...base, type: w.type, note });
+    }
+    for (const item of workspace(p).items.values()) {
+      if (item.stage === "Done" || item.suggestion === "dismissed") continue;
+      const agent = item.worker?.kind === "Agent" ? item.worker.name : null;
+      if (agent && live(item, now)) lane(agent).running.push(item);
+      else if (agent && item.stage === "Doing") lane(agent).stalled.push(item);
+      if (agent && waiting(item)) lane(agent).waiting++;
+      if (agent && sentBack.has(item.id)) lane(agent).failed++;
+      if (item.assignee?.kind === "Agent" && item.stage === "To do" && !live(item, now))
+        lane(item.assignee.name).queued++;
+    }
+  }
+  for (const list of holds.values())
+    for (const hold of list) {
+      const found = lane(hold.name.slice(0, 80));
+      if (!found.sessions.some((s) => s.id === hold.id)) found.sessions.push(hold);
+    }
+  const busy = (l: Lane) =>
+    l.running.length + l.waiting + l.sessions.filter((s) => s.needsYou).length;
+  const latest = (l: Lane) => l.events.at(-1)?.at ?? "";
+  for (const l of lanes.values()) l.events.sort((a, b) => a.at.localeCompare(b.at));
+  return [...lanes.values()]
+    .filter(
+      (l) =>
+        l.events.length || busy(l) || l.queued || l.failed || l.stalled.length || l.sessions.length,
+    )
+    .sort(
+      (a, b) =>
+        busy(b) - busy(a) || latest(b).localeCompare(latest(a)) || a.name.localeCompare(b.name),
+    );
+}

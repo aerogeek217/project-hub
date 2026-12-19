@@ -104,10 +104,13 @@ export class Gate {
     entry.settle("denied", comment?.trim().slice(0, 1000) || undefined);
     return "denied";
   }
-  /** End every request from one grant, or all of them on exit. */
-  close(client?: string) {
+  /**
+   * End every request from one grant, or all of them on exit. Pausing agents
+   * ends them all as `paused` (ADR 0033).
+   */
+  close(client?: string, decision: Extract<Decision, "expired" | "paused"> = "expired") {
     for (const entry of [...this.held.values()])
-      if (client === undefined || entry.client === client) entry.settle("expired");
+      if (client === undefined || entry.client === client) entry.settle(decision);
   }
   private sweep() {
     const now = this.now();

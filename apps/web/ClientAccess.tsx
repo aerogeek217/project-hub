@@ -46,19 +46,27 @@ export function useActivity(open: boolean) {
 type ActivityState = ReturnType<typeof useActivity>;
 export function AgentButton({ activity, open }: { activity: ActivityState; open: () => void }) {
   const count = activity.state.grants.length;
+  const paused = !!activity.state.paused;
   return (
     <button
       className="soft"
       type="button"
       onClick={open}
-      title="CLI and MCP access and live agent activity"
+      data-paused={paused || undefined}
+      title={
+        paused
+          ? "Agents are paused. Open the control room to resume."
+          : "CLI and MCP access and live agent activity"
+      }
     >
-      <Bot size={16} /> Agents{activity.error ? " · ?" : count ? ` · ${count}` : ""}
+      <Bot size={16} /> Agents
+      {activity.error ? " · ?" : paused ? " · paused" : count ? ` · ${count}` : ""}
     </button>
   );
 }
 const time = (t: number) => new Date(t).toLocaleTimeString();
 export const agentViews = [
+  { id: "control", label: "Control room" },
   { id: "access", label: "Access" },
   { id: "sessions", label: "Sessions" },
   { id: "sources", label: "Sources" },
@@ -73,6 +81,7 @@ export function ClientAccess({
   choose: chooseView,
   openLinked,
   createProject,
+  control,
 }: {
   projects: Project[];
   project?: Project;
@@ -82,6 +91,8 @@ export function ClientAccess({
   choose: (view: AgentView) => void;
   openLinked: (link: SessionLink) => void;
   createProject: (session: HarnessSession) => void;
+  /** The control room (ADR 0033), composed by the shell. */
+  control: ReactNode;
 }) {
   const { grants, events, script } = activity.state;
   const [name, rename] = useState("");
@@ -97,7 +108,7 @@ export function ClientAccess({
       if (!next) throw Error();
       activity.update(next);
       if (input.type === "revoke") tell("Access revoked.");
-      else if (input.type !== "status") {
+      else if (input.type === "session" || input.type === "grant") {
         const created = next.grants.find((g) => g.name === input.name);
         if (created) {
           tell("Grant copied. Keep it private and clear the clipboard after setup.");
@@ -129,7 +140,9 @@ export function ClientAccess({
           ))}
         </nav>
       </div>
-      {view === "sessions" ? (
+      {view === "control" ? (
+        control
+      ) : view === "sessions" ? (
         <section>
           <SessionsView
             projects={projects}

@@ -2650,3 +2650,243 @@ test("inbox gathers held agent requests, reviews, handoffs and revisits with key
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(inbox).toBeVisible();
 });
+
+test("control room dispatches ready work, shows agent lanes, takes over and pauses agents (B35)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const at = new Date(2026, 2, 14, 12);
+  const iso = (minutes: number) => new Date(at.getTime() + minutes * 60_000).toISOString();
+  const item = (title: string, over: Record<string, unknown> = {}) => ({
+    kind: "Issue",
+    title,
+    description: "Keep this text",
+    parent: null,
+    milestone: null,
+    dependencies: [] as string[],
+    lane: "Now",
+    stage: "To do",
+    start: null,
+    due: null,
+    assignee: null,
+    worker: null,
+    reviewer: null,
+    id: crypto.randomUUID(),
+    revision: 1,
+    lease: null,
+    ...over,
+  });
+  const fields = { title: "Synth", status: "Active", key: "SY" };
+  type Entry = { revision: number; at: string; work?: Record<string, unknown> };
+  const history: Entry[] = [{ revision: 1, at: iso(-600) }];
+  const push = (work: Record<string, unknown>, minutes: number) => {
+    const revision = history.length + 1;
+    const w = { ...work, item: { ...(work.item as object), revision } };
+    history.push({ revision, at: iso(minutes), work: w });
+  };
+  const builder = { kind: "Agent", name: "Builder" };
+  const filter = item("Filter sweep");
+  const tune = item("Tune", { lane: "Next" });
+  const blocked = item("Blocked", { dependencies: [filter.id] });
+  const running = item("Running", { assignee: builder });
+  const stalled = item("Stalled", { assignee: builder });
+  for (const i of [filter, tune, blocked, running, stalled])
+    push({ type: "create", item: i }, -300);
+  push({ type: "edit", item: running }, -200);
+  push(
+    {
+      type: "claim",
+      item: {
+        ...running,
+        stage: "Doing",
+        worker: builder,
+        lease: { client: "b", until: iso(-150) },
+      },
+    },
+    -180,
+  );
+  push(
+    {
+      type: "claim",
+      item: {
+        ...stalled,
+        stage: "Doing",
+        worker: builder,
+        lease: { client: "b", until: iso(-60) },
+      },
+    },
+    -90,
+  );
+  push(
+    {
+      type: "progress",
+      item: { ...running, stage: "Doing", worker: builder, lease: { client: "b", until: iso(25) } },
+      note: "Halfway through the sweep",
+    },
+    -5,
+  );
+  const project = {
+    ...fields,
+    id: crypto.randomUUID(),
+    revision: history.length,
+    locations: [],
+    history: history.map((h) => ({
+      ...h,
+      actor: "Owner",
+      before: null as typeof fields | null,
+      after: fields,
+    })),
+  };
+  await page.clock.install({ time: at });
+  await page.addInitScript(
+    ({ projects, prefs, fields, now }) => {
+      const calls: unknown[] = [];
+      let paused = false;
+      const grants = [
+        { id: "g1", name: "Builder", started: now },
+        {
+          id: "g2",
+          name: "Reader",
+          started: now,
+          scope: { projectId: projects[0]?.id, write: false, expires: now + 3_600_000 },
+        },
+      ];
+      const state = () => ({ grants, events: [], changes: 0, paused });
+      Object.assign(window, {
+        calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          checkLocations: async () => ({}),
+          usage: async () => 0,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          inbox: async () => ({ state: { pending: [] } }),
+          access: async (req: { type: string; paused?: boolean }) => {
+            if (req.type !== "status") calls.push(req);
+            if (req.type === "pause") paused = !!req.paused;
+            return state();
+          },
+          work: async (cmd: {
+            projectId: string;
+            action: { type: string; id: string; fields?: object; worker?: object };
+          }) => {
+            calls.push(cmd.action);
+            const p = projects[0] as (typeof projects)[number];
+            const items = new Map<string, Record<string, unknown>>();
+            for (const h of p.history) {
+              const w = (h as { work?: { item: Record<string, unknown> } }).work;
+              if (w) items.set(w.item.id as string, w.item);
+            }
+            const current = items.get(cmd.action.id) as Record<string, unknown>;
+            const lease = current.lease as { until: string } | null;
+            const live = !!lease && Date.parse(lease.until) > Date.now();
+            if (cmd.action.type === "claim" && live) return { ok: false, reason: "claimed" };
+            const revision = p.revision + 1;
+            const next =
+              cmd.action.type === "edit"
+                ? { ...cmd.action.fields, id: current.id, lease: current.lease, revision }
+                : {
+                    ...current,
+                    revision,
+                    stage: "Doing",
+                    worker: cmd.action.worker,
+                    lease: {
+                      client: "owner",
+                      until: new Date(Date.now() + 1_800_000).toISOString(),
+                    },
+                  };
+            const work = { type: cmd.action.type, item: next };
+            const updated = {
+              ...p,
+              revision,
+              history: [
+                ...p.history,
+                {
+                  revision,
+                  at: new Date().toISOString(),
+                  actor: "Owner",
+                  before: fields,
+                  after: fields,
+                  work,
+                },
+              ],
+            };
+            projects.splice(0, 1, updated);
+            return { ok: true, project: updated };
+          },
+        },
+      });
+    },
+    { projects: [project], prefs: defaults(), fields, now: at.getTime() },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  const calls = () => page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
+  await page.getByRole("button", { name: "Agents · 2" }).click();
+  await page
+    .getByRole("navigation", { name: "Agent views" })
+    .getByRole("button", { name: "Control room" })
+    .click();
+  const room = page.getByRole("region", { name: "Control room" });
+  const ready = room.getByRole("region", { name: "Ready to dispatch" });
+  const status = room.getByRole("status");
+  // Unblocked To do work in Next up order; blocked and assigned items are not offered.
+  await expect(ready.locator(".ready-open")).toHaveText([/SY-1.*Filter sweep/s, /SY-2.*Tune/s]);
+  // A read-only grant is never offered; the full session is.
+  const agentFor = ready.getByLabel("Agent for SY-1");
+  await expect(agentFor.locator("option")).toHaveText(["Builder"]);
+  const lane = room.getByRole("region", { name: "Agent Builder" });
+  await expect(lane).toContainText("1 running · 0 queued");
+  await expect(
+    lane.getByRole("list", { name: "Builder recent activity" }).locator("li"),
+  ).toHaveCount(5);
+  await room.screenshot({ path: "test-results/control-room.png" });
+
+  await ready.getByRole("button", { name: "Dispatch", exact: true }).first().click();
+  await expect(status).toHaveText("Dispatched SY-1 to Builder. It appears in that agent's queue.");
+  await expect(ready.locator(".ready-open")).toHaveText([/SY-2.*Tune/s]);
+  await expect(lane).toContainText("1 running · 1 queued");
+  const dispatched = (await calls()).at(-1) as { type: string; fields: Record<string, unknown> };
+  expect(dispatched).toMatchObject({
+    type: "edit",
+    id: filter.id,
+    fields: { title: "Filter sweep", description: "Keep this text", assignee: builder },
+  });
+  expect(dispatched.fields).not.toHaveProperty("lease");
+
+  // The time window narrows the activity shown; counts stay current.
+  await room.getByRole("button", { name: "Last hour" }).click();
+  await expect(
+    lane.getByRole("list", { name: "Builder recent activity" }).locator("li"),
+  ).toHaveText([/Dispatched.*Filter sweep/s, /Progress.*Running.*Halfway through the sweep/s]);
+
+  // Take over: a live lease is reported with its end, an ended lease is claimed for the owner.
+  await lane.getByRole("button", { name: "Take over SY-4" }).click();
+  await expect(status).toHaveText(/^Builder holds SY-4 until \d/);
+  await lane.getByRole("button", { name: "Take over SY-5" }).click();
+  await expect(status).toHaveText("You hold SY-5 now. Builder can no longer change it.");
+  expect((await calls()).at(-1)).toEqual({
+    type: "claim",
+    id: stalled.id,
+    worker: { kind: "Human", name: "Owner" },
+  });
+
+  // Pause all agents, with the header showing it, then resume.
+  await room.getByRole("button", { name: "Pause all agents" }).click();
+  await expect(status).toHaveText(
+    "Agents paused. They can still read; writes and requests wait for you.",
+  );
+  await expect(room.getByRole("button", { name: "Resume agents" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "Agents · paused" })).toBeVisible();
+  await room.getByRole("button", { name: "Resume agents" }).click();
+  await expect(status).toHaveText("Agents resumed.");
+  await expect(page.getByRole("button", { name: "Agents · 2" })).toBeVisible();
+  expect((await calls()).filter((c) => (c as { type: string }).type === "pause")).toEqual([
+    { type: "pause", paused: true },
+    { type: "pause", paused: false },
+  ]);
+});

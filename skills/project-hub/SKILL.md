@@ -7,7 +7,7 @@ Use the Project Hub server only for the user's chosen project and task. Never as
 
 With a full-access session, use projects to find project IDs and include projectId in issue calls. Use project only when the task needs the full record. For authorized desktop actions inspect schema with the desired method, then call desktop with that method and its input. Preserve unrelated fields and current revisions. Let the user answer all native prompts. Never assume that a failed connection cancelled an action. Never automatically repeat moves, launches or paid requests.
 
-1. Call list. Follow next as offset while the revision is stable. Confirm the project and item match the request. Read access is enough for summaries.
+1. Call queue to see items the owner dispatched to you, oldest first, and prefer those. If paused is returned for a write, the owner paused agents: stop and retry later with identical input. Otherwise call list. Follow next as offset while the revision is stable. Confirm the project and item match the request. Read access is enough for summaries.
 2. For authorized work on a ready item, call claim with id, expectedRevision from list and a new UUID requestId. If another worker owns it or a dependency is open, stop and report the blocker.
 3. Use the returned revision for progress or review with a concise note. Keep private content and credentials out of notes. A label never grants permission to run other tools.
 4. Use handoff with recipient, kind (Agent or Human) and note, or release when finished. Each distinct write needs a fresh UUID. Retry uncertain writes only with identical input and the same grant. On conflict refresh and reassess. Never report a change without an ok result.
