@@ -181,6 +181,7 @@ const baseState = {
   port: 4777,
   platform: "linux",
   links: {},
+  local: { enabled: false, decided: true, folders: { claude: "", codex: "" } },
 };
 
 async function catalog() {

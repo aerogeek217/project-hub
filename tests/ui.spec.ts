@@ -1734,6 +1734,11 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
         sources: [],
         sessions: [],
         links: {},
+        local: {
+          enabled: false,
+          decided: false,
+          folders: { claude: "/home/owner/.claude", codex: "/home/owner/.codex" },
+        },
       };
       const calls: string[] = [];
       const saved: unknown[] = [];
@@ -1845,6 +1850,28 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
                   : [],
               });
             }
+            if (cmd.type === "local") {
+              state.local = { ...state.local, enabled: cmd.enabled, decided: true };
+              if (cmd.enabled) state.local.checkedAt = now;
+              state.sources = [
+                ...(cmd.enabled
+                  ? [
+                      {
+                        id: "claude-code",
+                        label: "Claude Code",
+                        state: "ok",
+                        local: true as const,
+                        detail: "Reads /home/owner/.claude",
+                        reportsWaits: true,
+                        capabilities: { status: yes, needsYou: yes, quietFor: yes },
+                      },
+                    ]
+                  : []),
+                ...state.sources.filter(
+                  (s) => !s.local && !(cmd.enabled && s.id === "claude-code"),
+                ),
+              ];
+            }
             if (cmd.type === "refresh") state.checkedAt = now + 1000;
             if (cmd.type === "link") {
               if (cmd.link) state.links[cmd.sessionId] = cmd.link;
@@ -1862,7 +1889,13 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   const d = page.getByRole("region", { name: "Agent access and activity" });
   const tab = (name: string) => d.getByRole("button", { name, exact: true }).click();
   await tab("Sessions");
+  // B40: a one-time notice names the folders before Hub reads this computer.
+  const notice = d.getByRole("region", { name: "Read sessions on this computer" });
+  await expect(notice).toContainText("/home/owner/.claude");
+  await expect(notice).toContainText("/home/owner/.codex");
+  await notice.getByRole("button", { name: "Not now" }).click();
   await expect(d).toContainText("Off. Hub reads nothing until you turn it on.");
+  await expect(notice).toHaveCount(0);
   await d.getByRole("button", { name: "Open Sources" }).click();
 
   // B31 Sources: port, version, Read now, machine cards, capability reasons and link rules.
@@ -1880,6 +1913,15 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await expect(codex.getByRole("cell").nth(1)).toHaveText("NoNot recorded");
   await expect(codex.getByRole("cell").nth(2)).toHaveText("PartlyOnly while the log grows");
   await expect(sources.locator(".link-rules")).toContainText("Item key in the branch or name1");
+  const computer = sources.getByRole("checkbox", {
+    name: "Read Claude Code and Codex on this computer",
+  });
+  await expect(computer).not.toBeChecked();
+  await computer.check();
+  await expect(sources.getByRole("list", { name: "This computer" })).toContainText(
+    "Reads /home/owner/.claude",
+  );
+  await expect(caps.getByRole("row").filter({ hasText: "Claude Code" })).toHaveCount(1);
   await page.screenshot({ path: "test-results/sources.png" });
 
   // B31 Sessions: Needs you, then quiet sources labelled as unable to report waits, then the table.
@@ -1930,7 +1972,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
     await page.evaluate(() => [
       ...new Set((window as unknown as { harnessCalls: string[] }).harnessCalls),
     ]),
-  ).toEqual(["status", "configure", "refresh", "link"]);
+  ).toEqual(["status", "local", "configure", "refresh", "link"]);
   await details.getByRole("button", { name: "Open project" }).click();
   await expect(view(page)).toHaveAccessibleName("Tuner idea");
   await view(page).locator(".crumbs").getByRole("button", { name: "Back" }).click();

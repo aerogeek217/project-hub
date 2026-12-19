@@ -6,6 +6,7 @@ import {
   type HarnessSession,
   type HarnessState,
   harnessCapabilities,
+  harnessOn,
   harnessPollMs,
   surfaceLabel,
 } from "../../packages/contracts/harness";
@@ -31,8 +32,9 @@ import { workspace } from "../../packages/core/work";
 import { Help } from "./Help";
 
 /**
- * Read-only harness sessions (ADR 0028). The renderer asks the desktop shell
- * for its in-memory snapshot; it never contacts a harness or Agent Lookout.
+ * Read-only harness sessions (ADR 0028, ADR 0035). The renderer asks the
+ * desktop shell for its in-memory snapshot; it never reads a harness's files
+ * or contacts Agent Lookout itself.
  */
 type HarnessView = {
   state: HarnessState | null;
@@ -80,7 +82,7 @@ export function useHarnessSource(projects: Project[] | undefined): HarnessView {
     };
   }, [available]);
   const links = useMemo(() => {
-    if (!state?.enabled || !projects) return new Map<string, SessionLink>();
+    if (!harnessOn(state) || !projects) return new Map<string, SessionLink>();
     return linkAll(state, projects);
   }, [state, projects]);
   return {
@@ -111,7 +113,7 @@ function linkAll(state: HarnessState, projects: Project[]) {
 export function useHolds(projectId: string): SessionHold[] {
   const { state, links, now } = useContext(Harness);
   return useMemo(
-    () => (state?.enabled ? holdsFor(projectId, state, links, now) : []),
+    () => (harnessOn(state) ? holdsFor(projectId, state, links, now) : []),
     [projectId, state, links, now],
   );
 }
@@ -121,7 +123,7 @@ export function useHoldsByProject(view: HarnessView): Map<string, SessionHold[]>
   const { state, links, now } = view;
   return useMemo(() => {
     const out = new Map<string, SessionHold[]>();
-    if (!state?.enabled) return out;
+    if (!harnessOn(state)) return out;
     for (const id of new Set([...links.values()].map((l) => l.projectId)))
       out.set(id, holdsFor(id, state, links, now));
     return out;
@@ -132,18 +134,20 @@ export function useHoldsByProject(view: HarnessView): Map<string, SessionHold[]>
 export function useSessionViews(projectId: string): SessionView[] {
   const { state, links, now } = useContext(Harness);
   return useMemo(
-    () => (state?.enabled ? sessionViews(projectId, state, links, now) : []),
+    () => (harnessOn(state) ? sessionViews(projectId, state, links, now) : []),
     [projectId, state, links, now],
   );
 }
 
 /** Harness sessions at work, for the header count (ADR 0031). */
 export function workingCount(view: HarnessView) {
-  return view.state?.enabled ? view.state.sessions.filter((s) => s.status === "working").length : 0;
+  return harnessOn(view.state)
+    ? view.state.sessions.filter((s) => s.status === "working").length
+    : 0;
 }
 
 export function needsYouCount(view: HarnessView) {
-  return view.state?.enabled
+  return harnessOn(view.state)
     ? view.state.sessions.filter((s) => s.status === "needs-you").length
     : 0;
 }
@@ -254,17 +258,20 @@ export function SessionsView({
   const titles = useMemo(() => new Map(projects.map((p) => [p.id, p.title])), [projects]);
   const keys = useMemo(() => new Map(choices.map((c) => [c.project.id, c.keys])), [choices]);
   const rows = useMemo(
-    () => (state?.enabled ? sessionRows(state, links, now) : []),
+    () => (harnessOn(state) ? sessionRows(state, links, now) : []),
     [state, links, now],
   );
   const board = useMemo(() => sessionBoard(rows, now), [rows, now]);
   const groups = useMemo(() => groupRows(rows, by, titles), [rows, by, titles]);
   if (!state)
     return <p role="status">{error ? "Harness sessions are unavailable." : "Loading…"}</p>;
-  if (!state.enabled || state.state !== "ok")
+  if (!state.local.enabled && (!state.enabled || state.state !== "ok"))
     return (
       <section className="sessions-view" aria-label="Sessions">
-        <p className={`harness-state ${state.state}`}>{describe[state.state](state.port)}</p>
+        {!state.local.decided && <LocalNotice />}
+        {(state.local.decided || state.enabled) && (
+          <p className={`harness-state ${state.state}`}>{describe[state.state](state.port)}</p>
+        )}
         <button type="button" className="soft" onClick={openSources}>
           Open Sources
         </button>
@@ -439,6 +446,44 @@ export function SessionsView({
   );
 }
 
+/**
+ * The one-time notice for the built-in reader (ADR 0035): names the folders
+ * before Hub reads them. Either answer is saved on this computer.
+ */
+function LocalNotice() {
+  const { state } = useContext(Harness);
+  const { message, busy, send } = useSend();
+  if (!state) return null;
+  const { claude, codex } = state.local.folders;
+  return (
+    <section className="local-notice" aria-label="Read sessions on this computer">
+      <p>
+        <b>See your Claude Code and Codex sessions here.</b> Hub can read the session files they
+        keep in <code>{claude}</code> and <code>{codex}</code> every five seconds while a window is
+        open. It never starts, stops or answers a session, and saves nothing it reads.
+      </p>
+      <div className="row">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void send({ type: "local", enabled: true }, "Reading this computer.")}
+        >
+          Turn on
+        </button>
+        <button
+          type="button"
+          className="soft"
+          disabled={busy}
+          onClick={() => void send({ type: "local", enabled: false }, "Left off.")}
+        >
+          Not now
+        </button>
+      </div>
+      <div role="status">{message}</div>
+    </section>
+  );
+}
+
 /** Where sessions come from and what each source can report (ADR 0030). */
 export function SourcesView({ projects }: { projects: Project[] }) {
   const view = useContext(Harness);
@@ -457,11 +502,57 @@ export function SourcesView({ projects }: { projects: Project[] }) {
   return (
     <section className="sources-view" aria-label="Sources">
       <h3>
+        This computer{" "}
+        <Help label="About this computer">
+          Hub reads the session files Claude Code and Codex keep on this computer. It only reads: it
+          never starts, stops or answers a session, and never runs a program. Sessions stay in
+          memory.
+        </Help>
+      </h3>
+      {!state.local.decided ? (
+        <LocalNotice />
+      ) : (
+        <div className="harness-settings">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={state.local.enabled}
+              disabled={busy}
+              onChange={(e) =>
+                void send(
+                  { type: "local", enabled: e.target.checked },
+                  e.target.checked
+                    ? "Reading Claude Code and Codex on this computer."
+                    : "Stopped reading this computer.",
+                )
+              }
+            />
+            Read Claude Code and Codex on this computer
+          </label>
+          {state.local.enabled && state.local.checkedAt !== undefined && (
+            <small>Read {clock(state.local.checkedAt)}</small>
+          )}
+        </div>
+      )}
+      {state.local.enabled && (
+        <ul className="local-sources" aria-label="This computer">
+          {state.sources
+            .filter((s) => s.local)
+            .map((s) => (
+              <li key={s.id}>
+                <b>{s.label}</b>
+                <span className={`tile-status${s.state === "ok" ? "" : " wait"}`}>{s.state}</span>
+                {s.detail && <small>{s.detail}</small>}
+              </li>
+            ))}
+        </ul>
+      )}
+      <h3>
         Agent Lookout{" "}
         <Help label="About harness sessions">
-          Read sessions from Agent Lookout on this computer. Hub only reads: it never starts, stops
-          or answers a session. Names, folders and branches come from other programs and stay in
-          memory. Off by default.
+          Read sessions from Agent Lookout, for harnesses and machines Hub does not read itself. Hub
+          only reads: it never starts, stops or answers a session. Names, folders and branches come
+          from other programs and stay in memory. Off by default.
         </Help>
       </h3>
       <form
@@ -508,7 +599,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
         <button
           type="button"
           className="soft"
-          disabled={busy || !state.enabled}
+          disabled={busy || !harnessOn(state)}
           onClick={() => void send({ type: "refresh" }, "Read just now.")}
         >
           Read now

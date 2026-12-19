@@ -125,6 +125,8 @@ export const harnessSource = z.strictObject({
   state: z.string(),
   /** A machine Agent Lookout reads over SSH; absent for this computer. */
   machine: z.string().optional(),
+  /** Read by Hub itself on this computer (ADR 0035), not by Agent Lookout. */
+  local: z.literal(true).optional(),
   detail: z.string().optional(),
   advice: z.string().optional(),
   /** The source reports every wait for a person; otherwise Hub shows quiet time only. */
@@ -154,7 +156,20 @@ export const harnessStates = [
   "oversized",
   "invalid",
 ] as const;
+/**
+ * The built-in reader for this computer (ADR 0035). `decided` records that the
+ * owner answered the one-time notice naming the folders below.
+ */
+export const localHarness = z.strictObject({
+  enabled: z.boolean(),
+  decided: z.boolean(),
+  checkedAt: time.optional(),
+  folders: z.strictObject({ claude: z.string(), codex: z.string() }),
+});
+export type LocalHarness = z.infer<typeof localHarness>;
+
 export const harnessState = z.strictObject({
+  /** Agent Lookout is read. `state`, `port` and `version` describe it alone. */
   enabled: z.boolean(),
   port: harnessPort,
   /** The platform of this computer, for comparing folders with linked locations. */
@@ -166,6 +181,7 @@ export const harnessState = z.strictObject({
   sources: harnessSource.array(),
   sessions: harnessSession.array(),
   links: harnessLinks,
+  local: localHarness,
 });
 export type HarnessState = z.infer<typeof harnessState>;
 
@@ -174,6 +190,8 @@ export const harnessRequest = z.discriminatedUnion("type", [
   /** Read now: one poll while enabled, then the state (ADR 0030). */
   z.strictObject({ type: z.literal("refresh") }),
   z.strictObject({ type: z.literal("configure"), enabled: z.boolean(), port: harnessPort }),
+  /** Read Claude Code and Codex on this computer, or stop; also answers the notice (ADR 0035). */
+  z.strictObject({ type: z.literal("local"), enabled: z.boolean() }),
   z.strictObject({
     type: z.literal("link"),
     sessionId: harnessSessionId,
@@ -181,3 +199,8 @@ export const harnessRequest = z.discriminatedUnion("type", [
   }),
 ]);
 export type HarnessRequest = z.infer<typeof harnessRequest>;
+
+/** Whether any source is on: Agent Lookout, this computer or both. */
+export function harnessOn(state: HarnessState | null | undefined): state is HarnessState {
+  return !!state && (state.enabled || state.local.enabled);
+}

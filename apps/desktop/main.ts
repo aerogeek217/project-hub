@@ -32,6 +32,7 @@ import { WorkError, workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
+import { localReader } from "../../packages/platform/localSessions";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
@@ -135,6 +136,7 @@ app
       profile,
       platform: process.platform,
       readOnly: smoke,
+      local: localReader(),
       valid: ({ projectId, itemId }) => {
         const p = store.get(projectId);
         return !!p && (!itemId || workspace(p).items.has(itemId));

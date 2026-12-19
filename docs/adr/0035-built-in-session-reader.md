@@ -1,6 +1,6 @@
 # 0035 · Built-in session reader
 
-Proposed for B40. Covers H29, with H19, H22, S01–S03. Amends ADR 0028, which made Agent Lookout the only source of harness sessions.
+Accepted. Implemented in B40. Covers H29, with H19, H22, S01–S03. Amends ADR 0028, which made Agent Lookout the only source of harness sessions.
 
 The owner wants to see their Claude Code and Codex sessions without installing and running a second app. ADR 0028 rejected bundling Agent Lookout because its thirty file readers and dependencies would come inside Hub's trust boundary. That still holds. What changes is the scope: two harnesses, a few fixed files each, no dependencies and no processes. Agent Lookout stays as an optional second source for the harnesses and remote machines Hub does not read itself.
 
@@ -20,3 +20,13 @@ These formats are undocumented, so every field is optional and a file that does 
 **Cost.** Hub now tracks two undocumented formats that change between harness releases. A format change degrades to fewer or unknown sessions, never to a wrong "needs you". Tests run the reader against synthetic folders for each recorded format version, including missing, partial, oversized, linked and unreadable files.
 
 No catalog migration. Roll back by turning off This computer, or with the previous build, which reads only Agent Lookout.
+
+## Implementation notes (B40)
+
+- `packages/core/localSessions.ts` maps registry entries and Codex session files to the ADR 0028 projection with Agent Lookout's ids (`claude-code:<sessionId>`, `codex:<thread id>`). `packages/platform/localSessions.ts` reads the files; `apps/desktop/harness.ts` polls it beside Agent Lookout and merges with `mergeSources`, built-in first.
+- Reads: a registry entry is read only when it is at most 64 KiB, at most 256 entries per poll. A Codex session's first line is read a piece at a time up to 1 MiB, because its `session_meta` line carries Codex's base instructions, and is kept per file by inode. Its last 64 KiB is read again only when its size or modified time changes. At most 200 Codex sessions per poll; `session_index.jsonl` is read from its last 4 MiB. Day folders older than yesterday are listed only when an open lock names a session not found in the last two days, at most once a minute and 3,000 folders deep.
+- Every file is checked with `lstat` and opened with `O_NOFOLLOW` and `O_NONBLOCK` where the platform has them, so a link or a FIFO swapped in is never followed or waited on. The two home folders themselves may be links, as dotfile managers make them; nothing under them is followed.
+- A Claude Code entry whose process is gone shows as finished for a day after its last status, then is hidden. Daemons and their workers are not sessions.
+- The branch for linking by key comes from `<folder>/.git/HEAD`, or the `HEAD` a worktree's `.git` file points to, read up to 4 KiB and checked as a branch name. No Git program runs.
+- The notice is answered once per profile in `harness-local-v1.json`. Read-only and smoke profiles never read or answer it. Manual links are pruned only when every source that is on answered in full.
+- Checked against Claude Code 2.1.353's registry in a Linux container and against Agent Lookout's MIT notes for Codex 0.155 and later. Codex was not run.
