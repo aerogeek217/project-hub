@@ -1505,7 +1505,7 @@ test("project Back stays in reach while scrolling and returns to the card (B30)"
   await page.setViewportSize({ width: 990, height: 540 });
   await page.goto("/");
   const d = view(page);
-  const card = page.locator("main .card").filter({ hasText: "Pocket Synth" });
+  const card = page.locator("main .card-open").filter({ hasText: "Pocket Synth" });
   await card.click();
   const back = d.getByRole("button", { name: "Back", exact: true });
   await expect(d.getByRole("heading", { level: 1, name: "Pocket Synth" })).toBeFocused();
@@ -2171,4 +2171,211 @@ test("portfolio table names attention, checks visible locations and keeps views 
     page.evaluate(() => JSON.parse(localStorage.getItem("hub.views.v1") ?? "[]").length),
   ).resolves.toBe(2);
   await page.screenshot({ path: "test-results/portfolio-table.png" });
+});
+
+test("card densities, status board and bulk changes save each project with a revision check (B33)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const at = "2026-03-14T12:00:00.000Z";
+  const make = (title: string, status: string, locations: unknown[] = []) => {
+    const fields = { title, status, key: title.slice(0, 2).toUpperCase() };
+    return {
+      ...fields,
+      id: crypto.randomUUID(),
+      revision: 1,
+      locations,
+      history: [{ before: null, after: fields, revision: 1, actor: "Owner", at }],
+    };
+  };
+  const folder = {
+    id: crypto.randomUUID(),
+    kind: "folder",
+    path: "D:\\Work\\Lamp",
+    device: "D",
+    platform: "win32",
+    rootDevice: "D",
+    fileId: crypto.randomUUID(),
+  };
+  const projects = [
+    make("Lamp", "Active", [folder]),
+    make("Clock", "Active"),
+    make("Radio", "Planned"),
+    make("Desk", "Active"),
+  ];
+  await page.addInitScript(
+    ({ projects, prefs }) => {
+      type P = {
+        id: string;
+        title: string;
+        revision: number;
+        locations: { id: string }[];
+        history: unknown[];
+      };
+      const store = new Map<string, P>((projects as P[]).map((p) => [p.id, p]));
+      // Someone else saved Radio after this window loaded it.
+      const radio = projects[2] as P;
+      store.set(radio.id, { ...radio, revision: 2 });
+      const saves: { title: string; expected: number; status: string; priority?: string }[] = [];
+      Object.assign(window, {
+        saves,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          checkLocations: async (id: string) =>
+            Object.fromEntries((store.get(id)?.locations ?? []).map((l) => [l.id, "available"])),
+          access: async () => null,
+          usage: async () => 0,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          destinations: async () => ({
+            kind: "places",
+            places: [
+              {
+                location: {
+                  ...(projects[0] as P).locations[0],
+                  id: crypto.randomUUID(),
+                  path: "F:\\Done",
+                },
+                name: "Archive",
+                statuses: ["Completed", "Paused"],
+                free: 2 ** 40,
+              },
+            ],
+          }),
+          save: async (cmd: {
+            id: string;
+            expectedRevision: number;
+            fields: { title: string; status: string; priority?: string };
+          }) => {
+            const old = store.get(cmd.id) as P;
+            saves.push({
+              title: old.title,
+              expected: cmd.expectedRevision,
+              status: cmd.fields.status,
+              priority: cmd.fields.priority,
+            });
+            if (old.revision !== cmd.expectedRevision) return { ok: false, reason: "conflict" };
+            const revision = old.revision + 1;
+            const next = {
+              ...old,
+              ...cmd.fields,
+              revision,
+              history: [
+                ...old.history,
+                {
+                  before: null,
+                  after: cmd.fields,
+                  revision,
+                  actor: "Owner",
+                  at: new Date().toISOString(),
+                },
+              ],
+            };
+            store.set(next.id, next);
+            return { ok: true, project: next };
+          },
+        },
+      });
+    },
+    { projects, prefs: defaults() },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  const saves = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { saves: { title: string; status: string; priority?: string }[] })
+          .saves,
+    );
+  const card = (title: string) =>
+    page.locator("main .card-open").and(page.getByRole("button", { name: title, exact: true }));
+
+  // Three densities; the choice stays in this browser.
+  await expect(page.locator("main .card[data-density=L]")).toHaveCount(4);
+  await expect(page.locator("main .card .art")).toHaveCount(4);
+  await page.getByRole("button", { name: "Small cards" }).click();
+  await expect(page.locator("main .card .art")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Small cards" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(card("Clock")).toContainText("No next action");
+  await expect(card("Clock")).toContainText("0 open");
+
+  // Arrow keys move by position; Space peeks and Escape returns to the card.
+  await card("Lamp").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(card("Clock")).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(card("Lamp")).toBeFocused();
+  await page.keyboard.press("Space");
+  const peek = page.getByRole("complementary", { name: "Peek · Lamp" });
+  await expect(peek).toContainText("D:\\Work\\Lamp");
+  await page.keyboard.press("Escape");
+  await expect(peek).toHaveCount(0);
+  await expect(card("Lamp")).toBeFocused();
+
+  // Dragging to another status saves one project at the revision shown.
+  await page.getByRole("button", { name: "Board view" }).click();
+  const column = (name: string) => page.getByRole("region", { name, exact: true });
+  await card("Clock").dragTo(column("Paused"));
+  await expect(page.getByRole("status").filter({ hasText: "Moved Clock" })).toHaveText(
+    "Moved Clock to Paused.",
+  );
+  await expect(column("Paused").locator(".card")).toContainText(["Clock"]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The keyboard menu does the same, and offers the editor's folder move.
+  await page.getByRole("combobox", { name: "Status of Lamp" }).selectOption("Completed");
+  const move = page.getByRole("dialog", { name: "Move project folder" });
+  await expect(move).toBeVisible();
+  await move.getByRole("button", { name: "Keep here" }).click();
+  await expect(column("Completed").locator(".card")).toContainText(["Lamp"]);
+  // A project saved elsewhere since it loaded conflicts and stays put.
+  await page.getByRole("combobox", { name: "Status of Radio" }).selectOption("Active");
+  await expect(page.getByRole("alert")).toHaveText(
+    "Radio changed elsewhere. Reload, then move it again.",
+  );
+  await expect(column("Planned").locator(".card")).toContainText(["Radio"]);
+  expect(await saves()).toEqual([
+    { title: "Clock", expected: 1, status: "Paused", priority: "Normal" },
+    { title: "Lamp", expected: 1, status: "Completed", priority: "Normal" },
+    { title: "Radio", expected: 1, status: "Active", priority: "Normal" },
+  ]);
+
+  // X and Shift-click select; bulk saves each project and names each one not saved.
+  await card("Desk").focus();
+  await page.keyboard.press("x");
+  await card("Lamp").click({ modifiers: ["Shift"] });
+  await card("Radio").click({ modifiers: ["Shift"] });
+  await expect(page.getByRole("region", { name: "Bulk change" })).toContainText("3 selected");
+  await expect(page.locator("main > .page")).toHaveCount(0);
+  const bulk = page.getByRole("region", { name: "Bulk change" });
+  await bulk.getByRole("combobox", { name: "Change" }).selectOption("Set priority");
+  await bulk.getByRole("combobox", { name: "Value" }).selectOption("High");
+  await bulk.getByRole("button", { name: "Apply to 3" }).click();
+  await expect(bulk.getByRole("status")).toHaveText("Saved 2 of 3, 1 changed elsewhere.");
+  await expect(bulk.getByRole("list", { name: "Not saved" })).toHaveText(
+    "Radio: changed elsewhere. Reload, then try again.",
+  );
+  // A bulk status change never offers a folder move, even for a linked folder.
+  await bulk.getByRole("combobox", { name: "Change" }).selectOption("Set status");
+  await bulk.getByRole("combobox", { name: "Value" }).selectOption("Paused");
+  await bulk.getByRole("button", { name: "Apply to 3" }).click();
+  await expect(bulk.getByRole("status")).toHaveText("Saved 2 of 3, 1 changed elsewhere.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(column("Paused").locator(".card")).toContainText(["Lamp", "Clock", "Desk"]);
+  const later = (await saves()).slice(3);
+  expect(later.map((s) => [s.title, s.status, s.priority])).toEqual([
+    ["Lamp", "Completed", "High"],
+    ["Radio", "Planned", "High"],
+    ["Desk", "Active", "High"],
+    ["Lamp", "Paused", "High"],
+    ["Radio", "Paused", "Normal"],
+    ["Desk", "Paused", "High"],
+  ]);
+  await page.screenshot({ path: "test-results/board.png" });
+  await bulk.getByRole("button", { name: "Clear selection" }).click();
+  await expect(bulk).toHaveCount(0);
 });

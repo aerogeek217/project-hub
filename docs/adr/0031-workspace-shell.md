@@ -1,6 +1,6 @@
 # 0031 · Workspace shell and portfolio views
 
-Accepted for B30 and B32, proposed for B33. Covers H23–H25, C04, W05, S01. Revisits the project dialog from ADRs 0005 and 0027.
+Accepted for B30, B32 and B33. Covers H23–H25, C04, W05, S01. Revisits the project dialog from ADRs 0005 and 0027.
 
 The portfolio is one grid, and every project, issue list and agent panel opens over it as a modal dialog. The owner loses their place moving between projects, cannot compare projects on next action or health, and has to open each project to see what needs attention. Keep the data and commands as they are. Change navigation and add projections.
 
@@ -13,3 +13,5 @@ The portfolio is one grid, and every project, issue list and agent panel opens o
 The portfolio keeps loading in 24-item increments and has to stay within the ADR 0005 benchmark. No catalog migration. Roll back with the previous build. Saved views and card density stay in browser storage and are ignored by older builds.
 
 Implementation notes for B32: the table replaces the list view, and the built-in views also narrow the grid. The revisit view is named **Revisit due** so it does not read as the Revisit queue dialog, which keeps its snooze actions and ignores filters. It keeps the queue's overdue, due-today and stale rows. Missing locations keeps rows not checked yet, so checking what is on screen settles the view, and its count shows a trailing plus until every row in it is checked. A failed check leaves a row at Checking… rather than reporting it missing. Saved views live under one browser storage key, at most 50 of them, and a stored list that fails validation reads as empty. The table's rows reuse one cached projection per project revision, which keeps 10,000 rows within the benchmark. The 10,000-project benchmark also exposed key prefix exhaustion from B28 when many titles share initials; prefix suggestion now falls back to numbered prefixes instead of failing.
+
+Implementation notes for B33: a card is a wrapper around one open button, so its status menu on the board is a separate control. Arrow keys pick the nearest card on screen in that direction, so one rule covers a wrapping grid and a board of status columns. X toggles selection on a focused card and Shift-click toggles it with the mouse. A bulk change adds or removes one category or tag rather than replacing the list, skips projects already set or at the 32-label limit, and saves the selected projects in sequence, each with the revision this window holds and its own request ID. The result counts what saved and names each project that did not. Card density is stored under its own browser storage key.

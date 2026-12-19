@@ -292,40 +292,51 @@ const columns: { key: SortKey; label: string }[] = [
 
 export type Sort = { key: SortKey; descending: boolean } | null;
 
-export function PortfolioTable({
+export type PeekState = {
+  peek: string | null;
+  toggle: (id: string, from: HTMLElement) => void;
+  close: () => void;
+};
+/** One peek at a time for the table, grid and board, with focus returned on close. */
+export function usePeek(): PeekState {
+  const [peek, setPeek] = useState<string | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  return useMemo(
+    () => ({
+      peek,
+      toggle: (id, from) => {
+        opener.current = from;
+        setPeek((now) => (now === id ? null : id));
+      },
+      close: () => {
+        setPeek(null);
+        opener.current?.focus();
+      },
+    }),
+    [peek],
+  );
+}
+
+/** The list beside the peek pane; Escape closes the peek before it reaches Back. */
+export function PeekArea({
   rows,
-  now,
-  sort,
-  setSort,
+  state,
   open,
   health: availability,
+  children,
 }: {
   rows: PortfolioRow[];
-  now: Date;
-  sort: Sort;
-  setSort: (sort: Sort) => void;
-  open: (p: Project, tab?: "Focus") => void;
+  state: PeekState;
+  open: (p: Project) => void;
   health: Record<string, Availability>;
+  children: React.ReactNode;
 }) {
-  const prefs = useContext(Config);
-  const [peek, setPeek] = useState<string | null>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
-  const sorted = sort ? sortRows(rows, sort.key, sort.descending) : rows;
-  const order = prefs.statuses.map((s) => s.id);
-  const groups = [...new Set(sorted.map((r) => r.project.status))].sort(
-    (a, b) => order.indexOf(a) - order.indexOf(b),
-  );
-  const peeked = rows.find((r) => r.project.id === peek);
+  const peeked = rows.find((r) => r.project.id === state.peek);
+  const closing = useRef(state.close);
+  closing.current = state.close;
   useEffect(() => {
-    if (peek && !peeked) setPeek(null);
-  }, [peek, peeked]);
-  function close() {
-    setPeek(null);
-    opener.current?.focus();
-  }
-  // Escape closes the peek before it reaches Back (ADR 0031).
-  const closing = useRef(close);
-  closing.current = close;
+    if (state.peek && !peeked) closing.current();
+  }, [state.peek, peeked]);
   useEffect(() => {
     if (!peeked) return;
     function onEscape(event: KeyboardEvent) {
@@ -339,67 +350,89 @@ export function PortfolioTable({
   }, [peeked]);
   return (
     <div className="table-area" data-peek={peeked ? "open" : "closed"}>
-      <div className="table-scroll">
-        <table className="portfolio-table">
-          <thead>
-            <tr>
-              {columns.map((c) => {
-                const active = sort?.key === c.key;
-                return (
-                  <th
-                    key={c.key}
-                    scope="col"
-                    aria-sort={active ? (sort.descending ? "descending" : "ascending") : "none"}
+      {children}
+      {peeked && <Peek row={peeked} health={availability} open={open} close={state.close} />}
+    </div>
+  );
+}
+
+export function PortfolioTable({
+  rows,
+  now,
+  sort,
+  setSort,
+  open,
+  peek,
+}: {
+  rows: PortfolioRow[];
+  now: Date;
+  sort: Sort;
+  setSort: (sort: Sort) => void;
+  open: (p: Project, tab?: "Focus") => void;
+  peek: PeekState;
+}) {
+  const prefs = useContext(Config);
+  const sorted = sort ? sortRows(rows, sort.key, sort.descending) : rows;
+  const order = prefs.statuses.map((s) => s.id);
+  const groups = [...new Set(sorted.map((r) => r.project.status))].sort(
+    (a, b) => order.indexOf(a) - order.indexOf(b),
+  );
+  return (
+    <div className="table-scroll">
+      <table className="portfolio-table">
+        <thead>
+          <tr>
+            {columns.map((c) => {
+              const active = sort?.key === c.key;
+              return (
+                <th
+                  key={c.key}
+                  scope="col"
+                  aria-sort={active ? (sort.descending ? "descending" : "ascending") : "none"}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSort(
+                        !active
+                          ? { key: c.key, descending: false }
+                          : sort.descending
+                            ? null
+                            : { key: c.key, descending: true },
+                      )
+                    }
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSort(
-                          !active
-                            ? { key: c.key, descending: false }
-                            : sort.descending
-                              ? null
-                              : { key: c.key, descending: true },
-                        )
-                      }
-                    >
-                      {c.label}
-                      {active &&
-                        (sort.descending ? <ArrowDown size={13} /> : <ArrowUp size={13} />)}
-                    </button>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          {groups.map((status) => {
-            const members = sorted.filter((r) => r.project.status === status);
-            return (
-              <tbody key={status}>
-                <tr className="group">
-                  <th colSpan={columns.length} scope="colgroup">
-                    <Mark rows={prefs.statuses} id={status} /> <span>{members.length}</span>
-                  </th>
-                </tr>
-                {members.map((r) => (
-                  <Row
-                    key={r.project.id}
-                    row={r}
-                    now={now}
-                    peeked={peek === r.project.id}
-                    open={open}
-                    peek={(button) => {
-                      opener.current = button;
-                      setPeek(peek === r.project.id ? null : r.project.id);
-                    }}
-                  />
-                ))}
-              </tbody>
-            );
-          })}
-        </table>
-      </div>
-      {peeked && <Peek row={peeked} health={availability} open={open} close={close} />}
+                    {c.label}
+                    {active && (sort.descending ? <ArrowDown size={13} /> : <ArrowUp size={13} />)}
+                  </button>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        {groups.map((status) => {
+          const members = sorted.filter((r) => r.project.status === status);
+          return (
+            <tbody key={status}>
+              <tr className="group">
+                <th colSpan={columns.length} scope="colgroup">
+                  <Mark rows={prefs.statuses} id={status} /> <span>{members.length}</span>
+                </th>
+              </tr>
+              {members.map((r) => (
+                <Row
+                  key={r.project.id}
+                  row={r}
+                  now={now}
+                  peeked={peek.peek === r.project.id}
+                  open={open}
+                  peek={(button) => peek.toggle(r.project.id, button)}
+                />
+              ))}
+            </tbody>
+          );
+        })}
+      </table>
     </div>
   );
 }

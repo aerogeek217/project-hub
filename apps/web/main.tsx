@@ -5,6 +5,7 @@ import type { PlanningEntry } from "../../packages/contracts/planning";
 import { defaults, display, historical } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { issueStandard } from "../../packages/core/standard";
+import { Board, BulkBar, type CardActions, CardGrid, DensityPicker, useDensity } from "./Cards";
 import { AgentButton, ClientAccess, useActivity } from "./ClientAccess";
 import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
@@ -41,11 +42,13 @@ import {
 import { Shortcuts } from "./Shortcuts";
 import {
   type Filters,
+  PeekArea,
   PortfolioTable,
   rowsFor,
   SavedViews,
   type Sort,
   useHealth,
+  usePeek,
   useRank,
   ViewBar,
 } from "./Table";
@@ -59,14 +62,16 @@ import "./import.css";
 import "./focus.css";
 import "./shell.css";
 import "./table.css";
-import { ArrowUpRight, Boxes, Database, LayoutGrid, List, Plus, Search } from "lucide-react";
+import "./cards.css";
+import { Boxes, Columns3, Database, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
 import { type Facets, indexPortfolio } from "../../packages/core";
+import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { Artwork } from "./Artwork";
-import { demo, load, loadPlanning } from "./catalog";
+import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
 import { Locations } from "./Locations";
 
@@ -333,7 +338,11 @@ function App() {
   const [failed, setFailed] = useState(false);
   const [query, search] = useState("");
   const [status, filter] = useState("All");
-  const [grid, setGrid] = useState(true);
+  const [layout, setLayout] = useState<"grid" | "table" | "board">("grid");
+  const [density, setDensity] = useDensity();
+  const peek = usePeek();
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [moved, setMoved] = useState<{ text: string; alert?: boolean }>();
   const [view, setView] = useState<BuiltInView>("all");
   const [sort, setSort] = useState<Sort>(null);
   const [suggestMove, suggest] = useState<Project>();
@@ -404,6 +413,50 @@ function App() {
   const visible = visibleRows.map((r) => r.project);
   const shown = visible.slice(0, limit);
   useEffect(() => setShown(shown), [shown.map((p) => p.id).join(","), projects]);
+  const replace = (saved: Project[]) =>
+    setProjects((old) => {
+      const byId = new Map(saved.map((p) => [p.id, p]));
+      return old?.map((p) => byId.get(p.id) ?? p);
+    });
+  // Board moves save one project with the revision shown, then offer the editor's folder move.
+  async function moveStatus(p: Project, status: string) {
+    const planned = changeFor(p, { field: "status", value: status }, crypto.randomUUID());
+    if ("skip" in planned) return;
+    const name = display(prefs.statuses, status);
+    try {
+      const response = await submit(planned.change);
+      if (response.ok) {
+        replace([response.project]);
+        setMoved({ text: `Moved ${p.title} to ${name}.` });
+        if (!demo && response.project.locations.length) suggest(response.project);
+      } else if (response.reason === "conflict")
+        setMoved({
+          text: `${p.title} changed elsewhere. Reload, then move it again.`,
+          alert: true,
+        });
+      else setMoved({ text: `Could not move ${p.title}. Check available storage.`, alert: true });
+    } catch {
+      setMoved({ text: `Could not confirm the move of ${p.title}. Reload to check.`, alert: true });
+    }
+  }
+  // Bulk changes save each project on its own and never offer folder moves.
+  async function bulk(patch: Patch) {
+    const chosen = (projects ?? []).filter((p) => selected.has(p.id));
+    const outcomes = await runBulk(chosen, patch, submit);
+    replace(outcomes.flatMap((o) => o.project ?? []));
+    return outcomes;
+  }
+  const actions: CardActions = {
+    open: (p) => open(p),
+    peek,
+    selected,
+    select: (id) =>
+      setSelected((old) => {
+        const next = new Set(old);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+  };
   const narrowed =
     query || status !== "All" || view !== "all" || Object.values(facets).some(Boolean);
   function reset() {
@@ -564,18 +617,26 @@ function App() {
             <button
               type="button"
               aria-label="Grid view"
-              aria-pressed={grid}
-              onClick={() => setGrid(true)}
+              aria-pressed={layout === "grid"}
+              onClick={() => setLayout("grid")}
             >
               <LayoutGrid size={18} />
             </button>
             <button
               type="button"
               aria-label="Table view"
-              aria-pressed={!grid}
-              onClick={() => setGrid(false)}
+              aria-pressed={layout === "table"}
+              onClick={() => setLayout("table")}
             >
               <List size={19} />
+            </button>
+            <button
+              type="button"
+              aria-label="Board view"
+              aria-pressed={layout === "board"}
+              onClick={() => setLayout("board")}
+            >
+              <Columns3 size={18} />
             </button>
           </div>
         </div>
@@ -621,8 +682,21 @@ function App() {
           <small aria-live="polite">
             {visible.length} {visible.length === 1 ? "project" : "projects"}
           </small>
+          {layout !== "table" && <DensityPicker density={density} set={setDensity} />}
           <SavedViews current={filters} apply={applyFilters} />
         </div>
+      )}
+      {selected.size > 0 && (
+        <BulkBar
+          projects={(projects ?? []).filter((p) => selected.has(p.id))}
+          apply={bulk}
+          clear={() => setSelected(new Set())}
+        />
+      )}
+      {moved && (
+        <p className="moved" role={moved.alert ? "alert" : "status"}>
+          {moved.text}
+        </p>
       )}
       {failed ? (
         <p role="alert">
@@ -637,40 +711,28 @@ function App() {
         </div>
       ) : !visible.length ? (
         <div className="empty">No matching projects. Try another keyword or clear the filters.</div>
-      ) : !grid ? (
-        <PortfolioTable
-          rows={visibleRows.slice(0, limit)}
-          now={now}
-          sort={sort}
-          setSort={setSort}
-          open={(p, tab) => open(p, tab)}
-          health={health}
-        />
       ) : (
-        <div className="grid">
-          {shown.map((p) => (
-            <button
-              type="button"
-              className="card"
-              key={p.id}
-              data-nav={`card:${p.id}`}
-              onClick={() => open(p)}
-            >
-              <Artwork id={p.id} title={p.title} cover={p.cover} />
-              <div className="info">
-                <small>
-                  {p.categories.map((id) => display(prefs.categories, id)).join(" · ") ||
-                    "Uncategorized"}
-                </small>
-                <strong>{p.title}</strong>
-              </div>
-              <span className="state">
-                <Mark rows={prefs.statuses} id={p.status} />
-              </span>
-              <ArrowUpRight className="arrow" size={18} />
-            </button>
-          ))}
-        </div>
+        <PeekArea rows={visibleRows} state={peek} open={(p) => open(p)} health={health}>
+          {layout === "table" ? (
+            <PortfolioTable
+              rows={visibleRows.slice(0, limit)}
+              now={now}
+              sort={sort}
+              setSort={setSort}
+              open={(p, tab) => open(p, tab)}
+              peek={peek}
+            />
+          ) : layout === "board" ? (
+            <Board
+              rows={visibleRows.slice(0, limit)}
+              density={density}
+              actions={actions}
+              move={moveStatus}
+            />
+          ) : (
+            <CardGrid rows={visibleRows.slice(0, limit)} density={density} actions={actions} />
+          )}
+        </PeekArea>
       )}
       {visible.length > limit && (
         <button type="button" className="more" onClick={() => setLimit(limit + 24)}>
