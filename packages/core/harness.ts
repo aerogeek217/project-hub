@@ -4,6 +4,7 @@ import {
   type HarnessSession,
   type HarnessSource,
   type HarnessState,
+  harnessCapabilities,
   lookoutHealth,
   lookoutSnapshot,
 } from "../contracts/harness";
@@ -36,7 +37,21 @@ export function readSnapshot(
       id: s.id,
       label: s.label,
       state: s.state,
+      ...(s.machine ? { machine: s.machine } : {}),
+      ...(s.detail ? { detail: s.detail } : {}),
+      ...(s.advice ? { advice: s.advice } : {}),
       reportsWaits: s.capabilities?.["needs-you"]?.level === "yes",
+      capabilities: Object.fromEntries(
+        harnessCapabilities.map(({ id, key }) => {
+          const c = s.capabilities?.[key];
+          return [
+            id,
+            c
+              ? { level: c.level, ...(c.reason ? { reason: c.reason } : {}) }
+              : { level: "unknown" },
+          ];
+        }),
+      ) as HarnessSource["capabilities"],
     })),
     sessions: sessions
       .filter((s) => !ids.has(s.id) && ids.add(s.id))
@@ -285,4 +300,99 @@ export function holderLane(
   const who = item.worker ?? item.assignee;
   if (!who) return "open";
   return who.kind === "Agent" ? "agents" : "people";
+}
+
+/** A working session from a source that cannot report waits counts as quiet after this. */
+export const quietAfterMs = 10 * 60_000;
+/** One row of the Sessions page (ADR 0030): every session, linked or not. */
+export type SessionRow = {
+  session: HarnessSession;
+  link?: SessionLink;
+  presence: Presence;
+  harness: string;
+  /** Time since the session last wrote, only where its source cannot report waits. */
+  quietMs: number | null;
+};
+export function sessionRows(
+  state: Pick<HarnessState, "sessions" | "sources">,
+  links: Map<string, SessionLink>,
+  now: number,
+): SessionRow[] {
+  const sources = new Map(state.sources.map((s) => [s.id, s]));
+  return state.sessions.map((session) => {
+    const source = sources.get(session.source);
+    const link = links.get(session.id);
+    const last = session.lastWriteAt ?? session.statusSince ?? session.startedAt;
+    return {
+      session,
+      ...(link ? { link } : {}),
+      presence: presence(session, source, now),
+      harness: source?.label ?? session.agent ?? session.source,
+      quietMs:
+        !source?.reportsWaits && session.status === "working" && last !== null
+          ? Math.max(0, now - last)
+          : null,
+    };
+  });
+}
+
+/**
+ * Needs you first by longest wait, then quiet sessions by longest quiet.
+ * Quiet never means waiting: those sources cannot say.
+ */
+export function sessionBoard(rows: SessionRow[], now: number) {
+  const waitedFor = (r: SessionRow) => now - (r.session.statusSince ?? now);
+  return {
+    needsYou: rows.filter((r) => r.presence.needsYou).sort((a, b) => waitedFor(b) - waitedFor(a)),
+    quiet: rows
+      .filter((r) => !r.presence.needsYou && (r.quietMs ?? 0) >= quietAfterMs)
+      .sort((a, b) => (b.quietMs ?? 0) - (a.quietMs ?? 0)),
+  };
+}
+
+export const sessionGroupings = ["project", "harness", "machine", "status"] as const;
+export type SessionGrouping = (typeof sessionGroupings)[number];
+const statusWords: Record<HarnessSession["status"], string> = {
+  "needs-you": "Needs you",
+  working: "Working",
+  idle: "Idle",
+  finished: "Finished",
+  failed: "Failed",
+  unknown: "Status unknown",
+};
+export const notLinked = "Not linked";
+/** Table groups by label; Not linked last, and in each group unlinked then stale rows last. */
+export function groupRows(
+  rows: SessionRow[],
+  by: SessionGrouping,
+  titles: Map<string, string>,
+): { label: string; rows: SessionRow[] }[] {
+  const label = (r: SessionRow) =>
+    by === "project"
+      ? r.link
+        ? (titles.get(r.link.projectId) ?? notLinked)
+        : notLinked
+      : by === "harness"
+        ? r.harness
+        : by === "machine"
+          ? (r.session.machine ?? "This computer")
+          : statusWords[r.session.status];
+  const groups = new Map<string, SessionRow[]>();
+  for (const r of rows) groups.set(label(r), [...(groups.get(label(r)) ?? []), r]);
+  const rank = (r: SessionRow) => (r.session.stale ? 2 : r.link ? 0 : 1);
+  return [...groups.entries()]
+    .sort(([a], [b]) => Number(a === notLinked) - Number(b === notLinked) || a.localeCompare(b))
+    .map(([label, rows]) => ({
+      label,
+      rows: rows.sort(
+        (a, b) => rank(a) - rank(b) || (b.session.statusSince ?? 0) - (a.session.statusSince ?? 0),
+      ),
+    }));
+}
+
+/** How many sessions each link rule linked, for the Sources page. */
+export function linkCounts(links: Map<string, SessionLink>) {
+  const counts: Record<SessionLink["by"], number> = { key: 0, id: 0, folder: 0, manual: 0 };
+  for (const l of links.values()) counts[l.by]++;
+  return counts;
 }

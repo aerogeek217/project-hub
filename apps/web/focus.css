@@ -106,15 +106,6 @@ button.item-row:hover{background:#f1f5f3}
 .harness-settings label.check input{width:auto;margin:0}
 .harness-state{margin:4px 0 10px;color:#3e5149}
 .harness-state.absent,.harness-state.slow,.harness-state.oversized,.harness-state.invalid{color:#8a4b14}
-.harness-list{list-style:none;margin:12px 0;padding:0}
-.harness-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid #eef1ef}
-.harness-list li.waiting{box-shadow:inset 3px 0 #d99a3d;padding-left:10px}
-.harness-list strong{overflow-wrap:anywhere}
-.harness-list .tile-status{justify-self:end;text-align:right}
-.harness-list .harness-link{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:13px}
-.harness-list .harness-link small{display:inline;line-height:inherit}
-.harness-list .harness-link select{max-width:100%}
-@media(max-width:650px){.harness-list li{grid-template-columns:1fr}.harness-list .tile-status{justify-self:start;text-align:left}}
 /* Sessions on work (ADR 0030, B29). */
 .ticket .session-chip{display:block;font-size:11px;color:#3e5149;border-left:3px solid #9db8b0;padding-left:6px;overflow-wrap:anywhere}
 .ticket .session-chip.wait{color:#7a4600;border-color:#d99a3d;font-weight:600}
@@ -131,3 +122,49 @@ button.item-row:hover{background:#f1f5f3}
 .work .row label.rows-choice{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;margin:0 0 0 auto}
 .work .row label.rows-choice select{width:auto;min-width:0}
 .inspector .inspector-sessions{padding:0;margin:8px 0;border:0}
+/* Agents page: Sessions and Sources (ADR 0030) */
+.agent-panel.page.sessions,.agent-panel.page.sources{max-width:none}
+.agent-head{flex-wrap:wrap}
+.agent-head nav{display:flex;gap:2px}
+.agent-head nav button{border-radius:0;padding:8px 10px;border-bottom:2px solid transparent;font-size:14px;background:none}
+.agent-head nav [aria-pressed=true]{color:#17221f;border-bottom-color:#155747}
+.agent-panel .sessions-view,.agent-panel .sources-view,.sessions-view section{padding:0}
+.sessions-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,330px);gap:22px;align-items:start}
+.sessions-view>p,.sessions-view>button{grid-column:1/-1}
+.sessions-main{min-width:0;display:flex;flex-direction:column;gap:10px}
+.sessions-main h3{display:flex;align-items:center;gap:8px;margin:6px 0}
+.sessions-detail{position:sticky;top:12px}
+.session-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.session-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;text-align:left;border:1px solid #e3e9e6;border-radius:8px;padding:9px 10px;background:white}
+.session-card.waiting{border-color:#e7b26a;background:#fffaf1}
+.session-card[aria-pressed=true]{outline:2px solid #329681;outline-offset:1px}
+.session-card b{overflow-wrap:anywhere}
+.note{color:#5b6965;font-size:13px;margin:0}
+.sessions-table,.capabilities{width:100%;border-collapse:collapse;font-size:13px}
+.sessions-table th,.sessions-table td,.capabilities th,.capabilities td{text-align:left;padding:6px 8px;border-bottom:1px solid #eef1ef;vertical-align:top;overflow-wrap:break-word}
+.sessions-table td:first-child{overflow-wrap:anywhere;min-width:120px}
+.sessions-table thead th,.capabilities thead th{font-size:12px;color:#53635e;font-weight:620}
+.sessions-table tr.group th{background:#f4f7f5;font-size:12px;color:#3e5149}
+.sessions-table td.wait{color:#7a4600;font-weight:600}
+.sessions-table tr.stale td{color:#8a9893}
+.sessions-table tr.selected td{background:#eef6f2}
+.sessions-table .text-link{text-align:left;padding:0}
+.sources-view{display:flex;flex-direction:column;gap:8px;max-width:900px}
+.sources-view h3{margin:14px 0 2px}
+.machine-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.machine-cards article{border:1px solid #e3e9e6;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}
+.machine-cards p{margin:0;font-size:13px;line-height:1.45}
+.machine-cards .advice{color:#7a4600}
+.capabilities td small,.capabilities th small{display:block;color:#5b6965;font-weight:400}
+.capabilities [data-level=yes]{color:#155747;font-weight:600}
+.capabilities [data-level=no],.capabilities [data-level=partly]{color:#8a4b14}
+.link-rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin:0}
+.link-rules div{border:1px solid #e3e9e6;border-radius:8px;padding:8px 10px}
+.link-rules dt{font-size:12px;color:#53635e}
+.link-rules dd{margin:2px 0 0;font-size:18px;font-weight:650}
+.manual-links{list-style:none;margin:0;padding:0}
+.manual-links li{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid #eef1ef;font-size:13px}
+@media(max-width:900px){.sessions-view{grid-template-columns:minmax(0,1fr)}.sessions-detail{position:static}}
+.agent-panel label.rows-choice{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;width:auto;border:0;padding:0;background:none}
+.agent-panel label.rows-choice select{width:auto;min-width:0}
+.agent-panel .harness-settings label:not(.check){flex:0 0 140px}

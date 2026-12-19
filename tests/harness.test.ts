@@ -6,18 +6,28 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { harnessSource } from "../apps/desktop/harness";
 import type { Project } from "../packages/contracts";
-import { type HarnessSession, harnessState, inert } from "../packages/contracts/harness";
+import {
+  type HarnessSession,
+  type HarnessSource,
+  harnessState,
+  inert,
+} from "../packages/contracts/harness";
 import { focus } from "../packages/core/focus";
 import {
+  groupRows,
   HarnessInvalid,
   holderLane,
   holdsFor,
   inside,
+  linkCounts,
   linkSessions,
   presence,
   pruneLinks,
   readHealth,
   readSnapshot,
+  type SessionLink,
+  sessionBoard,
+  sessionRows,
   sessionViews,
 } from "../packages/core/harness";
 import { itemKeys } from "../packages/core/keys";
@@ -64,7 +74,14 @@ function lookoutSnapshot(sessions: unknown[] = [lookoutSession()]) {
         label: "Codex",
         state: "ok",
         checkedAt: now,
-        capabilities: { "needs-you": { level: "no", reason: "Not recorded" } },
+        machine: "build-box",
+        detail: "Read over SSH \u0007 at 10:02",
+        advice: "x".repeat(300),
+        capabilities: {
+          "needs-you": { level: "no", reason: "Not recorded" },
+          "quiet-for": { level: "partly", reason: "Only while the log grows" },
+          status: { level: "maybe" },
+        },
       },
     ],
     sessions,
@@ -73,6 +90,14 @@ function lookoutSnapshot(sessions: unknown[] = [lookoutSession()]) {
     quiet: false,
   };
 }
+const unknown = { level: "unknown" as const };
+const source = (id: string, label: string, reportsWaits: boolean): HarnessSource => ({
+  id,
+  label,
+  state: "ok",
+  reportsWaits,
+  capabilities: { status: unknown, needsYou: unknown, quietFor: unknown },
+});
 const session = (over: Partial<HarnessSession> = {}): HarnessSession => ({
   id: "s1",
   source: "claude-code",
@@ -119,6 +144,22 @@ test("snapshots keep only the fields Hub uses and render other programs' text in
   expect(second?.waitingText).toBe("Run: rm -rf / now");
   expect(JSON.stringify(read)).not.toMatch(/tokens|vscode:|tmux|signal|"pid"/);
   expect(read.sources.map((s) => s.reportsWaits)).toEqual([true, false]);
+  // B31: remote machine cards and what each source can report, with reasons.
+  expect(read.sources[0]?.capabilities).toEqual({
+    status: { level: "unknown" },
+    needsYou: { level: "yes" },
+    quietFor: { level: "unknown" },
+  });
+  expect(read.sources[1]).toMatchObject({
+    machine: "build-box",
+    detail: "Read over SSH at 10:02",
+    capabilities: {
+      status: { level: "unknown" },
+      needsYou: { level: "no", reason: "Not recorded" },
+      quietFor: { level: "partly", reason: "Only while the log grows" },
+    },
+  });
+  expect(read.sources[1]?.advice).toHaveLength(200);
   expect(harnessState.safeParse({ ...baseState, ...read, state: "ok" }).success).toBe(true);
   expect(inert("  tab\there  ", 5)).toBe("tab …");
   for (const bad of [
@@ -298,10 +339,7 @@ test("Needs you only when reported; other sources show quiet time, never a guess
     const filter = add(p0, "Filter", "Issue", epic);
     const p = db.get(p0.id) as Project;
     const state = {
-      sources: [
-        { id: "claude-code", label: "Claude Code", state: "ok", reportsWaits: true },
-        { id: "codex", label: "Codex", state: "ok", reportsWaits: false },
-      ],
+      sources: [source("claude-code", "Claude Code", true), source("codex", "Codex", false)],
       sessions: [
         session({
           id: "a",
@@ -340,6 +378,57 @@ test("Needs you only when reported; other sources show quiet time, never a guess
   } finally {
     db.close();
   }
+});
+
+test("the Sessions page orders waits, labels quiet sources and groups the rest (B31)", () => {
+  const state = {
+    sources: [source("claude-code", "Claude Code", true), source("codex", "Codex", false)],
+    sessions: [
+      session({ id: "w1", name: "Short wait", status: "needs-you", statusSince: now - 60_000 }),
+      session({ id: "w2", name: "Long wait", status: "needs-you", statusSince: now - 900_000 }),
+      session({ id: "q1", source: "codex", name: "Busy", lastWriteAt: now - 120_000 }),
+      session({ id: "q2", source: "codex", name: "Silent", lastWriteAt: now - 1_800_000 }),
+      session({ id: "q3", source: "codex", name: "Quietish", lastWriteAt: now - 660_000 }),
+      session({ id: "i1", source: "codex", name: "Resting", status: "idle", machine: "box" }),
+      session({ id: "s1", name: "Old", status: "finished", stale: true }),
+    ],
+  };
+  const links = new Map<string, SessionLink>([
+    ["w1", { projectId: "p1", by: "key" }],
+    ["q2", { projectId: "p1", by: "manual" }],
+    ["i1", { projectId: "p2", by: "folder" }],
+  ]);
+  const rows = sessionRows(state, links, now);
+  const board = sessionBoard(rows, now);
+  expect(board.needsYou.map((r) => r.session.id)).toEqual(["w2", "w1"]);
+  // Quiet only for working sessions of sources that cannot report waits, ten minutes or more.
+  expect(board.quiet.map((r) => r.session.id)).toEqual(["q2", "q3"]);
+  expect(board.quiet[0]?.presence).toEqual({ text: "Working · quiet 30 min", needsYou: false });
+  expect(rows.find((r) => r.session.id === "w1")?.quietMs).toBeNull();
+  expect(rows.find((r) => r.session.id === "i1")?.quietMs).toBeNull();
+
+  const titles = new Map([
+    ["p1", "Pocket Synth"],
+    ["p2", "Desk Lamp"],
+  ]);
+  const byProject = groupRows(rows, "project", titles);
+  expect(byProject.map((g) => g.label)).toEqual(["Desk Lamp", "Pocket Synth", "Not linked"]);
+  expect(byProject[2]?.rows.map((r) => r.session.id).at(-1)).toBe("s1");
+  expect(groupRows(rows, "machine", titles).map((g) => g.label)).toEqual(["box", "This computer"]);
+  expect(groupRows(rows, "status", titles).map((g) => g.label)).toEqual([
+    "Finished",
+    "Idle",
+    "Needs you",
+    "Working",
+  ]);
+  const byHarness = groupRows(rows, "harness", titles);
+  expect(byHarness.map((g) => [g.label, g.rows.length])).toEqual([
+    ["Claude Code", 3],
+    ["Codex", 4],
+  ]);
+  // Linked first, unlinked next, stale last.
+  expect(byHarness[0]?.rows.map((r) => r.session.id)).toEqual(["w1", "w2", "s1"]);
+  expect(linkCounts(links)).toEqual({ key: 1, id: 0, folder: 1, manual: 1 });
 });
 
 /* A deterministic fake Agent Lookout on an ephemeral loopback port. */
@@ -511,13 +600,18 @@ test("the desktop source is opt-in, keeps the snapshot in memory and prunes manu
       path === "/api/health"
         ? json(res, { ok: true, version: "0.2.32" })
         : json(res, lookoutSnapshot([]));
-    await again.poll();
-    expect(again.state()).toMatchObject({ state: "ok", sessions: [], links: {} });
+    // Read now polls once and answers with the new state (B31).
+    expect(await again.request({ type: "refresh" })).toMatchObject({
+      state: "ok",
+      sessions: [],
+      links: {},
+    });
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({});
 
     await again.request({ type: "configure", enabled: false, port: server.port });
     const before = server.seen.length;
     await again.poll();
+    await again.request({ type: "refresh" });
     expect(server.seen).toHaveLength(before);
     expect(again.state().state).toBe("off");
 
@@ -527,6 +621,7 @@ test("the desktop source is opt-in, keeps the snapshot in memory and prunes manu
     const smoke = harnessSource({ profile, platform: "linux", valid: () => true, readOnly: true });
     await expect(smoke.request({ type: "configure", enabled: true, port: 4777 })).rejects.toThrow();
     await expect(smoke.request({ type: "status", extra: 1 })).rejects.toThrow();
+    await expect(smoke.request({ type: "refresh" })).rejects.toThrow();
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }

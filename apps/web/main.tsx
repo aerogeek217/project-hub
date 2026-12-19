@@ -1,5 +1,6 @@
 import { Settings as Gear, ListChecks } from "lucide-react";
 import { useContext } from "react";
+import type { HarnessSession } from "../../packages/contracts/harness";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { defaults, display, historical } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
@@ -317,6 +318,8 @@ function App() {
   const [grid, setGrid] = useState(true);
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
+  /** Create project… from an unlinked harness session: its name, then a manual link. */
+  const [fromSession, setFromSession] = useState<HarnessSession>();
   const activity = useActivity(page.kind === "agents");
   const harness = useHarnessSource(projects);
   const [backup, setBackup] = useState("");
@@ -639,7 +642,7 @@ function App() {
                     activity.state.events.filter((e) => e.status === "Running").length +
                     workingCount(harness)
                   }
-                  open={() => nav.go({ kind: "agents" })}
+                  open={() => nav.go({ kind: "agents", view: "sessions" })}
                 />
               )}
               <button
@@ -732,6 +735,16 @@ function App() {
               project={projects.find((p) => p.id === page.projectId)}
               activity={activity}
               crumbs={<Crumbs path={[home]} current="Agents" back={nav.back} />}
+              view={page.view ?? "access"}
+              choose={(view) => nav.replace({ ...page, view })}
+              openLinked={(link) => {
+                const p = projects.find((item) => item.id === link.projectId);
+                if (p) open(p, link.itemId ? "Work" : undefined, link.itemId);
+              }}
+              createProject={(session) => {
+                setFromSession(session);
+                setEditing("new");
+              }}
             />
           ) : (
             portfolio
@@ -810,8 +823,19 @@ function App() {
       {editing && (
         <Editor
           project={editing === "current" ? current : undefined}
-          close={() => setEditing(false)}
+          title={editing === "new" ? fromSession?.name : undefined}
+          close={() => {
+            setEditing(false);
+            setFromSession(undefined);
+          }}
           saved={(p) => {
+            if (fromSession && editing === "new")
+              void harness.send({
+                type: "link",
+                sessionId: fromSession.id,
+                link: { projectId: p.id },
+              });
+            setFromSession(undefined);
             const before = editing === "current" ? current : undefined;
             if (!demo && before && before.status !== p.status && p.locations.length) suggest(p);
             setProjects((old) => [p, ...(old ?? []).filter((item) => item.id !== p.id)]);

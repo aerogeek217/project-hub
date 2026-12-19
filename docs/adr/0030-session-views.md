@@ -1,6 +1,6 @@
 # 0030 · Harness session views
 
-Accepted for B29, proposed for B31. Covers H21 and H22, S01–S03. Extends ADR 0028 and depends on ADR 0031 for the Agents page.
+Accepted for B29 and B31. Covers H21 and H22, S01–S03. Extends ADR 0028 and depends on ADR 0031 for the Agents page.
 
 B27 shows harness sessions in a list in the Agents dialog and as holders in Focus. The owner still cannot see a session where the work is, on its item, or survey every session at once. Two surfaces use the projection that already exists. They add no new route, write or effect.
 
@@ -11,3 +11,5 @@ A Sessions view and a Sources view on the Agents page replace the list in the di
 Sources shows the port, the version from `/api/health`, the time of the last read and **Read now**, which polls once. Each machine Agent Lookout reads over SSH gets a card with its name, state, detail and advice. A table shows what each harness can report for Working and idle, Needs you and Quiet for, with the reason for each No or Partly. Link rules list how many sessions each rule linked. Manual links can be reviewed and removed. A short note explains that any agent can appear through Agent Lookout status files.
 
 The projection gains the session `surface`, source `machine`, `detail` and `advice`, and three capability levels with reasons. All text stays capped at 200 characters and inert, and the poll and limits stay the same. Hub still drops token counts, links, jump, stop, ask, last messages and pull requests. It never answers, starts, stops or jumps to a session. Showing remote machine names, folders and advice adds disclosure only to people who can already open the Agents page. No catalog migration. Roll back with the previous build.
+
+Implementation notes for B31: Hub reads three Agent Lookout capability keys, `status`, `needs-you` and `quiet-for`. A missing or unrecognised level reads as Not reported. The one preload method gains `refresh`, which shares a running poll rather than starting a second one, and is refused for a read-only profile. Agents keeps its three views as tabs on one page, and a tab change replaces the page in the Back stack instead of adding to it. **Create project…** also saves a device-local manual link from the session to the new project, so the session stays visible where it was created. It copies nothing else from the session.

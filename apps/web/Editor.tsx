@@ -7,10 +7,13 @@ import { Labels } from "./Labels";
 import { Config, Options } from "./Settings";
 export function Editor({
   project: p,
+  title: suggested,
   close,
   saved,
 }: {
   project?: Project;
+  /** A title to start from, such as a harness session name. Nothing else is copied. */
+  title?: string;
   close: () => void;
   saved: (item: Project) => void;
 }) {
@@ -38,7 +41,7 @@ export function Editor({
       setBusy(false);
     }
   }
-  const [title, setTitle] = useState(p?.title ?? "");
+  const [title, setTitle] = useState(p?.title ?? suggested ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const retry = useRef({ body: "", id: "" });

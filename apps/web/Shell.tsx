@@ -20,7 +20,7 @@ export type Page =
   | { kind: "portfolio" }
   | { kind: "project"; id: string; tab?: ProjectTab; item?: string }
   | { kind: "issues" }
-  | { kind: "agents"; projectId?: string };
+  | { kind: "agents"; projectId?: string; view?: "access" | "sessions" | "sources" };
 
 type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
@@ -34,6 +34,12 @@ export function useNavigation() {
   const trail = useRef<Entry[]>([]);
   const restore = useRef<Entry | null>(null);
   const [depth, setDepth] = useState(0);
+  /** A change within the page, such as a tab: no Back entry and no focus move. */
+  const still = useRef(false);
+  function replace(next: Page) {
+    still.current = true;
+    setPage(next);
+  }
   function go(next: Page) {
     if (same(next, page)) return;
     const opener = document.activeElement;
@@ -63,6 +69,10 @@ export function useNavigation() {
     setPage({ kind: "portfolio" });
   }
   useEffect(() => {
+    if (still.current) {
+      still.current = false;
+      return;
+    }
     const entry = restore.current;
     restore.current = null;
     if (entry) {
@@ -82,7 +92,7 @@ export function useNavigation() {
     window.scrollTo(0, 0);
     document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
   }, [page]);
-  return { page, go, back, home, canGoBack: depth > 0 };
+  return { page, go, replace, back, home, canGoBack: depth > 0 };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
 

@@ -1698,7 +1698,7 @@ test("Agents shows live session requests and supports individual and total revoc
   await expect(d).toHaveCount(0);
 });
 
-test("harness sessions are opt-in, read-only, linked by key or by hand, and shown in Focus", async ({
+test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, and shown in Focus (B31)", async ({
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
@@ -1722,10 +1722,33 @@ test("harness sessions are opt-in, read-only, linked by key or by hand, and show
         links: {},
       };
       const calls: string[] = [];
+      const saved: unknown[] = [];
+      const yes = { level: "yes" as const };
+      const quiet = {
+        status: yes,
+        needsYou: { level: "no" as const, reason: "Not recorded" },
+        quietFor: { level: "partly" as const, reason: "Only while the log grows" },
+      };
       Object.assign(window, {
         harnessCalls: calls,
+        saved,
         portfolio: {
           list: async () => ({ version: 2, projects }),
+          // Creating a project records the command; the fake answers with a fixture copy.
+          save: async (command: { fields: { title: string } }) => {
+            saved.push(command);
+            const id = crypto.randomUUID();
+            return {
+              ok: true,
+              project: {
+                ...projects[1],
+                id,
+                title: command.fields.title,
+                key: "TUN",
+                locations: [],
+              },
+            };
+          },
           planning: async () => [],
           preferences: async () => prefs,
           discover: async () => ({ kind: "watches", roots: [] }),
@@ -1741,8 +1764,30 @@ test("harness sessions are opt-in, read-only, linked by key or by hand, and show
                 checkedAt: now,
                 generatedAt: now,
                 sources: [
-                  { id: "claude-code", label: "Claude Code", state: "ok", reportsWaits: true },
-                  { id: "codex", label: "Codex", state: "ok", reportsWaits: false },
+                  {
+                    id: "claude-code",
+                    label: "Claude Code",
+                    state: "ok",
+                    reportsWaits: true,
+                    capabilities: { status: yes, needsYou: yes, quietFor: yes },
+                  },
+                  {
+                    id: "codex",
+                    label: "Codex",
+                    state: "ok",
+                    reportsWaits: false,
+                    capabilities: quiet,
+                  },
+                  {
+                    id: "codex-remote",
+                    label: "Codex",
+                    machine: "build-box",
+                    state: "stale",
+                    detail: "Read over SSH at 10:02",
+                    advice: "Add the SSH key to keep reading",
+                    reportsWaits: false,
+                    capabilities: quiet,
+                  },
                 ],
                 sessions: cmd.enabled
                   ? [
@@ -1771,10 +1816,22 @@ test("harness sessions are opt-in, read-only, linked by key or by hand, and show
                         lastWriteAt: now - 720_000,
                         stale: false,
                       },
+                      {
+                        id: "codex:3",
+                        source: "codex-remote",
+                        machine: "build-box",
+                        name: "Tuner idea",
+                        cwd: "/remote/tuner",
+                        status: "idle",
+                        startedAt: now - 600_000,
+                        statusSince: now - 120_000,
+                        stale: false,
+                      },
                     ]
                   : [],
               });
             }
+            if (cmd.type === "refresh") state.checkedAt = now + 1000;
             if (cmd.type === "link") {
               if (cmd.link) state.links[cmd.sessionId] = cmd.link;
               else delete state.links[cmd.sessionId];
@@ -1789,36 +1846,88 @@ test("harness sessions are opt-in, read-only, linked by key or by hand, and show
   await page.goto("/");
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   const d = page.getByRole("region", { name: "Agent access and activity" });
+  const tab = (name: string) => d.getByRole("button", { name, exact: true }).click();
+  await tab("Sessions");
   await expect(d).toContainText("Off. Hub reads nothing until you turn it on.");
-  await d.getByRole("checkbox", { name: "Read Agent Lookout" }).check();
-  await expect(d).toContainText("Agent Lookout 0.2.32 · port 4777");
-  const list = d.getByRole("list", { name: "Harness sessions" });
-  const sweep = list.getByRole("listitem").filter({ hasText: "Sweep agent" });
-  await expect(sweep).toContainText("Needs you · permission");
-  await expect(sweep).toContainText("Run: npm test");
-  await expect(sweep).toContainText("PS-2 · Pocket Synth by key");
-  const hinge = list.getByRole("listitem").filter({ hasText: "hinge" });
+  await d.getByRole("button", { name: "Open Sources" }).click();
+
+  // B31 Sources: port, version, Read now, machine cards, capability reasons and link rules.
+  const sources = d.getByRole("region", { name: "Sources" });
+  await sources.getByRole("checkbox", { name: "Read Agent Lookout" }).check();
+  await expect(sources).toContainText("Agent Lookout 0.2.32 · port 4777");
+  await sources.getByRole("button", { name: "Read now" }).click();
+  await expect(sources.getByRole("status")).toHaveText("Read just now.");
+  const box = sources.getByRole("article", { name: "build-box · Codex" });
+  await expect(box).toContainText("stale");
+  await expect(box).toContainText("Read over SSH at 10:02");
+  await expect(box).toContainText("Add the SSH key to keep reading");
+  const caps = sources.getByRole("table", { name: "What each harness reports" });
+  const codex = caps.getByRole("row").filter({ hasText: "build-box" });
+  await expect(codex.getByRole("cell").nth(1)).toHaveText("NoNot recorded");
+  await expect(codex.getByRole("cell").nth(2)).toHaveText("PartlyOnly while the log grows");
+  await expect(sources.locator(".link-rules")).toContainText("Item key in the branch or name1");
+  await page.screenshot({ path: "test-results/sources.png" });
+
+  // B31 Sessions: Needs you, then quiet sources labelled as unable to report waits, then the table.
+  await tab("Sessions");
+  const board = d.getByRole("region", { name: "Sessions" });
+  const waits = board.getByRole("region", { name: /Needs you/ });
+  await expect(waits).toContainText("Sweep agent");
+  await expect(waits).toContainText("Needs you · permission");
+  await expect(waits).toContainText("Run: npm test");
+  await expect(waits).toContainText("PS-2 · Pocket Synth");
+  const quietList = board.getByRole("region", { name: /Quiet for 10 minutes/ });
   // A source that cannot report waits shows quiet time, never Needs you.
-  await expect(hinge).toContainText("Working · quiet 12 min");
-  await expect(hinge).not.toContainText("Needs you");
-  await expect(hinge.locator("img")).toHaveCount(0);
+  await expect(quietList).toContainText("Working · quiet 12 min · cannot report waits");
+  await expect(quietList).not.toContainText("Needs you");
+  await expect(board.locator("img")).toHaveCount(0);
+  const table = board.getByRole("table", { name: "All sessions" });
+  await expect(table.locator("tr.group")).toHaveText(["Pocket Synth · 1", "Not linked · 2"]);
+  await board.getByRole("combobox", { name: "Group by" }).selectOption("machine");
+  await expect(table.locator("tr.group")).toHaveText(["build-box · 1", "This computer · 2"]);
   const name = '<img src=x onerror="window.pwned=1"> hinge';
-  await hinge
+  await table.getByRole("button", { name }).click();
+  const details = board.getByRole("complementary", { name: "Session details" });
+  await expect(details).toContainText("Not linked");
+  await details
     .getByRole("combobox", { name: `Link ${name}` })
     .selectOption({ label: "FDL-1 Hinge" });
-  await expect(hinge).toContainText("FDL-1 · Fold Desk Lamp by you");
-  await list.scrollIntoViewIfNeeded();
+  await expect(details).toContainText("Because you linked it on this computer");
   await page.screenshot({ path: "test-results/harness.png" });
-  await hinge.getByRole("button", { name: `Unlink ${name}` }).click();
-  await expect(hinge.getByRole("combobox")).toBeVisible();
+  await details.getByRole("button", { name: `Unlink ${name}` }).click();
+  await expect(details.getByRole("combobox")).toBeVisible();
   expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined();
+
+  // Create project… prefills only the title and links by hand; the remote folder is never stored.
+  await table.getByRole("button", { name: "Tuner idea" }).click();
+  await details.getByRole("button", { name: "Create project…" }).click();
+  await expect(page.getByRole("dialog").getByLabel("Title")).toHaveValue("Tuner idea");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create project", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(details).toContainText("Because you linked it on this computer");
+  const commands = await page.evaluate(() => JSON.stringify((window as { saved?: unknown }).saved));
+  expect(commands).toContain("Tuner idea");
+  expect(commands).not.toContain("/remote/tuner");
+  expect(commands).not.toContain("build-box");
   expect(
     await page.evaluate(() => [
       ...new Set((window as unknown as { harnessCalls: string[] }).harnessCalls),
     ]),
-  ).toEqual(["status", "configure", "link"]);
+  ).toEqual(["status", "configure", "refresh", "link"]);
+  await details.getByRole("button", { name: "Open project" }).click();
+  await expect(view(page)).toHaveAccessibleName("Tuner idea");
+  await view(page).locator(".crumbs").getByRole("button", { name: "Back" }).click();
+  await expect(d.getByRole("button", { name: "Sessions", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await d.getByRole("button", { name: "Back" }).click();
-  await expect(page.getByRole("button", { name: "1 waiting on you" })).toBeVisible();
+  await page.getByRole("button", { name: "1 waiting on you" }).click();
+  await expect(board.getByRole("region", { name: /Needs you/ })).toBeVisible();
+  await d.getByRole("button", { name: "Back" }).click();
 
   await page.getByRole("button", { name: /Pocket Synth/ }).click();
   const p = page.getByRole("region", { name: "Pocket Synth" });

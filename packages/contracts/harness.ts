@@ -61,13 +61,35 @@ const lookoutSession = z.object({
   lastWriteAt: time.nullable().optional(),
   stale: z.boolean().optional(),
 });
+/**
+ * The three things a source can say it reports (ADR 0030), by Agent Lookout's
+ * capability key. A key the source omits or garbles reads as not reported.
+ */
+export const harnessCapabilities = [
+  { id: "status", key: "status", label: "Working and idle" },
+  { id: "needsYou", key: "needs-you", label: "Needs you" },
+  { id: "quietFor", key: "quiet-for", label: "Quiet for" },
+] as const;
+export type HarnessCapability = (typeof harnessCapabilities)[number]["id"];
+const lookoutCapability = z
+  .object({ level: z.enum(["yes", "no", "partly"]), reason: text(200).optional() })
+  .optional()
+  .catch(undefined);
 const lookoutSource = z.object({
   id: text(80),
   label: text(60),
   state: text(20),
+  machine: text(60).optional().catch(undefined),
+  detail: text(200).optional().catch(undefined),
+  advice: text(200).optional().catch(undefined),
   capabilities: z
-    .object({ "needs-you": z.object({ level: z.enum(["yes", "no", "partly"]) }).optional() })
-    .optional(),
+    .object({
+      status: lookoutCapability,
+      "needs-you": lookoutCapability,
+      "quiet-for": lookoutCapability,
+    })
+    .optional()
+    .catch(undefined),
 });
 export const lookoutSnapshot = z.object({
   generatedAt: time,
@@ -93,12 +115,25 @@ export const harnessSession = z.strictObject({
   stale: z.boolean(),
 });
 export type HarnessSession = z.infer<typeof harnessSession>;
+export const capabilityLevel = z.strictObject({
+  level: z.enum(["yes", "no", "partly", "unknown"]),
+  reason: z.string().optional(),
+});
 export const harnessSource = z.strictObject({
   id: z.string(),
   label: z.string(),
   state: z.string(),
+  /** A machine Agent Lookout reads over SSH; absent for this computer. */
+  machine: z.string().optional(),
+  detail: z.string().optional(),
+  advice: z.string().optional(),
   /** The source reports every wait for a person; otherwise Hub shows quiet time only. */
   reportsWaits: z.boolean(),
+  capabilities: z.strictObject({
+    status: capabilityLevel,
+    needsYou: capabilityLevel,
+    quietFor: capabilityLevel,
+  }),
 });
 export type HarnessSource = z.infer<typeof harnessSource>;
 
@@ -136,6 +171,8 @@ export type HarnessState = z.infer<typeof harnessState>;
 
 export const harnessRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("status") }),
+  /** Read now: one poll while enabled, then the state (ADR 0030). */
+  z.strictObject({ type: z.literal("refresh") }),
   z.strictObject({ type: z.literal("configure"), enabled: z.boolean(), port: harnessPort }),
   z.strictObject({
     type: z.literal("link"),

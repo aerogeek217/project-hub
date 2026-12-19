@@ -126,6 +126,11 @@ export function harnessSource(o: HarnessOptions) {
       const cmd = parsed.data;
       if (cmd.type === "status") return state();
       if (o.readOnly) throw Error("Unavailable");
+      if (cmd.type === "refresh") {
+        // One poll, shared with any poll already running; never a second loop.
+        if (config.enabled) await tick();
+        return state();
+      }
       if (cmd.type === "configure") {
         config = { enabled: cmd.enabled, port: cmd.port };
         write(settingsFile, config);

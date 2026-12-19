@@ -3,18 +3,27 @@ import type { Project } from "../../packages/contracts";
 import {
   defaultHarnessPort,
   type HarnessRequest,
+  type HarnessSession,
   type HarnessState,
+  harnessCapabilities,
   harnessPollMs,
   surfaceLabel,
 } from "../../packages/contracts/harness";
 import { initials } from "../../packages/core/focus";
 import {
+  groupRows,
   holdsFor,
+  linkCounts,
   linkSessions,
-  presence,
+  notLinked,
+  type SessionGrouping,
   type SessionHold,
   type SessionLink,
+  type SessionRow,
   type SessionView,
+  sessionBoard,
+  sessionGroupings,
+  sessionRows,
   sessionViews,
 } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
@@ -137,50 +146,306 @@ const describe: Record<HarnessState["state"], (port: number) => string> = {
   invalid: (port) => `Port ${port} did not answer like Agent Lookout. Nothing was shown.`,
 };
 const clock = (t: number) => new Date(t).toLocaleTimeString();
-const linkedBy: Record<SessionLink["by"], string> = {
-  key: "by key",
-  id: "by ID",
-  folder: "by folder",
-  manual: "by you",
+const reportWords = { yes: "Yes", no: "No", partly: "Partly", unknown: "Not reported" } as const;
+const ruleWords: Record<SessionLink["by"], string> = {
+  key: "Item key in the branch or name",
+  id: "Item ID in the branch or name",
+  folder: "Folder inside a linked location",
+  manual: "Linked by you",
 };
 
-/** Settings and the session list in the Agents dialog. */
-export function HarnessSection({ projects }: { projects: Project[] }) {
-  const view = useContext(Harness);
-  const { state, links, now } = view;
-  const [port, setPort] = useState(String(state?.port ?? defaultHarnessPort));
-  const [message, tell] = useState("");
-  const [busy, wait] = useState(false);
-  const titles = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-  const keys = useMemo(
-    () => new Map(projects.map((p) => [p.id, itemKeys(p)] as const)),
-    [projects],
-  );
-  const openItems = useMemo(
+/** Project and open-item choices for linking a session by hand. */
+function useLinkChoices(projects: Project[]) {
+  return useMemo(
     () =>
       projects.map((p) => ({
         project: p,
+        keys: itemKeys(p),
         items: [...workspace(p).items.values()].filter(
           (i) => i.stage !== "Done" && i.suggestion !== "dismissed" && i.kind !== "Milestone",
         ),
       })),
     [projects],
   );
-  if (!state) return view.error ? <p role="status">Harness sessions are unavailable.</p> : null;
-  const sources = new Map(state.sources.map((s) => [s.id, s]));
-  const number = Number(port);
-  const validPort = Number.isInteger(number) && number >= 1024 && number <= 65535;
+}
+function LinkPicker({
+  name,
+  choices,
+  disabled,
+  link,
+}: {
+  name: string;
+  choices: ReturnType<typeof useLinkChoices>;
+  disabled: boolean;
+  link: (value: { projectId: string; itemId?: string }) => void;
+}) {
+  return (
+    <select
+      value=""
+      disabled={disabled}
+      aria-label={`Link ${name}`}
+      onChange={(e) => {
+        const [projectId, itemId] = e.target.value.split(" ");
+        if (projectId) link(itemId ? { projectId, itemId } : { projectId });
+      }}
+    >
+      <option value="">Link to a project or item…</option>
+      {choices.map(({ project: p, items, keys }) => (
+        <optgroup key={p.id} label={p.title}>
+          <option value={p.id}>{p.title}</option>
+          {items.map((i) => (
+            <option key={i.id} value={`${p.id} ${i.id}`}>
+              {keys.get(i.id)} {i.title}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+function useSend() {
+  const view = useContext(Harness);
+  const [message, tell] = useState("");
+  const [busy, wait] = useState(false);
   async function send(request: HarnessRequest, done: string) {
     wait(true);
     tell("");
     const ok = await view.send(request);
     tell(ok ? done : "Could not change harness settings.");
     wait(false);
+    return ok;
   }
+  return { message, busy, send };
+}
+
+/**
+ * Every harness session on one page (ADR 0030): Needs you by longest wait,
+ * quiet sessions from sources that cannot report waits, then a grouped table.
+ */
+export function SessionsView({
+  projects,
+  openSources,
+  openLinked,
+  createProject,
+}: {
+  projects: Project[];
+  openSources: () => void;
+  openLinked: (link: SessionLink) => void;
+  createProject: (session: HarnessSession) => void;
+}) {
+  const { state, links, now, error } = useContext(Harness);
+  const { message, busy, send } = useSend();
+  const [by, group] = useState<SessionGrouping>("project");
+  const [selected, select] = useState<string>();
+  const choices = useLinkChoices(projects);
+  const titles = useMemo(() => new Map(projects.map((p) => [p.id, p.title])), [projects]);
+  const keys = useMemo(() => new Map(choices.map((c) => [c.project.id, c.keys])), [choices]);
+  const rows = useMemo(
+    () => (state?.enabled ? sessionRows(state, links, now) : []),
+    [state, links, now],
+  );
+  const board = useMemo(() => sessionBoard(rows, now), [rows, now]);
+  const groups = useMemo(() => groupRows(rows, by, titles), [rows, by, titles]);
+  if (!state)
+    return <p role="status">{error ? "Harness sessions are unavailable." : "Loading…"}</p>;
+  if (!state.enabled || state.state !== "ok")
+    return (
+      <section className="sessions-view" aria-label="Sessions">
+        <p className={`harness-state ${state.state}`}>{describe[state.state](state.port)}</p>
+        <button type="button" className="soft" onClick={openSources}>
+          Open Sources
+        </button>
+      </section>
+    );
+  const current = rows.find((r) => r.session.id === selected);
+  const linkedTo = (link?: SessionLink) =>
+    link
+      ? `${link.itemId ? `${keys.get(link.projectId)?.get(link.itemId) ?? "Item"} · ` : ""}${titles.get(link.projectId) ?? "Project"}`
+      : notLinked;
+  const card = (r: SessionRow, quiet: boolean) => (
+    <li key={r.session.id}>
+      <button
+        type="button"
+        className={`session-card${r.presence.needsYou ? " waiting" : ""}`}
+        aria-pressed={selected === r.session.id}
+        onClick={() => select(r.session.id)}
+      >
+        <b>{r.session.name}</b>
+        <small>
+          {r.harness}
+          {r.session.machine ? ` · ${r.session.machine}` : ""} · {linkedTo(r.link)}
+        </small>
+        <span className={`tile-status${r.presence.needsYou ? " wait" : ""}`}>
+          {quiet ? `${r.presence.text} · cannot report waits` : r.presence.text}
+        </span>
+        {r.session.waitingText && <small className="waiting-text">{r.session.waitingText}</small>}
+      </button>
+    </li>
+  );
   return (
-    <section aria-labelledby="harness-heading">
-      <h3 id="harness-heading">
-        Harness sessions{" "}
+    <section className="sessions-view" aria-label="Sessions">
+      <div className="sessions-main">
+        {board.needsYou.length > 0 && (
+          <section aria-labelledby="needs-you-heading">
+            <h3 id="needs-you-heading">
+              Needs you <span className="count wait">{board.needsYou.length}</span>
+            </h3>
+            <ul className="session-cards">{board.needsYou.map((r) => card(r, false))}</ul>
+          </section>
+        )}
+        {board.quiet.length > 0 && (
+          <section aria-labelledby="quiet-heading">
+            <h3 id="quiet-heading">Quiet for 10 minutes or more</h3>
+            <p className="note">
+              These sources cannot report when a session waits for you. A quiet session may be busy,
+              stuck or waiting; Hub cannot tell which.
+            </p>
+            <ul className="session-cards">{board.quiet.map((r) => card(r, true))}</ul>
+          </section>
+        )}
+        <div className="row">
+          <h3>All sessions · {rows.length}</h3>
+          <label className="rows-choice">
+            Group by
+            <select value={by} onChange={(e) => group(e.target.value as SessionGrouping)}>
+              {sessionGroupings.map((g) => (
+                <option key={g} value={g}>
+                  {g[0]?.toUpperCase() + g.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {!rows.length ? (
+          <p>No sessions reported.</p>
+        ) : (
+          <table className="sessions-table" aria-label="All sessions">
+            <thead>
+              <tr>
+                <th>Session</th>
+                <th>Harness</th>
+                <th>Machine</th>
+                <th>State</th>
+                <th>Linked</th>
+              </tr>
+            </thead>
+            {groups.map((g) => (
+              <tbody key={g.label}>
+                <tr className="group">
+                  <th colSpan={5} scope="rowgroup">
+                    {g.label} · {g.rows.length}
+                  </th>
+                </tr>
+                {g.rows.map((r) => (
+                  <tr
+                    key={r.session.id}
+                    className={[
+                      r.presence.needsYou ? "waiting" : "",
+                      r.session.stale ? "stale" : "",
+                      selected === r.session.id ? "selected" : "",
+                    ].join(" ")}
+                  >
+                    <td>
+                      <button
+                        type="button"
+                        className="text-link"
+                        onClick={() => select(r.session.id)}
+                      >
+                        {r.session.name}
+                      </button>
+                    </td>
+                    <td>{r.harness}</td>
+                    <td>{r.session.machine ?? "This computer"}</td>
+                    <td className={r.presence.needsYou ? "wait" : ""}>
+                      {r.session.stale ? `${r.presence.text} · stale` : r.presence.text}
+                    </td>
+                    <td>{linkedTo(r.link)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
+        )}
+        <small>
+          As reported at {clock(state.generatedAt ?? now)}. Hub only reads: it never starts, stops,
+          answers or jumps to a session.
+        </small>
+      </div>
+      <aside className="sessions-detail" aria-label="Session details">
+        {current ? (
+          <>
+            <SessionDetails view={current} now={now} />
+            <div className="actions">
+              {current.link && (
+                <button type="button" onClick={() => current.link && openLinked(current.link)}>
+                  {current.link.itemId ? "Open item" : "Open project"}
+                </button>
+              )}
+              {current.link?.by === "manual" && (
+                <button
+                  type="button"
+                  className="soft"
+                  disabled={busy}
+                  aria-label={`Unlink ${current.session.name}`}
+                  onClick={() =>
+                    void send(
+                      { type: "link", sessionId: current.session.id, link: null },
+                      "Link removed.",
+                    )
+                  }
+                >
+                  Unlink
+                </button>
+              )}
+              {!current.link && (
+                <>
+                  <LinkPicker
+                    name={current.session.name}
+                    choices={choices}
+                    disabled={busy}
+                    link={(link) =>
+                      void send(
+                        { type: "link", sessionId: current.session.id, link },
+                        "Linked on this computer.",
+                      )
+                    }
+                  />
+                  <button type="button" onClick={() => createProject(current.session)}>
+                    Create project…
+                  </button>
+                </>
+              )}
+            </div>
+            <div role="status">{message}</div>
+          </>
+        ) : (
+          <p className="note">Choose a session to see its details.</p>
+        )}
+      </aside>
+    </section>
+  );
+}
+
+/** Where sessions come from and what each source can report (ADR 0030). */
+export function SourcesView({ projects }: { projects: Project[] }) {
+  const view = useContext(Harness);
+  const { state, links, now } = view;
+  const { message, busy, send } = useSend();
+  const [port, setPort] = useState(String(state?.port ?? defaultHarnessPort));
+  const titles = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  if (!state)
+    return <p role="status">{view.error ? "Harness sessions are unavailable." : "Loading…"}</p>;
+  const number = Number(port);
+  const validPort = Number.isInteger(number) && number >= 1024 && number <= 65535;
+  const machines = state.sources.filter((s) => s.machine);
+  const counts = linkCounts(links);
+  const names = new Map(state.sessions.map((s) => [s.id, s.name]));
+  const manual = Object.entries(state.links);
+  return (
+    <section className="sources-view" aria-label="Sources">
+      <h3>
+        Agent Lookout{" "}
         <Help label="About harness sessions">
           Read sessions from Agent Lookout on this computer. Hub only reads: it never starts, stops
           or answers a session. Names, folders and branches come from other programs and stay in
@@ -228,6 +493,14 @@ export function HarnessSection({ projects }: { projects: Project[] }) {
         >
           Save port
         </button>
+        <button
+          type="button"
+          className="soft"
+          disabled={busy || !state.enabled}
+          onClick={() => void send({ type: "refresh" }, "Read just now.")}
+        >
+          Read now
+        </button>
       </form>
       <p className={`harness-state ${state.state}`}>
         {state.state === "ok"
@@ -236,89 +509,102 @@ export function HarnessSection({ projects }: { projects: Project[] }) {
         {!validPort && " Use a port from 1024 to 65535."}
       </p>
       <div role="status">{message}</div>
-      {state.state === "ok" && !state.sessions.length && <p>No sessions reported.</p>}
-      {state.sessions.length > 0 && (
-        <ul className="harness-list" aria-label="Harness sessions">
-          {state.sessions.map((s) => {
-            const p = presence(s, sources.get(s.source), now);
-            const link = links.get(s.id);
-            const project = link && titles.get(link.projectId);
-            const key = link?.itemId && keys.get(link.projectId)?.get(link.itemId);
-            const label = sources.get(s.source)?.label ?? s.agent ?? s.source;
-            return (
-              <li key={s.id} className={p.needsYou ? "waiting" : ""}>
-                <div>
-                  <strong>{s.name}</strong>
-                  <small>
-                    {label}
-                    {s.machine ? ` · ${s.machine}` : ""}
-                    {s.branch ? ` · ${s.branch}` : ""}
-                  </small>
-                  {s.waitingText && <small className="waiting-text">{s.waitingText}</small>}
+      {machines.length > 0 && (
+        <>
+          <h3>Machines</h3>
+          <div className="machine-cards">
+            {machines.map((s) => (
+              <article key={s.id} aria-label={`${s.machine} · ${s.label}`}>
+                <div className="row">
+                  <b>{s.machine}</b>
+                  <span className={`tile-status${s.state === "ok" ? "" : " wait"}`}>{s.state}</span>
                 </div>
-                <span className={`tile-status${p.needsYou ? " wait" : ""}`}>{p.text}</span>
-                {project ? (
-                  <span className="harness-link">
-                    {key ? `${key} · ` : ""}
-                    {project.title} <small>{linkedBy[link.by]}</small>
-                    {link.by === "manual" && (
-                      <button
-                        type="button"
-                        className="text-link"
-                        disabled={busy}
-                        aria-label={`Unlink ${s.name}`}
-                        onClick={() =>
-                          void send({ type: "link", sessionId: s.id, link: null }, "Link removed.")
-                        }
-                      >
-                        Unlink
-                      </button>
-                    )}
-                  </span>
-                ) : (
-                  <span className="harness-link">
-                    <select
-                      value=""
-                      disabled={busy}
-                      aria-label={`Link ${s.name}`}
-                      onChange={(e) => {
-                        const [projectId, itemId] = e.target.value.split(" ");
-                        if (!projectId) return;
-                        void send(
-                          {
-                            type: "link",
-                            sessionId: s.id,
-                            link: itemId ? { projectId, itemId } : { projectId },
-                          },
-                          "Linked on this computer.",
-                        );
-                      }}
-                    >
-                      <option value="">Not linked</option>
-                      {openItems.map(({ project: p, items }) => (
-                        <optgroup key={p.id} label={p.title}>
-                          <option value={p.id}>{p.title}</option>
-                          {items.map((i) => (
-                            <option key={i.id} value={`${p.id} ${i.id}`}>
-                              {keys.get(p.id)?.get(i.id)} {i.title}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
-                  </span>
-                )}
+                <small>{s.label}</small>
+                {s.detail && <p>{s.detail}</p>}
+                {s.advice && <p className="advice">{s.advice}</p>}
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+      {state.sources.length > 0 && (
+        <>
+          <h3>What each harness reports</h3>
+          <table className="capabilities" aria-label="What each harness reports">
+            <thead>
+              <tr>
+                <th>Harness</th>
+                {harnessCapabilities.map((c) => (
+                  <th key={c.id}>{c.label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {state.sources.map((s) => (
+                <tr key={s.id}>
+                  <th scope="row">
+                    {s.label}
+                    {s.machine ? <small> · {s.machine}</small> : null}
+                  </th>
+                  {harnessCapabilities.map((c) => {
+                    const level = s.capabilities[c.id];
+                    return (
+                      <td key={c.id} data-level={level.level}>
+                        {reportWords[level.level]}
+                        {level.reason && <small>{level.reason}</small>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      <h3>Link rules</h3>
+      <dl className="link-rules">
+        {(Object.keys(ruleWords) as SessionLink["by"][]).map((by) => (
+          <div key={by}>
+            <dt>{ruleWords[by]}</dt>
+            <dd>{counts[by]}</dd>
+          </div>
+        ))}
+      </dl>
+      <h3>Your links</h3>
+      {!manual.length ? (
+        <p className="note">No links made by hand. Link a session from its details on Sessions.</p>
+      ) : (
+        <ul className="manual-links" aria-label="Your links">
+          {manual.map(([id, l]) => {
+            const project = titles.get(l.projectId);
+            const key = l.itemId && project ? itemKeys(project).get(l.itemId) : undefined;
+            const name = names.get(id) ?? "Session no longer listed";
+            return (
+              <li key={id}>
+                <span>
+                  <b>{name}</b> → {key ? `${key} · ` : ""}
+                  {project?.title ?? "Unknown project"}
+                </span>
+                <button
+                  type="button"
+                  className="text-link"
+                  disabled={busy || !names.has(id)}
+                  aria-label={`Remove link for ${name}`}
+                  onClick={() =>
+                    void send({ type: "link", sessionId: id, link: null }, "Link removed.")
+                  }
+                >
+                  Remove
+                </button>
               </li>
             );
           })}
         </ul>
       )}
-      {state.state === "ok" && state.generatedAt && (
-        <small>
-          As reported at {clock(state.generatedAt)}. Sources that cannot report waiting show quiet
-          time instead.
-        </small>
-      )}
+      <p className="note">
+        Any agent can appear here: Agent Lookout also reads status files that other tools write in
+        its folder. Hub shows them the same way and still only reads.
+      </p>
     </section>
   );
 }
@@ -377,7 +663,13 @@ const linkReason: Record<SessionLink["by"], (branch?: string) => string> = {
  * Read-only details of one harness session. Every value is text from another
  * program: shown as is, never used as a link, path or command.
  */
-export function SessionDetails({ view, now }: { view: SessionView; now: number }) {
+export function SessionDetails({
+  view,
+  now,
+}: {
+  view: Pick<SessionView, "session" | "presence" | "harness"> & { link?: SessionLink };
+  now: number;
+}) {
   const { session: s, link, presence: p, harness } = view;
   const clockOrDash = (t: number | null | undefined) => (t ? clock(t) : "—");
   return (
@@ -404,7 +696,7 @@ export function SessionDetails({ view, now }: { view: SessionView; now: number }
           </>
         )}
         <dt>Linked</dt>
-        <dd>Because {linkReason[link.by]()}</dd>
+        <dd>{link ? `Because ${linkReason[link.by]()}` : "Not linked"}</dd>
         <dt>Started</dt>
         <dd>
           {clockOrDash(s.startedAt)} · status since {clockOrDash(s.statusSince)}
