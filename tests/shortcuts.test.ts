@@ -35,6 +35,7 @@ test("only a picked application and an approved project folder may launch", asyn
       async (exe, args) => {
         calls.push([exe, ...args]);
       },
+      "win32",
     );
     const prompts = { choose: async () => path, confirm: async () => yes, authorize: () => {} };
     const send = (cmd: unknown) => session(cmd, prompts);
