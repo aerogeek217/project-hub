@@ -31,6 +31,12 @@ export function suggestPrefix(title: string, taken: (prefix: string) => boolean)
   for (let n = 2; n < 1000; n++) tries.push(`${base.slice(0, 6 - String(n).length)}${n}`);
   for (const candidate of tries)
     if (prefixPattern.test(candidate) && !taken(candidate)) return candidate;
+  // Past a thousand look-alike titles, count on in base 36 after the first letter.
+  const head = base[0] ?? "P";
+  for (let n = 0; n < 36 ** 5; n++) {
+    const candidate = `${head}${n.toString(36).toUpperCase().padStart(2, "0")}`;
+    if (!taken(candidate)) return candidate;
+  }
   throw Error("No free prefix");
 }
 

@@ -116,6 +116,18 @@ export function useHolds(projectId: string): SessionHold[] {
   );
 }
 
+/** Linked sessions by project, for the portfolio table (ADR 0031). */
+export function useHoldsByProject(view: HarnessView): Map<string, SessionHold[]> {
+  const { state, links, now } = view;
+  return useMemo(() => {
+    const out = new Map<string, SessionHold[]>();
+    if (!state?.enabled) return out;
+    for (const id of new Set([...links.values()].map((l) => l.projectId)))
+      out.set(id, holdsFor(id, state, links, now));
+    return out;
+  }, [state, links, now]);
+}
+
 /** Linked sessions of one project with what the inspector shows (ADR 0030). */
 export function useSessionViews(projectId: string): SessionView[] {
   const { state, links, now } = useContext(Harness);

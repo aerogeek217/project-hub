@@ -9,7 +9,13 @@ import { AgentButton, ClientAccess, useActivity } from "./ClientAccess";
 import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
 import { FocusView, PlanView, useFocus } from "./Focus";
-import { Harness, needsYouCount, useHarnessSource, workingCount } from "./Harness";
+import {
+  Harness,
+  needsYouCount,
+  useHarnessSource,
+  useHoldsByProject,
+  workingCount,
+} from "./Harness";
 import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -33,6 +39,16 @@ import {
   useWide,
 } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
+import {
+  type Filters,
+  PortfolioTable,
+  rowsFor,
+  SavedViews,
+  type Sort,
+  useHealth,
+  useRank,
+  ViewBar,
+} from "./Table";
 import { Watch } from "./Watches";
 import { Workspace } from "./Workspace";
 import "@fontsource-variable/inter/index.css";
@@ -42,11 +58,13 @@ import "./planning.css";
 import "./import.css";
 import "./focus.css";
 import "./shell.css";
+import "./table.css";
 import { ArrowUpRight, Boxes, Database, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
 import { type Facets, indexPortfolio } from "../../packages/core";
+import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { Artwork } from "./Artwork";
 import { demo, load, loadPlanning } from "./catalog";
 import { Editor } from "./Editor";
@@ -316,6 +334,8 @@ function App() {
   const [query, search] = useState("");
   const [status, filter] = useState("All");
   const [grid, setGrid] = useState(true);
+  const [view, setView] = useState<BuiltInView>("all");
+  const [sort, setSort] = useState<Sort>(null);
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
   /** Create project… from an unlinked harness session: its name, then a manual link. */
@@ -369,12 +389,36 @@ function App() {
   const [limit, setLimit] = useState(24);
   const index = useMemo(() => indexPortfolio(projects ?? [], prefs), [projects, prefs]);
   const matches = useMemo(() => index.search(query, facets), [index, query, facets]);
-  const visible = status === "All" ? matches : matches.filter((p) => p.status === status);
-  const narrowed = query || status !== "All" || Object.values(facets).some(Boolean);
+  // Rows, views and location health for the table and cards (ADR 0031, B32).
+  const rank = useRank(prefs);
+  const holds = useHoldsByProject(harness);
+  const [health, setShown] = useHealth();
+  // The clock moves with each catalog, view or harness change, so a new day shows up.
+  const now = useMemo(() => new Date(), [projects, view, harness.now]);
+  const rows = useMemo(
+    () => rowsFor(matches, holds, health, rank, now),
+    [matches, holds, health, rank, now],
+  );
+  const viewed = useMemo(() => viewRows(rows, view, now), [rows, view, now]);
+  const visibleRows = status === "All" ? viewed : viewed.filter((r) => r.project.status === status);
+  const visible = visibleRows.map((r) => r.project);
+  const shown = visible.slice(0, limit);
+  useEffect(() => setShown(shown), [shown.map((p) => p.id).join(","), projects]);
+  const narrowed =
+    query || status !== "All" || view !== "all" || Object.values(facets).some(Boolean);
   function reset() {
     search("");
     filter("All");
+    setView("all");
     setFacets({});
+    setLimit(24);
+  }
+  const filters: Filters = { view, query, status, ...facets };
+  function applyFilters(next: Filters) {
+    setView(next.view);
+    search(next.query);
+    filter(next.status);
+    setFacets({ category: next.category, tag: next.tag, priority: next.priority });
     setLimit(24);
   }
   function open(p: Project, tab?: ProjectTab, item?: string) {
@@ -490,7 +534,7 @@ function App() {
             >
               {display(prefs.statuses, s)}{" "}
               <span>
-                {s === "All" ? matches.length : matches.filter((p) => p.status === s).length}
+                {s === "All" ? viewed.length : viewed.filter((r) => r.project.status === s).length}
               </span>
             </button>
           ))}
@@ -527,7 +571,7 @@ function App() {
             </button>
             <button
               type="button"
-              aria-label="List view"
+              aria-label="Table view"
               aria-pressed={!grid}
               onClick={() => setGrid(false)}
             >
@@ -536,6 +580,17 @@ function App() {
           </div>
         </div>
       </div>
+      {projects && projects.length > 0 && (
+        <ViewBar
+          rows={rows}
+          now={now}
+          view={view}
+          choose={(v) => {
+            setView(v);
+            setLimit(24);
+          }}
+        />
+      )}
       {projects && projects.length > 0 && (
         <div className="facets">
           {selectors.map(([key, plural, options]) => (
@@ -566,6 +621,7 @@ function App() {
           <small aria-live="polite">
             {visible.length} {visible.length === 1 ? "project" : "projects"}
           </small>
+          <SavedViews current={filters} apply={applyFilters} />
         </div>
       )}
       {failed ? (
@@ -581,9 +637,18 @@ function App() {
         </div>
       ) : !visible.length ? (
         <div className="empty">No matching projects. Try another keyword or clear the filters.</div>
+      ) : !grid ? (
+        <PortfolioTable
+          rows={visibleRows.slice(0, limit)}
+          now={now}
+          sort={sort}
+          setSort={setSort}
+          open={(p, tab) => open(p, tab)}
+          health={health}
+        />
       ) : (
-        <div className={grid ? "grid" : "list"}>
-          {visible.slice(0, limit).map((p) => (
+        <div className="grid">
+          {shown.map((p) => (
             <button
               type="button"
               className="card"

@@ -18,9 +18,9 @@ test("demo works offline after loading", async ({ page, context }) => {
     .toBe(true);
   await page.screenshot({ path: "test-results/portfolio.png", fullPage: true });
   await context.setOffline(true);
-  await page.getByRole("button", { name: "List view" }).click();
+  await page.getByRole("button", { name: "Table view" }).click();
   await page.getByRole("button", { name: /Active 3/ }).click();
-  await expect(page.locator(".list .card")).toHaveCount(3);
+  await expect(page.locator("main .row-open")).toHaveCount(3);
   await page.getByRole("searchbox").fill("filter");
   await page.getByRole("button", { name: /Pocket Synth/ }).click();
   await expect(view(page)).toContainText("oscillator");
@@ -28,7 +28,7 @@ test("demo works offline after loading", async ({ page, context }) => {
   await expect(view(page)).toHaveCount(0);
   await page.getByRole("searchbox").fill("nonsense");
   await page.getByText("Clear filters").click();
-  await expect(page.locator(".card")).toHaveCount(6);
+  await expect(page.locator("main .row-open")).toHaveCount(6);
 });
 test("narrow screens fit the portfolio", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
@@ -85,8 +85,8 @@ test("keyboard search and facets preserve matching selection across views", asyn
   await page.getByRole("combobox", { name: "Tag" }).selectOption("Audio");
   await page.getByRole("combobox", { name: "Priority" }).selectOption("Normal");
   await page.getByRole("button", { name: "Active 1" }).press("Enter");
-  await page.getByRole("button", { name: "List view" }).press("Enter");
-  const card = page.locator(".list .card");
+  await page.getByRole("button", { name: "Table view" }).press("Enter");
+  const card = page.locator("main .row-open");
   await expect(card).toHaveCount(1);
   await card.press("Enter");
   await expect(view(page)).toHaveAccessibleName("Pocket Synth");
@@ -96,7 +96,7 @@ test("keyboard search and facets preserve matching selection across views", asyn
   await expect(page.getByText(/No matching projects/)).toBeVisible();
   await page.getByText("Clear filters").press("Enter");
   await expect(search).toBeFocused();
-  await expect(page.locator(".list .card")).toHaveCount(6);
+  await expect(page.locator("main .row-open")).toHaveCount(6);
 });
 test("reject non-images and preview, persist, replace and remove a cover", async ({ page }) => {
   await page.goto("/");
@@ -1960,4 +1960,215 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
     p.locator(".swimlane", { hasText: "Harness sessions" }).locator(".ticket"),
   ).toHaveText([/Filter sweep/]);
   await page.screenshot({ path: "test-results/harness-work.png" });
+});
+
+test("portfolio table names attention, checks visible locations and keeps views on this device (B32)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const at = new Date(2026, 2, 14, 12);
+  const loc = (path: string) => ({
+    id: crypto.randomUUID(),
+    kind: "folder",
+    path,
+    device: "D",
+    platform: "win32",
+    rootDevice: "D",
+    fileId: crypto.randomUUID(),
+  });
+  type Raw = {
+    id: string;
+    title: string;
+    status: string;
+    revision: number;
+    locations: ReturnType<typeof loc>[];
+    history: Record<string, unknown>[];
+  };
+  const make = (title: string, over: Record<string, unknown> = {}): Raw => {
+    const fields = { title, status: "Active", ...over };
+    return {
+      ...fields,
+      id: crypto.randomUUID(),
+      key: title.slice(0, 2).toUpperCase(),
+      revision: 1,
+      locations: [],
+      history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: at.toISOString() }],
+    } as Raw;
+  };
+  // A work item as the catalog records it (ADR 0026).
+  const create = (p: Raw, title: string, id: string, dependencies: string[] = []): Raw => {
+    const revision = p.revision + 1;
+    const item = {
+      kind: "Issue",
+      title,
+      description: "",
+      parent: null,
+      milestone: null,
+      dependencies,
+      lane: "Next",
+      stage: "To do",
+      start: null,
+      due: null,
+      assignee: null,
+      worker: null,
+      reviewer: null,
+      id,
+      revision,
+      lease: null,
+    };
+    const last = p.history.at(-1)?.after;
+    const entry = {
+      revision,
+      at: at.toISOString(),
+      work: { type: "create", item },
+      actor: "Owner",
+      before: last,
+      after: last,
+    };
+    return { ...p, revision, history: [...p.history, entry] };
+  };
+  const lampFolder = loc("D:\\Work\\Lamp");
+  const synth = { ...make("Synth", { nextAction: "Buy knobs" }), locations: [loc("D:\\Synth")] };
+  const lamp = { ...make("Lamp"), locations: [lampFolder] };
+  const gate = crypto.randomUUID();
+  let bench = make("Bench", { nextAction: "Sand top" });
+  bench = create(bench, "Order parts", gate);
+  bench = create(bench, "Assemble", crypto.randomUUID(), [gate]);
+  const shelf = make("Shelf", { status: "Paused", nextAction: "Wait" });
+  const filler = Array.from({ length: 30 }, (_, i) => ({
+    ...make(`Filler ${String(i + 1).padStart(2, "0")}`, { nextAction: "Tidy" }),
+    locations: [loc(`D:\\Filler ${i + 1}`)],
+  }));
+  const projects = [synth, lamp, bench, shelf, ...filler];
+  const shelved = crypto.randomUUID();
+  const prefs = {
+    ...defaults(),
+    retired: [{ group: "statuses", id: shelved, name: "Shelved", replacement: "Paused" }],
+  };
+  const views = [{ name: "Shelved work", view: "attention", query: "", status: shelved }];
+  await page.clock.install({ time: at });
+  await page.addInitScript(
+    ({ projects, prefs, views, missing }) => {
+      if (!localStorage.getItem("hub.views.v1"))
+        localStorage.setItem("hub.views.v1", JSON.stringify(views));
+      const calls: string[] = [];
+      Object.assign(window, {
+        calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          access: async () => null,
+          usage: async () => 0,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          checkLocations: async (id: string) => {
+            calls.push(id);
+            const p = projects.find((r) => r.id === id);
+            return Object.fromEntries(
+              (p?.locations ?? []).map((l: { id: string }) => [
+                l.id,
+                l.id === missing ? "missing" : "available",
+              ]),
+            );
+          },
+        },
+      });
+    },
+    { projects, prefs, views, missing: lampFolder.id },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Table view" }).click();
+  const rows = page.locator("main .portfolio-table tbody tr:not(.group)");
+  await expect(rows).toHaveCount(24);
+  const row = (title: string) => rows.filter({ has: page.getByRole("button", { name: title }) });
+
+  // Next action falls back from Next up by key, to the project text, to none.
+  await expect(row("Bench").locator(".next")).toHaveText(/BE-1\s+Order parts/);
+  await expect(row("Synth").locator(".next")).toHaveText("Buy knobs");
+  await expect(row("Lamp").locator(".next")).toContainText("No next action");
+  // Each reason is named in the row.
+  await expect(row("Lamp").getByRole("list", { name: "Needs attention" })).toHaveText(
+    /Missing location.*No next action/s,
+  );
+  await expect(row("Bench").getByRole("list", { name: "Needs attention" })).toHaveText(
+    "Blocked work",
+  );
+  await expect(row("Synth").getByRole("list", { name: "Needs attention" })).toHaveCount(0);
+  await expect(row("Lamp")).toContainText("1 missing");
+  await expect(row("Synth")).toContainText("OK");
+  await expect(row("Bench")).toContainText("1 blocked");
+
+  // Only rows on screen are checked, each once, until a minute passes.
+  const calls = () => page.evaluate(() => (window as unknown as { calls: string[] }).calls);
+  const shownIds = projects
+    .slice(0, 24)
+    .filter((p) => p.locations.length)
+    .map((p) => p.id);
+  await expect.poll(async () => (await calls()).length).toBe(shownIds.length);
+  expect(new Set(await calls())).toEqual(new Set(shownIds));
+  // Rows not on screen are not checked, so the count says it may grow.
+  await expect(
+    page.getByRole("navigation", { name: "Portfolio views" }).getByRole("button", {
+      name: "Missing locations 1+",
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Show more/ }).click();
+  await expect(rows).toHaveCount(34);
+  await expect.poll(async () => (await calls()).length).toBe(shownIds.length + 10);
+  await page.clock.runFor(30_000);
+  expect((await calls()).length).toBe(shownIds.length + 10);
+  await page.clock.runFor(31_000);
+  await expect.poll(async () => (await calls()).length).toBe(2 * (shownIds.length + 10));
+
+  // Built-in views count and keep their rows.
+  const views_ = page.getByRole("navigation", { name: "Portfolio views" });
+  await expect(views_.getByRole("button", { name: "Needs attention 2" })).toBeVisible();
+  await views_.getByRole("button", { name: "Missing locations 1" }).click();
+  await expect(rows).toHaveCount(1);
+  await views_.getByRole("button", { name: /^All/ }).click();
+
+  // Space peeks, Escape closes the peek without leaving, Enter opens.
+  await row("Lamp").getByRole("button", { name: "Lamp" }).focus();
+  await page.keyboard.press("Space");
+  const peek = page.getByRole("complementary", { name: "Peek · Lamp" });
+  await expect(peek).toContainText("Folder missing");
+  await expect(peek).toContainText("No next action");
+  await page.keyboard.press("Escape");
+  await expect(peek).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(row("Lamp").getByRole("button", { name: "Lamp" })).toBeFocused();
+  await row("Bench").getByRole("button", { name: "Bench" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("complementary", { name: "Peek · Bench" })).toContainText(
+    "BE-2 · Assemble",
+  );
+  await page.keyboard.press("Enter");
+  await expect(view(page)).toHaveAccessibleName("Bench");
+  await page.keyboard.press("Escape");
+
+  // A saved view naming a retired status drops that filter and says so.
+  const saved = page.getByRole("combobox", { name: "Saved views" });
+  await saved.selectOption("Shelved work");
+  await expect(page.getByRole("status").filter({ hasText: "Shelved" })).toContainText(
+    "dropped the status “Shelved” filter",
+  );
+  await expect(views_.getByRole("button", { name: /Needs attention/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(rows).toHaveCount(2);
+  // A new view stays in this browser across reloads.
+  await page.getByRole("searchbox").fill("filler");
+  await page.getByRole("button", { name: "Save view" }).click();
+  await page.getByLabel("View name").fill("Fillers");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Table view" }).click();
+  await page.getByRole("combobox", { name: "Saved views" }).selectOption("Fillers");
+  await expect(page.getByRole("searchbox")).toHaveValue("filler");
+  await expect(
+    page.evaluate(() => JSON.parse(localStorage.getItem("hub.views.v1") ?? "[]").length),
+  ).resolves.toBe(2);
+  await page.screenshot({ path: "test-results/portfolio-table.png" });
 });

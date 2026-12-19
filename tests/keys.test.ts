@@ -67,6 +67,11 @@ test("prefixes come from initials and add letters until free", () => {
   expect(suggestPrefix("Synth", none)).toBe("SY");
   expect(suggestPrefix("3D printer", none)).toBe("DP");
   expect(suggestPrefix("!!!", none)).toBe("PR");
+  // Ten thousand look-alike titles still each get a distinct valid prefix (ADR 0005 benchmark).
+  const taken = new Set<string>();
+  for (let i = 0; i < 10000; i++) taken.add(suggestPrefix(`Prototype ${i}`, (k) => taken.has(k)));
+  expect(taken.size).toBe(10000);
+  expect([...taken].every((k) => project.shape.key.safeParse(k).success)).toBe(true);
   expect(parseKey(" ps-12 ")).toEqual({ prefix: "PS", number: 12 });
   expect(parseKey("PS-0")).toBeNull();
   expect(parseKey("1S-2")).toBeNull();

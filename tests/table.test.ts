@@ -1,0 +1,139 @@
+import { expect, test } from "vitest";
+import { type Project, project } from "../packages/contracts";
+import { defaults } from "../packages/contracts/preferences";
+import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { portfolioRow, reviveView, sortRows, viewRows } from "../packages/core/table";
+import { applyWork } from "../packages/core/work";
+
+/* Synthetic projects only (B32). */
+const now = new Date(2026, 2, 14, 12);
+const rank = (id: string) => ["High", "Normal", "Low"].indexOf(id);
+function fixture(title: string, over: Record<string, unknown> = {}) {
+  const fields = { title, status: "Active", ...over };
+  return project.parse({
+    ...fields,
+    id: crypto.randomUUID(),
+    key: title.slice(0, 2).toUpperCase(),
+    revision: 1,
+    history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: now.toISOString() }],
+  });
+}
+function run(p: Project, action: WorkInput, requestId = crypto.randomUUID()) {
+  const cmd = workCommand.parse({
+    projectId: p.id,
+    requestId,
+    expectedRevision: p.revision,
+    action,
+  });
+  return applyWork(p, cmd, "owner", now);
+}
+const create = (p: Project, fields: Record<string, unknown>, id = crypto.randomUUID()) =>
+  run(p, { type: "create", fields: { kind: "Issue", ...fields } as never }, id);
+const ctx = { now, rank };
+
+test("next action falls back from Next up to the project text to none (B32)", () => {
+  let p = fixture("Pocket Synth");
+  expect(portfolioRow(p, ctx)).toMatchObject({ next: null, attention: ["noNext"], open: 0 });
+  expect(portfolioRow(fixture("Lamp", { status: "Paused" }), ctx).attention).toEqual([]);
+  p = fixture("Pocket Synth", { nextAction: "Buy knobs" });
+  expect(portfolioRow(p, ctx).next).toEqual({ text: "Buy knobs" });
+  p = create(p, { title: "Later idea", lane: "Later" });
+  p = create(p, { title: "Wire jack", lane: "Next" });
+  const row = portfolioRow(p, ctx);
+  expect(row.next).toMatchObject({ text: "Wire jack", key: "PO-2" });
+  expect(row.open).toBe(2);
+  expect(row.attention).toEqual([]);
+});
+
+test("each Needs attention reason is named and views keep the right rows (B32)", () => {
+  const gate = crypto.randomUUID();
+  let blocked = fixture("Blocked build", { nextAction: "x" });
+  blocked = create(blocked, { title: "Order parts" }, gate);
+  blocked = create(blocked, { title: "Assemble", dependencies: [gate] });
+  let waits = fixture("Review box", { nextAction: "x" });
+  waits = create(waits, {
+    title: "Check",
+    stage: "Review",
+    reviewer: { kind: "Human", name: "Mika" },
+  });
+  const claim = crypto.randomUUID();
+  let agent = fixture("Agent work", { nextAction: "x" });
+  agent = create(agent, { title: "Refactor" }, claim);
+  agent = run(agent, { type: "claim", id: claim, worker: { kind: "Agent", name: "Planner" } });
+  const due = fixture("Due later", { nextAction: "x", revisitDate: "2026-03-14" });
+  const location = crypto.randomUUID();
+  const drive = {
+    ...fixture("Drive", { nextAction: "x" }),
+    locations: [{ id: location }],
+  } as never as Project;
+  const quiet = fixture("Quiet", { nextAction: "x" });
+  const old = {
+    ...quiet,
+    history: quiet.history.map((h) => ({ ...h, at: "2026-01-01T00:00:00.000Z" })),
+  };
+
+  const rows = [
+    portfolioRow(blocked, ctx),
+    portfolioRow(waits, ctx),
+    portfolioRow(agent, { ...ctx, holds: [{ id: "s", name: "s", needsYou: true, text: "" }] }),
+    portfolioRow(due, ctx),
+    portfolioRow(drive, { ...ctx, health: { [location]: "offline" } }),
+    portfolioRow(old, ctx),
+  ];
+  expect(rows.map((r) => r.attention)).toEqual([
+    ["blocked"],
+    ["waiting"],
+    ["session"],
+    ["revisit"],
+    ["missing"],
+    [],
+  ]);
+  expect(rows[0]?.blocked).toEqual([{ key: "BL-2", title: "Assemble" }]);
+  expect(rows[2]).toMatchObject({ agents: 1, sessions: 1 });
+  // A location not checked yet is unknown, never reported missing.
+  expect(portfolioRow(drive, ctx)).toMatchObject({ missing: null, attention: [] });
+  expect(portfolioRow(drive, { ...ctx, health: { [location]: "available" } }).missing).toBe(0);
+
+  const titles = (view: Parameters<typeof viewRows>[1], list = rows) =>
+    viewRows(list, view, now).map((r) => r.project.title);
+  expect(titles("attention")).toEqual([
+    "Blocked build",
+    "Review box",
+    "Agent work",
+    "Due later",
+    "Drive",
+  ]);
+  expect(titles("agents")).toEqual(["Agent work"]);
+  expect(titles("missing")).toEqual(["Drive"]);
+  expect(titles("missing", [portfolioRow(drive, ctx)])).toEqual(["Drive"]);
+  expect(titles("touched")).toEqual([
+    "Blocked build",
+    "Review box",
+    "Agent work",
+    "Due later",
+    "Drive",
+  ]);
+  expect(titles("revisit")).toEqual(["Due later", "Quiet"]);
+  expect(sortRows(rows, "open", true).map((r) => r.open)).toEqual([2, 1, 1, 0, 0, 0]);
+  expect(sortRows(rows, "project", false)[0]?.project.title).toBe("Agent work");
+});
+
+test("saved views keep definition IDs and drop retired ones visibly (B32)", () => {
+  const prefs = defaults();
+  const saved = {
+    name: "Studio",
+    view: "attention" as const,
+    query: "synth",
+    status: "Active",
+    category: "Electronics",
+    tag: crypto.randomUUID(),
+    priority: "High",
+  };
+  const { view, dropped } = reviveView(saved, prefs);
+  expect(view).toMatchObject({ status: "Active", category: "Electronics", priority: "High" });
+  expect(view.tag).toBeUndefined();
+  expect(dropped).toEqual([{ group: "tags", id: saved.tag }]);
+  expect(
+    reviveView({ ...saved, status: crypto.randomUUID(), tag: undefined }, prefs).view.status,
+  ).toBe("All");
+});
