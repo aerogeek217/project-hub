@@ -42,7 +42,9 @@ If /usr/bin/chromium is absent install the browser with `pnpm exec playwright in
 
 ## Find projects and choose covers
 
-Press **Ctrl+K**, **Cmd+K** or **/** to focus search. Combine words across title, brief, status, priority, next action, resume conditions, revisit date, categories and tags. For example, `pocket filter` finds Pocket Synth in the demo. Results use current project data and exclude old revisions and external files. Select category, tag, priority and status together. Switch views without losing the selection or use **Clear filters** to start over. **Show more** reveals another 24 results. The search always includes the entire portfolio.
+On a wide window the sidebar lists every project by status with its key and open-work count. **Project list** in the header hides it, or opens it as a drawer on a narrow window. Projects, **Issues** and **Agents** open as pages under a breadcrumb. **Back** or Escape returns to where you were, with focus on what you opened. The header also counts sessions waiting on you and agents and sessions at work.
+
+Press **Ctrl+K** or **Cmd+K** for the command palette. Type a project name, an item key such as `PS-12` or a command such as Issues or Settings, then press Enter. The palette never deletes, moves, launches or grants anything. Press **/** to focus search. Combine words across title, brief, status, priority, next action, resume conditions, revisit date, categories and tags. For example, `pocket filter` finds Pocket Synth in the demo. Results use current project data and exclude old revisions and external files. Select category, tag, priority and status together. Switch views without losing the selection or use **Clear filters** to start over. **Show more** reveals another 24 results. The search always includes the entire portfolio.
 
 In New project or Edit project choose **Choose cover**, review the center crop, then save. Replace or remove it in the same editor. Use PNG, JPEG or WebP up to 8 MiB, 24 megapixels and 10,000 pixels per side. Project Hub saves a private 960 × 480 JPEG copy. The original remains untouched. Missing covers show initials. Demo projects have built-in default illustrations. Removing an image does not purge previous revisions or backups. Browser demo covers use local storage and count against browser quotas.
 
@@ -128,7 +130,7 @@ Open **Agents** in the portfolio header, name a trusted client and select **Full
 
 Full access covers every current and future project, notes, locations, planning and settings. The agent can change catalog data directly. Hub still asks you before moving a folder, launching a shortcut or sending a paid request. Only you can grant access. A model host can send returned content to its own provider. Choose the limited mode for work that needs only the issue tracker.
 
-The header shows how many grants are active. Open **Agents** to see running requests and the latest 100 outcomes. The list covers requests made through Hub only. Close this window to keep working. The portfolio refreshes after changes when you return from project views and editors. Reopen a project to see the latest state. **Revoke** ends one grant. **Revoke all** or exiting Hub ends all grants. Completed changes remain. Issue claims have their own 30-minute leases. Make a new grant after restarting.
+The header shows how many grants are active. Open **Agents** to see running requests and the latest 100 outcomes. The list covers requests made through Hub only. Choose **Back** to return to where you were. The portfolio refreshes after changes when you return from project views and editors. Reopen a project to see the latest state. **Revoke** ends one grant. **Revoke all** or exiting Hub ends all grants. Completed changes remain. Issue claims have their own 30-minute leases. Make a new grant after restarting.
 
 ## Work and knowledge
 

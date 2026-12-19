@@ -1,5 +1,5 @@
-import { Plus, RefreshCw, X } from "lucide-react";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Plus, RefreshCw } from "lucide-react";
+import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item, WorkInput } from "../../packages/contracts/work";
@@ -18,14 +18,13 @@ export function Issues({
   projects,
   refresh,
   open,
-  close,
+  crumbs,
 }: {
   projects: Project[];
   refresh: (ps: Project[]) => void;
   open: (p: Project) => void;
-  close: () => void;
+  crumbs: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const prefs = useContext(Config);
   const [filters, set] = useState({
     query: "",
@@ -57,7 +56,6 @@ export function Issues({
     }
   }
   useEffect(() => {
-    ref.current?.showModal();
     void reload();
   }, []);
   const all = useMemo(
@@ -161,16 +159,13 @@ export function Issues({
     </option>
   ));
   return (
-    <dialog className="wide studio work issues" aria-label="Issues" ref={ref} onClose={close}>
+    <section className="page studio work issues" aria-label="Issues">
       <div className="row studio-head">
-        <h2>Issues</h2>
+        {crumbs}
         <div className="actions">
           <button type="button" disabled={busy} onClick={reload}>
             <RefreshCw size={15} />
             Reload work
-          </button>
-          <button type="button" aria-label="Close issues" onClick={close}>
-            <X size={18} />
           </button>
         </div>
       </div>
@@ -391,6 +386,6 @@ export function Issues({
           </>
         )}
       </fieldset>
-    </dialog>
+    </section>
   );
 }

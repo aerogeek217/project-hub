@@ -116,6 +116,11 @@ export function useSessionViews(projectId: string): SessionView[] {
   );
 }
 
+/** Harness sessions at work, for the header count (ADR 0031). */
+export function workingCount(view: HarnessView) {
+  return view.state?.enabled ? view.state.sessions.filter((s) => s.status === "working").length : 0;
+}
+
 export function needsYouCount(view: HarnessView) {
   return view.state?.enabled
     ? view.state.sessions.filter((s) => s.status === "needs-you").length

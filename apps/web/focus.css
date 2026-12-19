@@ -1,6 +1,6 @@
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .project-view{width:min(1180px,96vw);min-height:min(630px,90dvh)}
-.project-bar{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:12px 64px 0 22px;border-bottom:1px solid #e1e8e4;position:sticky;top:0;background:white;z-index:4}
+.project-bar{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:6px 22px 0;border-bottom:1px solid #e1e8e4;position:sticky;top:0;background:white;z-index:4}
 .project-bar h2{margin:0;font-size:17px}
 .project-bar nav{display:flex;gap:2px;margin-bottom:-1px}
 .project-bar nav button{flex:none;white-space:nowrap;border-radius:0;padding:12px 10px 11px;border-bottom:2px solid transparent;font-size:14px}
@@ -37,7 +37,7 @@ button.tile:hover{border-color:#22755f}
 .next-up small{color:#5b6965}
 .idea-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .idea-chips li{padding:4px 10px;border-radius:14px;border:1px dashed #c9d1ce}
-@media(max-width:650px){.project-bar{padding:10px 56px 0 12px;gap:6px}.project-bar nav{order:3;flex:1 1 100%;overflow-x:auto;scrollbar-width:none}.focus-main{padding:14px}.focus-side{max-width:none;border-left:0;border-top:1px solid #e6eae8}}
+@media(max-width:650px){.project-bar{padding:6px 12px 0;gap:6px}.project-bar nav{order:3;flex:1 1 100%;overflow-x:auto;scrollbar-width:none}.focus-main{padding:14px}.focus-side{max-width:none;border-left:0;border-top:1px solid #e6eae8}}
 .resume{margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid #eef1ef;color:#33433f}
 .resume p{margin:6px 0 0;max-width:72ch}
 .quick-add{display:flex;flex-direction:column;gap:6px}

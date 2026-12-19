@@ -1,5 +1,5 @@
-import { Activity, Bot, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Bot } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Access, AccessState } from "../../packages/contracts/clients";
 import { HarnessSection } from "./Harness";
@@ -42,17 +42,8 @@ export function useActivity(open: boolean) {
   };
 }
 type ActivityState = ReturnType<typeof useActivity>;
-export function AgentButton({
-  activity,
-  needsYou = 0,
-  open,
-}: {
-  activity: ActivityState;
-  needsYou?: number;
-  open: () => void;
-}) {
+export function AgentButton({ activity, open }: { activity: ActivityState; open: () => void }) {
   const count = activity.state.grants.length;
-  const running = activity.state.events.filter((e) => e.status === "Running").length;
   return (
     <button
       className="soft"
@@ -61,8 +52,6 @@ export function AgentButton({
       title="CLI and MCP access and live agent activity"
     >
       <Bot size={16} /> Agents{activity.error ? " · ?" : count ? ` · ${count}` : ""}
-      {running > 0 && <b> · {running} running</b>}
-      {needsYou > 0 && <b className="needs-you"> · {needsYou} need you</b>}
     </button>
   );
 }
@@ -71,24 +60,19 @@ export function ClientAccess({
   projects,
   project,
   activity,
-  close,
+  crumbs,
 }: {
   projects: Project[];
   project?: Project;
   activity: ActivityState;
-  close: () => void;
+  crumbs: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const { grants, events, script } = activity.state;
   const [name, rename] = useState("");
   const [mode, choose] = useState("session");
   const [id, pick] = useState(project?.id ?? projects[0]?.id ?? "");
   const [message, tell] = useState("");
   const [busy, wait] = useState(false);
-  useEffect(() => {
-    ref.current?.setAttribute("closedby", "any");
-    ref.current?.showModal();
-  }, []);
   async function send(input: Access) {
     wait(true);
     tell("");
@@ -113,20 +97,8 @@ export function ClientAccess({
   const duplicate = grants.some((g) => g.name.toLowerCase() === name.trim().toLowerCase());
   const titles = new Map(projects.map((p) => [p.id, p.title]));
   return (
-    <dialog
-      ref={ref}
-      className="agent-panel"
-      aria-label="Agent access and activity"
-      onClose={close}
-    >
-      <div className="row agent-head">
-        <h2>
-          <Activity size={20} /> Agents
-        </h2>
-        <button type="button" aria-label="Close agents" onClick={close}>
-          <X />
-        </button>
-      </div>
+    <section className="page agent-panel" aria-label="Agent access and activity">
+      <div className="row agent-head">{crumbs}</div>
       <section>
         <div className="row">
           <h3>
@@ -255,6 +227,6 @@ export function ClientAccess({
         ))}
       </section>
       <HarnessSection projects={projects} />
-    </dialog>
+    </section>
   );
 }

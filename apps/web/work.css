@@ -100,7 +100,6 @@
 .operations details{margin:12px 0}
 .operations strong{font-size:14px;color:#135b4e}
 .operations nav{flex-wrap:wrap}
-
 header .soft{display:flex;align-items:center;gap:6px}
 header .wrap{flex-wrap:wrap;min-height:72px;height:auto;padding:10px 0}
 .bar nav{flex-wrap:wrap}
@@ -117,7 +116,6 @@ header .wrap{flex-wrap:wrap;min-height:72px;height:auto;padding:10px 0}
 .settings .plan-index button[aria-pressed=true]{background:#e5f2ec;color:#155747}
 .settings footer{margin-top:18px}
 @media(max-width:650px){.definition small{width:50px;font-size:11px}.definition{gap:3px}.definition button{padding:2px}.studio .definition-add{flex-wrap:wrap}header .badge{display:none}}
-dialog.issues{width:min(1160px,96vw)}
 .issues input[type=search]{flex:1;min-width:160px}
 .issues .choose-project,.issues .inspector{max-width:720px;margin:18px auto}
 .issue-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}

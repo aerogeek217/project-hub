@@ -540,7 +540,7 @@ export function FocusView({
     setRestore(openId);
     setArea(null);
   };
-  // Escape closes an open area before the dialog, like focused help (UX_SPEC).
+  // Escape closes an open area before going Back, like focused help (UX_SPEC).
   const closeRef = useRef(close);
   closeRef.current = close;
   useEffect(() => {
