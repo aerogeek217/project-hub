@@ -26,7 +26,7 @@ export function Shortcuts({ project }: { project: Project }) {
         }[result.status],
       );
     } catch {
-      show("Shortcuts require the Windows app.");
+      show("Shortcuts require the Windows or macOS desktop app.");
     } finally {
       wait(false);
     }
@@ -39,7 +39,10 @@ export function Shortcuts({ project }: { project: Project }) {
       }}
     >
       <summary>Application shortcuts</summary>
-      <p>Pick a trusted Windows executable. Each launch requires approval.</p>
+      <p>
+        Pick a trusted application: a program on Windows or an app on macOS. Each launch requires
+        approval.
+      </p>
       <fieldset className="workspace-body" disabled={busy}>
         <button type="button" onClick={() => send({ type: "add" })}>
           Add application

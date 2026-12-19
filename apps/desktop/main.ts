@@ -188,7 +188,9 @@ app
     const shortcuts = shortcutSession(app.getPath("userData"), store.get);
     register("shortcut", async (event, ...args) => {
       event.authorize();
-      if (args.length !== 1 || smoke || process.platform !== "win32")
+      // Windows executables and macOS app bundles (ADR 0034); no other platform.
+      const mac = process.platform === "darwin";
+      if (args.length !== 1 || smoke || (process.platform !== "win32" && !mac))
         return { status: "unavailable", items: [] };
       return shortcuts(args[0], {
         authorize: event.authorize,
@@ -196,7 +198,10 @@ app
           const result = await dialog.showOpenDialog(win, {
             title: prompt(event, "Choose a trusted application"),
             properties: ["openFile", "dontAddToRecent"],
-            filters: [{ name: "Windows applications", extensions: ["exe"] }],
+            ...(mac ? { defaultPath: "/Applications" } : {}),
+            filters: mac
+              ? [{ name: "Applications", extensions: ["app"] }]
+              : [{ name: "Windows applications", extensions: ["exe"] }],
           });
           event.authorize();
           return result.canceled ? undefined : result.filePaths[0];

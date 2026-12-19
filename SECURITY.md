@@ -75,7 +75,7 @@ The planner and reviewer are fixed local routines. Their grants do not authorize
 
 ## Harness issue tracking and shortcuts
 
-A work grant can inspect issue text and recent activity and create To do issues. Revoke before changing harnesses. Keep private data out of issue text. Every application shortcut requires a native picker and fresh consent. Only choose trusted applications and folders. The program can read, write and make network requests as the Windows user. A digest does not authenticate publishers. See ADR 0016.
+A work grant can inspect issue text and recent activity and create To do issues. Revoke before changing harnesses. Keep private data out of issue text. Every application shortcut requires a native picker and fresh consent. Only choose trusted applications and folders. The program can read, write and make network requests as the signed-in user. A digest does not authenticate publishers. On macOS the digest covers the bundle's Info.plist and the executables in Contents/MacOS, not its frameworks or resources, and Hub opens the app through Launch Services with `/usr/bin/open`, so Gatekeeper and quarantine checks still apply. See ADRs 0016 and 0034.
 
 ## Harness sessions
 
