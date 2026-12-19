@@ -486,14 +486,14 @@ function Answering({ answering }: { answering: NonNullable<HarnessState["answeri
             {answering.listening ? "Listening while Hub is open. " : ""}Install the plugin once by
             running these in a terminal. Hub never runs them.
           </p>
-          <pre className="commands" aria-label="Install commands">
-            {answering.install.join("\n")}
-          </pre>
+          <figure className="commands" aria-label="Install commands">
+            <pre>{answering.install.join("\n")}</pre>
+          </figure>
           <details>
             <summary>Uninstall</summary>
-            <pre className="commands" aria-label="Uninstall commands">
-              {answering.uninstall.join("\n")}
-            </pre>
+            <figure className="commands" aria-label="Uninstall commands">
+              <pre>{answering.uninstall.join("\n")}</pre>
+            </figure>
           </details>
         </>
       )}

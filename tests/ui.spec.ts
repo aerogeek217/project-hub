@@ -2974,3 +2974,73 @@ test("control room dispatches ready work, shows agent lanes, takes over and paus
     { type: "pause", paused: false },
   ]);
 });
+
+test("the context folder is off by default, warns about synced folders and lists files left alone (B42)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const { readFileSync } = await import("node:fs");
+  const { projects } = JSON.parse(
+    readFileSync(new URL("./fixtures/harness-projects.json", import.meta.url), "utf8"),
+  );
+  // A fake desktop bridge: no real folder is written.
+  await page.addInitScript(
+    ({ prefs, projects }) => {
+      type State = import("../packages/contracts/context").ContextState;
+      const state: State = {
+        enabled: false,
+        folder: "/home/owner/Project Hub",
+        excluded: [],
+        edited: [],
+      };
+      const calls: unknown[] = [];
+      Object.assign(window, {
+        contextCalls: calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          access: async () => ({ grants: [], events: [], changes: 0 }),
+          context: async (cmd: import("../packages/contracts/context").ContextRequest) => {
+            calls.push(cmd);
+            if (cmd.type === "choose")
+              return { state: structuredClone(state), chosen: "/Users/owner/Dropbox/Hub" };
+            if (cmd.type === "configure") {
+              Object.assign(state, { enabled: cmd.enabled, folder: cmd.folder, writtenAt: 1 });
+              if (cmd.folder.includes("Dropbox")) state.synced = "Dropbox";
+              else delete state.synced;
+              state.edited = cmd.enabled ? ["NOW.md"] : [];
+            }
+            if (cmd.type === "exclude")
+              state.excluded = cmd.excluded
+                ? [...state.excluded, cmd.projectId]
+                : state.excluded.filter((id) => id !== cmd.projectId);
+            return { state: structuredClone(state) };
+          },
+        },
+      });
+    },
+    { prefs: defaults(), projects },
+  );
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/");
+  await click("Settings");
+  await click("Context folder");
+  const panel = page.getByRole("region", { name: "Context folder" });
+  await expect(panel.getByRole("checkbox", { name: "Keep a context folder" })).not.toBeChecked();
+  await expect(panel.getByLabel("Folder", { exact: true })).toHaveValue("/home/owner/Project Hub");
+  await panel.getByRole("button", { name: "Choose…" }).click();
+  await expect(panel.getByLabel("Folder", { exact: true })).toHaveValue("/Users/owner/Dropbox/Hub");
+  await panel.getByRole("checkbox", { name: "Keep a context folder" }).check();
+  await expect(panel).toContainText("This folder is in Dropbox.");
+  await expect(panel.getByRole("list", { name: "Files Hub left alone" })).toContainText("NOW.md");
+  const projectsList = panel.getByRole("list", { name: "Projects in the folder" });
+  await projectsList.getByRole("checkbox", { name: "Fold Desk Lamp" }).uncheck();
+  await expect(panel.getByRole("status")).toHaveText("Fold Desk Lamp is left out.");
+  await page.screenshot({ path: "test-results/context-folder.png" });
+  const calls = await page.evaluate(
+    () => (window as unknown as { contextCalls: { type: string }[] }).contextCalls,
+  );
+  expect(calls.map((c) => c.type)).toEqual(["status", "choose", "configure", "exclude"]);
+});

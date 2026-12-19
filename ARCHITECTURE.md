@@ -47,3 +47,5 @@ See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.m
 
 [ADR 0036](docs/adr/0036-answer-permission-requests.md) lets Claude Code's PermissionRequest hook reach Hub. The bundled `hook.cjs` runs under Hub's own runtime and talks to a signed channel in packages/platform. Electron main holds each request in the inbox gate of ADR 0032 and re-reads the registry entry of ADR 0035 before answering. The renderer only lists and decides held requests.
 
+[ADR 0037](docs/adr/0037-context-folder.md) adds a generated context folder. packages/core turns the catalog into pages, packages/platform writes them against a manifest of hashes, and Electron main decides when. The catalog stays the only record; nothing reads the folder back except the handoff drop box, which only lists and reads notes into the inbox.
+

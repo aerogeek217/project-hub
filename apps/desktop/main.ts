@@ -40,6 +40,7 @@ import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
 import { ask, type Caller, type Handler, Sessions } from "./agents";
 import { approvalDesk } from "./approvals";
+import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
@@ -187,6 +188,33 @@ app
     });
     harness.windowOpen(true);
     win.on("closed", () => harness.stop());
+    // The shared context folder (ADR 0037): generated pages only, off by default.
+    const context = contextFolder({
+      profile,
+      home: app.getPath("home"),
+      readOnly: smoke,
+      projects: () => list(store).projects,
+      fingerprint: () =>
+        JSON.stringify(
+          store
+            .all()
+            .map((p) => [(p as { id?: unknown }).id, (p as { revision?: unknown }).revision]),
+        ),
+      pick: async () => {
+        const chosen = await dialog.showOpenDialog(win, {
+          title: "Choose the context folder",
+          properties: ["openDirectory", "createDirectory"],
+        });
+        return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+      },
+    });
+    context.start();
+    win.once("closed", () => context.stop());
+    ipcMain.handle("portfolio:context", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      return context.request(args[0]);
+    });
     ipcMain.handle("portfolio:harness", (event, ...args) => {
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
