@@ -3031,6 +3031,9 @@ test("the context folder is off by default, warns about synced folders and lists
   await click("Context folder");
   const panel = page.getByRole("region", { name: "Context folder" });
   await expect(panel.getByRole("checkbox", { name: "Keep a context folder" })).not.toBeChecked();
+  await expect(panel).toContainText(
+    "so they don't need this folder. You'll generally use one or the other.",
+  );
   await expect(panel.getByLabel("Folder", { exact: true })).toHaveValue("/home/owner/Project Hub");
   await panel.getByRole("button", { name: "Choose…" }).click();
   await expect(panel.getByLabel("Folder", { exact: true })).toHaveValue("/Users/owner/Dropbox/Hub");
@@ -3197,6 +3200,7 @@ test("a remembered desktop app shows its setup, which holds no secret, and revok
   await d.getByLabel("Agent name").fill("Claude");
   await d.getByRole("combobox", { name: "Access" }).selectOption("remember");
   await expect(d).toContainText("No Node install or pasted token is needed.");
+  await expect(d).toContainText("Use that folder only for agents that can't connect.");
   await d.getByRole("button", { name: "Review access" }).click();
   await expect(d).toContainText("Claude is remembered.");
   await expect(d).toContainText("Full access · Remembered until revoked");

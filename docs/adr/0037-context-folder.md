@@ -1,6 +1,6 @@
 # 0037 · Shared context folder
 
-Accepted and implemented. B42 implements the folder; B43 the drop box. Covers H31, with C06, H26, S02 and S03.
+Accepted and implemented. B42 implements the folder; B43 the drop box. ADR 0039 sends the same workflow guide to connected agents, which then need no folder. Covers H31, with C06, H26, S02 and S03.
 
 The owner moves between many projects while agents keep working in them. Hub knows where each project stands, but that knowledge lives in its window and catalog. Agents without Hub's client cannot read it, and the owner cannot glance at it from an editor or a phone. A folder of plain Markdown that Hub keeps current gives people and agents one place to read, and a drop box gives agents one place to hand work back. The catalog stays the only record.
 

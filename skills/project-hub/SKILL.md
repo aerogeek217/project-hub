@@ -14,6 +14,6 @@ With a full-access session, use projects to find project IDs and include project
 
 ## Issue standard
 
-Read standard before starting and follow the Hub's current rules. Use inspect with a work grant to read an assigned item's scope, acceptance criteria and recent checkpoints. Plan in the host harness. Use issue to record missing authorized work with title, scope, acceptance and dependencies. Its requestId becomes its issue ID. Search existing work before creating another issue.
+Read standard before starting: it returns Hub's workflow guide and current rules, the same text the server sends when it connects. Use inspect with a work grant to read an assigned item's scope, acceptance criteria and recent checkpoints. Plan in the host harness. Use issue to record missing authorized work with title, scope, acceptance and dependencies. Its requestId becomes its issue ID. Search existing work before creating another issue.
 
 Claim before editing. Include the issue UUID in commits and PRs. Record progress before the 30-minute lease expires and whenever blocked. Include the blocker and next action before handoff or release. Supply note, evidence, verification and remaining for review. Include failures and skipped checks. Release the claim after requesting review. Only mark work Done when the owner specifically delegated closure and the session permits it. A review request alone is not acceptance.

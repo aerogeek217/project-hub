@@ -2,9 +2,9 @@ import type { Project } from "../contracts";
 import { envelope, type Grant, operations } from "../contracts/clients";
 import type { WorkInput } from "../contracts/work";
 import { queueFor } from "./control";
+import { agentGuide } from "./guide";
 import { Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { issueStandard } from "./standard";
 import { WorkError, workspace } from "./work";
 export interface Owner {
   get(id: string): Project | undefined;
@@ -47,7 +47,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
   try {
     const data = params.data;
-    if (operation === "standard") return { ok: true, requestId, standard: issueStandard };
+    if (operation === "standard") return { ok: true, requestId, standard: agentGuide };
     if (operation === "queue") {
       // A project grant sees its own project; a full session sees every project.
       const projects = projectId

@@ -2,8 +2,8 @@ import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { ownerRows } from "./attention";
 import { focus } from "./focus";
+import { organization, ownerSees, rules, tools } from "./guide";
 import { itemByNumber, itemKeys, prefixesOf } from "./keys";
-import { issueStandard } from "./standard";
 import { localDay, workspace } from "./work";
 
 /**
@@ -67,14 +67,7 @@ The owner tracks their projects in Project Hub, a desktop app. Hub keeps this fo
 - \`projects/<KEY>/context.md\`: one project's brief, next action, decisions, what to work on next and open items by stage.
 - \`projects/<KEY>/handoffs/\`: where an agent leaves a note for the owner.
 
-## How work is organized
-
-- Each project has a short key prefix, such as \`PS\`, and every item has a key, such as \`PS-12\`. Keys never change or repeat. Use them in branch names and notes, for example \`ps-12-filter-sweep\`.
-- Items are epics, milestones, issues and subtasks. Top-level epics are the project's areas.
-- Lanes say when: **Now**, **Next** and **Later**. Later holds ideas. **Next up** is the order the owner wants planned Now and Next work done in.
-- Stages say how far along: **To do**, **Doing**, **Review** and **Done**. Only the owner marks Done unless they delegate it.
-- An item can name an assignee, a worker who holds it and a reviewer, each a person or an agent.
-- Ideas an agent suggests stay suggestions until the owner accepts them.
+${organization}
 
 ## How to start
 
@@ -84,19 +77,11 @@ The owner tracks their projects in Project Hub, a desktop app. Hub keeps this fo
 
 ## If you have Project Hub's tools
 
-The owner can give an agent temporary access through Hub's client, as MCP tools or a command line. Use them when you have them: they check your access and the project's revision, and the owner sees your work as it happens. Hub must be open, and access ends when Hub exits. Never ask for the access token in conversation; the owner sets it up.
+The owner can connect an agent to Hub's client, as MCP tools or a command line. Use them instead of this folder when you have them: they check your access and the project's revision, and the owner sees your work as it happens. When you connect, Hub sends you this same workflow guide, and \`standard\` returns it again. Hub must be open. Never ask for the access token in conversation; the owner sets it up.
 
-- \`queue\` lists items the owner dispatched to you. Prefer those. \`list\` and \`inspect\` read the project's items.
-- \`claim\` takes an item for 30 minutes and moves it to Doing. Renew with \`progress\` and a short note before the time runs out.
-- \`issue\` records new work you find, with scope, acceptance criteria and dependencies. \`idea\` suggests something for later.
-- Finish with \`review\` (summary, evidence, verification and what remains), or \`handoff\` to a person or agent, or \`release\`.
+${tools}
 
-The issue standard Hub gives its clients:
-
-${issueStandard
-  .split("\n")
-  .map((rule) => `- ${rule}`)
-  .join("\n")}
+${rules}
 
 ## If you do not
 
@@ -110,9 +95,7 @@ Until then you can still read this folder and hand work back with a note. Write 
 
 The note waits in the owner's inbox, marked as written by an unverified author, until they accept or dismiss it. Nothing counts until they do. Hub then moves the file to \`handoffs/done/\`.
 
-## What the owner sees
-
-Hub's Inbox gathers everything that needs the owner: requests waiting for approval, reviews, work handed to a person, dropped notes and due revisits. Each project's Focus view shows its areas, who holds what and Next up. Keep your notes short and specific so they are quick to act on there.
+${ownerSees}
 
 ## Rules
 
