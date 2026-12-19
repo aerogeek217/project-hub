@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { createConnection, createServer, type Socket } from "node:net";
+import { unlink } from "node:fs/promises";
+import { createConnection, createServer, type Server, type Socket } from "node:net";
 
 function endpoint(secret: string) {
   const hash = createHash("sha256").update(secret).digest("hex").slice(0, 40);
@@ -23,12 +24,49 @@ function receive(socket: Socket, handle: (message: string) => void, response = f
     }
   });
 }
+/** True when something answers at a socket path; false when it is a leftover file. */
+function answers(path: string) {
+  return new Promise<boolean>((resolve) => {
+    const probe = createConnection(path);
+    probe.once("connect", () => {
+      probe.destroy();
+      resolve(true);
+    });
+    probe.once("error", () => resolve(false));
+  });
+}
+/**
+ * Listen at the secret's endpoint. A remembered secret (ADR 0038) reuses its
+ * endpoint after a restart, so a socket file a crash left behind is removed
+ * when nothing answers there.
+ */
+async function bind(server: Server, path: string, reuse: boolean) {
+  const attempt = () =>
+    new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(path, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+  try {
+    await attempt();
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (!reuse || process.platform === "win32" || code !== "EADDRINUSE" || (await answers(path)))
+      throw error;
+    await unlink(path);
+    await attempt();
+  }
+}
 export async function listen(
   handle: (input: unknown, authorize: () => void) => Promise<unknown> | unknown,
   expires?: number,
   now = Date.now,
+  remembered?: string,
 ) {
-  const secret = randomBytes(32).toString("hex");
+  if (remembered !== undefined && !/^[a-f0-9]{64}$/.test(remembered)) throw Error("Invalid secret");
+  const secret = remembered ?? randomBytes(32).toString("hex");
   let revoked = false;
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {
@@ -56,10 +94,7 @@ export async function listen(
     });
   });
   server.maxConnections = 16;
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(endpoint(secret), resolve);
-  });
+  await bind(server, endpoint(secret), remembered !== undefined);
   function close() {
     if (revoked) return;
     revoked = true;

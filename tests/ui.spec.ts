@@ -3153,3 +3153,75 @@ test("notes dropped in the context folder wait in the inbox as unverified handof
     { type: "dismiss", id: "b".repeat(32) },
   ]);
 });
+
+test("a remembered desktop app shows its setup, which holds no secret, and revoking forgets it (B44)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  await page.addInitScript((prefs) => {
+    const state: import("../packages/contracts/clients").AccessState = {
+      grants: [],
+      events: [],
+      changes: 0,
+      script: "/Applications/Project Hub.app/Contents/Resources/client.cjs",
+      runtime: "/Applications/Project Hub.app/Contents/MacOS/Project Hub",
+    };
+    const calls: unknown[] = [];
+    Object.assign(window, {
+      accessCalls: calls,
+      portfolio: {
+        list: async () => ({ version: 2, projects: [] }),
+        planning: async () => [],
+        preferences: async () => prefs,
+        discover: async () => ({ kind: "watches", roots: [] }),
+        access: async (cmd: import("../packages/contracts/clients").Access) => {
+          if (cmd.type !== "status") calls.push(cmd);
+          if (cmd.type === "remember")
+            state.grants.push({
+              id: "11111111-2222-4333-8444-555555555555",
+              name: cmd.name,
+              started: Date.now(),
+              grantFile:
+                "/Users/owner/Library/Application Support/Project Hub/agents/claude-11111111.grant",
+            });
+          if (cmd.type === "revoke")
+            state.grants = state.grants.filter((g) => cmd.id && g.id !== cmd.id);
+          return structuredClone(state);
+        },
+      },
+    });
+  }, defaults());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  const d = page.getByRole("region", { name: "Agent access and activity" });
+  await d.getByLabel("Agent name").fill("Claude");
+  await d.getByRole("combobox", { name: "Access" }).selectOption("remember");
+  await expect(d).toContainText("No Node install or pasted token is needed.");
+  await d.getByRole("button", { name: "Review access" }).click();
+  await expect(d).toContainText("Claude is remembered.");
+  await expect(d).toContainText("Full access · Remembered until revoked");
+  await d.getByText("Set up Claude").click();
+  const claude = d.getByRole("figure", { name: "Setup for Claude desktop app" });
+  await expect(claude).toContainText(
+    '"command": "/Applications/Project Hub.app/Contents/MacOS/Project Hub"',
+  );
+  await expect(claude).toContainText('"ELECTRON_RUN_AS_NODE": "1"');
+  await expect(claude).toContainText("claude-11111111.grant");
+  await d.getByLabel("Codex app and CLI").check();
+  const codex = d.getByRole("figure", { name: "Setup for Codex app and CLI" });
+  await expect(codex).toContainText("[mcp_servers.project-hub]");
+  await expect(d).toContainText("Add this to ~/.codex/config.toml, then restart the app.");
+  await d.getByRole("button", { name: "Copy setup" }).click();
+  await expect(d).toContainText("Setup copied. It holds no secret.");
+  await page.screenshot({ path: "test-results/remembered-app.png" });
+  await d.getByRole("button", { name: "Revoke Claude" }).click();
+  await expect(d.getByRole("button", { name: "Revoke Claude" })).toHaveCount(0);
+  const calls = await page.evaluate(
+    () => (window as unknown as { accessCalls: unknown[] }).accessCalls,
+  );
+  expect(calls).toEqual([
+    { type: "remember", name: "Claude" },
+    { type: "setup", id: "11111111-2222-4333-8444-555555555555", host: "codex" },
+    { type: "revoke", id: "11111111-2222-4333-8444-555555555555" },
+  ]);
+});

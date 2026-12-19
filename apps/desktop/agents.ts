@@ -78,6 +78,8 @@ export type Caller = {
 export type Handler = (caller: Caller, ...args: unknown[]) => unknown;
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
 type Approval = Extract<Access, { type: "grant" | "session" }>;
+/** A remembered app's lasting identity and grant (ADR 0038). */
+export type Kept = { id: string; secret: string; grantFile: string };
 const cover = z.strictObject({ projectId: z.string().min(1), key: coverKey });
 const empty = z.undefined();
 export const inputs = {
@@ -164,22 +166,30 @@ export class Sessions {
       for (const [event, agent] of this.running) if (agent === key) event.status = "Revoked";
     }
   }
-  async open(request: Approval) {
-    const id = randomUUID();
+  /**
+   * Open a grant's channel. A remembered app (ADR 0038) brings its own ID and
+   * secret, so its leases and its client's setup carry across restarts.
+   */
+  async open(request: Approval, kept?: Kept) {
+    if (kept && request.type !== "session") throw Error("Only full access is remembered");
+    const id = kept?.id ?? randomUUID();
     const started = this.now();
     const info: SessionInfo = {
       id,
       name: request.name,
       started,
+      ...(kept ? { grantFile: kept.grantFile } : {}),
       scope:
         request.type === "grant"
           ? { projectId: request.projectId, write: request.write, expires: started + 3600000 }
           : undefined,
     };
+    if (this.active.has(id)) throw Error("Already open");
     const channel = await listen(
       (input, authorize) => this.route(info, input, authorize),
       info.scope?.expires,
       this.now,
+      kept?.secret,
     );
     this.active.set(id, { info, close: channel.close });
     return { id, secret: channel.secret };
