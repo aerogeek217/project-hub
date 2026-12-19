@@ -1,6 +1,11 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
+  type ContextResult,
+  contextResult,
+  type DroppedNote,
+} from "../../packages/contracts/context";
+import {
   type InboxRequest,
   type InboxResult,
   inboxResult,
@@ -30,8 +35,30 @@ const pollMs = 2000;
  */
 export function useInbox() {
   const [pending, setPending] = useState<PendingRequest[]>([]);
+  const [drops, setDrops] = useState<DroppedNote[]>([]);
   const [error, setError] = useState(false);
   const available = !!window.portfolio?.inbox;
+  const folder = !!window.portfolio?.context;
+  /** Notes dropped in the context folder's handoffs folders (ADR 0037, B43). */
+  async function note(
+    request: { type: "status" } | { type: "accept" | "dismiss"; id: string },
+  ): Promise<ContextResult | undefined> {
+    try {
+      const result = contextResult.parse(await window.portfolio?.context?.(request));
+      setDrops(result.state.drops);
+      return result;
+    } catch {
+      return undefined;
+    }
+  }
+  const noting = useRef(note);
+  noting.current = note;
+  useEffect(() => {
+    if (!folder) return;
+    void noting.current({ type: "status" });
+    const timer = setInterval(() => void noting.current({ type: "status" }), pollMs * 2);
+    return () => clearInterval(timer);
+  }, [folder]);
   async function send(request: InboxRequest): Promise<InboxResult | undefined> {
     try {
       const result = inboxResult.parse(await window.portfolio?.inbox?.(request));
@@ -51,7 +78,7 @@ export function useInbox() {
     const timer = setInterval(() => void sending.current({ type: "list" }), pollMs);
     return () => clearInterval(timer);
   }, [available]);
-  return { pending, error, send, available };
+  return { pending, drops, error, send, note, available };
 }
 
 export function useOwnerRows(projects: Project[] | undefined) {
@@ -64,15 +91,20 @@ export function useOwnerRows(projects: Project[] | undefined) {
   return useMemo(() => ownerRows(projects ?? [], new Date()), [projects, day]);
 }
 
-type Row = { kind: "approval"; id: string; request: PendingRequest } | OwnerRow;
+type Row =
+  | { kind: "approval"; id: string; request: PendingRequest }
+  | { kind: "drop"; id: string; note: DroppedNote }
+  | OwnerRow;
 const tabOf: Record<Row["kind"], InboxTab> = {
   approval: "approvals",
+  drop: "handoffs",
   review: "reviews",
   handoff: "handoffs",
   revisit: "revisits",
 };
 const kindLabel: Record<Row["kind"], string> = {
   approval: "Approval",
+  drop: "Dropped note",
   review: "Review",
   handoff: "Handoff",
   revisit: "Revisit",
@@ -88,6 +120,7 @@ export function age(from: number, now: number) {
 }
 function since(row: Row, now: number) {
   if (row.kind === "approval") return age(row.request.created, now);
+  if (row.kind === "drop") return age(row.note.receivedAt, now);
   if (!row.since) return "";
   return row.kind === "revisit" ? `since ${row.since}` : age(Date.parse(row.since), now);
 }
@@ -96,6 +129,12 @@ const said = {
   cancelled: "Cancelled at the confirmation. The request is still waiting.",
   denied: "Denied. The agent was told.",
   gone: "This request is no longer waiting.",
+} as const;
+const noted = {
+  accepted: "Accepted. The note is recorded and its file moved to done/.",
+  dismissed: "Dismissed. Its file was moved to done/ and nothing was recorded.",
+  gone: "This note changed or is no longer in the folder. Hub reads it again shortly.",
+  failed: "Could not record the note. It is still waiting.",
 } as const;
 const workErrors: Record<string, string> = {
   claimed: "An agent holds this item. Open it to release the claim, or wait for its lease to end.",
@@ -140,6 +179,7 @@ export function Inbox({
   }, []);
   const all: Row[] = [
     ...inbox.pending.map((request) => ({ kind: "approval" as const, id: request.id, request })),
+    ...inbox.drops.map((note) => ({ kind: "drop" as const, id: `drop:${note.id}`, note })),
     ...owner,
   ];
   const rows = tab === "all" ? all : all.filter((r) => tabOf[r.kind] === tab);
@@ -147,7 +187,24 @@ export function Inbox({
   const projectOf = (row: Row) =>
     row.kind === "approval"
       ? projects.find((p) => p.id === row.request.projectId)
-      : projects.find((p) => p.id === row.project.id);
+      : row.kind === "drop"
+        ? projects.find((p) => p.id === row.note.projectId)
+        : projects.find((p) => p.id === row.project.id);
+  /** Accept records the note with the ordinary work commands; dismiss records nothing. */
+  async function handleNote(row: Row, accept: boolean) {
+    if (row.kind !== "drop" || busy) return;
+    setBusy(true);
+    const result = await inbox.note({ type: accept ? "accept" : "dismiss", id: row.note.id });
+    setBusy(false);
+    say(result?.outcome ? noted[result.outcome] : "Could not reach Hub. Try again.");
+    if (result?.outcome === "accepted") {
+      try {
+        refresh(await load());
+      } catch {
+        // The next load shows it.
+      }
+    }
+  }
 
   async function work(p: Project, action: WorkInput, done: string) {
     setBusy(true);
@@ -170,7 +227,8 @@ export function Inbox({
   }
   async function approve(row: Row) {
     if (busy) return;
-    if (row.kind === "approval") {
+    if (row.kind === "drop") await handleNote(row, true);
+    else if (row.kind === "approval") {
       setBusy(true);
       say("Waiting for the confirmation…");
       const result = await inbox.send({ type: "approve", id: row.id });
@@ -187,6 +245,10 @@ export function Inbox({
     }
   }
   function startDeny(row: Row) {
+    if (row.kind === "drop") {
+      void handleNote(row, false);
+      return;
+    }
     if (row.kind !== "approval" && row.kind !== "review") return;
     setDenying(row.id);
     setComment("");
@@ -224,7 +286,9 @@ export function Inbox({
   }
   function openRow(row: Row) {
     const p = projectOf(row);
-    if (p) open(p, row.kind === "review" || row.kind === "handoff" ? row.item?.id : undefined);
+    if (!p) return;
+    if (row.kind === "drop") open(p, row.note.itemId);
+    else open(p, row.kind === "review" || row.kind === "handoff" ? row.item?.id : undefined);
   }
   function move(from: HTMLElement, step: number) {
     const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>(".inbox-row") ?? [])];
@@ -254,7 +318,7 @@ export function Inbox({
       {sessionsWaiting > 0 && (
         <p className="inbox-sessions">
           {sessionsWaiting} harness {sessionsWaiting === 1 ? "session needs" : "sessions need"} you.
-          Hub cannot answer sessions.{" "}
+          Hub answers only Claude Code permission requests, when answering is on.{" "}
           <button type="button" className="link" onClick={openSessions}>
             Open Sessions
           </button>
@@ -281,7 +345,8 @@ export function Inbox({
           >
             {rows.map((row) => {
               const p = projectOf(row);
-              const key = row.kind === "approval" ? null : row.key;
+              const key =
+                row.kind === "approval" ? null : row.kind === "drop" ? row.note.key : row.key;
               return (
                 <li key={row.id}>
                   <button
@@ -309,19 +374,34 @@ export function Inbox({
                       <strong>
                         {row.kind === "approval"
                           ? row.request.message
-                          : (row.item?.title ?? row.project.title)}
+                          : row.kind === "drop"
+                            ? row.note.file
+                            : (row.item?.title ?? row.project.title)}
                       </strong>
                       <small>
                         {[
-                          p?.title ?? (row.kind === "approval" ? row.request.project : null),
+                          p?.title ??
+                            (row.kind === "approval"
+                              ? row.request.project
+                              : row.kind === "drop"
+                                ? row.note.project
+                                : null),
                           key,
-                          row.kind === "approval" ? row.request.agent : row.requester,
+                          row.kind === "approval"
+                            ? row.request.agent
+                            : row.kind === "drop"
+                              ? "Author unverified"
+                              : row.requester,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
                       </small>
                       <span className="inbox-line">
-                        {row.kind === "approval" ? row.request.action : row.line}
+                        {row.kind === "approval"
+                          ? row.request.action
+                          : row.kind === "drop"
+                            ? row.note.text.split(/\r?\n/, 1)[0]
+                            : row.line}
                       </span>
                     </span>
                     <span className="inbox-age">{since(row, now)}</span>
@@ -351,6 +431,27 @@ export function Inbox({
                   <pre className="inbox-request">{current.request.detail || "No details."}</pre>
                   <p className="hint">
                     Approve opens the native confirmation. Nothing happens unless you confirm there.
+                  </p>
+                </>
+              ) : current.kind === "drop" ? (
+                <>
+                  <h2>{current.note.file}</h2>
+                  <dl>
+                    <dt>Project</dt>
+                    <dd>{current.note.project}</dd>
+                    <dt>About</dt>
+                    <dd>{current.note.key ?? "No item named: accepting adds a To do issue"}</dd>
+                    <dt>Author</dt>
+                    <dd>Unverified: anyone who can write to the folder</dd>
+                    <dt>Size</dt>
+                    <dd>{current.note.size.toLocaleString()} bytes</dd>
+                  </dl>
+                  <h3>Note text</h3>
+                  <pre className="inbox-request">{current.note.text || "Empty note."}</pre>
+                  <p className="hint">
+                    Accept records it as a labelled{" "}
+                    {current.note.key ? "comment on the item" : "new issue"}. Both move the file to
+                    done/.
                   </p>
                 </>
               ) : current.kind === "revisit" ? (
@@ -416,6 +517,25 @@ export function Inbox({
                     </button>
                     <button type="button" disabled={busy} onClick={() => startDeny(current)}>
                       Request changes…
+                    </button>
+                  </>
+                )}
+                {current.kind === "drop" && (
+                  <>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => void handleNote(current, true)}
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleNote(current, false)}
+                    >
+                      Dismiss
                     </button>
                   </>
                 )}

@@ -133,6 +133,26 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
           </ul>
         </>
       )}
+      {state.enabled && (
+        <p className="note">
+          Agents can leave notes in <code>projects/&lt;KEY&gt;/handoffs/</code>. Each waits in the
+          Inbox until you accept or dismiss it, and then moves to <code>done/</code>.
+        </p>
+      )}
+      {state.skipped.length > 0 && (
+        <>
+          <p className="note">
+            Hub would not take these notes: too large, oddly named or not plain files.
+          </p>
+          <ul className="edited-files" aria-label="Notes Hub would not take">
+            {state.skipped.map((f) => (
+              <li key={f}>
+                <code>{f}</code>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h4>Projects in the folder</h4>
       <ul className="context-projects" aria-label="Projects in the folder">
         {projects.map((p) => (

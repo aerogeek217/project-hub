@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
@@ -9,10 +9,24 @@ import {
   type ContextState,
   contextRequest,
   contextSettings,
+  type DroppedNote,
 } from "../../packages/contracts/context";
-import { contextPages, syncedService } from "../../packages/core/context";
+import type { WorkInput } from "../../packages/contracts/work";
+import {
+  contextPages,
+  folderKey,
+  noteTarget,
+  noteWork,
+  syncedService,
+} from "../../packages/core/context";
 import { localDay } from "../../packages/core/work";
-import { type Manifest, writeContext } from "../../packages/platform/contextFolder";
+import {
+  type Manifest,
+  moveToDone,
+  noteStamp,
+  readNotes,
+  writeContext,
+} from "../../packages/platform/contextFolder";
 
 const manifestFile = z.strictObject({
   folder: z.string(),
@@ -39,9 +53,16 @@ export type ContextOptions = {
   fingerprint(): string;
   /** The system folder picker. */
   pick?(): Promise<string | null>;
+  /**
+   * Record an accepted note as the owner, through the ordinary work commands
+   * with a revision check. Throws when the catalog refuses it.
+   */
+  record?(projectId: string, action: WorkInput): void;
   readOnly?: boolean;
   now?: () => Date;
   everyMs?: number;
+  /** How often the handoffs folders are listed while a window is open. */
+  notesEveryMs?: number;
 };
 
 /**
@@ -66,6 +87,10 @@ export function contextFolder(o: ContextOptions) {
   let last = "";
   let timer: NodeJS.Timeout | undefined;
   let queue: Promise<void> = Promise.resolve();
+  let notesTimer: NodeJS.Timeout | undefined;
+  /** Notes waiting in the inbox, by ID, with where and what they were when read. */
+  const drops = new Map<string, DroppedNote & { path: string; stamp: string }>();
+  let skipped: string[] = [];
 
   const state = (): ContextState => {
     const synced = syncedService(settings.folder);
@@ -77,8 +102,79 @@ export function contextFolder(o: ContextOptions) {
       ...(writtenAt !== undefined ? { writtenAt } : {}),
       edited: [...edited],
       ...(problem ? { problem } : {}),
+      drops: [...drops.values()]
+        .sort((a, b) => a.receivedAt - b.receivedAt)
+        .map(({ path: _p, stamp: _s, ...d }) => d),
+      skipped: [...skipped],
     };
   };
+
+  /** List every included project's handoffs folder (ADR 0037, B43). */
+  async function scan() {
+    if (!settings.enabled || o.readOnly) return;
+    const seen = new Set<string>();
+    const left: string[] = [];
+    const excluded = new Set(settings.excluded);
+    for (const p of o.projects()) {
+      if (excluded.has(p.id)) continue;
+      const rel = `projects/${folderKey(p)}/handoffs`;
+      let found: Awaited<ReturnType<typeof readNotes>>;
+      try {
+        found = await readNotes(join(settings.folder, "projects", folderKey(p), "handoffs"));
+      } catch {
+        continue;
+      }
+      left.push(...found.skipped.map((n) => `${rel}/${n}`));
+      for (const note of found.notes) {
+        const id = createHash("sha256")
+          .update(`${p.id}\n${note.name}\n${note.stamp}`)
+          .digest("hex")
+          .slice(0, 32);
+        seen.add(id);
+        if (drops.has(id)) continue;
+        const target = noteTarget(p, note.name, note.text);
+        drops.set(id, {
+          id,
+          projectId: p.id,
+          project: p.title,
+          ...(target ? { itemId: target.itemId, ...(target.key ? { key: target.key } : {}) } : {}),
+          file: note.name,
+          text: note.text,
+          size: note.size,
+          receivedAt: now().getTime(),
+          path: note.path,
+          stamp: note.stamp,
+        });
+      }
+    }
+    for (const id of drops.keys()) if (!seen.has(id)) drops.delete(id);
+    skipped = left.sort();
+  }
+  async function handle(id: string, accept: boolean): Promise<ContextResult["outcome"]> {
+    const drop = drops.get(id);
+    if (!drop) return "gone";
+    // The file must still be the one the owner read.
+    if ((await noteStamp(drop.path)) !== drop.stamp) {
+      drops.delete(id);
+      return "gone";
+    }
+    if (accept) {
+      if (!o.record) return "failed";
+      try {
+        o.record(drop.projectId, noteWork(drop, drop.itemId));
+      } catch {
+        return "failed";
+      }
+    }
+    drops.delete(id);
+    try {
+      await moveToDone(drop.path, id.slice(0, 8));
+    } catch {
+      // Recorded but not moved: it stays out of the inbox until its file changes.
+      problem = "A handled note could not be moved to done/. Move it by hand.";
+    }
+    return accept ? "accepted" : "dismissed";
+  }
 
   async function write(force: boolean) {
     if (!settings.enabled || o.readOnly) return;
@@ -108,11 +204,19 @@ export function contextFolder(o: ContextOptions) {
   }
   function schedule() {
     clearInterval(timer);
+    clearInterval(notesTimer);
     timer = undefined;
-    if (!settings.enabled || o.readOnly) return;
-    void sync(true);
+    notesTimer = undefined;
+    if (!settings.enabled || o.readOnly) {
+      drops.clear();
+      skipped = [];
+      return;
+    }
+    void sync(true).then(scan);
     timer = setInterval(() => void sync(), o.everyMs ?? 5000);
     timer.unref?.();
+    notesTimer = setInterval(() => void scan(), o.notesEveryMs ?? 30_000);
+    notesTimer.unref?.();
   }
   function store(next: ContextSettings) {
     settings = next;
@@ -123,9 +227,12 @@ export function contextFolder(o: ContextOptions) {
     start: schedule,
     stop() {
       clearInterval(timer);
+      clearInterval(notesTimer);
       timer = undefined;
+      notesTimer = undefined;
     },
     sync,
+    scan,
     state,
     async request(input: unknown): Promise<ContextResult> {
       const parsed = contextRequest.safeParse(input);
@@ -146,11 +253,16 @@ export function contextFolder(o: ContextOptions) {
         schedule();
         return { state: state() };
       }
+      if (cmd.type === "accept" || cmd.type === "dismiss") {
+        const outcome = await handle(cmd.id, cmd.type === "accept");
+        return { state: state(), outcome };
+      }
       if (cmd.type === "exclude") {
         const rest = settings.excluded.filter((id) => id !== cmd.projectId);
         store({ ...settings, excluded: cmd.excluded ? [...rest, cmd.projectId] : rest });
       }
       await sync(true);
+      await scan();
       return { state: state() };
     },
   };

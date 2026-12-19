@@ -1,6 +1,6 @@
 # 0037 · Shared context folder
 
-Accepted. B42 implements the folder; B43 the drop box. Covers H31, with C06, H26, S02 and S03.
+Accepted and implemented. B42 implements the folder; B43 the drop box. Covers H31, with C06, H26, S02 and S03.
 
 The owner moves between many projects while agents keep working in them. Hub knows where each project stands, but that knowledge lives in its window and catalog. Agents without Hub's client cannot read it, and the owner cannot glance at it from an editor or a phone. A folder of plain Markdown that Hub keeps current gives people and agents one place to read, and a drop box gives agents one place to hand work back. The catalog stays the only record.
 
@@ -31,3 +31,11 @@ No catalog migration; settings are device-local. Roll back by turning the folder
 - A page is written only if it is missing or still matches the manifest's hash. A file Hub did not write, an edited page, or anything that is not a plain file is listed in Settings › Context folder under **Preserve user files**. Folders on the way are created only as plain folders, and an existing link stops the write of that page. A dropped page is deleted only while its hash still matches, and folders it leaves empty are removed; a `handoffs/` folder with notes stays.
 - Catalog text is put on one line for lists and headings, control and direction characters are removed, and headings inside briefs are demoted so they stay in their section. Harness sessions are never passed to the page builder.
 - Moving the folder starts a fresh manifest, and the old folder's files stay where they are. Turning the folder off stops writing and leaves the files.
+
+## Implementation notes (B43)
+
+- `packages/platform/contextFolder.ts` reads one handoffs folder: names must end in `.md`, `.markdown` or `.txt`, may not start with a dot, and may not hold separators, control or format characters, which include direction overrides. Hidden files are ignored; other refused names, links, folders and files over 64 KiB are listed in Settings under **Notes Hub would not take**. A file is opened without following links and checked again after opening. At most 50 entries are read from a folder per pass.
+- `apps/desktop/context.ts` lists the folders of included projects 30 seconds apart while a window is open, and after any change in Settings. Notes are held in memory with an ID from the project, name, inode, size and modification time, so an edited note comes back as a new one. Nothing about a note is written to the catalog until the owner accepts it.
+- `packages/core/context.ts` matches the project's own key prefixes only, in the file name first and then the first line, so a note cannot point at another project's item. Accept records a comment on that item, or a new To do issue named `Handoff: <first line>` when no item is named. Both start with a fixed label naming the file and saying the author is unverified, and both go through the work commands as the desktop owner, with a revision check.
+- Before recording, Hub checks the file is still the one the owner read; a changed or missing file reports that the note is gone. A refused record leaves the note waiting. After either button the file moves into `handoffs/done/`, under a new name with part of the note ID when one of the same name is there; Hub never overwrites in `done/`.
+- The inbox shows a note's text in a `<pre>` block and never renders it as Markdown or follows its links. An accepted note reaches `context.md` only through what it recorded: a new issue appears among the open items, and a comment stays in the item's history.

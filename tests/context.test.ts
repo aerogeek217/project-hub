@@ -14,7 +14,14 @@ import { afterEach, expect, test } from "vitest";
 import { contextFolder } from "../apps/desktop/context";
 import type { Project } from "../packages/contracts";
 import { contextState } from "../packages/contracts/context";
-import { contextHeader, contextPages, folderKey, syncedService } from "../packages/core/context";
+import {
+  contextHeader,
+  contextPages,
+  folderKey,
+  noteLabel,
+  noteTarget,
+  syncedService,
+} from "../packages/core/context";
 import { workspace } from "../packages/core/work";
 import { writeContext } from "../packages/platform/contextFolder";
 import { openCatalog } from "../packages/sqlite";
@@ -222,6 +229,8 @@ test("the folder is off by default, follows the catalog and honours opt-outs (B4
       folder: join(home, "Project Hub"),
       excluded: [],
       edited: [],
+      drops: [],
+      skipped: [],
     });
     await folder.sync(true);
     expect(existsSync(join(home, "Project Hub"))).toBe(false);
@@ -268,6 +277,130 @@ test("the folder is off by default, follows the catalog and honours opt-outs (B4
     expect(smoke.state().enabled).toBe(false);
     await expect(smoke.request({ type: "write" })).rejects.toThrow();
     await expect(smoke.request({ type: "status", extra: 1 })).rejects.toThrow();
+  } finally {
+    db.close();
+  }
+});
+
+test("notes dropped in handoffs folders wait in the inbox until accepted or dismissed (B43)", async () => {
+  const { db, get, make, act, add } = await catalog();
+  try {
+    const synth = make("Pocket Synth", "PS");
+    const sweep = add(synth, "Filter sweep");
+    const lamp = make("Fold Desk Lamp", "FDL");
+    expect(noteTarget(get(synth.id), "notes.md", "About ps-1 today")?.itemId).toBe(sweep);
+    expect(noteTarget(get(synth.id), "FDL-1.md", "PS-99 and FDL-1")).toBeNull();
+
+    const profile = temp();
+    const target = join(temp(), "Project Hub");
+    const recorded: unknown[] = [];
+    let refuse = false;
+    const folder = contextFolder({
+      profile,
+      home: temp(),
+      projects: () => [get(synth.id), get(lamp.id)],
+      fingerprint: () => [get(synth.id).revision, get(lamp.id).revision].join(","),
+      record: (projectId, action) => {
+        if (refuse) throw Error("conflict");
+        recorded.push(action);
+        act(get(projectId), action as Record<string, unknown>);
+      },
+      now: () => new Date(2026, 11, 19, 9),
+      everyMs: 60_000,
+      notesEveryMs: 60_000,
+    });
+    await folder.request({ type: "configure", enabled: true, folder: target });
+    folder.stop();
+    await folder.sync(true);
+    const box = join(target, "projects/PS/handoffs");
+    mkdirSync(box, { recursive: true });
+    writeFileSync(
+      join(box, "PS-1 sweep done.md"),
+      "Finished the sweep.\n<img src=x onerror=alert(1)>",
+    );
+    writeFileSync(join(box, "general.md"), "# Ideas for the case\nMaybe aluminium");
+    writeFileSync(join(box, "dismiss-me.md"), "Not useful");
+    writeFileSync(join(box, "big.md"), "x".repeat(64 * 1024 + 1));
+    writeFileSync(join(box, ".hidden.md"), "hidden");
+    writeFileSync(join(box, "evil\u202egnp.md"), "direction override");
+    writeFileSync(join(box, "run.sh"), "echo hi");
+    writeFileSync(join(temp(), "outside.md"), "outside");
+    symlinkSync(join(roots.at(-1) as string, "outside.md"), join(box, "link.md"));
+    mkdirSync(join(target, "projects/FDL/handoffs"), { recursive: true });
+    writeFileSync(join(target, "projects/FDL/handoffs/lamp.md"), "Hinge torque checked");
+
+    await folder.scan();
+    let state = folder.state();
+    expect(state.drops.map((d) => [d.file, d.project, d.key ?? null])).toEqual([
+      ["dismiss-me.md", "Pocket Synth", null],
+      ["general.md", "Pocket Synth", null],
+      ["PS-1 sweep done.md", "Pocket Synth", "PS-1"],
+      ["lamp.md", "Fold Desk Lamp", null],
+    ]);
+    expect(state.drops[2]?.text).toBe("Finished the sweep.\n<img src=x onerror=alert(1)>");
+    expect(state.skipped).toEqual([
+      "projects/PS/handoffs/big.md",
+      "projects/PS/handoffs/evil\u202egnp.md",
+      "projects/PS/handoffs/link.md",
+      "projects/PS/handoffs/run.sh",
+    ]);
+    const id = (file: string) => state.drops.find((d) => d.file === file)?.id ?? "";
+    // Notes are held in memory: nothing is recorded until the owner accepts.
+    expect(get(synth.id).history.some((h) => h.work?.type === "comment")).toBe(false);
+
+    // Accept on an item records a labelled comment and moves the file to done/.
+    let r = await folder.request({ type: "accept", id: id("PS-1 sweep done.md") });
+    expect(r.outcome).toBe("accepted");
+    const comment = get(synth.id).history.at(-1)?.work;
+    expect(comment).toMatchObject({ type: "comment", item: { id: sweep } });
+    expect(
+      (comment as { note?: string }).note?.startsWith(
+        `${noteLabel} · PS-1 sweep done.md\n\nFinished the sweep.`,
+      ),
+    ).toBe(true);
+    expect(existsSync(join(box, "PS-1 sweep done.md"))).toBe(false);
+    expect(readFileSync(join(box, "done", "PS-1 sweep done.md"), "utf8")).toContain("Finished");
+
+    // A note naming no item becomes a To do issue in its project.
+    r = await folder.request({ type: "accept", id: id("general.md") });
+    expect(r.outcome).toBe("accepted");
+    const created = [...workspace(get(synth.id)).items.values()].find((i) =>
+      i.title.startsWith("Handoff:"),
+    );
+    expect(created).toMatchObject({ title: "Handoff: Ideas for the case", stage: "To do" });
+    expect(created?.description).toContain("Maybe aluminium");
+
+    // Dismiss records nothing; a second note of the same name in done/ is kept apart.
+    writeFileSync(join(box, "done", "dismiss-me.md"), "older");
+    const before = get(synth.id).revision;
+    r = await folder.request({ type: "dismiss", id: id("dismiss-me.md") });
+    expect(r.outcome).toBe("dismissed");
+    expect(get(synth.id).revision).toBe(before);
+    expect(readFileSync(join(box, "done", "dismiss-me.md"), "utf8")).toBe("older");
+    expect(readdirSync(join(box, "done")).filter((n) => n.startsWith("dismiss-me-"))).toHaveLength(
+      1,
+    );
+
+    // A note changed since it was read is gone, not accepted; a refused record leaves it waiting.
+    const lampId = id("lamp.md");
+    writeFileSync(join(target, "projects/FDL/handoffs/lamp.md"), "Changed after reading");
+    expect((await folder.request({ type: "accept", id: lampId })).outcome).toBe("gone");
+    await folder.scan();
+    state = folder.state();
+    refuse = true;
+    expect((await folder.request({ type: "accept", id: id("lamp.md") })).outcome).toBe("failed");
+    expect(existsSync(join(target, "projects/FDL/handoffs/lamp.md"))).toBe(true);
+    expect(folder.state().drops.map((d) => d.file)).toContain("lamp.md");
+    expect((await folder.request({ type: "dismiss", id: "0".repeat(32) })).outcome).toBe("gone");
+    await expect(folder.request({ type: "accept", id: "../x" })).rejects.toThrow();
+
+    // A left-out project's notes are not listed; turning the folder off clears the list.
+    await folder.request({ type: "exclude", projectId: lamp.id, excluded: true });
+    expect(folder.state().drops.map((d) => d.file)).not.toContain("lamp.md");
+    await folder.request({ type: "configure", enabled: false, folder: target });
+    expect(folder.state().drops).toEqual([]);
+    expect(recorded).toHaveLength(2);
+    folder.stop();
   } finally {
     db.close();
   }

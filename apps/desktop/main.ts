@@ -194,6 +194,20 @@ app
       home: app.getPath("home"),
       readOnly: smoke,
       projects: () => list(store).projects,
+      // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
+      record: (projectId, action) => {
+        const p = list(store).projects.find((x) => x.id === projectId);
+        if (!p) throw Error("Unknown project");
+        store.work(
+          workCommand.parse({
+            projectId,
+            requestId: crypto.randomUUID(),
+            expectedRevision: p.revision,
+            action,
+          }),
+          "desktop-owner",
+        );
+      },
       fingerprint: () =>
         JSON.stringify(
           store

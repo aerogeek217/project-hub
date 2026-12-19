@@ -2992,6 +2992,8 @@ test("the context folder is off by default, warns about synced folders and lists
         folder: "/home/owner/Project Hub",
         excluded: [],
         edited: [],
+        drops: [],
+        skipped: [],
       };
       const calls: unknown[] = [];
       Object.assign(window, {
@@ -3042,5 +3044,112 @@ test("the context folder is off by default, warns about synced folders and lists
   const calls = await page.evaluate(
     () => (window as unknown as { contextCalls: { type: string }[] }).contextCalls,
   );
-  expect(calls.map((c) => c.type)).toEqual(["status", "choose", "configure", "exclude"]);
+  // The inbox also polls the status for dropped notes (B43).
+  expect(calls.map((c) => c.type)).toContain("status");
+  expect(calls.map((c) => c.type).filter((t) => t !== "status")).toEqual([
+    "choose",
+    "configure",
+    "exclude",
+  ]);
+});
+
+test("notes dropped in the context folder wait in the inbox as unverified handoffs (B43)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const { readFileSync } = await import("node:fs");
+  const { projects } = JSON.parse(
+    readFileSync(new URL("./fixtures/harness-projects.json", import.meta.url), "utf8"),
+  );
+  const [first, second] = projects as [
+    { id: string; title: string },
+    { id: string; title: string },
+  ];
+  // A fake desktop bridge with two synthetic notes; no folder is read.
+  await page.addInitScript(
+    ({ prefs, projects, first, second }) => {
+      type State = import("../packages/contracts/context").ContextState;
+      const state: State = {
+        enabled: true,
+        folder: "/home/owner/Project Hub",
+        excluded: [],
+        edited: [],
+        drops: [
+          {
+            id: "a".repeat(32),
+            projectId: first.id,
+            project: first.title,
+            file: "ideas.md",
+            text: '# Case ideas\n<img src=x onerror="window.hacked=1">',
+            size: 48,
+            receivedAt: Date.now() - 120_000,
+          },
+          {
+            id: "b".repeat(32),
+            projectId: second.id,
+            project: second.title,
+            file: "notes.txt",
+            text: "Nothing useful",
+            size: 14,
+            receivedAt: Date.now() - 60_000,
+          },
+        ],
+        skipped: ["projects/X/handoffs/huge.md"],
+      };
+      const calls: unknown[] = [];
+      Object.assign(window, {
+        contextCalls: calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          access: async () => ({ grants: [], events: [], changes: 0 }),
+          context: async (cmd: import("../packages/contracts/context").ContextRequest) => {
+            if (cmd.type !== "status") calls.push(cmd);
+            if (cmd.type === "accept" || cmd.type === "dismiss") {
+              state.drops = state.drops.filter((d) => d.id !== cmd.id);
+              return {
+                state: structuredClone(state),
+                outcome: cmd.type === "accept" ? "accepted" : "dismissed",
+              };
+            }
+            return { state: structuredClone(state) };
+          },
+        },
+      });
+    },
+    { prefs: defaults(), projects, first, second },
+  );
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /^Inbox, \d+ waiting/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Inbox, \d+ waiting/ }).click();
+  await page
+    .getByRole("navigation", { name: "Inbox views" })
+    .getByRole("button", { name: /Handoffs/ })
+    .click();
+  const list = page.getByRole("list", { name: "Handoffs" });
+  await expect(list).toContainText("ideas.md");
+  await expect(list).toContainText("Author unverified");
+  await list.getByRole("button", { name: /ideas\.md/ }).click();
+  const detail = page.getByRole("complementary", { name: "Details" });
+  await expect(detail).toContainText("Unverified: anyone who can write to the folder");
+  await expect(detail).toContainText("No item named: accepting adds a To do issue");
+  // The note is shown as text, never as markup.
+  await expect(detail.locator("pre")).toContainText('<img src=x onerror="window.hacked=1">');
+  expect(await page.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
+  await detail.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Accepted." })).toBeVisible();
+  await expect(list).not.toContainText("ideas.md");
+  await list.getByRole("button", { name: /notes\.txt/ }).click();
+  await detail.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Dismissed." })).toBeVisible();
+  await page.screenshot({ path: "test-results/inbox-drops.png" });
+  const calls = await page.evaluate(
+    () => (window as unknown as { contextCalls: { type: string; id: string }[] }).contextCalls,
+  );
+  expect(calls).toEqual([
+    { type: "accept", id: "a".repeat(32) },
+    { type: "dismiss", id: "b".repeat(32) },
+  ]);
 });

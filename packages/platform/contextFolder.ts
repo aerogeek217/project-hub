@@ -127,3 +127,96 @@ async function prune(root: string, dir: string) {
     }
   }
 }
+
+/** A note an agent left in a handoffs folder (ADR 0037), read but not yet handled. */
+export type NoteFile = { name: string; path: string; text: string; size: number; stamp: string };
+export const noteLimit = 64 * 1024;
+const notesPerFolder = 50;
+/** Plain names only: no hidden files, separators, control or direction characters. */
+const noteName = /^(?![.])[^/\\\p{Cc}\p{Cf}]{1,200}\.(?:md|markdown|txt)$/iu;
+
+/**
+ * The notes in one handoffs folder, oldest name first. Files that are too
+ * large or not plain files are returned by name in `skipped`.
+ */
+export async function readNotes(dir: string): Promise<{ notes: NoteFile[]; skipped: string[] }> {
+  const notes: NoteFile[] = [];
+  const skipped: string[] = [];
+  try {
+    if (!(await lstat(dir)).isDirectory()) return { notes, skipped };
+  } catch {
+    return { notes, skipped };
+  }
+  const entries = (await readdir(dir, { withFileTypes: true }))
+    .filter((e) => e.name !== "done")
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const e of entries) {
+    if (notes.length + skipped.length >= notesPerFolder) break;
+    if (!noteName.test(e.name)) {
+      if (!e.name.startsWith(".")) skipped.push(e.name);
+      continue;
+    }
+    const path = join(dir, e.name);
+    try {
+      const info = await lstat(path);
+      if (!info.isFile() || info.size > noteLimit) {
+        skipped.push(e.name);
+        continue;
+      }
+      const file = await open(path, flags);
+      try {
+        const st = await file.stat();
+        if (!st.isFile() || st.ino !== info.ino || st.size > noteLimit) {
+          skipped.push(e.name);
+          continue;
+        }
+        const text = (await file.readFile()).subarray(0, noteLimit).toString("utf8");
+        notes.push({
+          name: e.name,
+          path,
+          text,
+          size: st.size,
+          stamp: `${st.ino}:${st.size}:${st.mtimeMs}`,
+        });
+      } finally {
+        await file.close();
+      }
+    } catch {
+      skipped.push(e.name);
+    }
+  }
+  return { notes, skipped };
+}
+
+/** The note's identity now, to check it is the one that was read. */
+export async function noteStamp(path: string) {
+  try {
+    const info = await lstat(path);
+    return info.isFile() ? `${info.ino}:${info.size}:${info.mtimeMs}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Move a handled note into `done/` beside it, never over another file. */
+export async function moveToDone(path: string, suffix: string) {
+  const dir = join(dirname(path), "done");
+  try {
+    if (!(await lstat(dir)).isDirectory()) throw Error("Not a folder");
+  } catch (e) {
+    if (!missing(e)) throw e;
+    await mkdir(dir);
+  }
+  const name = path.slice(dirname(path).length + 1);
+  let target = join(dir, name);
+  try {
+    await lstat(target);
+    const dot = name.lastIndexOf(".");
+    target = join(dir, `${name.slice(0, dot)}-${suffix}${name.slice(dot)}`);
+    await lstat(target);
+    throw Error("Exists");
+  } catch (e) {
+    if (!missing(e)) throw e;
+  }
+  await rename(path, target);
+}

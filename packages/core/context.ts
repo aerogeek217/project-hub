@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { ownerRows } from "./attention";
-import { itemKeys } from "./keys";
+import { itemByNumber, itemKeys, prefixesOf } from "./keys";
 import { localDay, workspace } from "./work";
 
 /**
@@ -191,4 +191,49 @@ export function syncedService(path: string): string | null {
   )
     return "Google Drive";
   return null;
+}
+
+const keyToken = /(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]{1,5})-([1-9][0-9]{0,5})(?![A-Za-z0-9])/g;
+/**
+ * The item a dropped note names, by a key of this project in its file name or
+ * first line. A key of another project names nothing here.
+ */
+export function noteTarget(p: Project, name: string, text: string) {
+  const prefixes = new Set(prefixesOf(p).map((k) => k.toUpperCase()));
+  const first = text.split(/\r?\n/, 1)[0] ?? "";
+  for (const source of [name, first])
+    for (const [, prefix, number] of source.matchAll(keyToken)) {
+      if (!prefix || !prefixes.has(prefix.toUpperCase())) continue;
+      const itemId = itemByNumber(p, Number(number));
+      if (itemId) return { itemId, key: itemKeys(p).get(itemId) };
+    }
+  return null;
+}
+
+/** The fixed words every accepted note starts with, so no one mistakes it for the owner's own. */
+export const noteLabel =
+  "Handoff dropped in the context folder (author unverified), accepted by the owner";
+
+/**
+ * How an accepted note is recorded with the ordinary work commands: a comment
+ * on the item it names, or a new To do issue in the project when it names none.
+ */
+export function noteWork(note: { file: string; text: string }, itemId?: string) {
+  const text = note.text.trim() || "(empty note)";
+  if (itemId)
+    return {
+      type: "comment" as const,
+      id: itemId,
+      note: `${noteLabel} · ${note.file}\n\n${text}`.slice(0, 16000),
+    };
+  const title = line(text.split(/\r?\n/, 1)[0]?.replace(/^#+\s*/, "") || note.file, 150);
+  return {
+    type: "create" as const,
+    fields: {
+      kind: "Issue" as const,
+      title: `Handoff: ${title}`.slice(0, 160),
+      description: `${noteLabel} · ${note.file}\n\n${text}`.slice(0, 8000),
+      lane: "Now" as const,
+    },
+  };
 }
