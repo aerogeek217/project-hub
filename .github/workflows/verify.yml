@@ -74,6 +74,10 @@ jobs:
       - name: Build ad hoc signed macOS images
         if: runner.os == 'macOS'
         run: pnpm package:mac
+        env:
+          # electron-builder skips all signing on PR builds, which leaves an invalid signature
+          # that Apple silicon refuses to launch. Ad hoc signing uses no certificate or secret.
+          CSC_FOR_PULL_REQUEST: "true"
       - name: Verify macOS bundles and hash images
         if: runner.os == 'macOS'
         run: |

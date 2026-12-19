@@ -36,4 +36,7 @@ test("CI verifies and smoke tests Linux, Windows and macOS (B38)", () => {
   expect(workflow).toMatch(/TMPDIR: \$\{\{ runner\.os == 'macOS' && runner\.temp/);
   expect(workflow).toContain('"$target/Project Hub.app/Contents/MacOS/Project Hub" --smoke');
   expect(workflow).toContain("name: project-hub-macos");
+  // Ad hoc signing must also happen on PR builds, or the app has an invalid signature.
+  expect(workflow).toContain('CSC_FOR_PULL_REQUEST: "true"');
+  expect(workflow).toContain('codesign --verify --deep --strict "$app"');
 });
