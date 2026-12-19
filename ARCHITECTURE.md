@@ -49,6 +49,8 @@ See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.m
 
 [ADR 0039](docs/adr/0039-workflow-guide-over-mcp.md) keeps the agent workflow guide in packages/core. The client sends it as MCP instructions and from `standard`, and the context folder's README is built from the same sections.
 
+[ADR 0040](docs/adr/0040-inert-markdown.md) renders Markdown in long text fields. apps/web uses the `marked` tokenizer only and maps its tokens to React elements, so raw HTML stays text, links never navigate and images never load.
+
 [ADR 0038](docs/adr/0038-remembered-agent-access.md) lets a named desktop app keep full access across restarts. Electron main keeps its secret in an owner-only file and reopens its channel with the same secret and agent ID at start; the client reads the file with `--grant-file` and runs under Hub's own runtime. packages/core builds the setup text for each app.
 
 [ADR 0037](docs/adr/0037-context-folder.md) adds a generated context folder. packages/core turns the catalog into pages, packages/platform writes them against a manifest of hashes, and Electron main decides when. The catalog stays the only record; nothing reads the folder back except the handoff drop box, which only lists and reads notes into the inbox.

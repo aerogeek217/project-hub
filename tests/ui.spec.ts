@@ -1277,6 +1277,52 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await expect(view(page)).toContainText("Completed");
 });
 
+test("briefs, next actions and descriptions render Markdown as inert elements (B46)", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Title").fill("Markdown clock");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await page.getByRole("button", { name: /Markdown clock/ }).click();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await page.getByRole("button", { name: "Edit project" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Status brief")
+    .fill(
+      [
+        "# Markdown clock",
+        "",
+        "A **brass** clock. Run `pnpm check` first.",
+        "",
+        "- Case",
+        "- Movement",
+        "",
+        'See [the notes](javascript:window.hacked=1) and <b onclick="window.hacked=1">raw</b>.',
+        "",
+        "![pixel](http://example.invalid/p.png)",
+      ].join("\n"),
+    );
+  await dialog.getByLabel("Next action").fill("Order the **escapement**");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Focus", exact: true }).click();
+  const brief = view(page).locator(".resume .md.brief");
+  await expect(brief.getByRole("heading", { name: "Markdown clock" })).toBeVisible();
+  await expect(brief.locator("b", { hasText: "brass" })).toBeVisible();
+  await expect(brief.locator("code")).toHaveText("pnpm check");
+  await expect(brief.getByRole("listitem")).toHaveText(["Case", "Movement"]);
+  // Links show their target and never navigate; HTML and images stay text.
+  await expect(brief.locator("a, img, [onclick]")).toHaveCount(0);
+  await expect(brief).toContainText("the notes (javascript:window.hacked=1)");
+  await expect(brief).toContainText('<b onclick="window.hacked=1">raw</b>');
+  await expect(brief).toContainText("[image: pixel]");
+  await brief.getByText("the notes").click();
+  expect(await page.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
+  await expect(view(page).locator(".resume b", { hasText: "escapement" })).toBeVisible();
+});
+
 test("focus summarizes areas, next up and ideas, and closes back to the card", async ({ page }) => {
   await page.goto("/");
   const card = page.getByRole("button", { name: /Pocket Synth/ });
@@ -3138,8 +3184,11 @@ test("notes dropped in the context folder wait in the inbox as unverified handof
   const detail = page.getByRole("complementary", { name: "Details" });
   await expect(detail).toContainText("Unverified: anyone who can write to the folder");
   await expect(detail).toContainText("No item named: accepting adds a To do issue");
-  // The note is shown as text, never as markup.
-  await expect(detail.locator("pre")).toContainText('<img src=x onerror="window.hacked=1">');
+  // Markdown renders as inert elements; raw HTML stays visible text (B46).
+  const note = detail.locator(".inbox-note");
+  await expect(note.getByRole("heading", { name: "Case ideas" })).toBeVisible();
+  await expect(note).toContainText('<img src=x onerror="window.hacked=1">');
+  await expect(note.locator("img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
   await detail.getByRole("button", { name: "Accept", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Accepted." })).toBeVisible();

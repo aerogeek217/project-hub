@@ -6,6 +6,7 @@ import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
 import { blockedBy } from "../../packages/core/work";
 import { SessionDetails } from "./Harness";
+import { Markdown } from "./Markdown";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -129,7 +130,7 @@ export function Inspector({
           ))}
         </section>
       )}
-      {item.description && <p>{item.description}</p>}
+      {item.description && <Markdown text={item.description} />}
       <div className="pair">
         <label>
           Move to stage
@@ -322,7 +323,7 @@ export function Inspector({
                   <Mark rows={prefs.lanes} id={work.item.lane} />
                   {work.item.worker && ` · ${work.item.worker.name}`}
                 </p>
-                {work.note && <p>{work.note}</p>}
+                {work.note && <Markdown text={work.note} />}
                 {work.attachment && (
                   <details>
                     <summary>{work.attachment.name}</summary>

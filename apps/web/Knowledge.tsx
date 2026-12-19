@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { type DocumentEntry, topics } from "../../packages/contracts/work";
+import { Markdown } from "./Markdown";
 import type { Send } from "./WorkForm";
 
 type Entry = Project["history"][number];
@@ -168,7 +169,7 @@ export function Knowledge({
               </button>
             </div>
             <h2>{doc.title}</h2>
-            <p>{doc.body}</p>
+            <Markdown text={doc.body} />
             <Source entry={history.find((e) => e.revision === doc.source)} />
             <h3>Document activity</h3>
             {history
@@ -189,7 +190,7 @@ export function Knowledge({
                       <b>
                         v{revision} · {w.document.title}
                       </b>
-                      <p>{w.document.body}</p>
+                      <Markdown text={w.document.body} />
                       <Source entry={history.find((e) => e.revision === w.document.source)} />
                     </article>
                   ),

@@ -18,6 +18,7 @@ import {
   viewRows,
 } from "../../packages/core/table";
 import { demo } from "./catalog";
+import { Markdown } from "./Markdown";
 import { Config, Mark } from "./Settings";
 
 /** How often one visible row's locations are checked again (ADR 0031). */
@@ -552,7 +553,7 @@ function Peek({
           <X size={16} />
         </button>
       </div>
-      <p>{p.brief || "No brief yet."}</p>
+      {p.brief ? <Markdown className="brief" text={p.brief} /> : <p>No brief yet.</p>}
       <h3>Next action</h3>
       <p>
         {row.next

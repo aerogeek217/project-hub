@@ -18,6 +18,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { SessionsPanel, useHolds } from "./Harness";
+import { Markdown } from "./Markdown";
 import { Config, Mark } from "./Settings";
 import { messages } from "./Workspace";
 
@@ -562,10 +563,14 @@ export function FocusView({
               <Mark rows={prefs.statuses} id={project.status} />
             </span>
           </small>
-          <p>{project.brief || "No status brief yet."}</p>
+          {project.brief ? (
+            <Markdown className="brief" text={project.brief} />
+          ) : (
+            <p>No status brief yet.</p>
+          )}
           {project.nextAction && (
             <p>
-              <b>Next action</b> {project.nextAction}
+              <b>Next action</b> <Markdown inline text={project.nextAction} />
             </p>
           )}
         </div>

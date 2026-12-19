@@ -3,6 +3,7 @@ import type { PlanningEntry, Proposal, Turn } from "../../packages/contracts/pla
 import { topics } from "../../packages/contracts/planning";
 import { conversation, definitions, preview } from "../../packages/core/planning";
 import type { SavePlan } from "./Library";
+import { Markdown } from "./Markdown";
 import { Promotion } from "./Promotion";
 
 const starters = [
@@ -174,7 +175,7 @@ function Thread({
           {alternatives.map((a, i) => (
             <article key={i}>
               <b>Option {i + 1}</b>
-              <p>{a.text}</p>
+              <Markdown text={a.text} />
               <small>{a.source}</small>
             </article>
           ))}

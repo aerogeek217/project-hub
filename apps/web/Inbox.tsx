@@ -17,6 +17,7 @@ import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { fieldsOf } from "../../packages/core/control";
 import { localDay } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
+import { Markdown } from "./Markdown";
 import { Config } from "./Settings";
 
 export const inboxTabs = [
@@ -447,7 +448,11 @@ export function Inbox({
                     <dd>{current.note.size.toLocaleString()} bytes</dd>
                   </dl>
                   <h3>Note text</h3>
-                  <pre className="inbox-request">{current.note.text || "Empty note."}</pre>
+                  {current.note.text ? (
+                    <Markdown className="inbox-note" text={current.note.text} />
+                  ) : (
+                    <p>Empty note.</p>
+                  )}
                   <p className="hint">
                     Accept records it as a labelled{" "}
                     {current.note.key ? "comment on the item" : "new issue"}. Both move the file to
@@ -463,7 +468,11 @@ export function Inbox({
                     <dt>Status</dt>
                     <dd>{display(prefs.statuses, current.project.status)}</dd>
                   </dl>
-                  {current.project.nextAction && <p>Next action: {current.project.nextAction}</p>}
+                  {current.project.nextAction && (
+                    <p>
+                      Next action: <Markdown inline text={current.project.nextAction} />
+                    </p>
+                  )}
                   {current.project.resumeConditions && (
                     <p>Resume when: {current.project.resumeConditions}</p>
                   )}
