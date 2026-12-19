@@ -121,6 +121,8 @@ test("the queue lists open dispatched items oldest first within the grant's scop
     const other = add(a, "Other agent");
     const done = add(a, "Finished");
     act(b, dispatchAction(item(b, first), "Builder"));
+    // Oldest first needs distinct times; a fast machine can dispatch both in one millisecond.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     act(a, dispatchAction(item(a, second), "Builder"));
     act(a, dispatchAction(item(a, other), "Reviewer"));
     act(a, dispatchAction(item(a, done), "Builder"));
@@ -130,6 +132,7 @@ test("the queue lists open dispatched items oldest first within the grant's scop
     expect(all[0]).toMatchObject({ project: "Beta", stage: "To do", mine: false, blocked: 0 });
     expect(queueFor([fresh(a)], "Builder", "c1").map((r) => r.id)).toEqual([second]);
     // Reassigning removes an item from the old queue and dates it from the new dispatch.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     act(a, dispatchAction(item(a, second), "Reviewer"));
     expect(queueFor([fresh(a)], "Builder", "c1")).toEqual([]);
     expect(queueFor([fresh(a)], "Reviewer", "c1").map((r) => r.title)).toEqual([
