@@ -1,6 +1,6 @@
 import { type Project, project } from "../contracts";
 import type { DocumentEntry, Item, WorkCommand, WorkEvent } from "../contracts/work";
-import { Conflict, details } from "./index";
+import { by, Conflict, details } from "./index";
 
 export class WorkError extends Error {
   constructor(public reason: "cycle" | "blocked" | "claimed" | "expired" | "invalid") {
@@ -148,13 +148,14 @@ function update(
   validate(item, items);
   return { type: a.type, item, note: "note" in a ? a.note : undefined };
 }
-export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Date) {
+/** `agent` names the agent that made the change; without it the owner did (B47). */
+export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Date, agent?: string) {
   if (cmd.projectId !== p.id || cmd.expectedRevision !== p.revision) throw new Conflict();
   const work = update(p, cmd, client, now);
   const before = details(p);
   const after = work.type === "snooze" ? { ...before, revisitDate: work.date } : before;
   const revision = p.revision + 1;
-  const entry = { actor: "Owner", at: now.toISOString(), before, after, work, revision };
+  const entry = { ...by(agent), at: now.toISOString(), before, after, work, revision };
   return project.parse({ ...p, ...after, revision, history: [...p.history, entry] });
 }
 

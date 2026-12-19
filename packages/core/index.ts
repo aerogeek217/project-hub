@@ -74,17 +74,26 @@ export class Conflict extends Error {
     super("Conflict");
   }
 }
+/** History attribution: the named agent, or the owner (B47). */
+export function by(agent?: string) {
+  return agent ? { actor: "Agent" as const, agent } : { actor: "Owner" as const };
+}
+/** How the app shows who made a history entry. */
+export function author(entry: { actor: string; agent?: string }) {
+  return entry.agent ? `${entry.agent} (agent)` : entry.actor;
+}
 export function applyChange(
   existing: Project | undefined,
   command: Change,
   newId: string,
   at: string,
+  agent?: string,
 ): Project {
   if (existing?.id !== command.id || (existing?.revision ?? 0) !== command.expectedRevision)
     throw new Conflict();
   const revision = command.expectedRevision + 1;
   const before = existing ? details(existing) : null;
-  const item = { revision, at, actor: "Owner", before, after: command.fields };
+  const item = { revision, at, ...by(agent), before, after: command.fields };
   return project.parse({
     ...command.fields,
     locations: existing?.locations ?? [],

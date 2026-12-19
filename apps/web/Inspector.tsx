@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import { author } from "../../packages/core";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
@@ -310,13 +311,14 @@ export function Inspector({
         .slice()
         .reverse()
         .map(
-          ({ at, work, revision }) =>
+          ({ at, work, revision, actor, agent }) =>
             work &&
             "item" in work &&
             work.item.id === id && (
               <article key={revision}>
                 <small>
-                  v{revision} · {work.type} · {new Date(at).toLocaleString()}
+                  v{revision} · {work.type} · {author({ actor, agent })} ·{" "}
+                  {new Date(at).toLocaleString()}
                 </small>
                 <p>
                   <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} /> ·{" "}

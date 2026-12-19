@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { change, coverKey } from "../../packages/contracts";
+import { change, coverKey, type Project } from "../../packages/contracts";
 import {
   type Access,
   type AccessState,
@@ -23,9 +23,10 @@ import { preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, list } from "../../packages/core";
-import { dispatch, type Owner } from "../../packages/core/clients";
+import { dispatch, keyOf, type Owner } from "../../packages/core/clients";
 import { Gate } from "../../packages/core/inbox";
 import { parseKey } from "../../packages/core/keys";
+import { workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 
 /**
@@ -76,6 +77,40 @@ export type Caller = {
   held?: { decision: "denied" | "expired" | "paused"; comment?: string };
 };
 export type Handler = (caller: Caller, ...args: unknown[]) => unknown;
+/** The agent a desktop write is attributed to; the owner's own calls have none (B47). */
+export function agentName(caller: Caller) {
+  return caller.client ? (caller.name ?? "Agent") : undefined;
+}
+/**
+ * An agent gets a summary of the project it changed and the item it touched,
+ * not the whole project and its history; `project` reads the rest (B47).
+ */
+function compact(result: unknown, itemId?: string) {
+  const p = field(result, "project");
+  if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
+  const changed = p as Project;
+  const item = itemId ? workspace(changed).items.get(itemId) : undefined;
+  return {
+    ...(result as object),
+    project: {
+      id: changed.id,
+      title: changed.title,
+      key: changed.key,
+      revision: changed.revision,
+    },
+    ...(item && itemId
+      ? {
+          item: {
+            id: itemId,
+            key: keyOf(changed, itemId),
+            title: item.title,
+            stage: item.stage,
+            lane: item.lane,
+          },
+        }
+      : {}),
+  };
+}
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
 type Approval = Extract<Access, { type: "grant" | "session" }>;
 /** A remembered app's lasting identity and grant (ADR 0038). */
@@ -342,7 +377,14 @@ export class Sessions {
         !(method === "preferences" && value === undefined)
       )
         this.changes++;
-      return { ok: true, requestId, result };
+      const cmd = method === "work" ? workCommand.parse(data) : undefined;
+      const touched =
+        cmd && "id" in cmd.action && typeof cmd.action.id === "string"
+          ? cmd.action.id
+          : cmd?.action.type === "create"
+            ? cmd.requestId
+            : undefined;
+      return { ok: true, requestId, result: compact(result, touched) };
     } catch (e) {
       return fail(e instanceof z.ZodError ? "invalid" : "unavailable");
     } finally {

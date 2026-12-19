@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { type DocumentEntry, topics } from "../../packages/contracts/work";
+import { author } from "../../packages/core";
 import { Markdown } from "./Markdown";
 import type { Send } from "./WorkForm";
 
@@ -27,7 +28,7 @@ function Source({ entry }: { entry?: Entry }) {
         Source · v{entry.revision} · {summary(entry)}
       </summary>
       <small>
-        {entry.actor} · {new Date(entry.at).toLocaleString()}
+        {author(entry)} · {new Date(entry.at).toLocaleString()}
       </small>
       <p>
         {w?.type === "document"
@@ -176,7 +177,7 @@ export function Knowledge({
               .filter((e) => e.work?.type === "document" && e.work.document.id === doc.id)
               .map((e) => (
                 <p key={e.revision}>
-                  v{e.revision} · {e.actor} · {new Date(e.at).toLocaleString()}
+                  v{e.revision} · {author(e)} · {new Date(e.at).toLocaleString()}
                 </p>
               ))}
             <details>

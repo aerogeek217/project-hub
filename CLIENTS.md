@@ -33,7 +33,7 @@ Both transports use the same tools. The following commands require full access. 
 | projects | Optional offset | Up to 50 summaries and next offset |
 | project | projectId | Project, linked locations, notes and history |
 | schema | method | JSON schema for the method's input, or null for no input |
-| desktop | method, input when required, optional jpeg for save | Desktop command result or a failure code |
+| desktop | method, input when required, optional jpeg for save | Desktop command result or a failure code. A result that changed a project carries only its ID, title, key and revision, and a `work` result also carries the touched item. Use `project` for the rest. |
 
 A desktop command that needs a native confirmation, such as a folder move or a file check, waits in the owner's **Inbox** instead of prompting at once. Keep the call open for up to ten minutes. If the owner approves and confirms, it returns the command result. Otherwise it fails with `denied`, which may carry the owner's `comment`, `cancelled`, or `expired` when nobody decided in time. If the grant is revoked or Hub exits while it waits, the connection closes and the client reports `unavailable`. The CLI exits with code 5 for `denied`, `cancelled` and `expired`. See [ADR 0032](docs/adr/0032-owner-inbox.md).
 
@@ -45,7 +45,7 @@ For example, read settings before preparing a project edit.
 '{"projectId":"PROJECT-ID"}' | node $client project
 ```
 
-Use `schema` before `desktop`. The method names are `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `operate`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `launch`, `shortcut` and `backup`. Examples include saving a knowledge document through work, reviewing a workflow through operate, and proposing a move through destinations. Preserve all existing project fields when saving an edit. Supply the latest revisions and a fresh UUID inside input for commands requiring requestId. The outer requestId identifies the call. It does not make an arbitrary desktop action safe to replay.
+Use `schema` before `desktop`. The method names are `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `operate`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `launch`, `shortcut` and `backup`. Examples include saving a knowledge document through work, reviewing a workflow through operate, and proposing a move through destinations. Preserve all existing project fields when saving an edit: read them with `project` first. History records writes through `work`, `save` and the issue tools under the agent's name, shown as "name (agent)" (ADR 0041). Supply the latest revisions and a fresh UUID inside input for commands requiring requestId. The outer requestId identifies the call. It does not make an arbitrary desktop action safe to replay.
 
 Each agent has its own scan selection and lease identity. Hub still requires native pickers and the normal confirmations, including for imports, moves, external launches and paid requests. Agents cannot grant access, confirm prompts, retrieve saved keys or run arbitrary filesystem commands. After a timeout or revocation inspect current state before attempting any more work.
 

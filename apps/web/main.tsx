@@ -71,7 +71,7 @@ import { Boxes, Columns3, Database, LayoutGrid, List, Plus, Search } from "lucid
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
-import { type Facets, indexPortfolio } from "../../packages/core";
+import { author, type Facets, indexPortfolio } from "../../packages/core";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { Artwork } from "./Artwork";
@@ -257,7 +257,7 @@ function Detail({
                   .map((item) => (
                     <article key={item.revision}>
                       <small>
-                        {item.actor} · {new Date(item.at).toLocaleString()} · v{item.revision}
+                        {author(item)} · {new Date(item.at).toLocaleString()} · v{item.revision}
                       </small>
                       {item.github !== undefined && (
                         <p>{item.github ? `GitHub · ${item.github.repo}` : "GitHub unlinked"}</p>

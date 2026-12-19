@@ -8,7 +8,8 @@ import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { WorkError, workspace } from "./work";
 export interface Owner {
   get(id: string): Project | undefined;
-  work(input: unknown, client: string): Project;
+  /** `agent` names the agent the history entry is attributed to (B47). */
+  work(input: unknown, client: string, agent?: string): Project;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
@@ -33,7 +34,7 @@ export function resolveItem(db: Owner, projectId: string, ref: string) {
   if (!id) throw new Unresolved();
   return id;
 }
-function keyOf(p: Project | undefined, id: string) {
+export function keyOf(p: Project | undefined, id: string) {
   return formatKey(p?.key, p ? itemNumbers(p).get(id) : undefined, id);
 }
 export function dispatch(db: Owner, grant: Grant, input: unknown) {
@@ -78,7 +79,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         },
         creator,
       };
-      const updated = db.work({ projectId, requestId, expectedRevision, action }, client);
+      const updated = db.work(
+        { projectId, requestId, expectedRevision, action },
+        client,
+        creator.name,
+      );
       return {
         ok: true,
         requestId,
@@ -96,7 +101,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         creator,
         suggest: true,
       };
-      const updated = db.work({ projectId, requestId, expectedRevision, action }, client);
+      const updated = db.work(
+        { projectId, requestId, expectedRevision, action },
+        client,
+        creator.name,
+      );
       return {
         ok: true,
         requestId,
@@ -184,7 +193,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     else
       action =
         operation === "claim" ? { type: "claim", id, worker: creator } : { type: "release", id };
-    const result = db.work({ projectId, requestId, expectedRevision, action }, client);
+    const result = db.work(
+      { projectId, requestId, expectedRevision, action },
+      client,
+      creator.name,
+    );
     return { ok: true, requestId, id, key: keyOf(result, id), revision: result.revision };
   } catch (error) {
     if (error instanceof Unresolved) return fail("unavailable");

@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v16
+## Implemented schema v17
+
+Schema 17 changes no tables. A history entry's `actor` may be `Agent`, with an `agent` name of 1–80 characters taken from the grant or session that made it. The name is present exactly when the actor is `Agent`. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–16 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0041](docs/adr/0041-agent-attribution-and-compact-replies.md).
+
+## Schema v16
 
 Schema 16 changes no tables. Work items gain optional `creator` (the agent that created them) and `suggestion` (open, accepted or dismissed), and history gains accept, dismiss and order events. An order event holds the Next up item IDs the owner arranged. The version bump makes older binaries refuse this history instead of misreading it. Upgrade backs up schemas 1–15 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. Changes after the snapshot stay only in the retained profile. See [ADR 0027](docs/adr/0027-focus-view.md).
 

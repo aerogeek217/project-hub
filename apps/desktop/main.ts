@@ -39,7 +39,7 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
-import { ask, type Caller, type Handler, Sessions } from "./agents";
+import { agentName, ask, type Caller, type Handler, Sessions } from "./agents";
 import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
@@ -467,7 +467,10 @@ app
       const input = workCommand.safeParse(args[0]);
       if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
       try {
-        return { ok: true, project: store.work(input.data, event.client ?? "desktop-owner") };
+        return {
+          ok: true,
+          project: store.work(input.data, event.client ?? "desktop-owner", agentName(event)),
+        };
       } catch (e) {
         return {
           ok: false,
@@ -486,7 +489,7 @@ app
       )
         return { ok: false, reason: "invalid" };
       try {
-        return { ok: true, project: store.save(parsed.data, args[1]) };
+        return { ok: true, project: store.save(parsed.data, args[1], agentName(event)) };
       } catch (error) {
         return {
           ok: false,
