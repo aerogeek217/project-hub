@@ -28,6 +28,7 @@ import {
 } from "../../packages/contracts/planning";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyChange, Conflict } from "../../packages/core";
+import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/core/keys";
 import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, preparePlan, replayPlan } from "../../packages/core/planning";
@@ -129,11 +130,14 @@ export async function storePlan(entries: PlanningEntry[], action: Action): Promi
 export async function load(): Promise<Project[]> {
   if (!demo) return snapshot.parse(await window.portfolio?.list()).projects;
   // Older demo fixtures had no initial revision to cite.
-  return readDemo().projects.map((p) => {
+  const projects = readDemo().projects.map((p) => {
     if (p.history.length || p.revision !== 1) return p;
     const sample = samples.find((row) => row.id === p.id);
     return sample ? { ...p, history: sample.history } : p;
   });
+  // Like the schema 15 upgrade, give older demo projects prefixes in creation order.
+  // Reading stays read-only: the next write stores them.
+  return projects.every((p) => p.key) ? projects : assignPrefixes(projects);
 }
 export async function coverData(id: string, digest: string) {
   return demo ? localStorage.getItem(`hub.cover.${digest}`) : window.portfolio?.cover(id, digest);
@@ -142,9 +146,16 @@ export async function submit(command: Change, jpeg?: string) {
   if (!demo) return result.parse(await window.portfolio?.save(command, jpeg));
   const projects = await load();
   try {
+    const existing = projects.find((p) => p.id === command.id);
+    const taken = takenPrefixes(projects, command.id);
+    const key =
+      command.fields.key ??
+      existing?.key ??
+      suggestPrefix(command.fields.title, (k) => taken.has(k));
+    if (taken.has(key)) return { ok: false, reason: "taken" } as const;
     const project = applyChange(
-      projects.find((p) => p.id === command.id),
-      command,
+      existing,
+      { ...command, fields: { ...command.fields, key } },
       crypto.randomUUID(),
       new Date().toISOString(),
     );

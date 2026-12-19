@@ -45,7 +45,7 @@ Open **Settings** to customize statuses, priorities, labels, issue types, stages
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 
-Open a project to use **Tools & runs** for local tools and workflow approvals, or **Draft a brief or next action** to preview text from selected notes offline. Close with the X, Escape or a click outside the window.
+Open a project to see its areas, what is in work, who holds it and what waits on you. Use **Tools & runs** for local tools and workflow approvals, or **Details** to edit the project and **Draft a brief or next action** from selected notes offline. Close with the X, Escape or a click outside the window.
 
 ![Project overview with close button and drafting controls](docs/screenshots/overview.png)
 

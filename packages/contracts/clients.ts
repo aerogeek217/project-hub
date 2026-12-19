@@ -1,18 +1,26 @@
 import { z } from "zod";
 
 const id = z.uuid();
-const write = { id, expectedRevision: z.number().int().positive() };
+/** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
+const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)]);
+const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
   standard: z.strictObject({}),
-  inspect: z.strictObject({ id }),
+  inspect: z.strictObject({ id: ref }),
   issue: z.strictObject({
     expectedRevision: write.expectedRevision,
     title: z.string().trim().min(1).max(160),
     scope: note,
     acceptance: note,
-    dependencies: id.array().max(64),
+    dependencies: ref.array().max(64),
+  }),
+  /** Suggest an idea for the owner to accept or dismiss (ADR 0027). */
+  idea: z.strictObject({
+    expectedRevision: write.expectedRevision,
+    title: z.string().trim().min(1).max(160),
+    note: note.optional(),
   }),
   claim: z.strictObject(write),
   progress: z.strictObject({ ...write, note }),
@@ -24,7 +32,11 @@ export const operations = {
     kind: z.enum(["Agent", "Human"]),
   }),
   release: z.strictObject(write),
+  /** Open items the owner dispatched to this agent, oldest first (ADR 0033). Read-only. */
+  queue: z.strictObject({}),
 };
+/** Operations that change nothing; they stay answered while agents are paused. */
+export const reads = new Set<string>(["list", "standard", "inspect", "queue"]);
 export const envelope = z.strictObject({
   schemaVersion: z.literal(1),
   requestId: id,
@@ -79,10 +91,12 @@ export const access = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("grant"), name, projectId, write: z.boolean() }),
   z.strictObject({ type: z.literal("revoke"), id: id.optional() }),
   z.strictObject({ type: z.literal("status") }),
+  /** Pause or resume every agent's writes and held requests (ADR 0033). */
+  z.strictObject({ type: z.literal("pause"), paused: z.boolean() }),
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
-export type Grant = { projectId: string; write: boolean; client: string };
+export type Grant = { projectId: string; write: boolean; client: string; name?: string };
 export type SessionInfo = { id: string; name: string; started: number; scope?: Permission };
 export type Activity = {
   id: string;
@@ -90,11 +104,21 @@ export type Activity = {
   action: string;
   project?: string;
   started: number;
-  status: "Running" | "Completed" | "Denied" | "Cancelled" | "Failed" | "Revoked";
+  status:
+    | "Running"
+    | "Completed"
+    | "Denied"
+    | "Cancelled"
+    | "Failed"
+    | "Revoked"
+    | "Expired"
+    | "Paused";
 };
 export type AccessState = {
   grants: SessionInfo[];
   events: Activity[];
   changes: number;
   script?: string;
+  /** Agents may read but not write until the owner resumes. */
+  paused?: boolean;
 };

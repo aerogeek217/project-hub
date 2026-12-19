@@ -11,7 +11,7 @@ export function workspace(p: Project) {
   const items = new Map<string, Item>();
   const documents = new Map<string, DocumentEntry>();
   for (const { work } of p.history) {
-    if (!work || work.type === "snooze") continue;
+    if (!work || work.type === "snooze" || work.type === "order") continue;
     if (work.type === "document") documents.set(work.document.id, work.document);
     else items.set(work.item.id, work.item);
   }
@@ -62,6 +62,10 @@ function update(
   const { items, documents } = workspace(p);
   const revision = p.revision + 1;
   if (a.type === "snooze") return a;
+  if (a.type === "order") {
+    if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
+    return a;
+  }
   if (a.type === "document") {
     if (
       a.fields.source > p.revision ||
@@ -72,7 +76,15 @@ function update(
     return { type: a.type, document: { ...a.fields, id: a.id ?? requestId, revision } };
   }
   if (a.type === "create") {
-    const item = { ...a.fields, id: requestId, revision, lease: null };
+    const item = {
+      ...a.fields,
+      id: requestId,
+      revision,
+      lease: null,
+      ...(a.creator ? { creator: a.creator } : {}),
+      // An agent idea starts in Later and counts only once the owner accepts it.
+      ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
+    };
     validate(item, items);
     return { type: a.type, item };
   }
@@ -97,6 +109,19 @@ function update(
         throw new WorkError("claimed");
       Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, a.fields);
       if (item.stage === "Done" || item.stage === "To do") item.lease = null;
+      break;
+    case "accept":
+      // Accept an open idea into Next, or restore a dismissed item where it was.
+      if (current.suggestion === "open") item.lane = "Next";
+      else if (current.suggestion !== "dismissed") throw new WorkError("invalid");
+      item.suggestion = "accepted";
+      break;
+    case "dismiss":
+      // Keep the item and its history, hidden from Focus and Plan.
+      if (current.stage !== "To do" || current.suggestion === "dismissed")
+        throw new WorkError("invalid");
+      item.suggestion = "dismissed";
+      item.lease = null;
       break;
     case "claim":
       if (active) throw new WorkError("claimed");

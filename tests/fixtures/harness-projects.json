@@ -1,0 +1,225 @@
+{
+  "version": 2,
+  "projects": [
+    {
+      "key": "PS",
+      "title": "Pocket Synth",
+      "status": "Planned",
+      "priority": "Normal",
+      "categories": [],
+      "tags": [],
+      "brief": "",
+      "nextAction": "",
+      "resumeConditions": "",
+      "revisitDate": null,
+      "locations": [],
+      "id": "bafbac37-1dd7-419d-94a2-ecc2f7683128",
+      "revision": 3,
+      "history": [
+        {
+          "revision": 1,
+          "at": "2026-12-18T03:20:24.003Z",
+          "actor": "Owner",
+          "before": null,
+          "after": {
+            "key": "PS",
+            "title": "Pocket Synth",
+            "status": "Planned",
+            "priority": "Normal",
+            "categories": [],
+            "tags": [],
+            "brief": "",
+            "nextAction": "",
+            "resumeConditions": "",
+            "revisitDate": null
+          }
+        },
+        {
+          "revision": 2,
+          "at": "2026-12-18T03:20:24.010Z",
+          "work": {
+            "type": "create",
+            "item": {
+              "kind": "Epic",
+              "title": "Audio",
+              "description": "",
+              "parent": null,
+              "milestone": null,
+              "dependencies": [],
+              "lane": "Now",
+              "stage": "To do",
+              "start": null,
+              "due": null,
+              "assignee": null,
+              "worker": null,
+              "reviewer": null,
+              "id": "f46e8d08-8305-4c24-8419-e8b5910d9223",
+              "revision": 2,
+              "lease": null
+            }
+          },
+          "actor": "Owner",
+          "before": {
+            "key": "PS",
+            "title": "Pocket Synth",
+            "status": "Planned",
+            "priority": "Normal",
+            "categories": [],
+            "tags": [],
+            "brief": "",
+            "nextAction": "",
+            "resumeConditions": "",
+            "revisitDate": null
+          },
+          "after": {
+            "key": "PS",
+            "title": "Pocket Synth",
+            "status": "Planned",
+            "priority": "Normal",
+            "categories": [],
+            "tags": [],
+            "brief": "",
+            "nextAction": "",
+            "resumeConditions": "",
+            "revisitDate": null
+          }
+        },
+        {
+          "revision": 3,
+          "at": "2026-12-18T03:20:24.016Z",
+          "work": {
+            "type": "create",
+            "item": {
+              "kind": "Issue",
+              "title": "Filter sweep",
+              "description": "",
+              "parent": "f46e8d08-8305-4c24-8419-e8b5910d9223",
+              "milestone": null,
+              "dependencies": [],
+              "lane": "Now",
+              "stage": "To do",
+              "start": null,
+              "due": null,
+              "assignee": null,
+              "worker": null,
+              "reviewer": null,
+              "id": "8cdfb765-55cd-47e2-9cd9-3801920bf149",
+              "revision": 3,
+              "lease": null
+            }
+          },
+          "actor": "Owner",
+          "before": {
+            "key": "PS",
+            "title": "Pocket Synth",
+            "status": "Planned",
+            "priority": "Normal",
+            "categories": [],
+            "tags": [],
+            "brief": "",
+            "nextAction": "",
+            "resumeConditions": "",
+            "revisitDate": null
+          },
+          "after": {
+            "key": "PS",
+            "title": "Pocket Synth",
+            "status": "Planned",
+            "priority": "Normal",
+            "categories": [],
+            "tags": [],
+            "brief": "",
+            "nextAction": "",
+            "resumeConditions": "",
+            "revisitDate": null
+          }
+        }
+      ]
+    },
+    {
+      "key": "FDL",
+      "title": "Fold Desk Lamp",
+      "status": "Planned",
+      "priority": "Normal",
+      "categories": [],
+      "tags": [],
+      "brief": "",
+      "nextAction": "",
+      "resumeConditions": "",
+      "revisitDate": null,
+      "locations": [],
+      "id": "e8785c82-2b31-486e-bc6a-e1382190e8d6",
+      "revision": 2,
+      "history": [
+        {
+          "revision": 1,
+          "at": "2026-12-18T03:20:24.017Z",
+          "actor": "Owner",
+          "before": null,
+          "after": {
+            "key": "FDL",
+            "title": "Fold Desk Lamp",
+            "status": "Planned",
+            "priority": "Normal",
+            "categories": [],
+            "tags": [],
+            "brief": "",
+            "nextAction": "",
+            "resumeConditions": "",
+            "revisitDate": null
+          }
+        },
+        {
+          "revision": 2,
+          "at": "2026-12-18T03:20:24.018Z",
+          "work": {
+            "type": "create",
+            "item": {
+              "kind": "Issue",
+              "title": "Hinge",
+              "description": "",
+              "parent": null,
+              "milestone": null,
+              "dependencies": [],
+              "lane": "Now",
+              "stage": "To do",
+              "start": null,
+              "due": null,
+              "assignee": null,
+              "worker": null,
+              "reviewer": null,
+              "id": "fc633a12-b959-4419-b3c4-4e215132d612",
+              "revision": 2,
+              "lease": null
+            }
+          },
+          "actor": "Owner",
+          "before": {
+            "key": "FDL",
+            "title": "Fold Desk Lamp",
+            "status": "Planned",
+            "priority": "Normal",
+            "categories": [],
+            "tags": [],
+            "brief": "",
+            "nextAction": "",
+            "resumeConditions": "",
+            "revisitDate": null
+          },
+          "after": {
+            "key": "FDL",
+            "title": "Fold Desk Lamp",
+            "status": "Planned",
+            "priority": "Normal",
+            "categories": [],
+            "tags": [],
+            "brief": "",
+            "nextAction": "",
+            "resumeConditions": "",
+            "revisitDate": null
+          }
+        }
+      ]
+    }
+  ]
+}

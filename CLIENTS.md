@@ -15,7 +15,7 @@ Set-Clipboard -Value ''
 '{}' | node $client projects
 ```
 
-The CLI takes an operation and one line of UTF-8 JSON on stdin. With full access, take the desired project ID from `projects`. With limited access skip that call and omit projectId. To claim an issue supply its UUID and the latest project revision from `list`.
+The CLI takes an operation and one line of UTF-8 JSON on stdin. With full access, take the desired project ID from `projects`. With limited access skip that call and omit projectId. To claim an issue supply its UUID or its key, such as `PS-12`, and the latest project revision from `list`. Keys resolve inside your grant's project, and earlier prefixes keep working after a rename. An unknown key and a key from another project both return `unavailable`. With full access a key alone selects its project. Replies include both `id` and `key`.
 
 ```powershell
 @{projectId='PROJECT-ID'} | ConvertTo-Json -Compress | node $client list
@@ -34,6 +34,8 @@ Both transports use the same tools. The following commands require full access. 
 | project | projectId | Project, linked locations, notes and history |
 | schema | method | JSON schema for the method's input, or null for no input |
 | desktop | method, input when required, optional jpeg for save | Desktop command result or a failure code |
+
+A desktop command that needs a native confirmation, such as a folder move or a file check, waits in the owner's **Inbox** instead of prompting at once. Keep the call open for up to ten minutes. If the owner approves and confirms, it returns the command result. Otherwise it fails with `denied`, which may carry the owner's `comment`, `cancelled`, or `expired` when nobody decided in time. If the grant is revoked or Hub exits while it waits, the connection closes and the client reports `unavailable`. The CLI exits with code 5 for `denied`, `cancelled` and `expired`. See [ADR 0032](docs/adr/0032-owner-inbox.md).
 
 For example, read settings before preparing a project edit.
 
@@ -75,12 +77,14 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 |---|---|---|
 | standard | None | Read rules before work |
 | list | Optional offset | Check project revision and dependencies |
-| inspect | id | Read scope, acceptance and recent activity |
-| issue | expectedRevision, title, scope, acceptance, dependencies | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. |
+| inspect | id or key | Read scope, acceptance and recent activity |
+| idea | expectedRevision, title, note (optional) | Suggest an idea. It waits in the owner's Ideas until accepted or dismissed and never counts as planned before that. The request UUID becomes its ID and the reply includes its key. |
+| issue | expectedRevision, title, scope, acceptance, dependencies | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. The reply includes its key. Dependencies accept IDs or keys. |
 | claim | expectedRevision, id | Obtain a 30-minute lease before work |
 | progress | expectedRevision, id, note | Record changes, checks, blockers and next action |
 | review | expectedRevision, id, note, evidence, verification, remaining | Submit findings, a commit or artifact reference, results including skipped checks, and residual risk |
 | handoff | expectedRevision, id, kind, recipient, note | Give the next worker context and release |
 | release | expectedRevision, id | End the lease after review or before stopping |
+| queue | None (full access may pass projectId) | Read the open items the owner dispatched to you, oldest first, with project, revision, key, stage, lane, open blockers and lease. Claim one before working on it. An older Hub answers `invalid`. |
 
-Only close issues when the owner delegates closure through a full-access session. Standard, list and inspect may omit requestId. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.
+Only close issues when the owner delegates closure through a full-access session. Standard, list, inspect and queue may omit requestId. While the owner has paused agents, reads still work and every write or confirmation request fails with `paused` (CLI exit code 5); wait and retry later with the same inputs. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.

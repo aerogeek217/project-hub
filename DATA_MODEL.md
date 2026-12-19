@@ -1,6 +1,12 @@
 # Data model
 
-## Implemented schema v14
+## Implemented schema v16
+
+Schema 16 changes no tables. Work items gain optional `creator` (the agent that created them) and `suggestion` (open, accepted or dismissed), and history gains accept, dismiss and order events. An order event holds the Next up item IDs the owner arranged. The version bump makes older binaries refuse this history instead of misreading it. Upgrade backs up schemas 1–15 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. Changes after the snapshot stay only in the retained profile. See [ADR 0027](docs/adr/0027-focus-view.md).
+
+## Schema v15
+
+Schema 15 adds `project_key(key, projectId, current)` with the upper-case prefix as primary key and at most one current row per project. Retired prefixes stay as rows with current 0, so earlier keys keep resolving and no other project can take them. Upgrade backs up schemas 1–14, then assigns prefixes to existing projects in creation order from their titles' initials. Project fields gain an optional `key`. A change records it in history like other fields, and a save that omits it keeps the current prefix. Item numbers are not stored: an item's number is its position among the project's item create events. Exports add keys.json with current and retired prefixes. See [ADR 0029](docs/adr/0029-issue-keys.md).
 
 Schema 14 converts project status mappings to completion flags and keeps retired names for history. Upgrade backs up schemas 1–13. See [ADR 0021](docs/adr/0021-flexible-definitions.md).
 
@@ -50,5 +56,9 @@ Use opaque immutable IDs, integer revisions, UTC instants and separate local cal
 Create consistent SQLite snapshots using the backup API, collect referenced immutable blobs and write a versioned checksum manifest last. Keep originals outside the archive unless separately requested. Stage restore in a new directory, reject traversal, links, excessive sizes and missing hashes. Run integrity and reference checks, migrate the copy, then switch with rollback retained. Report missing external paths for manual relinking. Human-readable Markdown complements lossless versioned JSON and managed blobs. Neither export includes secrets or executable grants.
 
 ## Project destinations
+
+Harness sessions (ADR 0028) change no schema. The desktop profile stores harness-v1.json with the enabled flag and port and harness-links-v1.json with manual links from an Agent Lookout session ID to a project ID and optional item ID. Links are pruned when Agent Lookout answers without the session. The session snapshot stays in memory and never enters the catalog, backups, exports or logs. Delete either file to reset it.
+
+Portfolio saved views (ADR 0031) change no schema. The renderer keeps up to 50 under the browser storage key hub.views.v1, each with a name, a built-in view, a search and status, category, tag and priority filters by definition ID. They never enter the catalog, backups, exports or logs, and a stored list that fails validation reads as empty. Clear the app's browser storage to reset them. Card density (Small, Medium or Large) is kept the same way under hub.density.v1.
 
 Schema 14 is unchanged. The desktop profile stores destinations-v1.json with picked parent identities, display names and status IDs. Missing status IDs stop suggesting a destination. Free space is queried on demand. A pending-move-v1.json notice records a unique ID and both paths. A successful move reuses a relink transaction with a stable location ID and a new project revision. Restores and downgrades do not undo external file moves.

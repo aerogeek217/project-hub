@@ -1,8 +1,11 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import type { SessionView } from "../../packages/core/harness";
+import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
 import { blockedBy } from "../../packages/core/work";
+import { SessionDetails } from "./Harness";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -13,6 +16,7 @@ export function Inspector({
   select,
   send,
   edit,
+  sessions = [],
 }: {
   item: Item;
   items: Map<string, Item>;
@@ -20,6 +24,8 @@ export function Inspector({
   select: (id: string) => void;
   send: Send;
   edit: () => void;
+  /** Harness sessions linked to this item, read-only (ADR 0030). */
+  sessions?: SessionView[];
 }) {
   const prefs = useContext(Config);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -30,6 +36,12 @@ export function Inspector({
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [transfer, setTransfer] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const key = useMemo(
+    () => itemKeys(project).get(item.id) ?? item.id.slice(0, 8),
+    [project, item.id],
+  );
+  useEffect(() => setCopied(false), [item.id]);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
@@ -57,9 +69,66 @@ export function Inspector({
           Edit item
         </button>
       </div>
+      <div className="key-row">
+        <span className="key">{key}</span>
+        <button
+          type="button"
+          className="text-link"
+          onClick={() => {
+            void navigator.clipboard?.writeText(branchName(key, item.title)).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          Copy branch name
+        </button>
+        <span role="status" className="quiet">
+          {copied ? `Copied ${branchName(key, item.title)}` : ""}
+        </span>
+      </div>
       <h2 ref={heading} tabIndex={-1}>
         {item.title}
       </h2>
+      {item.suggestion === "open" || item.suggestion === "dismissed" ? (
+        <div className="suggestion-row">
+          <span>
+            {item.suggestion === "open"
+              ? `Suggested by ${item.creator?.name ?? "an agent"} · waiting for you`
+              : "Dismissed · hidden from Focus and Plan"}
+          </span>
+          <button
+            type="button"
+            className="soft"
+            onClick={() => send({ type: "accept", id: item.id })}
+          >
+            {item.suggestion === "open" ? "Accept idea" : "Restore"}
+          </button>
+          {item.suggestion === "open" && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => send({ type: "dismiss", id: item.id })}
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      ) : (
+        item.creator && (
+          <small className="quiet">
+            Created by {item.creator.name} · {item.creator.kind.toLowerCase()}
+          </small>
+        )
+      )}
+      {sessions.length > 0 && (
+        <section className="inspector-sessions" aria-label="Linked sessions">
+          <h3>{sessions.length === 1 ? "Session" : `Sessions · ${sessions.length}`}</h3>
+          {sessions.map((v) => (
+            <SessionDetails key={v.session.id} view={v} now={now} />
+          ))}
+        </section>
+      )}
       {item.description && <p>{item.description}</p>}
       <div className="pair">
         <label>

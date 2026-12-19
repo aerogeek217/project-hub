@@ -1,0 +1,57 @@
+/* Workspace shell (ADR 0031): sidebar, breadcrumb pages, header counts and palette. */
+.shell{display:grid;grid-template-columns:minmax(0,1fr)}
+.sidebar{display:none}
+@media(min-width:1100px){
+.shell[data-sidebar=shown]{grid-template-columns:252px minmax(0,1fr)}
+.shell[data-sidebar=shown] .sidebar{display:block;position:sticky;top:0;align-self:start;height:100dvh;overflow:auto;border-right:1px solid #dfe5df;background:#fbfcfb}
+.sidebar-toggle{order:0}
+}
+.sidebar nav{display:block;padding:14px 10px 30px}
+.sidebar details{margin-bottom:8px}
+.sidebar summary{cursor:pointer;font-size:11.5px;font-weight:650;letter-spacing:.4px;text-transform:uppercase;color:#5c6d67;padding:6px 8px;list-style-position:inside}
+.sidebar summary span{display:inline;font-weight:500;color:#7d8b86;margin-left:4px}
+.sidebar ul{list-style:none;margin:0;padding:0}
+.sidebar li button{display:flex;align-items:center;gap:6px;width:100%;text-align:left;background:none;border:0;border-radius:7px;padding:6px 8px;font-size:13.5px;color:#22332f;cursor:pointer}
+.sidebar li button:hover{background:#eef3f0}
+.sidebar li [aria-current=page]{background:#e2efe9;color:#0f4d3f;font-weight:600}
+.sidebar .side-title{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar .prefix{font-size:10.5px;font-weight:650;color:#5c6d67;border:1px solid #d9e0dc;border-radius:4px;padding:0 4px}
+.sidebar .open{min-width:20px;text-align:center;font-size:11px;font-weight:650;color:#155747;background:#e5efeb;border-radius:9px;padding:1px 5px}
+.sidebar.drawer{display:block;position:fixed;inset:0 auto 0 0;width:min(300px,86vw);z-index:30;overflow:auto;background:#fbfcfb;box-shadow:0 0 30px #10252140}
+.scrim{position:fixed;inset:0;z-index:29;background:#10252150;border:0;padding:0}
+.sidebar-toggle{display:inline-grid;place-items:center;padding:7px}
+header .brand{white-space:nowrap}
+.counts{display:inline-flex;gap:6px;font-size:13px;letter-spacing:0}
+.count{border-radius:14px;padding:5px 10px;background:#eef3f0;color:#34524a;font-weight:600;font-size:12.5px;white-space:nowrap}
+.count.wait{background:#fdf1df;color:#7a4600}
+.palette-button kbd,.search kbd{font:600 11px 'Inter Variable',sans-serif}
+main.paged{padding:18px 0 40px}
+.page{background:white;border:1px solid #dde2de;border-radius:10px;padding:0}
+.project-view.page{width:auto;min-height:0}
+.crumbs{display:flex;align-items:center;gap:8px;min-width:0}
+.crumbs nav{min-width:0}
+.crumbs ol{display:flex;align-items:center;flex-wrap:wrap;gap:4px;list-style:none;margin:0;padding:0;font-size:13.5px;color:#5c6d67}
+.crumbs li{display:flex;align-items:center;gap:4px;min-width:0}
+.crumbs li+li::before{content:"/";color:#a4b0ab}
+.crumbs .text-link{padding:2px;font-size:13.5px;color:#28675c}
+.crumbs h1{font-size:17px;letter-spacing:-.3px;color:#17221f;outline:none}
+.crumbs .back{display:inline-grid;place-items:center;border-radius:50%;padding:6px;background:#eef3f0}
+.crumbs .prefix{margin-left:2px;flex:none;font-size:11.5px;font-weight:650;color:#53635e;border:1px solid #d9e0dc;border-radius:5px;padding:1px 6px}
+.project-bar .crumbs{padding:6px 0 2px}
+.issues.page .studio-head .crumbs h1,.agent-panel .crumbs h1{font-size:20px}
+.agent-panel.page{max-width:760px;margin:auto}
+dialog.palette{width:min(620px,94vw);margin-top:12vh;padding:0}
+.palette-input{display:flex;align-items:center;gap:8px;border:0;border-bottom:1px solid #e1e8e4;border-radius:0;padding:12px 14px}
+.palette-input input{flex:1;min-width:0;border:0;font-size:16px}
+.palette-list{display:grid;max-height:min(420px,60dvh);overflow:auto;padding:6px}
+.palette-list button{display:flex;align-items:center;gap:10px;text-align:left;background:none;border:0;border-radius:7px;padding:9px 10px;font-size:14px;color:#22332f}
+.palette-list button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.palette-list button small{color:#6b7a76;font-size:12px}
+.palette-list [aria-selected=true]{background:#e2efe9}
+.palette-list .empty-row{padding:12px;color:#6b7a76}
+@media(max-width:650px){header .wrap .brand,header .wrap .palette-button,.crumbs .prefix{display:none}.counts .count{padding:4px 7px}main.paged{padding:10px 0 24px}.crumbs h1{font-size:15px}}
+.shell>main{margin:0 auto;min-width:0}
+.quick-as label{white-space:nowrap}
+.quick-as input{width:auto;margin:0}
+dialog.palette .palette-input{width:100%;background:none}
+dialog.palette .palette-input input{outline:none;padding:4px 0}

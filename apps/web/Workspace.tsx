@@ -1,8 +1,11 @@
 import { useContext, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
+import { holderLane, holderLanes } from "../../packages/core/harness";
+import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
+import { useSessionViews } from "./Harness";
 import { Inspector } from "./Inspector";
 import { Knowledge } from "./Knowledge";
 import { Config, Mark } from "./Settings";
@@ -44,24 +47,31 @@ export function Workspace({
   project,
   update,
   initial,
-  back,
+  selected: initialSelection,
 }: {
   project: Project;
   update: (p: Project) => void;
+  /** The project view's tab bar owns the title and switches between Work and Knowledge. */
   initial: "Work" | "Knowledge";
-  back: () => void;
+  /** Item to select on open, from Focus or Plan. */
+  selected?: string;
 }) {
   const prefs = useContext(Config);
-  const [page, setPage] = useState(initial);
+  const page = initial;
   const [view, setView] = useState("Board");
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState(initialSelection);
   const [mode, setMode] = useState<"create" | "edit">();
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { items, documents } = workspace(project);
   const list = [...items.values()];
+  const keys = itemKeys(project);
   const current = selected ? items.get(selected) : undefined;
+  const sessions = useSessionViews(project.id);
+  const [rows, setRows] = useState<"none" | "holder">("none");
+  const sessionsOf = (id: string) => sessions.filter((v) => v.link.itemId === id);
+  const withSessions = new Set(sessions.flatMap((v) => (v.link.itemId ? [v.link.itemId] : [])));
   function choose(id: string) {
     select(id);
     setError("");
@@ -92,6 +102,7 @@ export function Workspace({
         onClick={() => choose(item.id)}
       >
         <small>
+          <span className="key">{keys.get(item.id)}</span> ·{" "}
           <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} /> ·{" "}
           <Mark
             rows={view === "Board" ? prefs.lanes : prefs.stages}
@@ -104,31 +115,39 @@ export function Workspace({
         {item.assignee && <span>{item.assignee.name}</span>}
         {item.due && <small>Due {item.due}</small>}
         {!!blockers.length && <em>Blocked · {blockers.length}</em>}
+        {item.suggestion === "open" && <em>Suggested · {item.creator?.name}</em>}
+        {item.suggestion === "dismissed" && <em>Dismissed</em>}
+        {sessionsOf(item.id).map((v) => (
+          <small key={v.session.id} className={`session-chip${v.presence.needsYou ? " wait" : ""}`}>
+            {v.harness} · {v.presence.text}
+          </small>
+        ))}
       </button>
+    );
+  }
+  function columns(group: Item[]) {
+    return (
+      <div className={view === "Board" ? "columns" : "columns roadmap"}>
+        {(view === "Board" ? prefs.stages : prefs.lanes).map(({ id, name, color }) => {
+          const cards = group.filter(
+            (item) => (view === "Board" ? (item.stageId ?? item.stage) : item.lane) === id,
+          );
+          return (
+            <div className="lane" key={name}>
+              <h3>
+                <i className="dot" style={{ background: color }} />
+                {name}
+                <span>{cards.length}</span>
+              </h3>
+              {cards.map(ticket)}
+            </div>
+          );
+        })}
+      </div>
     );
   }
   return (
     <section className="work">
-      <button type="button" className="text-link" onClick={back}>
-        ← Project overview
-      </button>
-      <h2>{project.title}</h2>
-      <nav aria-label="Project workspace">
-        {(["Work", "Knowledge"] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            aria-pressed={page === tab}
-            onClick={() => {
-              setPage(tab);
-              setMode(undefined);
-              setError("");
-            }}
-          >
-            {tab}
-          </button>
-        ))}
-      </nav>
       {error && (
         <p role="alert">
           {error}{" "}
@@ -180,6 +199,18 @@ export function Workspace({
                   </button>
                 ))}
               </div>
+              {view === "Board" && (
+                <label className="rows-choice">
+                  Rows
+                  <select
+                    value={rows}
+                    onChange={(e) => setRows(e.target.value as "none" | "holder")}
+                  >
+                    <option value="none">None</option>
+                    <option value="holder">By holder</option>
+                  </select>
+                </label>
+              )}
               <button type="button" className="primary" onClick={() => setMode("create")}>
                 New item
               </button>
@@ -236,25 +267,21 @@ export function Workspace({
                       {ticket(item)}
                     </div>
                   ))
+                ) : view === "Board" && rows === "holder" ? (
+                  holderLanes.map((lane) => {
+                    const group = list.filter((i) => holderLane(i, withSessions) === lane.id);
+                    if (!group.length) return null;
+                    return (
+                      <section key={lane.id} className="swimlane" aria-label={lane.label}>
+                        <h3>
+                          {lane.label} <span>{group.length}</span>
+                        </h3>
+                        {columns(group)}
+                      </section>
+                    );
+                  })
                 ) : (
-                  <div className={view === "Board" ? "columns" : "columns roadmap"}>
-                    {(view === "Board" ? prefs.stages : prefs.lanes).map(({ id, name, color }) => {
-                      const cards = list.filter(
-                        (item) =>
-                          (view === "Board" ? (item.stageId ?? item.stage) : item.lane) === id,
-                      );
-                      return (
-                        <div className="lane" key={name}>
-                          <h3>
-                            <i className="dot" style={{ background: color }} />
-                            {name}
-                            <span>{cards.length}</span>
-                          </h3>
-                          {cards.map(ticket)}
-                        </div>
-                      );
-                    })}
-                  </div>
+                  columns(list)
                 )}
               </div>
               {current && (
@@ -270,6 +297,7 @@ export function Workspace({
                     send={send}
                     select={choose}
                     edit={() => setMode("edit")}
+                    sessions={sessionsOf(current.id)}
                   />
                 </div>
               )}

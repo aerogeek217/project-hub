@@ -1,12 +1,24 @@
-import { Settings as Gear, ListChecks } from "lucide-react";
+import { Settings as Gear, Inbox as InboxIcon, ListChecks } from "lucide-react";
 import { useContext } from "react";
+import type { HarnessSession } from "../../packages/contracts/harness";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { defaults, display, historical } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { issueStandard } from "../../packages/core/standard";
+import { Board, BulkBar, type CardActions, CardGrid, DensityPicker, useDensity } from "./Cards";
 import { AgentButton, ClientAccess, useActivity } from "./ClientAccess";
+import { ControlRoom, setPaused } from "./Control";
 import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
 import { Draft } from "./Draft";
+import { FocusView, PlanView, useFocus } from "./Focus";
+import {
+  Harness,
+  needsYouCount,
+  useHarnessSource,
+  useHoldsByProject,
+  workingCount,
+} from "./Harness";
+import { Inbox, useInbox, useOwnerRows } from "./Inbox";
 import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -15,7 +27,33 @@ import { OperationsView } from "./Operations";
 import { type Destination, Planning } from "./Planning";
 import { Queue } from "./Queue";
 import { Config, Mark, Options, Settings, settings } from "./Settings";
+import {
+  Counts,
+  type Crumb,
+  Crumbs,
+  type Page,
+  Palette,
+  type PaletteCommand,
+  type ProjectTab,
+  projectTabs,
+  Sidebar,
+  SidebarToggle,
+  useNavigation,
+  useWide,
+} from "./Shell";
 import { Shortcuts } from "./Shortcuts";
+import {
+  type Filters,
+  PeekArea,
+  PortfolioTable,
+  rowsFor,
+  SavedViews,
+  type Sort,
+  useHealth,
+  usePeek,
+  useRank,
+  ViewBar,
+} from "./Table";
 import { Watch } from "./Watches";
 import { Workspace } from "./Workspace";
 import "@fontsource-variable/inter/index.css";
@@ -23,19 +61,29 @@ import "./style.css";
 import "./work.css";
 import "./planning.css";
 import "./import.css";
-import { ArrowUpRight, Boxes, Database, LayoutGrid, List, Plus, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import "./focus.css";
+import "./shell.css";
+import "./table.css";
+import "./cards.css";
+import "./inbox.css";
+import "./control.css";
+import { Boxes, Columns3, Database, LayoutGrid, List, Plus, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
 import { type Facets, indexPortfolio } from "../../packages/core";
+import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
+import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { Artwork } from "./Artwork";
-import { demo, load, loadPlanning } from "./catalog";
+import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
 import { Locations } from "./Locations";
 
 function Detail({
   project,
-  close,
+  start,
+  back,
+  path,
   edit,
   update,
   promotion,
@@ -43,51 +91,78 @@ function Detail({
   showPlanning,
 }: {
   project: Project;
+  start: Extract<Page, { kind: "project" }>;
+  back: () => void;
+  path: Crumb[];
   agents: () => void;
   promotion?: PlanningEntry;
   showPlanning: (dest: Destination) => void;
-  close: () => void;
   edit: () => void;
   update: (item: Project) => void;
 }) {
   const prefs = useContext(Config);
-  const [page, setPage] = useState<"Work" | "Knowledge" | "Operations">();
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.setAttribute("closedby", "any");
-    ref.current?.showModal();
-  }, []);
+  const [tab, setTab] = useState<ProjectTab>(start.tab ?? "Focus");
+  const [area, setArea] = useState<string | null>(null);
+  const [item, setItem] = useState<string | undefined>(start.item);
+  const openItem = (id: string) => {
+    setItem(id);
+    setTab("Work");
+  };
+  const { waiting, sessionsWaiting } = useFocus(project);
   return (
-    <dialog
-      className={page ? "wide" : undefined}
-      ref={ref}
-      onClose={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-      aria-label={project.title}
-    >
-      <div className="project-close">
-        <button
-          type="button"
-          className="close"
-          aria-label="Close"
-          onClick={() => ref.current?.close()}
-        >
-          <X />
-        </button>
+    <section className="project-view page" aria-label={project.title}>
+      <div className="project-bar">
+        <Crumbs path={path} current={project.title} back={back}>
+          {project.key && <small className="prefix">{project.key}</small>}
+        </Crumbs>
+        <nav aria-label="Project views">
+          {projectTabs.map((t) => (
+            <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
+              {t}
+            </button>
+          ))}
+        </nav>
+        {waiting > 0 && (
+          <span className="needs">
+            {waiting} waiting on {waiting === 1 ? "a person" : "people"}
+          </span>
+        )}
+        {sessionsWaiting > 0 && (
+          <span className="needs">
+            {sessionsWaiting} {sessionsWaiting === 1 ? "session needs" : "sessions need"} you
+          </span>
+        )}
       </div>
-      {page === "Operations" ? (
-        <OperationsView update={update} project={project} back={() => setPage(undefined)} />
-      ) : page ? (
-        <Workspace
+      {tab === "Focus" ? (
+        <FocusView
           project={project}
-          initial={page}
+          area={area}
+          setArea={setArea}
           update={update}
-          back={() => setPage(undefined)}
+          openItem={openItem}
+        />
+      ) : tab === "Plan" ? (
+        <PlanView
+          project={project}
+          openItem={openItem}
+          openArea={(id) => {
+            setArea(id);
+            setTab("Focus");
+          }}
+        />
+      ) : tab === "Tools & runs" ? (
+        <OperationsView update={update} project={project} back={() => setTab("Details")} />
+      ) : tab === "Work" || tab === "Knowledge" ? (
+        <Workspace
+          key={`${tab}-${item ?? ""}`}
+          project={project}
+          initial={tab}
+          selected={tab === "Work" ? item : undefined}
+          update={update}
         />
       ) : (
         <>
-          <Artwork {...project} />
+          <Artwork id={project.id} title={project.title} cover={project.cover} />
           <section>
             <small className="classification">
               {project.categories.length
@@ -130,21 +205,6 @@ function Detail({
                 <b>Revisit</b> {project.revisitDate}
               </p>
             )}
-            <div className="actions">
-              <button type="button" onClick={() => setPage("Work")}>
-                Work
-              </button>
-              <button
-                type="button"
-                title="Validate local tools, run workflows and review results"
-                onClick={() => setPage("Operations")}
-              >
-                Tools &amp; runs
-              </button>
-              <button type="button" onClick={() => setPage("Knowledge")}>
-                Knowledge
-              </button>
-            </div>
             {promotion && promotion.action.type === "promote" && (
               <div className="actions origin">
                 <button
@@ -198,6 +258,12 @@ function Detail({
                         <p>{item.github ? `GitHub · ${item.github.repo}` : "GitHub unlinked"}</p>
                       )}
                       {item.work && <p>{summary(item)}</p>}
+                      {item.after.key && item.before?.key !== item.after.key && (
+                        <p>
+                          Key prefix ·{" "}
+                          {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}
+                        </p>
+                      )}
                       {item.launch && <p>{describeLaunch(item.launch)}</p>}
                       {item.location && (
                         <p>
@@ -238,15 +304,37 @@ function Detail({
           </section>
         </>
       )}
-    </dialog>
+    </section>
   );
 }
+/** Catalog definitions and harness sessions for every view. */
+function Providers({
+  prefs,
+  harness,
+  children,
+}: {
+  prefs: ReturnType<typeof withLabels>;
+  harness: ReturnType<typeof useHarnessSource>;
+  children: React.ReactNode;
+}) {
+  return (
+    <Config.Provider value={prefs}>
+      <Harness.Provider value={harness}>{children}</Harness.Provider>
+    </Config.Provider>
+  );
+}
+
 function App() {
   const [projects, setProjects] = useState<Project[]>();
   const [config, setConfig] = useState(defaults);
   const prefs = useMemo(() => withLabels(config, projects ?? []), [config, projects]);
+  const nav = useNavigation();
+  const { page } = nav;
+  const wide = useWide();
+  const [collapsed, collapse] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [palette, showPalette] = useState(false);
   const [preferences, showSettings] = useState(false);
-  const [issues, showIssues] = useState(false);
   const [entries, setEntries] = useState<PlanningEntry[]>();
   const [planning, showPlanning] = useState<Destination>();
   const [discovering, showDiscovery] = useState<boolean | string>(false);
@@ -254,17 +342,25 @@ function App() {
   const [failed, setFailed] = useState(false);
   const [query, search] = useState("");
   const [status, filter] = useState("All");
-  const [grid, setGrid] = useState(true);
+  const [layout, setLayout] = useState<"grid" | "table" | "board">("grid");
+  const [density, setDensity] = useDensity();
+  const peek = usePeek();
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [moved, setMoved] = useState<{ text: string; alert?: boolean }>();
+  const [view, setView] = useState<BuiltInView>("all");
+  const [sort, setSort] = useState<Sort>(null);
   const [suggestMove, suggest] = useState<Project>();
-  const [editing, setEditing] = useState(false);
-  const [agents, showAgents] = useState(false);
-  const activity = useActivity(agents);
+  const [editing, setEditing] = useState<false | "new" | "current">(false);
+  /** Create project… from an unlinked harness session: its name, then a manual link. */
+  const [fromSession, setFromSession] = useState<HarnessSession>();
+  const activity = useActivity(page.kind === "agents");
+  const harness = useHarnessSource(projects);
+  const inbox = useInbox();
+  const ownerRows = useOwnerRows(projects);
+  const inboxCount = inbox.pending.length + ownerRows.length;
   const [backup, setBackup] = useState("");
-  function close() {
-    setEditing(false);
-    select(undefined);
-  }
-  const [selected, select] = useState<Project>();
+  const current =
+    page.kind === "project" ? projects?.find((item) => item.id === page.id) : undefined;
   useEffect(() => {
     Promise.all([load(), loadPlanning(), settings()])
       .then(([projects, records, stored]) => {
@@ -279,11 +375,11 @@ function App() {
   const blocked = !!(
     editing ||
     preferences ||
-    issues ||
+    page.kind === "issues" ||
+    page.kind === "project" ||
     discovering ||
     planning ||
     queue ||
-    selected ||
     suggestMove
   );
   useEffect(() => {
@@ -309,58 +405,413 @@ function App() {
   const [limit, setLimit] = useState(24);
   const index = useMemo(() => indexPortfolio(projects ?? [], prefs), [projects, prefs]);
   const matches = useMemo(() => index.search(query, facets), [index, query, facets]);
-  const visible = status === "All" ? matches : matches.filter((p) => p.status === status);
-  const narrowed = query || status !== "All" || Object.values(facets).some(Boolean);
+  // Rows, views and location health for the table and cards (ADR 0031, B32).
+  const rank = useRank(prefs);
+  const holds = useHoldsByProject(harness);
+  const [health, setShown] = useHealth();
+  // The clock moves with each catalog, view or harness change, so a new day shows up.
+  const now = useMemo(() => new Date(), [projects, view, harness.now]);
+  const rows = useMemo(
+    () => rowsFor(matches, holds, health, rank, now),
+    [matches, holds, health, rank, now],
+  );
+  const viewed = useMemo(() => viewRows(rows, view, now), [rows, view, now]);
+  const visibleRows = status === "All" ? viewed : viewed.filter((r) => r.project.status === status);
+  const visible = visibleRows.map((r) => r.project);
+  const shown = visible.slice(0, limit);
+  useEffect(() => setShown(shown), [shown.map((p) => p.id).join(","), projects]);
+  const replace = (saved: Project[]) =>
+    setProjects((old) => {
+      const byId = new Map(saved.map((p) => [p.id, p]));
+      return old?.map((p) => byId.get(p.id) ?? p);
+    });
+  // Board moves save one project with the revision shown, then offer the editor's folder move.
+  async function moveStatus(p: Project, status: string) {
+    const planned = changeFor(p, { field: "status", value: status }, crypto.randomUUID());
+    if ("skip" in planned) return;
+    const name = display(prefs.statuses, status);
+    try {
+      const response = await submit(planned.change);
+      if (response.ok) {
+        replace([response.project]);
+        setMoved({ text: `Moved ${p.title} to ${name}.` });
+        if (!demo && response.project.locations.length) suggest(response.project);
+      } else if (response.reason === "conflict")
+        setMoved({
+          text: `${p.title} changed elsewhere. Reload, then move it again.`,
+          alert: true,
+        });
+      else setMoved({ text: `Could not move ${p.title}. Check available storage.`, alert: true });
+    } catch {
+      setMoved({ text: `Could not confirm the move of ${p.title}. Reload to check.`, alert: true });
+    }
+  }
+  // Bulk changes save each project on its own and never offer folder moves.
+  async function bulk(patch: Patch) {
+    const chosen = (projects ?? []).filter((p) => selected.has(p.id));
+    const outcomes = await runBulk(chosen, patch, submit);
+    replace(outcomes.flatMap((o) => o.project ?? []));
+    return outcomes;
+  }
+  const actions: CardActions = {
+    open: (p) => open(p),
+    peek,
+    selected,
+    select: (id) =>
+      setSelected((old) => {
+        const next = new Set(old);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+  };
+  const narrowed =
+    query || status !== "All" || view !== "all" || Object.values(facets).some(Boolean);
   function reset() {
     search("");
     filter("All");
+    setView("all");
     setFacets({});
     setLimit(24);
   }
+  const filters: Filters = { view, query, status, ...facets };
+  function applyFilters(next: Filters) {
+    setView(next.view);
+    search(next.query);
+    filter(next.status);
+    setFacets({ category: next.category, tag: next.tag, priority: next.priority });
+    setLimit(24);
+  }
+  function open(p: Project, tab?: ProjectTab, item?: string) {
+    setDrawer(false);
+    nav.go({ kind: "project", id: p.id, tab, item });
+  }
+  const openProject = useCallback((p: Project) => open(p), [nav.go]);
+  const openItem = useCallback((p: Project, item: string) => open(p, "Work", item), [nav.go]);
+  // Ctrl+K opens the palette, / focuses the portfolio filter and Escape goes Back (ADR 0031).
+  const keys = useRef({ nav, page, editing, queue, planning, discovering });
+  keys.current = { nav, page, editing, queue, planning, discovering };
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (
-        document.querySelector("dialog[open]") ||
-        selected ||
-        editing ||
-        queue ||
-        planning ||
-        discovering ||
-        e.isComposing
-      )
-        return;
-      if (
-        ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") ||
-        (e.key === "/" && e.target !== input.current)
-      ) {
+      const k = keys.current;
+      if (e.isComposing || document.querySelector("dialog[open]")) return;
+      if (k.editing || k.queue || k.planning || k.discovering) return;
+      const target = e.target as HTMLElement | null;
+      const typing = !!target?.closest?.("input, textarea, select, [contenteditable=true]");
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        showPalette(true);
+      } else if (e.key === "/" && !typing && k.page.kind === "portfolio") {
         e.preventDefault();
         input.current?.focus();
         input.current?.select();
+      } else if (e.key === "Escape" && !e.defaultPrevented && !typing && k.nav.canGoBack) {
+        e.preventDefault();
+        k.nav.back();
       }
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [selected, editing, queue, planning, discovering]);
+  }, []);
   const selectors = [
     ["category", "categories", prefs.categories],
     ["tag", "tags", prefs.tags],
     ["priority", "priorities", prefs.priorities],
   ] as const;
+  const home: Crumb = { label: "Projects", onClick: nav.home };
+  const projectPath = (p: Project): Crumb[] => {
+    const category = p.categories[0];
+    return category
+      ? [
+          home,
+          {
+            label: display(prefs.categories, category),
+            onClick: () => {
+              reset();
+              setFacets({ category });
+              nav.home();
+            },
+          },
+        ]
+      : [home];
+  };
+  const commands: PaletteCommand[] = projects
+    ? [
+        { label: "New project", run: () => setEditing("new") },
+        { label: "Issues", run: () => nav.go({ kind: "issues" }) },
+        { label: "Inbox", run: () => nav.go({ kind: "inbox" }) },
+        ...(demo
+          ? []
+          : [
+              { label: "Agents", run: () => nav.go({ kind: "agents" }) },
+              {
+                label: "Control room",
+                run: () => nav.go({ kind: "agents", view: "control" }),
+              },
+              {
+                label: activity.state.paused ? "Resume agents" : "Pause all agents",
+                run: () => void setPaused(!activity.state.paused, activity.update),
+              },
+            ]),
+        { label: "Discover projects", run: () => showDiscovery(true) },
+        ...(entries
+          ? [
+              { label: "Ideas", run: () => showPlanning({ tab: "Ideas" }) },
+              { label: "Workflows", run: () => showPlanning({ tab: "Workflows" }) },
+            ]
+          : []),
+        ...(projects.length ? [{ label: "Revisit queue", run: () => showQueue(true) }] : []),
+        { label: "Settings", run: () => showSettings(true) },
+        { label: "Projects", run: nav.home },
+        ...(nav.canGoBack ? [{ label: "Go back", run: nav.back }] : []),
+      ]
+    : [];
+  const sidebarShown = wide ? !collapsed : drawer;
+  const portfolio = (
+    <>
+      <div className="row">
+        <h1>Projects</h1>
+        <label className="search">
+          <Search size={18} />
+          <input
+            type="search"
+            ref={input}
+            maxLength={240}
+            placeholder="Search projects…"
+            aria-label="Search projects"
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              setLimit(24);
+            }}
+          />
+          <kbd>Ctrl K</kbd>
+        </label>
+        {projects && (
+          <button className="primary" type="button" onClick={() => setEditing("new")}>
+            <Plus size={17} />
+            New project
+          </button>
+        )}
+      </div>
+      <div className="row bar">
+        <nav aria-label="Project status">
+          {["All", ...prefs.statuses.map((r) => r.id)].map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={status === s}
+              onClick={() => {
+                filter(s);
+                setLimit(24);
+              }}
+            >
+              {display(prefs.statuses, s)}{" "}
+              <span>
+                {s === "All" ? viewed.length : viewed.filter((r) => r.project.status === s).length}
+              </span>
+            </button>
+          ))}
+        </nav>
+        <div className="actions">
+          {projects && (
+            <button type="button" onClick={() => showDiscovery(true)}>
+              Discover
+            </button>
+          )}
+          {entries && (
+            <>
+              <button type="button" onClick={() => showPlanning({ tab: "Ideas" })}>
+                Ideas
+              </button>
+              <button type="button" onClick={() => showPlanning({ tab: "Workflows" })}>
+                Workflows
+              </button>
+            </>
+          )}
+          {projects && projects.length > 0 && (
+            <button type="button" onClick={() => showQueue(true)}>
+              Revisit queue
+            </button>
+          )}
+          <div className="views">
+            <button
+              type="button"
+              aria-label="Grid view"
+              aria-pressed={layout === "grid"}
+              onClick={() => setLayout("grid")}
+            >
+              <LayoutGrid size={18} />
+            </button>
+            <button
+              type="button"
+              aria-label="Table view"
+              aria-pressed={layout === "table"}
+              onClick={() => setLayout("table")}
+            >
+              <List size={19} />
+            </button>
+            <button
+              type="button"
+              aria-label="Board view"
+              aria-pressed={layout === "board"}
+              onClick={() => setLayout("board")}
+            >
+              <Columns3 size={18} />
+            </button>
+          </div>
+        </div>
+      </div>
+      {projects && projects.length > 0 && (
+        <ViewBar
+          rows={rows}
+          now={now}
+          view={view}
+          choose={(v) => {
+            setView(v);
+            setLimit(24);
+          }}
+        />
+      )}
+      {projects && projects.length > 0 && (
+        <div className="facets">
+          {selectors.map(([key, plural, options]) => (
+            <select
+              key={key}
+              aria-label={key[0]?.toUpperCase() + key.slice(1)}
+              value={facets[key] ?? ""}
+              onChange={(event) => {
+                setFacets({ ...facets, [key]: event.target.value });
+                setLimit(24);
+              }}
+            >
+              <option value="">All {plural}</option>
+              <Options rows={options} />
+            </select>
+          ))}
+          {narrowed && (
+            <button
+              type="button"
+              onClick={() => {
+                reset();
+                input.current?.focus();
+              }}
+            >
+              Clear filters
+            </button>
+          )}
+          <small aria-live="polite">
+            {visible.length} {visible.length === 1 ? "project" : "projects"}
+          </small>
+          {layout !== "table" && <DensityPicker density={density} set={setDensity} />}
+          <SavedViews current={filters} apply={applyFilters} />
+        </div>
+      )}
+      {selected.size > 0 && (
+        <BulkBar
+          projects={(projects ?? []).filter((p) => selected.has(p.id))}
+          apply={bulk}
+          clear={() => setSelected(new Set())}
+        />
+      )}
+      {moved && (
+        <p className="moved" role={moved.alert ? "alert" : "status"}>
+          {moved.text}
+        </p>
+      )}
+      {failed ? (
+        <p role="alert">
+          Could not open the local catalog. Check the database version and permissions.
+        </p>
+      ) : !projects ? (
+        <p>Loading projects…</p>
+      ) : !projects.length ? (
+        <div className="empty" data-empty="local">
+          <Boxes size={44} />
+          <h2>No projects yet</h2>Create a project with just a title. You can add the details later.
+        </div>
+      ) : !visible.length ? (
+        <div className="empty">No matching projects. Try another keyword or clear the filters.</div>
+      ) : (
+        <PeekArea rows={visibleRows} state={peek} open={(p) => open(p)} health={health}>
+          {layout === "table" ? (
+            <PortfolioTable
+              rows={visibleRows.slice(0, limit)}
+              now={now}
+              sort={sort}
+              setSort={setSort}
+              open={(p, tab) => open(p, tab)}
+              peek={peek}
+            />
+          ) : layout === "board" ? (
+            <Board
+              rows={visibleRows.slice(0, limit)}
+              density={density}
+              actions={actions}
+              move={moveStatus}
+            />
+          ) : (
+            <CardGrid rows={visibleRows.slice(0, limit)} density={density} actions={actions} />
+          )}
+        </PeekArea>
+      )}
+      {visible.length > limit && (
+        <button type="button" className="more" onClick={() => setLimit(limit + 24)}>
+          Show more ({visible.length - limit} remaining)
+        </button>
+      )}
+    </>
+  );
   return (
-    <Config.Provider value={prefs}>
+    <Providers prefs={prefs} harness={harness}>
       <header>
         <div className="wrap">
+          {projects && (
+            <SidebarToggle
+              shown={sidebarShown}
+              toggle={() => (wide ? collapse(!collapsed) : setDrawer(!drawer))}
+            />
+          )}
           <span className="logo">
             <Boxes size={24} />
           </span>
-          Project Hub
+          <span className="brand">Project Hub</span>
           {projects && (
             <>
-              <button className="soft" type="button" onClick={() => showIssues(true)}>
+              <button className="soft" type="button" onClick={() => nav.go({ kind: "issues" })}>
                 <ListChecks size={16} />
                 Issues
               </button>
-              {!demo && <AgentButton activity={activity} open={() => showAgents(true)} />}
+              <button
+                className={inbox.pending.length ? "soft inbox-button wait" : "soft inbox-button"}
+                type="button"
+                aria-label={`Inbox, ${inboxCount} waiting`}
+                onClick={() =>
+                  nav.go({ kind: "inbox", tab: inbox.pending.length ? "approvals" : "all" })
+                }
+              >
+                <InboxIcon size={16} />
+                Inbox <span>{inboxCount}</span>
+              </button>
+              {!demo && <AgentButton activity={activity} open={() => nav.go({ kind: "agents" })} />}
+              {!demo && (
+                <Counts
+                  waiting={needsYouCount(harness)}
+                  working={
+                    activity.state.events.filter((e) => e.status === "Running").length +
+                    workingCount(harness)
+                  }
+                  open={() => nav.go({ kind: "agents", view: "sessions" })}
+                />
+              )}
+              <button
+                className="soft palette-button"
+                type="button"
+                aria-label="Command palette"
+                title="Command palette (Ctrl K)"
+                onClick={() => showPalette(true)}
+              >
+                <kbd>Ctrl K</kbd>
+              </button>
               <button className="soft" type="button" onClick={() => showSettings(true)}>
                 <Gear size={16} />
                 Settings
@@ -391,278 +842,191 @@ function App() {
           </span>
         </div>
       </header>
-      <main className="wrap">
-        <div className="row">
-          <h1>Projects</h1>
-          <label className="search">
-            <Search size={18} />
-            <input
-              type="search"
-              ref={input}
-              maxLength={240}
-              placeholder="Search projects…"
-              aria-label="Search projects"
-              value={query}
-              onChange={(e) => {
-                search(e.target.value);
-                setLimit(24);
-              }}
-            />
-            <kbd>Ctrl K</kbd>
-          </label>
-          {projects && (
-            <button className="primary" type="button" onClick={() => setEditing(true)}>
-              <Plus size={17} />
-              New project
-            </button>
-          )}
-        </div>
-        {!demo && !discovering && !preferences && <Watch open={showDiscovery} />}
-        <div className="row bar">
-          <nav aria-label="Project status">
-            {["All", ...prefs.statuses.map((r) => r.id)].map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={status === s}
-                onClick={() => {
-                  filter(s);
-                  setLimit(24);
-                }}
-              >
-                {display(prefs.statuses, s)}{" "}
-                <span>
-                  {s === "All" ? matches.length : matches.filter((p) => p.status === s).length}
-                </span>
-              </button>
-            ))}
-          </nav>
-          <div className="actions">
-            {projects && (
-              <button type="button" onClick={() => showDiscovery(true)}>
-                Discover
-              </button>
-            )}
-            {entries && (
-              <>
-                <button type="button" onClick={() => showPlanning({ tab: "Ideas" })}>
-                  Ideas
-                </button>
-                <button type="button" onClick={() => showPlanning({ tab: "Workflows" })}>
-                  Workflows
-                </button>
-              </>
-            )}
-            {projects && projects.length > 0 && (
-              <button type="button" onClick={() => showQueue(true)}>
-                Revisit queue
-              </button>
-            )}
-            <div className="views">
-              <button
-                type="button"
-                aria-label="Grid view"
-                aria-pressed={grid}
-                onClick={() => setGrid(true)}
-              >
-                <LayoutGrid size={18} />
-              </button>
-              <button
-                type="button"
-                aria-label="List view"
-                aria-pressed={!grid}
-                onClick={() => setGrid(false)}
-              >
-                <List size={19} />
-              </button>
+      <div className="shell" data-sidebar={projects && sidebarShown ? "shown" : "hidden"}>
+        {projects && (sidebarShown || !wide) && (
+          <Sidebar
+            projects={projects}
+            current={current?.id}
+            open={openProject}
+            drawer={!wide && drawer}
+            close={() => setDrawer(false)}
+          />
+        )}
+        <main className={page.kind === "portfolio" ? "wrap" : "wrap paged"}>
+          {!demo && !discovering && !preferences && (
+            <div hidden={page.kind !== "portfolio"}>
+              <Watch open={showDiscovery} />
             </div>
-          </div>
-        </div>
-        {projects && projects.length > 0 && (
-          <div className="facets">
-            {selectors.map(([key, plural, options]) => (
-              <select
-                key={key}
-                aria-label={key[0]?.toUpperCase() + key.slice(1)}
-                value={facets[key] ?? ""}
-                onChange={(event) => {
-                  setFacets({ ...facets, [key]: event.target.value });
-                  setLimit(24);
-                }}
-              >
-                <option value="">All {plural}</option>
-                <Options rows={options} />
-              </select>
-            ))}
-            {narrowed && (
-              <button
-                type="button"
-                onClick={() => {
-                  reset();
-                  input.current?.focus();
-                }}
-              >
-                Clear filters
-              </button>
-            )}
-            <small aria-live="polite">
-              {visible.length} {visible.length === 1 ? "project" : "projects"}
-            </small>
-          </div>
-        )}
-        {failed ? (
-          <p role="alert">
-            Could not open the local catalog. Check the database version and permissions.
-          </p>
-        ) : !projects ? (
-          <p>Loading projects…</p>
-        ) : !projects.length ? (
-          <div className="empty" data-empty="local">
-            <Boxes size={44} />
-            <h2>No projects yet</h2>Create a project with just a title. You can add the details
-            later.
-          </div>
-        ) : !visible.length ? (
-          <div className="empty">
-            No matching projects. Try another keyword or clear the filters.
-          </div>
-        ) : (
-          <div className={grid ? "grid" : "list"}>
-            {visible.slice(0, limit).map((p) => (
-              <button type="button" className="card" key={p.id} onClick={() => select(p)}>
-                <Artwork {...p} />
-                <div className="info">
-                  <small>
-                    {p.categories.map((id) => display(prefs.categories, id)).join(" · ") ||
-                      "Uncategorized"}
-                  </small>
-                  <strong>{p.title}</strong>
-                </div>
-                <span className="state">
-                  <Mark rows={prefs.statuses} id={p.status} />
-                </span>
-                <ArrowUpRight className="arrow" size={18} />
-              </button>
-            ))}
-          </div>
-        )}
-        {visible.length > limit && (
-          <button type="button" className="more" onClick={() => setLimit(limit + 24)}>
-            Show more ({visible.length - limit} remaining)
-          </button>
-        )}
-        {preferences && projects && (
-          <Settings
-            review={(id) => {
-              showSettings(false);
-              showDiscovery(id);
-            }}
-            projects={projects}
-            saved={(p, updated) => {
-              setProjects(updated);
-              reset();
-              setConfig(p);
-            }}
-            close={() => showSettings(false)}
-          />
-        )}
-        {issues && projects && (
-          <Issues
-            projects={projects}
-            refresh={setProjects}
-            open={(p) => {
-              showIssues(false);
-              select(p);
-            }}
-            close={() => showIssues(false)}
-          />
-        )}
-        {discovering && (
-          <DiscoveryView
-            watched={typeof discovering === "string" ? discovering : undefined}
-            close={() => showDiscovery(false)}
-            add={(project) => {
-              reset();
-              setProjects((old) => [project, ...(old ?? [])]);
-            }}
-          />
-        )}
-        {planning && entries && (
-          <Planning
-            start={planning}
-            entries={entries}
-            update={setEntries}
-            close={() => showPlanning(undefined)}
-            open={async (id) => {
-              const latest = await load();
-              const p = latest.find((item) => item.id === id);
-              if (!p) throw Error();
-              setProjects(latest);
-              showPlanning(undefined);
-              reset();
-              select(p);
-            }}
-          />
-        )}
-        {queue && projects && (
-          <Queue
-            projects={projects}
-            open={(p) => {
-              showQueue(false);
-              select(p);
-            }}
-            close={() => showQueue(false)}
-            refresh={setProjects}
-          />
-        )}
-        {suggestMove && (
-          <MoveDialog
-            project={suggestMove}
-            close={() => suggest(undefined)}
-            update={(p) => setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)))}
-          />
-        )}
-        {agents && projects && (
-          <ClientAccess
-            projects={projects}
-            project={selected}
-            activity={activity}
-            close={() => showAgents(false)}
-          />
-        )}
-        {editing ? (
-          <Editor
-            project={selected}
-            close={close}
-            saved={(p) => {
-              if (!demo && selected && selected.status !== p.status && p.locations.length)
-                suggest(p);
-              setProjects((old) => [p, ...(old ?? []).filter((item) => item.id !== p.id)]);
-              reset();
-              close();
-            }}
-          />
-        ) : (
-          selected && (
-            <Detail
-              agents={() => showAgents(true)}
-              promotion={entries?.find((e) => e.projectId === selected.id)}
-              showPlanning={(dest) => {
-                close();
-                showPlanning(dest);
-              }}
-              project={selected}
-              update={(p) => {
-                setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)));
-                select(p);
-              }}
-              close={close}
-              edit={() => setEditing(true)}
+          )}
+          {page.kind === "project" ? (
+            current ? (
+              <Detail
+                key={JSON.stringify(page)}
+                start={page}
+                back={nav.back}
+                path={projectPath(current)}
+                agents={() => nav.go({ kind: "agents", projectId: current.id })}
+                promotion={entries?.find((e) => e.projectId === current.id)}
+                showPlanning={showPlanning}
+                project={current}
+                update={(p) =>
+                  setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)))
+                }
+                edit={() => setEditing("current")}
+              />
+            ) : (
+              <section className="page" aria-label="Project not found">
+                <Crumbs path={[home]} current="Project not found" back={nav.back} />
+                <p>This project is no longer in the catalog.</p>
+              </section>
+            )
+          ) : page.kind === "issues" && projects ? (
+            <Issues
+              projects={projects}
+              refresh={setProjects}
+              open={openProject}
+              crumbs={<Crumbs path={[home]} current="Issues" back={nav.back} />}
             />
-          )
-        )}
-      </main>
-    </Config.Provider>
+          ) : page.kind === "inbox" && projects ? (
+            <Inbox
+              projects={projects}
+              inbox={inbox}
+              rows={ownerRows}
+              refresh={setProjects}
+              open={(p, item) => open(p, item ? "Work" : undefined, item)}
+              openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
+              sessionsWaiting={demo ? 0 : needsYouCount(harness)}
+              tab={page.tab ?? "all"}
+              choose={(tab) => nav.replace({ kind: "inbox", tab })}
+              crumbs={<Crumbs path={[home]} current="Inbox" back={nav.back} />}
+            />
+          ) : page.kind === "agents" && projects ? (
+            <ClientAccess
+              projects={projects}
+              project={projects.find((p) => p.id === page.projectId)}
+              activity={activity}
+              crumbs={<Crumbs path={[home]} current="Agents" back={nav.back} />}
+              view={page.view ?? "access"}
+              choose={(view) => nav.replace({ ...page, view })}
+              openLinked={(link) => {
+                const p = projects.find((item) => item.id === link.projectId);
+                if (p) open(p, link.itemId ? "Work" : undefined, link.itemId);
+              }}
+              createProject={(session) => {
+                setFromSession(session);
+                setEditing("new");
+              }}
+              control={
+                <ControlRoom
+                  projects={projects}
+                  refresh={setProjects}
+                  access={activity.state}
+                  update={activity.update}
+                  pending={inbox.pending}
+                  holds={holds}
+                  open={(p, item) => open(p, item ? "Work" : undefined, item)}
+                />
+              }
+            />
+          ) : (
+            portfolio
+          )}
+        </main>
+      </div>
+      {palette && projects && (
+        <Palette
+          projects={projects}
+          commands={commands}
+          close={() => showPalette(false)}
+          openProject={openProject}
+          openItem={openItem}
+        />
+      )}
+      {preferences && projects && (
+        <Settings
+          review={(id) => {
+            showSettings(false);
+            showDiscovery(id);
+          }}
+          projects={projects}
+          saved={(p, updated) => {
+            setProjects(updated);
+            reset();
+            setConfig(p);
+          }}
+          close={() => showSettings(false)}
+        />
+      )}
+      {discovering && (
+        <DiscoveryView
+          watched={typeof discovering === "string" ? discovering : undefined}
+          close={() => showDiscovery(false)}
+          add={(project) => {
+            reset();
+            setProjects((old) => [project, ...(old ?? [])]);
+          }}
+        />
+      )}
+      {planning && entries && (
+        <Planning
+          start={planning}
+          entries={entries}
+          update={setEntries}
+          close={() => showPlanning(undefined)}
+          open={async (id) => {
+            const latest = await load();
+            const p = latest.find((item) => item.id === id);
+            if (!p) throw Error();
+            setProjects(latest);
+            showPlanning(undefined);
+            reset();
+            open(p);
+          }}
+        />
+      )}
+      {queue && projects && (
+        <Queue
+          projects={projects}
+          open={(p) => {
+            showQueue(false);
+            open(p);
+          }}
+          close={() => showQueue(false)}
+          refresh={setProjects}
+        />
+      )}
+      {suggestMove && (
+        <MoveDialog
+          project={suggestMove}
+          close={() => suggest(undefined)}
+          update={(p) => setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)))}
+        />
+      )}
+      {editing && (
+        <Editor
+          project={editing === "current" ? current : undefined}
+          title={editing === "new" ? fromSession?.name : undefined}
+          close={() => {
+            setEditing(false);
+            setFromSession(undefined);
+          }}
+          saved={(p) => {
+            if (fromSession && editing === "new")
+              void harness.send({
+                type: "link",
+                sessionId: fromSession.id,
+                link: { projectId: p.id },
+              });
+            setFromSession(undefined);
+            const before = editing === "current" ? current : undefined;
+            if (!demo && before && before.status !== p.status && p.locations.length) suggest(p);
+            setProjects((old) => [p, ...(old ?? []).filter((item) => item.id !== p.id)]);
+            reset();
+            setEditing(false);
+          }}
+        />
+      )}
+    </Providers>
   );
 }
 const root = document.getElementById("root");

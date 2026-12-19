@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { indexPortfolio, list } from "../packages/core";
+import { portfolioRow, viewRows } from "../packages/core/table";
 import { openCatalog } from "../packages/sqlite";
 
 test("10,000 project search and filter benchmark", async () => {
@@ -39,7 +40,20 @@ test("10,000 project search and filter benchmark", async () => {
     }
     durations.sort((a, b) => a - b);
     console.log({ buildMs: build, medianMs: durations[49], p95Ms: durations[94] });
+    // B32: table rows and the Needs attention view over every project (ADR 0031).
+    const now = new Date();
+    const t1 = performance.now();
+    const table = rows.map((p) => portfolioRow(p, { now, rank: () => 0 }));
+    const rowsMs = performance.now() - t1;
+    const t2 = performance.now();
+    const attention = viewRows(table, "attention", now);
+    const again = rows.map((p) => portfolioRow(p, { now, rank: () => 0 }));
+    console.log({ rowsMs, cachedMs: performance.now() - t2 });
+    expect(attention).toHaveLength(
+      rows.filter((p) => p.status === "Active" && !p.nextAction).length,
+    );
+    expect(again).toHaveLength(10000);
   } finally {
     store.close();
   }
-}, 30000);
+}, 120000);

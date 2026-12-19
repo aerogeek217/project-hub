@@ -1,5 +1,6 @@
 import { type Change, type Project, project, type Snapshot, snapshot } from "../contracts";
 import { display, type Preferences } from "../contracts/preferences";
+import { itemNumbers, prefixesOf } from "./keys";
 export interface Catalog {
   all(): unknown[];
 }
@@ -29,6 +30,10 @@ export function indexPortfolio(projects: Project[], prefs?: Preferences) {
         ...project.categories.map((id) => (prefs ? display(prefs.categories, id) : id)),
         ...project.tags.map((id) => (prefs ? display(prefs.tags, id) : id)),
         ...project.locations.map((r) => r.path),
+        // Full issue keys under every prefix, so ps-12 finds its project (ADR 0029).
+        ...prefixesOf(project).flatMap((k) =>
+          [...itemNumbers(project).values()].map((n) => `${k}-${n}`),
+        ),
       ].join("\n"),
     ),
   }));
