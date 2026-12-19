@@ -1,6 +1,6 @@
 # 0030 · Harness session views
 
-Proposed for B29 and B31, H21 and H22, S01–S03. Extends ADR 0028 and depends on ADR 0031 for the Agents page.
+Accepted for B29, proposed for B31. Covers H21 and H22, S01–S03. Extends ADR 0028 and depends on ADR 0031 for the Agents page.
 
 B27 shows harness sessions in a list in the Agents dialog and as holders in Focus. The owner still cannot see a session where the work is, on its item, or survey every session at once. Two surfaces use the projection that already exists. They add no new route, write or effect.
 

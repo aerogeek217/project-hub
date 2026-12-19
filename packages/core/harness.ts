@@ -45,6 +45,7 @@ export function readSnapshot(
         source: s.source,
         ...(s.agent ? { agent: s.agent } : {}),
         ...(s.machine ? { machine: s.machine } : {}),
+        ...(s.surface ? { surface: s.surface } : {}),
         name: s.name || "Unnamed session",
         cwd: s.cwd,
         ...(s.git?.branch ? { branch: s.git.branch } : {}),
@@ -229,4 +230,59 @@ export function holdsFor(
     });
   }
   return holds.sort((a, b) => Number(b.needsYou) - Number(a.needsYou));
+}
+
+/** Everything the inspector and session lists show of one linked session (ADR 0030). */
+export type SessionView = {
+  session: HarnessSession;
+  link: SessionLink;
+  presence: Presence;
+  /** The source's own label, such as Claude Code. */
+  harness: string;
+};
+/** Linked sessions of one project, needing you first, then newest status. */
+export function sessionViews(
+  projectId: string,
+  state: Pick<HarnessState, "sessions" | "sources">,
+  links: Map<string, SessionLink>,
+  now: number,
+): SessionView[] {
+  const sources = new Map(state.sources.map((s) => [s.id, s]));
+  return state.sessions
+    .flatMap((session) => {
+      const link = links.get(session.id);
+      if (link?.projectId !== projectId) return [];
+      const source = sources.get(session.source);
+      return [
+        {
+          session,
+          link,
+          presence: presence(session, source, now),
+          harness: source?.label ?? session.agent ?? session.source,
+        },
+      ];
+    })
+    .sort(
+      (a, b) =>
+        Number(b.presence.needsYou) - Number(a.presence.needsYou) ||
+        (b.session.statusSince ?? 0) - (a.session.statusSince ?? 0),
+    );
+}
+
+export type HolderLane = "sessions" | "agents" | "people" | "open";
+export const holderLanes: { id: HolderLane; label: string }[] = [
+  { id: "people", label: "People" },
+  { id: "agents", label: "Agents" },
+  { id: "sessions", label: "Harness sessions" },
+  { id: "open", label: "Unassigned" },
+];
+/** Board rows by who holds an item: a linked session first, then worker or assignee. */
+export function holderLane(
+  item: { id: string; worker: { kind: string } | null; assignee: { kind: string } | null },
+  withSessions: Set<string>,
+): HolderLane {
+  if (withSessions.has(item.id)) return "sessions";
+  const who = item.worker ?? item.assignee;
+  if (!who) return "open";
+  return who.kind === "Agent" ? "agents" : "people";
 }

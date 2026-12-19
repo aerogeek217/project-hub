@@ -18,6 +18,15 @@ export const harnessStatuses = [
   "unknown",
 ] as const;
 export type HarnessStatus = (typeof harnessStatuses)[number];
+export const harnessSurfaces = ["terminal", "vscode", "desktop", "cloud", "browser"] as const;
+/** Where the owner answers a session, as words only (ADR 0030). */
+export const surfaceLabel: Record<(typeof harnessSurfaces)[number], string> = {
+  terminal: "a terminal",
+  vscode: "VS Code",
+  desktop: "the desktop app",
+  cloud: "the cloud session",
+  browser: "the browser",
+};
 
 export const harnessPort = z.number().int().min(1024).max(65535);
 export const harnessSessionId = z.string().min(1).max(300);
@@ -40,6 +49,7 @@ const lookoutSession = z.object({
   source: text(60),
   agent: text(60).optional(),
   machine: text(60).optional(),
+  surface: z.enum(harnessSurfaces).optional().catch(undefined),
   name: text(120),
   cwd: z.string().max(4096).nullable(),
   git: z.object({ branch: text(200).optional() }).optional(),
@@ -70,6 +80,7 @@ export const harnessSession = z.strictObject({
   source: z.string(),
   agent: z.string().optional(),
   machine: z.string().optional(),
+  surface: z.enum(harnessSurfaces).optional(),
   name: z.string(),
   cwd: z.string().nullable(),
   branch: z.string().optional(),

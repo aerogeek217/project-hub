@@ -115,3 +115,19 @@ button.item-row:hover{background:#f1f5f3}
 .harness-list .harness-link small{display:inline;line-height:inherit}
 .harness-list .harness-link select{max-width:100%}
 @media(max-width:650px){.harness-list li{grid-template-columns:1fr}.harness-list .tile-status{justify-self:start;text-align:left}}
+/* Sessions on work (ADR 0030, B29). */
+.ticket .session-chip{display:block;font-size:11px;color:#3e5149;border-left:3px solid #9db8b0;padding-left:6px;overflow-wrap:anywhere}
+.ticket .session-chip.wait{color:#7a4600;border-color:#d99a3d;font-weight:600}
+.session-details{border:1px solid #e3e9e6;border-radius:8px;padding:10px;margin:6px 0;display:flex;flex-direction:column;gap:6px}
+.session-details.waiting{border-color:#e7b26a;background:#fffaf1}
+.session-details .row{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.session-details dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:13px}
+.session-details dt{color:#5b6965}
+.session-details dd{margin:0;overflow-wrap:anywhere}
+.session-details pre.waiting-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f4f6f5;padding:6px;border-radius:6px;margin:0}
+.swimlane>h3{font-size:13px;margin:14px 0 6px;color:#3e5149}
+.swimlane>h3 span{color:#5b6965;font-weight:400}
+.rows-choice{display:flex;align-items:center;gap:6px;font-size:13px}
+.work .row label.rows-choice{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;margin:0 0 0 auto}
+.work .row label.rows-choice select{width:auto;min-width:0}
+.inspector .inspector-sessions{padding:0;margin:8px 0;border:0}

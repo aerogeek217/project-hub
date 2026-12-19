@@ -5,6 +5,7 @@ import {
   type HarnessRequest,
   type HarnessState,
   harnessPollMs,
+  surfaceLabel,
 } from "../../packages/contracts/harness";
 import { initials } from "../../packages/core/focus";
 import {
@@ -13,6 +14,8 @@ import {
   presence,
   type SessionHold,
   type SessionLink,
+  type SessionView,
+  sessionViews,
 } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { workspace } from "../../packages/core/work";
@@ -100,6 +103,15 @@ export function useHolds(projectId: string): SessionHold[] {
   const { state, links, now } = useContext(Harness);
   return useMemo(
     () => (state?.enabled ? holdsFor(projectId, state, links, now) : []),
+    [projectId, state, links, now],
+  );
+}
+
+/** Linked sessions of one project with what the inspector shows (ADR 0030). */
+export function useSessionViews(projectId: string): SessionView[] {
+  const { state, links, now } = useContext(Harness);
+  return useMemo(
+    () => (state?.enabled ? sessionViews(projectId, state, links, now) : []),
     [projectId, state, links, now],
   );
 }
@@ -347,5 +359,67 @@ export function SessionsPanel({
         ))}
       </ul>
     </section>
+  );
+}
+
+const linkReason: Record<SessionLink["by"], (branch?: string) => string> = {
+  key: () => "its branch or name contains the item key",
+  id: () => "its branch or name contains the item ID",
+  folder: () => "its folder is inside a linked location",
+  manual: () => "you linked it on this computer",
+};
+/**
+ * Read-only details of one harness session. Every value is text from another
+ * program: shown as is, never used as a link, path or command.
+ */
+export function SessionDetails({ view, now }: { view: SessionView; now: number }) {
+  const { session: s, link, presence: p, harness } = view;
+  const clockOrDash = (t: number | null | undefined) => (t ? clock(t) : "—");
+  return (
+    <div className={`session-details${p.needsYou ? " waiting" : ""}`}>
+      <div className="row">
+        <b>{s.name}</b>
+        <span className={`tile-status${p.needsYou ? " wait" : ""}`}>{p.text}</span>
+      </div>
+      <dl>
+        <dt>Harness</dt>
+        <dd>{harness}</dd>
+        <dt>Machine</dt>
+        <dd>{s.machine ?? "This computer"}</dd>
+        {s.cwd && (
+          <>
+            <dt>Folder</dt>
+            <dd>{s.cwd}</dd>
+          </>
+        )}
+        {s.branch && (
+          <>
+            <dt>Branch</dt>
+            <dd>{s.branch}</dd>
+          </>
+        )}
+        <dt>Linked</dt>
+        <dd>Because {linkReason[link.by]()}</dd>
+        <dt>Started</dt>
+        <dd>
+          {clockOrDash(s.startedAt)} · status since {clockOrDash(s.statusSince)}
+          {s.lastWriteAt && now - s.lastWriteAt > 60_000
+            ? ` · last wrote ${clock(s.lastWriteAt)}`
+            : ""}
+        </dd>
+      </dl>
+      {s.waitingText && (
+        <>
+          <small>What it asks · text from the harness, shown as is</small>
+          <pre className="waiting-text">{s.waitingText}</pre>
+        </>
+      )}
+      <small className="quiet">
+        {p.needsYou
+          ? `Answer it in ${s.surface ? surfaceLabel[s.surface] : "the harness"}${s.machine ? ` on ${s.machine}` : ""}. `
+          : ""}
+        Read only. Hub never starts, stops, answers or jumps to a harness session.
+      </small>
+    </div>
   );
 }

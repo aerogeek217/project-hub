@@ -1,9 +1,11 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
 import { blockedBy } from "../../packages/core/work";
+import { SessionDetails } from "./Harness";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -14,6 +16,7 @@ export function Inspector({
   select,
   send,
   edit,
+  sessions = [],
 }: {
   item: Item;
   items: Map<string, Item>;
@@ -21,6 +24,8 @@ export function Inspector({
   select: (id: string) => void;
   send: Send;
   edit: () => void;
+  /** Harness sessions linked to this item, read-only (ADR 0030). */
+  sessions?: SessionView[];
 }) {
   const prefs = useContext(Config);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -115,6 +120,14 @@ export function Inspector({
             Created by {item.creator.name} · {item.creator.kind.toLowerCase()}
           </small>
         )
+      )}
+      {sessions.length > 0 && (
+        <section className="inspector-sessions" aria-label="Linked sessions">
+          <h3>{sessions.length === 1 ? "Session" : `Sessions · ${sessions.length}`}</h3>
+          {sessions.map((v) => (
+            <SessionDetails key={v.session.id} view={v} now={now} />
+          ))}
+        </section>
       )}
       {item.description && <p>{item.description}</p>}
       <div className="pair">

@@ -10,6 +10,7 @@ import { type HarnessSession, harnessState, inert } from "../packages/contracts/
 import { focus } from "../packages/core/focus";
 import {
   HarnessInvalid,
+  holderLane,
   holdsFor,
   inside,
   linkSessions,
@@ -17,6 +18,7 @@ import {
   pruneLinks,
   readHealth,
   readSnapshot,
+  sessionViews,
 } from "../packages/core/harness";
 import { itemKeys } from "../packages/core/keys";
 import { workspace } from "../packages/core/work";
@@ -104,6 +106,7 @@ test("snapshots keep only the fields Hub uses and render other programs' text in
   expect(first).toEqual({
     id: "claude-code:00000000-0000-4000-8000-000000000001",
     source: "claude-code",
+    surface: "vscode",
     name: "a evil name",
     cwd: "/work/storefront",
     branch: "checkout-flow",
@@ -527,4 +530,33 @@ test("the desktop source is opt-in, keeps the snapshot in memory and prunes manu
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }
+});
+
+test("work items show their linked sessions and group by holder (B29)", () => {
+  const read = readSnapshot(
+    lookoutSnapshot([
+      lookoutSession({ id: "a", surface: "vscode", statusSince: now - 120_000 }),
+      lookoutSession({ id: "b", surface: "smart-fridge", status: "needs-you" }),
+      lookoutSession({ id: "c", source: "codex", statusSince: now }),
+    ]),
+  );
+  expect(read.sessions.map((s) => s.surface)).toEqual(["vscode", undefined, "vscode"]);
+  const links = new Map([
+    ["a", { projectId: "p", itemId: "i1", by: "key" as const }],
+    ["b", { projectId: "p", itemId: "i2", by: "manual" as const }],
+    ["c", { projectId: "q", by: "folder" as const }],
+  ]);
+  const views = sessionViews("p", read, links, now);
+  expect(views.map((v) => [v.session.id, v.harness, v.presence.needsYou])).toEqual([
+    ["b", "Claude Code", true],
+    ["a", "Claude Code", false],
+  ]);
+  expect(sessionViews("q", read, links, now)[0]?.harness).toBe("Codex");
+  const agent = { kind: "Agent", name: "Builder" };
+  const person = { kind: "Human", name: "Alex" };
+  const held = new Set(["i1"]);
+  expect(holderLane({ id: "i1", worker: person, assignee: null }, held)).toBe("sessions");
+  expect(holderLane({ id: "i2", worker: null, assignee: agent }, held)).toBe("agents");
+  expect(holderLane({ id: "i3", worker: person, assignee: agent }, held)).toBe("people");
+  expect(holderLane({ id: "i4", worker: null, assignee: null }, held)).toBe("open");
 });

@@ -1654,6 +1654,7 @@ test("harness sessions are opt-in, read-only, linked by key or by hand, and show
                         name: "Sweep agent",
                         cwd: "/work/synth",
                         branch: "ps-2-filter-sweep",
+                        surface: "vscode",
                         status: "needs-you",
                         waitingReason: "permission",
                         waitingText: "Run: npm test",
@@ -1736,4 +1737,20 @@ test("harness sessions are opt-in, read-only, linked by key or by hand, and show
     "aria-pressed",
     "true",
   );
+  // B29: the linked session shows on its card and, read-only, in the inspector.
+  const card = p.locator(".ticket", { hasText: "Filter sweep" });
+  await expect(card.locator(".session-chip.wait")).toHaveText(
+    "Claude Code · Needs you · permission",
+  );
+  const inspector = p.getByRole("region", { name: "Linked sessions" });
+  await expect(inspector).toContainText("ps-2-filter-sweep");
+  await expect(inspector).toContainText("Because its branch or name contains the item key");
+  await expect(inspector).toContainText("Run: npm test");
+  await expect(inspector).toContainText("Answer it in VS Code.");
+  await expect(inspector.getByRole("link")).toHaveCount(0);
+  await p.getByRole("combobox", { name: "Rows" }).selectOption("holder");
+  await expect(
+    p.locator(".swimlane", { hasText: "Harness sessions" }).locator(".ticket"),
+  ).toHaveText([/Filter sweep/]);
+  await page.screenshot({ path: "test-results/harness-work.png" });
 });
