@@ -127,8 +127,14 @@ export function queueFor(projects: Project[], agent: string, client: string, now
       });
     }
   }
+  // Dispatches in the same millisecond keep a stable order: by project, then key.
   return rows
-    .sort((a, b) => (a.dispatched ?? "").localeCompare(b.dispatched ?? ""))
+    .sort(
+      (a, b) =>
+        (a.dispatched ?? "").localeCompare(b.dispatched ?? "") ||
+        a.project.localeCompare(b.project) ||
+        a.key.localeCompare(b.key, undefined, { numeric: true }),
+    )
     .slice(0, queueLimit);
 }
 

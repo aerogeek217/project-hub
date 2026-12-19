@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Access, AccessState } from "../../packages/contracts/clients";
 import type { HarnessSession } from "../../packages/contracts/harness";
+import { type ConnectHost, connectHosts, connectSetup } from "../../packages/core/connect";
 import type { SessionLink } from "../../packages/core/harness";
 import { SessionsView, SourcesView } from "./Harness";
 import { Help } from "./Help";
@@ -94,7 +95,7 @@ export function ClientAccess({
   /** The control room (ADR 0033), composed by the shell. */
   control: ReactNode;
 }) {
-  const { grants, events, script } = activity.state;
+  const { grants, events, script, runtime } = activity.state;
   const [name, rename] = useState("");
   const [mode, choose] = useState("session");
   const [id, pick] = useState(project?.id ?? projects[0]?.id ?? "");
@@ -108,10 +109,16 @@ export function ClientAccess({
       if (!next) throw Error();
       activity.update(next);
       if (input.type === "revoke") tell("Access revoked.");
-      else if (input.type === "session" || input.type === "grant") {
+      else if (input.type === "setup")
+        tell("Setup copied. It holds no secret. Restart the app after adding it.");
+      else if (input.type === "session" || input.type === "grant" || input.type === "remember") {
         const created = next.grants.find((g) => g.name === input.name);
         if (created) {
-          tell("Grant copied. Keep it private and clear the clipboard after setup.");
+          tell(
+            input.type === "remember"
+              ? `${input.name} is remembered. Copy its setup below into the app, then restart the app.`
+              : "Grant copied. Keep it private and clear the clipboard after setup.",
+          );
           rename("");
         } else tell("Cancelled.");
       }
@@ -179,19 +186,32 @@ export function ClientAccess({
           </div>
           {grants.map((g) => (
             <div className="agent-item" key={g.id}>
-              <div>
+              <div className="app-setup-host">
                 <strong>{g.name}</strong>
                 <small>
                   {g.scope
                     ? `${titles.get(g.scope.projectId) ?? "Project"} · ${g.scope.write ? "Issue updates" : "Read issues"} until ${time(g.scope.expires)}`
-                    : "Full access · Until Hub closes"}
+                    : g.grantFile
+                      ? "Full access · Remembered until revoked"
+                      : "Full access · Until Hub closes"}
                 </small>
+                {g.grantFile && runtime && script && (
+                  <AppSetup
+                    name={g.name}
+                    setup={(host) =>
+                      connectSetup(host, { runtime, script, grantFile: g.grantFile ?? "" })
+                    }
+                    copy={(host) => void send({ type: "setup", id: g.id, host })}
+                    busy={busy}
+                  />
+                )}
               </div>
               <button
                 type="button"
                 className="soft"
                 disabled={busy}
                 aria-label={`Revoke ${g.name}`}
+                title={g.grantFile ? "Revoke and forget this app" : undefined}
                 onClick={() => send({ type: "revoke", id: g.id })}
               >
                 Revoke
@@ -203,8 +223,8 @@ export function ClientAccess({
               e.preventDefault();
               if (!name.trim() || duplicate || busy) return;
               void send(
-                mode === "session"
-                  ? { type: "session", name: name.trim() }
+                mode === "session" || mode === "remember"
+                  ? { type: mode, name: name.trim() }
                   : { type: "grant", projectId: id, name: name.trim(), write: mode === "write" },
               );
             }}
@@ -223,6 +243,7 @@ export function ClientAccess({
               Access
               <select value={mode} onChange={(e) => choose(e.target.value)}>
                 <option value="session">Full access while Hub is open</option>
+                <option value="remember">Full access, remembered · for desktop apps</option>
                 {projects.length > 0 && (
                   <>
                     <option value="read">Read issues · 1 hour</option>
@@ -231,7 +252,7 @@ export function ClientAccess({
                 )}
               </select>
             </label>
-            {mode !== "session" && (
+            {mode !== "session" && mode !== "remember" && (
               <label>
                 Project
                 <select value={id} onChange={(e) => pick(e.target.value)}>
@@ -253,13 +274,22 @@ export function ClientAccess({
               apply.
             </small>
           )}
+          {mode === "remember" && (
+            <small>
+              For Claude, Codex and other desktop apps. Hub keeps the grant in a private file and
+              reconnects the app each time Hub starts, until you revoke it. No Node install or
+              pasted token is needed. Native confirmations still apply.
+            </small>
+          )}
           {script && (
             <details>
               <summary>Client setup</summary>
               <code>{script}</code>
               <p>
-                Set PROJECT_HUB_GRANT for the trusted client. Run this script with Node 24 and the
-                argument <code>mcp</code> or the CLI command <code>projects</code> for full access.
+                Set PROJECT_HUB_GRANT for the trusted client. Run this script with Node 24, or with
+                Hub's own executable and ELECTRON_RUN_AS_NODE=1, and the argument <code>mcp</code>{" "}
+                or the CLI command <code>projects</code> for full access. For desktop apps, choose
+                remembered access instead.
               </p>
             </details>
           )}
@@ -291,5 +321,47 @@ export function ClientAccess({
         </section>
       )}
     </section>
+  );
+}
+
+/** Where and how to add a remembered app's server (ADR 0038). The setup holds no secret. */
+function AppSetup({
+  name,
+  setup,
+  copy,
+  busy,
+}: {
+  name: string;
+  setup: (host: ConnectHost) => string;
+  copy: (host: ConnectHost) => void;
+  busy: boolean;
+}) {
+  const [host, choose] = useState<ConnectHost>("claude");
+  const current = connectHosts.find((h) => h.id === host) ?? connectHosts[0];
+  return (
+    <details className="app-setup">
+      <summary>Set up {name}</summary>
+      <fieldset>
+        <legend>App</legend>
+        {connectHosts.map((h) => (
+          <label key={h.id} className="check">
+            <input
+              type="radio"
+              name={`host-${name}`}
+              checked={host === h.id}
+              onChange={() => choose(h.id)}
+            />
+            {h.label}
+          </label>
+        ))}
+      </fieldset>
+      <p className="note">Add this to {current?.where}, then restart the app.</p>
+      <figure aria-label={`Setup for ${current?.label}`}>
+        <pre>{setup(host)}</pre>
+      </figure>
+      <button type="button" className="soft" disabled={busy} onClick={() => copy(host)}>
+        Copy setup
+      </button>
+    </details>
   );
 }

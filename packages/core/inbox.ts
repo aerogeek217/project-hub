@@ -48,7 +48,7 @@ export class Gate {
         agent: input.agent.slice(0, 80),
         action: input.action.slice(0, 120),
         message: input.message.slice(0, 500),
-        detail: input.detail.slice(0, 4000),
+        detail: input.detail.slice(0, 20_000),
         projectId: input.projectId?.slice(0, 80) ?? null,
         project: input.project?.slice(0, 160) ?? null,
         created,

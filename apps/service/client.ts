@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { tools as available, operations } from "../../packages/contracts/clients";
 import { issueStandard } from "../../packages/core/standard";
@@ -15,8 +16,22 @@ const automaticIds = new Set([
   "schema",
   "queue",
 ]);
-const grant = process.env.PROJECT_HUB_GRANT;
+const given = process.env.PROJECT_HUB_GRANT;
 delete process.env.PROJECT_HUB_GRANT;
+/**
+ * A remembered app passes `--grant-file <path>` instead (ADR 0038). The file
+ * is read on every call, so a revoked or renewed grant needs no restart.
+ */
+const flag = process.argv.indexOf("--grant-file", 3);
+const grantFile = flag > 0 ? process.argv[flag + 1] : undefined;
+function grant() {
+  if (!grantFile) return given;
+  try {
+    return readFileSync(grantFile, "utf8").slice(0, 200).trim();
+  } catch {
+    return undefined;
+  }
+}
 const mcp = process.argv[2] === "mcp";
 const descriptions: Record<string, string> = {
   projects:
@@ -54,7 +69,7 @@ async function invoke(operation: string, args: unknown) {
   const input = z.record(z.string(), z.unknown()).safeParse(args);
   if (!input.success) return { ok: false, reason: "invalid" };
   const { requestId, ...payload } = input.data;
-  return (await callOwner(grant, {
+  return (await callOwner(grant(), {
     schemaVersion: 1,
     requestId: requestId === undefined && automaticIds.has(operation) ? randomUUID() : requestId,
     operation,

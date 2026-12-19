@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import type { AnsweringState } from "../../packages/contracts/approvals";
 import {
   defaultHarnessPort,
   type HarnessLink,
@@ -12,10 +13,14 @@ import {
   harnessRequest,
 } from "../../packages/contracts/harness";
 import { pruneLinks, readHealth, readSnapshot } from "../../packages/core/harness";
+import { mergeSources } from "../../packages/core/localSessions";
 import { getJson, HarnessUnavailable } from "../../packages/platform/harness";
+import type { LocalRead, LocalReader } from "../../packages/platform/localSessions";
 
 const settings = z.strictObject({ enabled: z.boolean(), port: harnessPort });
 type Settings = z.infer<typeof settings>;
+/** This computer's reader (ADR 0035); a missing file means the notice is unanswered. */
+const localSettings = z.strictObject({ enabled: z.boolean() });
 
 function read<T>(file: string, schema: z.ZodType<T>, fallback: T): T {
   try {
@@ -39,22 +44,33 @@ export type HarnessOptions = {
   readOnly?: boolean;
   get?: typeof getJson;
   now?: () => number;
+  /** The built-in reader for Claude Code and Codex on this computer (ADR 0035). */
+  local?: LocalReader;
+  /** Answering Claude Code permission requests (ADR 0036). */
+  answering?: { state(): AnsweringState; set(on: boolean): Promise<AnsweringState> };
 };
 
 /**
- * The optional Agent Lookout source (ADR 0028). Settings and manual links are
- * device-local files; the snapshot stays in memory and is never logged.
+ * Harness sessions from this computer's built-in reader (ADR 0035) and the
+ * optional Agent Lookout source (ADR 0028). Settings and manual links are
+ * device-local files; sessions stay in memory and are never logged.
  */
 export function harnessSource(o: HarnessOptions) {
   const get = o.get ?? getJson;
   const now = o.now ?? Date.now;
   const settingsFile = join(o.profile, "harness-v1.json");
   const linksFile = join(o.profile, "harness-links-v1.json");
+  const localFile = join(o.profile, "harness-local-v1.json");
+  const folders = o.local?.folders ?? { claude: "", codex: "" };
+  const saved = o.readOnly || !o.local ? null : read(localFile, localSettings.nullable(), null);
+  let local = { enabled: !!saved?.enabled, decided: saved !== null };
+  let localSnap: LocalRead & { checkedAt?: number } = { sources: [], sessions: [] };
+  let localRun = 0;
   let config: Settings = o.readOnly
     ? { enabled: false, port: defaultHarnessPort }
     : read(settingsFile, settings, { enabled: false, port: defaultHarnessPort });
   let links: Record<string, HarnessLink> = o.readOnly ? {} : read(linksFile, harnessLinks, {});
-  let snapshot: Omit<HarnessState, "enabled" | "port" | "platform" | "links"> = {
+  let snapshot: Omit<HarnessState, "enabled" | "port" | "platform" | "links" | "local"> = {
     state: config.enabled ? "starting" : "off",
     sources: [],
     sessions: [],
@@ -64,15 +80,53 @@ export function harnessSource(o: HarnessOptions) {
   let run = 0;
   let polling: Promise<void> | null = null;
 
-  const state = (): HarnessState => ({
-    enabled: config.enabled,
-    port: config.port,
-    platform: o.platform,
-    ...snapshot,
-    links: { ...links },
-  });
+  const state = (): HarnessState => {
+    const merged = mergeSources(localSnap, snapshot);
+    return {
+      enabled: config.enabled,
+      port: config.port,
+      platform: o.platform,
+      ...snapshot,
+      ...merged,
+      links: { ...links },
+      local: {
+        ...local,
+        ...(local.enabled && localSnap.checkedAt !== undefined
+          ? { checkedAt: localSnap.checkedAt }
+          : {}),
+        folders,
+      },
+      ...(o.answering ? { answering: o.answering.state() } : {}),
+    };
+  };
+  const live = () => config.enabled || local.enabled;
+
+  async function pollLocal() {
+    if (!local.enabled || !o.local) return true;
+    const id = localRun;
+    try {
+      const next = await o.local.read();
+      if (id === localRun) localSnap = { ...next, checkedAt: now() };
+      return true;
+    } catch {
+      if (id === localRun) localSnap = { sources: [], sessions: [], checkedAt: now() };
+      return false;
+    }
+  }
 
   async function poll() {
+    const [ok] = await Promise.all([pollLocal(), pollLookout()]);
+    // Links are forgotten only when every source that is on answered in full.
+    const complete = ok && (!config.enabled || snapshot.state === "ok");
+    if (complete && live()) {
+      const kept = pruneLinks(links, state().sessions);
+      if (Object.keys(kept).length !== Object.keys(links).length) {
+        links = kept;
+        if (!o.readOnly) write(linksFile, links);
+      }
+    }
+  }
+  async function pollLookout() {
     if (!config.enabled) return;
     const id = run;
     const port = config.port;
@@ -89,13 +143,6 @@ export function harnessSource(o: HarnessOptions) {
     // A poll that finished after the settings changed describes another port.
     if (id !== run) return;
     snapshot = next;
-    if (next.state === "ok") {
-      const kept = pruneLinks(links, next.sessions);
-      if (Object.keys(kept).length !== Object.keys(links).length) {
-        links = kept;
-        if (!o.readOnly) write(linksFile, links);
-      }
-    }
   }
   function tick() {
     polling ??= poll().finally(() => {
@@ -106,7 +153,7 @@ export function harnessSource(o: HarnessOptions) {
   function schedule() {
     clearInterval(timer);
     timer = undefined;
-    if (!config.enabled || !open || o.readOnly) return;
+    if (!live() || !open || o.readOnly) return;
     void tick();
     timer = setInterval(tick, harnessPollMs);
     timer.unref?.();
@@ -128,7 +175,23 @@ export function harnessSource(o: HarnessOptions) {
       if (o.readOnly) throw Error("Unavailable");
       if (cmd.type === "refresh") {
         // One poll, shared with any poll already running; never a second loop.
-        if (config.enabled) await tick();
+        if (live()) await tick();
+        return state();
+      }
+      if (cmd.type === "answering") {
+        if (!o.answering) throw Error("Unavailable");
+        await o.answering.set(cmd.enabled);
+        return state();
+      }
+      if (cmd.type === "local") {
+        if (!o.local) throw Error("Unavailable");
+        local = { enabled: cmd.enabled, decided: true };
+        write(localFile, { enabled: cmd.enabled });
+        localRun++;
+        polling = null;
+        localSnap = { sources: [], sessions: [] };
+        schedule();
+        if (cmd.enabled) await tick();
         return state();
       }
       if (cmd.type === "configure") {
@@ -152,6 +215,7 @@ export function harnessSource(o: HarnessOptions) {
     stop() {
       open = false;
       run++;
+      localRun++;
       schedule();
     },
   };

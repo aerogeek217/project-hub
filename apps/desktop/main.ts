@@ -23,6 +23,8 @@ import { operationRequest } from "../../packages/contracts/operations";
 import { type PlanningResult, planningCommand } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
+import { connectSetup } from "../../packages/core/connect";
+import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
 import { PrefixTaken } from "../../packages/core/keys";
@@ -32,16 +34,20 @@ import { WorkError, workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
+import { claudeEntry, localFolders, localReader } from "../../packages/platform/localSessions";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
 import { ask, type Caller, type Handler, Sessions } from "./agents";
+import { approvalDesk } from "./approvals";
+import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
+import { rememberedApps } from "./remembered";
 
 const smoke = process.argv.includes("--smoke");
 app
@@ -130,11 +136,53 @@ app
       if (args.length) throw Error("Invalid request");
       return list(store);
     });
+    // Agent requests for gated actions wait here, in memory only (ADR 0032).
+    const gate = new Gate(Date.now, (request) => {
+      if (smoke || !Notification.isSupported()) return;
+      new Notification({
+        title: "Project Hub",
+        body: `${request.agent} is waiting for you: ${request.message}`.slice(0, 200),
+      }).show();
+    });
+    // Claude Code permission requests join the same inbox (ADR 0036). Off until turned on.
+    const claudeHome = localFolders().claude;
+    const answering = approvalDesk({
+      profile,
+      gate,
+      readOnly: smoke,
+      executable: process.execPath,
+      script: join(app.isPackaged ? process.resourcesPath : __dirname, "hook.cjs"),
+      entry: (id) => claudeEntry(claudeHome, id),
+      link: (session) => {
+        const link = linkSessions([session], list(store).projects, {}, process.platform).get(
+          session.id,
+        );
+        const p = link && store.get(link.projectId);
+        return p ? { projectId: p.id, project: p.title } : null;
+      },
+      confirm: async ({ action, message, detail }) => {
+        if (smoke || win.isDestroyed()) return false;
+        const result = await dialog.showMessageBox(win, {
+          type: "warning",
+          message: `Allow Claude Code to use ${action}?`,
+          detail: `${message}\n\n${detail}`.slice(0, 4000),
+          buttons: ["Cancel", "Allow"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        return result.response === 1;
+      },
+    });
+    await answering.open();
+    win.once("closed", () => answering.close());
+    app.once("will-quit", () => answering.close());
     // Read-only harness sessions (ADR 0028). Not a client method: agents never reach it.
     const harness = harnessSource({
       profile,
       platform: process.platform,
       readOnly: smoke,
+      local: localReader(),
+      answering,
       valid: ({ projectId, itemId }) => {
         const p = store.get(projectId);
         return !!p && (!itemId || workspace(p).items.has(itemId));
@@ -142,6 +190,49 @@ app
     });
     harness.windowOpen(true);
     win.on("closed", () => harness.stop());
+    // The shared context folder (ADR 0037): generated pages only, off by default.
+    const context = contextFolder({
+      profile,
+      home: app.getPath("home"),
+      readOnly: smoke,
+      projects: () => list(store).projects,
+      priorities: () => store.preferences().priorities.map((r) => r.id),
+      // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
+      record: (projectId, action) => {
+        const p = list(store).projects.find((x) => x.id === projectId);
+        if (!p) throw Error("Unknown project");
+        store.work(
+          workCommand.parse({
+            projectId,
+            requestId: crypto.randomUUID(),
+            expectedRevision: p.revision,
+            action,
+          }),
+          "desktop-owner",
+        );
+      },
+      fingerprint: () =>
+        JSON.stringify([
+          store
+            .all()
+            .map((p) => [(p as { id?: unknown }).id, (p as { revision?: unknown }).revision]),
+          store.preferences().priorities.map((r) => r.id),
+        ]),
+      pick: async () => {
+        const chosen = await dialog.showOpenDialog(win, {
+          title: "Choose the context folder",
+          properties: ["openDirectory", "createDirectory"],
+        });
+        return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+      },
+    });
+    context.start();
+    win.once("closed", () => context.stop());
+    ipcMain.handle("portfolio:context", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      return context.request(args[0]);
+    });
     ipcMain.handle("portfolio:harness", (event, ...args) => {
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
@@ -507,15 +598,13 @@ app
       },
       Date.now,
       (id) => scans.delete(id),
-      // Agent requests for gated actions wait here, in memory only (ADR 0032).
-      new Gate(Date.now, (request) => {
-        if (smoke || !Notification.isSupported()) return;
-        new Notification({
-          title: "Project Hub",
-          body: `${request.agent} is waiting for you: ${request.message}`.slice(0, 200),
-        }).show();
-      }),
+      gate,
     );
+    // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
+    const remembered = rememberedApps(profile);
+    if (!smoke)
+      for (const r of remembered.restore())
+        await agents.open({ type: "session", name: r.name }, remembered.kept(r)).catch(() => {});
     // Exit ends every held request; revocation ends a grant's own in Sessions.close.
     const endSessions = () => {
       agents.gate.close();
@@ -543,10 +632,8 @@ app
       const parsed = access.safeParse(args[0]);
       if (args.length !== 1 || !parsed.success) throw Error("Invalid request");
       const action = parsed.data;
-      const status = () => ({
-        ...agents.status(),
-        script: join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs"),
-      });
+      const script = join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs");
+      const status = () => ({ ...agents.status(), script, runtime: process.execPath });
       if (action.type === "status") return status();
       // Pause never waits on a dialog, so it works while a grant prompt is open.
       if (action.type === "pause") {
@@ -556,6 +643,16 @@ app
       if (smoke || granting) throw Error("Unavailable");
       if (action.type === "revoke") {
         agents.close(action.id);
+        // Revoking a remembered app forgets it: its grant file goes and it stays off.
+        remembered.forget(action.id ? [action.id] : undefined);
+        return status();
+      }
+      if (action.type === "setup") {
+        const g = agents.status().grants.find((x) => x.id === action.id);
+        if (!g?.grantFile) throw Error("Unknown app");
+        clipboard.writeText(
+          connectSetup(action.host, { runtime: process.execPath, script, grantFile: g.grantFile }),
+        );
         return status();
       }
       if (agents.status().grants.some((g) => g.name.toLowerCase() === action.name.toLowerCase()))
@@ -569,28 +666,46 @@ app
           message:
             action.type === "session"
               ? "Allow full access while Project Hub is open?"
-              : action.write
-                ? "Allow issue updates for one hour?"
-                : "Allow issue listing for one hour?",
+              : action.type === "remember"
+                ? "Remember full access for this app?"
+                : action.write
+                  ? "Allow issue updates for one hour?"
+                  : "Allow issue listing for one hour?",
           detail: [
             `Agent · ${action.name}`,
             action.type === "session"
               ? "All current and future projects, private notes, planning, linked paths, history and settings. The holder can read and change data as you, including creating projects and closing issues. Native confirmations still apply to moves, launches and paid requests. Access ends on revoke or app exit."
-              : [
-                  JSON.stringify(p?.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
-                  action.write
-                    ? "Share work descriptions and recent activity. Allow issue creation, claims, progress, review, handoff and release."
-                    : "Share the project title and work list, including titles and dependency IDs.",
-                ].join("\n"),
-            "Anyone with the token can use it. Clipboard history or sync may retain it. Use only with a trusted local client. A connected model may receive returned data.",
+              : action.type === "remember"
+                ? "All current and future projects, private notes, planning, linked paths, history and settings, whenever Project Hub is open, until you revoke it. The app can read and change data as you, including creating projects and closing issues. Native confirmations still apply to moves, launches and paid requests.\n\nHub keeps this app's grant in a file in its data folder that only your user account can read, and reopens it each time Hub starts. Any program running as you can read that file and use the grant while Hub is open. Revoke removes the file."
+                : [
+                    JSON.stringify(p?.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
+                    action.write
+                      ? "Share work descriptions and recent activity. Allow issue creation, claims, progress, review, handoff and release."
+                      : "Share the project title and work list, including titles and dependency IDs.",
+                  ].join("\n"),
+            action.type === "remember"
+              ? "Use only with an app you trust. A connected model may receive returned data."
+              : "Anyone with the token can use it. Clipboard history or sync may retain it. Use only with a trusted local client. A connected model may receive returned data.",
           ].join("\n\n"),
-          buttons: ["Cancel", "Copy grant"],
+          buttons: ["Cancel", action.type === "remember" ? "Remember" : "Copy grant"],
           defaultId: 0,
           cancelId: 0,
         });
         authorize(event);
         if (choice.response !== 1) return status();
         if (p && store.get(p.id)?.revision !== p.revision) throw Error("Changed");
+        if (action.type === "remember") {
+          const r = remembered.add(action.name);
+          try {
+            authorize(event);
+            await agents.open({ type: "session", name: r.name }, remembered.kept(r));
+          } catch (error) {
+            agents.close(r.id);
+            remembered.forget([r.id]);
+            throw error;
+          }
+          return status();
+        }
         const grant = await agents.open(action);
         try {
           authorize(event);

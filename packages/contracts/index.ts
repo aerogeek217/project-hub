@@ -161,6 +161,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
 ]);
 export type DiscoveryResult = z.infer<typeof discoveryResult>;
 
+import type { ContextRequest, ContextResult } from "./context";
 import type { HarnessRequest, HarnessState } from "./harness";
 import type { InboxRequest, InboxResult } from "./inbox";
 import { listing, type MoveCommand, moveError } from "./moves";
@@ -196,4 +197,6 @@ export interface Portfolio {
   harness?(input: HarnessRequest): Promise<HarnessState>;
   /** Owner inbox of held agent requests (ADR 0032); desktop only, not a client method. */
   inbox?(input: InboxRequest): Promise<InboxResult>;
+  /** The shared context folder (ADR 0037); desktop only, not a client method. */
+  context?(input: ContextRequest): Promise<ContextResult>;
 }

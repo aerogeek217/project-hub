@@ -88,6 +88,14 @@ export const agentEnvelope = envelope.extend({
 });
 export const access = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("session"), name }),
+  /** Full access for a desktop app, kept across restarts until revoked (ADR 0038). */
+  z.strictObject({ type: z.literal("remember"), name }),
+  /** Copy a remembered app's setup, which holds no secret, to the clipboard. */
+  z.strictObject({
+    type: z.literal("setup"),
+    id,
+    host: z.enum(["claude", "codex", "claude-code"]),
+  }),
   z.strictObject({ type: z.literal("grant"), name, projectId, write: z.boolean() }),
   z.strictObject({ type: z.literal("revoke"), id: id.optional() }),
   z.strictObject({ type: z.literal("status") }),
@@ -97,7 +105,14 @@ export const access = z.discriminatedUnion("type", [
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
 export type Grant = { projectId: string; write: boolean; client: string; name?: string };
-export type SessionInfo = { id: string; name: string; started: number; scope?: Permission };
+export type SessionInfo = {
+  id: string;
+  name: string;
+  started: number;
+  scope?: Permission;
+  /** Kept across restarts; its client reads the grant from this file (ADR 0038). */
+  grantFile?: string;
+};
 export type Activity = {
   id: string;
   name: string;
@@ -119,6 +134,8 @@ export type AccessState = {
   events: Activity[];
   changes: number;
   script?: string;
+  /** Hub's own executable, which runs the client with ELECTRON_RUN_AS_NODE=1 (ADR 0038). */
+  runtime?: string;
   /** Agents may read but not write until the owner resumes. */
   paused?: boolean;
 };

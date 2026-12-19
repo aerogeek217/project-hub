@@ -155,6 +155,16 @@ button.item-row:hover{background:#f1f5f3}
 .machine-cards article{border:1px solid #e3e9e6;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:4px}
 .machine-cards p{margin:0;font-size:13px;line-height:1.45}
 .machine-cards .advice{color:#7a4600}
+.local-notice,.sessions-view .local-notice{border:1px solid #cfe0d8;background:#f4faf7;border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;max-width:720px}
+.local-notice p{margin:0;font-size:13px;line-height:1.5}
+.local-notice code{font-size:12px;overflow-wrap:anywhere}
+.local-sources{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.local-sources li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px}
+.local-sources small{color:#5b6b64;overflow-wrap:anywhere}
+.answering{display:flex;flex-direction:column;gap:6px}
+.answering h3{margin:14px 0 2px}
+.answering .commands pre{margin:0;white-space:pre-wrap}
+.answering .commands{margin:0;padding:8px 10px;background:#f4f6f5;border:1px solid #e3e9e6;border-radius:6px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .capabilities td small,.capabilities th small{display:block;color:#5b6965;font-weight:400}
 .capabilities [data-level=yes]{color:#155747;font-weight:600}
 .capabilities [data-level=no],.capabilities [data-level=partly]{color:#8a4b14}
@@ -168,3 +178,64 @@ button.item-row:hover{background:#f1f5f3}
 .agent-panel label.rows-choice{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;width:auto;border:0;padding:0;background:none}
 .agent-panel label.rows-choice select{width:auto;min-width:0}
 .agent-panel .harness-settings label:not(.check){flex:0 0 140px}
+.context-settings{display:flex;flex-direction:column;gap:8px}
+.context-settings h4{margin:12px 0 0;font-size:13px}
+.context-settings .grow{flex:1;display:flex;flex-direction:column;gap:2px}
+.context-settings .link{background:none;border:0;padding:0;color:#155747;text-decoration:underline;cursor:pointer;font-size:13px}
+.context-projects,.edited-files{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.edited-files code{overflow-wrap:anywhere}
+.context-settings label.check{display:flex;flex-direction:row;align-items:center;gap:8px;text-align:left;width:auto}
+.context-settings label.check input{width:auto;margin:0}
+.context-settings .row{display:flex;align-items:flex-end;gap:8px}
+.context-settings .grow{text-align:left}
+.context-settings>*{text-align:left}
+.context-settings .grow{align-items:stretch}.context-settings .grow>span,.context-settings .grow{justify-content:flex-start}
+
+/* Remembered app setup (ADR 0038) */
+.app-setup {
+  margin-top: 6px;
+}
+.app-setup fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  border: 0;
+  padding: 4px 0;
+  margin: 0;
+}
+.app-setup legend {
+  font-size: 12px;
+  color: var(--muted, #667);
+}
+.agent-item div.app-setup-host {
+  min-width: 0;
+}
+.agent-panel .app-setup label.check {
+  flex: 0 0 auto;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.app-setup pre {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+  white-space: pre;
+  font-size: 12px;
+  padding: 8px;
+  margin: 4px 0;
+  background: var(--subtle, #f4f5f7);
+  border-radius: 4px;
+}
+.app-setup figure {
+  margin: 0;
+}

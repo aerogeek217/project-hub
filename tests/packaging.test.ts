@@ -23,9 +23,10 @@ test("macOS images are ad hoc signed dmg and zip builds for both architectures (
   });
   expect(mac.artifactName).toMatch(/\$\{arch\}/);
   expect(win.target).toBe("nsis");
-  // Both platforms ship the same harness client and skill.
+  // Both platforms ship the same harness client, permission hook (ADR 0036) and skill.
   expect(extraResources.map((r: { to: string }) => r.to).sort()).toEqual([
     "client.cjs",
+    "hook.cjs",
     "skills/project-hub/SKILL.md",
   ]);
   expect(manifest.scripts["package:mac"]).toMatch(/electron-builder --mac --publish never$/);

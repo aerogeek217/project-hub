@@ -67,6 +67,19 @@ For hosts using JSON, the equivalent registration is
 
 Host support for environment forwarding varies. If the host strips the variable, leave access disabled until private injection is available. External assistants may send visible work titles to their own providers. Review those policies independently.
 
+## Desktop apps: remembered access
+
+The Claude and Codex desktop apps start MCP servers from their own config and cannot take a grant from a terminal. Use remembered access instead (ADR 0038). It needs no Node install and no pasted token.
+
+1. In Hub open **Agents → Access**, name the app, for example `Claude`, choose **Full access, remembered · for desktop apps** and **Review access**, then confirm.
+2. Open **Set up Claude** under the app, choose the app and **Copy setup**. The setup holds paths only, never the grant.
+   - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
+   - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.
+   - **Claude Code:** run the copied command once in a terminal.
+3. Quit and reopen the app, then check its MCP list for **project-hub**.
+
+The app then connects whenever Hub is open, also after Hub restarts, until you revoke it. Each app runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate remembered app for each. **Revoke** forgets the app and deletes its grant file. The Claude and Codex desktop apps have not yet been tested with this; the exact Claude setup was checked against the client on Linux.
+
 ## Installed client and issue standard
 
 The Windows build includes `resources/client.cjs` and `resources/skills/project-hub/SKILL.md` beside the app executable. On macOS they are in `Project Hub.app/Contents/Resources/`, normally under `/Applications`. Use Node 24 with the full client path in your harness. No checkout is required. The desktop app itself bundles its runtime. Read the **Agent issue standard** in project details. MCP supplies the same rules on initialization and both clients expose `standard`.

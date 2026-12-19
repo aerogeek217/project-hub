@@ -363,7 +363,7 @@ function App() {
   const harness = useHarnessSource(projects);
   const inbox = useInbox();
   const ownerRows = useOwnerRows(projects);
-  const inboxCount = inbox.pending.length + ownerRows.length;
+  const inboxCount = inbox.pending.length + inbox.drops.length + ownerRows.length;
   const [backup, setBackup] = useState("");
   const current =
     page.kind === "project" ? projects?.find((item) => item.id === page.id) : undefined;

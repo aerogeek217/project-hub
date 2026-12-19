@@ -1734,6 +1734,23 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
         sources: [],
         sessions: [],
         links: {},
+        local: {
+          enabled: false,
+          decided: false,
+          folders: { claude: "/home/owner/.claude", codex: "/home/owner/.codex" },
+        },
+        answering: {
+          enabled: false,
+          listening: false,
+          install: [
+            "claude plugin marketplace add '/home/owner/Project Hub/claude-plugin'",
+            "claude plugin install project-hub@project-hub",
+          ],
+          uninstall: [
+            "claude plugin uninstall project-hub@project-hub",
+            "claude plugin marketplace remove project-hub",
+          ],
+        },
       };
       const calls: string[] = [];
       const saved: unknown[] = [];
@@ -1845,6 +1862,34 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
                   : [],
               });
             }
+            if (cmd.type === "local") {
+              state.local = { ...state.local, enabled: cmd.enabled, decided: true };
+              if (cmd.enabled) state.local.checkedAt = now;
+              state.sources = [
+                ...(cmd.enabled
+                  ? [
+                      {
+                        id: "claude-code",
+                        label: "Claude Code",
+                        state: "ok",
+                        local: true as const,
+                        detail: "Reads /home/owner/.claude",
+                        reportsWaits: true,
+                        capabilities: { status: yes, needsYou: yes, quietFor: yes },
+                      },
+                    ]
+                  : []),
+                ...state.sources.filter(
+                  (s) => !s.local && !(cmd.enabled && s.id === "claude-code"),
+                ),
+              ];
+            }
+            if (cmd.type === "answering" && state.answering)
+              state.answering = {
+                ...state.answering,
+                enabled: cmd.enabled,
+                listening: cmd.enabled,
+              };
             if (cmd.type === "refresh") state.checkedAt = now + 1000;
             if (cmd.type === "link") {
               if (cmd.link) state.links[cmd.sessionId] = cmd.link;
@@ -1862,7 +1907,13 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   const d = page.getByRole("region", { name: "Agent access and activity" });
   const tab = (name: string) => d.getByRole("button", { name, exact: true }).click();
   await tab("Sessions");
+  // B40: a one-time notice names the folders before Hub reads this computer.
+  const notice = d.getByRole("region", { name: "Read sessions on this computer" });
+  await expect(notice).toContainText("/home/owner/.claude");
+  await expect(notice).toContainText("/home/owner/.codex");
+  await notice.getByRole("button", { name: "Not now" }).click();
   await expect(d).toContainText("Off. Hub reads nothing until you turn it on.");
+  await expect(notice).toHaveCount(0);
   await d.getByRole("button", { name: "Open Sources" }).click();
 
   // B31 Sources: port, version, Read now, machine cards, capability reasons and link rules.
@@ -1870,7 +1921,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await sources.getByRole("checkbox", { name: "Read Agent Lookout" }).check();
   await expect(sources).toContainText("Agent Lookout 0.2.32 · port 4777");
   await sources.getByRole("button", { name: "Read now" }).click();
-  await expect(sources.getByRole("status")).toHaveText("Read just now.");
+  await expect(sources.getByText("Read just now.")).toBeVisible();
   const box = sources.getByRole("article", { name: "build-box · Codex" });
   await expect(box).toContainText("stale");
   await expect(box).toContainText("Read over SSH at 10:02");
@@ -1880,6 +1931,25 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await expect(codex.getByRole("cell").nth(1)).toHaveText("NoNot recorded");
   await expect(codex.getByRole("cell").nth(2)).toHaveText("PartlyOnly while the log grows");
   await expect(sources.locator(".link-rules")).toContainText("Item key in the branch or name1");
+  const computer = sources.getByRole("checkbox", {
+    name: "Read Claude Code and Codex on this computer",
+  });
+  await expect(computer).not.toBeChecked();
+  await computer.check();
+  await expect(sources.getByRole("list", { name: "This computer" })).toContainText(
+    "Reads /home/owner/.claude",
+  );
+  await expect(caps.getByRole("row").filter({ hasText: "Claude Code" })).toHaveCount(1);
+  // B41: answering shows the plugin commands to copy; Hub never runs them.
+  const answers = sources.getByRole("region", { name: "Permission requests" });
+  await expect(answers.getByLabel("Install commands", { exact: true })).toHaveCount(0);
+  await answers
+    .getByRole("checkbox", { name: "Answer Claude Code permission requests from the inbox" })
+    .check();
+  await expect(answers.getByLabel("Install commands", { exact: true })).toContainText(
+    "claude plugin install project-hub@project-hub",
+  );
+  await expect(answers).toContainText("Listening while Hub is open.");
   await page.screenshot({ path: "test-results/sources.png" });
 
   // B31 Sessions: Needs you, then quiet sources labelled as unable to report waits, then the table.
@@ -1930,7 +2000,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
     await page.evaluate(() => [
       ...new Set((window as unknown as { harnessCalls: string[] }).harnessCalls),
     ]),
-  ).toEqual(["status", "configure", "refresh", "link"]);
+  ).toEqual(["status", "local", "configure", "refresh", "answering", "link"]);
   await details.getByRole("button", { name: "Open project" }).click();
   await expect(view(page)).toHaveAccessibleName("Tuner idea");
   await view(page).locator(".crumbs").getByRole("button", { name: "Back" }).click();
@@ -2902,5 +2972,256 @@ test("control room dispatches ready work, shows agent lanes, takes over and paus
   expect((await calls()).filter((c) => (c as { type: string }).type === "pause")).toEqual([
     { type: "pause", paused: true },
     { type: "pause", paused: false },
+  ]);
+});
+
+test("the context folder is off by default, warns about synced folders and lists files left alone (B42)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const { readFileSync } = await import("node:fs");
+  const { projects } = JSON.parse(
+    readFileSync(new URL("./fixtures/harness-projects.json", import.meta.url), "utf8"),
+  );
+  // A fake desktop bridge: no real folder is written.
+  await page.addInitScript(
+    ({ prefs, projects }) => {
+      type State = import("../packages/contracts/context").ContextState;
+      const state: State = {
+        enabled: false,
+        folder: "/home/owner/Project Hub",
+        excluded: [],
+        edited: [],
+        drops: [],
+        skipped: [],
+      };
+      const calls: unknown[] = [];
+      Object.assign(window, {
+        contextCalls: calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          access: async () => ({ grants: [], events: [], changes: 0 }),
+          context: async (cmd: import("../packages/contracts/context").ContextRequest) => {
+            calls.push(cmd);
+            if (cmd.type === "choose")
+              return { state: structuredClone(state), chosen: "/Users/owner/Dropbox/Hub" };
+            if (cmd.type === "configure") {
+              Object.assign(state, { enabled: cmd.enabled, folder: cmd.folder, writtenAt: 1 });
+              if (cmd.folder.includes("Dropbox")) state.synced = "Dropbox";
+              else delete state.synced;
+              state.edited = cmd.enabled ? ["NOW.md"] : [];
+            }
+            if (cmd.type === "exclude")
+              state.excluded = cmd.excluded
+                ? [...state.excluded, cmd.projectId]
+                : state.excluded.filter((id) => id !== cmd.projectId);
+            return { state: structuredClone(state) };
+          },
+        },
+      });
+    },
+    { prefs: defaults(), projects },
+  );
+  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/");
+  await click("Settings");
+  await click("Context folder");
+  const panel = page.getByRole("region", { name: "Context folder" });
+  await expect(panel.getByRole("checkbox", { name: "Keep a context folder" })).not.toBeChecked();
+  await expect(panel.getByLabel("Folder", { exact: true })).toHaveValue("/home/owner/Project Hub");
+  await panel.getByRole("button", { name: "Choose…" }).click();
+  await expect(panel.getByLabel("Folder", { exact: true })).toHaveValue("/Users/owner/Dropbox/Hub");
+  await panel.getByRole("checkbox", { name: "Keep a context folder" }).check();
+  await expect(panel).toContainText("This folder is in Dropbox.");
+  await expect(panel.getByRole("list", { name: "Files Hub left alone" })).toContainText("NOW.md");
+  const projectsList = panel.getByRole("list", { name: "Projects in the folder" });
+  await projectsList.getByRole("checkbox", { name: "Fold Desk Lamp" }).uncheck();
+  await expect(panel.getByRole("status")).toHaveText("Fold Desk Lamp is left out.");
+  await page.screenshot({ path: "test-results/context-folder.png" });
+  const calls = await page.evaluate(
+    () => (window as unknown as { contextCalls: { type: string }[] }).contextCalls,
+  );
+  // The inbox also polls the status for dropped notes (B43).
+  expect(calls.map((c) => c.type)).toContain("status");
+  expect(calls.map((c) => c.type).filter((t) => t !== "status")).toEqual([
+    "choose",
+    "configure",
+    "exclude",
+  ]);
+});
+
+test("notes dropped in the context folder wait in the inbox as unverified handoffs (B43)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const { readFileSync } = await import("node:fs");
+  const { projects } = JSON.parse(
+    readFileSync(new URL("./fixtures/harness-projects.json", import.meta.url), "utf8"),
+  );
+  const [first, second] = projects as [
+    { id: string; title: string },
+    { id: string; title: string },
+  ];
+  // A fake desktop bridge with two synthetic notes; no folder is read.
+  await page.addInitScript(
+    ({ prefs, projects, first, second }) => {
+      type State = import("../packages/contracts/context").ContextState;
+      const state: State = {
+        enabled: true,
+        folder: "/home/owner/Project Hub",
+        excluded: [],
+        edited: [],
+        drops: [
+          {
+            id: "a".repeat(32),
+            projectId: first.id,
+            project: first.title,
+            file: "ideas.md",
+            text: '# Case ideas\n<img src=x onerror="window.hacked=1">',
+            size: 48,
+            receivedAt: Date.now() - 120_000,
+          },
+          {
+            id: "b".repeat(32),
+            projectId: second.id,
+            project: second.title,
+            file: "notes.txt",
+            text: "Nothing useful",
+            size: 14,
+            receivedAt: Date.now() - 60_000,
+          },
+        ],
+        skipped: ["projects/X/handoffs/huge.md"],
+      };
+      const calls: unknown[] = [];
+      Object.assign(window, {
+        contextCalls: calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          access: async () => ({ grants: [], events: [], changes: 0 }),
+          context: async (cmd: import("../packages/contracts/context").ContextRequest) => {
+            if (cmd.type !== "status") calls.push(cmd);
+            if (cmd.type === "accept" || cmd.type === "dismiss") {
+              state.drops = state.drops.filter((d) => d.id !== cmd.id);
+              return {
+                state: structuredClone(state),
+                outcome: cmd.type === "accept" ? "accepted" : "dismissed",
+              };
+            }
+            return { state: structuredClone(state) };
+          },
+        },
+      });
+    },
+    { prefs: defaults(), projects, first, second },
+  );
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /^Inbox, \d+ waiting/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Inbox, \d+ waiting/ }).click();
+  await page
+    .getByRole("navigation", { name: "Inbox views" })
+    .getByRole("button", { name: /Handoffs/ })
+    .click();
+  const list = page.getByRole("list", { name: "Handoffs" });
+  await expect(list).toContainText("ideas.md");
+  await expect(list).toContainText("Author unverified");
+  await list.getByRole("button", { name: /ideas\.md/ }).click();
+  const detail = page.getByRole("complementary", { name: "Details" });
+  await expect(detail).toContainText("Unverified: anyone who can write to the folder");
+  await expect(detail).toContainText("No item named: accepting adds a To do issue");
+  // The note is shown as text, never as markup.
+  await expect(detail.locator("pre")).toContainText('<img src=x onerror="window.hacked=1">');
+  expect(await page.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
+  await detail.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Accepted." })).toBeVisible();
+  await expect(list).not.toContainText("ideas.md");
+  await list.getByRole("button", { name: /notes\.txt/ }).click();
+  await detail.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Dismissed." })).toBeVisible();
+  await page.screenshot({ path: "test-results/inbox-drops.png" });
+  const calls = await page.evaluate(
+    () => (window as unknown as { contextCalls: { type: string; id: string }[] }).contextCalls,
+  );
+  expect(calls).toEqual([
+    { type: "accept", id: "a".repeat(32) },
+    { type: "dismiss", id: "b".repeat(32) },
+  ]);
+});
+
+test("a remembered desktop app shows its setup, which holds no secret, and revoking forgets it (B44)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  await page.addInitScript((prefs) => {
+    const state: import("../packages/contracts/clients").AccessState = {
+      grants: [],
+      events: [],
+      changes: 0,
+      script: "/Applications/Project Hub.app/Contents/Resources/client.cjs",
+      runtime: "/Applications/Project Hub.app/Contents/MacOS/Project Hub",
+    };
+    const calls: unknown[] = [];
+    Object.assign(window, {
+      accessCalls: calls,
+      portfolio: {
+        list: async () => ({ version: 2, projects: [] }),
+        planning: async () => [],
+        preferences: async () => prefs,
+        discover: async () => ({ kind: "watches", roots: [] }),
+        access: async (cmd: import("../packages/contracts/clients").Access) => {
+          if (cmd.type !== "status") calls.push(cmd);
+          if (cmd.type === "remember")
+            state.grants.push({
+              id: "11111111-2222-4333-8444-555555555555",
+              name: cmd.name,
+              started: Date.now(),
+              grantFile:
+                "/Users/owner/Library/Application Support/Project Hub/agents/claude-11111111.grant",
+            });
+          if (cmd.type === "revoke")
+            state.grants = state.grants.filter((g) => cmd.id && g.id !== cmd.id);
+          return structuredClone(state);
+        },
+      },
+    });
+  }, defaults());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  const d = page.getByRole("region", { name: "Agent access and activity" });
+  await d.getByLabel("Agent name").fill("Claude");
+  await d.getByRole("combobox", { name: "Access" }).selectOption("remember");
+  await expect(d).toContainText("No Node install or pasted token is needed.");
+  await d.getByRole("button", { name: "Review access" }).click();
+  await expect(d).toContainText("Claude is remembered.");
+  await expect(d).toContainText("Full access · Remembered until revoked");
+  await d.getByText("Set up Claude").click();
+  const claude = d.getByRole("figure", { name: "Setup for Claude desktop app" });
+  await expect(claude).toContainText(
+    '"command": "/Applications/Project Hub.app/Contents/MacOS/Project Hub"',
+  );
+  await expect(claude).toContainText('"ELECTRON_RUN_AS_NODE": "1"');
+  await expect(claude).toContainText("claude-11111111.grant");
+  await d.getByLabel("Codex app and CLI").check();
+  const codex = d.getByRole("figure", { name: "Setup for Codex app and CLI" });
+  await expect(codex).toContainText("[mcp_servers.project-hub]");
+  await expect(d).toContainText("Add this to ~/.codex/config.toml, then restart the app.");
+  await d.getByRole("button", { name: "Copy setup" }).click();
+  await expect(d).toContainText("Setup copied. It holds no secret.");
+  await page.screenshot({ path: "test-results/remembered-app.png" });
+  await d.getByRole("button", { name: "Revoke Claude" }).click();
+  await expect(d.getByRole("button", { name: "Revoke Claude" })).toHaveCount(0);
+  const calls = await page.evaluate(
+    () => (window as unknown as { accessCalls: unknown[] }).accessCalls,
+  );
+  expect(calls).toEqual([
+    { type: "remember", name: "Claude" },
+    { type: "setup", id: "11111111-2222-4333-8444-555555555555", host: "codex" },
+    { type: "revoke", id: "11111111-2222-4333-8444-555555555555" },
   ]);
 });

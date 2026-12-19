@@ -12,6 +12,7 @@ import {
 } from "../../packages/contracts/preferences";
 import { stages } from "../../packages/contracts/work";
 import { references } from "../../packages/core/preferences";
+import { ContextSettings } from "./ContextFolder";
 import { demo, demoSettings, load } from "./catalog";
 import { Help } from "./Help";
 import { PlaceSettings } from "./Moves";
@@ -174,6 +175,16 @@ export function Settings({
               Watched folders
             </button>
           )}
+          {!demo && (
+            <button
+              type="button"
+              className="ticket"
+              aria-pressed={panel === "context"}
+              onClick={() => panelSet("context")}
+            >
+              Context folder
+            </button>
+          )}
         </div>
         {panel === "places" ? (
           <PlaceSettings />
@@ -181,6 +192,8 @@ export function Settings({
           <Providers />
         ) : panel === "watch" ? (
           <WatchSettings review={review} />
+        ) : panel === "context" ? (
+          <ContextSettings projects={projects} />
         ) : (
           <div className="reading">
             <div className="row">
