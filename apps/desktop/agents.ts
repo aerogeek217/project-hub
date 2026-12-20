@@ -66,7 +66,10 @@ export async function ask(
 
 export type Caller = {
   authorize: () => void;
+  /** The grant; held requests and revocation go by it. */
   client?: string;
+  /** Who holds a claim this call makes: the grant and its session (ADR 0043). */
+  holder?: string;
   name?: string;
   /** Set for agent calls, to describe a held request (ADR 0032). */
   action?: string;
@@ -258,7 +261,10 @@ export class Sessions {
     try {
       authorize();
       if (!parsed.success) return fail("invalid");
-      const { operation, payload, requestId } = parsed.data;
+      const { session, ...request } = parsed.data;
+      const { operation, payload, requestId } = request;
+      // Sessions on one grant hold their own claims; the grant still authorizes (ADR 0043).
+      const holder = session ? `${info.id}/${session}` : info.id;
       if (Object.hasOwn(operations, operation)) {
         const { projectId: target, ...args } = payload;
         if (info.scope && target !== undefined && target !== info.scope.projectId)
@@ -276,8 +282,8 @@ export class Sessions {
         project(projectId);
         const reply = dispatch(
           this.db,
-          { client: info.id, projectId, write: info.scope?.write ?? true, name: info.name },
-          { ...parsed.data, payload: args },
+          { client: holder, projectId, write: info.scope?.write ?? true, name: info.name },
+          { ...request, payload: args },
         );
         if (!reply.ok) fail(field(reply, "reason"));
         else if (!reads.has(operation)) this.changes++;
@@ -352,6 +358,7 @@ export class Sessions {
         method === "checkLocations" ? data : field(data, method === "save" ? "id" : "projectId");
       const caller: Caller = {
         client: info.id,
+        holder,
         name: info.name,
         authorize,
         paused: () => this.paused,

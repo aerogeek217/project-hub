@@ -90,9 +90,11 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
       });
       const full = await sessions.open({ type: "session", name: mode });
       async function run(secret: string, name: string, args: unknown) {
-        const child = spawn(process.execPath, [file, mode === "cli" ? name : "mcp"], {
-          env: { ...process.env, PROJECT_HUB_GRANT: secret },
-        });
+        // Each call is a new process, so name one session for all of them (ADR 0043).
+        const env: NodeJS.ProcessEnv = { ...process.env, PROJECT_HUB_GRANT: secret };
+        delete env.CLAUDE_CODE_SESSION_ID;
+        env.PROJECT_HUB_SESSION = `interfaces-${mode}`;
+        const child = spawn(process.execPath, [file, mode === "cli" ? name : "mcp"], { env });
         const stdin =
           mode === "cli"
             ? [args]

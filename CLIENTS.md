@@ -47,7 +47,17 @@ For example, read settings before preparing a project edit.
 
 Use `schema` before `desktop`. The method names are `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `operate`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `launch`, `shortcut` and `backup`. Examples include saving a knowledge document through work, reviewing a workflow through operate, and proposing a move through destinations. Preserve all existing project fields when saving an edit: read them with `project` first. History records writes through `work`, `save` and the issue tools under the agent's name, shown as "name (agent)" (ADR 0041). Supply the latest revisions and a fresh UUID inside input for commands requiring requestId. The outer requestId identifies the call. It does not make an arbitrary desktop action safe to replay.
 
-Each agent has its own scan selection and lease identity. Hub still requires native pickers and the normal confirmations, including for imports, moves, external launches and paid requests. Agents cannot grant access, confirm prompts, retrieve saved keys or run arbitrary filesystem commands. After a timeout or revocation inspect current state before attempting any more work.
+Each grant has its own scan selection.
+
+**Sessions hold their own claims (ADR 0043).** Several sessions can share one grant, such as one remembered app running a session per git worktree. Each session holds its own claims: another session on the same grant sees `mine: false` and gets `claimed` if it tries to renew, review, release, hand off or edit them. The client names the session itself, and nothing needs configuring:
+
+- Claude Code gives each session its own ID.
+- Any other MCP host gets an ID per server process, so a restarted server starts a new session, and its old claims lapse within 30 minutes.
+- A CLI call with no session speaks for the whole grant, so a claim from one call carries over to the next.
+
+To give CLI calls or another host a stable session, set `PROJECT_HUB_SESSION` to up to 64 letters, digits, `.`, `_`, `:` or `-`. Subagents share their parent session's claims. The session separates cooperating sessions; it is not a secret. Anyone holding the grant can name any session.
+
+Hub still requires native pickers and the normal confirmations, including for imports, moves, external launches and paid requests. Agents cannot grant access, confirm prompts, retrieve saved keys or run arbitrary filesystem commands. After a timeout or revocation inspect current state before attempting any more work.
 
 ## MCP over stdio
 
