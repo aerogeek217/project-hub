@@ -1,6 +1,6 @@
 import { type Project, project } from "../contracts";
 import type { DocumentEntry, Item, WorkCommand, WorkEvent } from "../contracts/work";
-import { by, Conflict, details } from "./index";
+import { by, Conflict, details, holderSession } from "./index";
 
 export class WorkError extends Error {
   constructor(public reason: "cycle" | "blocked" | "claimed" | "expired" | "invalid") {
@@ -168,7 +168,15 @@ export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Dat
   const before = details(p);
   const after = work.type === "snooze" ? { ...before, revisitDate: work.date } : before;
   const revision = p.revision + 1;
-  const entry = { ...by(agent), at: now.toISOString(), before, after, work, revision };
+  // An agent's entry records its session, so notes tell sessions apart (B55).
+  const entry = {
+    ...by(agent, agent ? holderSession(client) : undefined),
+    at: now.toISOString(),
+    before,
+    after,
+    work,
+    revision,
+  };
   return project.parse({ ...p, ...after, revision, history: [...p.history, entry] });
 }
 

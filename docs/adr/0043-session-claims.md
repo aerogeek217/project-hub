@@ -15,7 +15,7 @@ The owner runs several agent sessions in parallel, one per git worktree, all thr
 
   A value outside 1 to 64 letters, digits, `.`, `_`, `:` and `-` is replaced by a hash of itself, never refused. `/` is not allowed, so a session cannot reach into another grant's ID.
 - **The session travels in the signed envelope** as an optional `session` field. The rules in core do not change: `progress`, `review`, `handoff`, `release`, `edit`, and `mine` in `list` and `queue` already compare holders.
-- **History** records the holder inside each item's lease, so an entry shows which session held the item. ADR 0041's agent name is unchanged.
+- **History** records the holder inside each item's lease, so an entry shows which session held the item. ADR 0041's agent name is unchanged. Since B55 each agent work entry also names its session; see the amendment below.
 
 **What a session ID buys.** With Claude Code's ID, a claim survives restarts of both the client and Hub. With an ID made per process, it survives a Hub restart, but a restarted client starts a new session, and its old claims lapse within 30 minutes. That is what ADR 0038 wanted from the stable ID, kept where the harness makes it possible.
 
@@ -35,3 +35,18 @@ The owner runs several agent sessions in parallel, one per git worktree, all thr
 - A separate `session` field in the lease. The lease schema rejects unknown fields, so after a rollback an older build would fail to read any project holding such a lease.
 - Learning the session from the permission hook, which already keys requests as `claude-code:<session_id>`. The hook runs in a different process from the MCP client, and matching them is guesswork. The client reads the same ID from its own environment.
 - A token returned by `claim`. It would separate subagents, but every agent would have to carry it through every call.
+
+## Amendment: notes name the session (B55)
+
+**Problem.** After B49 the list showed which session held a claim, but a note read "claude (agent)" whichever session wrote it. The lease inside an entry's item copy names the holder only while a lease exists, and a handoff or release clears it before the entry is written.
+
+**Decision.** An agent's work entry records `session`, the session part of the holder that wrote it, beside ADR 0041's agent name. The app shows the first eight characters after the name, as in "claude (agent, 8c8ca432)". `inspect` notes and `project` history lines return the whole session, so an agent can match it against a list row's `holder.session`. An owner entry, a project change and a one-shot call record none.
+
+**Migration.** Schema 18, with no table change, as with schemas 16 and 17. The event schema rejects unknown fields, so the bump makes an older build refuse the catalog rather than fail partway through reading it. Upgrade backs up the schema 17 catalog first. To roll back, restore that snapshot with the older build; writes made since the upgrade are lost.
+
+**Rejected.**
+
+- Working out the writer from the lease in the previous entry. A handoff or release is made by the holder, so this would cover most notes without a schema change, but it guesses, and an owner's forced release would credit the wrong session.
+- Putting the session into the agent name. It would split every count and filter that groups entries by agent.
+
+**Sessions are not agents.** Sessions sharing a grant still share its name, and the worker shown on an item is still that name. A different agent host should have its own grant, as ADR 0038 intended, so that its work shows under its own name.

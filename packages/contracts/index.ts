@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Access, AccessState } from "./clients";
+import { type Access, type AccessState, session } from "./clients";
 import type { DraftRequest, DraftResult } from "./inference";
 import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
@@ -75,12 +75,18 @@ export const event = z
     location: locationDelta.optional(),
     actor: z.enum(["Owner", "Migration", "Agent"]),
     agent: agentName.optional(),
+    /** The session of the agent that wrote a work entry, when it had one (ADR 0043, B55). */
+    session: session.optional(),
     before: fields.nullable(),
     after: fields,
   })
   .refine((e) => (e.actor === "Agent") === (e.agent !== undefined), {
     message: "Only agent entries name an agent",
     path: ["agent"],
+  })
+  .refine((e) => e.session === undefined || e.actor === "Agent", {
+    message: "Only agent entries name a session",
+    path: ["session"],
   });
 export const project = fields.extend({
   locations: location.array().max(64).default([]),

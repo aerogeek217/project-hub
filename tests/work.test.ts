@@ -367,7 +367,11 @@ test("reads show the holder, a lapsed lease, a handoff's recipient and dated not
     const page = read("g/b", "inspect", { id: "DE-1" });
     const activity = page.activity as { note: string; by: string; at: string; revision: number }[];
     expect(activity.map((n) => n.note)).toEqual(["two", "three", "four", "five"]);
-    expect(activity[0]).toMatchObject({ by: "Builder (agent)", at: expect.any(String) });
+    expect(activity[0]).toMatchObject({
+      by: "Builder (agent, a)",
+      session: "a",
+      at: expect.any(String),
+    });
     expect(page).toMatchObject({ holder: { session: "a" }, earlier: activity[0]?.revision });
     const back = read("g/b", "inspect", { id: "DE-1", before: page.earlier });
     expect(back).toMatchObject({ activity: [{ note: "one" }], earlier: null });
@@ -388,7 +392,12 @@ test("reads show the holder, a lapsed lease, a handoff's recipient and dated not
     // History after a revision, one line per change, paged.
     const since = historySince(store.get(p.id) as Project, 3, 2);
     expect(since.history).toEqual([
-      expect.objectContaining({ revision: 4, type: "claim", key: "DE-1", by: "Builder (agent)" }),
+      expect.objectContaining({
+        revision: 4,
+        type: "claim",
+        key: "DE-1",
+        by: "Builder (agent, a)",
+      }),
       expect.objectContaining({ revision: 5, type: "progress", note: "one" }),
     ]);
     expect(since.next).toBe(5);
@@ -467,4 +476,81 @@ test("a dependent starts once its prerequisite is in Review, and the prerequisit
       "c",
     ),
   ).toThrow("blocked");
+});
+
+test("notes and history name the session that wrote them (B55)", async () => {
+  const store = await openCatalog(":memory:");
+  try {
+    const p = store.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Demo", key: "DE" },
+    });
+    const call = (client: string, operation: string, payload: object) =>
+      dispatch(
+        store,
+        { client, projectId: p.id, write: true, name: "claude" },
+        {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          operation,
+          payload: { expectedRevision: store.get(p.id)?.revision, ...payload },
+        },
+      ) as Record<string, unknown>;
+    const issue = { scope: "Do it", acceptance: "Done", dependencies: [] };
+    // Two sessions on one grant, and a one-shot call with no session.
+    call("g", "issue", { ...issue, title: "Sweep" });
+    call("g", "issue", { ...issue, title: "Chorus" });
+    const a = "8c8ca432-1a75-4412-a0e2-e937ff1f18a2";
+    call(`g/${a}`, "claim", { id: "DE-1" });
+    call(`g/${a}`, "progress", { id: "DE-1", note: "From A" });
+    call("g/drill-b", "claim", { id: "DE-2" });
+    call("g/drill-b", "handoff", { id: "DE-2", kind: "Human", recipient: "Sam", note: "From B" });
+
+    const notes = (key: string) =>
+      (
+        dispatch(
+          store,
+          { client: "g/other", projectId: p.id, write: true, name: "claude" },
+          {
+            schemaVersion: 1,
+            requestId: crypto.randomUUID(),
+            operation: "inspect",
+            payload: { id: key },
+          },
+        ) as { activity: Record<string, unknown>[] }
+      ).activity;
+    expect(notes("DE-1")).toEqual([
+      expect.objectContaining({ note: "From A", session: a, by: "claude (agent, 8c8ca432)" }),
+    ]);
+    // A handoff clears the lease, so the session comes from the entry, not the item.
+    expect(notes("DE-2")).toEqual([
+      expect.objectContaining({
+        note: "From B",
+        session: "drill-b",
+        by: "claude (agent, drill-b)",
+      }),
+    ]);
+
+    const saved = store.get(p.id) as Project;
+    const [created] = saved.history.filter((e) => e.work?.type === "create");
+    expect(created).toMatchObject({ actor: "Agent", agent: "claude" });
+    expect(created).not.toHaveProperty("session");
+    expect(saved.history[0]).not.toHaveProperty("session");
+    expect(historySince(saved, 3).history.map((l) => l.session)).toEqual([
+      a,
+      a,
+      "drill-b",
+      "drill-b",
+    ]);
+
+    // Only agent entries may name a session.
+    const owner = { ...saved.history[0], session: a };
+    expect(() =>
+      project.parse({ ...saved, history: [owner, ...saved.history.slice(1)] }),
+    ).toThrow();
+  } finally {
+    store.close();
+  }
 });

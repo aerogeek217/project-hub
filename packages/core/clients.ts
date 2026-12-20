@@ -78,6 +78,7 @@ export function historySince(p: Project, since: number, limit = 50) {
         revision: e.revision,
         at: e.at,
         by: author(e),
+        ...(e.session ? { session: e.session } : {}),
         type: work?.type ?? (e.location ? "location" : e.launch ? "launch" : "project"),
         ...(item
           ? {
@@ -181,7 +182,16 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       const notes = p.history.flatMap((entry) => {
         const { revision, at, work } = entry;
         return work && "item" in work && work.item.id === id && work.note
-          ? [{ revision, at, by: author(entry), type: work.type, note: work.note.slice(0, 1500) }]
+          ? [
+              {
+                revision,
+                at,
+                by: author(entry),
+                ...(entry.session ? { session: entry.session } : {}),
+                type: work.type,
+                note: work.note.slice(0, 1500),
+              },
+            ]
           : [];
       });
       const older = before === undefined ? notes : notes.filter((n) => n.revision < before);
