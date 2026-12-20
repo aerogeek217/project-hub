@@ -469,7 +469,11 @@ app
       try {
         return {
           ok: true,
-          project: store.work(input.data, event.client ?? "desktop-owner", agentName(event)),
+          project: store.work(
+            input.data,
+            event.holder ?? event.client ?? "desktop-owner",
+            agentName(event),
+          ),
         };
       } catch (e) {
         return {

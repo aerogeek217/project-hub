@@ -82,9 +82,15 @@ export const tools = {
     jpeg: z.string().max(1000000).optional(),
   }),
 };
+/**
+ * The harness session a client process speaks for (ADR 0043). Sessions on one
+ * grant hold their own claims. It separates cooperating sessions; it is not a credential.
+ */
+export const session = z.string().regex(/^[A-Za-z0-9._:-]{1,64}$/);
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
+  session: session.optional(),
 });
 export const access = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("session"), name }),

@@ -1,6 +1,6 @@
 # 0038 · Remembered access for desktop agent apps
 
-Accepted. Implemented in B44. Covers H32, with H16, A04, S02 and S03. Amends H16 and ADR 0009, under which every full-access grant ends when Hub exits.
+Accepted. Implemented in B44. Covers H32, with H16, A04, S02 and S03. Amends H16 and ADR 0009, under which every full-access grant ends when Hub exits. ADR 0043 amends the stable agent ID: claims belong to a session of the app, not to the whole app.
 
 The owner runs Claude and Codex as desktop apps, with no Node installed. Both start MCP servers from a fixed entry in their own config, and neither can take a token from a terminal. With grants that end at exit, the owner had to make a new grant at every start, paste it into each app's config, where it stayed as plain text, and restart each app.
 

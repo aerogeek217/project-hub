@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { tools as available, operations } from "../../packages/contracts/clients";
+import { tools as available, operations, session } from "../../packages/contracts/clients";
 import { agentGuide } from "../../packages/core/guide";
 import { callOwner } from "../../packages/platform/channel";
 
@@ -33,6 +33,21 @@ function grant() {
   }
 }
 const mcp = process.argv[2] === "mcp";
+/**
+ * The session this process speaks for, so sessions sharing a grant hold their
+ * own claims (ADR 0043): a name the caller sets, else the harness's own session
+ * ID, else one per MCP connection. A one-shot CLI call with neither speaks for
+ * the grant, so its claim carries over to the next call.
+ */
+function sessionOf() {
+  const named = process.env.PROJECT_HUB_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
+  if (named)
+    return session.safeParse(named).success
+      ? named
+      : createHash("sha256").update(named).digest("hex").slice(0, 32);
+  return mcp ? randomUUID() : undefined;
+}
+const sessionId = sessionOf();
 const descriptions: Record<string, string> = {
   projects:
     "List project IDs, titles, status and revisions (full access). Pass projectId to issue tools.",
@@ -75,6 +90,7 @@ async function invoke(operation: string, args: unknown) {
     requestId: requestId === undefined && automaticIds.has(operation) ? randomUUID() : requestId,
     operation,
     payload,
+    ...(sessionId ? { session: sessionId } : {}),
   })) as { ok: boolean; reason?: string };
 }
 const rpc = z.object({
