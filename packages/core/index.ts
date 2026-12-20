@@ -1,4 +1,5 @@
 import { type Change, type Project, project, type Snapshot, snapshot } from "../contracts";
+import { session as sessionId } from "../contracts/clients";
 import { display, type Preferences } from "../contracts/preferences";
 import { itemNumbers, prefixesOf } from "./keys";
 export interface Catalog {
@@ -79,12 +80,25 @@ export class Conflict extends Error {
   }
 }
 /** History attribution: the named agent, or the owner (B47). */
-export function by(agent?: string) {
-  return agent ? { actor: "Agent" as const, agent } : { actor: "Owner" as const };
+export function by(agent?: string, session?: string) {
+  return agent
+    ? { actor: "Agent" as const, agent, ...(session ? { session } : {}) }
+    : { actor: "Owner" as const };
 }
-/** How the app shows who made a history entry. */
-export function author(entry: { actor: string; agent?: string }) {
-  return entry.agent ? `${entry.agent} (agent)` : entry.actor;
+/**
+ * How the app shows who made a history entry. Sessions sharing a grant share
+ * its name, so an entry that recorded a session shows its first characters (B55).
+ */
+export function author(entry: { actor: string; agent?: string; session?: string }) {
+  if (!entry.agent) return entry.actor;
+  return entry.session
+    ? `${entry.agent} (agent, ${entry.session.slice(0, 8)})`
+    : `${entry.agent} (agent)`;
+}
+/** The session in a claim holder, `<grant>/<session>`; none for a grant alone (ADR 0043). */
+export function holderSession(holder: string) {
+  const part = holder.split("/")[1];
+  return part !== undefined && sessionId.safeParse(part).success ? part : undefined;
 }
 export function applyChange(
   existing: Project | undefined,

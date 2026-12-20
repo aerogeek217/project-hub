@@ -138,7 +138,7 @@ test("desktop write replies carry a summary, not the project's history (B47)", a
   }
 });
 
-test("schema 17 backs up schema 16 and older builds refuse it (B47)", async () => {
+test.each([16, 17])("schema 18 backs up schema %i for rollback (B47, B55)", async (from) => {
   const dir = temp();
   const path = join(dir, "catalog.sqlite");
   try {
@@ -151,18 +151,18 @@ test("schema 17 backs up schema 16 and older builds refuse it (B47)", async () =
     });
     db.close();
     const old = new DatabaseSync(path);
-    old.exec("PRAGMA user_version=16");
+    old.exec(`PRAGMA user_version=${from}`);
     old.close();
     (await openCatalog(path)).close();
     const check = new DatabaseSync(path);
-    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(17);
+    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(18);
     check.close();
     const [backup] = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     const restored = join(dir, "restored");
     restoreBackup(join(`${path}.backups`, backup as string), restored);
-    const v16 = new DatabaseSync(join(restored, "catalog.sqlite"));
-    expect(v16.prepare("PRAGMA user_version").get()?.user_version).toBe(16);
-    v16.close();
+    const previous = new DatabaseSync(join(restored, "catalog.sqlite"));
+    expect(previous.prepare("PRAGMA user_version").get()?.user_version).toBe(from);
+    previous.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -59,7 +59,7 @@ const descriptions: Record<string, string> = {
   standard:
     "Read Project Hub's workflow guide and issue rules before work: how work is organized, how to start, the tools and the rules.",
   inspect:
-    "Read scope, acceptance, who holds the item and its last four notes with time and author, with a work grant or full access. Pass an item ID or its key, such as PS-12. Pass before, the reply's earlier revision, for older notes.",
+    "Read scope, acceptance, who holds the item and its last four notes with time, author and the session that wrote each, with a work grant or full access. Pass an item ID or its key, such as PS-12. Pass before, the reply's earlier revision, for older notes.",
   idea: "Suggest an idea for the owner. It waits in Ideas until the owner accepts or dismisses it. The reply includes its key.",
   issue:
     "Record a distinct issue in To do. The request UUID is the issue ID. The reply includes its key.",

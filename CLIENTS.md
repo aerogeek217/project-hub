@@ -31,7 +31,7 @@ Both transports use the same tools. The following commands require full access. 
 | Tool | Inputs | Result |
 |---|---|---|
 | projects | Optional offset | Up to 50 summaries and next offset |
-| project | projectId, since (optional) | Project, linked locations, notes and history. With `since`, a revision, only the history after it: one line per change with time, author, type, item key and note, 50 at a time with `next` |
+| project | projectId, since (optional) | Project, linked locations, notes and history. With `since`, a revision, only the history after it: one line per change with time, author, the writer's `session`, type, item key and note, 50 at a time with `next` |
 | schema | method | JSON schema for the method's input, or null for no input |
 | desktop | method, input when required, optional jpeg for save | Desktop command result or a failure code. A result that changed a project carries only its ID, title, key and revision, and a `work` result also carries the touched item. Use `project` for the rest. |
 
@@ -100,7 +100,7 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 |---|---|---|
 | standard | None | Read the workflow guide and rules before work |
 | list | Optional offset | Check project revision and dependencies. Each row gives `claimedUntil`, `mine`, `expired` for a lapsed lease, `holder` (name and session) for a live one, `worker` and `handedTo` after a handoff |
-| inspect | id or key, before (optional) | Read scope, acceptance, the same holder fields as list, and the last four notes with time and author |
+| inspect | id or key, before (optional) | Read scope, acceptance, the same holder fields as list, and the last four notes with time, author and the writer's `session` |
 | idea | expectedRevision, title, note (optional) | Suggest an idea. It waits in the owner's Ideas until accepted or dismissed and never counts as planned before that. The request UUID becomes its ID and the reply includes its key. |
 | issue | expectedRevision, title, scope, acceptance, dependencies | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. The reply includes its key. Dependencies accept IDs or keys. |
 | claim | expectedRevision, id | Obtain a 30-minute lease before work. Write replies give `claimedUntil` |
