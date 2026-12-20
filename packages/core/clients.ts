@@ -1,9 +1,9 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, operations } from "../contracts/clients";
-import type { WorkInput } from "../contracts/work";
+import type { Item, WorkInput } from "../contracts/work";
 import { queueFor } from "./control";
 import { agentGuide } from "./guide";
-import { Conflict, list } from "./index";
+import { author, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { WorkError, workspace } from "./work";
 export interface Owner {
@@ -36,6 +36,62 @@ export function resolveItem(db: Owner, projectId: string, ref: string) {
 }
 export function keyOf(p: Project | undefined, id: string) {
   return formatKey(p?.key, p ? itemNumbers(p).get(id) : undefined, id);
+}
+const leaseEvents = new Set(["claim", "progress", "review", "release", "handoff"]);
+/** The last claim event of each item, to tell a handoff from a release. */
+function lastLeaseEvents(p: Project) {
+  const last = new Map<string, string>();
+  for (const { work } of p.history)
+    if (work && "item" in work && leaseEvents.has(work.type)) last.set(work.item.id, work.type);
+  return last;
+}
+/**
+ * Who holds an item and until when, whether a lease lapsed, and who it was
+ * handed to, so agents need no clock arithmetic or history reads (B51).
+ */
+function holding(item: Item, client: string, last: Map<string, string>, now = Date.now()) {
+  const { lease, worker } = item;
+  const live = !!lease && Date.parse(lease.until) > now;
+  return {
+    claimedUntil: lease?.until ?? null,
+    mine: live && lease?.client === client,
+    expired: !!lease && !live,
+    holder:
+      live && lease
+        ? { name: worker?.name ?? null, session: lease.client.split("/")[1] ?? null }
+        : null,
+    worker: worker?.name ?? null,
+    handedTo: last.get(item.id) === "handoff" && worker ? worker : null,
+  };
+}
+/** History after a revision, one line per change, for the full-access `project` read (B51). */
+export function historySince(p: Project, since: number, limit = 50) {
+  const after = p.history.filter((e) => e.revision > since);
+  const page = after.slice(0, limit);
+  const numbers = itemNumbers(p);
+  return {
+    history: page.map((e) => {
+      const work = e.work;
+      const item = work && "item" in work ? work.item : undefined;
+      const note = work && "note" in work ? work.note : undefined;
+      return {
+        revision: e.revision,
+        at: e.at,
+        by: author(e),
+        type: work?.type ?? (e.location ? "location" : e.launch ? "launch" : "project"),
+        ...(item
+          ? {
+              id: item.id,
+              key: formatKey(p.key, numbers.get(item.id), item.id),
+              title: item.title,
+              stage: item.stage,
+            }
+          : {}),
+        ...(note ? { note: note.slice(0, 1500) } : {}),
+      };
+    }),
+    next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
+  };
 }
 export function dispatch(db: Owner, grant: Grant, input: unknown) {
   const parsed = envelope.safeParse(input);
@@ -116,17 +172,20 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     }
     if (operation === "inspect") {
       if (!grant.write) return fail("forbidden");
-      const id = resolveItem(db, projectId, operations.inspect.parse(payload).id);
+      const { id: ref, before } = operations.inspect.parse(payload);
+      const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
       const item = p && workspace(p).items.get(id);
       if (!item || !p) return fail("unavailable");
-      const activity = p.history
-        .flatMap(({ revision, work }) =>
-          work && "item" in work && work.item.id === id && work.note
-            ? [{ revision, type: work.type, note: work.note.slice(0, 1500) }]
-            : [],
-        )
-        .slice(-4);
+      // Notes with time and author, four at a time, newest last (B51).
+      const notes = p.history.flatMap((entry) => {
+        const { revision, at, work } = entry;
+        return work && "item" in work && work.item.id === id && work.note
+          ? [{ revision, at, by: author(entry), type: work.type, note: work.note.slice(0, 1500) }]
+          : [];
+      });
+      const older = before === undefined ? notes : notes.filter((n) => n.revision < before);
+      const activity = older.slice(-4);
       return {
         ok: true,
         requestId,
@@ -137,7 +196,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         description: item.description,
         stage: item.stage,
         dependencies: item.dependencies,
+        ...holding(item, client, lastLeaseEvents(p)),
         activity,
+        earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
       };
     }
     if (operation === "list") {
@@ -145,20 +206,18 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       if (!p) return fail("unavailable");
       const { items } = workspace(p);
       const numbers = itemNumbers(p);
+      const last = lastLeaseEvents(p);
       const offset = operations.list.parse(payload).offset ?? 0;
-      const rows = [...items.values()]
-        .slice(offset, offset + 25)
-        .map(({ id, kind, title, stage, lane, lease, dependencies }) => ({
-          kind,
-          id,
-          key: formatKey(p.key, numbers.get(id), id),
-          title,
-          stage,
-          lane,
-          dependencies,
-          claimedUntil: lease?.until ?? null,
-          mine: lease?.client === client && Date.parse(lease.until) > Date.now(),
-        }));
+      const rows = [...items.values()].slice(offset, offset + 25).map((item) => ({
+        kind: item.kind,
+        id: item.id,
+        key: formatKey(p.key, numbers.get(item.id), item.id),
+        title: item.title,
+        stage: item.stage,
+        lane: item.lane,
+        dependencies: item.dependencies,
+        ...holding(item, client, last),
+      }));
       return {
         ok: true,
         requestId,
@@ -198,7 +257,16 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       client,
       creator.name,
     );
-    return { ok: true, requestId, id, key: keyOf(result, id), revision: result.revision };
+    // A claim, renewal or review says when the lease ends (B51).
+    const lease = workspace(result).items.get(id)?.lease;
+    return {
+      ok: true,
+      requestId,
+      id,
+      key: keyOf(result, id),
+      revision: result.revision,
+      claimedUntil: lease?.until ?? null,
+    };
   } catch (error) {
     if (error instanceof Unresolved) return fail("unavailable");
     // Say what conflicted and where the project is now, so a retry needs no guesswork (B50).

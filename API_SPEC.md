@@ -57,7 +57,7 @@ See [client setup](CLIENTS.md). Both transports forward schemaVersion 1, operati
 
 | Operation | Additional inputs |
 |---|---|
-| list | Optional offset and requestId. Returns title, project revision, up to 25 work summaries, claim indicators and next offset. Restart if revision changes. |
+| list | Optional offset and requestId. Returns title, project revision, up to 25 work summaries and next offset. Each summary gives `claimedUntil`, `mine`, `expired`, `holder` (name and session of a live lease), `worker` and `handedTo` (B51). Restart if revision changes. |
 | claim, release | None |
 | progress, review | note |
 | handoff | note, recipient and kind (Human or Agent) |

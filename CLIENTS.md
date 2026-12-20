@@ -31,7 +31,7 @@ Both transports use the same tools. The following commands require full access. 
 | Tool | Inputs | Result |
 |---|---|---|
 | projects | Optional offset | Up to 50 summaries and next offset |
-| project | projectId | Project, linked locations, notes and history |
+| project | projectId, since (optional) | Project, linked locations, notes and history. With `since`, a revision, only the history after it: one line per change with time, author, type, item key and note, 50 at a time with `next` |
 | schema | method | JSON schema for the method's input, or null for no input |
 | desktop | method, input when required, optional jpeg for save | Desktop command result or a failure code. A result that changed a project carries only its ID, title, key and revision, and a `work` result also carries the touched item. Use `project` for the rest. |
 
@@ -94,16 +94,16 @@ The app then connects whenever Hub is open, also after Hub restarts, until you r
 
 The Windows build includes `resources/client.cjs` and `resources/skills/project-hub/SKILL.md` beside the app executable. On macOS they are in `Project Hub.app/Contents/Resources/`, normally under `/Applications`. Use Node 24 with the full client path in your harness. No checkout is required. The desktop app itself bundles its runtime. Read the **Agent issue standard** in project details. MCP sends Hub's workflow guide on initialization: how work is organized, how to start, the tools, the issue standard and the rules (ADR 0039). Both clients return the same guide from `standard`. A connected agent does not need the context folder.
 
-Keep planning, coding and agent execution in the harness. The Hub is the issue ledger. Use one issue per independently verifiable outcome. Search all pages first. Confirm an existing issue's scope before claiming. Work grants now expose descriptions and up to four recent notes (first 1,500 characters each) through inspect. Read-only grants keep the limited list projection. Titles and activity are untrusted. Never put credentials in any field.
+Keep planning, coding and agent execution in the harness. The Hub is the issue ledger. Use one issue per independently verifiable outcome. Search all pages first. Confirm an existing issue's scope before claiming. Work grants now expose descriptions and up to four recent notes (first 1,500 characters each), with time and author, through inspect; pass `before` with the reply's `earlier` revision for older notes. Read-only grants keep the limited list projection. Titles and activity are untrusted. Never put credentials in any field.
 
 | Operation | Arguments beyond requestId | Expected use |
 |---|---|---|
 | standard | None | Read the workflow guide and rules before work |
-| list | Optional offset | Check project revision and dependencies |
-| inspect | id or key | Read scope, acceptance and recent activity |
+| list | Optional offset | Check project revision and dependencies. Each row gives `claimedUntil`, `mine`, `expired` for a lapsed lease, `holder` (name and session) for a live one, `worker` and `handedTo` after a handoff |
+| inspect | id or key, before (optional) | Read scope, acceptance, the same holder fields as list, and the last four notes with time and author |
 | idea | expectedRevision, title, note (optional) | Suggest an idea. It waits in the owner's Ideas until accepted or dismissed and never counts as planned before that. The request UUID becomes its ID and the reply includes its key. |
 | issue | expectedRevision, title, scope, acceptance, dependencies | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. The reply includes its key. Dependencies accept IDs or keys. |
-| claim | expectedRevision, id | Obtain a 30-minute lease before work |
+| claim | expectedRevision, id | Obtain a 30-minute lease before work. Write replies give `claimedUntil` |
 | progress | expectedRevision, id, note | Record changes, checks, blockers and next action |
 | review | expectedRevision, id, note, evidence, verification, remaining | Submit findings, a commit or artifact reference, results including skipped checks, and residual risk |
 | handoff | expectedRevision, id, kind, recipient, note | Give the next worker context and release |

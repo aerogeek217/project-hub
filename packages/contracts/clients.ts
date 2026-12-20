@@ -8,7 +8,8 @@ const note = z.string().trim().min(1).max(2000);
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
   standard: z.strictObject({}),
-  inspect: z.strictObject({ id: ref }),
+  /** `before` pages back through activity: pass the previous reply's `earlier` (B51). */
+  inspect: z.strictObject({ id: ref, before: z.number().int().positive().optional() }),
   issue: z.strictObject({
     expectedRevision: write.expectedRevision,
     title: z.string().trim().min(1).max(160),
@@ -74,7 +75,8 @@ export type Method = z.infer<typeof method>;
 export const tools = {
   ...operations,
   projects: z.strictObject({ offset: z.int().nonnegative().optional() }),
-  project: z.strictObject({ projectId }),
+  /** With `since`, history after that revision in brief, without the project (B51). */
+  project: z.strictObject({ projectId, since: z.int().nonnegative().optional() }),
   schema: z.strictObject({ method }),
   desktop: z.strictObject({
     method,

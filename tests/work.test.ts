@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { buildSync } from "esbuild";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { dispatch } from "../packages/core/clients";
+import { dispatch, historySince } from "../packages/core/clients";
 import { applyWork, leaseMs, localDay, revisit, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
@@ -307,6 +307,92 @@ test("a conflict says what conflicted, and a retry at a newer revision replays (
       call("g/a", "claim", crypto.randomUUID(), { id: crypto.randomUUID(), expectedRevision: 2 }),
     ).toMatchObject({ reason: "conflict", cause: "unknown", revision: 2 });
   } finally {
+    store.close();
+  }
+});
+
+test("reads show the holder, a lapsed lease, a handoff's recipient and dated notes (B51)", async () => {
+  const store = await openCatalog(":memory:");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const p = store.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Demo", key: "DE" },
+    });
+    const call = (client: string, operation: string, payload: object) =>
+      dispatch(
+        store,
+        { client, projectId: p.id, write: true, name: "Builder" },
+        {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          operation,
+          payload: { expectedRevision: store.get(p.id)?.revision, ...payload },
+        },
+      ) as Record<string, unknown>;
+    const read = (client: string, operation: string, payload: object) =>
+      dispatch(
+        store,
+        { client, projectId: p.id, write: true, name: "Builder" },
+        { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload },
+      ) as Record<string, unknown> & { items: Record<string, unknown>[] };
+    const issue = { scope: "Do it", acceptance: "Done", dependencies: [] };
+    call("g/a", "issue", { ...issue, title: "Sweep" });
+    call("g/a", "issue", { ...issue, title: "Chorus" });
+
+    // A claim says when its lease ends; another session sees who holds it.
+    const claimed = call("g/a", "claim", { id: "DE-1" });
+    expect(Date.parse(String(claimed.claimedUntil)) - Date.now()).toBe(leaseMs);
+    const row = (client: string, key: string) =>
+      read(client, "list", {}).items.find((i) => i.key === key);
+    expect(row("g/b", "DE-1")).toMatchObject({
+      mine: false,
+      expired: false,
+      holder: { name: "Builder", session: "a" },
+      worker: "Builder",
+      handedTo: null,
+      claimedUntil: claimed.claimedUntil,
+    });
+    expect(row("g/a", "DE-1")).toMatchObject({ mine: true });
+
+    // Notes carry time and author, four at a time, and page back.
+    for (const note of ["one", "two", "three", "four", "five"]) {
+      vi.setSystemTime(Date.now() + 1000);
+      call("g/a", "progress", { id: "DE-1", note });
+    }
+    const page = read("g/b", "inspect", { id: "DE-1" });
+    const activity = page.activity as { note: string; by: string; at: string; revision: number }[];
+    expect(activity.map((n) => n.note)).toEqual(["two", "three", "four", "five"]);
+    expect(activity[0]).toMatchObject({ by: "Builder (agent)", at: expect.any(String) });
+    expect(page).toMatchObject({ holder: { session: "a" }, earlier: activity[0]?.revision });
+    const back = read("g/b", "inspect", { id: "DE-1", before: page.earlier });
+    expect(back).toMatchObject({ activity: [{ note: "one" }], earlier: null });
+
+    // A handoff names its recipient and frees the claim.
+    call("g/a", "handoff", { id: "DE-1", kind: "Human", recipient: "Sam", note: "Over to you" });
+    expect(row("g/b", "DE-1")).toMatchObject({
+      holder: null,
+      worker: "Sam",
+      handedTo: { kind: "Human", name: "Sam" },
+    });
+
+    // A lapsed lease is marked, so nobody compares times to see the item is free.
+    call("g/a", "claim", { id: "DE-2" });
+    vi.setSystemTime(Date.now() + leaseMs + 1000);
+    expect(row("g/a", "DE-2")).toMatchObject({ expired: true, mine: false, holder: null });
+
+    // History after a revision, one line per change, paged.
+    const since = historySince(store.get(p.id) as Project, 3, 2);
+    expect(since.history).toEqual([
+      expect.objectContaining({ revision: 4, type: "claim", key: "DE-1", by: "Builder (agent)" }),
+      expect.objectContaining({ revision: 5, type: "progress", note: "one" }),
+    ]);
+    expect(since.next).toBe(5);
+    expect(JSON.stringify(since)).not.toContain("before");
+  } finally {
+    vi.useRealTimers();
     store.close();
   }
 });
