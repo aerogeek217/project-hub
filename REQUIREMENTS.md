@@ -8,9 +8,9 @@ Each row defines a release test for its earliest target phase. Phases 0 through 
 | F02 | 0 | Independent local core | Run the built service twice on a temporary database, observe v2 JSON both times, verify FTS5 updates and rejection of a future schema. |
 | F03 | 0 | Browser shell | Load six synthetic projects, go offline, switch view, intersect status and text, inspect a brief, dismiss and clear empty results. |
 | F04 | 0 | Isolated desktop | With a fresh memory store, smoke mode renders local empty state with no renderer require and verifies a save and edit. Invalid bridge data produces an error and zero samples. |
-| F05 | 0 | Windows delivery | Windows CI builds an x64 NSIS executable, checks unpacked app startup and uploads installer and SHA-256. Verify installation separately on a clean account. |
+| F05 | 0 | Windows delivery | The Windows release job builds an x64 NSIS executable, checks unpacked app startup and installed startup, and uploads the installer and the tested application folder as a ZIP with SHA-256. A version tag publishes them as a prerelease. Verify installation separately on a clean account. |
 | F06 | 0 | Maintainable design | Review ADRs, threat boundaries, numbered backlog, development skills and release procedure in Git before merging. |
-| F07 | 0 | macOS delivery | macOS CI builds arm64 and x64 DMG and ZIP files, checks packaged arm64 startup in smoke mode and uploads them with SHA-256. Verify installation separately on a clean account. |
+| F07 | 0 | macOS delivery | The macOS release job builds arm64 and x64 DMG and ZIP files, checks packaged arm64 startup in smoke mode and uploads them with SHA-256. A version tag publishes them as a prerelease. Verify installation separately on a clean account. |
 | C01 | 1 | Folderless projects and classification | Create offline, assign two custom categories and two tags, rename a category, restart and confirm membership. |
 | C02 | 1 | External references | Attach two folders and two Git roots, move one offline, see it marked missing, relink and detach without writing source files. |
 | C03 | 1 | Resume state | Change lifecycle, priority, brief, next action, revisit date and resume conditions. Reopen and verify ordered history, actor and previous values. |

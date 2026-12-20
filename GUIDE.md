@@ -220,13 +220,24 @@ For disaster recovery substitute the path of an existing verified backup for the
 
 Restore stages and verifies a **new** profile without changing the active one. To activate it, with all app processes closed, rename the old profile to a safe unused location and copy the recovered folder into its original place. Keep the original and backups until restart and history checks succeed. To roll back, close the app, move the recovered profile aside and return the original. For a downgrade, restore the matching pre-migration snapshot without opening it in the newer binary first.
 
-## Desktop builds and test releases
+## Desktop builds and releases
 
-The Verify and package workflow runs on PRs, main pushes and manual dispatch on Linux, Windows and macOS. The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, computes SHA-256, installs silently in a disposable directory and checks installed startup. The macOS job runs `pnpm package:mac`, which makes a DMG and a ZIP for Apple silicon (arm64) and Intel (x64). It verifies both apps' ad hoc signatures and architectures, checks the DMGs, computes SHA-256, installs the arm64 app from its DMG into a disposable folder and checks its startup. The Intel app is built but not launched in CI. Download project-hub-windows-x64 or project-hub-macos from a trusted green run within 14 days. No release is automatically published.
+The **Verify** workflow runs on every PR, main push and manual dispatch on Linux, Windows and macOS. It runs `pnpm check`, checks the standalone catalog and, on Windows and macOS, starts the unpackaged desktop app in smoke mode. It builds no installers.
 
-1. Verify the source revision, tests and installer hash using `Get-FileHash .\Project-Hub-Setup-0.19.0.exe` in the extracted artifact folder. Compare to SHA256SUMS.txt. On macOS use `shasum -a 256 -c SHA256SUMS.txt` in the extracted folder. This checks corruption only.
+The **Release** workflow builds the installers on demand ([ADR 0042](docs/adr/0042-on-demand-release-builds.md)). Run it from a commit whose Verify run is green:
+
+- **Test build.** In Actions, open **Release**, choose **Run workflow** and pick a branch. Download project-hub-windows-x64 or project-hub-macos from the run within 14 days. Nothing is published.
+- **Release.** Bump `version` in package.json, merge, then tag that commit and push the tag, for example `git tag v0.20.0 && git push origin v0.20.0`. The tag must match the version. The same builds run, then a GitHub prerelease named for the version gets the installers, the Windows no-setup ZIP, the macOS DMGs and ZIPs and one SHA256SUMS.txt.
+
+The Windows x64 job runs `pnpm package:win` with electron-builder and NSIS. It checks unpacked startup, zips the tested app folder for use without setup, computes SHA-256, installs silently in a disposable directory and checks installed startup. The macOS job runs `pnpm package:mac`, which makes a DMG and a ZIP for Apple silicon (arm64) and Intel (x64). It verifies both apps' ad hoc signatures and architectures, checks the DMGs, computes SHA-256, installs the arm64 app from its DMG into a disposable folder and checks its startup. The Intel app is built but not launched in CI.
+
+**Run without setup on Windows.** Close Project Hub and setup. Extract all of **Project-Hub-<version>-win-x64-no-setup.zip** into a new local folder outside the existing installation and launch **Project Hub.exe** there. This unsigned build uses the same Windows user profile, catalog and settings. Keep all the extracted files together. For a backup while the app is closed, copy the whole `%APPDATA%\Project Hub` directory to a separate safe location. Continue to back up project files independently.
+
+If setup stalls, check for a hidden confirmation window, then cancel setup. Let any active project transfers finish. If setup stays unresponsive with no disk activity, save your work and restart Windows. Avoid running multiple installers or deleting the previous installation or profile.
+
+1. Verify the source revision, tests and file hashes. On Windows use `Get-FileHash .\Project-Hub-Setup-0.19.0.exe` and compare to SHA256SUMS.txt. On macOS use `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` in the download folder. This checks corruption only.
 2. These builds are unsigned. Use a disposable Windows x64 test account. Follow B01 in [BACKLOG](BACKLOG.md) before wider distribution. Do not bypass enterprise restrictions. The macOS builds are signed ad hoc and not notarized, so Gatekeeper blocks the first open: open the app once, then choose **Open Anyway** for Project Hub in System Settings, Privacy & Security. After an update macOS may ask once to let Project Hub use its Keychain entry; allow it to keep stored keys, or deny it and enter the keys again. Follow B39 before calling a macOS build released.
-3. For a release, review licenses, sign with a separately secured release workflow, verify signatures, record migration and rollback results, bump package version, tag the reviewed commit and attach verified artifacts, checksums and notes with maintainer approval. Signing and publishing are future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
+3. A tagged prerelease is still a test build. Before a full release, review licenses, sign with a separately secured workflow, verify signatures, record migration and rollback results and mark the release as the latest with maintainer approval. Signing is future work. Preserve profiles before rollback. Never open a newer schema with an older binary.
 
 ## Design and contribution
 

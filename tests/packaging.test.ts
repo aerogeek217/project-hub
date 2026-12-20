@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 
 const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
+const release = readFileSync(".github/workflows/release.yml", "utf8");
 
 /* The release claims in ADR 0034 rest on this configuration (B38). */
 test("macOS images are ad hoc signed dmg and zip builds for both architectures (B38)", () => {
@@ -32,12 +33,29 @@ test("macOS images are ad hoc signed dmg and zip builds for both architectures (
   expect(manifest.scripts["package:mac"]).toMatch(/electron-builder --mac --publish never$/);
 });
 
-test("CI verifies and smoke tests Linux, Windows and macOS (B38)", () => {
+test("CI verifies Linux, Windows and macOS and smoke tests the desktop app (B38, B48)", () => {
   expect(workflow).toContain("os: [ubuntu-latest, windows-latest, macos-latest]");
   expect(workflow).toMatch(/TMPDIR: \$\{\{ runner\.os == 'macOS' && runner\.temp/);
-  expect(workflow).toContain('"$target/Project Hub.app/Contents/MacOS/Project Hub" --smoke');
-  expect(workflow).toContain("name: project-hub-macos");
-  // Ad hoc signing must also happen on PR builds, or the app has an invalid signature.
-  expect(workflow).toContain('CSC_FOR_PULL_REQUEST: "true"');
-  expect(workflow).toContain('codesign --verify --deep --strict "$app"');
+  expect(workflow).toContain("run: pnpm check");
+  expect(workflow).toContain("require('electron'),['.','--smoke']");
+  // Packaging runs on demand in release.yml (ADR 0042).
+  expect(workflow).not.toContain("pnpm package:");
+});
+
+/* Release claims rest on the packaged smoke tests in the release workflow (ADR 0042). */
+test("Release packages and smoke tests both platforms and publishes only from a tag (B48)", () => {
+  expect(release).toContain("os: [windows-latest, macos-latest]");
+  expect(release).toContain("workflow_dispatch:");
+  expect(release).toContain('tags: ["v*"]');
+  expect(release).toContain("run: pnpm package:win");
+  expect(release).toContain("run: pnpm package:mac");
+  expect(release).toContain("'release/win-unpacked/Project Hub.exe' -ArgumentList '--smoke'");
+  expect(release).toContain('"$target/Project Hub.app/Contents/MacOS/Project Hub" --smoke');
+  expect(release).toContain('codesign --verify --deep --strict "$app"');
+  expect(release).toContain("name: project-hub-windows-x64");
+  expect(release).toContain("name: project-hub-macos");
+  // Only the tag-gated publish job may write; the packaging jobs stay read-only.
+  expect(release.match(/contents: write/g)).toHaveLength(1);
+  expect(release).toContain("if: startsWith(github.ref, 'refs/tags/v')");
+  expect(release).toContain("gh release create");
 });

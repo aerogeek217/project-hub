@@ -1,0 +1,140 @@
+name: Release
+# Builds and install-tests the Windows and macOS packages on demand (ADR 0042).
+# Run workflow: test builds as artifacts. Push a tag vX.Y.Z: the same, then a GitHub prerelease.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.22.3
+      - run: npm install -g pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec install-electron
+      - name: Check the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: test "${GITHUB_REF_NAME}" = "v$(node -p "require('./package.json').version")"
+
+      - name: Build unsigned x64 installer
+        if: runner.os == 'Windows'
+        run: pnpm package:win
+      - name: Smoke test packaged desktop, zip it and hash
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath 'release/win-unpacked/Project Hub.exe' -ArgumentList '--smoke' -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Desktop timeout' }
+          if ($app.ExitCode -ne 0) { throw "Desktop failed with exit $($app.ExitCode)" }
+          $setup = @(Get-ChildItem release/Project-Hub-Setup-*.exe)
+          if ($setup.Count -ne 1) { throw 'Expected one NSIS installer' }
+          $version = node -p "require('./package.json').version"
+          # The tested app folder, to run without setup.
+          Compress-Archive -Path 'release/win-unpacked/*' -DestinationPath "release/Project-Hub-$version-win-x64-no-setup.zip"
+          Get-FileHash $setup[0].FullName, "release/Project-Hub-$version-win-x64-no-setup.zip" | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content release/SHA256SUMS.txt
+      - name: Install silently and launch the installed app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release/Project-Hub-Setup-*.exe
+          $target = Join-Path $env:RUNNER_TEMP 'Project Hub Test'
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$target" -PassThru
+          if (!$install.WaitForExit(120000)) { $install.Kill(); throw 'Installation timeout' }
+          if ($install.ExitCode -ne 0) { throw "Installer failed with exit $($install.ExitCode)" }
+          if (!(Test-Path (Join-Path $target "resources/client.cjs")) -or !(Test-Path (Join-Path $target "resources/hook.cjs")) -or !(Test-Path (Join-Path $target "resources/skills/project-hub/SKILL.md"))) { throw "Missing harness resources" }
+          $app = Start-Process -FilePath (Join-Path $target 'Project Hub.exe') -ArgumentList '--smoke' -PassThru
+          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Installed application timeout' }
+          if ($app.ExitCode -ne 0) { throw "Installed app failed with exit $($app.ExitCode)" }
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'Windows'
+        with:
+          name: project-hub-windows-x64
+          path: |
+            release/Project-Hub-Setup-*.exe
+            release/Project-Hub-*-win-x64-no-setup.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build ad hoc signed macOS images
+        if: runner.os == 'macOS'
+        run: pnpm package:mac
+      - name: Verify macOS bundles and hash images
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          check() {
+            local app="$1" arch="$2"
+            codesign --verify --deep --strict "$app"
+            test "$(lipo -archs "$app/Contents/MacOS/Project Hub")" = "$arch"
+            test -f "$app/Contents/Resources/client.cjs"
+            test -f "$app/Contents/Resources/hook.cjs"
+            test -f "$app/Contents/Resources/skills/project-hub/SKILL.md"
+          }
+          check "release/mac-arm64/Project Hub.app" arm64
+          check "release/mac/Project Hub.app" x86_64
+          shopt -s nullglob
+          images=(release/Project-Hub-*-mac-*.dmg release/Project-Hub-*-mac-*.zip)
+          test "${#images[@]}" -eq 4 || { echo "Expected four macOS images, found ${#images[@]}"; exit 1; }
+          for dmg in release/Project-Hub-*-mac-*.dmg; do hdiutil verify "$dmg"; done
+          (cd release && shasum -a 256 Project-Hub-*-mac-*.dmg Project-Hub-*-mac-*.zip > SHA256SUMS.txt)
+          cat release/SHA256SUMS.txt
+      - name: Install from the arm64 image and launch the installed app
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          mount="$RUNNER_TEMP/project-hub-dmg"
+          target="$RUNNER_TEMP/Applications"
+          mkdir -p "$target"
+          hdiutil attach release/Project-Hub-*-mac-arm64.dmg -nobrowse -readonly -mountpoint "$mount"
+          ditto "$mount/Project Hub.app" "$target/Project Hub.app"
+          hdiutil detach "$mount"
+          perl -e 'alarm shift; exec @ARGV' 90 "$target/Project Hub.app/Contents/MacOS/Project Hub" --smoke
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'macOS'
+        with:
+          name: project-hub-macos
+          path: |
+            release/Project-Hub-*-mac-*.dmg
+            release/Project-Hub-*-mac-*.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    # Only a version tag publishes; a manual run stops at the artifacts above.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: assets
+      - name: Create the GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat assets/project-hub-windows-x64/SHA256SUMS.txt assets/project-hub-macos/SHA256SUMS.txt > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --prerelease --verify-tag \
+            --title "Project Hub ${GITHUB_REF_NAME#v}" \
+            --notes "Unsigned test build from ${GITHUB_SHA}. The Windows build is not code signed and the macOS build is signed ad hoc and not notarized. Verify downloads against SHA256SUMS.txt, then see the guide: https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/GUIDE.md#desktop-builds-and-releases" \
+            assets/project-hub-windows-x64/Project-Hub-* assets/project-hub-macos/Project-Hub-* SHA256SUMS.txt
