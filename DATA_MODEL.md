@@ -54,6 +54,9 @@ Use opaque immutable IDs, integer revisions, UTC instants and separate local cal
 |---|---|
 | Automation | Tool, skill and pipeline versions keyed by ID and version with immutable digest. Run pins version and input hashes. Attempts record grants, actor, validation, metrics and artifacts. |
 | Artifact | Managed relative key derived from SHA-256, size, MIME and provenance. References are counted across versions and backups before garbage collection. Never use an imported path as an output destination. |
+| Requirement (ADR 0044) | Key, statement, acceptance criteria, parent capability and the owner-set state (Proposed, Accepted, Deferred, Dropped), with history. Links to issues are many-to-many. In work, Delivered and Verified are computed. |
+| Request (ADR 0044) | Typed Decide, Verify, Review or Approve record on an item: payload, outcome, who answered and evaluation image references. A Decide answer becomes a Decision document. |
+| Evaluation image (ADR 0044) | A file in the Hub-owned `_hub` folder named by a request, deleted after the request resolves. Keep turns it into an Artifact. |
 
 ## Recovery design
 
