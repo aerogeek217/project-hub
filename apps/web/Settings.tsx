@@ -205,7 +205,7 @@ export function Settings({
                       ? "Completed statuses are hidden from the revisit queue by default."
                       : "Priorities sort from highest to lowest."
                     : tab === "stages"
-                      ? "Only To do stages allow open dependencies. Claims move work to Doing. Owners mark it Done."
+                      ? "Work leaves To do once its prerequisites are in Review or Done. Claims move work to Doing. Owners mark it Done."
                       : "Renaming updates names throughout the catalog. Used definitions are protected."}
                 </Help>
               </h3>

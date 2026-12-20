@@ -15,7 +15,7 @@ export const messages = {
   claimed: "This item has an active claim. Release it before changing worker.",
   cycle: "That link creates a cycle. Choose a different parent or dependency.",
   blocked:
-    "Resolve dependencies before starting work. Completed prerequisites must stay done while their dependents are active.",
+    "Resolve dependencies before starting work: each prerequisite must be in Review or Done.",
   expired: "The claim has expired. Claim again before reporting.",
   conflict: "The project changed. Reload current work and check the worker before retrying.",
   invalid: "Check the fields, dates, parent and links. Subtasks need a parent.",

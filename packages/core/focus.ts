@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
-import { workspace } from "./work";
+import { blockedBy, workspace } from "./work";
 
 /** Area key for items with no epic ancestor. */
 export const otherArea = "other";
@@ -80,7 +80,7 @@ export function areaOf(item: Item, items: Map<string, Item>) {
 }
 
 function blocked(item: Item, items: Map<string, Item>) {
-  return item.stage !== "Done" && item.dependencies.some((id) => items.get(id)?.stage !== "Done");
+  return item.stage !== "Done" && blockedBy(item, items).length > 0;
 }
 
 function holder(list: Item[], now: Date, holds: SessionHold[]): Holder | null {

@@ -173,7 +173,9 @@ test("dependency guards, role separation, activity, handoff, review and lease re
   ).toThrow("invalid");
   act({ type: "edit", id: req, fields: { ...first, stage: "Done" } });
   act({ type: "claim", id: child, worker });
-  expect(() => act({ type: "edit", id: req, fields: first })).toThrow("blocked");
+  // A started dependent no longer pins its prerequisite: it can reopen (B52).
+  act({ type: "edit", id: req, fields: first });
+  act({ type: "edit", id: req, fields: { ...first, stage: "Done" } });
   act({ type: "progress", id: child, note: "Ready" });
   act({ type: "review", id: child, note: "Verified" });
   act({ type: "handoff", id: child, note: "Publish", worker: reviewer });
@@ -395,4 +397,74 @@ test("reads show the holder, a lapsed lease, a handoff's recipient and dated not
     vi.useRealTimers();
     store.close();
   }
+});
+
+test("a dependent starts once its prerequisite is in Review, and the prerequisite can reopen (B52)", () => {
+  let p = project.parse({
+    id: crypto.randomUUID(),
+    title: "Demo",
+    brief: "",
+    revision: 1,
+    history: [
+      {
+        revision: 1,
+        at: new Date().toISOString(),
+        actor: "Owner",
+        before: null,
+        after: { title: "Demo", brief: "" },
+      },
+    ],
+  });
+  const worker = { kind: "Agent", name: "Builder" } as const;
+  const act = (action: WorkInput, client = "a") => {
+    const cmd = workCommand.parse({
+      projectId: p.id,
+      requestId: crypto.randomUUID(),
+      expectedRevision: p.revision,
+      action,
+    });
+    p = applyWork(p, cmd, client, new Date());
+    return cmd.requestId;
+  };
+  const fix = act({ type: "create", fields: { kind: "Issue", title: "Provider fix" } });
+  const retest = act({
+    type: "create",
+    fields: { kind: "Issue", title: "Consumer retest", dependencies: [fix] },
+  });
+  const other = act({ type: "create", fields: { kind: "Issue", title: "Unrelated" } });
+
+  // Refused while the prerequisite is in To do or Doing.
+  expect(() => act({ type: "claim", id: retest, worker }, "b")).toThrow("blocked");
+  act({ type: "claim", id: fix, worker });
+  expect(() => act({ type: "claim", id: retest, worker }, "b")).toThrow("blocked");
+
+  // Allowed once the provider asks for review, without the owner marking it Done.
+  act({ type: "review", id: fix, note: "Fixed" });
+  act({ type: "release", id: fix });
+  act({ type: "claim", id: retest, worker }, "b");
+
+  // The retest finds a problem: the provider takes its issue back while the retest runs.
+  act({ type: "claim", id: fix, worker });
+  expect(workspace(p).items.get(fix)?.stage).toBe("Doing");
+  act({ type: "progress", id: retest, note: "Waiting on the rework" }, "b");
+
+  // Adding an open prerequisite to work already under way is still refused.
+  act({ type: "claim", id: other, worker }, "c");
+  const item = workspace(p).items.get(other);
+  expect(() =>
+    act(
+      {
+        type: "edit",
+        id: other,
+        fields: {
+          kind: "Issue",
+          title: "Unrelated",
+          stage: "Doing",
+          dependencies: [fix],
+          worker: item?.worker,
+        },
+      },
+      "c",
+    ),
+  ).toThrow("blocked");
 });
