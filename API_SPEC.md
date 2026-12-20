@@ -53,11 +53,11 @@ Full sessions add projects, project, schema and desktop. See [ADR 0026](docs/adr
 
 ### Issue operations
 
-See [client setup](CLIENTS.md). Both transports forward schemaVersion 1, operation, requestId and payload. Caller scope is assigned by the desktop. Limited issue grants bind one project and reject other project IDs. Full sessions require projectId on issue calls except standard. Both reject unknown fields. The grant part of a lease identity comes from the channel. A client may add an optional `session`, of 1 to 64 letters, digits, `.`, `_`, `:` or `-`, which divides claims among sessions of its own grant and cannot reach another grant's (ADR 0043). Each mutation uses requestId as its retry key and requires item id and expectedRevision. Replaying an identical command with the same grant returns its original revision.
+See [client setup](CLIENTS.md). Both transports forward schemaVersion 1, operation, requestId and payload. Caller scope is assigned by the desktop. Limited issue grants bind one project and reject other project IDs. Full sessions require projectId on issue calls except standard. Both reject unknown fields. The grant part of a lease identity comes from the channel. A client may add an optional `session`, of 1 to 64 letters, digits, `.`, `_`, `:` or `-`, which divides claims among sessions of its own grant and cannot reach another grant's (ADR 0043). Each mutation uses requestId as its retry key and requires item id and expectedRevision. Replaying a command with the same requestId, grant and input returns its original revision, whatever expectedRevision or session the retry carries. A `conflict` reply adds `cause` (`stale`, `replayed` or `unknown`) and the project's current `revision` (B50).
 
 | Operation | Additional inputs |
 |---|---|
-| list | Optional offset and requestId. Returns title, project revision, up to 25 work summaries, claim indicators and next offset. Restart if revision changes. |
+| list | Optional offset and requestId. Returns title, project revision, up to 25 work summaries and next offset. Each summary gives `claimedUntil`, `mine`, `expired`, `holder` (name and session of a live lease), `worker` and `handedTo` (B51). Restart if revision changes. |
 | claim, release | None |
 | progress, review | note |
 | handoff | note, recipient and kind (Human or Agent) |

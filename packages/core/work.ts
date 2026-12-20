@@ -17,10 +17,18 @@ export function workspace(p: Project) {
   }
   return { items, documents };
 }
+/**
+ * Prerequisites still open. One in Review counts as delivered, so a dependent
+ * can retest it before the owner marks it Done (B52, ADR 0043).
+ */
 export function blockedBy(item: Item, items: Map<string, Item>) {
-  return item.dependencies.filter((id) => items.get(id)?.stage !== "Done");
+  return item.dependencies.filter((id) => {
+    const stage = items.get(id)?.stage;
+    return stage !== "Review" && stage !== "Done";
+  });
 }
-function validate(item: Item, items: Map<string, Item>) {
+/** `previous` is the item before this write; a new item has none. */
+function validate(item: Item, items: Map<string, Item>, previous?: Item) {
   items.set(item.id, item);
   if (
     (item.start && item.due && item.start > item.due) ||
@@ -47,10 +55,14 @@ function validate(item: Item, items: Map<string, Item>) {
       stack.push(...edges(other));
     }
   }
-  for (const current of items.values()) {
-    if (current.stage !== "To do" && blockedBy(current, items).length)
-      throw new WorkError("blocked");
-  }
+  // Prerequisites are checked when work starts or its prerequisites change, not
+  // on every write: a prerequisite may go back to Doing for rework while a
+  // dependent retests it (B52).
+  const deps = (i: Item) => [...i.dependencies].sort().join();
+  const starting =
+    item.stage !== "To do" &&
+    (!previous || previous.stage === "To do" || deps(previous) !== deps(item));
+  if (starting && blockedBy(item, items).length) throw new WorkError("blocked");
 }
 export const leaseMs = 30 * 60 * 1000;
 function update(
@@ -89,7 +101,7 @@ function update(
     return { type: a.type, item };
   }
   const current = items.get(a.id);
-  if (!current) throw new Conflict();
+  if (!current) throw new Conflict("unknown");
   const active =
     current.lease && Date.parse(current.lease.until) > now.getTime() ? current.lease : null;
   const item = { ...current, revision, lease: active };
@@ -145,12 +157,13 @@ function update(
         item.stage = a.type === "review" ? "Review" : "Doing";
       }
   }
-  validate(item, items);
+  validate(item, items, current);
   return { type: a.type, item, note: "note" in a ? a.note : undefined };
 }
 /** `agent` names the agent that made the change; without it the owner did (B47). */
 export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Date, agent?: string) {
-  if (cmd.projectId !== p.id || cmd.expectedRevision !== p.revision) throw new Conflict();
+  if (cmd.projectId !== p.id) throw new Conflict("unknown");
+  if (cmd.expectedRevision !== p.revision) throw new Conflict("stale");
   const work = update(p, cmd, client, now);
   const before = details(p);
   const after = work.type === "snooze" ? { ...before, revisitDate: work.date } : before;

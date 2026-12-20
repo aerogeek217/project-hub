@@ -463,7 +463,8 @@ test("v12 migrates with rollback snapshot, preserves mapped work and definitions
     const item = create("Review");
     const work = item.history.at(-1)?.work;
     if (!work || !("item" in work)) throw Error();
-    expect(() => create("Review", [work.item.id])).toThrow();
+    // A prerequisite in a stage that behaves like Review no longer blocks (B52).
+    const latest = create("Review", [work.item.id]);
     expect(() => store.configure({ ...saved, stages: prefs.stages.slice(0, -1) })).toThrow();
     stage.name = "QA";
     prefs.revision = saved.revision;
@@ -478,7 +479,7 @@ test("v12 migrates with rollback snapshot, preserves mapped work and definitions
     restoreBackup(await saveBackup(path), join(dir, "restore"));
     const copy = await openCatalog(join(dir, "restore", "catalog.sqlite"));
     expect(copy.preferences()).toEqual(renamed);
-    expect(copy.get(p.id)).toEqual(item);
+    expect(copy.get(p.id)).toEqual(latest);
     copy.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });

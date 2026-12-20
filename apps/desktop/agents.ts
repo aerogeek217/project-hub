@@ -23,7 +23,7 @@ import { preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, list } from "../../packages/core";
-import { dispatch, keyOf, type Owner } from "../../packages/core/clients";
+import { dispatch, historySince, keyOf, type Owner } from "../../packages/core/clients";
 import { Gate } from "../../packages/core/inbox";
 import { parseKey } from "../../packages/core/keys";
 import { workspace } from "../../packages/core/work";
@@ -310,10 +310,19 @@ export class Sessions {
         };
       }
       if (operation === "project") {
-        const { projectId } = tools.project.parse(payload);
+        const { projectId, since } = tools.project.parse(payload);
         const p = this.db.get(projectId);
         if (!p) return fail("unavailable");
         event.project = p.title;
+        if (since !== undefined)
+          return {
+            ok: true,
+            requestId,
+            id: p.id,
+            title: p.title,
+            revision: p.revision,
+            ...historySince(p, since),
+          };
         return { ok: true, requestId, project: p };
       }
       if (operation === "schema") {

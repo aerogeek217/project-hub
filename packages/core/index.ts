@@ -70,7 +70,11 @@ export interface Inference {
   complete(prompt: string): Promise<string>;
 }
 export class Conflict extends Error {
-  constructor() {
+  /**
+   * Why a work write conflicted, for the agent's reply (B50): the project moved
+   * on, the request ID was used for a different command, or the item is unknown.
+   */
+  constructor(readonly why?: "stale" | "replayed" | "unknown") {
     super("Conflict");
   }
 }
