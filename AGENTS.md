@@ -5,7 +5,7 @@ Read README, REQUIREMENTS, SECURITY and the relevant ADRs. Work from BACKLOG on 
 - Keep UI independent of Node, IPC narrow and core independent of platform/provider SDKs. Compose adapters at entry points. Keep contracts, data migrations and docs synchronized.
 - Use Node 24 and pinned pnpm from the root. Frozen install for normal work. Review manifest, lockfile and lifecycle script changes together. Do not disable integrity checks or renderer sandboxing.
 - Use synthetic data, temporary databases and deterministic provider fakes. No real project scans, API keys, paid calls, physical machine control or external writes in tests.
-- Run pnpm check with port 3000 free. Run the desktop smoke test for IPC or packaging changes. Report actual OS, counts, failures and unrun checks. Keep Windows release claims tied to runner evidence.
+- Run pnpm check with port 3000 free. Run the desktop smoke test for IPC or packaging changes, and run the Release workflow on the branch for packaging changes. Report actual OS, counts, failures and unrun checks. Keep Windows release claims tied to runner evidence.
 - Cite requirement and backlog IDs in PRs. Include security impact, migration and rollback notes and user-visible changes. Record significant tradeoffs in docs/adr. Keep backlog in Git through Phase 3.
 
 Reusable procedures live in .agents/skills. Apply hub-slice to implementation and hub-review to pre-merge review. These are contributor instructions, independent of future product agents.

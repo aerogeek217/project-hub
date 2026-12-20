@@ -1,4 +1,4 @@
-name: Verify and package
+name: Verify
 on:
   push:
     branches: [main]
@@ -13,7 +13,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-latest' && 40 || 25 }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
@@ -36,86 +36,9 @@ jobs:
           TMPDIR: ${{ runner.os == 'macOS' && runner.temp || '' }}
       - name: Verify standalone catalog
         run: node -e "require('node:assert/strict').deepEqual(JSON.parse(require('node:child_process').execFileSync(process.execPath,['dist/service.cjs'])),{version:2,projects:[]})"
-      - name: Build unsigned x64 installer
-        if: runner.os == 'Windows'
-        run: pnpm package:win
-      - name: Smoke test packaged desktop and hash installer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $app = Start-Process -FilePath 'release/win-unpacked/Project Hub.exe' -ArgumentList '--smoke' -PassThru
-          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Desktop timeout' }
-          if ($app.ExitCode -ne 0) { throw "Desktop failed with exit $($app.ExitCode)" }
-          $setup = @(Get-ChildItem release/Project-Hub-Setup-*.exe)
-          if ($setup.Count -ne 1) { throw 'Expected one NSIS installer' }
-          Get-FileHash $setup[0].FullName | ForEach-Object { "$($_.Hash)  $($setup[0].Name)" } | Set-Content release/SHA256SUMS.txt
-      - name: Install silently and launch the installed app
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $setup = Get-ChildItem release/Project-Hub-Setup-*.exe
-          $target = Join-Path $env:RUNNER_TEMP 'Project Hub Test'
-          $install = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$target" -PassThru
-          if (!$install.WaitForExit(120000)) { $install.Kill(); throw 'Installation timeout' }
-          if ($install.ExitCode -ne 0) { throw "Installer failed with exit $($install.ExitCode)" }
-          if (!(Test-Path (Join-Path $target "resources/client.cjs")) -or !(Test-Path (Join-Path $target "resources/hook.cjs")) -or !(Test-Path (Join-Path $target "resources/skills/project-hub/SKILL.md"))) { throw "Missing harness resources" }
-          $app = Start-Process -FilePath (Join-Path $target 'Project Hub.exe') -ArgumentList '--smoke' -PassThru
-          if (!$app.WaitForExit(60000)) { $app.Kill(); throw 'Installed application timeout' }
-          if ($app.ExitCode -ne 0) { throw "Installed app failed with exit $($app.ExitCode)" }
-      - uses: actions/upload-artifact@v6
-        if: runner.os == 'Windows'
-        with:
-          name: project-hub-windows-x64
-          path: |
-            release/Project-Hub-Setup-*.exe
-            release/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 14
-      - name: Build ad hoc signed macOS images
-        if: runner.os == 'macOS'
-        run: pnpm package:mac
+      # Packaging and installer checks run in release.yml, on demand (ADR 0042).
+      - name: Smoke test the desktop app
+        if: runner.os != 'Linux'
+        run: node -e "const r=require('node:child_process').spawnSync(require('electron'),['.','--smoke'],{stdio:'inherit',timeout:90000});process.exit(r.status??1)"
         env:
-          # electron-builder skips all signing on PR builds, which leaves an invalid signature
-          # that Apple silicon refuses to launch. Ad hoc signing uses no certificate or secret.
-          CSC_FOR_PULL_REQUEST: "true"
-      - name: Verify macOS bundles and hash images
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          check() {
-            local app="$1" arch="$2"
-            codesign --verify --deep --strict "$app"
-            test "$(lipo -archs "$app/Contents/MacOS/Project Hub")" = "$arch"
-            test -f "$app/Contents/Resources/client.cjs"
-            test -f "$app/Contents/Resources/hook.cjs"
-            test -f "$app/Contents/Resources/skills/project-hub/SKILL.md"
-          }
-          check "release/mac-arm64/Project Hub.app" arm64
-          check "release/mac/Project Hub.app" x86_64
-          shopt -s nullglob
-          images=(release/Project-Hub-*-mac-*.dmg release/Project-Hub-*-mac-*.zip)
-          test "${#images[@]}" -eq 4 || { echo "Expected four macOS images, found ${#images[@]}"; exit 1; }
-          for dmg in release/Project-Hub-*-mac-*.dmg; do hdiutil verify "$dmg"; done
-          (cd release && shasum -a 256 Project-Hub-*-mac-*.dmg Project-Hub-*-mac-*.zip > SHA256SUMS.txt)
-          cat release/SHA256SUMS.txt
-      - name: Install from the arm64 image and launch the installed app
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          mount="$RUNNER_TEMP/project-hub-dmg"
-          target="$RUNNER_TEMP/Applications"
-          mkdir -p "$target"
-          hdiutil attach release/Project-Hub-*-mac-arm64.dmg -nobrowse -readonly -mountpoint "$mount"
-          ditto "$mount/Project Hub.app" "$target/Project Hub.app"
-          hdiutil detach "$mount"
-          perl -e 'alarm shift; exec @ARGV' 90 "$target/Project Hub.app/Contents/MacOS/Project Hub" --smoke
-      - uses: actions/upload-artifact@v6
-        if: runner.os == 'macOS'
-        with:
-          name: project-hub-macos
-          path: |
-            release/Project-Hub-*-mac-*.dmg
-            release/Project-Hub-*-mac-*.zip
-            release/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 14
+          TMPDIR: ${{ runner.os == 'macOS' && runner.temp || '' }}
