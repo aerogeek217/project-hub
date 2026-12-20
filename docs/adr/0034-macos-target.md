@@ -1,6 +1,6 @@
 # 0034 · macOS desktop target
 
-Accepted. Implemented in B36–B38; B39 is the manual release gate. Covers F07 and H28, with F01, F04, H02, H10, C02, C06 and S01–S03. Extends ADR 0009's local transport and the Windows-only choices in the shortcut, secret and move designs.
+Accepted. Implemented in B36–B38; B39 is the manual release gate. Covers F07 and H28, with F01, F04, H02, H10, C02, C06 and S01–S03. Extends ADR 0009's local transport and the Windows-only choices in the shortcut, secret and move designs. ADR 0042 moves the packaging checks below from the verify matrix to an on-demand Release workflow.
 
 Project Hub was built and verified for Windows, but most of it was never Windows code. The core, contracts, renderer and agent channel are platform-neutral. SQLite comes from `node:sqlite`, so there is no native module to rebuild. Linux CI already runs the full suite with POSIX paths and a Unix socket. The owner wants the same app on macOS. That needs a second build target from the same code, not a rewrite. A native Swift app or a move to another shell was rejected: either would duplicate a working web renderer and desktop owner for no user-visible gain.
 

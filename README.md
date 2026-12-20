@@ -2,7 +2,7 @@
 
 A local-first Windows and macOS workspace for projects spread across folders, drives and Git repositories. Find a project by its cover, see where you left off and pick up the next issue.
 
-[Windows and macOS test builds](https://github.com/aerogeek217/project-hub/actions/workflows/verify.yml?query=branch%3Amain) · [User and developer guide](GUIDE.md) · [Agent setup](CLIENTS.md) · [Roadmap](ROADMAP.md)
+[Windows and macOS test builds](https://github.com/aerogeek217/project-hub/releases) · [User and developer guide](GUIDE.md) · [Agent setup](CLIENTS.md) · [Roadmap](ROADMAP.md)
 
 ![Project Hub portfolio showing six sample projects with covers, status filters and search](docs/screenshots/portfolio.png)
 
@@ -73,7 +73,7 @@ Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or
 
 ## Try it on Windows or macOS
 
-Download **project-hub-windows-x64** or **project-hub-macos** from a successful [main workflow run](https://github.com/aerogeek217/project-hub/actions/workflows/verify.yml?query=branch%3Amain). Extract the ZIP and [verify the checksum](GUIDE.md#desktop-builds-and-test-releases). On a Mac, open the DMG for your chip (arm64 for Apple silicon, x64 for Intel) and drag Project Hub to Applications; macOS 13 or later is required. Builds are not signed for distribution or notarized and are intended for testing. [How to open them](GUIDE.md#desktop-builds-and-test-releases).
+Download the latest build from [Releases](https://github.com/aerogeek217/project-hub/releases) and [verify the checksum](GUIDE.md#desktop-builds-and-releases). On Windows, run **Project-Hub-Setup-<version>.exe**, or for a setup-free start extract all of **Project-Hub-<version>-win-x64-no-setup.zip** into a new local folder and open **Project Hub.exe**; it uses the same Windows profile and catalog, so close other copies first. On a Mac, open the DMG for your chip (arm64 for Apple silicon, x64 for Intel) and drag Project Hub to Applications; macOS 13 or later is required. Builds are not signed for distribution or notarized and are intended for testing. [How to open them](GUIDE.md#desktop-builds-and-releases).
 
 The desktop app stores the catalog in local SQLite. No account or paid API key is required. [Back up the catalog](GUIDE.md#catalog-and-recovery) and keep separate backups of your project files.
 
