@@ -201,12 +201,13 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     return { ok: true, requestId, id, key: keyOf(result, id), revision: result.revision };
   } catch (error) {
     if (error instanceof Unresolved) return fail("unavailable");
-    return fail(
-      error instanceof Conflict
-        ? "conflict"
-        : error instanceof WorkError
-          ? error.reason
-          : "internal",
-    );
+    // Say what conflicted and where the project is now, so a retry needs no guesswork (B50).
+    if (error instanceof Conflict)
+      return {
+        ...fail("conflict"),
+        ...(error.why ? { cause: error.why } : {}),
+        ...(db.get(projectId) ? { revision: db.get(projectId)?.revision } : {}),
+      };
+    return fail(error instanceof WorkError ? error.reason : "internal");
   }
 }

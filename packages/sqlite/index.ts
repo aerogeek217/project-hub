@@ -180,6 +180,18 @@ function migrate(db: DatabaseSync, version: number) {
 export function durability(db: DatabaseSync, platform: string) {
   if (platform === "darwin") db.exec("PRAGMA fullfsync=ON; PRAGMA checkpoint_fullfsync=ON");
 }
+/**
+ * A retried work command matches its first attempt by grant and command (B50).
+ * The revision it was sent at and the session that sent it may differ: the
+ * request ID already names the one intended change (ADR 0043).
+ */
+function sameWork(payload: string) {
+  const value: unknown = JSON.parse(payload);
+  if (!Array.isArray(value) || typeof value[0] !== "string" || typeof value[1] !== "object")
+    return payload;
+  const { expectedRevision: _, ...rest } = value[1] as Record<string, unknown>;
+  return JSON.stringify([value[0].split("/")[0], rest]);
+}
 export async function openCatalog(path: string, platform: string = process.platform) {
   const db = new DatabaseSync(path);
   try {
@@ -322,12 +334,14 @@ export async function openCatalog(path: string, platform: string = process.platf
       const row = byId.get(id);
       return row ? project.parse(unpack(row)) : undefined;
     }
-    function replay(requestId: string, payload: string) {
+    /** `comparable` reduces a stored or new payload to what must match for a replay. */
+    function replay(requestId: string, payload: string, comparable = (s: string) => s) {
       const previous = db
         .prepare("SELECT projectId,command,revision FROM history WHERE requestId=?")
         .get(requestId);
       if (previous) {
-        if (previous.command !== payload) throw new Conflict();
+        if (comparable(String(previous.command)) !== comparable(payload))
+          throw new Conflict("replayed");
         const p = get(String(previous.projectId));
         const revision = Number(previous.revision);
         const item = p?.history[revision - 1];
@@ -463,10 +477,10 @@ export async function openCatalog(path: string, platform: string = process.platf
         const cmd = workCommand.parse(input);
         const payload = JSON.stringify([client, cmd]);
         return transaction(db, () => {
-          const previous = replay(cmd.requestId, payload);
+          const previous = replay(cmd.requestId, payload, sameWork);
           if (previous) return previous;
           const current = get(cmd.projectId);
-          if (!current) throw new Conflict();
+          if (!current) throw new Conflict("unknown");
           if (cmd.action.type === "create" || cmd.action.type === "edit")
             checkItem(readPreferences(), cmd.action.fields);
           const next = applyWork(current, cmd, client, new Date(), agent);

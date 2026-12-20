@@ -89,7 +89,7 @@ function update(
     return { type: a.type, item };
   }
   const current = items.get(a.id);
-  if (!current) throw new Conflict();
+  if (!current) throw new Conflict("unknown");
   const active =
     current.lease && Date.parse(current.lease.until) > now.getTime() ? current.lease : null;
   const item = { ...current, revision, lease: active };
@@ -150,7 +150,8 @@ function update(
 }
 /** `agent` names the agent that made the change; without it the owner did (B47). */
 export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Date, agent?: string) {
-  if (cmd.projectId !== p.id || cmd.expectedRevision !== p.revision) throw new Conflict();
+  if (cmd.projectId !== p.id) throw new Conflict("unknown");
+  if (cmd.expectedRevision !== p.revision) throw new Conflict("stale");
   const work = update(p, cmd, client, now);
   const before = details(p);
   const after = work.type === "snooze" ? { ...before, revisitDate: work.date } : before;

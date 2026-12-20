@@ -6,6 +6,7 @@ import { buildSync } from "esbuild";
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { dispatch } from "../packages/core/clients";
 import { applyWork, leaseMs, localDay, revisit, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
@@ -260,5 +261,52 @@ test("work inputs reject forged leases, file paths and oversized UTF-8 evidence"
     expect(
       workCommand.safeParse({ ...request, action: { type: "attach", id, attachment } }).success,
     ).toBe(false);
+  }
+});
+
+test("a conflict says what conflicted, and a retry at a newer revision replays (B50)", async () => {
+  const store = await openCatalog(":memory:");
+  try {
+    const p = store.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Demo", key: "DE" },
+    });
+    const call = (client: string, operation: string, requestId: string, payload: object) =>
+      dispatch(
+        store,
+        { client, projectId: p.id, write: true, name: "Builder" },
+        { schemaVersion: 1, requestId, operation, payload },
+      );
+    const issue = { title: "Sweep", scope: "Sweep it", acceptance: "It sweeps", dependencies: [] };
+    const first = crypto.randomUUID();
+    expect(call("g/a", "issue", first, { ...issue, expectedRevision: 1 })).toMatchObject({
+      ok: true,
+      key: "DE-1",
+      revision: 2,
+    });
+    // A stale write gets the cause and the current revision, and changes nothing.
+    expect(call("g/a", "claim", crypto.randomUUID(), { id: "DE-1", expectedRevision: 1 })).toEqual(
+      expect.objectContaining({ ok: false, reason: "conflict", cause: "stale", revision: 2 }),
+    );
+    // The same request at a newer revision, even from another session of the grant, replays.
+    const again = call("g/b", "issue", first, { ...issue, expectedRevision: 2 });
+    expect(again).toMatchObject({ ok: true, key: "DE-1", revision: 2 });
+    expect(store.get(p.id)?.revision).toBe(2);
+    // A different command, or another grant, under that request ID still conflicts.
+    expect(
+      call("g/a", "issue", first, { ...issue, title: "Other", expectedRevision: 2 }),
+    ).toMatchObject({ reason: "conflict", cause: "replayed", revision: 2 });
+    expect(call("h", "issue", first, { ...issue, expectedRevision: 2 })).toMatchObject({
+      reason: "conflict",
+      cause: "replayed",
+    });
+    // An item ID the project does not hold is unknown, not stale.
+    expect(
+      call("g/a", "claim", crypto.randomUUID(), { id: crypto.randomUUID(), expectedRevision: 2 }),
+    ).toMatchObject({ reason: "conflict", cause: "unknown", revision: 2 });
+  } finally {
+    store.close();
   }
 });
