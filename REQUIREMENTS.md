@@ -78,7 +78,7 @@ F01, F05 and F07 require runner evidence. Manual Windows and macOS release check
 
 ## Owner workflow, proposed
 
-Proposed in [ADR 0044](docs/adr/0044-owner-workflow.md) and not implemented. B55 defines the screens first. Use synthetic projects and fake agents.
+Proposed in [ADR 0044](docs/adr/0044-owner-workflow.md) and not implemented. The screens are agreed in UX_SPEC, and B56 builds them first. Use synthetic projects and fake agents.
 
 - H33 records requirements apart from work. Each has a key, a statement, acceptance criteria and a parent capability, which is a top-level epic. An issue cites any number of requirements and a requirement any number of issues. Status is computed from linked work and verification: Proposed, Accepted, In work, Delivered and Verified, naming who verified, with Deferred and Dropped set by the owner. Only the owner creates, edits, accepts or retires a requirement, and agents propose through triage. Verify that status follows linked work through every state, an agent edit is refused and an export round-trips the links.
 - H34 keeps agent work beneath the owner's. Subtasks an agent creates are hidden by default and roll up into their parent issue as counts of done, in work and blocked. Show agent work reveals them in every view. Agents send unrelated findings and ideas to triage, never as peer issues. Verify the roll-ups, the toggle, and that counts, boards, Next up and dispatch leave hidden subtasks out.

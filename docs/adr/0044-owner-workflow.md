@@ -1,6 +1,6 @@
 # 0044 · Owner workflow: requirements, two tiers and review settings
 
-Proposed. Not implemented. Covers H33–H43, with W01, W02, W04, H01, H17, H18, H26, H27, H31 and D03. Tracked as B55–B66. Builds on ADRs 0027, 0032, 0033 and 0037, and on the owner decisions in ADR 0043.
+Proposed. Not implemented. Covers H33–H43, with W01, W02, W04, H01, H17, H18, H26, H27, H31 and D03. Tracked as B55–B67. The screens are agreed and described in UX_SPEC under "Owner workflow screens". Builds on ADRs 0027, 0032, 0033 and 0037, and on the owner decisions in ADR 0043.
 
 Agents now do most of the implementation, so work is cheap and the owner's attention is what runs out. The owner moves in and out of development over weeks and between agents, and wants to see where things stand without reading the details. Hub treats every item alike:
 
@@ -59,9 +59,9 @@ At every level the owner decides requirement changes and gated actions, and agen
 
 **Release notes.** Hub drafts notes from requirements verified since a date or tag, grouped by capability, for the owner to edit and copy. It publishes nothing.
 
-**A simpler interface for situational awareness.** On return, the first screen answers what needs the owner, what is moving and what landed, across projects. Screens the owner rarely uses move out of the main navigation. B55 defines the screens before any of this is built.
+**A simpler interface for situational awareness.** On return, the first screen answers what needs the owner, what is moving and what landed, across projects. Screens the owner rarely uses move out of the main navigation. B55 agreed the screens with the owner from a clickable mockup, and B56 builds them first on data that exists today, so the owner gets the simpler interface before the new records arrive.
 
-**Acceptance test for the whole.** ROADMAP already plans to manage this repository in Hub after Phase 3. B66 imports its REQUIREMENTS, BACKLOG and ADRs with stable IDs and runs one backlog row through Decide, work and Verify in Hub.
+**Acceptance test for the whole.** ROADMAP already plans to manage this repository in Hub after Phase 3. B67 imports its REQUIREMENTS, BACKLOG and ADRs with stable IDs and runs one backlog row through Decide, work and Verify in Hub.
 
 ## Fit with earlier decisions
 
@@ -80,7 +80,7 @@ At every level the owner decides requirement changes and gated actions, and agen
 - **One global review level.** Too much for documentation, too little for a data migration.
 - **Images in project folders**, which accumulate in repositories, or **always in managed storage**, which fills backups with temporary files.
 - **Copying repository docs into Knowledge.** They drift.
-- **Set aside by the owner:** estimated review minutes, a cap on requirements in work, evidence required per issue type, a readiness rule for dispatch, a digest since the last visit and a guided weekly review. Revisit if B66 shows the need.
+- **Set aside by the owner:** estimated review minutes, a cap on requirements in work, evidence required per issue type, a readiness rule for dispatch, a digest since the last visit and a guided weekly review. Revisit if B67 shows the need.
 
 ## Security impact, expected
 
@@ -88,7 +88,7 @@ At every level the owner decides requirement changes and gated actions, and agen
 - Evaluation images are untrusted files written by agents. Accept PNG, JPEG and WebP only, checked by content, with limits on bytes and pixel dimensions. Refuse SVG, links and hidden or oddly named files as the drop box does. Render from memory without file paths. Hub deletes only inside `_hub`, which it owns, so S03 holds.
 - Requests carry agent text that is inert like every other note. An agent cannot answer its own request or change a requirement.
 - Pull request reads stay read-only and consented under D03.
-- Update SECURITY before B58, B62 and B63.
+- Update SECURITY before B58, B59 and B64.
 
 ## Migration, expected
 
@@ -97,6 +97,6 @@ Requirements, typed requests, tiers and the merged ideas need a schema change. T
 ## Open questions
 
 - Where `_hub` lives by default: beside the context folder or under Hub's data folder. It must stay outside projects.
-- How long Hub keeps evaluation images after a request is resolved.
-- Requirement keys: a separate series such as `PS-R3`, or the item numbers.
-- Which current screens are removed, and which only leave the main navigation. B55 decides.
+- How long Hub keeps evaluation images after a request is resolved. The mockup shows 7 days.
+- Requirement keys: the mockup uses a separate series such as `PS-R3`, and `OS-D3` for decisions. Confirm in B60.
+- Which moved screens are removed for good. B56 keeps each one reachable from Settings or More until the owner decides.

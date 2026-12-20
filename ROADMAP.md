@@ -18,4 +18,4 @@ S01–S03 apply throughout. Keep specs, ADRs and backlog in Git through Phase 3.
 
 Plan and implement in an external harness. Use Project Hub to own issues, evidence and review. Expose applications as generic approved shortcuts. Restrict live inference to Hub organization and previews. Git monitoring is read-only. Keep paid access optional and preserve offline workflows.
 
-[ADR 0044](docs/adr/0044-owner-workflow.md) proposes the owner workflow on top of this: requirements with computed status, agent work kept beneath the owner's, typed requests and review settings. B66, running this repository in Hub, is its acceptance test.
+[ADR 0044](docs/adr/0044-owner-workflow.md) proposes the owner workflow on top of this: requirements with computed status, agent work kept beneath the owner's, typed requests and review settings. B67, running this repository in Hub, is its acceptance test.
