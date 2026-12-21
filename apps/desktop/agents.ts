@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { change, coverKey, type Project } from "../../packages/contracts";
+import { change, coverKey, type Project, type WorkResult } from "../../packages/contracts";
 import {
   type Access,
   type AccessState,
@@ -24,11 +24,20 @@ import { planningCommand } from "../../packages/contracts/planning";
 import { preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
-import { type Catalog, list } from "../../packages/core";
-import { dispatch, historySince, keyOf, type Owner } from "../../packages/core/clients";
+import { type Catalog, Conflict, list } from "../../packages/core";
+import {
+  dispatch,
+  historySince,
+  keyOf,
+  namesImages,
+  type Owner,
+  refusalWords,
+  whyNot,
+} from "../../packages/core/clients";
 import { Gate } from "../../packages/core/inbox";
 import { parseKey } from "../../packages/core/keys";
-import { workspace } from "../../packages/core/work";
+import { requests } from "../../packages/core/requests";
+import { WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 
 /**
@@ -87,14 +96,29 @@ export function agentName(caller: Caller) {
   return caller.client ? (caller.name ?? "Agent") : undefined;
 }
 /**
- * An agent gets a summary of the project it changed and the item it touched,
- * not the whole project and its history; `project` reads the rest (B47).
+ * The desktop's reply to a work write that failed: the reason, and for
+ * `forbidden` and `limited` why in plain words, which reach an agent through
+ * `desktop` as they reach it through the issue tools (B60).
  */
-function compact(result: unknown, itemId?: string) {
+export function workFailure(e: unknown): WorkResult {
+  if (!(e instanceof WorkError))
+    return { ok: false, reason: e instanceof Conflict ? "conflict" : "storage" };
+  const why = whyNot(e.reason, e.why);
+  return { ok: false, reason: e.reason, ...(why ? { why } : {}) };
+}
+/**
+ * An agent gets a summary of the project it changed and the item it touched,
+ * not the whole project and its history; `project` reads the rest (B47). A
+ * work write also says which request it opened, and whether it closed the
+ * owner's work without the owner's check (B60).
+ */
+function compact(result: unknown, itemId?: string, requestId?: string) {
   const p = field(result, "project");
   if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
   const changed = p as Project;
   const item = itemId ? workspace(changed).items.get(itemId) : undefined;
+  const opened = requestId ? requests(changed).get(requestId) : undefined;
+  const last = changed.history.at(-1)?.work;
   return {
     ...(result as object),
     project: {
@@ -114,6 +138,11 @@ function compact(result: unknown, itemId?: string) {
           },
         }
       : {}),
+    ...(opened
+      ? { request: { id: opened.id, kind: opened.kind, for: opened.for?.name ?? "owner" } }
+      : {}),
+    // Closed by this agent, not checked by the owner.
+    ...(last && "unchecked" in last && last.unchecked ? { unchecked: true } : {}),
   };
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
@@ -262,6 +291,7 @@ export class Sessions {
     };
     this.running.set(event, info.id);
     const fail = (reason: unknown, extra: Record<string, unknown> = {}) => {
+      const why = typeof reason === "string" ? whyNot(reason) : undefined;
       event.status =
         reason === "cancelled"
           ? "Cancelled"
@@ -272,7 +302,7 @@ export class Sessions {
               : reason === "paused"
                 ? "Paused"
                 : "Failed";
-      return { ok: false, reason, ...extra };
+      return { ok: false, reason, ...(why ? { why } : {}), ...extra };
     };
     const project = (id: unknown) => {
       if (typeof id === "string") event.project = this.db.get(id)?.title;
@@ -287,7 +317,7 @@ export class Sessions {
       if (Object.hasOwn(operations, operation)) {
         const { projectId: target, ...args } = payload;
         if (info.scope && target !== undefined && target !== info.scope.projectId)
-          return fail("forbidden");
+          return fail("forbidden", { why: refusalWords.otherProject });
         // An owner session may name an item by key alone; its prefix selects the project.
         const key = typeof args.id === "string" ? parseKey(args.id) : null;
         const projectId =
@@ -308,7 +338,7 @@ export class Sessions {
         else if (!reads.has(operation)) this.changes++;
         return reply;
       }
-      if (info.scope) return fail("forbidden");
+      if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
       if (operation === "projects") {
         const { offset = 0 } = tools.projects.parse(payload);
         const rows = list(this.db).projects;
@@ -357,9 +387,12 @@ export class Sessions {
           optional: schema.isOptional(),
         };
       }
-      if (operation !== "desktop") return fail("forbidden");
+      if (operation !== "desktop") return fail("forbidden", { why: refusalWords.fullAccess });
       const { method, input: value, jpeg } = tools.desktop.parse(payload);
       if (jpeg !== undefined && method !== "save") return fail("invalid");
+      // Request images wait for B61 here too (B60).
+      if (method === "work" && namesImages(value))
+        return fail("invalid", { why: refusalWords.images });
       const data = inputs[method].parse(value);
       const action = field(data, "action");
       const verb =
@@ -404,7 +437,9 @@ export class Sessions {
         );
       authorize();
       const reason = outcome(result);
-      if (reason) return fail(reason);
+      // A refused work write says why in plain words (B60).
+      const why = field(result, "why");
+      if (reason) return fail(reason, typeof why === "string" ? { why } : {});
       const title = field(field(result, "project"), "title");
       if (typeof title === "string") event.project = title;
       if (
@@ -419,7 +454,7 @@ export class Sessions {
           : cmd?.action.type === "create"
             ? cmd.requestId
             : undefined;
-      return { ok: true, requestId, result: compact(result, touched) };
+      return { ok: true, requestId, result: compact(result, touched, cmd?.requestId) };
     } catch (e) {
       return fail(e instanceof z.ZodError ? "invalid" : "unavailable");
     } finally {

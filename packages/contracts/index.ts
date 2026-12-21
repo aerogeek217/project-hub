@@ -153,6 +153,8 @@ export const workResult = z.discriminatedUnion("ok", [
       "forbidden",
       "limited",
     ]),
+    /** Why, in plain words, for `forbidden` and `limited` (B60). */
+    why: z.string().min(1).max(500).optional(),
   }),
 ]);
 export type WorkResult = z.infer<typeof workResult>;

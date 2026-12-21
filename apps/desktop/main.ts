@@ -31,7 +31,7 @@ import { generate } from "../../packages/core/inference";
 import { PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
 import { InvalidPlan } from "../../packages/core/planning";
-import { WorkError, workspace } from "../../packages/core/work";
+import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
@@ -40,7 +40,7 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
-import { agentName, ask, type Caller, type Handler, Sessions } from "./agents";
+import { agentName, ask, type Caller, type Handler, Sessions, workFailure } from "./agents";
 import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
@@ -513,11 +513,8 @@ app
           ),
         };
       } catch (e) {
-        return {
-          ok: false,
-          reason:
-            e instanceof WorkError ? e.reason : e instanceof Conflict ? "conflict" : "storage",
-        };
+        // A refusal an agent can't act on from its reason alone says why (B60).
+        return workFailure(e);
       }
     });
     register("save", (event, ...args): Result => {
@@ -889,6 +886,156 @@ app
         claimed.ok !== true
       )
         throw Error("Dispatch smoke failed");
+      // Typed requests (B60), on the same synthetic project: a blocking question holds the
+      // claimed issue and the owner's answer over IPC lifts it with a Decision document; no
+      // agent answers it; a review opens the owner's Verify, and a failed check files a bug
+      // the agent's queue names; a close by an agent that did not do the work is recorded as
+      // not checked by the owner, and the owner's mark refuses it.
+      const projectId = String(row?.projectId);
+      const issueId = String(row?.id);
+      const revisionNow = () => store.get(projectId)?.revision;
+      const itemNow = (id: string) => {
+        const p = store.get(projectId);
+        return p ? workspace(p).items.get(id) : undefined;
+      };
+      const owned = (action: Record<string, unknown>, requestId: string = crypto.randomUUID()) =>
+        win.webContents.executeJavaScript(
+          `window.portfolio.work(${JSON.stringify({ requestId, projectId, expectedRevision: revisionNow(), action })})`,
+        ) as Promise<WorkResult>;
+      const requestOf = (reply: Record<string, unknown>) =>
+        reply.request as { id?: string; kind?: string } | undefined;
+      const decided = await ask("decide", {
+        projectId,
+        id: row?.key,
+        expectedRevision: revisionNow(),
+        question: "Which colour?",
+        options: [{ title: "Red" }, { title: "Blue" }],
+        recommend: 1,
+        default: "Blue",
+        blocks: true,
+      });
+      const asked = requestOf(decided)?.id;
+      const heldByQuestion = itemNow(issueId)?.hold === "Waiting for your decision: Which colour?";
+      const decision = crypto.randomUUID();
+      const answered = await owned({
+        type: "answer",
+        id: issueId,
+        request: asked,
+        outcome: "answered",
+        choice: 1,
+        note: "Blue it is",
+        decision: { id: decision },
+      });
+      const decisionSaved =
+        answered.ok &&
+        answered.project.history.some(
+          (h) =>
+            h.work?.type === "document" &&
+            h.work.document.id === decision &&
+            h.work.document.kind === "Decision",
+        ) &&
+        !itemNow(issueId)?.hold;
+      const answeredByAgent = await ask("desktop", {
+        method: "work",
+        input: {
+          requestId: crypto.randomUUID(),
+          projectId,
+          expectedRevision: revisionNow(),
+          action: { type: "answer", id: issueId, request: asked, outcome: "dismissed" },
+        },
+      });
+      const review = {
+        note: "Painted it blue",
+        evidence: "Synthetic smoke",
+        verification: "Looked at it",
+        remaining: "None",
+        test: "Open the item",
+        expected: "It is blue",
+        release: true,
+      };
+      const reviewed = await ask("review", {
+        projectId,
+        id: row?.key,
+        expectedRevision: revisionNow(),
+        ...review,
+      });
+      const verify = requestOf(reviewed);
+      const bug = crypto.randomUUID();
+      const failed = await owned({
+        type: "return",
+        id: issueId,
+        note: "Still red",
+        request: verify?.id,
+        bug: { id: bug, title: "Paint it blue" },
+      });
+      const requeued = await ask("queue", {});
+      const back = (Array.isArray(requeued.items) ? requeued.items : []).find(
+        (r: { id?: string }) => r.id === issueId,
+      )?.returned as { bug?: { id?: string } } | undefined;
+      // A small item the Smoke agent did, closed by a coordinator.
+      const small = crypto.randomUUID();
+      const filed = await owned(
+        { type: "create", fields: { kind: "Issue", title: "Small fix" } },
+        small,
+      );
+      const smallClaimed = await ask("claim", {
+        projectId,
+        id: small,
+        expectedRevision: revisionNow(),
+      });
+      const smallReviewed = await ask("review", {
+        projectId,
+        id: small,
+        expectedRevision: revisionNow(),
+        ...review,
+      });
+      const coordinator = await agents.open({ type: "session", name: "Smoke coordinator" });
+      const coordinate = (action: Record<string, unknown>) =>
+        callOwner(coordinator.secret, {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          operation: "desktop",
+          payload: {
+            method: "work",
+            input: {
+              requestId: crypto.randomUUID(),
+              projectId,
+              expectedRevision: revisionNow(),
+              action,
+            },
+          },
+        }) as Promise<Record<string, unknown>>;
+      const marked = await owned({ type: "ownerCheck", id: small, on: true });
+      const refusedClose = await coordinate({ type: "close", id: small, note: "Checked the diff" });
+      const unmarked = await owned({ type: "ownerCheck", id: small, on: false });
+      const closedSmall = await coordinate({ type: "close", id: small, note: "Checked the diff" });
+      const lastWork = store.get(projectId)?.history.at(-1)?.work;
+      if (
+        decided.ok !== true ||
+        decided.blocks !== true ||
+        !asked ||
+        !heldByQuestion ||
+        !decisionSaved ||
+        answeredByAgent.reason !== "forbidden" ||
+        typeof answeredByAgent.why !== "string" ||
+        verify?.kind !== "verify" ||
+        !failed.ok ||
+        back?.bug?.id !== bug ||
+        !filed.ok ||
+        smallClaimed.ok !== true ||
+        requestOf(smallReviewed)?.kind !== "verify" ||
+        !marked.ok ||
+        refusedClose.reason !== "forbidden" ||
+        typeof refusedClose.why !== "string" ||
+        !unmarked.ok ||
+        closedSmall.ok !== true ||
+        (closedSmall.result as { unchecked?: boolean } | undefined)?.unchecked !== true ||
+        !lastWork ||
+        !("unchecked" in lastWork) ||
+        lastWork.unchecked !== true ||
+        itemNow(small)?.stage !== "Done"
+      )
+        throw Error("Requests smoke failed");
       const later = agents.gate.hold(
         { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
         async () => false,

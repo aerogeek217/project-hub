@@ -3,6 +3,7 @@ import { type Item, type WorkInput, workFields } from "../contracts/work";
 import { counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
+import { grantOf, requests } from "./requests";
 import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 
@@ -127,16 +128,109 @@ export type QueueRow = {
   claimedUntil: string | null;
   mine: boolean;
   dispatched: string | null;
-  /** Sent back from review for this agent and not claimed since: where to read why (B73). */
-  returned?: { revision: number; session: string | null };
+  /**
+   * Sent back from review for this agent and not claimed since: where to read
+   * why (B73), and the bug a failed check filed under it (B60).
+   */
+  returned?: { revision: number; session: string | null; bug?: FoundBug };
+  /** Questions this grant asked on it that the owner has settled since its last write there (B60). */
+  answered?: Answered[];
+};
+/** The bug a failed check filed with a return (B60). */
+export type FoundBug = { id: string; key: string; title: string };
+/** A Decide the owner answered or dismissed, as the agent that asked reads it back (B60). */
+export type Answered = {
+  request: string;
+  question: string;
+  outcome: "answered" | "dismissed";
+  at: string;
+  /** The task it was asked from, when it was. */
+  about?: string;
+  /** The title of the option the owner chose. */
+  choice?: string;
+  note?: string;
+  cut?: true;
+  length?: number;
+  /** The Decision document the answer wrote. */
+  decision?: string;
 };
 export const queueLimit = 50;
+/** The bug a return at this revision filed, as a failed check's verdict (B60). */
+export function returnedBug(p: Project, revision: number, items = workspace(p).items) {
+  const w = p.history.find((h) => h.revision === revision)?.work;
+  const id = w && "resolve" in w ? w.resolve?.find((r) => r.bug)?.bug : undefined;
+  const bug = id ? items.get(id) : undefined;
+  return id && bug ? { bug: { id, key: itemKeys(p).get(id) ?? id, title: bug.title } } : {};
+}
+const answerLimit = 1500;
 /**
- * Open items assigned to the named agent, oldest dispatch first. Titles are
- * the owner's data; clients treat them as untrusted.
+ * The Decides a grant raised in a project that the owner has answered or
+ * dismissed, by the item they are on, until that grant writes to the item, or
+ * the task it asked from, again. A write is the grant's when its entry names
+ * the asking agent and the grant raised a request with it, or held the item's
+ * claim in it or just before it, as a release or handoff does (B60).
+ */
+function answeredFor(p: Project, agent: string, grant: string) {
+  const out = new Map<string, Answered[]>();
+  const settled = [...requests(p).values()].filter(
+    (r) =>
+      r.kind === "decide" &&
+      r.raise.grant === grant &&
+      (r.resolution?.outcome === "answered" || r.resolution?.outcome === "dismissed"),
+  );
+  if (!settled.length) return out;
+  const keys = itemKeys(p);
+  const wrote = new Map<string, number>();
+  const holder = new Map<string, string | null>();
+  for (const entry of p.history) {
+    const w = entry.work;
+    if (!w || !("item" in w)) continue;
+    const id = w.item.id;
+    const held = w.item.lease?.client ?? holder.get(id) ?? null;
+    const by = w.raise?.grant ?? (held ? grantOf(held) : undefined);
+    if (entry.actor === "Agent" && entry.agent === agent && by === grant)
+      wrote.set(id, entry.revision);
+    holder.set(id, w.item.lease?.client ?? null);
+  }
+  for (const r of settled) {
+    const s = r.resolution;
+    const d = r.raise.decide;
+    if (!s || !d) continue;
+    const last = Math.max(
+      wrote.get(r.on) ?? 0,
+      r.raise.about ? (wrote.get(r.raise.about) ?? 0) : 0,
+    );
+    if (last > s.revision) continue;
+    const note = s.note;
+    const list = out.get(r.on) ?? [];
+    list.push({
+      request: r.id,
+      question: d.question,
+      outcome: s.outcome as Answered["outcome"],
+      at: s.at,
+      ...(r.raise.about ? { about: keys.get(r.raise.about) ?? r.raise.about } : {}),
+      ...(s.choice !== undefined && d.options[s.choice]
+        ? { choice: d.options[s.choice]?.title }
+        : {}),
+      ...(note && note.length > answerLimit
+        ? { note: note.slice(0, answerLimit), cut: true as const, length: note.length }
+        : note
+          ? { note }
+          : {}),
+      ...(s.decision ? { decision: s.decision } : {}),
+    });
+    out.set(r.on, list);
+  }
+  return out;
+}
+/**
+ * Open items assigned to the named agent, oldest dispatch first, with reviews
+ * returned to it and the questions its grant asked that the owner has settled.
+ * Titles are the owner's data; clients treat them as untrusted.
  */
 export function queueFor(projects: Project[], agent: string, client: string, now = Date.now()) {
   const rows: QueueRow[] = [];
+  const grant = grantOf(client);
   for (const p of projects) {
     const keys = itemKeys(p);
     const since = new Map<string, string>();
@@ -153,9 +247,13 @@ export function queueFor(projects: Project[], agent: string, client: string, now
     for (const [id, back] of sentBack)
       if (back.to.worker === agent && !since.has(id))
         since.set(id, p.history.find((h) => h.revision === back.revision)?.at ?? "");
+    // So is an answer to its question, until it writes to the item again (B60).
+    const answers = answeredFor(p, agent, grant);
+    for (const [id, list] of answers) if (!since.has(id)) since.set(id, list[0]?.at ?? "");
     for (const [id, at] of since) {
       const item = items.get(id);
       const back = sentBack.get(id);
+      const answered = answers.get(id);
       if (!item || item.stage === "Done" || item.suggestion === "dismissed") continue;
       rows.push({
         projectId: p.id,
@@ -169,8 +267,15 @@ export function queueFor(projects: Project[], agent: string, client: string, now
         blocked: blockedBy(item, items).length,
         ...(item.hold ? { hold: item.hold } : {}),
         ...(back?.to.worker === agent
-          ? { returned: { revision: back.revision, session: back.to.session } }
+          ? {
+              returned: {
+                revision: back.revision,
+                session: back.to.session,
+                ...returnedBug(p, back.revision, items),
+              },
+            }
           : {}),
+        ...(answered ? { answered } : {}),
         claimedUntil: item.lease?.until ?? null,
         mine: item.lease?.client === client && live(item, now),
         dispatched: at,
