@@ -1,4 +1,16 @@
 import { z } from "zod";
+import {
+  check,
+  concernList,
+  decide,
+  kept,
+  prose,
+  raise,
+  requestLimits,
+  resolution,
+  textLimits,
+  verifyFields,
+} from "./requests";
 
 const id = z.uuid();
 const title = z.string().trim().min(1).max(160);
@@ -97,6 +109,14 @@ const item = workFields.extend({
    * and a review that names none clears it (B74).
    */
   candidate: candidate.optional(),
+  /** The check open while it is in Review: the owner's Verify or agents' Reviews (B60). */
+  check: check.optional(),
+  /** The Decide whose question holds it, while its hold is that question's (B60). */
+  heldFor: id.optional(),
+  /** The Verify that failed and filed it as a bug (B60). */
+  found: id.optional(),
+  /** The owner checks it themselves: no agent may close it. Only the owner sets it (B60). */
+  ownerCheck: z.literal(true).optional(),
 });
 /** Explicit Next up order, newest event wins. Reordering changes no priority. */
 const order = id
@@ -142,28 +162,98 @@ const action = z.discriminatedUnion("type", [
    * `release` ends the claim in the same write (B73). `candidate` is the commit
    * or digest this review delivers, which its retests are tied to (B74).
    */
+  /**
+   * On the owner's work, an agent's review opens the owner's Verify, or the
+   * named agent reviewer's Review first. `verify` fills the Verify beside the
+   * note, and `concerns` send it to the owner, whoever reviews (B60).
+   */
   z.strictObject({
     type: z.literal("review"),
     id,
     note: text,
     release: z.boolean().optional(),
     candidate: candidate.optional(),
+    verify: verifyFields.optional(),
+    concerns: concernList.optional(),
   }),
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
   /** `note` is a checkpoint recorded with the release. The stage does not move (B73). */
   z.strictObject({ type: z.literal("release"), id, note: text.optional() }),
-  /** Send work in Review back to Doing for corrections, with the reason (B73). */
-  z.strictObject({ type: z.literal("return"), id, note: text }),
+  /**
+   * Send work in Review back to Doing for corrections, with the reason (B73).
+   * With `request` it is the verdict on that check: a failed Verify, which can
+   * file `bug` under the work, or a Review's changes (B60).
+   */
+  z
+    .strictObject({
+      type: z.literal("return"),
+      id,
+      note: text,
+      request: id.optional(),
+      bug: z.strictObject({ id, title, note: prose(textLimits.note).optional() }).optional(),
+    })
+    .refine((a) => !a.request || a.note.length <= textLimits.note)
+    .refine((a) => !a.bug || !!a.request),
   /**
    * Accept work in Review as Done, keeping every field. Not `accept`, which
-   * takes an agent's idea into the plan (B73).
+   * takes an agent's idea into the plan (B73). With `request` it passes that
+   * Verify, adding `followUps` and closing the bugs in `closes`, or closes on a
+   * named reviewer's Review (B60).
    */
-  z.strictObject({ type: z.literal("close"), id, note: text.optional() }),
+  z
+    .strictObject({
+      type: z.literal("close"),
+      id,
+      note: text.optional(),
+      request: id.optional(),
+      followUps: z.strictObject({ id, title }).array().max(requestLimits.followUps).optional(),
+      closes: id.array().max(requestLimits.closes).optional(),
+    })
+    .refine((a) => !a.request || (a.note?.length ?? 0) <= textLimits.note)
+    .refine((a) => !!a.request || (!a.followUps?.length && !a.closes?.length)),
   z.strictObject({ type: z.literal("comment"), id, note: text }),
   z.strictObject({ type: z.literal("hold"), id, reason: hold }),
   z.strictObject({ type: z.literal("unhold"), id, note: text.optional() }),
   /** Release what an item reserves without closing it, once its work is reconciled (B72). */
   z.strictObject({ type: z.literal("unreserve"), id, note: text.optional() }),
+  /**
+   * An agent asks: a Decide for the owner, which `blocks` the work while the
+   * caller holds it by a live claim, or a full-access agent adds a Review for
+   * the agent named in `for`. Nobody asks for a Verify or an Approve (B60).
+   */
+  z
+    .strictObject({
+      type: z.literal("ask"),
+      id,
+      kind: z.enum(["decide", "review"]),
+      blocks: z.boolean().optional(),
+      decide: decide.optional(),
+      for: z.string().trim().min(1).max(80).optional(),
+      note: prose(textLimits.note).optional(),
+    })
+    .refine((a) =>
+      a.kind === "decide" ? !!a.decide && !a.for : !!a.for && !a.decide && !a.blocks,
+    ),
+  /**
+   * The owner answers or dismisses a Decide; the owner or the named reviewer
+   * approves a Review, which passes the work on to the owner's Verify (B60).
+   * An answer writes the Decision document `decision` names.
+   */
+  z.strictObject({
+    type: z.literal("answer"),
+    id,
+    request: id,
+    outcome: z.enum(["answered", "dismissed", "approved"]),
+    choice: z
+      .int()
+      .min(0)
+      .max(requestLimits.options - 1)
+      .optional(),
+    note: prose(textLimits.note).optional(),
+    decision: z.strictObject({ id, title: title.optional() }).optional(),
+  }),
+  /** The owner marks an item to check it themselves, or clears the mark (B60). */
+  z.strictObject({ type: z.literal("ownerCheck"), id, on: z.boolean() }),
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
@@ -181,29 +271,45 @@ export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
-  z.strictObject({
-    type: z.enum([
-      "accept",
-      "dismiss",
-      "create",
-      "edit",
-      "claim",
-      "progress",
-      "review",
-      "handoff",
-      "release",
-      "return",
-      "close",
-      "comment",
-      "hold",
-      "unhold",
-      "unreserve",
-      "attach",
-    ]),
-    item,
-    note: text.optional(),
-    attachment: attachment.optional(),
-  }),
+  z
+    .strictObject({
+      type: z.enum([
+        "accept",
+        "dismiss",
+        "create",
+        "edit",
+        "claim",
+        "progress",
+        "review",
+        "handoff",
+        "release",
+        "return",
+        "close",
+        "comment",
+        "hold",
+        "unhold",
+        "unreserve",
+        "attach",
+        "ask",
+        "answer",
+        "ownerCheck",
+        "keep",
+      ]),
+      item,
+      note: text.optional(),
+      attachment: attachment.optional(),
+      /** Opens a request on this item (B60). */
+      raise: raise.optional(),
+      /** Settles requests on this item (B60). */
+      resolve: resolution.array().min(1).max(requestLimits.resolves).optional(),
+      /** What the review reported, which sends it to the owner (B60). */
+      concerns: concernList.optional(),
+      /** Closed by the entry's agent, not checked by the owner (B60). */
+      unchecked: z.literal(true).optional(),
+      /** An image the owner kept from a request. Reserved for B61: nothing writes it in B60. */
+      kept: kept.optional(),
+    })
+    .refine((e) => (e.type === "keep") === (e.kept !== undefined)),
 ]);
 export type WorkCommand = z.infer<typeof workCommand>;
 export type WorkInput = z.input<typeof action>;

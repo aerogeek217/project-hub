@@ -30,6 +30,8 @@ export const messages = {
   conflict: "The project changed. Reload current work and check the worker before retrying.",
   invalid: "Check the fields, dates, parent and links. Subtasks need a parent.",
   storage: "Could not confirm the change. Reload before trying again.",
+  forbidden: "This change is not yours to make.",
+  limited: "Too many requests are open. Answer some before adding more.",
 };
 /** Items as a tree. An item whose parent is not listed, such as one under a hidden agent task, is a root. */
 function hierarchy(items: Item[]) {

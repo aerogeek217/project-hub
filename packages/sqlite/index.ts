@@ -508,6 +508,9 @@ export async function openCatalog(path: string, platform: string = process.platf
           if (cmd.action.type === "create" || cmd.action.type === "edit")
             checkItem(readPreferences(), cmd.action.fields);
           const next = applyWork(current, cmd, client, new Date(), agent);
+          // One history row per write until schema 23 stores composed writes (B60).
+          if (next.revision !== current.revision + 1)
+            throw Error("Composed work writes wait for schema 23");
           persist(db, next, cmd.requestId, payload);
           return next;
         });

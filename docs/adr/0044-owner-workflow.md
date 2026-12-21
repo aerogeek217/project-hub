@@ -191,3 +191,32 @@ B61's foundation is built ahead of B60 in three steps, with no schema, IPC, prel
   - On Windows lstat follows a junction to a volume named by GUID, so the reader and the cleanup now compare real paths too.
   - Linked folders were compared by path text only, which a bind mount, `subst` drive, firmlink or short name gets past; they are now compared by identity as well.
   - Names folded with lower case alone kept σ and ς, I and ı, and s and ſ apart; they now fold to upper and then lower case.
+
+## B60 notes
+
+B60 builds the typed requests in steps on one branch. Step 1 writes the security rules first, then the contract and the write rules in core; the schema step, the client operations and the owner's screens follow. The owner's decisions of 21 December 2026:
+
+1. **A failed check files a bug.** Fail sends the work back and, in the same write, files a bug as a subtask under it: To do, in the work's lane, assigned to the agent that did the work and marked as found by that check. The bug is the owner's work, but the agent closes it with `review`, as it closes its own tasks, unless the owner marks it to check it themselves. The owner's next check lists the bugs fixed since, and Pass can close the ones still open.
+2. **Closing the owner's work before the owner checks it: the coordinator's judgment, with the owner's override.** Decided after the first plan, which proposed allowing every such close and flagging it. The owner files small bug reports that need no approval of theirs, and major features that do, so an agent may judge. A full-access agent may close the owner's work, with `close` or an edit to Done, and a Review's named reviewer may close the work it reviewed instead of passing it on, only when all of these hold:
+   - the owner has not marked the item "I'll check this myself";
+   - the agent did not do the work, judged by grant and by name against whoever sent it to review, holds its claim or held it last;
+   - the latest review reported no concern: failed or skipped tests, a security-sensitive change, a large overrun or a requirement change.
+
+   Otherwise Hub refuses it as `forbidden`, with the reason in plain words. A close it allows is recorded on its entry as closed by that agent and not checked by the owner; an open Verify ends with the same record, never as a pass, and the owner sees it once under Landed. Concerns are the agent's own report, so the owner's mark is the only hard guarantee. Only the owner sets or clears the mark, on any item of the owner's, at any stage. The rule is one function, `agentMayClose` in packages/core/requests.ts, so it can change later. This pulls forward the part of B63 that decides which closes Hub refuses; B63 keeps the review levels. The guide in step 3 will tell agents: close small, low-risk fixes with passing tests yourself, with evidence; send new features, visible changes in behaviour or appearance, and anything touching security or the owner's data to the owner.
+3. **A question does not block by default.** A Decide holds the work only when the agent asks it to and holds the work by a live claim.
+4. **Undo is a delayed send.** After answering, the owner has about five seconds to undo, and nothing is written until then.
+5. **No question back in B60.** The owner can dismiss a Decide with a note instead.
+6. **No whole-project questions.** Every request is on an item. A Decide raised on an agent's task lands on the owner's work above it and names the task.
+7. **Images wait for B61.** Schema 23 reserves a request's image fields and the `keep` event; image cleanup and the `images` tool move to B61.
+8. **No OS notifications in B60.**
+9. **The Agent reviews tab** on Requests is read-only, uncounted and not in All.
+10. **Who settles an agent's review.** The owner or the named full-access reviewer, never the worker. An approval passes the work on to the owner's Verify; closing instead falls under decision 2.
+
+Step 1, as built:
+
+- **Where requests live.** On item events in each project's history: a `raise` opens a request and a later event's `resolve` settles it, with no new table. `requests(p)` derives them, cached per project. A request's ID is the ID of the write that raised it, and no new ID, of a request, bug, follow-up or Decision document, may name an existing item, document or request.
+- **One write, several entries.** Answering a Decide writes the Decision document and then the answer. A Fail with a bug writes the bug and then the return. A Pass writes its follow-ups, then its bug closes, then the close. Each entry takes the next revision, with the same author. Until schema 23 stores such writes, the catalog refuses them whole and keeps nothing; the browser demo applies them already.
+- **What opens a check.** Only an agent's `review` of the owner's work: the owner's Verify, or the named agent reviewer's Review first unless that agent is the worker. Reviewing again ends the open check as superseded. Leaving Review without a verdict, by an edit, a claim, a progress report, or a `close` or `return` without `request`, ends it as moved, closed or returned. The owner's own review and a move into Review by hand open nothing, so items already in Review read as legacy reviews.
+- **The body of a check.** The review's note says what changed; `review` takes optional `verify` fields for how to test it, what the owner should see, where to get the build, evidence, checks run and what is left, and `concerns`. A Review keeps them for the Verify its approval opens. So the plan's required `changed` and `what` are optional, and a resolution keeps no note of its own: the owner's note is the settling event's note.
+- **A blocking Decide** sets the item's hold to "Waiting for your decision: <question>" and records which request set it. Its answer or dismissal lifts it in the same entry. The owner's Unhold lifts it and leaves the question open; the owner's Hold replaces it.
+- **The owner's records.** No agent edits a Decision document an answer wrote, or sets or clears the owner's mark; both are refused as `forbidden`. The owner can still edit the document.
