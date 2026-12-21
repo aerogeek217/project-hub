@@ -233,3 +233,12 @@ Fixes after the review of step 1:
 - **Filing work.** An agent can't file the owner's work already in Review or Done, refused as `forbidden`; its own tasks under the work it holds follow B59. The agent that filed the owner's work can't close it until another agent has worked on it, so no agent files work and closes it alone; once another agent has done it, the coordinator that filed it may close it like any other.
 
 Rollback: a catalog written by step 1 alone, before schema 23, can't be read by an older build, nor by this one if a request in it holds text the inert-text rule now refuses. Step 1 alone was branch-only and never released.
+
+Step 3, as built (0937c96):
+
+- **`decide` and the claim.** `decide` adds no check of its own. Core's `ask` checks the live claim inside the write, after a retry has been answered, as `task` does.
+- **The request a `list` row shows.** When a question is holding the item, the row shows that question. Otherwise it shows the oldest open request.
+- **Review fields.** The review's summary note becomes the Verify's "what changed", and `verification` becomes its "checks run". The older free-text fields go into the Verify only when they pass the inert-text rule, and they always stay in the note.
+- **When an answered question leaves `queue`.** It shows until the agent that asked writes to the item again. That means an entry by that agent whose grant shows, either from a request it raised or from the item's claim (or the claim just before, for release and handoff), on the item or on the task it asked from. The owner's own writes don't clear it. An answered row cuts the owner's note at 1,500 characters, like other notes.
+- **Plain reasons.** Refusals reach agents with plain reasons, including read-only and scope refusals, not only `forbidden` and `limited`. Any `images` or `image` key is refused as `invalid` until B61.
+- **Full-access agents** pass `projectId` to `requests`, as they do for the other issue tools. Questions and checks don't show on Now until step 4, so the guide's "What the owner sees" section is unchanged for now.
