@@ -226,7 +226,7 @@ const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.
  * while it was heard from in the last 10 minutes and quiet after that; its
  * claim has lapsed once the lease ends with the item still in Doing. A person
  * in Doing holds it. An agent's own `task` in Review waits on nobody: it is
- * still the agent's work (B59).
+ * still the agent's work (B59). In an agent's review it has no state at all.
  */
 export function workState(
   item: Item,
@@ -237,6 +237,8 @@ export function workState(
   if (item.stage === "Done" || item.suggestion === "dismissed") return null;
   if (!task && waiting(item)) return "waiting";
   if (!task && inAgentReview(item)) return "review";
+  // An agent task in an agent's review stays hidden: it is neither worked on nor lapsed.
+  if (task && inAgentReview(item)) return null;
   if (item.stage !== "Doing" && !(task && item.stage === "Review")) return null;
   if (item.worker?.kind === "Agent") {
     if (!live(item, now)) return "lapsed";
@@ -274,8 +276,8 @@ const statePriority: AgentState[] = ["waiting", "working", "quiet", "lapsed", "r
  * and the owner's work in an agent's review. The row takes the most active state
  * among what agents hold: waiting, then working, quiet, lapsed and in review.
  * Work in Review waits on you or the person named, whoever holds its tasks, and
- * work an agent reviews, such as a coordinator, is in review by that agent and
- * never waits. A linked harness session that needs you makes its work wait too,
+ * work an agent reviews, such as a coordinator, is in review by that agent,
+ * unless the owner's work under it waits on a person. A linked harness session that needs you makes its work wait too,
  * and a session that needs you on work no agent claims is a row of its own.
  * Live work always shows: under its top-level work, else its nearest open
  * work, else itself. Waiting first, then most recently heard.
@@ -335,14 +337,16 @@ export function moving(
             : undefined) ??
         wait?.name ??
         null;
-      // The work's own Review sets its state, whoever works on the tasks under it.
+      // The work's own Review sets its state, whoever works on the tasks under it,
+      // except that the owner's work waiting on a person under an agent's review still waits.
+      const below = lead?.state === "waiting" && !waiting(under) ? lead.item : undefined;
       const state: AgentState =
-        wait || waiting(under)
+        wait || waiting(under) || below
           ? "waiting"
           : inAgentReview(under)
             ? "review"
             : (lead?.state as AgentState);
-      const reviewed = under.stage === "Review" ? under : lead?.item;
+      const reviewed = below ?? (under.stage === "Review" ? under : lead?.item);
       rows.push({
         project: p,
         item: under,

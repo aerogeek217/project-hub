@@ -712,6 +712,43 @@ test("an agent's review stays out of Needs you and shows quietly in Moving and I
   expect(waits).not.toContain("Paint case");
 });
 
+test("owner work waiting on a person under an agent's review still waits (B58)", () => {
+  const b = new Build("Synth");
+  const builder = { client: "g1/s1", by: "Builder" };
+  const sound = b.add({ kind: "Epic", title: "Sound" });
+  const issue = b.add({ title: "Filter sweep", parent: sound });
+  // The owner's own subtask, which Builder sends to Review with no reviewer.
+  const sub = b.add({ kind: "Subtask", title: "Measure", parent: issue });
+  b.run({ type: "claim", id: sub, worker: agent("Builder") }, { ...builder, min: -30 });
+  b.run({ type: "review", id: sub, note: "Ready" }, { ...builder, min: -29 });
+  // The owner hands the issue to Coordinator, an agent, for review.
+  b.edit(issue, { stage: "Review", reviewer: agent("Coordinator") }, { min: -5 });
+  const projects = [b.p];
+  expect(needsYou({ projects, now: ms(0) }).map((r) => [r.kind, r.title])).toEqual([
+    ["review", "Measure"],
+  ]);
+  // The subtask's wait wins over the issue's review, in its words, in every view.
+  expect(moving(projects, ms(0)).map((r) => [r.item.title, r.state, r.text])).toEqual([
+    ["Filter sweep", "waiting", "Waiting on you"],
+  ]);
+  const data = focus(b.p, rank, at(0));
+  const work = inWork(b.p, data.areas, ms(0));
+  expect(work.map((r) => [r.item.title, r.text, r.wait])).toEqual([
+    ["Filter sweep", "Waiting on you", true],
+  ]);
+  const { items } = workspace(b.p);
+  const held = new Map(work.map((r) => [r.item.id, { wait: r.wait, text: r.text }]));
+  expect(areaRows(data.areas, items, held)[0]?.chips.map((c) => [c.state, c.held?.text])).toEqual([
+    ["waiting", "Waiting on you"],
+  ]);
+  expect(data.areas[0]?.current).toMatchObject({ item: { id: sub }, waiting: true });
+  // A person named on the subtask is who it waits on.
+  b.edit(sub, { reviewer: person("Alex") }, { ...builder, min: -1 });
+  expect(moving([b.p], ms(0)).map((r) => [r.state, r.text])).toEqual([
+    ["waiting", "Waiting on Alex"],
+  ]);
+});
+
 test("facts survive a reload of the same project and are rebuilt when its history changes (B58)", () => {
   const b = new Build("Synth");
   b.add({ title: "Filter sweep" });

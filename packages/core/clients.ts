@@ -344,7 +344,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       creator.name,
     );
     // A claim, renewal or review says when the lease ends (B51), and every write the stage,
-    // so a review shows whether it closed a task or waits on the owner (B59).
+    // so a review shows whether it closed a task or waits on its reviewer, or on the owner
+    // when none is named (B59).
     const lease = workspace(result).items.get(id)?.lease;
     return {
       ok: true,

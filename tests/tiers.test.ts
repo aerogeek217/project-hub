@@ -10,7 +10,7 @@ import { ownerRows } from "../packages/core/attention";
 import { contextPages } from "../packages/core/context";
 import { controlRoom, fieldsOf, readyToDispatch } from "../packages/core/control";
 import { focus } from "../packages/core/focus";
-import { landed, moving, needsYou, projectLines } from "../packages/core/now";
+import { agentCounts, landed, moving, needsYou, projectLines } from "../packages/core/now";
 import {
   agentMark,
   areaRows,
@@ -372,6 +372,33 @@ test("an agent task in an agent's review stays hidden until Show agent work is o
   const lane = on.find((l) => l.name === "Builder");
   expect(lane?.running.map((i) => i.title)).toContain("Check");
   expect(lane?.waiting).toBe(0);
+});
+
+test("an agent task in an agent's review never reads as a lapsed claim (B58, B59)", () => {
+  const b = new Build("Synth");
+  const issue = b.add({ title: "Tune resonance" }, { min: -60 });
+  b.run({ type: "claim", id: issue, worker: agent("Builder") }, { ...builder, min: -60 });
+  const task = b.add(
+    { kind: "Subtask", title: "Check", parent: issue },
+    { ...asBuilder, min: -50 },
+  );
+  b.run({ type: "claim", id: task, worker: agent("Builder") }, { ...builder, min: -40 });
+  b.edit(task, { stage: "Review", reviewer: agent("Coordinator") }, { ...builder, min: -30 });
+  // The owner takes the issue back, so only the task is an agent's.
+  b.edit(issue, { worker: person("Sam") }, { min: -20 });
+  const { p } = b;
+  // Before and long after the task's lease ends, it is neither working nor lapsed.
+  for (const now of [0, 600]) {
+    const rows = moving([p], ms(now));
+    expect(rows).toEqual([]);
+    expect(agentCounts(rows).lapsed).toBe(0);
+    const work = inWork(p, focus(p, rank, at(now)).areas, ms(now));
+    expect(work.map((r) => [r.item.title, r.who, r.text, r.wait])).toEqual([
+      ["Tune resonance", "Sam", "In work", false],
+    ]);
+  }
+  // With Show agent work on, it says who reviews it.
+  expect(stageText(b.item(task), facts(p).items, undefined, true)).toBe("In review by Coordinator");
 });
 
 test("a session or claim on an agent task shows on the owner's work (B59)", () => {
