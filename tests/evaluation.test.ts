@@ -1076,6 +1076,9 @@ test("the remover deletes only by name inside the folder it was given, after che
   rmSync(join(dir, "replaced.png"));
   put(root, "PS/replaced.png", png());
   const changed = removal(put(root, "PS/changed.png", png()));
+  // Windows stamps file times from a clock that ticks about every 15 ms, so a
+  // rewrite at once can keep the same change time. Real changes come days later.
+  await new Promise((resolve) => setTimeout(resolve, 50));
   writeFileSync(join(dir, "changed.png"), png(3, 2));
   const hard = put(root, "PS/hard.png", png());
   const twice = removal(hard);
