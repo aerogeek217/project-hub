@@ -1,6 +1,6 @@
 import { remote, repoName } from "../contracts/discovery";
 
-export async function metadata(response: Response) {
+export async function metadata(response: Response, limit = 131072) {
   const reader = response.body?.getReader();
   if (!reader) throw Error("Empty response");
   try {
@@ -10,7 +10,7 @@ export async function metadata(response: Response) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 131072) throw Error("Oversized response");
+      if (size > limit) throw Error("Oversized response");
       chunks.push(value);
     }
     return JSON.parse(Buffer.concat(chunks).toString());

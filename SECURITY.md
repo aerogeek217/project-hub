@@ -137,7 +137,37 @@ Store source citations, transcripts and step instructions as untrusted plaintext
 
 An explicit folder picker grants a bounded scan. Discovered scripts, manifests and Git configuration never execute. Do not scan hostile, concurrently modified or network-mounted trees. Identity checks cannot exclude every race, mount or drive remapping. Reading files can affect filesystem access times. All previews are untrusted and only raster derivatives enter managed storage.
 
-Git status reads local file contents only after confirmation. GitHub refresh discloses the entered public repository name, IP and normal HTTP metadata to GitHub. Native consent covers one request. No redirects, source upload, API token, provider call or new CLI grant. Repository names and dated statistics persist in history, backups and plaintext exports after unlink. See [ADR 0012](docs/adr/0012-discovery.md).
+Git status reads local file contents only after confirmation. GitHub refresh discloses the entered public repository name, IP and normal HTTP metadata to GitHub. Native consent covers one request, except for pull request reads, which have a standing permission of their own (see Pull requests). No redirects, source upload, API token, provider call or new CLI grant. Repository names and dated statistics persist in history, backups and plaintext exports after unlink. See [ADR 0012](docs/adr/0012-discovery.md).
+
+## Pull requests
+
+Hub can show the pull requests that belong to a check or an issue, with their state and checks (ADR 0044, B67). It reads them from GitHub without signing in. This is being built in steps. The reader exists and nothing calls it yet. The permission, the saved file and the screens described here come with the next steps, and no request is sent before the permission exists.
+
+Where Hub connects:
+
+- Only Electron main connects, only to `https://api.github.com`, and only for the public repository the owner linked to the project. The reader takes the repository from the owner's link itself, so nothing that calls it can name another.
+- The window names a project and items. It never sends a repository, an address or a number. The channel is not a client method, so agents cannot make Hub connect.
+- An agent's review can link a pull request. Hub takes only its number, and only when the address starts with `https://github.com/` and names the linked repository in full. A lookalike host, another repository or a malformed number sends nothing.
+- Every request is a GET with no body, credentials, cookies or redirects. There is no function that writes to GitHub.
+- One read sends at most 10 requests, one at a time: one list of 30 pull requests, up to 3 single ones, and the checks of up to 3. A request stops after 10 seconds and a whole read after 20. An answer is cut off at 4 MiB for the list, 1 MiB for one pull request and 2 MiB for checks, counted after unpacking.
+- When GitHub says its limit is reached, Hub stops and waits for the time GitHub gives, between a minute and an hour. GitHub allows 60 such requests an hour for each internet address, shared with everything else there that does not sign in.
+
+Permission:
+
+- Hub asks once per project, in a native prompt with cancel as the default. The prompt names the repository. After that it reads only when the owner opens a check or an issue, or presses Refresh. There is no timer, and no read at start or while the window is closed.
+- The permission ends when the owner turns it off, unlinks the repository or links another. Turning it off deletes what was read.
+- GitHub learns the repository's name, the pull request numbers and commit IDs asked for, the owner's internet address, the time, and that the program is Project Hub.
+
+What GitHub sends is untrusted. Titles, branch names, authors and check names can be written by strangers. Hub removes control, direction and other hidden characters, cuts them to a set length and shows them as plain text, never as a link. A pull request's description is used to find the issues it names and is then dropped. Check output is never kept.
+
+What a match means:
+
+- A pull request shows on an item when a delivered review links it, or when its title, branch or description names the item's key or ID. Its author always shows.
+- Anyone can open a pull request from a fork and name any key in it. So one from a fork, or from a repository since deleted, never matches by name. It shows only when an agent links it, and is marked. Someone who can open one from a branch of the repository itself can make it match an item. The worst case is one misleading line with their name on it.
+- Passed means only that GitHub reported every check it listed as passed. Hub says it only when it has read all of them. A failed, cancelled, timed-out, unfinished or unread check never reads as passed, nor does a list that was cut off or a word Hub does not know. An agent that writes the code can also change its tests.
+- A match or a result only shows a line. It never moves work, answers a request, allows a close or changes the catalog.
+
+What Hub keeps is one owner-only file in the profile: the permissions, and for each pull request its number, title, author, branch, state, latest commit, closing time, the items it names, its check counts and up to five names of checks that did not pass. It also holds linked numbers GitHub does not have, and why the last read fell short. At most 50 pull requests are kept per project. None of it enters the catalog, backups, exports, the context folder, logs or agent replies.
 
 ## Operations
 

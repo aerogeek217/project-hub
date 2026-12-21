@@ -1,0 +1,236 @@
+import { onTestFinished } from "vitest";
+
+/**
+ * GitHub's API as the pull request reader may use it (B67), in place of
+ * `fetch`. It answers from the synthetic pull requests, check runs and statuses
+ * given to it, and keeps every call. A request outside the rules is refused
+ * and fails the test when it ends, even if the code under test swallows the
+ * error: another method, host, repository, path, header or redirect setting,
+ * or credentials, a body or no time limit. Nothing reaches the network.
+ */
+export type Trouble =
+  | "offline"
+  /** The connection drops halfway through the answer. */
+  | "cut"
+  /** No answer at all, or one that never ends, until the caller gives up. */
+  | "slow"
+  | "slow body"
+  | "oversized"
+  | "malformed"
+  | "redirect"
+  /** Any other status, with its headers and body. */
+  | { status: number; headers?: Record<string, string>; body?: unknown };
+
+type Run = { name: string; status: string; conclusion: string | null };
+type State = { context: string; state: string };
+type Pull = ReturnType<typeof apiPull>;
+
+/** One pull request as GitHub sends it, with fields Hub has no use for. */
+export function apiPull(
+  number: number,
+  more: {
+    title?: string;
+    body?: string | null;
+    branch?: string;
+    author?: string | null;
+    state?: "open" | "draft" | "merged" | "closed";
+    sha?: string;
+    /** The repository its branch is in: null once that is deleted. */
+    from?: string | null;
+    repo?: string;
+    private?: boolean;
+    endedAt?: string;
+  } = {},
+) {
+  const repo = more.repo ?? "demo/sample";
+  const from = more.from === undefined ? repo : more.from;
+  const state = more.state ?? "open";
+  const ended = state === "merged" || state === "closed";
+  const endedAt = more.endedAt ?? "2026-12-21T09:00:00Z";
+  const author = more.author === undefined ? "octo-builder" : more.author;
+  return {
+    url: `https://api.github.com/repos/${repo}/pulls/${number}`,
+    html_url: `https://github.com/${repo}/pull/${number}`,
+    number,
+    state: ended ? "closed" : "open",
+    locked: false,
+    title: more.title ?? `Change ${number}`,
+    user: author === null ? null : { login: author, id: 1, email: "private@example.invalid" },
+    body: more.body === undefined ? "UNIQUE-BODY-TEXT" : more.body,
+    created_at: "2026-12-20T09:00:00Z",
+    updated_at: "2026-12-21T09:00:00Z",
+    closed_at: ended ? endedAt : null,
+    merged_at: state === "merged" ? endedAt : null,
+    draft: state === "draft",
+    author_association: "NONE",
+    head: {
+      ref: more.branch ?? `claude/change-${number}`,
+      sha: more.sha ?? shaOf(number),
+      repo: from === null ? null : { full_name: from, private: false, fork: from !== repo },
+    },
+    base: { ref: "main", sha: shaOf(0), repo: { full_name: repo, private: more.private ?? false } },
+  };
+}
+/** A commit ID made from a number. */
+export const shaOf = (n: number) => n.toString(16).padStart(40, "c");
+export const run = (name: string, conclusion: string | null = "success", status = "completed") => ({
+  name,
+  status,
+  conclusion,
+});
+
+const allowed = { "user-agent": 1, accept: 1, "x-github-api-version": 1 };
+const forms = [
+  /^\/pulls\?state=all&sort=updated&direction=desc&per_page=30$/,
+  /^\/pulls\/([1-9][0-9]{0,8})$/,
+  /^\/commits\/([a-f0-9]{40})\/check-runs\?per_page=100$/,
+  /^\/commits\/([a-f0-9]{40})\/status\?per_page=100$/,
+];
+
+export function fakeGitHub(repo = "demo/sample") {
+  const hub = {
+    /** Latest updated first, as the list is asked for. */
+    pulls: [] as Pull[],
+    runs: new Map<string, Run[]>(),
+    statuses: new Map<string, State[]>(),
+    /** What GitHub says it has beyond what it sends, by commit. */
+    more: new Map<string, { runs?: number; statuses?: number }>(),
+    /** Every path asked for, below the repository, in order. */
+    calls: [] as string[],
+    /** The most requests in the air at once. */
+    together: 0,
+    /** Trouble for each path that contains the text, or for all with "". */
+    trouble: new Map<string, Trouble>(),
+    /** The hourly limit, as sent in headers. */
+    left: 60,
+    resetsAt: 0,
+    /** Chunks handed out of an oversized answer. */
+    chunks: 0,
+    request: undefined as unknown as typeof fetch,
+  };
+  const broken: string[] = [];
+  onTestFinished(() => {
+    if (broken.length) throw Error(`Requests outside the rules: ${broken.join("; ")}`);
+  });
+  const refuse = (why: string): never => {
+    broken.push(why);
+    throw Error(why);
+  };
+  function answer(path: string, form: number, id: string): [number, unknown] {
+    if (form === 0) return [200, hub.pulls.slice(0, 30)];
+    if (form === 1) {
+      const one = hub.pulls.find((p) => p.number === Number(id));
+      return one ? [200, { ...one, merged: !!one.merged_at }] : [404, { message: "Not Found" }];
+    }
+    const more = hub.more.get(id) ?? {};
+    if (form === 2) {
+      const runs = hub.runs.get(id) ?? [];
+      const sent = runs.slice(0, 100).map((r) => ({
+        ...r,
+        head_sha: id,
+        output: { title: "Output", summary: "UNIQUE-OUTPUT-TEXT", text: null },
+      }));
+      return [200, { total_count: runs.length + (more.runs ?? 0), check_runs: sent }];
+    }
+    const states = hub.statuses.get(id) ?? [];
+    const failed = states.some((s) => s.state === "failure" || s.state === "error");
+    const passed = states.length > 0 && states.every((s) => s.state === "success");
+    return [
+      200,
+      {
+        // As documented: pending while there are no statuses at all.
+        state: failed ? "failure" : passed ? "success" : "pending",
+        sha: id,
+        total_count: states.length + (more.statuses ?? 0),
+        statuses: states.slice(0, 100),
+        path,
+      },
+    ];
+  }
+  /** Rejects with the caller's own reason once it gives up. */
+  const never = (signal: AbortSignal) =>
+    new Promise<never>((_, reject) => {
+      if (signal.aborted) reject(signal.reason);
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+  async function reply(url: string, signal: AbortSignal) {
+    const path = url.slice(`https://api.github.com/repos/${repo}`.length);
+    const form = forms.findIndex((f) => f.test(path));
+    if (form < 0) refuse(`path ${url}`);
+    const id = forms[form]?.exec(path)?.[1] ?? "";
+    hub.calls.push(path);
+    await new Promise((done) => setImmediate(done));
+    if (signal.aborted) throw signal.reason;
+    const trouble = [...hub.trouble].find(([part]) => path.includes(part))?.[1];
+    if (trouble === "offline") throw new TypeError("fetch failed", { cause: Error("ENOTFOUND") });
+    if (trouble === "redirect")
+      throw new TypeError("fetch failed", { cause: Error("unexpected redirect") });
+    if (trouble === "slow") return never(signal);
+    if (hub.left > 0) hub.left--;
+    else if (typeof trouble !== "object")
+      return Response.json(
+        { message: "API rate limit exceeded" },
+        { status: 403, headers: rate() },
+      );
+    const init = { status: 200, headers: rate() };
+    if (typeof trouble === "object")
+      return Response.json(trouble.body ?? { message: "No" }, {
+        status: trouble.status,
+        headers: { ...rate(), ...trouble.headers },
+      });
+    if (trouble === "malformed") return new Response("<html>Not JSON", init);
+    const start = new TextEncoder().encode("[");
+    if (trouble === "cut")
+      return new Response(
+        new ReadableStream({
+          start: (c) => c.enqueue(start),
+          pull: () => Promise.reject(new TypeError("terminated")),
+        }),
+        init,
+      );
+    if (trouble === "slow body")
+      return new Response(
+        new ReadableStream({ start: (c) => c.enqueue(start), pull: () => never(signal) }),
+        init,
+      );
+    if (trouble === "oversized")
+      return new Response(
+        new ReadableStream({
+          pull: (c) => {
+            hub.chunks++;
+            c.enqueue(new Uint8Array(256 * 1024).fill(32));
+          },
+        }),
+        init,
+      );
+    const [status, body] = answer(path, form, id);
+    return Response.json(body, { ...init, status });
+  }
+  const rate = () => ({
+    "x-ratelimit-limit": "60",
+    "x-ratelimit-remaining": String(hub.left),
+    "x-ratelimit-reset": String(Math.floor(hub.resetsAt / 1000)),
+  });
+  let flying = 0;
+  hub.request = async (input, init = {}) => {
+    if (typeof input !== "string") return refuse("a request that is not a plain address");
+    const { origin, username, password, hash } = new URL(input);
+    if (origin !== "https://api.github.com" || username || password || hash)
+      refuse(`address ${input}`);
+    if (!input.startsWith(`https://api.github.com/repos/${repo}/`)) refuse(`repository ${input}`);
+    if (init.method !== "GET") refuse(`method ${init.method}`);
+    if (init.body !== undefined) refuse("a body");
+    if (init.redirect !== "error") refuse(`redirect ${init.redirect}`);
+    if (init.credentials !== "omit") refuse(`credentials ${init.credentials}`);
+    for (const [name] of new Headers(init.headers))
+      if (!(name in allowed)) refuse(`header ${name}`);
+    if (!init.signal) return refuse("no time limit");
+    hub.together = Math.max(hub.together, ++flying);
+    try {
+      return await reply(input, init.signal);
+    } finally {
+      flying--;
+    }
+  };
+  return hub;
+}
