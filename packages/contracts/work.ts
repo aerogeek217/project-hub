@@ -11,6 +11,20 @@ export const kinds = ["Epic", "Milestone", "Issue", "Subtask"] as const;
 export const lanes = ["Now", "Next", "Later"] as const;
 export const stages = ["To do", "Doing", "Review", "Done"] as const;
 export const topics = ["Decision", "Requirement", "Research", "Design"] as const;
+/**
+ * A prerequisite the item only retests, and the candidate under test: a commit
+ * or digest. It is met in Review; any other prerequisite waits for Done (B70, ADR 0046).
+ */
+/** One line naming what is under test, compared exactly: a full commit ID or an immutable digest. */
+export const candidate = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+const retest = z.strictObject({ dependency: id, candidate });
+/** Why an item must not be started yet. Set and lifted on its own, never by an edit (B70). */
+const hold = z.string().trim().min(1).max(500);
 export const workFields = z.strictObject({
   kind: z.enum(kinds),
   kindId: id.optional(),
@@ -21,6 +35,7 @@ export const workFields = z.strictObject({
   parent: id.nullable().default(null),
   milestone: id.nullable().default(null),
   dependencies: id.array().max(64).default([]),
+  retests: retest.array().max(64).default([]),
   lane: z.union([z.enum(lanes), id]).default("Now"),
   stage: z.enum(stages).default("To do"),
   start: z.iso.date().nullable().default(null),
@@ -38,6 +53,7 @@ const item = workFields.extend({
   lease: z.strictObject({ client: z.string().min(1).max(128), until: z.iso.datetime() }).nullable(),
   creator: actor.optional(),
   suggestion: z.enum(suggestions).optional(),
+  hold: hold.optional(),
 });
 /** Explicit Next up order, newest event wins. Reordering changes no priority. */
 const order = id
@@ -75,6 +91,8 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
   z.strictObject({ type: z.literal("release"), id }),
   z.strictObject({ type: z.literal("comment"), id, note: text }),
+  z.strictObject({ type: z.literal("hold"), id, reason: hold }),
+  z.strictObject({ type: z.literal("unhold"), id, note: text.optional() }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
   z.strictObject({ type: z.literal("document"), id: id.optional(), fields: docFields }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
@@ -101,6 +119,8 @@ export const workEvent = z.discriminatedUnion("type", [
       "handoff",
       "release",
       "comment",
+      "hold",
+      "unhold",
       "attach",
     ]),
     item,

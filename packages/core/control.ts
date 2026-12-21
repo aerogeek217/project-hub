@@ -48,6 +48,7 @@ export function readyToDispatch(
           !i.worker &&
           !agentAssigned(i) &&
           !live(i, now) &&
+          !i.hold &&
           !blockedBy(i, items).length,
       )
       .sort(nextUpCompare(p, rank, order));
@@ -86,6 +87,8 @@ export type QueueRow = {
   stage: Item["stage"];
   lane: string;
   blocked: number;
+  /** The owner's reason when the item is on hold (B70). */
+  hold?: string;
   claimedUntil: string | null;
   mine: boolean;
   dispatched: string | null;
@@ -121,6 +124,7 @@ export function queueFor(projects: Project[], agent: string, client: string, now
         stage: item.stage,
         lane: item.lane,
         blocked: blockedBy(item, items).length,
+        ...(item.hold ? { hold: item.hold } : {}),
         claimedUntil: item.lease?.until ?? null,
         mine: item.lease?.client === client && live(item, now),
         dispatched: at,

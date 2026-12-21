@@ -69,7 +69,7 @@ At every level the owner decides requirement changes and gated actions, and agen
 - ADR 0032: the Inbox gains Decide, Verify and Triage. Routing by setting replaces the rule that a review needs a human reviewer.
 - ADR 0033: dispatch offers owner-tier issues only. Agents create their own subtasks after claiming.
 - ADR 0037: `_hub` sits beside the context folder's drop box and follows its rules for untrusted files. Dropped notes go to triage.
-- ADR 0043 and B52: a dependent may start when its prerequisite reaches Review, so waiting for the owner's Verify does not stop agents.
+- ADR 0043 and B52: a dependent may start when its prerequisite reaches Review, so waiting for the owner's Verify does not stop agents. Amended by [ADR 0046](0046-dependency-readiness.md): since B70 this holds only for a named retest. Any other dependent waits for Done.
 - B54: its blocked state with a reason and its several review verdicts per issue move to B60.
 
 ## Rejected and set aside

@@ -138,7 +138,16 @@ export const workResult = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), project }),
   z.strictObject({
     ok: z.literal(false),
-    reason: z.enum(["storage", "invalid", "claimed", "expired", "blocked", "conflict", "cycle"]),
+    reason: z.enum([
+      "storage",
+      "invalid",
+      "claimed",
+      "expired",
+      "blocked",
+      "held",
+      "conflict",
+      "cycle",
+    ]),
   }),
 ]);
 export type WorkResult = z.infer<typeof workResult>;

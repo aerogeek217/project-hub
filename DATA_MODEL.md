@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v18
+## Implemented schema v19
+
+Schema 19 changes no tables. A work item may carry `retests`, a list of up to 64 entries that each name one of the item's dependencies and a `candidate`, one line of 1–200 characters. An item may carry `hold`, a reason of 1–500 characters, which only the `hold` and `unhold` work events set and remove. An edit replaces an item's fields and never its hold. A dependency is met when its item is Done. One named in `retests` is also met in Review unless it is on hold. Existing dependencies are not rewritten: they wait for Done from this version on, and reads flag work that started earlier. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–18 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0046](docs/adr/0046-dependency-readiness.md).
+
+## Schema v18
 
 Schema 18 changes no tables. An agent's work entry may carry `session`, the session part of the claim holder that wrote it (1–64 letters, digits, `.`, `_`, `:` or `-`). Only `Agent` entries carry one, and only when the agent's client named a session. A one-shot call speaks for its grant and records none. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–17 first. To downgrade, restore the pre-upgrade snapshot with the matching binary; writes made since the upgrade are lost. See [ADR 0043](docs/adr/0043-session-claims.md).
 

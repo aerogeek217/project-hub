@@ -199,10 +199,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 18)
+    if (typeof initial === "number" && initial >= 1 && initial < 19)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 18)
+    if (typeof initial !== "number" || initial < 13 || initial > 19)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -213,7 +213,7 @@ export async function openCatalog(path: string, platform: string = process.platf
           JSON.parse(String(db.prepare("SELECT record FROM definitions WHERE id=1").get()?.record)),
         );
         db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(prefs));
-      } else if (v !== 14 && v !== 15 && v !== 16 && v !== 17 && v !== 18)
+      } else if (v !== 14 && v !== 15 && v !== 16 && v !== 17 && v !== 18 && v !== 19)
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
         // Schema 15: prefixes for existing projects in creation order (ADR 0029).
@@ -231,7 +231,10 @@ export async function openCatalog(path: string, platform: string = process.platf
       // table changes; the bump keeps older binaries from rejecting those entries.
       // Schema 18 records the agent's session on its work entries (B55, ADR 0043).
       // No table changes, for the same reason.
-      if (v !== 18) db.exec("PRAGMA user_version=18");
+      // Schema 19 adds retests and holds on items, and their hold and unhold
+      // events (B70, ADR 0046). No table changes, for the same reason. Older
+      // dependencies need no rewrite: they wait for Done from now on.
+      if (v !== 19) db.exec("PRAGMA user_version=19");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {

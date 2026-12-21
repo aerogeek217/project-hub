@@ -141,6 +141,7 @@ const workErrors: Record<string, string> = {
   claimed: "An agent holds this item. Open it to release the claim, or wait for its lease to end.",
   conflict: "This project changed. It has been reloaded; try again.",
   invalid: "This item can no longer be changed that way.",
+  held: "This item is on hold. Open it to lift the hold first.",
 };
 
 export function Inbox({

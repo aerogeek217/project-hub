@@ -3,7 +3,13 @@ import type { DocumentEntry, Item, WorkCommand, WorkEvent } from "../contracts/w
 import { by, Conflict, details, holderSession } from "./index";
 
 export class WorkError extends Error {
-  constructor(public reason: "cycle" | "blocked" | "claimed" | "expired" | "invalid") {
+  constructor(
+    public reason: "cycle" | "blocked" | "held" | "claimed" | "expired" | "invalid",
+    /** The prerequisites still open, for `blocked` (B70). */
+    public unmet?: string[],
+    /** The hold's reason, for `held` (B70). */
+    public hold?: string,
+  ) {
     super(reason);
   }
 }
@@ -18,21 +24,31 @@ export function workspace(p: Project) {
   return { items, documents };
 }
 /**
- * Prerequisites still open. One in Review counts as delivered, so a dependent
- * can retest it before the owner marks it Done (B52, ADR 0043).
+ * Prerequisites still open. A prerequisite is met when it is Done. One the item
+ * lists as a retest is also met in Review, so its candidate can be checked
+ * before the owner closes it, unless that prerequisite is on hold (B70,
+ * ADR 0046, which amends B52).
  */
 export function blockedBy(item: Item, items: Map<string, Item>) {
+  const retested = new Set(item.retests.map((r) => r.dependency));
   return item.dependencies.filter((id) => {
-    const stage = items.get(id)?.stage;
-    return stage !== "Review" && stage !== "Done";
+    const dep = items.get(id);
+    return dep?.stage !== "Done" && !(dep?.stage === "Review" && retested.has(id) && !dep.hold);
   });
+}
+function refuseBlocked(item: Item, items: Map<string, Item>) {
+  const unmet = blockedBy(item, items);
+  if (unmet.length) throw new WorkError("blocked", unmet);
 }
 /** `previous` is the item before this write; a new item has none. */
 function validate(item: Item, items: Map<string, Item>, previous?: Item) {
   items.set(item.id, item);
   if (
     (item.start && item.due && item.start > item.due) ||
-    new Set(item.dependencies).size !== item.dependencies.length
+    new Set(item.dependencies).size !== item.dependencies.length ||
+    // A retest names a prerequisite of this item, once.
+    new Set(item.retests.map((r) => r.dependency)).size !== item.retests.length ||
+    item.retests.some((r) => !item.dependencies.includes(r.dependency))
   )
     throw new WorkError("invalid");
   if (
@@ -56,13 +72,22 @@ function validate(item: Item, items: Map<string, Item>, previous?: Item) {
     }
   }
   // Prerequisites are checked when work starts or its prerequisites change, not
-  // on every write: a prerequisite may go back to Doing for rework while a
-  // dependent retests it (B52).
-  const deps = (i: Item) => [...i.dependencies].sort().join();
-  const starting =
-    item.stage !== "To do" &&
-    (!previous || previous.stage === "To do" || deps(previous) !== deps(item));
-  if (starting && blockedBy(item, items).length) throw new WorkError("blocked");
+  // on every write: a prerequisite may reopen for rework without stranding the
+  // work in hand (B52). A claim checks them as well, in `update` (B70).
+  const deps = (i: Item) =>
+    [...i.dependencies].sort().join() +
+    "|" +
+    i.retests
+      .map((r) => r.dependency)
+      .sort()
+      .join();
+  const leavingToDo = item.stage !== "To do" && (!previous || previous.stage === "To do");
+  // A hold stops work from starting and from being accepted as Done. It does
+  // not interrupt work in hand: the holder may still report, review and release.
+  if (item.hold && (leavingToDo || item.stage === "Done"))
+    throw new WorkError("held", undefined, item.hold);
+  if (item.stage !== "To do" && (leavingToDo || (previous && deps(previous) !== deps(item))))
+    refuseBlocked(item, items);
 }
 export const leaseMs = 30 * 60 * 1000;
 function update(
@@ -109,6 +134,15 @@ function update(
   switch (a.type) {
     case "comment":
       return { type: a.type, item, note: a.note };
+    case "hold":
+      // The owner's "not yet". The reason is the entry's note, so it reads in the activity.
+      if (current.stage === "Done") throw new WorkError("invalid");
+      return { type: a.type, item: { ...item, hold: a.reason }, note: a.reason };
+    case "unhold": {
+      if (!current.hold) throw new WorkError("invalid");
+      const { hold: _lifted, ...free } = item;
+      return { type: a.type, item: free, note: a.note };
+    }
     case "attach":
       return { type: a.type, item, attachment: a.attachment };
     case "edit":
@@ -138,6 +172,10 @@ function update(
     case "claim":
       if (active) throw new WorkError("claimed");
       if (item.stage === "Done") throw new WorkError("blocked");
+      // Every claim is a start for whoever makes it, also on work already in
+      // Doing whose lease lapsed or was released (B70).
+      if (item.hold) throw new WorkError("held", undefined, item.hold);
+      refuseBlocked(item, items);
       item.worker = a.worker;
       item.stage = "Doing";
       delete item.stageId;

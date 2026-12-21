@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { candidate } from "./work";
 
 const id = z.uuid();
 /** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
@@ -16,6 +17,8 @@ export const operations = {
     scope: note,
     acceptance: note,
     dependencies: ref.array().max(64),
+    /** Prerequisites this issue only retests, each with its candidate (B70). */
+    retests: z.strictObject({ dependency: ref, candidate }).array().max(64).optional(),
   }),
   /** Suggest an idea for the owner to accept or dismiss (ADR 0027). */
   idea: z.strictObject({

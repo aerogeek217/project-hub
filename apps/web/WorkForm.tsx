@@ -63,6 +63,10 @@ export function WorkForm({
           parent: data.get("parent") || null,
           milestone: data.get("milestone") || null,
           dependencies: data.getAll("dependencies"),
+          // The form has no retest fields yet: keep those of prerequisites that remain (B70).
+          retests: (item?.retests ?? []).filter((r) =>
+            data.getAll("dependencies").includes(r.dependency),
+          ),
           assignee: roleValue(data, "Assignee"),
           worker: roleValue(data, "Worker"),
           reviewer: roleValue(data, "Reviewer"),

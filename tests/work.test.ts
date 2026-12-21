@@ -408,7 +408,7 @@ test("reads show the holder, a lapsed lease, a handoff's recipient and dated not
   }
 });
 
-test("a dependent starts once its prerequisite is in Review, and the prerequisite can reopen (B52)", () => {
+test("a retest starts once its prerequisite is in Review, and the prerequisite can reopen (B52, B70)", () => {
   let p = project.parse({
     id: crypto.randomUUID(),
     title: "Demo",
@@ -438,7 +438,12 @@ test("a dependent starts once its prerequisite is in Review, and the prerequisit
   const fix = act({ type: "create", fields: { kind: "Issue", title: "Provider fix" } });
   const retest = act({
     type: "create",
-    fields: { kind: "Issue", title: "Consumer retest", dependencies: [fix] },
+    fields: {
+      kind: "Issue",
+      title: "Consumer retest",
+      dependencies: [fix],
+      retests: [{ dependency: fix, candidate: "abc1234" }],
+    },
   });
   const other = act({ type: "create", fields: { kind: "Issue", title: "Unrelated" } });
 

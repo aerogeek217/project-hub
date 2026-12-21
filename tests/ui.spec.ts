@@ -240,6 +240,33 @@ test("named checks distinguish local and manifest entries and never execute in d
   await expect(d.locator(".launches article")).toHaveCount(1);
 });
 
+test("a hold removes Claim and refuses Done until the owner lifts it (B70)", async ({ page }) => {
+  await page.goto("/");
+  await openCard(page, "Pocket Synth");
+  const d = view(page);
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  const claim = d.getByRole("button", { name: "Claim", exact: true });
+  await press("Work");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Wire the jack");
+  await press("Save item");
+  await expect(claim).toBeVisible();
+  await d.getByLabel("Reason for a hold").fill("Wait for the board");
+  await press("Hold");
+  await expect(d.locator(".inspector")).toContainText("On hold · Wait for the board");
+  await expect(claim).toHaveCount(0);
+  await d.getByLabel("Move to stage").selectOption("Done");
+  await expect(d.getByText("This item is on hold. Lift the hold before")).toBeVisible();
+  await expect(d.getByLabel("Move to stage")).toHaveValue("To do");
+  // An edit that does not start the item keeps the hold.
+  await d.getByLabel("Move to lane").selectOption("Next");
+  await expect(d.locator(".inspector")).toContainText("On hold · Wait for the board");
+  await press("Lift hold");
+  await expect(d.getByLabel("Reason for a hold")).toBeVisible();
+  await press("Claim");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
+});
+
 test("work views share selection and claims, notes and sources survive reload", async ({
   page,
 }) => {

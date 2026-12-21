@@ -49,6 +49,8 @@ Use `schema` before `desktop`. The method names are `preferences`, `save`, `cove
 
 Each grant has its own scan selection.
 
+**Prerequisites and holds (ADR 0046).** A dependency is met when it is Done. A retest entry lets its issue start while that one prerequisite is in Review. The owner, or an agent with full access through the `work` method's `hold` and `unhold` actions, can put an item on hold with a reason. A hold refuses `claim`, starting the item by an edit and marking it Done, with the reason `held`. It does not interrupt a live claim: the holder can still call `progress`, `review`, `handoff` and `release`. A held prerequisite in Review does not let its retest start.
+
 **Sessions hold their own claims (ADR 0043).** Several sessions can share one grant, such as one remembered app running a session per git worktree. Each session holds its own claims: another session on the same grant sees `mine: false` and gets `claimed` if it tries to renew, review, release, hand off or edit them. The client names the session itself, and nothing needs configuring:
 
 - Claude Code gives each session its own ID.
@@ -99,15 +101,15 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 | Operation | Arguments beyond requestId | Expected use |
 |---|---|---|
 | standard | None | Read the workflow guide and rules before work |
-| list | Optional offset | Check project revision and dependencies. Each row gives `claimedUntil`, `mine`, `expired` for a lapsed lease, `holder` (name and session) for a live one, `worker` and `handedTo` after a handoff |
-| inspect | id or key, before (optional) | Read scope, acceptance, the same holder fields as list, and the last four notes with time, author and the writer's `session` |
+| list | Optional offset | Check project revision and dependencies. Each row gives `claimedUntil`, `mine`, `expired` for a lapsed lease, `holder` (name and session) for a live one, `worker` and `handedTo` after a handoff. A row that cannot be started carries `blockedBy`, the unmet prerequisites as key and stage, with `held` on one that is on hold, or `hold`, the owner's reason |
+| inspect | id or key, before (optional) | Read scope, acceptance, the same holder, `blockedBy` and `hold` fields as list, `retests` with each candidate, and the last four notes with time, author and the writer's `session` |
 | idea | expectedRevision, title, note (optional) | Suggest an idea. It waits in the owner's Ideas until accepted or dismissed and never counts as planned before that. The request UUID becomes its ID and the reply includes its key. |
-| issue | expectedRevision, title, scope, acceptance, dependencies | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. The reply includes its key. Dependencies accept IDs or keys. |
-| claim | expectedRevision, id | Obtain a 30-minute lease before work. Write replies give `claimedUntil` |
+| issue | expectedRevision, title, scope, acceptance, dependencies, retests (optional) | Create a To do issue. Use an empty array if independent. The request UUID becomes the issue ID. The reply includes its key. Dependencies accept IDs or keys. Each must be Done before the issue starts. `retests` lists the dependencies the issue only retests, each as `dependency` and `candidate`: one line of up to 200 characters, such as a full commit ID or a digest. Those are met in Review. |
+| claim | expectedRevision, id | Obtain a 30-minute lease before work. Write replies give `claimedUntil`. Refused as `blocked` with `blockedBy`, or as `held` with `hold`. Prerequisites and the hold are checked on every claim, including one that takes up work already in Doing |
 | progress | expectedRevision, id, note | Record changes, checks, blockers and next action |
 | review | expectedRevision, id, note, evidence, verification, remaining | Submit findings, a commit or artifact reference, results including skipped checks, and residual risk |
 | handoff | expectedRevision, id, kind, recipient, note | Give the next worker context and release |
 | release | expectedRevision, id | End the lease after review or before stopping |
-| queue | None (full access may pass projectId) | Read the open items the owner dispatched to you, oldest first, with project, revision, key, stage, lane, open blockers and lease. Claim one before working on it. An older Hub answers `invalid`. |
+| queue | None (full access may pass projectId) | Read the open items the owner dispatched to you, oldest first, with project, revision, key, stage, lane, open blockers, `hold` when the owner paused the item, and lease. Claim one before working on it. An older Hub answers `invalid`. |
 
 Only close issues when the owner delegates closure through a full-access session. Standard, list, inspect and queue may omit requestId. While the owner has paused agents, reads still work and every write or confirmation request fails with `paused` (CLI exit code 5); wait and retry later with the same inputs. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.

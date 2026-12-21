@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
+import { fieldsOf } from "../../packages/core/control";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
@@ -48,7 +49,9 @@ export function Inspector({
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
   }, []);
-  const { id, revision: _revision, lease, ...fields } = item;
+  const { id, lease } = item;
+  // An edit replaces every field. Stored-only values such as the hold stay out of it.
+  const fields = fieldsOf(item);
   const live = lease && Date.parse(lease.until) > now;
   const blocked = blockedBy(item, items);
   function link(id: string) {
@@ -202,9 +205,37 @@ export function Inspector({
           </div>
         ))}
       </dl>
-      {blocked.length > 0 ? (
-        <p className="warning">Blocked by {blocked.map(link)}</p>
-      ) : live ? (
+      {item.hold ? (
+        <p className="warning">
+          On hold · {item.hold}{" "}
+          <button type="button" className="text-link" onClick={() => send({ type: "unhold", id })}>
+            Lift hold
+          </button>
+        </p>
+      ) : (
+        item.stage !== "Done" && (
+          <form
+            className="actions"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const reason = String(new FormData(form).get("reason")).trim();
+              if (reason && (await send({ type: "hold", id, reason }))) form.reset();
+            }}
+          >
+            <input
+              name="reason"
+              required
+              maxLength={500}
+              aria-label="Reason for a hold"
+              placeholder="Reason for a hold"
+            />
+            <button type="submit">Hold</button>
+          </form>
+        )
+      )}
+      {blocked.length > 0 && <p className="warning">Blocked by {blocked.map(link)}</p>}
+      {live ? (
         <>
           <p>
             Claimed by {item.worker?.name} until {new Date(lease.until).toLocaleString()}
@@ -219,7 +250,9 @@ export function Inspector({
           </div>
         </>
       ) : (
-        item.stage !== "Done" && (
+        item.stage !== "Done" &&
+        !item.hold &&
+        blocked.length === 0 && (
           <div className="actions">
             <button
               type="button"
