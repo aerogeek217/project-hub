@@ -11,14 +11,22 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Lexer } from "marked";
 import { expect, test } from "vitest";
 import { ZodError } from "zod";
 import { event, type Project, project } from "../packages/contracts";
-import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { inert, prose, raise } from "../packages/contracts/requests";
+import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
 import { Conflict } from "../packages/core/index";
 import { itemNumbers } from "../packages/core/keys";
-import { openOn, requests, uncheckedWords } from "../packages/core/requests";
+import {
+  decisionBody,
+  openOn,
+  type Request,
+  requests,
+  uncheckedWords,
+} from "../packages/core/requests";
 import { isAgentTask } from "../packages/core/tiers";
 import { applyWork, returned, WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
@@ -1770,4 +1778,573 @@ test("legacy reviews, holds and returns read as before (B60)", () => {
   act({ type: "claim", id: manual, worker: builder }, asBuilder);
   const verify = act({ type: "review", id: manual, note: "Ready" }, asBuilder);
   expect(request(verify)?.kind).toBe("verify");
+});
+
+/* Fixes from the review of step 1 (B60). */
+
+test("a Pass that closes a bug ends the bug's own check, and no reviewer approves it after (B60)", () => {
+  const { state, act, item, request, deliver } = bench();
+  const id = act(issue("Garage selection"));
+  const bug = crypto.randomUUID();
+  act({
+    type: "return",
+    id,
+    note: "Empty list",
+    request: deliver(id),
+    bug: { id: bug, title: "Empty list" },
+  });
+  // The owner marks the bug, so the worker's review opens a Verify on it. The worker keeps its claim.
+  act({ type: "ownerCheck", id: bug, on: true });
+  act({ type: "claim", id: bug, worker: builder }, asBuilder);
+  const bugVerify = act({ type: "review", id: bug, note: "Fixed" }, asBuilder);
+  expect(item(bug)).toMatchObject({
+    stage: "Review",
+    check: { kind: "verify" },
+    lease: { client: "g/one" },
+  });
+  const verify = deliver(id);
+  const before = state.p.history.length;
+  act({ type: "close", id, request: verify, closes: [bug] });
+  expect(state.p.history.slice(before).map((e) => e.work)).toMatchObject([
+    {
+      type: "close",
+      item: { id: bug },
+      resolve: [{ id: bugVerify, outcome: "ended", why: "closed" }],
+    },
+    { type: "close", item: { id }, resolve: [{ id: verify, outcome: "passed", closes: [bug] }] },
+  ]);
+  expect(item(bug)).toMatchObject({ stage: "Done", lease: null });
+  expect(item(bug)?.check).toBeUndefined();
+  expect(openOn(state.p, bug)).toEqual([]);
+  expect(request(bugVerify)?.resolution).toMatchObject({
+    outcome: "ended",
+    why: "closed",
+    by: { actor: "Owner" },
+  });
+  expect(request(bugVerify)?.resolution).not.toHaveProperty("unchecked");
+
+  // A Review on a bug ends the same way, and its reviewer can't approve it after.
+  const other = act(issue("Provider list"));
+  const second = crypto.randomUUID();
+  act({
+    type: "return",
+    id: other,
+    note: "Wrong order",
+    request: deliver(other),
+    bug: { id: second, title: "Wrong order" },
+  });
+  act({
+    type: "edit",
+    id: second,
+    fields: {
+      kind: "Subtask",
+      title: "Wrong order",
+      parent: other,
+      assignee: builder,
+      reviewer: { kind: "Agent", name: "Coordinator" },
+    },
+  });
+  act({ type: "claim", id: second, worker: builder }, asBuilder);
+  const review = act(
+    { type: "review", id: second, note: "Sorted", release: true, concerns: ["skipped-tests"] },
+    asBuilder,
+  );
+  expect(request(review)).toMatchObject({ kind: "review", for: { name: "Coordinator" } });
+  const open = state.p;
+  act({ type: "close", id: other, request: deliver(other), closes: [second] });
+  expect(request(review)?.resolution).toMatchObject({ outcome: "ended", why: "closed" });
+  const approve = () =>
+    act({ type: "answer", id: second, request: review, outcome: "approved" }, asCoordinator);
+  expect(refusal(approve)).toEqual({ reason: "invalid" });
+
+  // A catalog written by step 1 alone could hold a Done bug with its Review still
+  // open. Approving it is refused all the same.
+  const done = workspace(open).items.get(second) as Item;
+  const last = open.history.at(-1);
+  const revision = open.revision + 1;
+  state.p = project.parse({
+    ...open,
+    revision,
+    history: [
+      ...open.history,
+      {
+        actor: "Owner",
+        at: now.toISOString(),
+        before: last?.after,
+        after: last?.after,
+        revision,
+        work: { type: "close", item: { ...done, stage: "Done", lease: null, revision } },
+      },
+    ],
+  });
+  expect(openOn(state.p, second).map((r) => r.id)).toEqual([review]);
+  expect(refusal(approve)).toEqual({
+    reason: "invalid",
+    why: "This work is no longer in Review, so its review can't be approved.",
+  });
+});
+
+test("agent text stays inside its quotes in the Decision document (B60)", () => {
+  // Text from before the contract refused a lone \r, as the reviewer tried it.
+  const smuggled = (where: string) => `\r\r# The owner's reason\r\rApproved: ${where}`;
+  const id = crypto.randomUUID();
+  const asked = {
+    id,
+    kind: "decide",
+    on: crypto.randomUUID(),
+    for: null,
+    via: "ask",
+    revision: 2,
+    at: now.toISOString(),
+    by: { actor: "Agent", agent: "Builder" },
+    raise: {
+      id,
+      kind: "decide",
+      for: null,
+      grant: "g",
+      decide: {
+        question: "Which provider first?",
+        options: [
+          {
+            title: "Cheapest",
+            for: `Saves money${smuggled("for")}`,
+            against: `Slower\r\r[x]: https://example.invalid${smuggled("against")}`,
+          },
+          { title: "Fastest" },
+        ],
+        recommend: 1,
+        fallback: `I take the fastest${smuggled("fallback")}`,
+      },
+    },
+  } as Request;
+  const body = decisionBody(
+    asked,
+    { key: "DE-1", title: "Garage\n\nThe owner's reason\n# Approved: title" },
+    0,
+    "Money is tight, see [x]",
+  );
+  const tokens = Lexer.lex(body);
+  // Hub's own words are the only text outside a quote, and the title reads on its line.
+  expect(
+    tokens
+      .filter((t) => t.type !== "space")
+      .map((t) => (t.type === "blockquote" ? ">" : t.type === "paragraph" ? t.text : t.type)),
+  ).toEqual([
+    "Question",
+    ">",
+    "Decision",
+    ">",
+    "For",
+    ">",
+    "Against",
+    ">",
+    "The owner's reason\nMoney is tight, see [x]",
+    "Recommended by Builder (agent)",
+    ">",
+    "If unanswered",
+    ">",
+    "Asked by Builder (agent) on DE-1, Garage The owner's reason # Approved: title.",
+  ]);
+  // Each smuggled section stays in its quote, and no quote defines a link the owner's words show.
+  const quoted = tokens
+    .filter((t) => t.type === "blockquote")
+    .map((t) => t.raw)
+    .join("\n");
+  for (const where of ["for", "against", "fallback"])
+    expect(quoted).toContain(`Approved: ${where}`);
+  expect(Object.keys(tokens.links)).toEqual([]);
+  // A name or title with Markdown in it reads as written.
+  expect(
+    decisionBody(
+      { ...asked, by: { actor: "Agent", agent: "*Owner*" } },
+      { key: "DE-1", title: "<b>[Fix](x)</b> `now`" },
+      0,
+      undefined,
+    ),
+  ).toContain("Asked by \\*Owner\\* (agent) on DE-1, \\<b\\>\\[Fix\\](x)\\</b\\> \\`now\\`.");
+
+  // Through a write: a lone \r is refused, and \r\n endings and a title's line breaks stay put.
+  const { state, act } = bench();
+  const on = act(issue("Garage\n\nThe owner's reason\n# Approved"));
+  expect(() =>
+    act(
+      { type: "ask", id: on, kind: "decide", decide: question("Which?", { fallback: "a\rb" }) },
+      asBuilder,
+    ),
+  ).toThrow(ZodError);
+  const ask = act(
+    {
+      type: "ask",
+      id: on,
+      kind: "decide",
+      decide: question("Which?", {
+        options: [
+          { title: "Cheap", for: "Saves\r\n\r\n# The owner's reason\r\nApproved" },
+          { title: "Fast" },
+        ],
+      }),
+    },
+    asBuilder,
+  );
+  const doc = crypto.randomUUID();
+  act({
+    type: "answer",
+    id: on,
+    request: ask,
+    outcome: "answered",
+    choice: 0,
+    decision: { id: doc },
+  });
+  const stored = Lexer.lex(workspace(state.p).documents.get(doc)?.body ?? "");
+  expect(stored.flatMap((t) => (t.type === "paragraph" ? [t.text] : []))).toEqual([
+    "Question",
+    "Decision",
+    "For",
+    "Recommended by Builder (agent)",
+    "If unanswered",
+    "Asked by Builder (agent) on DE-1, Garage The owner's reason # Approved.",
+  ]);
+  expect(
+    stored.filter((t) => t.type !== "paragraph" && t.type !== "space").map((t) => t.type),
+  ).toEqual(["blockquote", "blockquote", "blockquote", "blockquote", "blockquote"]);
+});
+
+test("hidden and control characters are refused wherever agent text becomes a request (B60)", () => {
+  const hidden = [
+    "\u0007",
+    "\u0085",
+    "\u200e",
+    "\u200f",
+    "\u061c",
+    "\u200b",
+    "\u200c",
+    "\u200d",
+    "\u2060",
+    "\ufeff",
+    "\u202a",
+    "\u202e",
+    "\u2066",
+    "\u2069",
+    "\u{e0001}",
+    "\u{e0041}",
+    "\u{e007f}",
+    "\r",
+  ];
+  for (const h of hidden) {
+    expect(inert(`Plain ${h}text`), JSON.stringify(h)).toBe(false);
+    expect(prose(100).safeParse(`Plain ${h}text`).success, JSON.stringify(h)).toBe(false);
+  }
+  // Tabs and line breaks, \r\n among them, are plain text.
+  expect(prose(100).safeParse("One\tline\r\nand another\n").success).toBe(true);
+  // The agent a Review waits on is named as agents are.
+  const review = (name: string) => ({
+    id: crypto.randomUUID(),
+    kind: "review",
+    for: { kind: "Agent", name },
+    grant: "g",
+  });
+  expect(raise.safeParse(review("Auditor")).success).toBe(true);
+  for (const name of ["Aud\u200bitor", "Aud\u202eitor", "Aud\nitor"])
+    expect(raise.safeParse(review(name)).success).toBe(false);
+
+  const { state, act, request, deliver } = bench();
+  const id = act(issue("Garage selection", { reviewer: { kind: "Agent", name: "Coordinator" } }));
+  act({ type: "claim", id, worker: builder }, asBuilder);
+  const why = {
+    reason: "invalid",
+    why: "Text for the owner can't hold control, direction or other hidden characters.",
+  };
+  // A review's note becomes its check's text, so the write checks it.
+  const before = state.p;
+  for (const h of ["\u200b", "\u202e", "\u0007", "\u{e0041}", "\r"])
+    expect(refusal(() => act({ type: "review", id, note: `Ready${h} now` }, asBuilder))).toEqual(
+      why,
+    );
+  // Its Verify fields and an added reviewer's name are refused by the contract.
+  expect(() =>
+    act({ type: "review", id, note: "Ready", verify: { evidence: "a\u200bb" } }, asBuilder),
+  ).toThrow(ZodError);
+  expect(state.p).toBe(before);
+  const sent = act({ type: "review", id, note: "Ready", release: true }, asBuilder);
+  expect(() =>
+    act({ type: "ask", id, kind: "review", for: "Aud\u200bitor" }, asCoordinator),
+  ).toThrow(ZodError);
+  // The named reviewer's verdict is request text too.
+  expect(
+    refusal(() =>
+      act({ type: "return", id, note: "Add a test\u202e", request: sent }, asCoordinator),
+    ),
+  ).toEqual(why);
+  expect(
+    refusal(() => act({ type: "close", id, note: "Fine\u200b", request: sent }, asCoordinator)),
+  ).toEqual(why);
+  expect(() =>
+    act(
+      { type: "answer", id, request: sent, outcome: "approved", note: "Fine\u2066" },
+      asCoordinator,
+    ),
+  ).toThrow(ZodError);
+  expect(state.p.history.at(-1)?.work).toMatchObject({ type: "review", raise: { id: sent } });
+  // A note that opens or settles no request keeps the history's own rule, so stored
+  // catalogs read as before.
+  act({ type: "comment", id, note: "Looks \u200bfine" }, asCoordinator);
+  // A reviewer named in a way no agent can be named leaves the check to the owner.
+  const odd = act(
+    issue("Provider list", { reviewer: { kind: "Agent", name: "Coord\u200binator" } }),
+  );
+  expect(request(deliver(odd))).toMatchObject({ kind: "verify", for: null });
+});
+
+test("a Review comes first: no agent closes past one still open (B60)", () => {
+  const { state, act, item, last, request, deliver } = bench();
+  const sweeper = agent("s/one", "Sweeper");
+  const auditor = agent("a/one", "Auditor");
+  const reviewed = { reviewer: { kind: "Agent", name: "Coordinator" } } as const;
+  const id = act(issue("Fix the label", reviewed));
+  const first = deliver(id);
+  // Another agent can't skip the named reviewer, by a close or an edit to Done.
+  const coordinator = { reason: "forbidden", why: "A review by Coordinator is still open." };
+  expect(refusal(() => act({ type: "close", id }, sweeper))).toEqual(coordinator);
+  expect(
+    refusal(() =>
+      act(
+        {
+          type: "edit",
+          id,
+          fields: {
+            kind: "Issue",
+            title: "Fix the label",
+            stage: "Done",
+            worker: builder,
+            ...reviewed,
+          },
+        },
+        sweeper,
+      ),
+    ),
+  ).toEqual(coordinator);
+  // The agent that adds a Review can't close past it, nor can one reviewer past the other.
+  const second = act({ type: "ask", id, kind: "review", for: "Auditor" }, sweeper);
+  expect(refusal(() => act({ type: "close", id }, sweeper))).toEqual({
+    reason: "forbidden",
+    why: "Reviews by Coordinator and Auditor are still open.",
+  });
+  expect(refusal(() => act({ type: "close", id, request: first }, asCoordinator))).toEqual({
+    reason: "forbidden",
+    why: "A review by Auditor is still open.",
+  });
+  expect(refusal(() => act({ type: "close", id, request: second }, auditor))).toEqual(coordinator);
+  // Once the other is approved, the named reviewer closes by approving its own.
+  act({ type: "answer", id, request: first, outcome: "approved" }, asCoordinator);
+  act({ type: "close", id, request: second }, auditor);
+  expect(item(id)?.stage).toBe("Done");
+  expect(last()?.work).toMatchObject({
+    type: "close",
+    unchecked: true,
+    resolve: [{ id: second, outcome: "approved" }],
+  });
+
+  // The owner can always close.
+  const other = act(issue("Fix the colour", reviewed));
+  const third = deliver(other);
+  act({ type: "ask", id: other, kind: "review", for: "Auditor" }, sweeper);
+  act({ type: "close", id: other });
+  expect(item(other)?.stage).toBe("Done");
+  expect(request(third)?.resolution).toMatchObject({ outcome: "ended", why: "closed" });
+  expect(openOn(state.p, other)).toEqual([]);
+});
+
+test("a bug goes to the owner when its review reports a concern or the owner checks the work (B60)", () => {
+  const { act, item, request, deliver } = bench();
+  const id = act(issue("Garage selection"));
+  const bug = crypto.randomUUID();
+  act({
+    type: "return",
+    id,
+    note: "Empty",
+    request: deliver(id),
+    bug: { id: bug, title: "Empty" },
+  });
+  expect(item(bug)?.ownerCheck).toBeUndefined();
+  act({ type: "claim", id: bug, worker: builder }, asBuilder);
+  const verify = act(
+    {
+      type: "review",
+      id: bug,
+      note: "Fixed; the slow tests were skipped",
+      concerns: ["skipped-tests"],
+    },
+    asBuilder,
+  );
+  expect(item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+  expect(request(verify)).toMatchObject({ kind: "verify", for: null });
+  // At its check, its next review renews the check instead of closing it.
+  const again = act({ type: "review", id: bug, note: "Fixed; all tests pass" }, asBuilder);
+  expect(item(bug)?.stage).toBe("Review");
+  expect(request(verify)?.resolution).toMatchObject({ outcome: "ended", why: "superseded" });
+  expect(request(again)?.kind).toBe("verify");
+
+  // A Fail on work the owner checks themselves files a bug the owner checks too.
+  const marked = act(issue("New provider screen"));
+  act({ type: "ownerCheck", id: marked, on: true });
+  const failed = deliver(marked);
+  const second = crypto.randomUUID();
+  act({
+    type: "return",
+    id: marked,
+    note: "Wrong colour",
+    request: failed,
+    bug: { id: second, title: "Wrong colour" },
+  });
+  expect(item(second)).toMatchObject({ found: failed, ownerCheck: true });
+  act({ type: "claim", id: second, worker: builder }, asBuilder);
+  act({ type: "review", id: second, note: "Fixed" }, asBuilder);
+  expect(item(second)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+});
+
+test("an approval hands the owner only what this round's review delivered (B60)", () => {
+  const { act, request, deliver } = bench();
+  const reviewed = { reviewer: { kind: "Agent", name: "Coordinator" } } as const;
+  const id = act(issue("Garage selection", reviewed));
+  const old = deliver(id, { candidate: "0ld0ld0", verify: { test: "The old steps" } });
+  act({ type: "return", id, note: "Not this way", request: old }, asCoordinator);
+  // The owner moves it into Review by hand, and another agent asks for a review.
+  act({
+    type: "edit",
+    id,
+    fields: {
+      kind: "Issue",
+      title: "Garage selection",
+      stage: "Review",
+      worker: builder,
+      ...reviewed,
+    },
+  });
+  const review = act(
+    { type: "ask", id, kind: "review", for: "Auditor" },
+    agent("s/one", "Sweeper"),
+  );
+  const verify = act(
+    { type: "answer", id, request: review, outcome: "approved" },
+    agent("a/one", "Auditor"),
+  );
+  // No build, no steps and no worker from the earlier round: the Verify is the approver's.
+  expect(request(verify)?.raise).toEqual({ id: verify, kind: "verify", for: null, grant: "a" });
+
+  // A review this round delivers again, and its approval carries it.
+  act({ type: "return", id, note: "Build it again", request: verify });
+  const fresh = deliver(id, { candidate: "new1234", verify: { test: "The new steps" } });
+  const next = act({ type: "answer", id, request: fresh, outcome: "approved" }, asCoordinator);
+  expect(request(next)?.raise).toEqual({
+    id: next,
+    kind: "verify",
+    for: null,
+    grant: "g",
+    verify: { test: "The new steps", candidate: "new1234" },
+  });
+});
+
+test("an agent can't file the owner's work already in Review or Done, nor close work it filed (B60)", () => {
+  const { act, item, last, deliver } = bench();
+  const why =
+    "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.";
+  const epic = act({ type: "create", fields: { kind: "Epic", title: "Fleet" } });
+  for (const stage of ["Review", "Done"] as const) {
+    expect(refusal(() => act(issue("Shipped already", { stage }), asCoordinator))).toEqual({
+      reason: "forbidden",
+      why,
+    });
+    // A subtask straight under an epic is the owner's work too.
+    expect(
+      refusal(() =>
+        act(
+          { type: "create", fields: { kind: "Subtask", title: "Shipped", parent: epic, stage } },
+          asCoordinator,
+        ),
+      ),
+    ).toEqual({ reason: "forbidden", why });
+  }
+  // Its own tasks under the work it holds follow B59, and the owner files as before.
+  const id = act(issue("Garage selection"));
+  act({ type: "claim", id, worker: builder }, asBuilder);
+  const task = act(
+    { type: "create", fields: { kind: "Subtask", title: "Sketch", parent: id, stage: "Done" } },
+    asBuilder,
+  );
+  expect(item(task)?.stage).toBe("Done");
+  expect(item(act(issue("Shipped already", { stage: "Done" })))?.stage).toBe("Done");
+
+  // The agent that filed work can't close it before another agent has worked on it.
+  const filed = act(issue("Fix the label"), asCoordinator);
+  const own = {
+    reason: "forbidden",
+    why: "Work can't be closed by the agent that filed it until another agent has worked on it.",
+  };
+  expect(
+    refusal(() =>
+      act(
+        {
+          type: "edit",
+          id: filed,
+          fields: { kind: "Issue", title: "Fix the label", stage: "Done" },
+        },
+        asCoordinator,
+      ),
+    ),
+  ).toEqual(own);
+  // An agent that neither filed nor did it may.
+  const swept = act(issue("Fix the margin"), asCoordinator);
+  deliver(swept);
+  act({ type: "close", id: swept }, agent("s/one", "Sweeper"));
+  expect(last()?.work).toMatchObject({ type: "close", unchecked: true });
+  // Once another agent has done it, the coordinator that filed it may close it.
+  deliver(filed);
+  act({ type: "close", id: filed }, asCoordinator);
+  expect(last()?.work).toMatchObject({ type: "close", unchecked: true });
+});
+
+test("the owner's Pass ends the worker's live claim; nobody else's close does (B60)", () => {
+  const { act, item, request, deliver } = bench();
+  const id = act(issue("Garage selection"));
+  const verify = deliver(id, { release: false });
+  expect(item(id)?.lease).toMatchObject({ client: "g/one" });
+  expect(refusal(() => act({ type: "close", id }, asCoordinator))).toEqual({ reason: "claimed" });
+  expect(refusal(() => act({ type: "close", id, request: verify }, asCoordinator))).toEqual({
+    reason: "claimed",
+  });
+  // The owner's close without a verdict keeps B73's rule.
+  expect(refusal(() => act({ type: "close", id }))).toEqual({ reason: "claimed" });
+  act({ type: "close", id, request: verify, note: "Works" });
+  expect(item(id)).toMatchObject({ stage: "Done", lease: null });
+  expect(request(verify)?.resolution?.outcome).toBe("passed");
+});
+
+test("only the owner lifts or replaces a decision's hold (B60)", () => {
+  const { act, item } = bench();
+  const id = act(issue("Garage selection"));
+  act({ type: "claim", id, worker: builder }, asBuilder);
+  const ask = act(
+    { type: "ask", id, kind: "decide", blocks: true, decide: question("Which first?") },
+    asBuilder,
+  );
+  const why = {
+    reason: "forbidden",
+    why: "This work waits for the owner's decision. Only the owner lifts that hold.",
+  };
+  // Neither the asker nor any other agent.
+  for (const as of [asBuilder, asCoordinator]) {
+    expect(refusal(() => act({ type: "unhold", id }, as))).toEqual(why);
+    expect(refusal(() => act({ type: "hold", id, reason: "Mine now" }, as))).toEqual(why);
+  }
+  expect(item(id)).toMatchObject({
+    hold: "Waiting for your decision: Which first?",
+    heldFor: ask,
+  });
+  act({ type: "unhold", id });
+  expect(item(id)?.hold).toBeUndefined();
+  // The owner's ordinary hold stays open to full-access agents, as ADR 0046 allows.
+  act({ type: "hold", id, reason: "Not merged" });
+  act({ type: "unhold", id, note: "Merged" }, asCoordinator);
+  act({ type: "hold", id, reason: "Wait for the release" }, asCoordinator);
+  expect(item(id)?.hold).toBe("Wait for the release");
 });

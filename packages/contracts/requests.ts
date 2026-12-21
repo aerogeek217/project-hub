@@ -12,24 +12,41 @@ import { imageType } from "./evaluation";
  */
 
 const id = z.uuid();
-/** One line: no line break, control or direction character. The rule of `candidate` in work.ts. */
+/**
+ * What request text may not hold, so nothing in it is hidden from the owner:
+ * a control character other than a tab or a line break, where `\r\n` counts
+ * as a line break and a lone `\r` does not; a format character, which takes in
+ * direction marks, embeddings, overrides and isolates, zero-width characters,
+ * the word joiner and the byte-order mark; or a tag character.
+ */
+const hidden = /\r(?!\n)|(?![\t\n\r])\p{Cc}|\p{Cf}|[\u{E0000}-\u{E007F}]/u;
+/**
+ * The inert-text rule of every request (B60): plain text that hides nothing.
+ * Core applies it too, at write time, to agent text that becomes a request's
+ * content through a field the generic history schema still reads leniently,
+ * such as a review's note.
+ */
+export const inert = (text: string) => !hidden.test(text);
+/**
+ * One line: no line break, control, direction or other format character, as
+ * for `candidate` in work.ts, and no tag character.
+ */
 export const line = (max: number) =>
   z
     .string()
     .trim()
     .min(1)
     .max(max)
-    .regex(/^[^\p{Cc}\p{Cf}]+$/u);
-/** Direction overrides and isolates, and control characters other than tabs and line breaks. */
-const hidden = /[\u202a-\u202e\u2066-\u2069]|(?![\t\n\r])\p{Cc}/u;
+    .regex(/^[^\p{Cc}\p{Cf}]+$/u)
+    .refine(inert, "Plain text only");
 /** Plain text with line breaks. */
 export const prose = (max: number) =>
-  z
-    .string()
-    .trim()
-    .min(1)
-    .max(max)
-    .refine((s) => !hidden.test(s), "Plain text only");
+  z.string().trim().min(1).max(max).refine(inert, "Plain text only");
+/**
+ * An agent's name: the rule of `agentName` in index.ts, which imports this
+ * file through work.ts and so cannot be imported here.
+ */
+export const agentNamed = line(80);
 
 export const requestLimits = {
   /** Open requests in one project. */
@@ -67,8 +84,8 @@ export const textLimits = {
 
 export const requestKinds = ["decide", "verify", "review"] as const;
 export type RequestKind = (typeof requestKinds)[number];
-/** A participant's name, as work.ts allows it. */
-const name = z.string().trim().min(1).max(80);
+/** The agent a Review waits on. */
+const name = agentNamed;
 const candidate = line(200);
 
 export const option = z.strictObject({

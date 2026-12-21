@@ -157,6 +157,40 @@ export function mayReview(p: Project, r: Request, item: Item, agent: string, cli
   return !did.names.has(agent) && !did.grants.has(grant);
 }
 
+/** The agents that filed an item: its create entry's agent, and an agent it names as creator. */
+function filedBy(p: Project, id: string) {
+  const names = new Set<string>();
+  for (const entry of p.history) {
+    const w = entry.work;
+    if (w?.type !== "create" || w.item.id !== id) continue;
+    if (entry.agent) names.add(entry.agent);
+    if (w.item.creator?.kind === "Agent") names.add(w.item.creator.name);
+  }
+  return names;
+}
+
+/**
+ * The review that delivered what is in Review now: the latest request a
+ * `review` raised on the item since it last moved into Review. None when it
+ * was moved there by hand and nobody has reviewed it since, so an approval
+ * never hands the owner an earlier round's build or worker (B60).
+ */
+export function deliveredNow(p: Project, id: string) {
+  let since: number | undefined;
+  let stage: Item["stage"] | undefined;
+  for (const entry of p.history) {
+    const w = entry.work;
+    if (!w || !("item" in w) || w.item.id !== id) continue;
+    if (w.item.stage === "Review" && stage !== "Review") since = entry.revision;
+    stage = w.item.stage;
+  }
+  if (since === undefined || stage !== "Review") return undefined;
+  const from = since;
+  return [...requests(p).values()]
+    .filter((r) => r.on === id && r.via === "review" && r.revision >= from)
+    .at(-1);
+}
+
 /** What the latest review of an item reported. */
 export function concernsOf(p: Project, id: string): Concern[] {
   for (let i = p.history.length - 1; i >= 0; i--) {
@@ -197,6 +231,13 @@ export function agentMayClose(
   const did = workedBy(p, item);
   if (did.names.has(agent) || did.grants.has(grantOf(client)))
     return { ok: false, why: "Work can't be closed by the agent that did it." };
+  // An agent can't file work and close it with nobody else having worked on it. Once
+  // another agent has done it, the agent that filed it may close it, as a coordinator does.
+  if (filedBy(p, item.id).has(agent) && !did.names.size && !did.grants.size)
+    return {
+      ok: false,
+      why: "Work can't be closed by the agent that filed it until another agent has worked on it.",
+    };
   const concerns = concernsOf(p, item.id);
   if (concerns.length)
     return {
@@ -209,13 +250,36 @@ export function agentMayClose(
 export function uncheckedWords(agent: string) {
   return `Closed by ${agent}, not checked by the owner`;
 }
+/** Why an agent can't close work while a Review is open on it (B60). */
+export function reviewsOpenWords(names: string[]) {
+  return names.length === 1
+    ? `A review by ${names[0]} is still open.`
+    : `Reviews by ${listed(names)} are still open.`;
+}
 
-/** Agent text, quoted line by line, so it reads as theirs inside Hub's own words. */
+/**
+ * Agent text, quoted line by line, so it reads as theirs inside Hub's own
+ * words. Every line break is one, so a `\r` can't end the quote, and no line
+ * can define a link that Hub's or the owner's words would then show (B60).
+ */
 function quote(text: string) {
   return text
+    .replace(/\r\n?/g, "\n")
+    .replaceAll("]:", "\\]:")
     .split("\n")
     .map((l) => `> ${l}`.trimEnd())
     .join("\n");
+}
+/**
+ * Text set inside Hub's own line, such as an agent's name or an item's title:
+ * on one line, with the characters Markdown formats by escaped, so it reads
+ * as written (B60).
+ */
+function plain(text: string) {
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\`*_~[\]<>]/g, "\\$&");
 }
 
 /**
@@ -232,7 +296,7 @@ export function decisionBody(
 ) {
   const d = r.raise.decide;
   if (!d) throw Error("Not a Decide");
-  const asker = r.by.agent ? `${r.by.agent} (agent)` : "The owner";
+  const asker = r.by.agent ? `${plain(r.by.agent)} (agent)` : "The owner";
   const picked = choice === undefined ? undefined : d.options[choice];
   const recommended = d.recommend === undefined ? undefined : d.options[d.recommend];
   const parts = ["Question", quote(d.question)];
@@ -252,7 +316,7 @@ export function decisionBody(
     "If unanswered",
     quote(d.fallback),
     "",
-    `Asked by ${asker} on ${on.key}, ${on.title}.`,
+    `Asked by ${asker} on ${on.key}, ${plain(on.title)}.`,
   );
   return parts.join("\n");
 }

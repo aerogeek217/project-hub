@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  agentNamed,
   check,
   concernList,
   decide,
@@ -228,7 +229,7 @@ const action = z.discriminatedUnion("type", [
       kind: z.enum(["decide", "review"]),
       blocks: z.boolean().optional(),
       decide: decide.optional(),
-      for: z.string().trim().min(1).max(80).optional(),
+      for: agentNamed.optional(),
       note: prose(textLimits.note).optional(),
     })
     .refine((a) =>
