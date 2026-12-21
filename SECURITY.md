@@ -33,9 +33,23 @@ Managed bytes are plaintext and included in backups. A missing or damaged artifa
 
 ## Linked locations
 
-Only the native picker supplies new paths. The renderer can request status for stored project references. Opening details may access mapped or mounted filesystems, so use trusted local profiles and drives. Metadata checks reject UNC paths, traversal and detected symlinks or junctions. Mount mappings, filesystem races and reused IDs limit what these checks can prove. A link grants no launch, scan or write permission. Git checks inspect the shape of metadata without executing Git or resolving gitdir files.
+Only the native picker supplies new paths. The renderer can request status for stored project references. Opening details may access mapped or mounted filesystems, so use trusted local profiles and drives. Metadata checks reject UNC paths, traversal and detected symlinks or junctions. Mount mappings, filesystem races and reused IDs limit what these checks can prove. A link lets Docs read Markdown within the limits below; it grants no launch, scan or write permission. Git checks inspect the shape of metadata without executing Git or resolving gitdir files.
 
 Paths can disclose usernames and project names. Detaching retains history. Protect the profile, exports and snapshots accordingly. External file contents are outside catalog recovery.
+
+## Docs from linked folders
+
+The Docs page and the palette read Markdown from a project's linked folders (ADR 0044, B66). Treat these files as hostile: a cloned repository can hold links to anywhere, huge or deeply nested files and misleading text.
+
+Only Electron main reads them. The renderer can ask for one project's list, one document by an opaque ID from that list, or a search, never for a path, and the method is not a client method, so agents cannot use Hub to read files. Replies carry titles, headings, text and each document's path inside its linked folder, never the folder's own path. A location is read only while its stored identity still matches, as the location checks require; a missing, offline, changed, unsafe or other-platform location is listed with its reason and not read. UNC paths cannot be linked. A mapped or mounted network drive is read like a local one, within the same limits and a 20-second stop.
+
+Hub reads a project's folders only when asked. Opening a project's Docs reads that project. Palette search starts no reads of its own beyond the project open at the time: it searches the projects whose Docs the owner opened this session and that one project, so a search never wakes every linked drive or network folder.
+
+Hub reads only Markdown: files at the top of a location, READMEs up to two folders down, and files under top-level docs, adr and similar folders, up to four folders deep. It skips hidden names and build folders. It never follows a symbolic link, junction or mount point: every folder and document is checked with lstat and a link is listed as left out, a folder on another device is not entered, files are opened without following links and must be the same plain file with a single link, the folders above a file are checked again after it is opened, and names with control or direction characters, separators, or Windows device or stream names are refused. Per project it lists at most 300 documents in 500 folders, reads at most 2,000 entries of any folder, reads at most 64 KiB of each document for its title and headings and 16 MiB in all, stops after 20 seconds, and will not show a document over 256 KiB.
+
+Text renders as inert Markdown per ADR 0040: raw HTML stays text, links show their target and never open, including links to other documents, and images never load. A document that fails to render shows as plain text.
+
+Hub never writes, renames, creates or deletes anything in a linked folder. Reading can update access times. Reading a cloud-only file in OneDrive, iCloud Drive, Dropbox or Google Drive can download it, and Node cannot tell such placeholders, or other Windows reparse points that are not links, from plain files. So Hub reads locations in those folders only when the owner opens Docs, never for a palette search. Titles, headings and text stay in memory in Electron main and the window until it closes; none of it enters the catalog, backups, exports, the context folder, logs or agent replies. A process running as the owner can swap a file or folder between the check and the read; the checks narrow such races but cannot rule them out.
 
 ## Named checks
 
