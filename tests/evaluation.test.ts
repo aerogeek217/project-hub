@@ -1,5 +1,22 @@
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
+import { contextFolder } from "../apps/desktop/context";
+import { evaluationRoot } from "../apps/desktop/evaluation";
+import { profileTitle } from "../apps/desktop/profile";
 import { evaluationLimits, imageProblem, imageType } from "../packages/contracts/evaluation";
 import { folderKey } from "../packages/core/context";
 import {
@@ -12,8 +29,10 @@ import {
   removesAt,
   retentionOf,
 } from "../packages/core/evaluation";
+import { readEvaluationImage } from "../packages/platform/evaluation";
 
-/* B61: images are built in memory or decoded from the small samples below. Nothing touches the disk. */
+/* B61: images are built in memory or decoded from the small samples below. The reader's tests write
+   them to synthetic folders under the system temp folder only. */
 
 const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** A PNG chunk with a real CRC, which Hub leaves to the decoder. */
@@ -444,4 +463,222 @@ test("retention matches names per project, without letter case or Unicode form; 
   // The sweep returns the caller's own records, with whatever else they carry.
   const tracked = { ...shot, inode: 42n };
   expect(evaluationSweep([tracked], [], start + 8 * day, rule).remove[0]?.inode).toBe(42n);
+});
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
+});
+/** A temporary folder by its real path, since macOS keeps temp under a link. */
+function temp() {
+  const r = realpathSync(mkdtempSync(join(tmpdir(), "hub-evaluation-")));
+  roots.push(r);
+  return r;
+}
+function put(root: string, rel: string, bytes: Uint8Array | string) {
+  const path = join(root, ...rel.split("/"));
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, bytes);
+  return path;
+}
+/** A `_hub` with one project folder, PS, in a fresh temporary folder. */
+function hub() {
+  const root = join(temp(), "_hub");
+  mkdirSync(join(root, "PS"), { recursive: true });
+  return root;
+}
+const refused = { problem: "refused" };
+const gone = { problem: "gone" };
+
+test("a named profile has its own _hub, beside the context folder it suggests", () => {
+  const home = temp();
+  const folders = [undefined, "preview"].map((name, i) => {
+    const context = contextFolder({
+      profile: join(home, `profile-${i}`),
+      home,
+      ...(name ? { name: profileTitle(name) } : {}),
+      readOnly: true,
+      projects: () => [],
+      fingerprint: () => "",
+    });
+    const folder = context.state().folder;
+    context.stop();
+    return { folder, root: evaluationRoot(home, profileTitle(name)) };
+  });
+  for (const { folder, root } of folders) expect(root).toBe(join(folder, "_hub"));
+  expect(folders.map((f) => f.root)).toEqual([
+    join(home, "Project Hub", "_hub"),
+    join(home, "Project Hub (preview)", "_hub"),
+  ]);
+});
+
+test("reads a PNG, JPEG and WebP by key and name, and returns bytes, type and size, never a path", async () => {
+  const root = hub();
+  const files = { "shot.png": png(3, 2), "photo.JPG": baseline, "board.webp": lossy };
+  for (const [name, bytes] of Object.entries(files)) put(root, `PS/${name}`, bytes);
+  put(root, "project-ab12cd34/a.png", png());
+  for (const [name, bytes] of Object.entries(files)) {
+    const read = await readEvaluationImage(root, "PS", name);
+    if ("problem" in read) throw Error(`${name}: ${read.problem}`);
+    expect(Object.keys(read).sort()).toEqual([
+      "bytes",
+      "height",
+      "modifiedAt",
+      "size",
+      "type",
+      "width",
+    ]);
+    expect(Buffer.from(read.bytes).equals(bytes)).toBe(true);
+    expect([read.width, read.height, read.size]).toEqual([3, 2, bytes.length]);
+    const mtime = statSync(join(root, "PS", name)).mtimeMs;
+    expect(Math.abs(read.modifiedAt - mtime)).toBeLessThanOrEqual(1);
+    const text = JSON.stringify({ ...read, bytes: undefined });
+    expect(text).not.toContain(root);
+    expect(text).not.toContain("_hub");
+  }
+  const types = await Promise.all(
+    Object.keys(files).map(async (name) => {
+      const read = await readEvaluationImage(root, "PS", name);
+      return "type" in read ? read.type : read.problem;
+    }),
+  );
+  expect(types).toEqual(["png", "jpeg", "webp"]);
+  expect(await readEvaluationImage(root, "project-ab12cd34", "a.png")).toMatchObject({
+    type: "png",
+    width: 1,
+  });
+});
+
+test("the type comes from the bytes: a JPEG named .png reads as JPEG; an SVG named .png is not an image", async () => {
+  const root = hub();
+  put(root, "PS/photo.png", baseline);
+  put(root, "PS/logo.png", '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  put(root, "PS/page.webp", "<!doctype html><script>alert(1)</script>");
+  expect(await readEvaluationImage(root, "PS", "photo.png")).toMatchObject({ type: "jpeg" });
+  expect(await readEvaluationImage(root, "PS", "logo.png")).toEqual(notImage);
+  expect(await readEvaluationImage(root, "PS", "page.webp")).toEqual(notImage);
+});
+
+test("a symlink in _hub is refused and its target is never read", async () => {
+  const outside = temp();
+  const secret = put(outside, "secret.png", png());
+  const root = hub();
+  symlinkSync(secret, join(root, "PS", "shot.png"), "file");
+  symlinkSync(join(root, "PS", "missing.png"), join(root, "PS", "dangling.png"), "file");
+  expect(await readEvaluationImage(root, "PS", "shot.png")).toEqual(refused);
+  expect(await readEvaluationImage(root, "PS", "dangling.png")).toEqual(refused);
+});
+
+test("a project folder that is a link, or _hub itself as a link, is refused", async () => {
+  const outside = temp();
+  put(outside, "PS/shot.png", png());
+  put(outside, "shot.png", png());
+  const root = hub();
+  symlinkSync(outside, join(root, "OS"), "dir");
+  expect(await readEvaluationImage(root, "OS", "shot.png")).toEqual(refused);
+  const linked = join(temp(), "_hub");
+  symlinkSync(outside, linked, "dir");
+  expect(await readEvaluationImage(linked, "PS", "shot.png")).toEqual(refused);
+});
+
+test("a hard link and, off Windows, a FIFO are refused without hanging", async () => {
+  const outside = temp();
+  const secret = put(outside, "secret.png", png());
+  const root = hub();
+  linkSync(secret, join(root, "PS", "hard.png"));
+  expect(await readEvaluationImage(root, "PS", "hard.png")).toEqual(refused);
+  if (process.platform !== "win32") {
+    execFileSync("mkfifo", [join(root, "PS", "pipe.png")]);
+    expect(await readEvaluationImage(root, "PS", "pipe.png")).toEqual(refused);
+  }
+});
+
+// Junctions exist only on Windows. Elsewhere Node makes a plain symlink for
+// "junction", which the test above already covers, so this runs on Windows only.
+test.runIf(process.platform === "win32")(
+  "a junction to a folder outside _hub is refused (Windows only)",
+  async () => {
+    const outside = temp();
+    put(outside, "shot.png", png());
+    const root = hub();
+    symlinkSync(outside, join(root, "OS"), "junction");
+    expect(await readEvaluationImage(root, "OS", "shot.png")).toEqual(refused);
+    const linked = join(temp(), "_hub");
+    mkdirSync(join(outside, "PS"));
+    symlinkSync(outside, linked, "junction");
+    expect(await readEvaluationImage(linked, "PS", "shot.png")).toEqual(refused);
+  },
+);
+
+test("odd names are refused without reading, even when such a file exists", async () => {
+  const root = hub();
+  const odd = [".hidden.png", "shot\u202E.png", "x.svg"];
+  // Windows cannot create these names, so they are made elsewhere only.
+  if (process.platform !== "win32") odd.push("shot\u0007.png", "CON.png", "a:b.png");
+  for (const name of odd) put(root, `PS/${name}`, png());
+  put(root, "x.png", png());
+  for (const name of [...odd, "../x.png", "..", "PS.png/x.png"])
+    expect(await readEvaluationImage(root, "PS", name), JSON.stringify(name)).toEqual(refused);
+  // Refused before the disk is touched: the same names under a _hub that does not exist.
+  const missing = join(temp(), "missing", "_hub");
+  for (const name of odd) expect(await readEvaluationImage(missing, "PS", name)).toEqual(refused);
+  expect(await readEvaluationImage(missing, "PS", "shot.png")).toEqual(gone);
+});
+
+test("an invalid root or key throws", async () => {
+  const root = hub();
+  put(root, "PS/shot.png", png());
+  const base = dirname(root);
+  for (const bad of [
+    "_hub",
+    "relative/_hub",
+    base,
+    join(base, "hub"),
+    join(root, "PS"),
+    `${base}/x/../_hub`,
+    `${root}/`,
+  ])
+    await expect(readEvaluationImage(bad, "PS", "shot.png"), bad).rejects.toThrow();
+  for (const key of ["../PS", "PS/x", "ps", "", "..", "_hub"])
+    await expect(readEvaluationImage(root, key, "shot.png"), key).rejects.toThrow();
+  expect(await readEvaluationImage(root, "PS", "shot.png")).toMatchObject({ type: "png" });
+});
+
+test("too many bytes is refused from the size, before reading", async () => {
+  const root = hub();
+  const big = Buffer.concat([png(), Buffer.alloc(1024)]);
+  const path = put(root, "PS/big.png", big);
+  // Where permissions apply, the file cannot even be opened, so too-large can only come from its size.
+  if (process.platform !== "win32") chmodSync(path, 0);
+  expect(await readEvaluationImage(root, "PS", "big.png", { limits: { bytes: 1024 } })).toEqual(
+    tooLarge,
+  );
+  put(root, "PS/small.png", png());
+  expect(
+    await readEvaluationImage(root, "PS", "small.png", { limits: { bytes: 1024 } }),
+  ).toMatchObject({ type: "png" });
+});
+
+test("a 50,000 × 50,000 PNG on disk is too large; a truncated file is not an image", async () => {
+  const root = hub();
+  put(root, "PS/huge.png", claims(50_000, 50_000));
+  put(root, "PS/cut.png", png(3, 2).subarray(0, -1));
+  put(root, "PS/empty.png", "");
+  expect(await readEvaluationImage(root, "PS", "huge.png")).toEqual(tooLarge);
+  expect(await readEvaluationImage(root, "PS", "cut.png")).toEqual(notImage);
+  expect(await readEvaluationImage(root, "PS", "empty.png")).toEqual(notImage);
+});
+
+test("a missing _hub, project folder or file is gone; a folder named like an image is refused", async () => {
+  const root = hub();
+  mkdirSync(join(root, "PS", "folder.png"));
+  put(root, "OS", "a file where a project folder belongs");
+  expect(await readEvaluationImage(join(temp(), "_hub"), "PS", "shot.png")).toEqual(gone);
+  expect(await readEvaluationImage(root, "AB", "shot.png")).toEqual(gone);
+  expect(await readEvaluationImage(root, "PS", "shot.png")).toEqual(gone);
+  expect(await readEvaluationImage(root, "PS", "folder.png")).toEqual(refused);
+  expect(await readEvaluationImage(root, "OS", "shot.png")).toEqual(refused);
+  const file = join(temp(), "_hub");
+  writeFileSync(file, "not a folder");
+  expect(await readEvaluationImage(file, "PS", "shot.png")).toEqual(refused);
 });

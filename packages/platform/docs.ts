@@ -365,3 +365,6 @@ export async function readDoc(
     return { problem: code === "ENOENT" || code === "ENOTDIR" ? "gone" : "unavailable" };
   }
 }
+
+/** The link-refusing checks, shared with the evaluation image reader (B61). */
+export { key as fileKey, listing, plainFile, Refused, readStart, same };
