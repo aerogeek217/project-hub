@@ -474,7 +474,9 @@ afterEach(() => {
 });
 /** A temporary folder by its real path, since macOS keeps temp under a link. */
 function temp() {
-  const r = realpathSync(mkdtempSync(join(tmpdir(), "hub-evaluation-")));
+  // The native call gives Windows' long names (C:\Users\runneradmin, not RUNNER~1),
+  // as the sweep's own realpath does, so the overlap test compares like with like.
+  const r = realpathSync.native(mkdtempSync(join(tmpdir(), "hub-evaluation-")));
   roots.push(r);
   return r;
 }
