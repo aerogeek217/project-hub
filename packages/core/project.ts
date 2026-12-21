@@ -3,7 +3,7 @@ import type { Item } from "../contracts/work";
 import { type Area, bucket, reviewerName, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { moving, stateWords } from "./now";
-import { facts, isTop, shownUnder, tasksOf } from "./rollup";
+import { facts, isTop, type Rollup, rollUp, shownUnder, tasksOf } from "./rollup";
 import { blockedBy } from "./work";
 
 /**
@@ -88,14 +88,19 @@ export type InWorkRow = {
   /** Waiting on a person: the only amber state. */
   wait: boolean;
   heard: string | null;
+  /** Its agent tasks at any depth, listed with Show agent work on (B59). */
   tasks: Item[];
+  /** How many of them are done. */
   done: number;
+  /** The same tasks rolled up, shown whatever the switch says. */
+  rollup: Rollup;
 };
 
 /**
  * Top-level work in progress in one project: what agents hold and what linked
  * sessions that need you wait on, as Moving on Now shows it; then what other
- * linked sessions hold; then the rest in Doing or Review. Waiting on a person first.
+ * linked sessions hold; then the rest in Doing or Review. Waiting on a person
+ * first. Agent tasks are never rows; they roll up into the owner's work (B59).
  */
 export function inWork(
   p: Project,
@@ -109,13 +114,15 @@ export function inWork(
   const rows = new Map<string, InWorkRow>();
   const base = (item: Item) => {
     const tasks = tasksOf(p, item);
+    const rollup = rollUp(tasks, f.items);
     const key = f.keys.get(item.id);
     return {
       item,
       ...(key ? { key } : {}),
       area: areaOf.get(item.id) ?? null,
       tasks,
-      done: tasks.filter((t) => t.stage === "Done").length,
+      done: rollup.done,
+      rollup,
     };
   };
   for (const r of moving([p], now, new Map([[p.id, holds]])))
@@ -131,7 +138,7 @@ export function inWork(
   for (const h of holds) {
     const held = h.itemId ? f.items.get(h.itemId) : undefined;
     if (!held || held.stage === "Done") continue;
-    const top = shownUnder(held, f.items);
+    const top = shownUnder(held, f.items, f.agent);
     if (rows.has(top.id)) continue;
     rows.set(top.id, {
       ...base(top),
@@ -144,7 +151,7 @@ export function inWork(
     });
   }
   for (const item of f.items.values()) {
-    if (rows.has(item.id) || !isTop(item, f.items)) continue;
+    if (rows.has(item.id) || !isTop(item, f.items, f.agent)) continue;
     if (item.stage !== "Doing" && item.stage !== "Review") continue;
     const holder = item.worker ?? item.assignee;
     rows.set(item.id, {

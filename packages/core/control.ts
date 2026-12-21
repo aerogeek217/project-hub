@@ -3,6 +3,7 @@ import { type Item, type WorkInput, workFields } from "../contracts/work";
 import { counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
+import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
 /** An edit replaces every field, so start from the item's own (ADR 0033). */
@@ -21,9 +22,10 @@ const agentAssigned = (item: Item) => item.assignee?.kind === "Agent";
 
 export type Ready = { project: Project; item: Item; key?: string };
 /**
- * Items an agent could start now: To do in the Now or Next lane, accepted,
- * unblocked, with no worker, no live claim and no agent assignee. Projects
- * follow their priority; items keep Next up order within each project.
+ * Items an agent could start now: the owner's work, To do in the Now or Next
+ * lane, accepted, unblocked, with no worker, no live claim and no agent
+ * assignee. Agent tasks are never dispatched (B59). Projects follow their
+ * priority; items keep Next up order within each project.
  */
 export function readyToDispatch(
   projects: Project[],
@@ -36,12 +38,14 @@ export function readyToDispatch(
     .sort((a, b) => rank(a.priority) - rank(b.priority) || a.title.localeCompare(b.title));
   for (const p of sorted) {
     const { items } = workspace(p);
+    const agent = agentTasks(p);
     const order = new Map([...items.keys()].map((id, i) => [id, i]));
     const keys = itemKeys(p);
     const ready = [...items.values()]
       .filter(
         (i) =>
           counted(i) &&
+          !agent.has(i.id) &&
           i.suggestion !== "open" &&
           i.stage === "To do" &&
           (i.lane === "Now" || i.lane === "Next") &&
@@ -170,13 +174,16 @@ export type Lane = {
 /**
  * One lane per agent name from catalog work events and linked harness
  * sessions (ADR 0033). Read-only: derives everything and writes nothing.
- * Lanes with something running or waiting come first.
+ * Lanes with something running or waiting come first. Unless `agentWork`
+ * shows agent tasks, an agent's work on its tasks rolls up to the owner's
+ * work they count under, once per lane, and their events are left out (B59).
  */
 export function controlRoom(
   projects: Project[],
   holds: Map<string, SessionHold[]>,
   since: number,
   now = Date.now(),
+  o: { agentWork?: boolean } = {},
 ): Lane[] {
   const lanes = new Map<string, Lane>();
   const lane = (name: string) => {
@@ -198,6 +205,7 @@ export function controlRoom(
   };
   for (const p of projects) {
     const keys = itemKeys(p);
+    const hidden = o.agentWork ? new Set<string>() : agentTasks(p);
     const workers = new Map<string, string | null>();
     const assignees = new Map<string, string | null>();
     const sentBack = new Set<string>();
@@ -216,7 +224,7 @@ export function controlRoom(
         w.type === "comment" && typeof w.note === "string" && w.note.startsWith(changesRequested);
       if (back) sentBack.add(id);
       const at = Date.parse(h.at);
-      if (at < since) continue;
+      if (at < since || hidden.has(id)) continue;
       const base = { at: h.at, project: p, item: w.item, key: keys.get(id) };
       const note = "note" in w && typeof w.note === "string" ? w.note : undefined;
       if (assigned && assigned !== wasAssigned)
@@ -235,13 +243,19 @@ export function controlRoom(
       )
         lane(agent).events.push({ ...base, type: w.type, note });
     }
-    for (const item of workspace(p).items.values()) {
+    const { items } = workspace(p);
+    for (const item of items.values()) {
       if (item.stage === "Done" || item.suggestion === "dismissed") continue;
-      const agent = item.worker?.kind === "Agent" ? item.worker.name : null;
-      if (agent && live(item, now)) lane(agent).running.push(item);
-      else if (agent && item.stage === "Doing") lane(agent).stalled.push(item);
-      if (agent && waiting(item)) lane(agent).waiting++;
-      if (agent && sentBack.has(item.id)) lane(agent).failed++;
+      const name = item.worker?.kind === "Agent" ? item.worker.name : null;
+      // Work on a hidden agent task shows on the owner's work above it, and waits on nobody.
+      const task = hidden.has(item.id);
+      const shown = task ? ownerOf(item, items, hidden) : item;
+      const add = (list: Item[]) => list.some((i) => i.id === shown.id) || list.push(shown);
+      if (name && live(item, now)) add(lane(name).running);
+      else if (name && item.stage === "Doing") add(lane(name).stalled);
+      if (task) continue;
+      if (name && waiting(item)) lane(name).waiting++;
+      if (name && sentBack.has(item.id)) lane(name).failed++;
       if (item.assignee?.kind === "Agent" && item.stage === "To do" && !live(item, now))
         lane(item.assignee.name).queued++;
     }
@@ -254,7 +268,11 @@ export function controlRoom(
   const busy = (l: Lane) =>
     l.running.length + l.waiting + l.sessions.filter((s) => s.needsYou).length;
   const latest = (l: Lane) => l.events.at(-1)?.at ?? "";
-  for (const l of lanes.values()) l.events.sort((a, b) => a.at.localeCompare(b.at));
+  for (const l of lanes.values()) {
+    l.events.sort((a, b) => a.at.localeCompare(b.at));
+    // Owner work an agent still runs a task under is running, not stalled.
+    l.stalled = l.stalled.filter((i) => !l.running.some((r) => r.id === i.id));
+  }
   return [...lanes.values()]
     .filter(
       (l) =>

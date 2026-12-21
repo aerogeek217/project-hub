@@ -2,7 +2,8 @@ import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { bucket, counted } from "./focus";
 import { itemKeys } from "./keys";
-import { workspace } from "./work";
+import { agentTasks, ownerOf, perProject } from "./tiers";
+import { blockedBy, workspace } from "./work";
 
 /**
  * Per-project facts the Now page rolls up (B58). Pure: derived from the
@@ -20,15 +21,18 @@ export type Closed = {
   session?: string;
 };
 export type Facts = {
+  /** Every item, both tiers, so dependencies on hidden agent tasks still resolve. */
   items: Map<string, Item>;
   keys: Map<string, string>;
+  /** Agent tasks by ID (B59): left out of every count and list of the owner's work. */
+  agent: ReadonlySet<string>;
   /** Child items by parent ID. */
   children: Map<string, Item[]>;
   heard: Map<string, Heard>;
   closed: Map<string, Closed>;
   /** When each item was created and by whom: the creator it names, or the agent that wrote it. */
   created: Map<string, { at: string; by: string | null }>;
-  /** Open work an agent holds as its worker in Doing or Review. */
+  /** Open work an agent holds as its worker in Doing or Review, its own tasks included. */
   held: Item[];
   /** Open agent ideas waiting for the owner to accept or dismiss (ADR 0027). */
   ideas: Item[];
@@ -38,32 +42,21 @@ export type Facts = {
   landings: { item: Item; close: Closed; at: number }[];
 };
 
-/** A counted item whose parent is not counted work: it sits under an area or at the root. */
-export function isTop(item: Item, items: Map<string, Item>) {
-  if (!counted(item)) return false;
+const none: ReadonlySet<string> = new Set();
+/**
+ * Counted owner work whose parent is not counted work: it sits under an area
+ * or at the root. An agent task is never top-level work (B59).
+ */
+export function isTop(item: Item, items: Map<string, Item>, agent = none) {
+  if (!counted(item) || agent.has(item.id)) return false;
   const parent = item.parent ? items.get(item.parent) : undefined;
   return !parent || !counted(parent);
 }
 
-const cache = new WeakMap<Project, Facts>();
-/**
- * A reload gives every project a new object, so facts are also kept by ID and
- * a stamp of the history they came from. Revision alone could repeat after a
- * restore followed by new writes; the last entry's time tells those apart.
- */
-const byId = new Map<string, { stamp: string; value: Facts }>();
-const stampOf = (p: Project) =>
-  `${p.revision}:${p.history.length}:${p.history[p.history.length - 1]?.at ?? ""}`;
-export function facts(p: Project): Facts {
-  const hit = cache.get(p);
-  if (hit) return hit;
-  const stamp = stampOf(p);
-  const kept = byId.get(p.id);
-  if (kept?.stamp === stamp) {
-    cache.set(p, kept.value);
-    return kept.value;
-  }
+/** Cached per project object, and across a reload by ID and history stamp. */
+export const facts = perProject((p): Facts => {
   const { items } = workspace(p);
+  const agent = agentTasks(p);
   const byAgent = new Map<string, Heard>();
   const byAnyone = new Map<string, Heard>();
   const closed = new Map<string, Closed>();
@@ -109,7 +102,7 @@ export function facts(p: Project): Facts {
       (item.stage === "Doing" || item.stage === "Review")
     )
       held.push(item);
-    if (isTop(item, items) && bucket(item) !== "ideas") {
+    if (isTop(item, items, agent) && bucket(item) !== "ideas") {
       top.total++;
       if (item.stage === "Done") top.done++;
     }
@@ -117,13 +110,14 @@ export function facts(p: Project): Facts {
   const landings: Facts["landings"] = [];
   for (const [id, close] of closed) {
     const item = items.get(id);
-    if (item?.stage === "Done" && isTop(item, items))
+    if (item?.stage === "Done" && isTop(item, items, agent))
       landings.push({ item, close, at: Date.parse(close.at) });
   }
   landings.sort((a, b) => b.at - a.at);
-  const value: Facts = {
+  return {
     items,
     keys: itemKeys(p),
+    agent,
     children,
     heard,
     closed,
@@ -133,14 +127,11 @@ export function facts(p: Project): Facts {
     top,
     landings,
   };
-  cache.set(p, value);
-  byId.set(p.id, { stamp, value });
-  return value;
-}
+});
 
-/** Counted work under an item at any depth: its tasks, until B59 tells agent tasks apart. */
+/** Agent tasks under an item at any depth (B59): what its roll-up counts and Show agent work lists. */
 export function tasksOf(p: Project, item: Item) {
-  const { children } = facts(p);
+  const { children, agent } = facts(p);
   const out: Item[] = [];
   const seen = new Set([item.id]);
   const stack = [...(children.get(item.id) ?? [])];
@@ -148,17 +139,40 @@ export function tasksOf(p: Project, item: Item) {
     const next = stack.pop();
     if (!next || seen.has(next.id)) continue;
     seen.add(next.id);
-    if (counted(next)) out.push(next);
+    if (counted(next) && agent.has(next.id)) out.push(next);
     stack.push(...(children.get(next.id) ?? []));
   }
   return out;
 }
 
+/** How an item's agent tasks stand. Each task counts once: done, else blocked, else in work, else to do. */
+export type Rollup = { done: number; inWork: number; blocked: number; toDo: number; total: number };
+/**
+ * The roll-up of an owner item (B59, ADR 0044): its agent tasks at any depth,
+ * as done, in work (Doing or Review), blocked (open with open prerequisites,
+ * hidden tasks included), to do and total.
+ */
+export function rollupOf(p: Project, item: Item): Rollup {
+  return rollUp(tasksOf(p, item), facts(p).items);
+}
+/** Count tasks as a roll-up; `items` is every item, so a hidden prerequisite still blocks. */
+export function rollUp(tasks: Item[], items: Map<string, Item>): Rollup {
+  const r: Rollup = { done: 0, inWork: 0, blocked: 0, toDo: 0, total: 0 };
+  for (const task of tasks) {
+    r.total++;
+    if (task.stage === "Done") r.done++;
+    else if (blockedBy(task, items).length) r.blocked++;
+    else if (task.stage === "Doing" || task.stage === "Review") r.inWork++;
+    else r.toDo++;
+  }
+  return r;
+}
+
 /** The top-level work an item belongs to: itself, or its nearest counted ancestor at the top. */
-export function topOf(item: Item, items: Map<string, Item>) {
+export function topOf(item: Item, items: Map<string, Item>, agent = none) {
   let current = item;
   const seen = new Set<string>();
-  while (!isTop(current, items) && !seen.has(current.id)) {
+  while (!isTop(current, items, agent) && !seen.has(current.id)) {
     seen.add(current.id);
     const parent = current.parent ? items.get(current.parent) : undefined;
     if (!parent) break;
@@ -169,18 +183,20 @@ export function topOf(item: Item, items: Map<string, Item>) {
 
 /**
  * Where live work shows (B58): its top-level work while that is open; else its
- * nearest open ancestor, as when the owner closed the issue while an agent still
- * works on a task under it; else the item itself, as in a parent cycle.
+ * nearest open owner work above it, as when the owner closed the issue while an
+ * agent still works on a task under it; else the owner's work it counts under,
+ * so an agent task never stands alone (B59); else the item itself, as in a
+ * parent cycle.
  */
-export function shownUnder(item: Item, items: Map<string, Item>) {
-  const top = topOf(item, items);
-  if (top.stage !== "Done" && isTop(top, items)) return top;
+export function shownUnder(item: Item, items: Map<string, Item>, agent = none) {
+  const top = topOf(item, items, agent);
+  if (top.stage !== "Done" && isTop(top, items, agent)) return top;
   const seen = new Set([item.id]);
   let parent = item.parent ? items.get(item.parent) : undefined;
   while (parent && !seen.has(parent.id)) {
-    if (counted(parent) && parent.stage !== "Done") return parent;
+    if (counted(parent) && !agent.has(parent.id) && parent.stage !== "Done") return parent;
     seen.add(parent.id);
     parent = parent.parent ? items.get(parent.parent) : undefined;
   }
-  return item;
+  return ownerOf(item, items, agent);
 }

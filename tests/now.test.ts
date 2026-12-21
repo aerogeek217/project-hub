@@ -252,16 +252,18 @@ test("work states: waiting, working until 10 quiet minutes, lapsed and a person'
   expect(workState(b.item(todo), undefined, ms(0))).toBeNull();
 });
 
-test("moving rolls tasks up into top-level work, waiting first, with agent and session (B58)", () => {
+test("moving rolls agent tasks up into top-level work, waiting first, with agent and session (B58, B59)", () => {
   const b = new Build("Synth");
-  const epic = b.add({ kind: "Epic", title: "Filter" });
-  const issue = b.add({ title: "Tune resonance", parent: epic });
-  const task = b.add({ kind: "Subtask", title: "Measure", parent: issue });
-  b.add({ kind: "Subtask", title: "Sketch", parent: issue, stage: "Done" });
-  const solo = b.add({ title: "Write docs" });
-  const quiet = b.add({ title: "Pick knobs" });
   const builder = { client: "g1/s1", by: "Builder" };
   const writer = { client: "g2/s2", by: "Writer" };
+  const epic = b.add({ kind: "Epic", title: "Filter" });
+  const issue = b.add({ title: "Tune resonance", parent: epic });
+  // The agent's own tasks roll up; the owner's subtask is the owner's work, not a task.
+  const task = b.add({ kind: "Subtask", title: "Measure", parent: issue }, builder);
+  b.add({ kind: "Subtask", title: "Sketch", parent: issue, stage: "Done" }, builder);
+  b.add({ kind: "Subtask", title: "Order parts", parent: issue });
+  const solo = b.add({ title: "Write docs" });
+  const quiet = b.add({ title: "Pick knobs" });
   // The agent holds the task, not the issue: the issue is what moves.
   b.run({ type: "claim", id: task, worker: agent("Builder") }, { ...builder, min: 0 });
   b.run({ type: "claim", id: solo, worker: agent("Writer") }, { ...writer, min: 1 });
@@ -279,10 +281,18 @@ test("moving rolls tasks up into top-level work, waiting first, with agent and s
       .sort(),
   ).toEqual(["Measure", "Sketch"]);
   const rows = moving([b.p], ms(5));
+  const none = { done: 0, inWork: 0, blocked: 0, toDo: 0, total: 0 };
   expect(rows.map((r) => [r.key, r.item.title, r.agent, r.session, r.state, r.tasks])).toEqual([
-    ["SY-5", "Write docs", "Writer", "s2", "waiting", { done: 0, total: 0 }],
-    ["SY-2", "Tune resonance", "Builder", "s1", "working", { done: 1, total: 2 }],
-    ["SY-6", "Pick knobs", "Builder", "s1", "quiet", { done: 0, total: 0 }],
+    ["SY-6", "Write docs", "Writer", "s2", "waiting", none],
+    [
+      "SY-2",
+      "Tune resonance",
+      "Builder",
+      "s1",
+      "working",
+      { done: 1, inWork: 1, blocked: 0, toDo: 0, total: 2 },
+    ],
+    ["SY-7", "Pick knobs", "Builder", "s1", "quiet", none],
   ]);
   expect(rows[1]?.heard).toBe(at(0).toISOString());
   expect(agentCounts(rows)).toEqual({ working: 1, waiting: 1, quiet: 1, lapsed: 0 });
@@ -506,13 +516,13 @@ test("project page: in work lists agent, session and owner work with tasks, wait
   const tuneRow = rows.find((r) => r.item.id === tune);
   expect(tuneRow?.session).toBe("s1");
   expect(tuneRow?.heard).toBe(at(0).toISOString());
-  expect(tuneRow?.tasks.map((t) => [t.title, madeBy(b.p, t)])).toEqual(
-    expect.arrayContaining([
-      ["Measure", "you"],
-      ["Log readings", "Builder"],
-    ]),
-  );
+  // Only the agent's own task is a task; the owner's subtask the agent works on is not (B59).
+  expect(tuneRow?.tasks.map((t) => [t.title, madeBy(b.p, t)])).toEqual([
+    ["Log readings", "Builder"],
+  ]);
+  expect(madeBy(b.p, b.item(measure))).toBe("you");
   expect(tuneRow?.done).toBe(0);
+  expect(tuneRow?.rollup).toEqual({ done: 0, inWork: 0, blocked: 0, toDo: 1, total: 1 });
   // Work nobody has started is not in work.
   expect(rows.some((r) => r.item.id === idle)).toBe(false);
   // A session that needs you on work an agent already holds turns that row amber.
@@ -536,9 +546,10 @@ test("live agent work shows when its issue is closed or its parents loop (B58)",
   // The owner closes the issue while the agent still works under it.
   b.edit(issue, { stage: "Done" }, { min: 1 });
   const rows = moving([b.p], ms(2));
-  // The nearest open work under the closed issue carries it.
-  expect(rows.map((r) => [r.key, r.item.title, r.agent, r.state, r.tasks])).toEqual([
-    ["SY-3", "Measure", "Builder", "working", { done: 0, total: 1 }],
+  // The nearest open work under the closed issue carries it. These are the owner's
+  // subtasks, so there are no agent tasks to roll up (B59).
+  expect(rows.map((r) => [r.key, r.item.title, r.agent, r.state, r.tasks.total])).toEqual([
+    ["SY-3", "Measure", "Builder", "working", 0],
   ]);
   expect(agentsWorking(rows)).toBe(1);
   const data = focus(b.p, rank, at(2));

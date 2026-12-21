@@ -3595,14 +3595,16 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
   // a lapsed claim, work an agent closed today, an agent idea and planned work.
   const filter = item("Filter sweep");
   const tune = item("Tune resonance", { lane: "Next" });
-  const measure = item("Measure", { kind: "Subtask", parent: tune.id });
+  // Builder's own task under the owner's issue rolls up into it (B59).
+  const measure = item("Measure", { kind: "Subtask", parent: tune.id, creator: builder });
   const jack = item("Wire jack");
   const topology = item("Pick topology");
   const idea = item("Ladder variant", { lane: "Later", suggestion: "open", creator: planner });
   const demo = item("Record demo");
   let synth = make("Synth");
-  for (const i of [filter, tune, measure, jack, topology])
-    synth = add(synth, { type: "create", item: i }, -300);
+  for (const i of [filter, tune]) synth = add(synth, { type: "create", item: i }, -300);
+  synth = add(synth, { type: "create", item: measure }, -300, asBuilder);
+  for (const i of [jack, topology]) synth = add(synth, { type: "create", item: i }, -300);
   synth = add(synth, { type: "create", item: idea }, -30, { agent: "Planner" });
   synth = add(synth, { type: "create", item: demo }, -300);
   const lease = (minutes: number) => ({ client: "g1/s1", until: iso(minutes) });
@@ -3928,7 +3930,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(detail).toBeVisible();
   // Open in All work, then Back returns to the chosen chip's detail.
   await detail.getByRole("button", { name: "Open in All work" }).click();
-  await expect(d.getByRole("link", { name: "All work (9)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (8)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -3946,7 +3948,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const work = d.getByRole("region", { name: "In work" });
   await expect(work.locator(".inwork-row")).toHaveText([
     /SY-2 Filter sweep.*Sound.*Builder \(agent\).*session s1.*No tasks.*Heard 10 min ago.*Waiting on you/s,
-    /SY-3 Tune resonance.*Sound.*Builder \(agent\).*session s1.*0 of 2 tasks done.*Heard 3 min ago.*Working/s,
+    /SY-3 Tune resonance.*Sound.*Builder \(agent\).*session s1.*0 of 1 tasks done.*Heard 3 min ago.*Working/s,
     /SY-7 Paint case.*Other.*Sam.*No tasks.*In work/s,
   ]);
   // Show agent work is off by default and stays as set for the session.
@@ -3956,10 +3958,9 @@ test("the project page shows what needs you here, its areas, what is in work and
   await toggle.check();
   await expect(
     work.getByRole("list", { name: "Tasks under Tune resonance" }).locator("li"),
-  ).toHaveText([
-    /SY-10.*Measure.*made by Builder.*In work/,
-    /SY-4.*Log readings.*made by you.*To do/,
-  ]);
+  ).toHaveText([/SY-10.*Measure.*made by Builder.*In work/]);
+  // Log readings is the owner's own subtask, not an agent task (B59).
+  await expect(work).not.toContainText("Log readings");
   await d.getByRole("button", { name: "Back", exact: true }).click();
   await openFromNow(page, "Synth");
   await expect(work.getByRole("checkbox", { name: "Show agent work" })).toBeChecked();
@@ -3971,7 +3972,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const links = d.getByRole("navigation", { name: "More about this project" });
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
-    "All work (9)",
+    "All work (8)",
     "History",
     "Details and locations",
   ]);

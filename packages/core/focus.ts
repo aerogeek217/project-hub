@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
+import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
 /** Area key for items with no epic ancestor. */
@@ -26,6 +27,7 @@ export type Area = {
   id: string;
   title: string;
   epic: Item | null;
+  /** The owner's work in the area; agent tasks roll up into it (B59). */
   items: Item[];
   counts: Record<Bucket, number>;
   blocked: number;
@@ -91,9 +93,21 @@ function blocked(item: Item, items: Map<string, Item>) {
   return item.stage !== "Done" && blockedBy(item, items).length > 0;
 }
 
-function holder(list: Item[], now: Date, holds: SessionHold[]): Holder | null {
+/**
+ * Who holds an area's work now. `tasks` are the area's agent tasks: an agent
+ * at work on one, or a session linked to one, shows on the owner's work it
+ * counts under (`lift`), and never waits on you (B59).
+ */
+function holder(
+  list: Item[],
+  tasks: Item[],
+  now: Date,
+  holds: SessionHold[],
+  lift: (item: Item) => Item,
+): Holder | null {
   // A linked session is the current holder; amber only for a reported wait (ADR 0028).
   const open = new Map(list.filter((i) => i.stage !== "Done").map((i) => [i.id, i]));
+  for (const t of tasks) if (t.stage !== "Done") open.set(t.id, lift(t));
   const mine = holds.filter((h) => h.itemId && open.has(h.itemId));
   const session = mine.find((h) => h.needsYou) ?? mine[0];
   const sessionItem = session?.itemId ? open.get(session.itemId) : undefined;
@@ -111,17 +125,19 @@ function holder(list: Item[], now: Date, holds: SessionHold[]): Holder | null {
     };
   if (session && sessionItem)
     return { item: sessionItem, who: asAgent(session), waiting: false, session };
-  if (!active.length) return null;
+  const working = [...active, ...tasks.filter((t) => bucket(t) === "inWork")];
+  if (!working.length) return null;
   const live = (i: Item) => !!i.lease && Date.parse(i.lease.until) > now.getTime();
   const pick =
-    active.filter(live).sort((a, b) => b.revision - a.revision)[0] ??
-    active.slice().sort((a, b) => b.revision - a.revision)[0];
-  return pick ? { item: pick, who: pick.worker, waiting: false } : null;
+    working.filter(live).sort((a, b) => b.revision - a.revision)[0] ??
+    working.slice().sort((a, b) => b.revision - a.revision)[0];
+  return pick ? { item: lift(pick), who: pick.worker, waiting: false } : null;
 }
 
 /**
  * Read projection behind the project page and Plan. Pure: derives everything from the
- * project's work events, adds no fields and writes nothing.
+ * project's work events, adds no fields and writes nothing. Counts, areas, Next up
+ * and ideas hold the owner's work only; agent tasks never appear (B59).
  * `rank` orders priority IDs, lower first, and receives the project's
  * priority for items that inherit it.
  */
@@ -132,6 +148,7 @@ export function focus(
   holds: SessionHold[] = [],
 ): Focus {
   const { items } = workspace(p);
+  const agent = agentTasks(p);
   const order = new Map([...items.keys()].map((id, i) => [id, i]));
   const areas = new Map<string, Area>();
   const make = (id: string, epic: Item | null): Area => ({
@@ -144,9 +161,10 @@ export function focus(
     current: null,
   });
   for (const item of items.values())
-    if (item.kind === "Epic" && areaOf(item, items) === item.id)
+    if (item.kind === "Epic" && !agent.has(item.id) && areaOf(item, items) === item.id)
       areas.set(item.id, make(item.id, item));
-  const work = [...items.values()].filter(counted);
+  const all = [...items.values()].filter(counted);
+  const work = all.filter((i) => !agent.has(i.id));
   for (const item of work) {
     const id = areaOf(item, items);
     let area = areas.get(id);
@@ -158,7 +176,17 @@ export function focus(
     area.counts[bucket(item)]++;
     if (blocked(item, items)) area.blocked++;
   }
-  for (const area of areas.values()) area.current = holder(area.items, now, holds);
+  const tasks = new Map<string, Item[]>();
+  for (const task of all) {
+    if (!agent.has(task.id)) continue;
+    const id = areaOf(task, items);
+    const list = tasks.get(id) ?? [];
+    list.push(task);
+    tasks.set(id, list);
+  }
+  const lift = (i: Item) => ownerOf(i, items, agent);
+  for (const area of areas.values())
+    area.current = holder(area.items, tasks.get(area.id) ?? [], now, holds, lift);
   const other = areas.get(otherArea);
   areas.delete(otherArea);
   const list = [...areas.values()];

@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { waiting } from "./focus";
 import { itemKeys } from "./keys";
+import { agentTasks } from "./tiers";
 import { revisit, workspace } from "./work";
 
 /** What the owner inbox lists besides held agent requests (ADR 0032). */
@@ -20,7 +21,9 @@ export type OwnerRow = {
 
 /**
  * Reviews waiting on a person, open work handed to a person, and projects whose
- * revisit is due or overdue, oldest first within each kind.
+ * revisit is due or overdue, oldest first within each kind. An agent task never
+ * waits for the owner's review, but one handed to a person still asks a human
+ * (B59).
  */
 export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
   const reviews: OwnerRow[] = [];
@@ -46,6 +49,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
       });
     }
     const { items } = workspace(p);
+    const agent = agentTasks(p);
     for (const item of items.values()) {
       if (item.suggestion === "dismissed" || item.stage === "Done") continue;
       const event = last.get(item.id);
@@ -56,7 +60,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
         key: keys.get(item.id),
         since: event?.at ?? null,
       };
-      if (waiting(item))
+      if (waiting(item) && !agent.has(item.id))
         reviews.push({
           ...base,
           kind: "review",

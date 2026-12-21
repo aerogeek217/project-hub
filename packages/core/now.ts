@@ -7,8 +7,9 @@ import { type OwnerRow, ownerRows } from "./attention";
 import { waiting } from "./focus";
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { author, holderSession } from "./index";
-import { facts, type Heard, shownUnder, tasksOf } from "./rollup";
+import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
 import { portfolioRow } from "./table";
+import { ownerOf } from "./tiers";
 import { localDay } from "./work";
 
 /**
@@ -84,7 +85,11 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     .filter((r) => r.presence.needsYou)
     .map((r) => {
       const p = r.link ? byId.get(r.link.projectId) : undefined;
-      const key = p && r.link?.itemId ? facts(p).keys.get(r.link.itemId) : undefined;
+      const f = p ? facts(p) : undefined;
+      // A session linked to an agent task names the owner's work it counts under (B59).
+      const linked = r.link?.itemId ? f?.items.get(r.link.itemId) : undefined;
+      const itemId = f && linked ? ownerOf(linked, f.items, f.agent).id : r.link?.itemId;
+      const key = itemId ? f?.keys.get(itemId) : undefined;
       return {
         kind: "session",
         id: `session:${r.session.id}`,
@@ -92,7 +97,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
         ...(key ? { key } : {}),
         projectId: p?.id ?? null,
         project: p?.title ?? null,
-        ...(r.link?.itemId ? { itemId: r.link.itemId } : {}),
+        ...(itemId ? { itemId } : {}),
         line: firstLine(r.session.waitingText) || r.presence.text,
         who: r.harness,
         since: r.session.statusSince,
@@ -207,11 +212,17 @@ const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.
  * Review waits on you. An agent with a live claim is working while it was
  * heard from in the last 10 minutes and quiet after that; its claim has lapsed
  * once the lease ends with the item still in Doing. A person in Doing holds it.
+ * An agent's own `task` in Review waits on nobody: it is still the agent's work (B59).
  */
-export function workState(item: Item, heard: Heard | undefined, now: number): WorkState | null {
+export function workState(
+  item: Item,
+  heard: Heard | undefined,
+  now: number,
+  task = false,
+): WorkState | null {
   if (item.stage === "Done" || item.suggestion === "dismissed") return null;
-  if (waiting(item)) return "waiting";
-  if (item.stage !== "Doing") return null;
+  if (!task && waiting(item)) return "waiting";
+  if (item.stage !== "Doing" && !(task && item.stage === "Review")) return null;
   if (item.worker?.kind === "Agent") {
     if (!live(item, now)) return "lapsed";
     const last = heard ? Date.parse(heard.at) : Number.NEGATIVE_INFINITY;
@@ -236,11 +247,12 @@ export type MovingRow = {
   text?: string;
   /** When the agent was last heard from on this work. */
   heard: string | null;
-  tasks: { done: number; total: number };
+  /** Its agent tasks, rolled up (B59). */
+  tasks: Rollup;
 };
 const statePriority: AgentState[] = ["waiting", "working", "quiet", "lapsed"];
 /**
- * Work agents hold, the work itself or a task under it, with tasks rolled up.
+ * Work agents hold, the work itself or a task under it, with agent tasks rolled up.
  * The row takes the most active state among what agents hold: waiting, then
  * working, quiet and lapsed. Work in Review waits on you whoever holds its
  * tasks. A linked harness session that needs you makes its work wait too, and
@@ -260,7 +272,7 @@ export function moving(
     if (!f.held.length && !linked.some((h) => h.needsYou)) continue;
     const groups = new Map<string, { held: Item[]; waits: SessionHold[] }>();
     const group = (item: Item) => {
-      const id = shownUnder(item, f.items).id;
+      const id = shownUnder(item, f.items, f.agent).id;
       const found = groups.get(id) ?? { held: [], waits: [] };
       groups.set(id, found);
       return found;
@@ -275,7 +287,12 @@ export function moving(
       if (!under) continue;
       const states = held.map((item) => ({
         item,
-        state: workState(item, f.heard.get(item.id), now) as AgentState | null,
+        state: workState(
+          item,
+          f.heard.get(item.id),
+          now,
+          f.agent.has(item.id),
+        ) as AgentState | null,
       }));
       const lead = statePriority
         .map((s) => states.find((x) => x.state === s))
@@ -288,7 +305,6 @@ export function moving(
         .sort()
         .at(-1);
       const lease = lead?.item.lease;
-      const tasks = tasksOf(p, under);
       const key = f.keys.get(under.id);
       const agent = lead?.item.worker?.name ?? wait?.name ?? null;
       rows.push({
@@ -304,7 +320,7 @@ export function moving(
         // The session's words, naming it when the row names an agent's claim instead.
         ...(wait ? { text: wait.name === agent ? wait.text : `${wait.text} · ${wait.name}` } : {}),
         heard: heard ?? null,
-        tasks: { done: tasks.filter((t) => t.stage === "Done").length, total: tasks.length },
+        tasks: rollupOf(p, under),
       });
     }
   }
