@@ -5,8 +5,11 @@ import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { expect, test } from "vitest";
 import { inputs, Sessions } from "../apps/desktop/agents";
+import type { Project } from "../packages/contracts";
 import { dispatch } from "../packages/core/clients";
 import { dispatchAction } from "../packages/core/control";
+import { isAgentTask } from "../packages/core/tiers";
+import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 
@@ -140,7 +143,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(15);
+        expect(rows[1].result.tools).toHaveLength(16);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {
@@ -177,7 +180,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           items: [{ id }],
         });
         expect(await run(read.secret, "standard", {})).toMatchObject({
-          standard: expect.stringContaining("Only the owner marks Done"),
+          standard: expect.stringContaining("Only the owner marks an issue Done"),
         });
         // Dispatch (ADR 0033): the owner assigns the item to the write grant by name;
         // only that agent's queue lists it, and the queue is read-only.
@@ -262,31 +265,261 @@ test("harness issue standard requires scope, acceptance, claim and review eviden
     expect(call("issue", issue, false)).toMatchObject({ reason: "forbidden" });
     expect(call("issue", { ...issue, acceptance: " " })).toMatchObject({ reason: "invalid" });
     const id = crypto.randomUUID();
-    expect(call("issue", issue, true, id)).toMatchObject({ id, revision: 2 });
-    expect(call("issue", issue, true, id)).toMatchObject({ id, revision: 2 });
+    // An agent's issue waits in the owner's triage (B59).
+    const filed = { id, revision: 2, stage: "To do", suggestion: "open" };
+    expect(call("issue", issue, true, id)).toMatchObject(filed);
+    expect(call("issue", issue, true, id)).toMatchObject(filed);
     expect(call("inspect", { id }, false)).toMatchObject({ reason: "forbidden" });
     expect(call("inspect", { id })).toMatchObject({
       description: expect.stringContaining(issue.acceptance),
+      tier: "owner",
     });
-    expect(call("claim", { id, expectedRevision: 2 })).toMatchObject({ revision: 3 });
-    expect(call("review", { id, expectedRevision: 3, note: "done" })).toMatchObject({
+    db.work(
+      {
+        projectId: project.id,
+        requestId: crypto.randomUUID(),
+        expectedRevision: 2,
+        action: { type: "accept", id },
+      },
+      "owner",
+    );
+    expect(call("claim", { id, expectedRevision: 3 })).toMatchObject({
+      revision: 4,
+      stage: "Doing",
+    });
+    expect(call("review", { id, expectedRevision: 4, note: "done" })).toMatchObject({
       reason: "invalid",
     });
     expect(
       call("review", {
         id,
-        expectedRevision: 3,
+        expectedRevision: 4,
         note: "Measured",
         evidence: "Report 42",
         verification: "Both values checked",
         remaining: "None",
       }),
-    ).toMatchObject({ revision: 4 });
+    ).toMatchObject({ revision: 5, stage: "Review" });
     expect(db.get(project.id)?.history.at(-1)?.work).toMatchObject({
       item: { stage: "Review" },
       note: expect.stringContaining("Report 42"),
     });
   } finally {
+    db.close();
+  }
+});
+
+test("an agent splits the issue it holds into tasks and closes them with review (B59)", async () => {
+  const db = await openCatalog(":memory:");
+  try {
+    const save = (title: string, key: string) =>
+      db.save({
+        version: 2,
+        requestId: crypto.randomUUID(),
+        expectedRevision: 0,
+        fields: { title, key },
+      });
+    const p = save("Pocket Synth", "PS");
+    const elsewhere = save("Lamp", "LA");
+    const revision = () => db.get(p.id)?.revision ?? 0;
+    const owner = (action: Record<string, unknown>, projectId = p.id) => {
+      const requestId = crypto.randomUUID();
+      const expectedRevision = db.get(projectId)?.revision ?? 0;
+      db.work({ projectId, requestId, expectedRevision, action }, "owner");
+      return requestId;
+    };
+    const issue = owner({ type: "create", fields: { kind: "Issue", title: "Tune", lane: "Next" } });
+    const epic = owner({ type: "create", fields: { kind: "Epic", title: "Sound" } });
+    const marker = owner({ type: "create", fields: { kind: "Milestone", title: "v1" } });
+    const done = owner({ type: "create", fields: { kind: "Issue", title: "Old", stage: "Done" } });
+    owner({ type: "create", fields: { kind: "Issue", title: "Lamp work" } }, elsewhere.id);
+    // Two sessions on one grant hold their own claims (ADR 0043).
+    const call = (
+      session: string,
+      operation: string,
+      payload: Record<string, unknown>,
+      o: { requestId?: string; write?: boolean } = {},
+    ) =>
+      dispatch(
+        db,
+        { client: `g1/${session}`, projectId: p.id, write: o.write ?? true, name: "Builder" },
+        { schemaVersion: 1, requestId: o.requestId ?? crypto.randomUUID(), operation, payload },
+      ) as Record<string, unknown>;
+    const idea = call("s1", "idea", { expectedRevision: revision(), title: "Notch" }).id;
+    const task = (session: string, parent: unknown, title: string, requestId?: string) =>
+      call(session, "task", { expectedRevision: revision(), parent, title }, { requestId });
+    const review = (session: string, id: unknown) =>
+      call(session, "review", {
+        id,
+        expectedRevision: revision(),
+        note: "Measured",
+        evidence: "Width 42 mm",
+        verification: "Calipers",
+        remaining: "None",
+      });
+    const item = (id: unknown) => workspace(db.get(p.id) as Project).items.get(String(id));
+
+    // Denied: a read grant, no claim, another session's claim and work that takes no tasks.
+    expect(
+      call(
+        "s1",
+        "task",
+        { expectedRevision: revision(), parent: "PS-1", title: "x" },
+        { write: false },
+      ),
+    ).toMatchObject({ ok: false, reason: "forbidden" });
+    expect(task("s1", "PS-1", "Measure")).toMatchObject({ ok: false, reason: "expired" });
+    expect(call("s1", "claim", { id: "PS-1", expectedRevision: revision() })).toMatchObject({
+      ok: true,
+      stage: "Doing",
+    });
+    expect(task("s2", "PS-1", "Measure")).toMatchObject({ ok: false, reason: "claimed" });
+    for (const parent of [epic, marker, done, idea])
+      expect(task("s1", parent, "Measure")).toMatchObject({ ok: false, reason: "invalid" });
+    expect(task("s1", "LA-1", "Measure")).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(task("s1", crypto.randomUUID(), "Measure")).toMatchObject({ reason: "unavailable" });
+
+    // A task goes under the held issue, in its lane and To do, and it is the agent's.
+    const first = crypto.randomUUID();
+    const made = task("s1", "PS-1", "Measure", first);
+    expect(made).toEqual({
+      ok: true,
+      requestId: first,
+      id: first,
+      key: "PS-6",
+      revision: revision(),
+      stage: "To do",
+      parent: "PS-1",
+    });
+    expect(item(first)).toMatchObject({
+      kind: "Subtask",
+      parent: issue,
+      lane: "Next",
+      stage: "To do",
+      creator: { kind: "Agent", name: "Builder" },
+    });
+    expect(isAgentTask(db.get(p.id) as Project, first)).toBe(true);
+    // Under a task, the claim on the issue above it covers it.
+    const nested = task("s1", "PS-6", "Log").id;
+    const probe = task("s1", issue, "Probe").id;
+    expect(item(nested)).toMatchObject({ parent: first });
+
+    // Listing and inspecting give each item's tier and parent, and an issue's tasks.
+    const rows = call("s2", "list", {}).items as Record<string, unknown>[];
+    expect(rows.map((r) => [r.key, r.tier, r.parent])).toEqual([
+      ["PS-1", "owner", null],
+      ["PS-2", "owner", null],
+      ["PS-3", "owner", null],
+      ["PS-4", "owner", null],
+      ["PS-5", "owner", null],
+      ["PS-6", "agent", "PS-1"],
+      ["PS-7", "agent", "PS-6"],
+      ["PS-8", "agent", "PS-1"],
+    ]);
+    expect(call("s2", "inspect", { id: "PS-1" })).toMatchObject({
+      tier: "owner",
+      parent: null,
+      tasks: [
+        { key: "PS-6", title: "Measure", stage: "To do" },
+        { key: "PS-7", title: "Log", stage: "To do" },
+        { key: "PS-8", title: "Probe", stage: "To do" },
+      ],
+      rollup: { done: 0, inWork: 0, blocked: 0, toDo: 3, total: 3 },
+    });
+    expect(call("s2", "inspect", { id: "PS-7" })).toMatchObject({
+      tier: "agent",
+      parent: "PS-6",
+      tasks: [],
+    });
+
+    // Review closes a task at once from the claim on its issue, keeping the evidence.
+    expect(review("s1", "PS-7")).toMatchObject({
+      ok: true,
+      key: "PS-7",
+      stage: "Done",
+      claimedUntil: null,
+    });
+    expect(db.get(p.id)?.history.at(-1)?.work).toMatchObject({
+      type: "review",
+      item: { id: nested, stage: "Done", lease: null },
+      note: expect.stringContaining("Width 42 mm"),
+    });
+    // Another session's claim on a task keeps it from the issue's holder.
+    expect(call("s2", "claim", { id: probe, expectedRevision: revision() })).toMatchObject({
+      ok: true,
+    });
+    expect(review("s1", probe)).toMatchObject({ ok: false, reason: "claimed" });
+    expect(review("s2", probe)).toMatchObject({ ok: true, stage: "Done", claimedUntil: null });
+    expect(call("s2", "inspect", { id: "PS-1" })).toMatchObject({
+      rollup: { done: 2, inWork: 0, blocked: 0, toDo: 1, total: 3 },
+    });
+    // The issue itself still goes to Review and waits on the owner.
+    const sent = review("s1", "PS-1");
+    expect(sent).toMatchObject({ ok: true, stage: "Review", claimedUntil: expect.any(String) });
+    expect(call("s1", "release", { id: "PS-1", expectedRevision: revision() })).toMatchObject({
+      ok: true,
+      stage: "Review",
+    });
+    // With no claim left, a task can be neither added nor closed, but a retry of one made
+    // returns the first result.
+    expect(review("s1", first)).toMatchObject({ ok: false, reason: "expired" });
+    expect(task("s1", "PS-1", "Late")).toMatchObject({ ok: false, reason: "expired" });
+    expect(task("s1", "PS-1", "Measure", first)).toEqual(made);
+    expect(task("s1", "PS-1", "Other", first)).toMatchObject({
+      ok: false,
+      reason: "conflict",
+      cause: "replayed",
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test("a paused agent cannot add a task (B59)", async () => {
+  const db = await openCatalog(":memory:");
+  const sessions = new Sessions(db, () => {
+    throw Error("unexpected");
+  });
+  try {
+    const p = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Pocket Synth", key: "PS" },
+    });
+    const id = crypto.randomUUID();
+    db.work(
+      {
+        projectId: p.id,
+        requestId: id,
+        expectedRevision: 1,
+        action: { type: "create", fields: { kind: "Issue", title: "Tune" } },
+      },
+      "owner",
+    );
+    const grant = await sessions.open({
+      type: "grant",
+      name: "Builder",
+      projectId: p.id,
+      write: true,
+    });
+    const call = (operation: string, payload: Record<string, unknown>) =>
+      callOwner(grant.secret, {
+        schemaVersion: 1,
+        requestId: crypto.randomUUID(),
+        operation,
+        payload,
+        session: "s1",
+      });
+    expect(await call("claim", { id, expectedRevision: 2 })).toMatchObject({ ok: true });
+    const add = { expectedRevision: 3, parent: "PS-1", title: "Measure" };
+    sessions.pause(true);
+    expect(await call("task", add)).toMatchObject({ ok: false, reason: "paused" });
+    expect(sessions.status().events[0]).toMatchObject({ action: "task", status: "Paused" });
+    sessions.pause(false);
+    expect(await call("task", add)).toMatchObject({ ok: true, key: "PS-2", parent: "PS-1" });
+  } finally {
+    sessions.close();
     db.close();
   }
 });

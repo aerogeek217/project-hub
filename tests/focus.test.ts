@@ -213,7 +213,7 @@ test("quick add checks the revision and leaves a stale project unchanged", () =>
   expect(focus(p, rank, now).ideas.map((i) => i.title)).not.toContain("Late idea");
 });
 
-test("an agent issue through an existing write grant appears in Focus", async () => {
+test("an agent issue through an existing write grant waits in triage, then counts (B59)", async () => {
   const db = await openCatalog(":memory:");
   try {
     const p = db.save({
@@ -240,7 +240,19 @@ test("an agent issue through an existing write grant appears in Focus", async ()
     if (!current) throw Error("missing project");
     const f = focus(current, rank, now);
     expect(f.areas.map((a) => a.id)).toEqual([otherArea]);
-    expect(f.nextUp.map((i) => i.title)).toEqual(["Check limits"]);
+    expect(f.suggestions.map((i) => i.title)).toEqual(["Check limits"]);
+    expect(f.nextUp).toEqual([]);
+    // Once the owner accepts it, it is planned work in Next up.
+    const accepted = db.work(
+      {
+        projectId: p.id,
+        requestId: crypto.randomUUID(),
+        expectedRevision: current.revision,
+        action: { type: "accept", id: f.suggestions[0]?.id },
+      },
+      "owner",
+    );
+    expect(focus(accepted, rank, now).nextUp.map((i) => i.title)).toEqual(["Check limits"]);
   } finally {
     db.close();
   }

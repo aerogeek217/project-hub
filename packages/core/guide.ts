@@ -10,15 +10,17 @@ export const organization = `## How work is organized
 
 - Each project has a short key prefix, such as \`PS\`, and every item has a key, such as \`PS-12\`. Keys never change or repeat. Use them in branch names and notes, for example \`ps-12-filter-sweep\`.
 - Items are epics, milestones, issues and subtasks. Top-level epics are the project's areas.
+- Work has two tiers. The owner's tier holds the issues and subtasks the owner files or accepts, and the agent tier holds the tasks an agent adds under an issue it holds to deliver it.
 - Lanes say when: **Now**, **Next** and **Later**. Later holds ideas. **Next up** is the order the owner wants planned Now and Next work done in.
-- Stages say how far along: **To do**, **Doing**, **Review** and **Done**. Only the owner marks Done unless they delegate it.
+- Stages say how far along: **To do**, **Doing**, **Review** and **Done**. Only the owner marks an issue Done unless they delegate it; an agent closes its own tasks.
 - An item can name an assignee, a worker who holds it and a reviewer, each a person or an agent.
-- Ideas an agent suggests stay suggestions until the owner accepts them.`;
+- Issues and ideas an agent files stay in the owner's triage until the owner accepts them.`;
 
-export const tools = `- \`queue\` lists items the owner dispatched to you. Prefer those. \`list\` and \`inspect\` read the project's items; with full access, \`projects\` and \`project\` read across projects.
+export const tools = `- \`queue\` lists items the owner dispatched to you. Prefer those. \`list\` and \`inspect\` read the project's items, with each item's tier and parent, and \`inspect\` gives an issue's tasks; with full access, \`projects\` and \`project\` read across projects.
 - \`claim\` takes an item for 30 minutes and moves it to Doing. Renew with \`progress\` and a short note before the time runs out.
-- \`issue\` records new work you find, with scope, acceptance criteria and dependencies. \`idea\` suggests something for later.
-- Finish with \`review\` (summary, evidence, verification and what remains), or \`handoff\` to a person or agent, or \`release\`.`;
+- \`task\` adds a step of your own work under the issue you hold, or under one of its subtasks. Close each task with \`review\` and short evidence: it goes to Done at once.
+- \`issue\` files a finding outside the issue you hold, with scope, acceptance criteria and dependencies, for the owner's triage. \`idea\` suggests something for later. Both count only once the owner accepts them.
+- Finish an issue with \`review\` (summary, evidence, verification and what remains), or \`handoff\` to a person or agent, or \`release\`.`;
 
 export const rules = `The issue standard:
 
@@ -29,7 +31,7 @@ ${issueStandard
 
 export const ownerSees = `## What the owner sees
 
-Hub opens on Now, where Needs you gathers everything that needs the owner: requests waiting for approval, reviews, ideas to triage, work handed to a person, dropped notes and due revisits. Each project's page lists what needs the owner there, its areas with their open work, what is in work and who holds it, then Up next, Triage and Ideas. Keep your notes short and specific so they are quick to act on there. Hub renders Markdown in briefs, descriptions and notes. A project's brief is a short status summary at the top of its page, not a copy of its README.`;
+Hub opens on Now, where Needs you gathers everything that needs the owner: requests waiting for approval, reviews, findings and ideas to triage, work handed to a person, dropped notes and due revisits. Needs you never lists your tasks: on each issue the owner sees how many of its tasks are done, in work and blocked, and opens them only with Show agent work. Each project's page lists what needs the owner there, its areas with their open work, what is in work and who holds it, then Up next, Triage and Ideas. Keep your notes short and specific so they are quick to act on there. Hub renders Markdown in briefs, descriptions and notes. A project's brief is a short status summary at the top of its page, not a copy of its README.`;
 
 /** What a connected client reads: the guide for an agent that has Hub's tools. */
 export const agentGuide = `# Working with Project Hub
@@ -41,8 +43,9 @@ ${organization}
 ## How to start
 
 1. Call \`queue\` and prefer items the owner dispatched to you.
-2. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and \`list\`, take a To do item in Now, then Next, that nobody holds and has no open dependencies, and confirm it with the owner if you can.
-3. \`inspect\` the item and \`claim\` it before you change anything. Do the work in the project's own folder or repository, as usual.
+2. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and \`list\`, take a To do issue in Now, then Next, that nobody holds and has no open dependencies, and confirm it with the owner if you can.
+3. \`inspect\` the issue and \`claim\` it before you change anything. Do the work in the project's own folder or repository, as usual.
+4. Split the work into tasks under the issue with \`task\`, and close each with \`review\` as you finish it. File anything outside the issue with \`issue\` or \`idea\` for the owner's triage.
 
 ## Tools
 

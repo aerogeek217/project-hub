@@ -17,6 +17,17 @@ export const operations = {
     acceptance: note,
     dependencies: ref.array().max(64),
   }),
+  /**
+   * Add a task, a step of the caller's own work, under an issue it holds or a
+   * subtask of that issue (B59, ADR 0044). The owner sees it rolled up.
+   */
+  task: z.strictObject({
+    expectedRevision: write.expectedRevision,
+    parent: ref,
+    title: z.string().trim().min(1).max(160),
+    note: note.optional(),
+    dependencies: ref.array().max(64).optional(),
+  }),
   /** Suggest an idea for the owner to accept or dismiss (ADR 0027). */
   idea: z.strictObject({
     expectedRevision: write.expectedRevision,

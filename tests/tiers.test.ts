@@ -167,7 +167,8 @@ test("an owner item rolls up its agent tasks at any depth (B59)", () => {
   b.add({ kind: "Subtask", title: "Solder", parent: mine }, asBuilder);
   b.run({ type: "claim", id: doing, worker: agent("Builder") }, builder);
   b.run({ type: "claim", id: review, worker: agent("Builder") }, builder);
-  b.run({ type: "review", id: review, note: "Measured" }, builder);
+  // A task left in Review, as through the desktop or before agents closed their own tasks.
+  b.edit(review, { stage: "Review" }, builder);
   expect(rollupOf(b.p, b.item(issue))).toEqual({
     done: 1,
     inWork: 2,
@@ -208,7 +209,8 @@ function synth() {
   const docs = b.add({ title: "Write docs", lane: "Next" }, { min: -23 });
   b.run({ type: "claim", id: measure, worker: agent("Builder") }, { ...builder, min: -20 });
   b.run({ type: "claim", id: check, worker: agent("Builder") }, { ...builder, min: -12 });
-  b.run({ type: "review", id: check, note: "Ready" }, { ...builder, min: -11 });
+  // A task left in Review, as through the desktop or before agents closed their own tasks.
+  b.edit(check, { stage: "Review" }, { ...builder, min: -11 });
   b.run({ type: "claim", id: solder, worker: agent("Builder") }, { ...builder, min: -10 });
   b.run(
     { type: "handoff", id: solder, worker: person("Sam"), note: "Needs an iron" },
@@ -351,8 +353,9 @@ test("a dependency on a hidden agent task still blocks and names the task's key 
   expect(focus(b.p, rank, at(0)).areas[0]?.blocked).toBe(1);
   expect(readyToDispatch([b.p], rank, ms(0)).map((r) => r.item.id)).not.toContain(ids.knobs);
   expect(portfolioRow(b.p, { now: at(0), rank }).attention).toContain("blocked");
-  // Once the task is delivered, the owner's work is free to start.
+  // Once the agent closes the task, the owner's work is free to start.
   b.run({ type: "review", id: ids.measure, note: "Measured" }, { ...builder, min: 1 });
+  expect(b.item(ids.measure).stage).toBe("Done");
   expect(readyToDispatch([b.p], rank, ms(2)).map((r) => r.item.id)).toContain(ids.knobs);
   expect(focus(b.p, rank, at(2)).areas[0]?.blocked).toBe(0);
 });
@@ -377,7 +380,6 @@ test("the control room rolls agent tasks up unless it shows agent work (B59)", (
     "claim",
     "claim",
     "claim",
-    "review",
     "claim",
     "handoff",
     "progress",

@@ -5,7 +5,9 @@ import { queueFor } from "./control";
 import { agentGuide } from "./guide";
 import { author, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { WorkError, workspace } from "./work";
+import { rollupOf, tasksOf } from "./rollup";
+import { agentTasks } from "./tiers";
+import { coveringClaim, WorkError, workspace } from "./work";
 export interface Owner {
   get(id: string): Project | undefined;
   /** `agent` names the agent the history entry is attributed to (B47). */
@@ -62,6 +64,30 @@ function holding(item: Item, client: string, last: Map<string, string>, now = Da
         : null,
     worker: worker?.name ?? null,
     handedTo: last.get(item.id) === "handoff" && worker ? worker : null,
+  };
+}
+/** Where an item sits (B59): the owner's work, or an agent's task, and the key of its parent. */
+function placing(p: Project, item: Item, numbers: Map<string, number>) {
+  return {
+    tier: agentTasks(p).has(item.id) ? ("agent" as const) : ("owner" as const),
+    parent: item.parent ? formatKey(p.key, numbers.get(item.parent), item.parent) : null,
+  };
+}
+/** Work a task may go under: an open issue or subtask the owner has not left in triage. */
+function takesTasks(item: Item) {
+  return (
+    (item.kind === "Issue" || item.kind === "Subtask") &&
+    item.stage !== "Done" &&
+    (item.suggestion === undefined || item.suggestion === "accepted")
+  );
+}
+/** What every write reply says of the item it touched: its key, the revision and its stage (B59). */
+function written(p: Project, id: string) {
+  return {
+    id,
+    key: keyOf(p, id),
+    revision: p.revision,
+    stage: workspace(p).items.get(id)?.stage ?? null,
   };
 }
 /** History after a revision, one line per change, for the full-access `project` read (B51). */
@@ -126,12 +152,50 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         dependencies: refs,
       } = operations.issue.parse(payload);
       const dependencies = refs.map((ref) => resolveItem(db, projectId, ref));
+      // An agent's finding waits in the owner's triage and counts once accepted (B59).
       const action: WorkInput = {
         type: "create",
         fields: {
           kind: "Issue",
           title,
           description: `Scope\n${scope}\n\nAcceptance criteria\n${acceptance}`,
+          dependencies,
+        },
+        creator,
+        suggest: true,
+      };
+      const updated = db.work(
+        { projectId, requestId, expectedRevision, action },
+        client,
+        creator.name,
+      );
+      return { ok: true, requestId, ...written(updated, requestId), suggestion: "open" };
+    }
+    if (operation === "task") {
+      if (!grant.write) return fail("forbidden");
+      const { expectedRevision, title, note, ...refs } = operations.task.parse(payload);
+      const parentId = resolveItem(db, projectId, refs.parent);
+      const dependencies = (refs.dependencies ?? []).map((ref) => resolveItem(db, projectId, ref));
+      const p = db.get(projectId);
+      const items = p ? workspace(p).items : undefined;
+      const parent = items?.get(parentId);
+      if (!items || !parent) return fail("unavailable");
+      // A retry of a task already made returns it, even after the claim has ended.
+      if (!items.has(requestId)) {
+        if (!takesTasks(parent)) return fail("invalid");
+        // Only under work the caller holds: the parent, or the subtasks and issue above it.
+        const claim = coveringClaim(parent, items, new Date());
+        if (!claim) return fail("expired");
+        if (claim.client !== client) return fail("claimed");
+      }
+      const action: WorkInput = {
+        type: "create",
+        fields: {
+          kind: "Subtask",
+          title,
+          description: note ?? "",
+          parent: parentId,
+          lane: parent.lane,
           dependencies,
         },
         creator,
@@ -144,9 +208,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       return {
         ok: true,
         requestId,
-        id: requestId,
-        key: keyOf(updated, requestId),
-        revision: updated.revision,
+        ...written(updated, requestId),
+        parent: keyOf(updated, parentId),
       };
     }
     if (operation === "idea") {
@@ -163,13 +226,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         client,
         creator.name,
       );
-      return {
-        ok: true,
-        requestId,
-        id: requestId,
-        key: keyOf(updated, requestId),
-        revision: updated.revision,
-      };
+      return { ok: true, requestId, ...written(updated, requestId), suggestion: "open" };
     }
     if (operation === "inspect") {
       if (!grant.write) return fail("forbidden");
@@ -196,6 +253,12 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       });
       const older = before === undefined ? notes : notes.filter((n) => n.revision < before);
       const activity = older.slice(-4);
+      const numbers = itemNumbers(p);
+      // The agent tasks under it, oldest first, and how they stand (B59).
+      const tasks = tasksOf(p, item)
+        .sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0))
+        .slice(0, 50)
+        .map((t) => ({ key: keyOf(p, t.id), title: t.title, stage: t.stage }));
       return {
         ok: true,
         requestId,
@@ -205,8 +268,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         title: item.title,
         description: item.description,
         stage: item.stage,
+        ...placing(p, item, numbers),
         dependencies: item.dependencies,
         ...holding(item, client, lastLeaseEvents(p)),
+        tasks,
+        rollup: rollupOf(p, item),
         activity,
         earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
       };
@@ -225,6 +291,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         title: item.title,
         stage: item.stage,
         lane: item.lane,
+        ...placing(p, item, numbers),
         dependencies: item.dependencies,
         ...holding(item, client, last),
       }));
@@ -267,14 +334,13 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       client,
       creator.name,
     );
-    // A claim, renewal or review says when the lease ends (B51).
+    // A claim, renewal or review says when the lease ends (B51), and every write the stage,
+    // so a review shows whether it closed a task or waits on the owner (B59).
     const lease = workspace(result).items.get(id)?.lease;
     return {
       ok: true,
       requestId,
-      id,
-      key: keyOf(result, id),
-      revision: result.revision,
+      ...written(result, id),
       claimedUntil: lease?.until ?? null,
     };
   } catch (error) {

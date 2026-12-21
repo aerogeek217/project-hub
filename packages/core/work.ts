@@ -1,6 +1,7 @@
 import { type Project, project } from "../contracts";
 import type { DocumentEntry, Item, WorkCommand, WorkEvent } from "../contracts/work";
 import { by, Conflict, details, holderSession } from "./index";
+import { agentTasks } from "./tiers";
 
 export class WorkError extends Error {
   constructor(public reason: "cycle" | "blocked" | "claimed" | "expired" | "invalid") {
@@ -26,6 +27,22 @@ export function blockedBy(item: Item, items: Map<string, Item>) {
     const stage = items.get(id)?.stage;
     return stage !== "Review" && stage !== "Done";
   });
+}
+/**
+ * The live claim that covers work under an item (B59): the nearest live lease
+ * on the item or on the subtasks above it, up to and including their issue.
+ */
+export function coveringClaim(item: Item, items: Map<string, Item>, now: Date) {
+  const seen = new Set<string>();
+  let current: Item | undefined = item;
+  while (current && !seen.has(current.id)) {
+    if (current.kind !== "Issue" && current.kind !== "Subtask") break;
+    seen.add(current.id);
+    if (current.lease && Date.parse(current.lease.until) > now.getTime()) return current.lease;
+    if (current.kind === "Issue") break;
+    current = current.parent ? items.get(current.parent) : undefined;
+  }
+  return null;
 }
 /** `previous` is the item before this write; a new item has none. */
 function validate(item: Item, items: Map<string, Item>, previous?: Item) {
@@ -144,6 +161,18 @@ function update(
       item.lease = lease;
       break;
     default:
+      // An agent's own task closes on review, from its own claim or, while nobody
+      // holds the task, from the claim on the work above it (B59).
+      if (a.type === "review" && agentTasks(p).has(current.id)) {
+        const above = current.parent ? items.get(current.parent) : undefined;
+        const claim = active ?? (above ? coveringClaim(above, items, now) : null);
+        if (!claim) throw new WorkError("expired");
+        if (claim.client !== client) throw new WorkError("claimed");
+        item.stage = "Done";
+        delete item.stageId;
+        item.lease = null;
+        break;
+      }
       if (!active) throw new WorkError("expired");
       if (active.client !== client) throw new WorkError("claimed");
       if (a.type === "handoff") {
