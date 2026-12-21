@@ -50,3 +50,22 @@ The owner runs several agent sessions in parallel, one per git worktree, all thr
 - Putting the session into the agent name. It would split every count and filter that groups entries by agent.
 
 **Sessions are not agents.** Sessions sharing a grant still share its name, and the worker shown on an item is still that name. A different agent host should have its own grant, as ADR 0038 intended, so that its work shows under its own name.
+
+## Amendment: a connector says what it was built from (B71)
+
+**Problem.** A connector process keeps the tools it started with. After the owner updated Hub, a long-running Codex connection still lacked `project(since)` and `inspect(before)`, and Hub labelled its notes with another agent's name. Nothing told the agent. Separately, `inspect` cut notes at 1,500 characters without saying so, and a coordinator lost the questions at the end of a 2,967-character comment.
+
+**Decision.**
+
+- **The connector sends its release and a tools level** in the envelope's optional `client` field. The level is a number in the contracts, raised whenever a tool, an argument, a reply field or a rule changes. A test pins it to a hash of the tool schemas, so a tool change that forgets the level fails the check.
+- **Hub flags an older connector on every reply** with `outdated: true`, its own release as `hub` and the connector's as `connector`. A connector that sends no `client` field predates the check and is flagged. A current connector gets no extra fields, so the check costs it nothing.
+- **A claim with no session says so** with `noSession: true`.
+- **A cut note is marked** with `cut: true` and its `length`, in `inspect` and in `project` history lines. `inspect` with `revision` returns that one note whole. It goes through the same scoped tool, so a project grant can read its own issue's notes whole.
+- **The standard changes for a stale conflict.** With full access an agent reads the history since its revision and retries when nothing touched its issue, its prerequisites or its scope. It relists otherwise. Conflicts are still checked for the whole project.
+
+**Rejected.**
+
+- Comparing release versions only. The owner installs several builds of one version, which is how the Codex connection fell behind.
+- Stamping builds with a commit. It needs a build step that reads Git, and a build from a dirty tree would compare equal to a different one.
+- Refusing an outdated connector. Its old tools still work, and a refusal would stop work in hand. The flag lets the agent finish a step and restart.
+- Returning every note whole. A review note can be 16,000 characters and `inspect` returns four.

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { ask, Sessions } from "../apps/desktop/agents";
 import { project } from "../packages/contracts";
+import { release, toolsLevel } from "../packages/contracts/clients";
 import { workCommand } from "../packages/contracts/work";
 import { ownerRows } from "../packages/core/attention";
 import { Gate, holdMs } from "../packages/core/inbox";
@@ -145,6 +146,8 @@ test("an agent's gated call waits for the owner and gets a reason; nothing pendi
         requestId: crypto.randomUUID(),
         operation: "desktop",
         payload: { method: "destinations", input: { action: "list" } },
+        // A current connector, so replies carry no outdated warning (B71).
+        client: { version: release, tools: toolsLevel },
       });
     const pending = async () => {
       for (let i = 0; i < 100 && !sessions.gate.list().length; i++)

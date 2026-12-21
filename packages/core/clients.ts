@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import { envelope, type Grant, operations } from "../contracts/clients";
+import { envelope, type Grant, operations, release } from "../contracts/clients";
 import type { Item, WorkInput } from "../contracts/work";
 import { queueFor } from "./control";
 import { agentGuide } from "./guide";
@@ -89,6 +89,13 @@ function prerequisite(
     ...(dep?.hold ? { held: true } : {}),
   };
 }
+/** Notes in lists stay short. A cut one says so, with its full length (B71). */
+const noteLimit = 1500;
+function brief(note: string) {
+  return note.length > noteLimit
+    ? { note: note.slice(0, noteLimit), cut: true, length: note.length }
+    : { note };
+}
 /** History after a revision, one line per change, for the full-access `project` read (B51). */
 export function historySince(p: Project, since: number, limit = 50) {
   const after = p.history.filter((e) => e.revision > since);
@@ -113,7 +120,7 @@ export function historySince(p: Project, since: number, limit = 50) {
               stage: item.stage,
             }
           : {}),
-        ...(note ? { note: note.slice(0, 1500) } : {}),
+        ...(note ? brief(note) : {}),
       };
     }),
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
@@ -130,7 +137,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
   try {
     const data = params.data;
-    if (operation === "standard") return { ok: true, requestId, standard: agentGuide };
+    if (operation === "standard")
+      return { ok: true, requestId, hub: release, standard: agentGuide };
     if (operation === "queue") {
       // A project grant sees its own project; a full session sees every project.
       const projects = projectId
@@ -204,7 +212,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     }
     if (operation === "inspect") {
       if (!grant.write) return fail("forbidden");
-      const { id: ref, before } = operations.inspect.parse(payload);
+      const { id: ref, before, revision: at } = operations.inspect.parse(payload);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
       const items = p ? workspace(p).items : undefined;
@@ -222,11 +230,33 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
                 by: author(entry),
                 ...(entry.session ? { session: entry.session } : {}),
                 type: work.type,
-                note: work.note.slice(0, 1500),
+                ...brief(work.note),
               },
             ]
           : [];
       });
+      if (at !== undefined) {
+        // One note, whole: `brief` cut it in the activity above (B71).
+        const entry = p.history.find((e) => e.revision === at);
+        const work = entry?.work;
+        if (!entry || !work || !("item" in work) || work.item.id !== id || !work.note)
+          return fail("unavailable");
+        return {
+          ok: true,
+          requestId,
+          revision: p.revision,
+          id,
+          key: keyOf(p, id),
+          note: {
+            revision: at,
+            at: entry.at,
+            by: author(entry),
+            ...(entry.session ? { session: entry.session } : {}),
+            type: work.type,
+            note: work.note,
+          },
+        };
+      }
       const older = before === undefined ? notes : notes.filter((n) => n.revision < before);
       const activity = older.slice(-4);
       return {

@@ -50,6 +50,7 @@ Amends B52 and the B52 decision in ADR 0043. Owner decision of 21 December 2026.
 1. `inspect` and history entries cut a note at 1,500 characters without saying so (`packages/core/clients.ts`, lines 91 and 192). Each cut note gains `cut: true` and its full length.
 2. `inspect` takes a revision and returns that one note whole. A scoped connection can use it for its own issue.
 3. Every reply carries the app's version. A client sends its own version. When the client is older, the reply carries `outdated: true`, and `list`, `inspect` and `claim` say so. A client with no session gets `noSession: true` on `claim`.
+   As built: the client sends its release and a tools level, because the owner installs several builds of one version. Every reply to an older client carries `outdated`, `hub` and `connector`. A current client gets none of them, to keep replies short, and reads the app's version from `standard`.
 4. The standard's rule for a stale conflict changes: read history since your revision; relist when a field is missing, when a change touches your issue, its prerequisites or its scope, when the page is incomplete, or when the project's rules require it.
 
 **Acceptance**

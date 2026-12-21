@@ -9,8 +9,15 @@ const note = z.string().trim().min(1).max(2000);
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
   standard: z.strictObject({}),
-  /** `before` pages back through activity: pass the previous reply's `earlier` (B51). */
-  inspect: z.strictObject({ id: ref, before: z.number().int().positive().optional() }),
+  /**
+   * `before` pages back through activity: pass the previous reply's `earlier` (B51).
+   * `revision` returns the one note written at that revision, whole (B71).
+   */
+  inspect: z.strictObject({
+    id: ref,
+    before: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+  }),
   issue: z.strictObject({
     expectedRevision: write.expectedRevision,
     title: z.string().trim().min(1).max(160),
@@ -92,10 +99,26 @@ export const tools = {
  * grant hold their own claims. It separates cooperating sessions; it is not a credential.
  */
 export const session = z.string().regex(/^[A-Za-z0-9._:-]{1,64}$/);
+/** The release these sources build. A test keeps it equal to package.json. */
+export const release = "0.19.0";
+/**
+ * Raise this when a tool, an argument, a reply field or a rule of the agent
+ * tools changes. A connector started before an app update keeps its old level,
+ * and the app tells it that it is outdated (B71). Releases alone cannot: the
+ * owner installs several builds of one version.
+ */
+export const toolsLevel = 1;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
   session: session.optional(),
+  /** What the connector was built from. One from before B71 sends nothing. */
+  client: z
+    .strictObject({
+      version: z.string().regex(/^[0-9A-Za-z.+-]{1,32}$/),
+      tools: z.int().nonnegative(),
+    })
+    .optional(),
 });
 export const access = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("session"), name }),

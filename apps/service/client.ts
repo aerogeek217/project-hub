@@ -2,7 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import { tools as available, operations, session } from "../../packages/contracts/clients";
+import {
+  tools as available,
+  operations,
+  release,
+  session,
+  toolsLevel,
+} from "../../packages/contracts/clients";
 import { agentGuide } from "../../packages/core/guide";
 import { callOwner } from "../../packages/platform/channel";
 
@@ -59,7 +65,7 @@ const descriptions: Record<string, string> = {
   standard:
     "Read Project Hub's workflow guide and issue rules before work: how work is organized, how to start, the tools and the rules.",
   inspect:
-    "Read scope, acceptance, who holds the item and its last four notes with time, author and the session that wrote each, with a work grant or full access. Pass an item ID or its key, such as PS-12. Pass before, the reply's earlier revision, for older notes.",
+    "Read scope, acceptance, who holds the item and its last four notes with time, author and the session that wrote each, with a work grant or full access. Pass an item ID or its key, such as PS-12. Pass before, the reply's earlier revision, for older notes. A note marked cut is shortened: pass revision, that note's revision, to read it whole.",
   idea: "Suggest an idea for the owner. It waits in Ideas until the owner accepts or dismisses it. The reply includes its key.",
   issue:
     "Record a distinct issue in To do. The request UUID is the issue ID. The reply includes its key. A dependency must be Done before the issue can start. List one under retests, with the candidate commit or digest, only when the issue retests it: that one is met in Review.",
@@ -93,6 +99,7 @@ async function invoke(operation: string, args: unknown) {
     operation,
     payload,
     ...(sessionId ? { session: sessionId } : {}),
+    client: { version: release, tools: toolsLevel },
   })) as { ok: boolean; reason?: string };
 }
 const rpc = z.object({
@@ -122,7 +129,7 @@ async function handle(input: unknown) {
           : "2025-11-25",
         instructions: agentGuide,
         capabilities: { tools: {} },
-        serverInfo: { name: "project-hub", version: "0.19.0" },
+        serverInfo: { name: "project-hub", version: release },
       },
     };
   }
