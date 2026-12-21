@@ -9,6 +9,7 @@ import { rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
 import {
   blockedBy,
+  claimInHand,
   claimsAbove,
   heldAbove,
   holdBarring,
@@ -311,8 +312,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         const claims = claimsAbove(above, items, now);
         if (!claims.length) throw new WorkError("expired");
         if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
-        // Under held work, only the session holding the held item's live claim adds tasks (B70).
-        const barred = holdBarring([above, ...workAbove(above, items)], client, now);
+        // Under held work, the claim in hand adds tasks only at or below the held item (B70).
+        const chain = [above, ...workAbove(above, items)];
+        const barred = holdBarring(chain, client, now, claimInHand(chain, now));
         if (barred) throw new WorkError("held", undefined, barred);
       };
       const action: WorkInput = {

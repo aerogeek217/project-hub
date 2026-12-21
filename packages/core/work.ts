@@ -140,10 +140,13 @@ export function workAbove(item: Item, items: Map<string, Item>) {
   }
   return above;
 }
-/** What decides whether two reservations are one piece of work, and when (B59, B72). */
-export type Sharing = { agent: ReadonlySet<string>; now: number };
-export function sharing(p: Project, now = Date.now()): Sharing {
-  return { agent: agentTasks(p), now };
+/**
+ * What decides whether two reservations are one piece of work, and when (B59,
+ * B72). `owner` is a write, or a view, from the owner's own path.
+ */
+export type Sharing = { agent: ReadonlySet<string>; now: number; owner?: boolean };
+export function sharing(p: Project, now = Date.now(), owner = false): Sharing {
+  return { agent: agentTasks(p), now, ...(owner ? { owner } : {}) };
 }
 /** The session of an item's live claim; a claim being made is already its lease. */
 function liveClaim(item: Item, now: number) {
@@ -155,12 +158,15 @@ function liveClaim(item: Item, now: number) {
  * holds a live claim on the other one. A lapsed or released claim, or none,
  * shares, so a new session can take up an issue and its tasks once the old
  * one has gone. Reads, which do not know who will claim, count an overlap
- * only while the other item's claim is live (B59, B72).
+ * only while the other item's claim is live. The owner is the authority: the
+ * owner's own writes always share, so Take over is never refused by the
+ * agent's own task or issue (B59, B72).
  */
 function oneWork(a: Item, b: Item, items: Map<string, Item>, share: Sharing) {
   const under = (task: Item, other: Item) =>
     share.agent.has(task.id) && workAbove(task, items).some((i) => i.id === other.id);
   if (!under(a, b) && !under(b, a)) return false;
+  if (share.owner) return true;
   const theirs = liveClaim(b, share.now);
   return theirs === undefined || theirs === liveClaim(a, share.now);
 }
@@ -193,18 +199,30 @@ export function heldAbove(item: Item, items: Map<string, Item>, agent: ReadonlyS
   return workAbove(item, items).find((i) => i.hold && i.stage !== "Done")?.hold;
 }
 /**
- * Only the session holding the live claim on a held item may claim, add or
- * close agent tasks beneath it (B59, B70). `chain` is the held work to check:
- * the work above a task, or a new task's parent and the work above that.
- * Gives the reason of the nearest hold that bars `client`.
+ * The owner's holds on the work around agent tasks (B59, B70). A hold refuses
+ * new claims beneath it, except by the session holding the live claim on the
+ * held item. A live claim already in hand keeps working: its holder can
+ * progress, review, release, and add or close tasks beneath the item it holds,
+ * as long as that claim sits at or below the held item.
+ *
+ * `chain` runs from the item worked on, or a new task's parent, up to its
+ * issue. `inHand` is the index in `chain` of the live claim the work goes on
+ * under, or undefined for a new claim. Gives the reason of the nearest hold
+ * that bars `client`.
  */
-export function holdBarring(chain: Item[], client: string, now: Date) {
+export function holdBarring(chain: Item[], client: string, now: Date, inHand?: number) {
   return chain.find(
-    (i) =>
-      i.hold &&
-      i.stage !== "Done" &&
-      !(i.lease && i.lease.client === client && Date.parse(i.lease.until) > now.getTime()),
+    (held, i) =>
+      held.hold &&
+      held.stage !== "Done" &&
+      !(inHand !== undefined && inHand <= i) &&
+      liveClaim(held, now.getTime()) !== client,
   )?.hold;
+}
+/** Where in `chain` the nearest live claim is, the one work beneath it goes on under. */
+export function claimInHand(chain: Item[], now: Date) {
+  const i = chain.findIndex((item) => liveClaim(item, now.getTime()) !== undefined);
+  return i < 0 ? undefined : i;
 }
 /** `previous` is the item before this write; a new item has none. */
 function validate(
@@ -305,11 +323,13 @@ export function returned(p: Project) {
   }
   return pending;
 }
+/** `owner` is a write from the owner's own path, not an agent's grant or session (B47). */
 function update(
   p: Project,
   { action: a, requestId }: WorkCommand,
   client: string,
   now: Date,
+  owner: boolean,
 ): WorkEvent {
   const { items, documents } = workspace(p);
   const revision = p.revision + 1;
@@ -345,7 +365,7 @@ function update(
       // An agent idea starts in Later and counts only once the owner accepts it.
       ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
     };
-    validate(item, items, required, sharing(p, now.getTime()));
+    validate(item, items, required, sharing(p, now.getTime(), owner));
     return { type: a.type, item };
   }
   const current = items.get(a.id);
@@ -434,15 +454,15 @@ function update(
       // Every claim is a start for whoever makes it, also on work already in
       // Doing whose lease lapsed or was released (B70).
       if (item.hold) throw new WorkError("held", undefined, item.hold);
-      const share = sharing(p, now.getTime());
+      const share = sharing(p, now.getTime(), owner);
       if (share.agent.has(current.id)) {
         // An agent task is the work of the session holding the work above it, as
-        // for `task`: nobody else takes it up while that claim is live (B59).
+        // for `task`: no other agent takes it up while that claim is live. The
+        // owner's Take over may, as on any lapsed claim (B59).
         const parent = current.parent ? items.get(current.parent) : undefined;
-        if (parent && claimsAbove(parent, items, now).some((c) => c.client !== client))
+        if (!owner && parent && claimsAbove(parent, items, now).some((c) => c.client !== client))
           throw new WorkError("claimed");
-        // Under held work, only the session holding the held item's live claim
-        // carries on, as a hold does not interrupt work in hand (B70).
+        // A new claim beneath held work needs the held item's live claim (B70).
         const barred = holdBarring(workAbove(current, items), client, now);
         if (barred) throw new WorkError("held", undefined, barred);
       }
@@ -466,14 +486,16 @@ function update(
       // nothing more and never ends the claim above, and Done ends the
       // reservation, as `close` does (B72, B73). The candidate is recorded, or
       // cleared, as on any review (B74). A hold on the task refuses it, as it
-      // refuses every move to Done, and a hold above it refuses every session
-      // but the one holding the held item's live claim (B70).
+      // refuses every move to Done, and a hold above it refuses it unless the
+      // claim in hand sits at or below the held item (B70).
       if (a.type === "review" && agentTasks(p).has(current.id)) {
         const above = current.parent ? items.get(current.parent) : undefined;
         const claim = active ?? (above ? coveringClaim(above, items, now) : null);
         if (!claim) throw new WorkError("expired");
         if (claim.client !== client) throw new WorkError("claimed");
-        const barred = holdBarring(workAbove(current, items), client, now);
+        // The claim in hand closes the task unless a hold sits below it (B70).
+        const chain = [current, ...workAbove(current, items)];
+        const barred = holdBarring(chain, client, now, claimInHand(chain, now));
         if (barred) throw new WorkError("held", undefined, barred);
         item.stage = "Done";
         delete item.stageId;
@@ -504,14 +526,14 @@ function update(
         else delete item.candidate;
       }
   }
-  validate(item, items, required, sharing(p, now.getTime()), current);
+  validate(item, items, required, sharing(p, now.getTime(), owner), current);
   return { type: a.type, item, note: "note" in a ? a.note : undefined };
 }
 /** `agent` names the agent that made the change; without it the owner did (B47). */
 export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Date, agent?: string) {
   if (cmd.projectId !== p.id) throw new Conflict("unknown");
   if (cmd.expectedRevision !== p.revision) throw new Conflict("stale");
-  const work = update(p, cmd, client, now);
+  const work = update(p, cmd, client, now, agent === undefined);
   const before = details(p);
   const after = work.type === "snooze" ? { ...before, revisitDate: work.date } : before;
   const revision = p.revision + 1;

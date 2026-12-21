@@ -4,7 +4,7 @@ import { counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
 import { agentTasks, ownerOf } from "./tiers";
-import { blockedBy, reservedBy, returned, sharing, workspace } from "./work";
+import { blockedBy, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 
 /** An edit replaces every field, so start from the item's own (ADR 0033). */
 export function fieldsOf(item: Item) {
@@ -61,6 +61,35 @@ export function readyToDispatch(
     for (const item of ready) out.push({ project: p, item, key: keys.get(item.id) });
   }
   return out;
+}
+
+/**
+ * The owner's words for a refused claim or start, naming the items involved:
+ * the held work above an agent task, or the item whose reservation is in the
+ * way, as the owner's own write sees it. Undefined for an item's own hold and
+ * other reasons, which keep their usual message (B70, B72).
+ */
+export function refusalText(p: Project, id: string, reason: string, now = Date.now()) {
+  const { items } = workspace(p);
+  const item = items.get(id);
+  if (!item) return undefined;
+  const keys = itemKeys(p);
+  const name = (i: Item) => keys.get(i.id) ?? i.title;
+  if (reason === "held") {
+    const held = item.hold
+      ? item
+      : workAbove(item, items).find((i) => i.hold && i.stage !== "Done");
+    // The item's own hold keeps the usual words; its panel shows the reason.
+    if (!held?.hold || held === item) return undefined;
+    return `${name(held)}, above ${name(item)}, is on hold: ${held.hold}. Lift the hold first.`;
+  }
+  if (reason === "reserved") {
+    const [first] = reservedBy(item, items, sharing(p, now, true));
+    const other = first && items.get(first.id);
+    if (!first || !other) return undefined;
+    return `Another item in Doing or Review writes the same files: ${name(other)} (${other.stage}) holds ${first.resource}, which ${name(item)} writes. Finish ${name(other)}, move it back to To do or release its reservation first.`;
+  }
+  return undefined;
 }
 
 /** Assign an item to a named agent through the ordinary edit command. */

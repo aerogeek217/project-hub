@@ -1,6 +1,7 @@
 import { useContext, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
+import { refusalText } from "../../packages/core/control";
 import { holdWords, onHold } from "../../packages/core/focus";
 import { holderLane, holderLanes } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
@@ -103,7 +104,10 @@ export function Workspace({
     const result = await submitWork(project, action);
     setBusy(false);
     if (!result.ok) {
-      setError(messages[result.reason]);
+      // A hold or a reservation names the item in the way (B70, B72).
+      const named =
+        "id" in action && action.id ? refusalText(project, action.id, result.reason) : undefined;
+      setError(named ?? messages[result.reason]);
       return false;
     }
     const work = result.project.history.at(-1)?.work;
@@ -114,7 +118,8 @@ export function Workspace({
   }
   function ticket(item: Item) {
     const blockers = blockedBy(item, items);
-    const taken = item.stage === "Done" ? [] : reservedBy(item, items, sharing(project));
+    const taken =
+      item.stage === "Done" ? [] : reservedBy(item, items, sharing(project, Date.now(), true));
     return (
       <button
         key={item.id}

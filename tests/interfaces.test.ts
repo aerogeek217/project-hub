@@ -8,7 +8,7 @@ import { inputs, Sessions } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
-import { dispatchAction, readyToDispatch } from "../packages/core/control";
+import { dispatchAction, readyToDispatch, refusalText } from "../packages/core/control";
 import { isAgentTask } from "../packages/core/tiers";
 import { applyWork, leaseMs, reservedBy, sharing, workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
@@ -802,14 +802,15 @@ test("only the session that holds the work shares its reservation or works under
     expect(write(A2, "release", { id: spare })).toMatchObject({ ok: true });
     expect(write(A, "claim", { id: tune })).toMatchObject({ ok: true });
 
-    // Holds: only the session holding the live claim on the held item claims, adds or
-    // closes tasks beneath it, and a task's row reports the hold above it.
+    // Holds: a hold refuses new claims beneath it, except by the session holding the live
+    // claim on the held item, and a task's row reports the hold above it.
     owner({ type: "hold", id: tune, reason: "Wait for the board" });
     const wire = add(A, "PS-1", "Wire");
     expect(row(B, wire)).toMatchObject({ hold: "Wait for the board" });
+    expect(row(A, wire)).toMatchObject({ hold: "Wait for the board" });
     expect(write(A, "claim", { id: wire })).toMatchObject({ ok: true });
     // The owner holds A's task itself: A cannot claim it, close it or work round it by
-    // adding a task beneath it, since A holds no live claim on that task.
+    // adding a task beneath it, since A's claim in hand sits above the held task.
     const calibrate = add(A, "PS-1", "Calibrate");
     owner({ type: "hold", id: calibrate, reason: "Not this one" });
     expect(write(A, "claim", { id: calibrate })).toMatchObject({ ok: false, reason: "held" });
@@ -819,18 +820,28 @@ test("only the session that holds the work shares its reservation or works under
       hold: "Not this one",
     });
     expect(review(A, calibrate)).toMatchObject({ ok: false, reason: "held" });
-    // A task A claimed before the owner held it: A holds that claim, so it carries on beneath.
+    // A task A claimed before the owner held it: A's claim sits at the held item, so it
+    // carries on beneath, though the task itself cannot be closed while held.
     owner({ type: "hold", id: wire, reason: "Check the pinout" });
     const pin = add(A, wire, "Pin 4");
     expect(review(A, pin)).toMatchObject({ ok: true, stage: "Done" });
     expect(review(A, wire)).toMatchObject({ ok: false, reason: "held", hold: "Check the pinout" });
-    // Once A lets the held issue go, its live claim on a task no longer carries it on.
+    // A lets the held issue go. A's live claim on a task below it keeps working there, but a
+    // new claim beneath the held issue is refused, A's included.
     expect(write(A, "release", { id: tune })).toMatchObject({ ok: true });
-    expect(review(A, sub)).toMatchObject({ ok: false, reason: "held", hold: "Wait for the board" });
-    expect(write(A, "task", { parent: sub, title: "Late" })).toMatchObject({
-      ok: false,
-      reason: "held",
+    const late = write(A, "task", { parent: step, title: "Late" });
+    expect(late).toMatchObject({ ok: true, stage: "To do" });
+    expect(review(A, late.id as string)).toMatchObject({ ok: true, stage: "Done" });
+    expect(review(A, sub)).toMatchObject({ ok: true, stage: "Done" });
+    expect(write(A, "progress", { id: step, note: "Still measuring" })).toMatchObject({
+      ok: true,
     });
+    for (const session of [A, B])
+      expect(write(session, "claim", { id: spare })).toMatchObject({
+        ok: false,
+        reason: "held",
+        hold: "Wait for the board",
+      });
   } finally {
     db.close();
   }
@@ -889,6 +900,129 @@ test("a new session takes up an issue and its task once the old session's claims
       ok: true,
       stage: "Doing",
     });
+  } finally {
+    db.close();
+    vi.useRealTimers();
+  }
+});
+
+test("the owner takes over an agent's issue or task over its files, and a hold never interrupts a live claim (B59 with B70, B72)", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const db = await openCatalog(":memory:");
+  try {
+    const p = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Pocket Synth", key: "PS" },
+    });
+    const start = Date.now();
+    const clock = (minutes: number) => vi.setSystemTime(start + minutes * 60_000);
+    const revision = () => db.get(p.id)?.revision ?? 0;
+    // The owner's own path: no agent name, as the desktop's owner IPC writes.
+    const owner = (action: Record<string, unknown>) => {
+      const requestId = crypto.randomUUID();
+      try {
+        db.work(
+          { projectId: p.id, requestId, expectedRevision: revision(), action },
+          "desktop-owner",
+        );
+        return { ok: true, id: requestId };
+      } catch (e) {
+        return { ok: false, reason: (e as { reason?: string }).reason, id: requestId };
+      }
+    };
+    const write = (client: string, operation: string, payload: Record<string, unknown>) =>
+      dispatch(
+        db,
+        { client, projectId: p.id, write: true, name: client.split("/")[0] },
+        {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          operation,
+          payload: { expectedRevision: revision(), ...payload },
+        },
+      ) as Record<string, unknown>;
+    const review = (client: string, id: string) =>
+      write(client, "review", { id, note: "n", evidence: "e", verification: "v", remaining: "r" });
+    const takeOver = (id: string) =>
+      owner({ type: "claim", id, worker: { kind: "Human", name: "Owner" } });
+    const item = (id: string) => workspace(db.get(p.id) as Project).items.get(id);
+    const issue = (title: string) => owner({ type: "create", fields: { kind: "Issue", title } }).id;
+    const [A, B] = ["g1/s1", "g2/s9"];
+
+    // The issue case: A renews only its task, so its claim on the issue lapses. Another
+    // agent is refused by the task's live reservation; the owner's Take over is not.
+    const tune = issue("Tune");
+    write(A, "claim", { id: tune, resources: ["src"] });
+    const measure = write(A, "task", { parent: "PS-1", title: "Measure" }).id as string;
+    write(A, "claim", { id: measure, resources: ["src/a.ts"] });
+    clock(20);
+    write(A, "progress", { id: measure, note: "Halfway" });
+    clock(40);
+    expect(write(B, "claim", { id: tune })).toMatchObject({
+      ok: false,
+      reason: "reserved",
+      reservedBy: [{ key: "PS-2", resource: "src/a.ts" }],
+    });
+    expect(takeOver(tune)).toMatchObject({ ok: true });
+    expect(item(tune)?.lease?.client).toBe("desktop-owner");
+    // Taking over ends nothing else: the task A holds stays its own to finish.
+    expect(item(measure)?.lease?.client).toBe(A);
+    expect(review(A, measure)).toMatchObject({ ok: true, stage: "Done" });
+
+    // The task case: A renews only the issue, so its claim on the task lapses. Another
+    // agent is refused while A's claim above is live; the owner's Take over is not.
+    const gate = issue("Gate");
+    write(A, "claim", { id: gate, resources: ["lib"] });
+    const wire = write(A, "task", { parent: "PS-3", title: "Wire" }).id as string;
+    write(A, "claim", { id: wire, resources: ["lib/x.ts"] });
+    clock(65);
+    write(A, "progress", { id: gate, note: "Still on it" });
+    clock(80);
+    expect(write(B, "claim", { id: wire })).toMatchObject({ ok: false, reason: "claimed" });
+    expect(takeOver(wire)).toMatchObject({ ok: true });
+    expect(item(wire)?.lease?.client).toBe("desktop-owner");
+    expect(item(gate)?.lease?.client).toBe(A);
+    // A live claim is still not taken over, as before.
+    expect(takeOver(gate)).toMatchObject({ ok: false, reason: "claimed" });
+
+    // A hold never interrupts a live claim: A's claims on its tasks outlive its claim on
+    // the issue, and the owner holds the issue. A still reports, closes and releases them.
+    const pads = issue("Pads");
+    write(A, "claim", { id: pads, resources: ["pads"] });
+    const one = write(A, "task", { parent: "PS-5", title: "One" }).id as string;
+    const two = write(A, "task", { parent: "PS-5", title: "Two" }).id as string;
+    write(A, "claim", { id: one, resources: ["pads/one"] });
+    write(A, "claim", { id: two, resources: ["pads/two"] });
+    clock(100);
+    write(A, "progress", { id: one, note: "Going" });
+    write(A, "progress", { id: two, note: "Going" });
+    clock(120);
+    expect(owner({ type: "hold", id: pads, reason: "Not yet" })).toMatchObject({ ok: true });
+    expect(write(A, "progress", { id: one, note: "Nearly" })).toMatchObject({ ok: true });
+    const below = write(A, "task", { parent: one, title: "Below" });
+    expect(below).toMatchObject({ ok: true });
+    expect(review(A, below.id as string)).toMatchObject({ ok: true, stage: "Done" });
+    expect(review(A, one)).toMatchObject({ ok: true, stage: "Done" });
+    expect(write(A, "release", { id: two })).toMatchObject({ ok: true });
+    // A new claim beneath the held issue is refused, A's own included.
+    expect(write(A, "claim", { id: two })).toMatchObject({
+      ok: false,
+      reason: "held",
+      hold: "Not yet",
+    });
+    // The owner's surfaces say which item is on hold, and which holds the files.
+    const fresh = db.get(p.id) as Project;
+    expect(refusalText(fresh, two, "held")).toBe(
+      "PS-5, above PS-7, is on hold: Not yet. Lift the hold first.",
+    );
+    const late = issue("Late");
+    owner({ type: "edit", id: late, fields: { kind: "Issue", title: "Late", resources: ["src"] } });
+    expect(takeOver(late)).toMatchObject({ ok: false, reason: "reserved" });
+    expect(refusalText(db.get(p.id) as Project, late, "reserved")).toBe(
+      "Another item in Doing or Review writes the same files: PS-1 (Doing) holds src, which PS-9 writes. Finish PS-1, move it back to To do or release its reservation first.",
+    );
   } finally {
     db.close();
     vi.useRealTimers();

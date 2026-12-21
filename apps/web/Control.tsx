@@ -12,6 +12,7 @@ import {
   type LaneEvent,
   type Ready,
   readyToDispatch,
+  refusalText,
   windows,
 } from "../../packages/core/control";
 import { holdWords, onHold, returnedWords } from "../../packages/core/focus";
@@ -43,6 +44,11 @@ const errors: Record<string, string> = {
   conflict: "This project changed. It has been reloaded; try again.",
   claimed: "An agent holds this item.",
   invalid: "This item can no longer be changed that way.",
+  blocked: "This item waits for its prerequisites. Open it to see which.",
+  held: "This item is on hold. Open it to lift the hold first.",
+  reserved: "Another item holds the files this one writes. Open it to see which.",
+  unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
+  expired: "The claim has expired. Try again.",
 };
 
 /** Pause every agent from anywhere in the app (ADR 0033). */
@@ -119,7 +125,10 @@ export function ControlRoom({
         say(done);
         return { ok: true as const };
       }
-      say(errors[result.reason] ?? "Could not save. Check available storage.");
+      // A hold or a reservation names the item in the way (B70, B72).
+      const named =
+        "id" in action && action.id ? refusalText(p, action.id, result.reason) : undefined;
+      say(named ?? errors[result.reason] ?? "Could not save. Check available storage.");
       return { ok: false as const, reason: result.reason };
     } catch {
       say("Could not save. Reload to check the catalog.");
