@@ -9,7 +9,9 @@ import {
   type DocProblem,
   type DocRefusal,
   type DocsIndex,
+  docEntry,
   docLimits,
+  docPathLength,
   docsIndex,
 } from "../contracts/docs";
 import type { Location } from "../contracts/locations";
@@ -33,7 +35,7 @@ const shown = (parts: readonly string[]) =>
   parts
     .join("/")
     .replace(/[\p{Cc}\p{Cf}]/gu, "\uFFFD")
-    .slice(0, 1024);
+    .slice(0, docPathLength);
 
 class Refused extends Error {
   constructor(public reason: DocRefusal) {
@@ -199,6 +201,11 @@ async function indexLocation(
         refuse(parts, verdict);
         continue;
       }
+      // Longer than an index may hold: left out, so one deep name cannot fail the whole index.
+      if (parts.join("/").length > docPathLength) {
+        refuse(parts, "name");
+        continue;
+      }
       const path = join(dir, name);
       try {
         validatePath(path, process.platform);
@@ -230,7 +237,8 @@ async function indexLocation(
         build.seen.add(key(info));
         const rel = parts.join("/");
         const { title, headings } = docOutline(text, name, limits);
-        build.docs.push({
+        // Each entry is checked as the index will be, so one odd entry is left out alone.
+        const entry = docEntry.safeParse({
           id: docIdOf(location.id, rel),
           locationId: location.id,
           path: rel,
@@ -240,6 +248,8 @@ async function indexLocation(
           modifiedAt: Math.max(0, Math.round(Number(info.mtimeMs))),
           ...(size > limits.showBytes ? { tooLarge: true as const } : {}),
         });
+        if (!entry.success) throw new Refused("name");
+        build.docs.push(entry.data);
       } catch (error) {
         refuse(parts, refusal(error));
       }

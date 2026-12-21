@@ -198,3 +198,6 @@ select::picker(select),.label-menu{background:white;border:1px solid #c3d5cd;box
 span.md{white-space:normal}
 .md.brief{max-width:72ch;color:#33433f}
 .md.inbox-note{background:#f6f8f6;border-radius:8px;padding:8px 12px;max-height:320px;overflow:auto}
+/* B66 review: what is too large or slow to format is shown as written */
+.md .md-note{margin:8px 0 4px;color:#63716d;font-size:12.5px}
+.md pre.md-plain{font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:none}

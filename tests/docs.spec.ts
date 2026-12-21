@@ -17,6 +17,7 @@ const ids = {
   gone: hex(5),
   lamp: hex(6),
   other: hex(7),
+  slow: hex(8),
 };
 const hostile = [
   "# Hostile sample",
@@ -26,8 +27,11 @@ const hostile = [
   "![remote pixel](https://tracker.invalid/pixel.png)",
 ].join("\n\n");
 
-/** Two projects with linked folders, one without, and a stub that records every docs call. */
-async function bridge(page: Page) {
+/**
+ * Two projects with linked folders, one without, and a stub that records every docs call.
+ * With `slow`, Synth also has a document that takes seconds to format.
+ */
+async function bridge(page: Page, options: { slow?: boolean } = {}) {
   const { defaults } = await import("../packages/contracts/preferences");
   const location = (path: string, kind: "folder" | "git" = "folder") => ({
     id: crypto.randomUUID(),
@@ -69,7 +73,7 @@ async function bridge(page: Page) {
   const lamp = make("Lamp", "LA", [cloud]);
   const radio = make("Radio", "RA", []);
   await page.addInitScript(
-    ({ projects, synthId, lampId, prefs, ids, hostile, repo, old, cloud }) => {
+    ({ projects, synthId, lampId, prefs, ids, hostile, slow, repo, old, cloud }) => {
       const calls: Record<string, unknown>[] = [];
       const doc = (id: string, locationId: string, path: string, title: string, more = {}) => ({
         id,
@@ -102,6 +106,7 @@ async function bridge(page: Page) {
           doc(ids.hostile, repo, "docs/hostile.md", "Hostile sample"),
           doc(ids.big, repo, "docs/big.md", "Big log", { size: 600 * 1024, tooLarge: true }),
           doc(ids.gone, repo, "docs/gone.md", "Moved away"),
+          ...(slow ? [doc(ids.slow, repo, "docs/slow.md", "Slow sample")] : []),
         ],
         limited: refresh,
       });
@@ -109,6 +114,8 @@ async function bridge(page: Page) {
         [ids.readme]: "# Pocket Synth\n\n## Build\n\nSolder the board.",
         [ids.adr]: "# Inert notes\n\nLinks stay text.",
         [ids.hostile]: hostile,
+        // Nested emphasis that marked takes seconds to format: about 250 KB.
+        [ids.slow]: `${"*a ".repeat(300)}b${" a*".repeat(300)}\n\n`.repeat(138),
       };
       const answer = (input: Record<string, unknown>) => {
         if (input.type === "list")
@@ -189,6 +196,7 @@ async function bridge(page: Page) {
       prefs: defaults(),
       ids,
       hostile,
+      slow: !!options.slow,
       repo: repo.id,
       old: old.id,
       cloud: cloud.id,
@@ -318,6 +326,32 @@ test("hostile Markdown in a linked doc renders inertly and loads nothing", async
     await page.evaluate(() => (window as unknown as { pwned?: number }).pwned),
   ).toBeUndefined();
   expect(remote).toEqual([]);
+});
+
+test("a document too slow to format is shown as written, and the window stays usable", async ({
+  page,
+}) => {
+  await bridge(page, { slow: true });
+  // Shorten the two-second limit, so the document is slow whatever the machine.
+  await page.addInitScript(() => Object.assign(window, { hubFormatMs: 300 }));
+  await page.goto("/");
+  await openFromNow(page, "Synth");
+  await links(page).getByRole("link", { name: "Docs", exact: true }).click();
+  const d = view(page);
+  await d.getByRole("button", { name: /^Slow sample/ }).click();
+  const reader = d.locator(".doc-reader");
+  await expect(reader.getByRole("heading", { level: 3, name: "Slow sample" })).toBeFocused();
+  await expect(reader).toContainText(
+    "This document took too long to format, so it is shown as written.",
+  );
+  await expect(reader.locator("pre.doc-plain")).toContainText("*a *a *a");
+  expect(await reader.locator("em").count()).toBe(0);
+  // With the usual limit back, another document formats as before.
+  await page.evaluate(() => Object.assign(window, { hubFormatMs: undefined }));
+  await d.getByRole("button", { name: /^Inert notes/ }).click();
+  await expect(reader.getByRole("heading", { level: 3, name: "Inert notes" })).toBeFocused();
+  await expect(reader.locator(".doc-text")).toContainText("Links stay text.");
+  await expect(reader).not.toContainText("took too long");
 });
 
 test("the palette finds indexed docs and notes, opens the reader, and Back restores focus", async ({

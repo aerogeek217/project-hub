@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -805,6 +805,21 @@ app
         const s=await window.portfolio.docs({type:"search",query:"readme",projectId:p.id})
         return s.type==="search"&&s.hits.length===0&&s.searched===1})()`,
       );
+      // The Docs reader formats Markdown in a bundled worker: it must start under the
+      // page's CSP in the sandboxed window and answer with tokens.
+      const worker = readdirSync(join(__dirname, "web", "assets")).find((name) =>
+        /^markdown\.worker-[\w-]+\.js$/.test(name),
+      );
+      const formats =
+        !!worker &&
+        (await win.webContents.executeJavaScript(
+          `new Promise((resolve)=>{const w=new Worker(new URL("./assets/${worker}",location.href),{type:"module"})
+          const end=(ok)=>{clearTimeout(t);w.terminate();resolve(ok)}
+          const t=setTimeout(()=>end(false),10000)
+          w.onerror=()=>end(false)
+          w.onmessage=(e)=>end(e.data?.tokens?.[0]?.type==="heading"&&e.data.tokens[0].text==="Smoke")
+          w.postMessage("# Smoke")})`,
+        ));
       const synthetic = await agents.open({ type: "session", name: "Smoke" });
       const agentResult = await callOwner(synthetic.secret, {
         schemaVersion: 1,
@@ -926,7 +941,7 @@ app
       } finally {
         rmSync(fixture, { recursive: true, force: true });
       }
-      app.exit(ok && documented && checked ? 0 : 1);
+      app.exit(ok && documented && formats && checked ? 0 : 1);
     }
   })
   .catch((error) => {

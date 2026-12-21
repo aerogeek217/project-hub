@@ -5,6 +5,7 @@ import {
   type DocRefusal,
   type DocsIndex,
   docLimits,
+  docPathLength,
 } from "../contracts/docs";
 
 /**
@@ -95,7 +96,7 @@ export function docVerdict(
 
 /** Whether a stored `/`-separated path names a document under the rule, folder by folder. */
 export function docPathRule(path: string, limits: Limits = docLimits) {
-  if (!path || path.length > 1024) return false;
+  if (!path || path.length > docPathLength) return false;
   const parts = path.split("/");
   const name = parts.pop() ?? "";
   for (let i = 0; i < parts.length; i++)

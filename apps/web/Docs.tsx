@@ -1,5 +1,5 @@
 import { RefreshCw } from "lucide-react";
-import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
   type DocEntry,
@@ -14,7 +14,8 @@ import {
 } from "../../packages/contracts/docs";
 import { docGroups } from "../../packages/core/docs";
 import { demo } from "./catalog";
-import { Markdown } from "./Markdown";
+import { FormattedMarkdown, RenderGuard } from "./Markdown";
+import { type Formatted, isFormatted } from "./markdownLex";
 import { ago } from "./Now";
 import type { Navigation } from "./Shell";
 import { Workspace } from "./Workspace";
@@ -87,23 +88,46 @@ function locationLabels(project: Project) {
   );
 }
 
-/** Falls back to the plain text when a document cannot be rendered as Markdown. */
-class RenderGuard extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <>
-        <p className="doc-state">
-          This document could not be shown as Markdown, so here is its text.
-        </p>
-        <pre className="doc-plain">{this.props.text}</pre>
-      </>
-    );
-  }
+/**
+ * How long formatting one document may take before it is shown as written.
+ * A test may set `hubFormatMs` on the window to shorten it, never to lengthen it.
+ */
+const formatMs = () => {
+  const set = (window as Window & { hubFormatMs?: unknown }).hubFormatMs;
+  return typeof set === "number" && set > 0 && set < 2000 ? set : 2000;
+};
+
+/**
+ * Formats a document in a worker, so one that is slow to format cannot freeze
+ * the window. The worker is stopped after about 2 seconds, and then the document is
+ * shown as written. Undefined until there is an answer.
+ */
+function useFormatted(text: string | undefined) {
+  const [done, setDone] = useState<{ text: string; result: Formatted | "slow" }>();
+  useEffect(() => {
+    if (text === undefined) return;
+    let worker: Worker | undefined;
+    const finish = (result: Formatted | "slow") => {
+      clearTimeout(timer);
+      worker?.terminate();
+      setDone({ text, result });
+    };
+    const timer = setTimeout(() => finish("slow"), formatMs());
+    try {
+      worker = new Worker(new URL("./markdown.worker.ts", import.meta.url), { type: "module" });
+      worker.onmessage = (event) => finish(isFormatted(event.data) ? event.data : { failed: true });
+      worker.onmessageerror = () => finish({ failed: true });
+      worker.onerror = () => finish({ failed: true });
+      worker.postMessage(text);
+    } catch {
+      finish({ failed: true });
+    }
+    return () => {
+      clearTimeout(timer);
+      worker?.terminate();
+    };
+  }, [text]);
+  return done && done.text === text ? done.result : undefined;
 }
 
 /** One document, read only. Links and images stay inert, as everywhere in Hub (ADR 0040). */
@@ -130,6 +154,9 @@ function Reader({ doc, projectId, place }: { doc?: DocEntry; projectId: string; 
       live = false;
     };
   }, [projectId, id, tooLarge]);
+  const shown = id && read?.id === id ? read : undefined;
+  const text = shown?.text;
+  const format = useFormatted(text);
   if (!doc)
     return (
       <article className="doc-reader" aria-label="Document">
@@ -138,7 +165,6 @@ function Reader({ doc, projectId, place }: { doc?: DocEntry; projectId: string; 
         </p>
       </article>
     );
-  const shown = read?.id === doc.id ? read : undefined;
   return (
     <article className="doc-reader" aria-labelledby={`doc-${doc.id}`}>
       <h3 id={`doc-${doc.id}`} ref={heading} tabIndex={-1} data-initial-focus>
@@ -152,17 +178,24 @@ function Reader({ doc, projectId, place }: { doc?: DocEntry; projectId: string; 
         <p className="doc-state">
           Too large to show here ({bytes(doc.size)}). Open it in your editor.
         </p>
-      ) : !shown ? (
-        <p className="doc-state" role="status">
-          Opening…
-        </p>
-      ) : shown.problem ? (
+      ) : shown?.problem ? (
         <p className="doc-state" role="alert">
           {problemWords[shown.problem]}
         </p>
+      ) : text === undefined || !format ? (
+        <p className="doc-state" role="status">
+          Opening…
+        </p>
+      ) : format === "slow" ? (
+        <>
+          <p className="doc-state">
+            This document took too long to format, so it is shown as written.
+          </p>
+          <pre className="doc-plain">{text}</pre>
+        </>
       ) : (
-        <RenderGuard key={doc.id} text={shown.text ?? ""}>
-          <Markdown text={shown.text ?? ""} className="doc-text" />
+        <RenderGuard key={doc.id} text={text}>
+          <FormattedMarkdown formatted={format} text={text} className="doc-text" />
         </RenderGuard>
       )}
     </article>

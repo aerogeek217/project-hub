@@ -22,6 +22,7 @@ import {
   type DocsIndex,
   docLimits,
   docPath,
+  docPathLength,
   docsIndex,
   docsRequest,
   docsResult,
@@ -308,6 +309,26 @@ test("odd names are listed as left out with their characters made visible", asyn
   );
   expect(JSON.stringify(index)).not.toContain("\u202e");
 });
+
+// Linux only: macOS cannot open a path this long at all, and Windows long paths depend on the runner.
+test.runIf(process.platform === "linux")(
+  "a path longer than an index holds is left out alone, not the whole project",
+  async () => {
+    const repo = temp();
+    put(repo, "README.md", "# Readme");
+    // docs/ and three folders and a file of 255 characters each: 1,028 characters inside the folder.
+    const name = (end: string) => "n".repeat(255 - end.length) + end;
+    const long = ["docs", name("1"), name("2"), name("3"), name(".md")].join("/");
+    expect(long.length).toBeGreaterThan(docPathLength);
+    put(repo, long, "# Deep");
+    const index = await indexDocs("p1", [await inspectLocation(repo, "folder")]);
+    expect(index.locations[0]?.state).toBe("available");
+    expect(paths(index)).toEqual(["README.md"]);
+    expect(index.locations[0]?.refused).toEqual([
+      { path: long.slice(0, docPathLength), reason: "name" },
+    ]);
+  },
+);
 
 test("documents, folders and folder entries are capped and the index says so", async () => {
   const many = temp();

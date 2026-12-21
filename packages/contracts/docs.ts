@@ -44,6 +44,9 @@ const text = (max: number) =>
     .max(max)
     .refine((s) => !/[\p{Cc}\p{Cf}]/u.test(s), "No control or format characters");
 
+/** The longest path inside a linked folder an index holds. A longer one is left out. */
+export const docPathLength = 1024;
+
 /**
  * A document's path inside its linked folder, `/`-separated, for display and
  * grouping only. Never absolute, never `.` or `..`, never sent back by the renderer.
@@ -51,7 +54,7 @@ const text = (max: number) =>
 export const docPath = z
   .string()
   .min(1)
-  .max(1024)
+  .max(docPathLength)
   .refine(
     (s) =>
       !/[\p{Cc}\p{Cf}\\:]/u.test(s) &&
@@ -97,7 +100,7 @@ export const docLocation = z.strictObject({
       path: z
         .string()
         .min(1)
-        .max(1024)
+        .max(docPathLength)
         .refine((s) => !/[\p{Cc}\p{Cf}]/u.test(s)),
       reason: docRefusal,
     })
