@@ -41,7 +41,15 @@ type Task =
       linked?: Set<string>;
       ignored?: Set<string>;
     }
-  | { kind: "status"; location: Location };
+  | { kind: "status"; location: Location }
+  /** Docs from linked folders (B66): one project's index, within the reader's own time budget. */
+  | {
+      kind: "docs";
+      projectId: string;
+      locations: Location[];
+      synced: "read" | "skip";
+      milliseconds: number;
+    };
 export function inspectTask(workerData: Task) {
   return new Promise<unknown>((resolve, reject) => {
     // Node worker startup needs a real file in packaged builds.

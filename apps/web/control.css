@@ -42,9 +42,15 @@
 .lane-events li[data-type=review] span{color:#7a4600}
 .lane-events .text-link{text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lane-events small{grid-column:3;color:#63716d}
-button[data-paused]{background:#fdf1df;color:#7a4600}
 @media(max-width:900px){.control-grid{grid-template-columns:1fr}.control-counts{margin:0}}
 .control .text-link{display:inline;width:auto;text-align:left;padding:0;font-size:13px}
 .lane-item .text-link{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lane-events time{white-space:nowrap}
 .lane{background:white}
+/* Show agent work (B59): the switch beside Agents, and how a row's agent tasks read. */
+.lanes-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-bottom:8px}
+.lanes-head h3{margin:0}
+/* A long roll-up wraps, and the row with it, so a narrow window never scrolls sideways. */
+.lane-item:has(>.lane-tier){flex-wrap:wrap}
+.lane-item>small.lane-tier,.lane-item[data-stalled] small.lane-tier{margin-left:0;color:#36577a;min-width:0}
+.lane-events small.agent-mark{color:#36577a}

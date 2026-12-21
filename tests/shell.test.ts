@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { openWork, paletteSearch, sidebarGroups } from "../packages/core/shell";
+import { noteSearch, openWork, paletteSearch } from "../packages/core/shell";
 import { applyWork } from "../packages/core/work";
 
 const now = new Date(2026, 2, 14, 12);
-const [active, paused, archived] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+const [active, paused] = [crypto.randomUUID(), crypto.randomUUID()];
 function fixture(_id: string, title: string, status: string, key?: string) {
   const fields = { title, status };
   return project.parse({
@@ -38,18 +38,10 @@ function synth() {
   return p;
 }
 
-test("sidebar counts open issues and groups projects by status order (B30)", () => {
+test("open work counts issues and subtasks that are not Done (B30, B58)", () => {
   const p = synth();
   expect(openWork(p)).toBe(2);
-  const lamp = fixture("lamp", "Desk lamp", paused);
-  const clock = fixture("clock", "Clock", active);
-  const odd = fixture("odd", "Odd", archived);
-  const groups = sidebarGroups([lamp, p, odd, clock], [active, paused]);
-  expect(groups.map((g) => g.status)).toEqual([active, paused, archived]);
-  expect(groups[0]?.projects.map((x) => [x.project.title, x.open])).toEqual([
-    ["Clock", 0],
-    ["Pocket Synth", 2],
-  ]);
+  expect(openWork(fixture("lamp", "Desk lamp", paused))).toBe(0);
 });
 
 test("palette finds an exact item key first, then projects, then item titles (B30)", () => {
@@ -66,4 +58,23 @@ test("palette finds an exact item key first, then projects, then item titles (B3
   ]);
   expect(paletteSearch([lamp, p], "pocket").map((h) => h.kind)).toEqual(["project"]);
   expect(paletteSearch([lamp, p], "o", 2)).toHaveLength(2);
+});
+
+test("palette notes: Hub's own documents by title or kind, from three characters (B66)", () => {
+  let p = synth();
+  for (const [kind, title] of [
+    ["Decision", "Filter choice"],
+    ["Requirement", "Case size"],
+    ["Decision", "Knob filter colour"],
+  ] as const)
+    p = run(p, { type: "document", fields: { kind, title, body: "Synthetic", source: 1 } });
+  const lamp = fixture("lamp", "Desk lamp", active, "DL");
+  expect(noteSearch([lamp, p], "fi")).toEqual([]);
+  expect(noteSearch([lamp, p], "filter").map((h) => [h.title, h.project.title])).toEqual([
+    ["Knob filter colour", "Pocket Synth"],
+    ["Filter choice", "Pocket Synth"],
+  ]);
+  expect(noteSearch([p], "requirement").map((h) => h.title)).toEqual(["Case size"]);
+  expect(noteSearch([p], "decision", 1)).toHaveLength(1);
+  expect(noteSearch([p], "synthetic")).toEqual([]);
 });

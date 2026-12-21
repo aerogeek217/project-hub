@@ -1,0 +1,32 @@
+/* A project's Docs: Markdown from its linked folders, then Hub's own notes (B66, ADR 0044). */
+.docs-page{display:flex;flex-direction:column}
+.docs-page h2{font-size:17px;letter-spacing:-.2px;margin:0 0 8px}
+.docs-notes{padding:0;border-top:1px solid #eef1ee}
+.docs-notes>h2{padding:22px 24px 0}
+.docs-notes>.work{padding-top:6px}
+.docs-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px}
+.docs-bar p{margin:0;color:#5b6965;font-size:13px;white-space:normal}
+.docs-bar .soft{display:inline-flex;align-items:center;gap:6px}
+.doc-state{margin:8px 0 0;color:#5b6965;font-size:13px;white-space:normal}
+.docs-reading{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start;margin-top:14px}
+.docs-reading[data-open]{grid-template-columns:minmax(220px,1fr) minmax(0,2fr)}
+.doc-locations{display:flex;flex-direction:column;gap:16px;min-width:0}
+.doc-location{padding:0}
+.doc-location h3{margin:0;font-size:14px;overflow-wrap:anywhere}
+.doc-location h4{margin:10px 0 4px;font-size:12.5px;font-weight:600;color:#5b6965;overflow-wrap:anywhere}
+.doc-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.doc-row{display:grid;width:100%;gap:2px;padding:7px 9px;border-radius:8px;text-align:left;overflow-wrap:anywhere}
+.doc-row:hover{background:#f1f6f3}
+.doc-row[aria-current=true]{background:#e6f2ec;box-shadow:inset 3px 0 0 #155747}
+.doc-row small{color:#5b6965;font-size:12px}
+.doc-left-out{margin-top:8px;font-size:13px;color:#33433f}
+.doc-left-out ul{margin:6px 0 0;padding-left:20px}
+.doc-reader{border:1px solid #e4e9e5;border-radius:10px;padding:14px 16px;min-width:0;overflow-wrap:anywhere}
+.doc-reader h3{margin:0 0 4px;font-size:18px;letter-spacing:-.3px}
+.doc-meta{display:block;color:#5b6965;font-size:12.5px;margin-bottom:10px}
+.doc-plain{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+@media(max-width:760px){
+ .docs-reading[data-open]{grid-template-columns:minmax(0,1fr)}
+ .docs-reading[data-open] .doc-reader{order:-1}
+ .docs-notes>h2{padding:16px 16px 0}
+}

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Project } from "../../packages/contracts";
 import { type Availability, checks } from "../../packages/contracts/locations";
 import { display, historical, type Preferences } from "../../packages/contracts/preferences";
+import { holdWords } from "../../packages/core/focus";
 import type { SessionHold } from "../../packages/core/harness";
 import {
   attentionReasons,
@@ -369,7 +370,7 @@ export function PortfolioTable({
   now: Date;
   sort: Sort;
   setSort: (sort: Sort) => void;
-  open: (p: Project, tab?: "Focus") => void;
+  open: (p: Project) => void;
   peek: PeekState;
 }) {
   const prefs = useContext(Config);
@@ -448,7 +449,7 @@ function Row({
   row: PortfolioRow;
   now: Date;
   peeked: boolean;
-  open: (p: Project, tab?: "Focus") => void;
+  open: (p: Project) => void;
   peek: (button: HTMLButtonElement) => void;
 }) {
   const prefs = useContext(Config);
@@ -491,11 +492,12 @@ function Row({
         {row.next ? (
           <>
             {row.next.key && <span className="key">{row.next.key}</span>} {row.next.text}
+            {row.next.held && ` · ${holdWords}`}
           </>
         ) : (
           <span className="none">
             No next action{" "}
-            <button type="button" className="link" onClick={() => open(p, "Focus")}>
+            <button type="button" className="link" onClick={() => open(p)}>
               Add
             </button>
           </span>
@@ -557,7 +559,7 @@ function Peek({
       <h3>Next action</h3>
       <p>
         {row.next
-          ? `${row.next.key ? `${row.next.key} · ` : ""}${row.next.text}`
+          ? `${row.next.key ? `${row.next.key} · ` : ""}${row.next.text}${row.next.held ? ` · ${holdWords}` : ""}`
           : "No next action"}
       </p>
       {row.blocked.length > 0 && (

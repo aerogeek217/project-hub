@@ -3,7 +3,8 @@ import { type Item, type WorkInput, workFields } from "../contracts/work";
 import { counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
-import { blockedBy, reservedBy, returned, workspace } from "./work";
+import { agentTasks, ownerOf } from "./tiers";
+import { blockedBy, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 
 /** An edit replaces every field, so start from the item's own (ADR 0033). */
 export function fieldsOf(item: Item) {
@@ -21,10 +22,11 @@ const agentAssigned = (item: Item) => item.assignee?.kind === "Agent";
 
 export type Ready = { project: Project; item: Item; key?: string };
 /**
- * Items an agent could start now: To do in the Now or Next lane, accepted,
- * unblocked, writing nothing another item reserves, with no worker, no live
- * claim and no agent assignee. Projects follow their priority; items keep
- * Next up order within each project.
+ * Items an agent could start now: the owner's work, To do in the Now or Next
+ * lane, accepted, unblocked, not on hold, writing nothing another item
+ * reserves, with no worker, no live claim and no agent assignee. Agent tasks
+ * are never dispatched (B59). Projects follow their priority; items keep Next
+ * up order within each project.
  */
 export function readyToDispatch(
   projects: Project[],
@@ -37,12 +39,14 @@ export function readyToDispatch(
     .sort((a, b) => rank(a.priority) - rank(b.priority) || a.title.localeCompare(b.title));
   for (const p of sorted) {
     const { items } = workspace(p);
+    const agent = agentTasks(p);
     const order = new Map([...items.keys()].map((id, i) => [id, i]));
     const keys = itemKeys(p);
     const ready = [...items.values()]
       .filter(
         (i) =>
           counted(i) &&
+          !agent.has(i.id) &&
           i.suggestion !== "open" &&
           i.stage === "To do" &&
           (i.lane === "Now" || i.lane === "Next") &&
@@ -51,12 +55,41 @@ export function readyToDispatch(
           !live(i, now) &&
           !i.hold &&
           !blockedBy(i, items).length &&
-          !reservedBy(i, items).length,
+          !reservedBy(i, items, sharing(p, now)).length,
       )
       .sort(nextUpCompare(p, rank, order));
     for (const item of ready) out.push({ project: p, item, key: keys.get(item.id) });
   }
   return out;
+}
+
+/**
+ * The owner's words for a refused claim or start, naming the items involved:
+ * the held work above an agent task, or the item whose reservation is in the
+ * way, as the owner's own write sees it. Undefined for an item's own hold and
+ * other reasons, which keep their usual message (B70, B72).
+ */
+export function refusalText(p: Project, id: string, reason: string, now = Date.now()) {
+  const { items } = workspace(p);
+  const item = items.get(id);
+  if (!item) return undefined;
+  const keys = itemKeys(p);
+  const name = (i: Item) => keys.get(i.id) ?? i.title;
+  if (reason === "held") {
+    const held = item.hold
+      ? item
+      : workAbove(item, items).find((i) => i.hold && i.stage !== "Done");
+    // The item's own hold keeps the usual words; its panel shows the reason.
+    if (!held?.hold || held === item) return undefined;
+    return `${name(held)}, above ${name(item)}, is on hold: ${held.hold}. Lift the hold first.`;
+  }
+  if (reason === "reserved") {
+    const [first] = reservedBy(item, items, sharing(p, now, true));
+    const other = first && items.get(first.id);
+    if (!first || !other) return undefined;
+    return `Another item in Doing or Review writes the same files: ${name(other)} (${other.stage}) holds ${first.resource}, which ${name(item)} writes. Finish ${name(other)}, move it back to To do or release its reservation first.`;
+  }
+  return undefined;
 }
 
 /** Assign an item to a named agent through the ordinary edit command. */
@@ -175,6 +208,11 @@ export type Lane = {
   running: Item[];
   /** Items it was working on whose lease ended; the owner can take them over. */
   stalled: Item[];
+  /**
+   * Reviews sent back to it for corrections that nobody has claimed since: in
+   * Doing with no live claim, but waiting for the agent, not stalled (B73).
+   */
+  returned: Item[];
   /** Assigned To do items nobody has claimed. */
   queued: number;
   /** Reviews it sent that wait on a person. */
@@ -187,13 +225,16 @@ export type Lane = {
 /**
  * One lane per agent name from catalog work events and linked harness
  * sessions (ADR 0033). Read-only: derives everything and writes nothing.
- * Lanes with something running or waiting come first.
+ * Lanes with something running or waiting come first. Unless `agentWork`
+ * shows agent tasks, an agent's work on its tasks rolls up to the owner's
+ * work they count under, once per lane, and their events are left out (B59).
  */
 export function controlRoom(
   projects: Project[],
   holds: Map<string, SessionHold[]>,
   since: number,
   now = Date.now(),
+  o: { agentWork?: boolean } = {},
 ): Lane[] {
   const lanes = new Map<string, Lane>();
   const lane = (name: string) => {
@@ -204,6 +245,7 @@ export function controlRoom(
         events: [],
         running: [],
         stalled: [],
+        returned: [],
         queued: 0,
         waiting: 0,
         failed: 0,
@@ -215,6 +257,7 @@ export function controlRoom(
   };
   for (const p of projects) {
     const keys = itemKeys(p);
+    const hidden = o.agentWork ? new Set<string>() : agentTasks(p);
     const workers = new Map<string, string | null>();
     const assignees = new Map<string, string | null>();
     const sentBack = new Set<string>();
@@ -235,7 +278,7 @@ export function controlRoom(
         (w.type === "comment" && typeof w.note === "string" && w.note.startsWith(changesRequested));
       if (back) sentBack.add(id);
       const at = Date.parse(h.at);
-      if (at < since) continue;
+      if (at < since || hidden.has(id)) continue;
       const base = { at: h.at, project: p, item: w.item, key: keys.get(id) };
       const note = "note" in w && typeof w.note === "string" ? w.note : undefined;
       if (assigned && assigned !== wasAssigned)
@@ -256,13 +299,21 @@ export function controlRoom(
       )
         lane(agent).events.push({ ...base, type: w.type, note });
     }
-    for (const item of workspace(p).items.values()) {
+    const { items } = workspace(p);
+    const back = returned(p);
+    for (const item of items.values()) {
       if (item.stage === "Done" || item.suggestion === "dismissed") continue;
-      const agent = item.worker?.kind === "Agent" ? item.worker.name : null;
-      if (agent && live(item, now)) lane(agent).running.push(item);
-      else if (agent && item.stage === "Doing") lane(agent).stalled.push(item);
-      if (agent && waiting(item)) lane(agent).waiting++;
-      if (agent && sentBack.has(item.id)) lane(agent).failed++;
+      const name = item.worker?.kind === "Agent" ? item.worker.name : null;
+      // Work on a hidden agent task shows on the owner's work above it, and waits on nobody.
+      const task = hidden.has(item.id);
+      const shown = task ? ownerOf(item, items, hidden) : item;
+      const add = (list: Item[]) => list.some((i) => i.id === shown.id) || list.push(shown);
+      if (name && live(item, now)) add(lane(name).running);
+      else if (name && item.stage === "Doing")
+        add(back.has(item.id) ? lane(name).returned : lane(name).stalled);
+      if (task) continue;
+      if (name && waiting(item)) lane(name).waiting++;
+      if (name && sentBack.has(item.id)) lane(name).failed++;
       if (item.assignee?.kind === "Agent" && item.stage === "To do" && !live(item, now))
         lane(item.assignee.name).queued++;
     }
@@ -275,11 +326,23 @@ export function controlRoom(
   const busy = (l: Lane) =>
     l.running.length + l.waiting + l.sessions.filter((s) => s.needsYou).length;
   const latest = (l: Lane) => l.events.at(-1)?.at ?? "";
-  for (const l of lanes.values()) l.events.sort((a, b) => a.at.localeCompare(b.at));
+  for (const l of lanes.values()) {
+    l.events.sort((a, b) => a.at.localeCompare(b.at));
+    // Owner work an agent still runs a task under is running, not stalled or returned.
+    l.stalled = l.stalled.filter((i) => !l.running.some((r) => r.id === i.id));
+    l.returned = l.returned.filter((i) => !l.running.some((r) => r.id === i.id));
+    l.stalled = l.stalled.filter((i) => !l.returned.some((r) => r.id === i.id));
+  }
   return [...lanes.values()]
     .filter(
       (l) =>
-        l.events.length || busy(l) || l.queued || l.failed || l.stalled.length || l.sessions.length,
+        l.events.length ||
+        busy(l) ||
+        l.queued ||
+        l.failed ||
+        l.stalled.length ||
+        l.returned.length ||
+        l.sessions.length,
     )
     .sort(
       (a, b) =>

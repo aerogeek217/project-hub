@@ -1,6 +1,6 @@
 # 0027 · Focus project view
 
-Accepted for B24, B25 and B26. Covers H17, H18 and H15. Builds on ADRs 0008 and 0026. Harness sessions follow ADR 0028.
+Accepted for B24, B25 and B26, and partly superseded by ADR 0044 in B58. Covers H17, H18 and H15. Builds on ADRs 0008 and 0026. Harness sessions follow ADR 0028.
 
 Returning to a project currently means reading a dialog, then opening a dense board. With agents working in several projects, the owner needs to see at a glance what is planned, what is in work, who is working on it and what waits on them, and to add an item without leaving that view. Keep the native modal dialog, widen it and give it a sticky tab bar with Focus, Work, Knowledge, Tools & runs and Details. Focus is the default. Details holds the former overview. B25 adds Plan after Focus. Keeping the dialog preserves the H15 behavior: Escape, backdrop dismissal, the sticky close button and focus returning to the card. A page in the main area was considered, but it would have replaced that behavior and its tests without changing what the owner sees.
 
@@ -13,3 +13,5 @@ B26 adds what the projection cannot derive. Agents may create ideas through H01 
 Rejected alternatives were a fixed Idea stage, which would break stored stage definitions that must contain every built-in semantic, and a separate area table, which duplicates the epic hierarchy. If areas need to differ from epics later, revisit this decision.
 
 Security impact is unchanged for B24 and B25. The renderer reads the existing projection and writes through existing validated commands. Titles render as inert text. Harness sessions in other tools follow ADR 0028.
+
+**Status after B58.** The Focus tab is retired. Per ADR 0044 a project is one scrolling page, which keeps the area projection, Up next, Ideas and the add box from this decision. Agent ideas waiting for the owner now show under Triage on that page and in Needs you. Plan stays, under the page's More link. The B26 records and schema 16 are unchanged.

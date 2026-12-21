@@ -4,11 +4,11 @@ A local-first Windows and macOS workspace for projects spread across folders, dr
 
 [Windows and macOS test builds](https://github.com/aerogeek217/project-hub/releases) · [User and developer guide](GUIDE.md) · [Agent setup](CLIENTS.md) · [Roadmap](ROADMAP.md)
 
-![Project Hub portfolio showing six sample projects with covers, status filters and search](docs/screenshots/portfolio.png)
+![Now: what needs you, agents at work, work that landed this week and the projects table](docs/screenshots/now.png)
 
 ## Bring in an existing collection
 
-1. Open **Discover** and choose a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
+1. Open **Settings → Discover projects** and choose a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
 2. Right-click a folder to correct detection. Choose **Make immediate children projects** to classify a whole collection at once. Exclude branches, promote exceptions or undo a correction in the same tree.
 3. Check projects or whole folders to import. **Show linked** reveals previously imported projects. Apply status, priority, categories and tags. **Review import** shows only checked projects, including any hidden by search.
 4. Use **Settings → Watched folders** to manage multiple local roots, scan intervals and exclusions. You decide what gets added.
@@ -41,13 +41,13 @@ These examples use a simulated desktop connection. Read the [move and recovery g
 
 ## Keep work connected to the project
 
-Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
+Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **All work** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 
-Open a project to see its areas, what is in work, who holds it and what waits on you. Use **Tools & runs** for local tools and workflow approvals, or **Details** to edit the project and **Draft a brief or next action** from selected notes offline. Close with the X, Escape or a click outside the window.
+Hub opens on **Now**, which shows what needs you, what agents are doing and what landed this week, across projects. Open a project to see what waits on you there, its areas, what is in work and who holds it. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
 
-![Project overview with close button and drafting controls](docs/screenshots/overview.png)
+![A project page: what needs you here, its areas, work in progress, Up next, Triage and Ideas](docs/screenshots/project.png)
 
 Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
 
@@ -57,7 +57,7 @@ Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or
 
 ## Work with your own tools
 
-- **Coding agents** can use [CLI or MCP](CLIENTS.md). Open **Agents** to grant full access until Hub closes or limit access to issues in one project for an hour. Review requests and revoke access at any time. Folder moves, launches and paid requests still require your approval.
+- **Coding agents** can use [CLI or MCP](CLIENTS.md). Open **Settings → Agent access** to grant full access until Hub closes or limit access to issues in one project for an hour. Review requests and revoke access at any time. Folder moves, launches and paid requests still require your approval.
 - **Git** shows the configured remote and local changes. Compare the tracked branch with GitHub on demand, including private repositories with an optional read-only token.
 - **Shortcuts** open an application you choose, a program on Windows or an app on macOS, optionally with one linked folder. Every launch requires confirmation.
 - **Optional AI** can suggest categories, group related projects with tags or design a cover pattern using OpenAI or Claude. Each paid request requires approval. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).

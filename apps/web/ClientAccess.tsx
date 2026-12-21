@@ -1,4 +1,3 @@
-import { Bot } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Access, AccessState } from "../../packages/contracts/clients";
@@ -45,26 +44,6 @@ export function useActivity(open: boolean) {
   };
 }
 type ActivityState = ReturnType<typeof useActivity>;
-export function AgentButton({ activity, open }: { activity: ActivityState; open: () => void }) {
-  const count = activity.state.grants.length;
-  const paused = !!activity.state.paused;
-  return (
-    <button
-      className="soft"
-      type="button"
-      onClick={open}
-      data-paused={paused || undefined}
-      title={
-        paused
-          ? "Agents are paused. Open the control room to resume."
-          : "CLI and MCP access and live agent activity"
-      }
-    >
-      <Bot size={16} /> Agents
-      {activity.error ? " · ?" : paused ? " · paused" : count ? ` · ${count}` : ""}
-    </button>
-  );
-}
 const time = (t: number) => new Date(t).toLocaleTimeString();
 export const agentViews = [
   { id: "control", label: "Control room" },

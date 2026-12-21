@@ -7,7 +7,9 @@ import type { Project } from "../packages/contracts";
 import type { WorkInput } from "../packages/contracts/work";
 import { Conflict } from "../packages/core";
 import { dispatch } from "../packages/core/clients";
+import { readyToDispatch } from "../packages/core/control";
 import { bucket, focus, nextUpOrder, reorder } from "../packages/core/focus";
+import { gist, needsYou } from "../packages/core/now";
 import { WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup } from "../packages/sqlite/recovery";
@@ -94,10 +96,88 @@ test("agent ideas wait for the owner and never count as planned until accepted",
       acceptance: "Fits",
       dependencies: [],
     });
-    expect(issue).toMatchObject({ ok: true });
-    expect(item("Jack")).toMatchObject({ creator: { kind: "Agent", name: "Builder" } });
-    expect(item("Jack").suggestion).toBeUndefined();
+    expect(issue).toMatchObject({ ok: true, stage: "To do", suggestion: "open" });
+    expect(item("Jack")).toMatchObject({
+      creator: { kind: "Agent", name: "Builder" },
+      suggestion: "open",
+    });
   });
+});
+
+test("an agent's issue waits in triage with its scope, criteria and prerequisites (B59)", async () => {
+  await withCatalog((db) => {
+    const { agent, owner, current, item, grant } = setup(db);
+    owner({ type: "create", fields: { kind: "Issue", title: "Clock", lane: "Now" } });
+    const reply = agent("issue", {
+      expectedRevision: current().revision,
+      title: "Jack detect",
+      scope: "Output stage",
+      acceptance: "Headphones mute the speaker",
+      dependencies: ["PS-1"],
+    });
+    expect(reply).toMatchObject({
+      ok: true,
+      key: "PS-2",
+      revision: 3,
+      stage: "To do",
+      suggestion: "open",
+    });
+    expect(
+      agent(
+        "issue",
+        {
+          expectedRevision: current().revision,
+          title: "x",
+          scope: "y",
+          acceptance: "z",
+          dependencies: [],
+        },
+        { ...grant, write: false },
+      ),
+    ).toMatchObject({ ok: false, reason: "forbidden" });
+    const filed = item("Jack detect");
+    expect(filed).toMatchObject({
+      kind: "Issue",
+      suggestion: "open",
+      lane: "Later",
+      stage: "To do",
+      dependencies: [item("Clock").id],
+      creator: { kind: "Agent", name: "Builder" },
+    });
+    expect(filed.description).toBe(
+      "Scope\nOutput stage\n\nAcceptance criteria\nHeadphones mute the speaker",
+    );
+    // Triage reads the scope, not its label.
+    const triage = needsYou({ projects: [current()], now: Date.now() });
+    expect(triage.map((r) => [r.kind, r.title, r.line])).toEqual([
+      ["triage", "Jack detect", "Output stage"],
+    ]);
+    let f = focus(current(), rank);
+    expect(f.suggestions.map((i) => i.title)).toEqual(["Jack detect"]);
+    expect(f.nextUp.map((i) => i.title)).toEqual(["Clock"]);
+    expect(readyToDispatch([current()], rank).map((r) => r.item.title)).toEqual(["Clock"]);
+    owner({ type: "accept", id: filed.id });
+    owner({
+      type: "edit",
+      id: item("Clock").id,
+      fields: { kind: "Issue", title: "Clock", lane: "Now", stage: "Done" },
+    });
+    f = focus(current(), rank);
+    expect(f.suggestions).toEqual([]);
+    expect(f.nextUp.map((i) => i.title)).toEqual(["Jack detect"]);
+    expect(readyToDispatch([current()], rank).map((r) => r.item.title)).toEqual(["Jack detect"]);
+  });
+});
+
+test("a triage line skips a leading heading or label (B59)", () => {
+  expect(gist("Scope\nOutput stage\n\nAcceptance criteria\nMutes")).toBe("Output stage");
+  expect(gist("## Problem\n\n  Clicks at power on")).toBe("Clicks at power on");
+  expect(gist("Steps to reproduce:\n1. Plug in")).toBe("1. Plug in");
+  expect(gist("Warmer sound\nScope\nFilter")).toBe("Warmer sound");
+  expect(gist("Fix: the jack sticks")).toBe("Fix: the jack sticks");
+  expect(gist("# Only a heading")).toBe("Only a heading");
+  expect(gist("Scope")).toBe("Scope");
+  expect(gist(undefined)).toBe("");
 });
 
 test("dismiss hides an item but keeps it and its history, and accept restores it", async () => {

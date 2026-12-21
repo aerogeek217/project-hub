@@ -7,6 +7,7 @@ import {
   type WorkEvent,
 } from "../contracts/work";
 import { author, by, Conflict, details, holderSession } from "./index";
+import { agentTasks } from "./tiers";
 
 export class WorkError extends Error {
   constructor(
@@ -61,6 +62,28 @@ export function blockedBy(item: Item, items: Map<string, Item>) {
   });
 }
 /**
+ * The live claims on an item and on the subtasks above it, up to and including
+ * their issue, nearest first (B59).
+ */
+export function claimsAbove(item: Item, items: Map<string, Item>, now: Date) {
+  const claims: NonNullable<Item["lease"]>[] = [];
+  const seen = new Set<string>();
+  let current: Item | undefined = item;
+  while (current && !seen.has(current.id)) {
+    if (current.kind !== "Issue" && current.kind !== "Subtask") break;
+    seen.add(current.id);
+    if (current.lease && Date.parse(current.lease.until) > now.getTime())
+      claims.push(current.lease);
+    if (current.kind === "Issue") break;
+    current = current.parent ? items.get(current.parent) : undefined;
+  }
+  return claims;
+}
+/** The live claim that covers work under an item: the nearest of `claimsAbove` (B59). */
+export function coveringClaim(item: Item, items: Map<string, Item>, now: Date) {
+  return claimsAbove(item, items, now)[0] ?? null;
+}
+/**
  * Retests that name another candidate than their prerequisite delivered, so
  * they need a fresh check: in Review, where none recorded counts too, and
  * after Done when one was recorded. The retest's own stage does not matter: a
@@ -103,25 +126,112 @@ export function reserved(item: Item) {
 }
 /** Another item's reservation, and the resource of yours that it overlaps. */
 export type Reservation = { id: string; resource: string; yours: string };
-/** Reservations of other items that overlap what this item writes, one per reserved resource. */
-export function reservedBy(item: Item, items: Map<string, Item>) {
+/** The work above an item, up to and including its issue, nearest first (B59). */
+export function workAbove(item: Item, items: Map<string, Item>) {
+  const above: Item[] = [];
+  const seen = new Set([item.id]);
+  let current = item.parent ? items.get(item.parent) : undefined;
+  while (current && !seen.has(current.id)) {
+    if (current.kind !== "Issue" && current.kind !== "Subtask") break;
+    seen.add(current.id);
+    above.push(current);
+    if (current.kind === "Issue") break;
+    current = current.parent ? items.get(current.parent) : undefined;
+  }
+  return above;
+}
+/**
+ * What decides whether two reservations are one piece of work, and when (B59,
+ * B72). `owner` is a write, or a view, from the owner's own path.
+ */
+export type Sharing = { agent: ReadonlySet<string>; now: number; owner?: boolean };
+export function sharing(p: Project, now = Date.now(), owner = false): Sharing {
+  return { agent: agentTasks(p), now, ...(owner ? { owner } : {}) };
+}
+/** The session of an item's live claim; a claim being made is already its lease. */
+function liveClaim(item: Item, now: number) {
+  return item.lease && Date.parse(item.lease.until) > now ? item.lease.client : undefined;
+}
+/**
+ * Whether two items are one piece of work: an agent task and the work above
+ * it, up to the issue. They share a reservation unless a different session
+ * holds a live claim on the other one. A lapsed or released claim, or none,
+ * shares, so a new session can take up an issue and its tasks once the old
+ * one has gone. Reads, which do not know who will claim, count an overlap
+ * only while the other item's claim is live. The owner is the authority: the
+ * owner's own writes always share, so Take over is never refused by the
+ * agent's own task or issue (B59, B72).
+ */
+function oneWork(a: Item, b: Item, items: Map<string, Item>, share: Sharing) {
+  const under = (task: Item, other: Item) =>
+    share.agent.has(task.id) && workAbove(task, items).some((i) => i.id === other.id);
+  if (!under(a, b) && !under(b, a)) return false;
+  if (share.owner) return true;
+  const theirs = liveClaim(b, share.now);
+  return theirs === undefined || theirs === liveClaim(a, share.now);
+}
+/**
+ * Reservations of other items that overlap what this item writes, one per
+ * reserved resource. With `share`, an agent task and the work above it share
+ * theirs unless another session holds a live claim on the other (B59).
+ */
+export function reservedBy(item: Item, items: Map<string, Item>, share?: Sharing) {
   const out: Reservation[] = [];
   if (!item.resources?.length) return out;
   for (const other of items.values()) {
     if (other.id === item.id) continue;
-    for (const resource of reserved(other)) {
+    const held = reserved(other);
+    if (!held.length || (share && oneWork(item, other, items, share))) continue;
+    for (const resource of held) {
       const yours = item.resources.find((mine) => overlap(mine, resource));
       if (yours !== undefined) out.push({ id: other.id, resource, yours });
     }
   }
   return out;
 }
-function refuseReserved(item: Item, items: Map<string, Item>) {
-  const conflicts = reservedBy(item, items);
+function refuseReserved(item: Item, items: Map<string, Item>, share: Sharing) {
+  const conflicts = reservedBy(item, items, share);
   if (conflicts.length) throw new WorkError("reserved", undefined, undefined, conflicts);
 }
+/** The owner's hold on the work above an agent task, nearest first, as `list` and `inspect` report it. */
+export function heldAbove(item: Item, items: Map<string, Item>, agent: ReadonlySet<string>) {
+  if (!agent.has(item.id)) return undefined;
+  return workAbove(item, items).find((i) => i.hold && i.stage !== "Done")?.hold;
+}
+/**
+ * The owner's holds on the work around agent tasks (B59, B70). A hold refuses
+ * new claims beneath it, except by the session holding the live claim on the
+ * held item. A live claim already in hand keeps working: its holder can
+ * progress, review, release, and add or close tasks beneath the item it holds,
+ * as long as that claim sits at or below the held item.
+ *
+ * `chain` runs from the item worked on, or a new task's parent, up to its
+ * issue. `inHand` is the index in `chain` of the live claim the work goes on
+ * under, or undefined for a new claim. Gives the reason of the nearest hold
+ * that bars `client`.
+ */
+export function holdBarring(chain: Item[], client: string, now: Date, inHand?: number) {
+  return chain.find(
+    (held, i) =>
+      held.hold &&
+      held.stage !== "Done" &&
+      !(inHand !== undefined && inHand <= i) &&
+      liveClaim(held, now.getTime()) !== client,
+  )?.hold;
+}
+/** Where in `chain` the nearest live claim is, the one work beneath it goes on under. */
+export function claimInHand(chain: Item[], now: Date) {
+  const i = chain.findIndex((item) => liveClaim(item, now.getTime()) !== undefined);
+  return i < 0 ? undefined : i;
+}
 /** `previous` is the item before this write; a new item has none. */
-function validate(item: Item, items: Map<string, Item>, required: boolean, previous?: Item) {
+function validate(
+  item: Item,
+  items: Map<string, Item>,
+  required: boolean,
+  share: Sharing,
+  previous?: Item,
+) {
   items.set(item.id, item);
   if (
     (item.start && item.due && item.start > item.due) ||
@@ -180,7 +290,7 @@ function validate(item: Item, items: Map<string, Item>, required: boolean, previ
   // Whatever the item newly holds is checked against the other reservations:
   // a start, a wider scope, or a scope declared on work under way (B72).
   const holds = (i?: Item) => (i ? reserved(i).map(folded).sort().join("\n") : "");
-  if (holds(item) && holds(item) !== holds(previous)) refuseReserved(item, items);
+  if (holds(item) && holds(item) !== holds(previous)) refuseReserved(item, items, share);
 }
 export const leaseMs = 30 * 60 * 1000;
 const held = new Set(["claim", "progress", "review", "release", "handoff"]);
@@ -213,11 +323,13 @@ export function returned(p: Project) {
   }
   return pending;
 }
+/** `owner` is a write from the owner's own path, not an agent's grant or session (B47). */
 function update(
   p: Project,
   { action: a, requestId }: WorkCommand,
   client: string,
   now: Date,
+  owner: boolean,
 ): WorkEvent {
   const { items, documents } = workspace(p);
   const revision = p.revision + 1;
@@ -234,9 +346,14 @@ function update(
       (a.id && !documents.has(a.id))
     )
       throw new WorkError("invalid");
+    // A new document never takes the ID of one that exists, which would replace it.
+    if (!a.id && documents.has(requestId)) throw new Conflict("replayed");
     return { type: a.type, document: { ...a.fields, id: a.id ?? requestId, revision } };
   }
   if (a.type === "create") {
+    // A request ID that names an existing item is used up: creating under it would
+    // replace that item. A true retry never gets here; its first result is replayed.
+    if (items.has(requestId)) throw new Conflict("replayed");
     const { resources: declared, ...fields } = a.fields;
     const item = {
       ...fields,
@@ -248,7 +365,7 @@ function update(
       // An agent idea starts in Later and counts only once the owner accepts it.
       ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
     };
-    validate(item, items, required);
+    validate(item, items, required, sharing(p, now.getTime(), owner));
     return { type: a.type, item };
   }
   const current = items.get(a.id);
@@ -325,18 +442,30 @@ function update(
       item.suggestion = "accepted";
       break;
     case "dismiss":
-      // Keep the item and its history, hidden from Focus and Plan.
+      // Keep the item and its history, hidden from the project page and Plan.
       if (current.stage !== "To do" || current.suggestion === "dismissed")
         throw new WorkError("invalid");
       item.suggestion = "dismissed";
       item.lease = null;
       break;
-    case "claim":
+    case "claim": {
       if (active) throw new WorkError("claimed");
       if (item.stage === "Done") throw new WorkError("blocked");
       // Every claim is a start for whoever makes it, also on work already in
       // Doing whose lease lapsed or was released (B70).
       if (item.hold) throw new WorkError("held", undefined, item.hold);
+      const share = sharing(p, now.getTime(), owner);
+      if (share.agent.has(current.id)) {
+        // An agent task is the work of the session holding the work above it, as
+        // for `task`: no other agent takes it up while that claim is live. The
+        // owner's Take over may, as on any lapsed claim (B59).
+        const parent = current.parent ? items.get(current.parent) : undefined;
+        if (!owner && parent && claimsAbove(parent, items, now).some((c) => c.client !== client))
+          throw new WorkError("claimed");
+        // A new claim beneath held work needs the held item's live claim (B70).
+        const barred = holdBarring(workAbove(current, items), client, now);
+        if (barred) throw new WorkError("held", undefined, barred);
+      }
       refuseBlocked(item, items);
       item.worker = a.worker;
       item.stage = "Doing";
@@ -347,9 +476,35 @@ function update(
       if (a.resources) item.resources = a.resources;
       delete item.unreserved;
       if (required && item.resources === undefined) throw new WorkError("unscoped");
-      refuseReserved(item, items);
+      refuseReserved(item, items, share);
       break;
+    }
     default:
+      // An agent's own task closes on review, from its own claim or, while nobody
+      // holds the task, from the claim on the work above it (B59). This comes
+      // before the rest of `review`: Done ends the claim, so `release` asks for
+      // nothing more and never ends the claim above, and Done ends the
+      // reservation, as `close` does (B72, B73). The candidate is recorded, or
+      // cleared, as on any review (B74). A hold on the task refuses it, as it
+      // refuses every move to Done, and a hold above it refuses it unless the
+      // claim in hand sits at or below the held item (B70).
+      if (a.type === "review" && agentTasks(p).has(current.id)) {
+        const above = current.parent ? items.get(current.parent) : undefined;
+        const claim = active ?? (above ? coveringClaim(above, items, now) : null);
+        if (!claim) throw new WorkError("expired");
+        if (claim.client !== client) throw new WorkError("claimed");
+        // The claim in hand closes the task unless a hold sits below it (B70).
+        const chain = [current, ...workAbove(current, items)];
+        const barred = holdBarring(chain, client, now, claimInHand(chain, now));
+        if (barred) throw new WorkError("held", undefined, barred);
+        item.stage = "Done";
+        delete item.stageId;
+        delete item.unreserved;
+        item.lease = null;
+        if (a.candidate) item.candidate = a.candidate;
+        else delete item.candidate;
+        break;
+      }
       if (!active) throw new WorkError("expired");
       if (active.client !== client) throw new WorkError("claimed");
       if (a.type === "handoff") {
@@ -371,14 +526,14 @@ function update(
         else delete item.candidate;
       }
   }
-  validate(item, items, required, current);
+  validate(item, items, required, sharing(p, now.getTime(), owner), current);
   return { type: a.type, item, note: "note" in a ? a.note : undefined };
 }
 /** `agent` names the agent that made the change; without it the owner did (B47). */
 export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Date, agent?: string) {
   if (cmd.projectId !== p.id) throw new Conflict("unknown");
   if (cmd.expectedRevision !== p.revision) throw new Conflict("stale");
-  const work = update(p, cmd, client, now);
+  const work = update(p, cmd, client, now, agent === undefined);
   const before = details(p);
   const after = work.type === "snooze" ? { ...before, revisitDate: work.date } : before;
   const revision = p.revision + 1;

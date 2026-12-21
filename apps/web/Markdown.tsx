@@ -1,10 +1,12 @@
-import { Lexer, type Token, type Tokens } from "marked";
-import type { ReactNode } from "react";
+import type { Token, Tokens } from "marked";
+import { Component, type ReactNode, useMemo } from "react";
+import { type Formatted, formatInline, formatMarkdown, tooWide } from "./markdownLex";
 
 // Text written by the owner, agents and dropped notes is Markdown. It is shown
 // as inert React elements: raw HTML stays visible as text, links never navigate
 // and images never load (ADR 0040). marked only tokenizes; nothing here uses
-// innerHTML.
+// innerHTML. Formatting is bounded (markdownLex.ts): wide tables, deep nesting
+// and the part of a long text past the token budget are shown as written.
 
 const named: Record<string, string> = {
   amp: "&",
@@ -88,7 +90,7 @@ function inlineToken(token: Token, key: string): ReactNode {
     case "checkbox":
       return null;
     default:
-      // Inline HTML and anything unknown is shown exactly as written.
+      // Inline HTML, text nested past the depth cap and anything unknown is shown as written.
       return "raw" in token ? token.raw : "";
   }
 }
@@ -141,6 +143,13 @@ function blockToken(token: Token, key: string): ReactNode {
       return <blockquote key={key}>{block((token as Tokens.Blockquote).tokens, key)}</blockquote>;
     case "hr":
       return <hr key={key} />;
+    case "plain":
+      // Nested past the depth cap: its source, as written.
+      return (
+        <pre key={key} className="md-plain">
+          {token.raw}
+        </pre>
+      );
     case "list": {
       const t = token as Tokens.List;
       const items = t.items.map((item, i) => (
@@ -179,6 +188,13 @@ function blockToken(token: Token, key: string): ReactNode {
     }
     case "table": {
       const t = token as Tokens.Table;
+      if (tooWide(t))
+        return (
+          <div key={key}>
+            <p className="md-note">This table is too large to format, so it is shown as written.</p>
+            <pre className="md-plain">{t.raw}</pre>
+          </div>
+        );
       const align = (a: Tokens.TableCell["align"]) => (a ? { textAlign: a } : undefined);
       return (
         <div key={key} className="md-table">
@@ -217,6 +233,96 @@ function blockToken(token: Token, key: string): ReactNode {
   }
 }
 
+/**
+ * Formatted text kept by its text, so a page that renders again, as the app
+ * does every few seconds, never formats the same text twice. Bounded, oldest
+ * first; long documents are left to the Docs reader's worker.
+ */
+const kept = { block: new Map<string, Formatted>(), inline: new Map<string, Formatted>() };
+const keptChars = 512 * 1024;
+const keptTexts = 256;
+let keptSize = 0;
+export function cachedFormat(text: string, oneLine = false): Formatted {
+  const map = oneLine ? kept.inline : kept.block;
+  const hit = map.get(text);
+  if (hit) {
+    map.delete(text);
+    map.set(text, hit);
+    return hit;
+  }
+  const result = oneLine ? formatInline(text) : formatMarkdown(text);
+  if (text.length > keptChars / 4) return result;
+  map.set(text, result);
+  keptSize += text.length;
+  for (const m of [kept.block, kept.inline])
+    for (const old of m.keys()) {
+      if (keptSize <= keptChars && m.size <= keptTexts) break;
+      m.delete(old);
+      keptSize -= old.length;
+    }
+  return result;
+}
+
+function shownAsWritten(text: string, why: string) {
+  return (
+    <>
+      <p className="md-note">{why}</p>
+      <pre className="md-plain">{text}</pre>
+    </>
+  );
+}
+
+function blocks(f: Formatted, text: string): ReactNode {
+  if ("failed" in f)
+    return shownAsWritten(text, "This text could not be formatted, so it is shown as written.");
+  return (
+    <>
+      {block(f.tokens)}
+      {f.rest !== undefined &&
+        shownAsWritten(f.rest, "The rest is shown as written, because it is too long to format.")}
+    </>
+  );
+}
+
+/**
+ * Renders tokens already formatted, such as the Docs reader's from its worker.
+ * `text` is shown as written when formatting failed.
+ */
+export function FormattedMarkdown({
+  formatted: f,
+  text,
+  className,
+}: {
+  formatted: Formatted;
+  text: string;
+  className?: string;
+}) {
+  const content = useMemo(() => blocks(f, text), [f, text]);
+  return <div className={`md${className ? ` ${className}` : ""}`}>{content}</div>;
+}
+
+/** Shows the text as written if rendering it throws, so one document cannot blank the page. */
+export class RenderGuard extends Component<
+  { text: string; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="md">
+        {shownAsWritten(
+          this.props.text,
+          "This document could not be shown as Markdown, so it is shown as written.",
+        )}
+      </div>
+    );
+  }
+}
+
 /** Renders Markdown as inert elements. `inline` keeps one-line fields on one line. */
 export function Markdown({
   text,
@@ -228,7 +334,15 @@ export function Markdown({
   className?: string;
 }) {
   const classes = `md${className ? ` ${className}` : ""}`;
-  if (oneLine)
-    return <span className={classes}>{inline(Lexer.lexInline(text, { gfm: true }))}</span>;
-  return <div className={classes}>{block(Lexer.lex(text, { gfm: true }))}</div>;
+  const content = useMemo(() => {
+    const f = cachedFormat(text, oneLine);
+    if (!oneLine) return blocks(f, text);
+    if ("failed" in f) return text;
+    return [...inline(f.tokens), f.rest ?? ""];
+  }, [text, oneLine]);
+  return oneLine ? (
+    <span className={classes}>{content}</span>
+  ) : (
+    <div className={classes}>{content}</div>
+  );
 }

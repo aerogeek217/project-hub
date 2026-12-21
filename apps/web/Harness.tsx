@@ -36,7 +36,7 @@ import { Help } from "./Help";
  * desktop shell for its in-memory snapshot; it never reads a harness's files
  * or contacts Agent Lookout itself.
  */
-type HarnessView = {
+export type HarnessView = {
   state: HarnessState | null;
   error: boolean;
   links: Map<string, SessionLink>;
@@ -769,7 +769,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
   );
 }
 
-/** Linked sessions in the Focus side panel. Text only; nothing here acts on a session. */
+/** Sessions linked to a project, listed on its page. Text only; nothing here acts on a session. */
 export function SessionsPanel({
   holds,
   keys,
@@ -791,7 +791,12 @@ export function SessionsPanel({
             </span>
             <div>
               <b>{h.name}</b>
-              <small className={`tile-status${h.needsYou ? " wait" : ""}`}>{h.text}</small>
+              <small
+                className={`tile-status${h.needsYou ? " wait" : ""}`}
+                data-tone={h.needsYou ? "wait" : undefined}
+              >
+                {h.text}
+              </small>
               {h.waitingText && <small className="waiting-text">{h.waitingText}</small>}
             </div>
             {h.itemId &&

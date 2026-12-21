@@ -12,13 +12,18 @@ import {
   type LaneEvent,
   type Ready,
   readyToDispatch,
+  refusalText,
   windows,
 } from "../../packages/core/control";
+import { holdWords, onHold, returnedWords } from "../../packages/core/focus";
 import type { SessionHold } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
+import { agentMark } from "../../packages/core/project";
+import { rollupOf, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { submitWork } from "./catalog";
 import { Help } from "./Help";
 import { Config } from "./Settings";
+import { AgentWorkSwitch } from "./Shell";
 import { useRank } from "./Table";
 
 type Window = (typeof windows)[number]["id"];
@@ -39,6 +44,11 @@ const errors: Record<string, string> = {
   conflict: "This project changed. It has been reloaded; try again.",
   claimed: "An agent holds this item.",
   invalid: "This item can no longer be changed that way.",
+  blocked: "This item waits for its prerequisites. Open it to see which.",
+  held: "This item is on hold. Open it to lift the hold first.",
+  reserved: "Another item holds the files this one writes. Open it to see which.",
+  unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
+  expired: "The claim has expired. Try again.",
 };
 
 /** Pause every agent from anywhere in the app (ADR 0033). */
@@ -60,6 +70,8 @@ export function ControlRoom({
   update,
   pending,
   holds,
+  agentWork,
+  showAgentWork,
   open,
 }: {
   projects: Project[];
@@ -68,6 +80,12 @@ export function ControlRoom({
   update: (state: AccessState) => void;
   pending: PendingRequest[];
   holds: Map<string, SessionHold[]>;
+  /**
+   * With Show agent work off, an agent's work on its tasks shows on the owner's
+   * work above them; on, the tasks show themselves (B59).
+   */
+  agentWork: boolean;
+  showAgentWork: (shown: boolean) => void;
   open: (p: Project, item?: string) => void;
 }) {
   const prefs = useContext(Config);
@@ -84,8 +102,8 @@ export function ControlRoom({
   const ms = windows.find((w) => w.id === span)?.ms ?? windows[1].ms;
   const ready = useMemo(() => readyToDispatch(projects, rank, now), [projects, rank, now]);
   const lanes = useMemo(
-    () => controlRoom(projects, holds, now - ms, now),
-    [projects, holds, now, ms],
+    () => controlRoom(projects, holds, now - ms, now, { agentWork }),
+    [projects, holds, now, ms, agentWork],
   );
   const index = useMemo(() => indexOf(projects), [projects]);
   const asking = new Map<string, number>();
@@ -107,7 +125,10 @@ export function ControlRoom({
         say(done);
         return { ok: true as const };
       }
-      say(errors[result.reason] ?? "Could not save. Check available storage.");
+      // A hold or a reservation names the item in the way (B70, B72).
+      const named =
+        "id" in action && action.id ? refusalText(p, action.id, result.reason) : undefined;
+      say(named ?? errors[result.reason] ?? "Could not save. Check available storage.");
       return { ok: false as const, reason: result.reason };
     } catch {
       say("Could not save. Reload to check the catalog.");
@@ -123,7 +144,11 @@ export function ControlRoom({
       `Dispatched ${row.key ?? row.item.title} to ${agent}. It appears in that agent's queue.`,
     );
   }
-  async function takeOver(lane: Lane, item: Item) {
+  /**
+   * Claim what the row shows for the owner. A row that stands for the agent's
+   * tasks under the owner's work claims that work, not the tasks (B59).
+   */
+  async function takeOver(lane: Lane, item: Item, tasks: number) {
     const found = index.get(item.id);
     if (!found) return;
     const p = found.project;
@@ -131,7 +156,9 @@ export function ControlRoom({
     const result = await work(
       p,
       { type: "claim", id: item.id, worker: { kind: "Human", name: "Owner" } },
-      `You hold ${key} now. ${lane.name} can no longer change it.`,
+      tasks
+        ? `You hold ${key} now. ${lane.name} can add no more tasks under it. Tasks it has claimed stay its own to finish.`
+        : `You hold ${key} now. ${lane.name} can no longer change it.`,
     );
     if (!result.ok && result.reason === "claimed" && item.lease)
       say(`${lane.name} holds ${key} until ${clock(item.lease.until)}. Try again after that.`);
@@ -231,7 +258,10 @@ export function ControlRoom({
           )}
         </section>
         <section aria-label="Agent lanes" className="control-lanes">
-          <h3>Agents</h3>
+          <div className="lanes-head">
+            <h3>Agents</h3>
+            <AgentWorkSwitch shown={agentWork} show={showAgentWork} />
+          </div>
           {!lanes.length && (
             <p className="muted">No agent work in this window. Dispatched items show up here.</p>
           )}
@@ -242,8 +272,9 @@ export function ControlRoom({
               live={access.grants.some((g) => g.name === lane.name)}
               asking={asking.get(lane.name) ?? 0}
               index={index}
+              agentWork={agentWork}
               busy={busy}
-              takeOver={(item) => takeOver(lane, item)}
+              takeOver={(item, tasks) => takeOver(lane, item, tasks)}
               open={open}
             />
           ))}
@@ -320,6 +351,7 @@ function AgentLane({
   live,
   asking,
   index,
+  agentWork,
   busy,
   takeOver,
   open,
@@ -328,12 +360,25 @@ function AgentLane({
   live: boolean;
   asking: number;
   index: Index;
+  agentWork: boolean;
   busy: boolean;
-  takeOver: (item: Item) => void;
+  takeOver: (item: Item, tasks: number) => void;
   open: (p: Project, item?: string) => void;
 }) {
   const byItem = (id: string) => index.get(id)?.project;
   const keyOf = (id: string) => index.get(id)?.key;
+  const markOf = (item: Item) => {
+    const p = byItem(item.id);
+    return p ? agentMark(p, item) : null;
+  };
+  /** With Show agent work off: the open agent tasks under this work that this agent holds. */
+  const heldUnder = (item: Item) => {
+    const p = byItem(item.id);
+    if (agentWork || !p) return [];
+    return tasksOf(p, item).filter(
+      (t) => t.stage !== "Done" && t.worker?.kind === "Agent" && t.worker.name === lane.name,
+    );
+  };
   const waiting = lane.waiting + asking + lane.sessions.filter((s) => s.needsYou).length;
   const recent = lane.events.slice(-eventsShown).reverse();
   return (
@@ -349,30 +394,53 @@ function AgentLane({
           {lane.failed > 0 && <span data-tone="red"> · {lane.failed} sent back</span>}
         </span>
       </header>
-      {[...lane.running, ...lane.stalled].map((item) => {
+      {[...lane.running, ...lane.stalled, ...lane.returned].map((item) => {
         const stalled = lane.stalled.includes(item);
+        // Sent back for corrections: it waits for the agent to claim it again (B73).
+        const back = lane.returned.includes(item);
+        // The owner's hold refuses every claim, Take over included, until it is lifted (B70).
+        const held = onHold(item);
         const p = byItem(item.id);
+        const label = keyOf(item.id) ?? item.title;
+        const mark = markOf(item);
+        // Off, a row can stand for the agent's tasks under the owner's work: say so, and that
+        // Take over claims that work, not the tasks.
+        const tasks = heldUnder(item);
+        const rollup = tasks.length && p ? rollupWords(rollupOf(p, item)) : null;
         return (
           <div key={item.id} className="lane-item" data-stalled={stalled || undefined}>
             <button type="button" className="text-link" onClick={() => p && open(p, item.id)}>
               <code>{keyOf(item.id)}</code> {item.title}
             </button>
-            <small>
-              {stalled
-                ? "Lease ended"
-                : item.lease
-                  ? `Leased until ${clock(item.lease.until)}`
-                  : item.stage}
+            {(mark ?? rollup) && <small className="lane-tier">{mark ?? rollup}</small>}
+            <small title={held ? item.hold : undefined}>
+              {held
+                ? holdWords
+                : back
+                  ? returnedWords
+                  : stalled
+                    ? "Lease ended"
+                    : tasks.length
+                      ? `Working on ${tasks.length === 1 ? "an agent task" : `${tasks.length} agent tasks`} under it`
+                      : item.lease
+                        ? `Leased until ${clock(item.lease.until)}`
+                        : item.stage}
             </small>
-            <button
-              type="button"
-              className="soft"
-              disabled={busy}
-              aria-label={`Take over ${keyOf(item.id) ?? item.title}`}
-              onClick={() => takeOver(item)}
-            >
-              Take over
-            </button>
+            {!held && (
+              <button
+                type="button"
+                className="soft"
+                disabled={busy}
+                aria-label={
+                  tasks.length
+                    ? `Take over ${label}, not the agent tasks under it`
+                    : `Take over ${label}`
+                }
+                onClick={() => takeOver(item, tasks.length)}
+              >
+                Take over
+              </button>
+            )}
           </div>
         );
       })}
@@ -395,6 +463,9 @@ function AgentLane({
               >
                 <code>{e.key}</code> {e.item.title}
               </button>
+              {agentMark(e.project, e.item) && (
+                <small className="agent-mark">{agentMark(e.project, e.item)}</small>
+              )}
               {e.note && <small>{e.note.split("\n", 1)[0]?.slice(0, 120)}</small>}
             </li>
           ))}

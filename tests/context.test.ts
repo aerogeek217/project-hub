@@ -149,6 +149,32 @@ test("pages summarize the catalog, leave out opted-out projects and harness sess
   }
 });
 
+test("held work says so in the folder and leaves Waiting on the owner (B70 with B58)", async () => {
+  const { db, get, make, act, add } = await catalog();
+  try {
+    const synth = make("Pocket Synth", "PS");
+    const sweep = add(synth, "Filter sweep");
+    act(synth, { type: "claim", id: sweep, worker: { kind: "Agent", name: "Builder" } });
+    act(synth, {
+      type: "handoff",
+      id: sweep,
+      worker: { kind: "Human", name: "Owner" },
+      note: "Pick",
+    });
+    act(synth, { type: "hold", id: sweep, reason: "Waiting for the new board" });
+    const pages = contextPages([get(synth.id)], { now: new Date(2026, 11, 19) });
+    const now = pages.get("NOW.md") ?? "";
+    expect(now).not.toContain("Handoff: **PS-1**");
+    const ps = pages.get("projects/PS/context.md") ?? "";
+    expect(ps).toContain(
+      "Filter sweep · held by person Owner · on hold: Waiting for the new board",
+    );
+    expect(now).toContain("Filter sweep · Pocket Synth · held by person Owner · on hold:");
+  } finally {
+    db.close();
+  }
+});
+
 test("synced folders are named for the warning (B42)", () => {
   expect(syncedService("/Users/o/Library/Mobile Documents/com~apple~CloudDocs/Hub")).toBe(
     "iCloud Drive",
@@ -436,7 +462,13 @@ test("connected agents get the same workflow guide the folder's README carries (
   }
   expect(agentGuide.startsWith("# Working with Project Hub")).toBe(true);
   expect(agentGuide).toContain("You do not need Hub's context folder");
-  expect(agentGuide).toContain("Only the owner marks Done");
+  expect(agentGuide).toContain("Only the owner marks an issue Done");
+  // Two tiers (B59): steps go in tasks and findings go to triage, never as peer issues.
+  expect(agentGuide).toContain("`task` adds a step of your own work under the issue you hold");
+  expect(agentGuide).toContain("Never file an issue for a step of your own work");
+  expect(agentGuide).toContain("for the owner's triage");
+  expect(agentGuide).not.toContain("Record unrelated findings as separate issues");
+  expect(agentGuide).not.toContain("record new, distinct work with issue");
   // The folder-only parts stay out of what connected agents read.
   expect(agentGuide).not.toContain("handoffs/");
   expect(agentGuide).not.toContain("NOW.md");

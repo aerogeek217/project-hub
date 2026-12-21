@@ -3,7 +3,18 @@ import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { Conflict } from "../packages/core";
 import { dispatch } from "../packages/core/clients";
-import { areaOf, bucket, focus, initials, otherArea, quickAdd } from "../packages/core/focus";
+import {
+  areaOf,
+  bucket,
+  focus,
+  inAgentReview,
+  initials,
+  otherArea,
+  quickAdd,
+  reviewerName,
+  reviewText,
+  waiting,
+} from "../packages/core/focus";
 import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 
@@ -123,6 +134,66 @@ test("a claimed item shows its live holder, and a lapsed claim still shows the w
   expect(later?.current?.who?.name).toBe("Builder");
 });
 
+test("Review waits on the person named or you, and an agent's review waits on nobody (B58)", () => {
+  let { p, ids } = build();
+  const reviews: Record<string, string> = {};
+  for (const [name, reviewer] of [
+    ["none", null],
+    ["agent", { kind: "Agent", name: "Checker" }],
+  ] as const) {
+    const r = run(p, {
+      type: "create",
+      fields: { kind: "Issue", title: `Review by ${name}`, parent: ids.parts, stage: "Review" },
+    });
+    p = r.p;
+    reviews[name] = r.id;
+    if (reviewer)
+      p = run(p, {
+        type: "edit",
+        id: r.id,
+        fields: {
+          kind: "Issue",
+          title: `Review by ${name}`,
+          parent: ids.parts,
+          stage: "Review",
+          reviewer,
+        },
+      }).p;
+  }
+  const { items } = workspace(p);
+  const item = (id?: string) => items.get(id as string) as never;
+  // No reviewer waits on you, so nothing is lost; a person named waits on that person.
+  expect(waiting(item(reviews.none))).toBe(true);
+  expect(reviewText(item(reviews.none))).toBe("Waiting on you");
+  expect(reviewerName(item(reviews.none))).toBe("you");
+  expect(waiting(item(ids.tune))).toBe(true);
+  expect(reviewText(item(ids.tune))).toBe("Waiting on Alex");
+  // An agent reviewer, such as a coordinator, is in review and waits on nobody.
+  expect(waiting(item(reviews.agent))).toBe(false);
+  expect(inAgentReview(item(reviews.agent))).toBe(true);
+  expect(reviewText(item(reviews.agent))).toBe("In review by Checker");
+  for (const id of [reviews.none, ids.tune, ids.bom]) expect(inAgentReview(item(id))).toBe(false);
+  const f = focus(p, rank, now);
+  expect(f.waiting).toBe(2);
+  const parts = f.areas[1];
+  expect(parts?.current?.waiting).toBe(true);
+  expect(parts?.current?.item.title).toBe("Review by none");
+  // Nobody is named, so no avatar stands in for the owner.
+  expect(parts?.current?.who).toBeNull();
+  // With only the agent's review in work, the area waits on nobody.
+  p = run(p, {
+    type: "edit",
+    id: reviews.none as string,
+    fields: { kind: "Issue", title: "Review by none", parent: ids.parts, stage: "Done" },
+  }).p;
+  const after = focus(p, rank, now);
+  expect(after.waiting).toBe(1);
+  expect(after.areas[1]?.current).toMatchObject({
+    item: { id: reviews.agent },
+    waiting: false,
+  });
+});
+
 test("initials use two words or the first two letters", () => {
   expect(initials("Alex Lee")).toBe("AL");
   expect(initials("Reviewer")).toBe("RE");
@@ -162,7 +233,7 @@ test("quick add checks the revision and leaves a stale project unchanged", () =>
   expect(focus(p, rank, now).ideas.map((i) => i.title)).not.toContain("Late idea");
 });
 
-test("an agent issue through an existing write grant appears in Focus", async () => {
+test("an agent issue through an existing write grant waits in triage, then counts (B59)", async () => {
   const db = await openCatalog(":memory:");
   try {
     const p = db.save({
@@ -189,7 +260,19 @@ test("an agent issue through an existing write grant appears in Focus", async ()
     if (!current) throw Error("missing project");
     const f = focus(current, rank, now);
     expect(f.areas.map((a) => a.id)).toEqual([otherArea]);
-    expect(f.nextUp.map((i) => i.title)).toEqual(["Check limits"]);
+    expect(f.suggestions.map((i) => i.title)).toEqual(["Check limits"]);
+    expect(f.nextUp).toEqual([]);
+    // Once the owner accepts it, it is planned work in Next up.
+    const accepted = db.work(
+      {
+        projectId: p.id,
+        requestId: crypto.randomUUID(),
+        expectedRevision: current.revision,
+        action: { type: "accept", id: f.suggestions[0]?.id },
+      },
+      "owner",
+    );
+    expect(focus(accepted, rank, now).nextUp.map((i) => i.title)).toEqual(["Check limits"]);
   } finally {
     db.close();
   }

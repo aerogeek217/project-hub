@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
+import { type Project, project } from "../packages/contracts";
+import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { indexPortfolio, list } from "../packages/core";
+import { ownerRows } from "../packages/core/attention";
+import { fieldsOf } from "../packages/core/control";
+import { landed, moving, needsYou, projectLines } from "../packages/core/now";
+import { facts } from "../packages/core/rollup";
 import { portfolioRow, viewRows } from "../packages/core/table";
+import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 
 test("10,000 project search and filter benchmark", async () => {
@@ -53,7 +60,135 @@ test("10,000 project search and filter benchmark", async () => {
       rows.filter((p) => p.status === "Active" && !p.nextAction).length,
     );
     expect(again).toHaveLength(10000);
+    // B58: Now over every project, then again with each project's facts cached.
+    const pass = () => {
+      const needs = needsYou({ projects: rows, now: now.getTime() });
+      const moves = moving(rows, now.getTime());
+      return projectLines(rows, {
+        now,
+        rank: () => 0,
+        completed: () => false,
+        needs,
+        moving: moves,
+      });
+    };
+    const t3 = performance.now();
+    const lines = pass();
+    const nowMs = performance.now() - t3;
+    const t4 = performance.now();
+    pass();
+    console.log({ nowMs, nowCachedMs: performance.now() - t4 });
+    expect(lines).toHaveLength(10000);
   } finally {
     store.close();
   }
+}, 120000);
+
+/** Median milliseconds of `runs` calls after one warm-up. */
+function median(run: () => unknown, runs = 7) {
+  run();
+  const times: number[] = [];
+  for (let i = 0; i < runs; i++) {
+    const t = performance.now();
+    run();
+    times.push(performance.now() - t);
+  }
+  return times.sort((a, b) => a - b)[Math.floor(runs / 2)] as number;
+}
+
+/**
+ * A synthetic project with 30 work items: an area, 29 issues and 10 closed 40
+ * days ago. `recent` closes two more yesterday; `busy` has an agent working on
+ * one issue and waiting for review on another.
+ */
+function template(now: number, kind: "quiet" | "recent" | "busy"): Project {
+  const minute = (m: number) => new Date(now + m * 60_000);
+  const fields = { title: "Template", status: "Active", key: "TP" };
+  let p = project.parse({
+    ...fields,
+    id: crypto.randomUUID(),
+    revision: 1,
+    history: [
+      {
+        before: null,
+        after: fields,
+        revision: 1,
+        actor: "Owner",
+        at: minute(-90_000).toISOString(),
+      },
+    ],
+  });
+  const run = (action: WorkInput, m: number, client = "owner", by?: string) => {
+    const cmd = workCommand.parse({
+      projectId: p.id,
+      requestId: crypto.randomUUID(),
+      expectedRevision: p.revision,
+      action,
+    });
+    p = applyWork(p, cmd, client, minute(m), by);
+  };
+  run({ type: "create", fields: { kind: "Epic", title: "Area" } } as WorkInput, -80_000);
+  const area = [...workspace(p).items.keys()][0] as string;
+  for (let i = 0; i < 29; i++)
+    run(
+      { type: "create", fields: { kind: "Issue", title: `Issue ${i}`, parent: area } } as WorkInput,
+      -80_000 + i,
+    );
+  const issues = [...workspace(p).items.values()].filter((i) => i.kind === "Issue");
+  const close = (index: number, m: number) => {
+    const item = issues[index];
+    if (item) run({ type: "edit", id: item.id, fields: { ...fieldsOf(item), stage: "Done" } }, m);
+  };
+  for (let i = 0; i < 10; i++) close(i, -57_600 + i);
+  if (kind === "recent") {
+    close(10, -1_440);
+    close(11, -1_400);
+  }
+  if (kind === "busy") {
+    const worker = { kind: "Agent" as const, name: "Builder" };
+    const [a, b] = [issues[12], issues[13]];
+    if (a && b) {
+      run({ type: "claim", id: a.id, worker }, -2, "g1/s1", "Builder");
+      run({ type: "claim", id: b.id, worker }, -30, "g1/s1", "Builder");
+      run({ type: "review", id: b.id, note: "Ready" }, -20, "g1/s1", "Builder");
+    }
+  }
+  return p;
+}
+
+test("10,000 projects with work: Now's lists per tick (B58)", () => {
+  const now = Date.now();
+  const kinds = {
+    quiet: template(now, "quiet"),
+    recent: template(now, "recent"),
+    busy: template(now, "busy"),
+  };
+  // One project in 20 landed work this week and one in 50 has an agent at it.
+  const rows = Array.from({ length: 10000 }, (_, i): Project => {
+    const tpl = i % 20 === 0 ? kinds.recent : i % 50 === 1 ? kinds.busy : kinds.quiet;
+    return { ...tpl, id: crypto.randomUUID(), title: `Project ${i}` };
+  });
+  const t0 = performance.now();
+  for (const p of rows) facts(p);
+  const factsColdMs = performance.now() - t0;
+  // A catalog reload gives every project a new object with the same history.
+  const reloaded = rows.map((p) => ({ ...p }));
+  const t1 = performance.now();
+  for (const p of reloaded) facts(p);
+  const factsReloadMs = performance.now() - t1;
+  const date = new Date(now);
+  const owner = ownerRows(rows, date);
+  const needs = needsYou({ projects: rows, now, owner });
+  const moves = moving(rows, now);
+  const needsMs = median(() => needsYou({ projects: rows, now, owner }));
+  const movingMs = median(() => moving(rows, now));
+  const landedMs = median(() => landed(rows, now));
+  const linesMs = median(() =>
+    projectLines(rows, { now: date, rank: () => 0, completed: () => false, needs, moving: moves }),
+  );
+  console.log({ factsColdMs, factsReloadMs, needsMs, movingMs, landedMs, linesMs });
+  expect(landed(rows, now).total).toBe(1000);
+  expect(factsReloadMs).toBeLessThan(factsColdMs);
+  expect(moves).toHaveLength(400);
+  expect(needs.filter((r) => r.kind === "review")).toHaveLength(200);
 }, 120000);

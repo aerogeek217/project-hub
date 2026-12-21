@@ -1,0 +1,561 @@
+import type { Project } from "../contracts";
+import type { Activity } from "../contracts/clients";
+import type { DroppedNote } from "../contracts/context";
+import type { PendingRequest } from "../contracts/inbox";
+import type { Item } from "../contracts/work";
+import { type OwnerRow, ownerRows } from "./attention";
+import { holdWords, inAgentReview, onHold, returnedWords, reviewText, waiting } from "./focus";
+import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
+import { author, holderSession } from "./index";
+import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
+import { portfolioRow } from "./table";
+import { ownerOf } from "./tiers";
+import { localDay } from "./work";
+
+/**
+ * The Now page (B58, ADR 0044): what needs the owner, what is moving and what
+ * landed, across projects. Pure read projections over the catalog and, on the
+ * desktop, the held requests, dropped notes and harness sessions the bridge
+ * already supplies. Nothing here writes.
+ */
+
+export type NeedKind = "approve" | "session" | "review" | "triage" | "handoff" | "note" | "revisit";
+export const needWords: Record<NeedKind, string> = {
+  approve: "Approve",
+  session: "Session",
+  review: "Review",
+  triage: "Triage",
+  handoff: "Handoff",
+  note: "Dropped note",
+  revisit: "Revisit",
+};
+export type NeedRow = {
+  kind: NeedKind;
+  /** The row's ID on the request page, so it can open there selected. */
+  id: string;
+  title: string;
+  key?: string;
+  projectId: string | null;
+  project: string | null;
+  itemId?: string;
+  /** One line of context, inert agent or owner text. */
+  line: string;
+  who: string | null;
+  /** When it started waiting, in milliseconds. Revisits have a date instead. */
+  since: number | null;
+  date?: string;
+};
+export type NeedsInput = {
+  projects: Project[];
+  /** Reviews, handoffs and revisits; computed from the projects at `now` when not given. */
+  owner?: OwnerRow[];
+  now?: number;
+  /** Held agent requests and dropped notes: the desktop only. */
+  pending?: PendingRequest[];
+  drops?: DroppedNote[];
+  /** Harness sessions as `sessionRows` gives them: the desktop only. */
+  sessions?: SessionRow[];
+};
+
+const firstLine = (text: string | undefined) =>
+  (text ?? "").split(/\r?\n/, 1)[0]?.trim().slice(0, 200) ?? "";
+/** A heading or section label, such as the Scope a finding opens with (B59). */
+const label = /^(#.*|[^.!?]{1,40}:|scope|summary|description|acceptance criteria)$/i;
+/** The first line that says something: past blank lines, headings and labels. */
+export function gist(text: string | undefined) {
+  const lines = (text ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const line = lines.find((l) => !label.test(l)) ?? lines[0] ?? "";
+  return line.replace(/^#+\s*/, "").slice(0, 200);
+}
+const oldest = (a: NeedRow, b: NeedRow) =>
+  (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY);
+
+/**
+ * Everything waiting on the owner: approvals, sessions that need you, reviews,
+ * agent ideas to triage, handoffs and dropped notes, then due revisits. Oldest
+ * first within each kind.
+ */
+export function needsYou(input: NeedsInput): NeedRow[] {
+  const { projects } = input;
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const owner = input.owner ?? ownerRows(projects, new Date(input.now ?? Date.now()));
+  const approvals: NeedRow[] = (input.pending ?? []).map((r) => ({
+    kind: "approve",
+    id: r.id,
+    title: r.message,
+    projectId: r.projectId,
+    project: (r.projectId ? byId.get(r.projectId)?.title : undefined) ?? r.project,
+    line: r.action,
+    who: r.agent,
+    since: r.created,
+  }));
+  const sessions: NeedRow[] = (input.sessions ?? [])
+    .filter((r) => r.presence.needsYou)
+    .map((r) => {
+      const p = r.link ? byId.get(r.link.projectId) : undefined;
+      const f = p ? facts(p) : undefined;
+      // A session linked to an agent task names the owner's work it counts under (B59).
+      const linked = r.link?.itemId ? f?.items.get(r.link.itemId) : undefined;
+      const itemId = f && linked ? ownerOf(linked, f.items, f.agent).id : r.link?.itemId;
+      const key = itemId ? f?.keys.get(itemId) : undefined;
+      return {
+        kind: "session",
+        id: `session:${r.session.id}`,
+        title: r.session.name,
+        ...(key ? { key } : {}),
+        projectId: p?.id ?? null,
+        project: p?.title ?? null,
+        ...(itemId ? { itemId } : {}),
+        line: firstLine(r.session.waitingText) || r.presence.text,
+        who: r.harness,
+        since: r.session.statusSince,
+      };
+    });
+  const fromOwner = (r: OwnerRow): NeedRow => ({
+    kind: r.kind,
+    id: r.id,
+    title: r.item?.title ?? r.project.title,
+    ...(r.key ? { key: r.key } : {}),
+    projectId: r.project.id,
+    project: r.project.title,
+    ...(r.item ? { itemId: r.item.id } : {}),
+    line: r.line,
+    who: r.requester,
+    since: r.kind === "revisit" || !r.since ? null : Date.parse(r.since),
+    ...(r.kind === "revisit" && r.since ? { date: r.since } : {}),
+  });
+  const triage: NeedRow[] = [];
+  for (const p of projects) {
+    const f = facts(p);
+    for (const item of f.ideas) {
+      const made = f.created.get(item.id);
+      const key = f.keys.get(item.id);
+      triage.push({
+        kind: "triage",
+        id: `triage:${p.id}:${item.id}`,
+        title: item.title,
+        ...(key ? { key } : {}),
+        projectId: p.id,
+        project: p.title,
+        itemId: item.id,
+        line: gist(item.description) || "An idea to accept or dismiss",
+        who: item.creator?.name ?? made?.by ?? null,
+        since: made ? Date.parse(made.at) : null,
+      });
+    }
+  }
+  const notes: NeedRow[] = (input.drops ?? []).map((n) => ({
+    kind: "note",
+    id: `drop:${n.id}`,
+    title: n.file,
+    ...(n.key ? { key: n.key } : {}),
+    projectId: n.projectId,
+    project: byId.get(n.projectId)?.title ?? n.project,
+    ...(n.itemId ? { itemId: n.itemId } : {}),
+    line: firstLine(n.text),
+    who: "Author unverified",
+    since: n.receivedAt,
+  }));
+  const of = (kind: OwnerRow["kind"]) => owner.filter((r) => r.kind === kind).map(fromOwner);
+  return [
+    ...approvals.sort(oldest),
+    ...sessions.sort(oldest),
+    ...of("review").sort(oldest),
+    ...triage.sort(oldest),
+    ...[...of("handoff"), ...notes].sort(oldest),
+    // Revisits keep the revisit queue's order: overdue first, then by date.
+    ...of("revisit"),
+  ];
+}
+
+export const needFilters = [
+  { id: "all", label: "All" },
+  { id: "approve", label: "Approve" },
+  { id: "review", label: "Review" },
+  { id: "triage", label: "Triage" },
+  { id: "handoff", label: "Handoff" },
+  { id: "revisit", label: "Revisit" },
+  { id: "session", label: "Session" },
+] as const;
+export type NeedFilter = (typeof needFilters)[number]["id"];
+const filterOf: Record<NeedKind, NeedFilter> = {
+  approve: "approve",
+  session: "session",
+  review: "review",
+  triage: "triage",
+  handoff: "handoff",
+  note: "handoff",
+  revisit: "revisit",
+};
+export function inFilter(row: NeedRow, filter: NeedFilter) {
+  return filter === "all" || filterOf[row.kind] === filter;
+}
+/**
+ * The filters with their counts. Approve and Session appear only where the
+ * desktop supplies held requests and harness sessions. Decide and Verify
+ * arrive with B60; until then Review covers both.
+ */
+export function needFilterCounts(
+  rows: NeedRow[],
+  bridge: { approvals: boolean; sessions: boolean },
+) {
+  return needFilters
+    .filter(
+      (f) => (f.id !== "approve" || bridge.approvals) && (f.id !== "session" || bridge.sessions),
+    )
+    .map((f) => ({ ...f, count: rows.filter((r) => inFilter(r, f.id)).length }));
+}
+
+/** How a piece of work stands. Only waiting is amber. */
+export type WorkState =
+  "waiting" | "review" | "working" | "quiet" | "lapsed" | "returned" | "held" | "person";
+export const stateWords: Record<WorkState, string> = {
+  waiting: "Waiting on you",
+  review: "In review",
+  working: "Working",
+  quiet: "Quiet",
+  lapsed: "Claim lapsed",
+  returned: returnedWords,
+  held: holdWords,
+  person: "With a person",
+};
+const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
+/**
+ * Review waits on you, unless an agent reviews it, such as a coordinator: then
+ * it is in review and waits on nobody. An agent with a live claim is working
+ * while it was heard from in the last 10 minutes and quiet after that; its
+ * claim has lapsed once the lease ends with the item still in Doing. A person
+ * in Doing holds it. An agent's own `task` in Review waits on nobody: it is
+ * still the agent's work (B59). In an agent's review it has no state at all.
+ * Work the owner holds is held whoever works on it, since a hold does not stop
+ * a live claim (B70). A review sent back (`back`) is returned until someone
+ * claims it, not a lapsed claim (B73).
+ */
+export function workState(
+  item: Item,
+  heard: Heard | undefined,
+  now: number,
+  task = false,
+  back = false,
+): WorkState | null {
+  if (item.stage === "Done" || item.suggestion === "dismissed") return null;
+  // A hold on an agent task is the task's own: the owner's work above it is not held.
+  if (!task && onHold(item)) return "held";
+  if (!task && waiting(item)) return "waiting";
+  if (!task && inAgentReview(item)) return "review";
+  // An agent task in an agent's review stays hidden: it is neither worked on nor lapsed.
+  if (task && inAgentReview(item)) return null;
+  if (item.stage !== "Doing" && !(task && item.stage === "Review")) return null;
+  if (item.worker?.kind === "Agent") {
+    if (!live(item, now)) return back ? "returned" : "lapsed";
+    const last = heard ? Date.parse(heard.at) : Number.NEGATIVE_INFINITY;
+    return now - last < quietAfterMs ? "working" : "quiet";
+  }
+  return item.worker?.kind === "Human" ? "person" : null;
+}
+
+export type AgentState = Exclude<WorkState, "person">;
+export type MovingRow = {
+  project: Project;
+  /**
+   * Top-level work: an area's issue, or work with no parent. When that is closed
+   * while an agent still works under it, the nearest open work, else the held item.
+   */
+  item: Item;
+  key?: string;
+  agent: string | null;
+  session: string | null;
+  state: AgentState;
+  /**
+   * A harness session's own words when its wait sets the state (ADR 0028), else
+   * who a review waits on, or the agent reviewing it: "In review by Coordinator".
+   */
+  text?: string;
+  /** When the agent was last heard from on this work. */
+  heard: string | null;
+  /** Its agent tasks, rolled up (B59). */
+  tasks: Rollup;
+};
+const statePriority: AgentState[] = [
+  "waiting",
+  "working",
+  "quiet",
+  "returned",
+  "lapsed",
+  "review",
+  "held",
+];
+/**
+ * Work agents hold, the work itself or a task under it, with agent tasks rolled up,
+ * and the owner's work in an agent's review. The row takes the most active state
+ * among what agents hold: waiting, then working, quiet, returned, lapsed, in
+ * review and held. Held work reads held, never waiting, whatever is under it.
+ * Work in Review waits on you or the person named, whoever holds its tasks, and
+ * work an agent reviews, such as a coordinator, is in review by that agent,
+ * unless the owner's work under it waits on a person. A linked harness session that needs you makes its work wait too,
+ * and a session that needs you on work no agent claims is a row of its own.
+ * Live work always shows: under its top-level work, else its nearest open
+ * work, else itself. Waiting first, then most recently heard.
+ */
+export function moving(
+  projects: Project[],
+  now: number,
+  holds?: Map<string, SessionHold[]>,
+): MovingRow[] {
+  const rows: MovingRow[] = [];
+  for (const p of projects) {
+    const f = facts(p);
+    const linked = holds?.get(p.id) ?? [];
+    if (!f.held.length && !linked.some((h) => h.needsYou)) continue;
+    const groups = new Map<string, { held: Item[]; waits: SessionHold[] }>();
+    const group = (item: Item) => {
+      const id = shownUnder(item, f.items, f.agent).id;
+      const found = groups.get(id) ?? { held: [], waits: [] };
+      groups.set(id, found);
+      return found;
+    };
+    for (const item of f.held) group(item).held.push(item);
+    for (const h of linked) {
+      const item = h.needsYou && h.itemId ? f.items.get(h.itemId) : undefined;
+      if (item && item.stage !== "Done") group(item).waits.push(h);
+    }
+    for (const [id, { held, waits }] of groups) {
+      const under = f.items.get(id);
+      if (!under) continue;
+      const states = held.map((item) => ({
+        item,
+        state: workState(
+          item,
+          f.heard.get(item.id),
+          now,
+          f.agent.has(item.id),
+          f.returned.has(item.id),
+        ) as AgentState | null,
+      }));
+      const lead = statePriority
+        .map((s) => states.find((x) => x.state === s))
+        .find((x) => x !== undefined);
+      const wait = waits[0];
+      if (!lead?.state && !wait) continue;
+      const heard = held
+        .map((i) => f.heard.get(i.id)?.at)
+        .filter((at): at is string => !!at)
+        .sort()
+        .at(-1);
+      const lease = lead?.item.lease;
+      const key = f.keys.get(under.id);
+      // The agent at work on it, else the agent reviewing it.
+      const agent =
+        (lead?.item.worker?.kind === "Agent"
+          ? lead.item.worker.name
+          : lead?.state === "review"
+            ? lead.item.reviewer?.name
+            : undefined) ??
+        wait?.name ??
+        null;
+      // The work's own Review sets its state, whoever works on the tasks under it,
+      // except that the owner's work waiting on a person under an agent's review still waits.
+      // The owner's hold on the work sets it before either: held work waits on nobody,
+      // though a session that needs you still does (B70).
+      const below =
+        lead?.state === "waiting" && !waiting(under) && !onHold(under) ? lead.item : undefined;
+      const state: AgentState = wait
+        ? "waiting"
+        : onHold(under)
+          ? "held"
+          : waiting(under) || below
+            ? "waiting"
+            : inAgentReview(under)
+              ? "review"
+              : (lead?.state as AgentState);
+      const reviewed = below ?? (under.stage === "Review" ? under : lead?.item);
+      rows.push({
+        project: p,
+        item: under,
+        ...(key ? { key } : {}),
+        agent,
+        session:
+          (lead && lease && live(lead.item, now) ? holderSession(lease.client) : undefined) ??
+          (lead ? f.heard.get(lead.item.id)?.session : undefined) ??
+          null,
+        state,
+        // The session's words, naming it when the row names an agent's claim instead.
+        ...(wait
+          ? { text: wait.name === agent ? wait.text : `${wait.text} · ${wait.name}` }
+          : (state === "waiting" || state === "review") && reviewed
+            ? { text: reviewText(reviewed) }
+            : {}),
+        heard: heard ?? null,
+        tasks: rollupOf(p, under),
+      });
+    }
+  }
+  return rows.sort(
+    (a, b) =>
+      Number(b.state === "waiting") - Number(a.state === "waiting") ||
+      (b.heard ?? "").localeCompare(a.heard ?? "") ||
+      a.project.title.localeCompare(b.project.title),
+  );
+}
+
+/** Moving rows by state, for the Agents panel. */
+export function agentCounts(rows: MovingRow[]): Record<AgentState, number> {
+  const counts = {
+    working: 0,
+    waiting: 0,
+    quiet: 0,
+    lapsed: 0,
+    returned: 0,
+    review: 0,
+    held: 0,
+  };
+  for (const r of rows) counts[r.state]++;
+  return counts;
+}
+
+/**
+ * Agents at work: distinct names across Working rows, working harness sessions
+ * and running agent requests. Hub cannot tell a session from the grant it uses,
+ * so one agent seen both ways may count twice.
+ */
+export function agentsWorking(
+  rows: MovingRow[],
+  sessions: SessionRow[] = [],
+  activity: Pick<Activity, "name" | "status">[] = [],
+) {
+  const names = new Set<string>();
+  for (const r of rows) if (r.state === "working" && r.agent) names.add(r.agent);
+  for (const s of sessions) if (s.session.status === "working") names.add(s.session.name);
+  for (const a of activity) if (a.status === "Running") names.add(a.name);
+  return names.size;
+}
+
+export const weekMs = 7 * 86_400_000;
+export const landedShown = 8;
+export type LandedRow = {
+  project: Project;
+  item: Item;
+  key?: string;
+  at: string;
+  /** "you", or the agent that closed it. */
+  by: string;
+};
+/**
+ * Top-level work moved to Done in the last seven days, newest first. Each
+ * project's closures are cached newest first, so a project with nothing in the
+ * window costs one comparison.
+ */
+export function landed(projects: Project[], now: number, shown = landedShown) {
+  const all: LandedRow[] = [];
+  for (const p of projects) {
+    const f = facts(p);
+    for (const { item, close, at } of f.landings) {
+      if (at < now - weekMs) break;
+      if (at > now) continue;
+      const key = f.keys.get(item.id);
+      all.push({
+        project: p,
+        item,
+        ...(key ? { key } : {}),
+        at: close.at,
+        by: close.actor === "Agent" ? author(close) : "you",
+      });
+    }
+  }
+  all.sort((a, b) => b.at.localeCompare(a.at) || a.project.title.localeCompare(b.project.title));
+  return { rows: all.slice(0, shown), more: Math.max(0, all.length - shown), total: all.length };
+}
+
+export type NextLine =
+  | { kind: "item"; text: string; key?: string; itemId: string; held?: boolean }
+  | { kind: "revisit"; date: string; due: boolean }
+  | { kind: "resume"; text: string }
+  | { kind: "action"; text: string }
+  | { kind: "none" };
+export type ProjectLine = {
+  project: Project;
+  completed: boolean;
+  /** Top-level work done out of planned, in work and done. Requirements replace this in B62. */
+  done: number;
+  total: number;
+  needs: number;
+  agents: Record<AgentState, number>;
+  next: NextLine;
+};
+export type LineContext = {
+  now: Date;
+  rank: (priority: string) => number;
+  /** Whether a status counts as completed, from the status definitions. */
+  completed: (status: string) => boolean;
+  needs: NeedRow[];
+  moving: MovingRow[];
+};
+/**
+ * One line per project for the Projects table: for a project that is not
+ * Active, its revisit date first; then Next up's first item not on hold, or
+ * the first held one, marked, when nothing else is left; then, when not
+ * Active, what it waits for; then its next action text; else nothing. Needing
+ * you first, then agents at work, then title.
+ */
+export function projectLines(projects: Project[], ctx: LineContext): ProjectLine[] {
+  const today = localDay(ctx.now);
+  const needs = new Map<string, number>();
+  for (const r of ctx.needs)
+    if (r.projectId) needs.set(r.projectId, (needs.get(r.projectId) ?? 0) + 1);
+  const agents = new Map<string, MovingRow[]>();
+  for (const r of ctx.moving) agents.set(r.project.id, [...(agents.get(r.project.id) ?? []), r]);
+  const lines = projects.map((p): ProjectLine => {
+    const { top } = facts(p);
+    const first = portfolioRow(p, { now: ctx.now, rank: ctx.rank }).next;
+    const next: NextLine =
+      p.status !== "Active" && p.revisitDate
+        ? { kind: "revisit", date: p.revisitDate, due: p.revisitDate <= today }
+        : first?.itemId
+          ? {
+              kind: "item",
+              text: first.text,
+              itemId: first.itemId,
+              ...(first.key ? { key: first.key } : {}),
+              ...(first.held ? { held: true } : {}),
+            }
+          : p.status !== "Active" && p.resumeConditions.trim()
+            ? { kind: "resume", text: firstLine(p.resumeConditions) }
+            : p.nextAction.trim()
+              ? { kind: "action", text: firstLine(p.nextAction) }
+              : { kind: "none" };
+    return {
+      project: p,
+      completed: ctx.completed(p.status),
+      done: top.done,
+      total: top.total,
+      needs: needs.get(p.id) ?? 0,
+      agents: agentCounts(agents.get(p.id) ?? []),
+      next,
+    };
+  });
+  const busy = (l: ProjectLine) => l.agents.working + l.agents.waiting + l.agents.quiet;
+  return lines.sort(
+    (a, b) =>
+      b.needs - a.needs || busy(b) - busy(a) || a.project.title.localeCompare(b.project.title),
+  );
+}
+
+const count = (n: number, one: string, many: string) =>
+  n === 1 ? one : many.replace("#", String(n));
+/** One sentence under the title: what needs you, agents at work, any lapsed claim and what landed. */
+export function summary(s: { needs: number; working: number; lapsed: number; landed: number }) {
+  const parts = [
+    s.needs ? count(s.needs, "1 thing needs you", "# things need you") : "Nothing needs you",
+    s.working
+      ? count(s.working, "1 agent is working", "# agents are working")
+      : "no agents are working",
+    ...(s.lapsed ? [count(s.lapsed, "1 claim has lapsed", "# claims have lapsed")] : []),
+    s.landed
+      ? `${count(s.landed, "1 piece of work", "# pieces of work")} landed this week`
+      : "nothing landed this week",
+  ];
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}.`;
+}

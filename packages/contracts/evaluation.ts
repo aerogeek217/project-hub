@@ -1,0 +1,40 @@
+import { z } from "zod";
+
+/**
+ * Evaluation images in `_hub` (ADR 0044, B61). Agents leave screenshots for the
+ * owner in a folder Hub owns beside the context folder, one folder per project.
+ * Every file there is untrusted: Hub checks the name, reads the type and size
+ * from the bytes, and deletes only inside `_hub`. Not exported from the index
+ * until B60 lets a request name images.
+ */
+export const evaluationLimits = {
+  /** The largest image Hub reads. */
+  bytes: 16 * 1024 * 1024,
+  /** The longest side, from the header. Full-page screenshots are tall. */
+  side: 32_768,
+  /** Width times height, from the header. */
+  pixels: 24_000_000,
+  /** Characters in an image's file name. */
+  nameLength: 120,
+  /** Project folders a cleanup lists in `_hub`. */
+  folders: 500,
+  /** Entries a cleanup reads from one project's folder. */
+  entries: 2_000,
+  /** Names a cleanup reports as left alone. */
+  left: 50,
+  /** Days an image stays after the last request naming it is answered. */
+  keepDays: 7,
+  /** Days an image no request names stays after it last changed. */
+  unnamedDays: 7,
+  /** How long a project's folder stays empty before cleanup removes it. */
+  emptyFolderMs: 3_600_000,
+} as const;
+export type EvaluationLimits = { [K in keyof typeof evaluationLimits]: number };
+
+/** An image's type, always from its bytes, never its name. */
+export const imageType = z.enum(["png", "jpeg", "webp"]);
+export type ImageType = z.infer<typeof imageType>;
+
+/** Why an image was not read: missing, refused by the name or link checks, not an image, over a limit, or another error. */
+export const imageProblem = z.enum(["gone", "refused", "not-image", "too-large", "unreadable"]);
+export type ImageProblem = z.infer<typeof imageProblem>;

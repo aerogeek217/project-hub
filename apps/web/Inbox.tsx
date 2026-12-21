@@ -157,6 +157,7 @@ export function Inbox({
   tab,
   choose,
   crumbs,
+  id,
 }: {
   projects: Project[];
   inbox: ReturnType<typeof useInbox>;
@@ -168,9 +169,11 @@ export function Inbox({
   tab: InboxTab;
   choose: (tab: InboxTab) => void;
   crumbs: React.ReactNode;
+  /** The row to open with, selected and focused (B58). */
+  id?: string;
 }) {
   const prefs = useContext(Config);
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState<string | undefined>(id);
   const [message, say] = useState("");
   const [denying, setDenying] = useState<string>();
   const [comment, setComment] = useState("");
@@ -303,10 +306,10 @@ export function Inbox({
   const counts = (id: InboxTab) =>
     id === "all" ? all.length : all.filter((r) => tabOf[r.kind] === id).length;
   return (
-    <section className="page inbox" aria-label="Inbox">
+    <section className="page inbox" aria-label="Requests">
       <div className="row inbox-head">
         {crumbs}
-        <nav aria-label="Inbox views">
+        <nav aria-label="Request filters">
           {inboxTabs.map((t) => (
             <button
               key={t.id}
@@ -357,6 +360,7 @@ export function Inbox({
                     type="button"
                     className="inbox-row"
                     data-kind={row.kind}
+                    data-initial-focus={row.id === id || undefined}
                     aria-current={current?.id === row.id ? "true" : undefined}
                     onClick={() => select(row.id)}
                     onFocus={() => select(row.id)}

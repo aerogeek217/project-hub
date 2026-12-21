@@ -1,7 +1,8 @@
 import type { Project } from "../contracts";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
-import { blockedBy, workspace } from "./work";
+import { agentTasks, ownerOf } from "./tiers";
+import { blockedBy, returned, workspace } from "./work";
 
 /** Area key for items with no epic ancestor. */
 export const otherArea = "other";
@@ -21,11 +22,14 @@ export type Holder = {
   waiting: boolean;
   /** A linked harness session holding the item (ADR 0028). */
   session?: SessionHold;
+  /** Sent back from review for corrections, and nobody has claimed it since (B73). */
+  returned?: boolean;
 };
 export type Area = {
   id: string;
   title: string;
   epic: Item | null;
+  /** The owner's work in the area; agent tasks roll up into it (B59). */
   items: Item[];
   counts: Record<Bucket, number>;
   blocked: number;
@@ -61,9 +65,47 @@ export function bucket(item: Item): Bucket {
   return item.lane === "Later" ? "ideas" : "planned";
 }
 
-/** Something waits on a person: a Review item with a human reviewer. */
+/**
+ * Something waits on a person: an item in Review whose reviewer is a person or
+ * nobody, whoever sent it there, so a review with no reviewer still reaches the
+ * owner (B58). An agent reviewer waits on nobody: see `inAgentReview`. Neither
+ * does work the owner holds, which cannot be accepted until the hold is
+ * lifted: it reads as held (B70).
+ */
 export function waiting(item: Item) {
-  return item.stage === "Review" && item.reviewer?.kind === "Human";
+  return item.stage === "Review" && item.reviewer?.kind !== "Agent" && !item.hold;
+}
+
+/**
+ * The owner's "not yet" on open work (B70, ADR 0046). It reads On hold
+ * wherever the item shows, never as moving or waiting on you.
+ */
+export function onHold(item: Item) {
+  return item.stage !== "Done" && !!item.hold;
+}
+/** A held item's words. The reason itself is the owner's text, shown where there is room. */
+export const holdWords = "On hold";
+/** A review sent back for corrections, until someone claims it (B73). */
+export const returnedWords = "Returned for corrections";
+
+/**
+ * In Review with an agent as reviewer, such as a coordinator: kept out of Needs
+ * you and its counts, and never amber.
+ */
+export function inAgentReview(item: Item) {
+  return item.stage === "Review" && item.reviewer?.kind === "Agent";
+}
+
+/** Who a waiting item waits on: the person its reviewer field names, else you. */
+export function reviewerName(item: Item) {
+  return item.reviewer?.kind === "Human" ? item.reviewer.name : "you";
+}
+
+/** A Review item in words: "In review by <agent>" for an agent's review, else who it waits on. */
+export function reviewText(item: Item) {
+  return item.reviewer?.kind === "Agent"
+    ? `In review by ${item.reviewer.name}`
+    : `Waiting on ${reviewerName(item)}`;
 }
 
 /** Topmost epic ancestor, or the item itself when it is a top-level epic. */
@@ -83,9 +125,22 @@ function blocked(item: Item, items: Map<string, Item>) {
   return item.stage !== "Done" && blockedBy(item, items).length > 0;
 }
 
-function holder(list: Item[], now: Date, holds: SessionHold[]): Holder | null {
+/**
+ * Who holds an area's work now. `tasks` are the area's agent tasks: an agent
+ * at work on one, or a session linked to one, shows on the owner's work it
+ * counts under (`lift`), and never waits on you (B59).
+ */
+function holder(
+  list: Item[],
+  tasks: Item[],
+  now: Date,
+  holds: SessionHold[],
+  lift: (item: Item) => Item,
+  back: ReadonlyMap<string, unknown> = new Map(),
+): Holder | null {
   // A linked session is the current holder; amber only for a reported wait (ADR 0028).
   const open = new Map(list.filter((i) => i.stage !== "Done").map((i) => [i.id, i]));
+  for (const t of tasks) if (t.stage !== "Done") open.set(t.id, lift(t));
   const mine = holds.filter((h) => h.itemId && open.has(h.itemId));
   const session = mine.find((h) => h.needsYou) ?? mine[0];
   const sessionItem = session?.itemId ? open.get(session.itemId) : undefined;
@@ -94,20 +149,34 @@ function holder(list: Item[], now: Date, holds: SessionHold[]): Holder | null {
     return { item: sessionItem, who: asAgent(session), waiting: true, session };
   const active = list.filter((i) => bucket(i) === "inWork");
   const review = active.find(waiting);
-  if (review) return { item: review, who: review.reviewer, waiting: true };
+  // Only a named person is shown as the holder; with no reviewer, nobody stands in for you.
+  if (review)
+    return {
+      item: review,
+      who: review.reviewer?.kind === "Human" ? review.reviewer : null,
+      waiting: true,
+    };
   if (session && sessionItem)
     return { item: sessionItem, who: asAgent(session), waiting: false, session };
-  if (!active.length) return null;
+  const working = [...active, ...tasks.filter((t) => bucket(t) === "inWork")];
+  if (!working.length) return null;
   const live = (i: Item) => !!i.lease && Date.parse(i.lease.until) > now.getTime();
   const pick =
-    active.filter(live).sort((a, b) => b.revision - a.revision)[0] ??
-    active.slice().sort((a, b) => b.revision - a.revision)[0];
-  return pick ? { item: pick, who: pick.worker, waiting: false } : null;
+    working.filter(live).sort((a, b) => b.revision - a.revision)[0] ??
+    working.slice().sort((a, b) => b.revision - a.revision)[0];
+  if (!pick) return null;
+  return {
+    item: lift(pick),
+    who: pick.worker,
+    waiting: false,
+    ...(back.has(pick.id) && !live(pick) ? { returned: true } : {}),
+  };
 }
 
 /**
- * Read projection for the Focus view. Pure: derives everything from the
- * project's work events, adds no fields and writes nothing.
+ * Read projection behind the project page and Plan. Pure: derives everything from the
+ * project's work events, adds no fields and writes nothing. Counts, areas, Next up
+ * and ideas hold the owner's work only; agent tasks never appear (B59).
  * `rank` orders priority IDs, lower first, and receives the project's
  * priority for items that inherit it.
  */
@@ -118,6 +187,7 @@ export function focus(
   holds: SessionHold[] = [],
 ): Focus {
   const { items } = workspace(p);
+  const agent = agentTasks(p);
   const order = new Map([...items.keys()].map((id, i) => [id, i]));
   const areas = new Map<string, Area>();
   const make = (id: string, epic: Item | null): Area => ({
@@ -130,9 +200,10 @@ export function focus(
     current: null,
   });
   for (const item of items.values())
-    if (item.kind === "Epic" && areaOf(item, items) === item.id)
+    if (item.kind === "Epic" && !agent.has(item.id) && areaOf(item, items) === item.id)
       areas.set(item.id, make(item.id, item));
-  const work = [...items.values()].filter(counted);
+  const all = [...items.values()].filter(counted);
+  const work = all.filter((i) => !agent.has(i.id));
   for (const item of work) {
     const id = areaOf(item, items);
     let area = areas.get(id);
@@ -144,7 +215,18 @@ export function focus(
     area.counts[bucket(item)]++;
     if (blocked(item, items)) area.blocked++;
   }
-  for (const area of areas.values()) area.current = holder(area.items, now, holds);
+  const tasks = new Map<string, Item[]>();
+  for (const task of all) {
+    if (!agent.has(task.id)) continue;
+    const id = areaOf(task, items);
+    const list = tasks.get(id) ?? [];
+    list.push(task);
+    tasks.set(id, list);
+  }
+  const lift = (i: Item) => ownerOf(i, items, agent);
+  const back = returned(p);
+  for (const area of areas.values())
+    area.current = holder(area.items, tasks.get(area.id) ?? [], now, holds, lift, back);
   const other = areas.get(otherArea);
   areas.delete(otherArea);
   const list = [...areas.values()];
@@ -210,7 +292,7 @@ export function reorder(ids: string[], id: string, step: number) {
 
 export type AddAs = "idea" | "planned";
 /**
- * Quick add from Focus (ADR 0027): an Issue under the open area's epic, or
+ * Quick add from the project page (ADR 0027): an Issue under the open area's epic, or
  * with no parent from Other or no open area. An idea goes to the Later lane
  * and planned work to Next. Sent through the normal create command, so the
  * revision check and agent grants are unchanged.

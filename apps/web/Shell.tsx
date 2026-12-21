@@ -1,27 +1,43 @@
-import { ArrowLeft, Command, FolderKanban, PanelLeft } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Command, FileText, FolderKanban, StickyNote } from "lucide-react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { display } from "../../packages/contracts/preferences";
-import { type PaletteHit, paletteSearch, sidebarGroups } from "../../packages/core/shell";
-import { Config } from "./Settings";
+import type { DocHit } from "../../packages/contracts/docs";
+import type { NeedFilter } from "../../packages/core/now";
+import { agentMark } from "../../packages/core/project";
+import { noteSearch, type PaletteHit, paletteSearch } from "../../packages/core/shell";
 
-export const projectTabs = [
-  "Focus",
-  "Plan",
-  "Work",
-  "Knowledge",
-  "Tools & runs",
-  "Details",
-] as const;
-export type ProjectTab = (typeof projectTabs)[number];
+/** A project's sub-pages, under its one-page overview (B58). */
+export type ProjectView = "work" | "docs" | "history" | "details" | "plan" | "tools";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
+  /** The grid, table and board, under More since Now became home (B58). */
   | { kind: "portfolio" }
-  | { kind: "project"; id: string; tab?: ProjectTab; item?: string }
+  | {
+      kind: "project";
+      id: string;
+      /** A sub-page; none is the overview. */
+      view?: ProjectView;
+      /** The chosen work: a chip on the overview, or the item All work selects. */
+      item?: string;
+      /** The chosen area on the overview. */
+      area?: string;
+      /** On Docs: a linked-folder document open in the reader, by its opaque ID (B66). */
+      doc?: string;
+      /** On Docs: one of Hub's own notes to select (B66). */
+      note?: string;
+    }
   | { kind: "issues" }
   | { kind: "agents"; projectId?: string; view?: "control" | "access" | "sessions" | "sources" }
-  | { kind: "inbox"; tab?: "approvals" | "reviews" | "handoffs" | "revisits" | "all" };
+  | {
+      kind: "inbox";
+      tab?: "approvals" | "reviews" | "handoffs" | "revisits" | "all";
+      /** A row to open selected and focused, as Now opens a request (B58). */
+      id?: string;
+    }
+  | { kind: "now"; filter?: NeedFilter };
+/** A section of Now the header and palette can open: what needs you, its project list or what is moving. */
+export type NowSection = "needs" | "projects" | "moving";
 
 type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
@@ -29,21 +45,26 @@ const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
 /**
  * In-memory Back stack. No URL routes, so the desktop navigation lock is unchanged.
  * Going back restores the scroll position and focuses the control that opened the page.
+ * Hub opens on Now (B58) and leaves focus where the browser puts it until the owner moves.
  */
 export function useNavigation() {
-  const [page, setPage] = useState<Page>({ kind: "portfolio" });
+  const [page, setPage] = useState<Page>({ kind: "now" });
   const trail = useRef<Entry[]>([]);
   const restore = useRef<Entry | null>(null);
   const [depth, setDepth] = useState(0);
   /** A change within the page, such as a tab: no Back entry and no focus move. */
   const still = useRef(false);
+  /** The section of Now that home() opens. */
+  const section = useRef<NowSection | null>(null);
+  const mounted = useRef(false);
   function replace(next: Page) {
     still.current = true;
     setPage(next);
   }
-  function go(next: Page) {
+  /** Opens a page. Back returns focus to `from`, else to what had focus. */
+  function go(next: Page, from?: Element | null) {
     if (same(next, page)) return;
-    const opener = document.activeElement;
+    const opener = from ?? document.activeElement;
     trail.current.push({
       page,
       opener,
@@ -61,21 +82,39 @@ export function useNavigation() {
     setDepth(trail.current.length);
     setPage(entry.page);
   }
-  /** The Projects crumb: back to the portfolio the owner started from. */
-  function home() {
-    const first = trail.current.find((e) => e.page.kind === "portfolio");
+  /**
+   * Home is Now, with a clear Back stack. With a section it opens there;
+   * without one it returns to where the owner left Now.
+   */
+  function home(to?: NowSection) {
+    const first = trail.current.find((e) => e.page.kind === "now");
     trail.current = [];
-    restore.current = first ?? null;
+    restore.current = to ? null : (first ?? null);
+    section.current = to ?? null;
     setDepth(0);
-    setPage({ kind: "portfolio" });
+    setPage({ kind: "now" });
   }
   useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
     if (still.current) {
       still.current = false;
       return;
     }
     const entry = restore.current;
     restore.current = null;
+    const to = section.current;
+    section.current = null;
+    if (to) {
+      const heading = document.querySelector<HTMLElement>(`[data-section="${to}"]`);
+      if (heading) {
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: "start" });
+        return;
+      }
+    }
     if (entry) {
       window.scrollTo(0, entry.scroll);
       const target =
@@ -89,26 +128,17 @@ export function useNavigation() {
       });
       return;
     }
-    if (page.kind === "portfolio") return;
     window.scrollTo(0, 0);
-    document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
+    // A page may name what takes focus first, such as the request Now opened; else its heading.
+    const first = document.querySelector<HTMLElement>("[data-initial-focus]");
+    if (first) first.focus();
+    else document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
   }, [page]);
-  return { page, go, replace, back, home, canGoBack: depth > 0 };
+  /** The page Back would return to. */
+  const previous = () => trail.current.at(-1)?.page;
+  return { page, go, replace, back, home, previous, canGoBack: depth > 0 };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
-
-/** True at the sidebar breakpoint, 1100 CSS pixels. */
-export function useWide() {
-  const query = "(min-width: 1100px)";
-  const [wide, set] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const change = () => set(media.matches);
-    media.addEventListener("change", change);
-    return () => media.removeEventListener("change", change);
-  }, []);
-  return wide;
-}
 
 export type Crumb = { label: string; onClick?: () => void };
 /** Back, then the path to the current page, which is the page heading. */
@@ -155,181 +185,176 @@ export function Crumbs({
   );
 }
 
-/** Projects grouped by status with key and open-work count (ADR 0031). */
-export function Sidebar({
-  projects,
-  current,
-  open,
-  drawer,
-  close,
+/**
+ * The one Show agent work switch (B59, ADR 0044): off at every launch, kept
+ * while the app is open, and the same on every page that lists work.
+ */
+export function AgentWorkSwitch({
+  shown,
+  show,
 }: {
-  projects: Project[];
-  current?: string;
-  open: (p: Project) => void;
-  drawer: boolean;
-  close: () => void;
-}) {
-  const prefs = useContext(Config);
-  const groups = useMemo(
-    () =>
-      sidebarGroups(
-        projects,
-        prefs.statuses.map((s) => s.id),
-      ),
-    [projects, prefs.statuses],
-  );
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!drawer) return;
-    ref.current?.querySelector<HTMLElement>("[aria-current=page], button")?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      close();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [drawer, close]);
-  return (
-    <>
-      {drawer && (
-        <button type="button" className="scrim" aria-label="Close projects" onClick={close} />
-      )}
-      <aside id="sidebar" className={drawer ? "sidebar drawer" : "sidebar"} ref={ref}>
-        <nav aria-label="Projects by status">
-          {groups.map((g, i) => (
-            <details
-              key={g.status}
-              open={i === 0 || g.projects.some((x) => x.project.id === current)}
-            >
-              <summary>
-                {display(prefs.statuses, g.status)} <span>{g.projects.length}</span>
-              </summary>
-              <ul>
-                {g.projects.map(({ project, open: count }) => (
-                  <li key={project.id}>
-                    {/* biome-ignore lint/a11y/useSemanticElements: navigates in memory, with no URL */}
-                    <button
-                      type="button"
-                      role="link"
-                      aria-current={project.id === current ? "page" : undefined}
-                      onClick={() => open(project)}
-                    >
-                      <span className="side-title">{project.title}</span>
-                      {project.key && <small className="prefix">{project.key}</small>}
-                      {count > 0 && (
-                        <small className="open" title={`${count} open`}>
-                          {count}
-                        </small>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ))}
-        </nav>
-      </aside>
-    </>
-  );
-}
-
-export function SidebarToggle({ shown, toggle }: { shown: boolean; toggle: () => void }) {
-  return (
-    <button
-      type="button"
-      className="soft sidebar-toggle"
-      aria-label="Project list"
-      aria-expanded={shown}
-      aria-controls="sidebar"
-      onClick={toggle}
-    >
-      <PanelLeft size={17} />
-    </button>
-  );
-}
-
-/** What waits on the owner and what is at work. Each count opens its page. */
-export function Counts({
-  waiting,
-  working,
-  open,
-}: {
-  waiting: number;
-  working: number;
-  open: () => void;
+  shown: boolean;
+  show: (shown: boolean) => void;
 }) {
   return (
-    <span className="counts">
-      <button type="button" className={waiting ? "count wait" : "count"} onClick={open}>
-        {waiting} waiting on you
-      </button>
-      <button type="button" className="count" onClick={open}>
-        {working} at work
-      </button>
-    </span>
+    <label className="check agent-switch">
+      <input type="checkbox" checked={shown} onChange={(e) => show(e.target.checked)} />
+      Show agent work
+    </label>
   );
 }
 
 export type PaletteCommand = { label: string; run: () => void };
+/** Doc and note rows the palette shows after projects and items (B66). */
+const docRowsShown = 4;
+/** The pause after typing before docs are searched. */
+const docSearchDelayMs = 150;
 /**
- * Ctrl+K palette over projects, items by key or title, and safe commands. A command does only
- * what its button does; delete, move, launch and grant actions are never offered here.
+ * Ctrl+K palette over projects, items by key or title, docs, notes and safe commands. A
+ * command does only what its button does; delete, move, launch and grant actions are never
+ * offered here.
  */
 export function Palette({
   projects,
   commands,
+  agentWork,
   close,
   openProject,
   openItem,
+  searchDocs,
+  openDoc,
+  openNote,
 }: {
   projects: Project[];
   commands: PaletteCommand[];
+  /** Title search finds agent tasks only with Show agent work on; an exact key always does. */
+  agentWork: boolean;
   close: () => void;
   openProject: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
+  /**
+   * Docs from linked folders, desktop only: searches projects indexed this session
+   * and the open project, never every project (B66).
+   */
+  searchDocs?: (query: string) => Promise<DocHit[]>;
+  openDoc?: (p: Project, doc: string) => void;
+  /** Hub's own notes, the Knowledge documents, searched in memory. */
+  openNote?: (p: Project, note: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const [found, setFound] = useState<{ query: string; hits: DocHit[] }>();
+  const [searching, setSearching] = useState(false);
   useEffect(() => {
     ref.current?.setAttribute("closedby", "any");
     ref.current?.showModal();
   }, []);
-  type Row = { id: string; label: string; hint: string; run: () => void };
+  // After a pause, from three characters; an answer for an older query is dropped.
+  const asked = query.trim();
+  useEffect(() => {
+    setSearching(false);
+    if (!searchDocs || asked.length < 3) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      setSearching(true);
+      searchDocs(asked)
+        .then(
+          (hits) => live && setFound({ query: asked, hits }),
+          () => live && setFound({ query: asked, hits: [] }),
+        )
+        .finally(() => live && setSearching(false));
+    }, docSearchDelayMs);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [asked, searchDocs]);
+  type Row = {
+    id: string;
+    label: string;
+    hint: string;
+    kind: "project" | "doc" | "note" | "command";
+    run: () => void;
+  };
   const rows = useMemo<Row[]>(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = paletteSearch(projects, query).map((h: PaletteHit, i) =>
+    const hits = paletteSearch(projects, query, 8, { agentWork }).map((h: PaletteHit, i) =>
       h.kind === "project"
         ? {
             id: `p${i}`,
             label: h.project.title,
             hint: h.project.key ? `Project · ${h.project.key}` : "Project",
+            kind: "project" as const,
             run: () => openProject(h.project),
           }
         : {
             id: `i${i}`,
             label: `${h.key} ${h.item.title}`,
-            hint: h.project.title,
+            hint: [h.project.title, agentMark(h.project, h.item)].filter(Boolean).join(" · "),
+            kind: "project" as const,
             run: () => openItem(h.project, h.item.id),
           },
     );
+    const byId = new Map(projects.map((p) => [p.id, p]));
+    const docs: Row[] = (openDoc && found?.query === query.trim() ? found.hits : []).flatMap(
+      (h, i) => {
+        const p = byId.get(h.projectId);
+        return p
+          ? [
+              {
+                id: `d${i}`,
+                label: h.title,
+                hint: ["Doc", p.title, h.heading].filter(Boolean).join(" · "),
+                kind: "doc" as const,
+                run: () => openDoc?.(p, h.id),
+              },
+            ]
+          : [];
+      },
+    );
+    const notes: Row[] = openNote
+      ? noteSearch(projects, query, docRowsShown).map((n, i) => ({
+          id: `n${i}`,
+          label: n.title,
+          hint: `Note · ${n.project.title}`,
+          kind: "note" as const,
+          run: () => openNote(n.project, n.id),
+        }))
+      : [];
     const matching = commands
       .filter((c) => words.every((w) => c.label.toLowerCase().includes(w)))
-      .map((c, i) => ({ id: `c${i}`, label: c.label, hint: "Command", run: c.run }));
-    return [...hits, ...matching];
-  }, [projects, commands, query, openProject, openItem]);
+      .map((c, i) => ({
+        id: `c${i}`,
+        label: c.label,
+        hint: "Command",
+        kind: "command" as const,
+        run: c.run,
+      }));
+    return [...hits, ...[...docs, ...notes].slice(0, docRowsShown), ...matching];
+  }, [projects, commands, agentWork, query, openProject, openItem, found, openDoc, openNote]);
   const current = Math.min(active, rows.length - 1);
-  function choose(row: Row | undefined) {
-    if (!row) return;
-    // Close now: the dialog's close event arrives later, after a quick Ctrl+K may reopen.
+  // Close now: the dialog's close event arrives later, and a quick Ctrl+K can come first. The
+  // browser may run that key press before the event, so a late close would leave nothing open.
+  function dismiss() {
     close();
     ref.current?.close();
+  }
+  function choose(row: Row | undefined) {
+    if (!row) return;
+    dismiss();
     row.run();
   }
   return (
-    <dialog ref={ref} className="palette" aria-label="Command palette" onClose={close}>
+    <dialog
+      ref={ref}
+      className="palette"
+      aria-label="Command palette"
+      // Escape and a click outside fire cancel at once; close them the same way as a choice.
+      onCancel={dismiss}
+      onClose={close}
+    >
       <label className="palette-input">
         <Command size={16} />
         <input
@@ -338,8 +363,8 @@ export function Palette({
           aria-controls={`${id}-list`}
           aria-activedescendant={rows[current] ? `${id}-${rows[current].id}` : undefined}
           aria-autocomplete="list"
-          aria-label="Search projects, items and commands"
-          placeholder="Search projects, items by key, or commands…"
+          aria-label="Search projects, items, docs and commands"
+          placeholder="Search projects, items by key, docs or commands…"
           maxLength={240}
           value={query}
           onChange={(e) => {
@@ -371,12 +396,25 @@ export function Palette({
             onMouseMove={() => setActive(i)}
             onClick={() => choose(row)}
           >
-            {row.hint === "Command" ? <Command size={14} /> : <FolderKanban size={14} />}
+            {row.kind === "command" ? (
+              <Command size={14} />
+            ) : row.kind === "doc" ? (
+              <FileText size={14} />
+            ) : row.kind === "note" ? (
+              <StickyNote size={14} />
+            ) : (
+              <FolderKanban size={14} />
+            )}
             <span>{row.label}</span>
             <small>{row.hint}</small>
           </button>
         ))}
-        {!rows.length && <small className="empty-row">No matches</small>}
+        {!rows.length && !searching && <small className="empty-row">No matches</small>}
+        {searching && (
+          <small className="empty-row" role="status">
+            Searching docs…
+          </small>
+        )}
       </div>
     </dialog>
   );

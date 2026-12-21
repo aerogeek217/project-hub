@@ -1,0 +1,651 @@
+import { Boxes, Pause, Play, Plus } from "lucide-react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import { harnessOn } from "../../packages/contracts/harness";
+import { display } from "../../packages/contracts/preferences";
+import type { OwnerRow } from "../../packages/core/attention";
+import { holdWords } from "../../packages/core/focus";
+import { type SessionHold, sessionRows } from "../../packages/core/harness";
+import {
+  type AgentState,
+  agentCounts,
+  agentsWorking,
+  inFilter,
+  landed,
+  type MovingRow,
+  moving,
+  type NeedFilter,
+  type NeedRow,
+  needFilterCounts,
+  needsYou,
+  needWords,
+  type ProjectLine,
+  projectLines,
+  stateWords,
+  summary,
+} from "../../packages/core/now";
+import { rollupWords } from "../../packages/core/rollup";
+import type { useActivity } from "./ClientAccess";
+import { setPaused } from "./Control";
+import type { HarnessView } from "./Harness";
+import { age, type useInbox } from "./Inbox";
+import { Markdown } from "./Markdown";
+import { Config, Mark } from "./Settings";
+import { touchedLabel, useRank } from "./Table";
+
+const tickMs = 15_000;
+const projectsShown = 24;
+const agentStates: AgentState[] = ["working", "waiting", "quiet", "lapsed"];
+export const ago = (at: number, now: number) => {
+  const text = age(at, now);
+  return text === "just now" ? text : `${text} ago`;
+};
+
+/** The clock for ages and quiet agents, moved on every 15 seconds. */
+export function useNow() {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), tickMs);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+const none: Project[] = [];
+/**
+ * What needs the owner, what is moving and what landed, computed once for the
+ * header, Now and every project page, so they count the same (B58). Needs use
+ * the one rule: held requests and dropped notes where the desktop has them,
+ * harness sessions where a source is on, then the catalog's reviews, ideas,
+ * handoffs and revisits. They change only with those inputs; Moving and Landed
+ * move with the clock.
+ */
+export function useNowData({
+  projects,
+  inbox,
+  owner,
+  now,
+  harness,
+  holds,
+}: {
+  projects: Project[] | undefined;
+  inbox: ReturnType<typeof useInbox>;
+  owner: OwnerRow[];
+  now: number;
+  harness: HarnessView;
+  /** Linked sessions by project, so a session that needs you marks its work. */
+  holds: Map<string, SessionHold[]>;
+}) {
+  const list = projects ?? none;
+  const sessions = useMemo(
+    () =>
+      harnessOn(harness.state) ? sessionRows(harness.state, harness.links, harness.now) : undefined,
+    [harness.state, harness.links, harness.now],
+  );
+  const needs = useMemo(
+    () =>
+      needsYou({
+        projects: list,
+        owner,
+        // Dropped notes come from the context folder, which works without the approvals bridge.
+        ...(inbox.available ? { pending: inbox.pending } : {}),
+        drops: inbox.drops,
+        ...(sessions ? { sessions } : {}),
+      }),
+    [list, owner, inbox.available, inbox.pending, inbox.drops, sessions],
+  );
+  const moves = useMemo(() => moving(list, now, holds), [list, now, holds]);
+  const done = useMemo(() => landed(list, now), [list, now]);
+  return {
+    needs,
+    sessions,
+    moves,
+    done,
+    bridge: { approvals: inbox.available, sessions: !!sessions },
+  };
+}
+export type NowData = ReturnType<typeof useNowData>;
+
+/**
+ * Now (B58, ADR 0044), Hub's home: what needs you, what is moving and what
+ * landed, across projects, from data Hub already has. The demo has no agents,
+ * so it shows the catalog's own reviews, ideas and revisits and says where the
+ * rest comes from.
+ */
+export function Now({
+  projects,
+  data,
+  now,
+  activity,
+  agents,
+  filter,
+  choose,
+  crumbs,
+  openNeed,
+  openProject,
+  openItem,
+  openControl,
+  newProject,
+  allWork,
+}: {
+  projects: Project[];
+  /** Needs, Moving and Landed as the header counts them. */
+  data: NowData;
+  /** The clock the header shares. */
+  now: number;
+  activity: ReturnType<typeof useActivity>;
+  /** The desktop reports agent activity and can pause agents. */
+  agents: boolean;
+  filter: NeedFilter;
+  choose: (filter: NeedFilter) => void;
+  crumbs: ReactNode;
+  openNeed: (row: NeedRow) => void;
+  openProject: (p: Project) => void;
+  openItem: (p: Project, item: string) => void;
+  openControl: () => void;
+  newProject: () => void;
+  allWork: () => void;
+}) {
+  const prefs = useContext(Config);
+  const rank = useRank(prefs);
+  const { needs, sessions, bridge, moves, done } = data;
+  const completed = useMemo(
+    () => new Set(prefs.statuses.filter((s) => s.completed).map((s) => s.id)),
+    [prefs.statuses],
+  );
+  const lines = useMemo(
+    () =>
+      projectLines(projects, {
+        now: new Date(now),
+        rank,
+        completed: (s) => completed.has(s),
+        needs,
+        moving: moves,
+      }),
+    [projects, now, rank, completed, needs, moves],
+  );
+  const counts = agentCounts(moves);
+  const working = agentsWorking(moves, sessions, agents ? activity.state.events : []);
+  const filters = needFilterCounts(needs, bridge);
+  const shownFilter = filters.some((f) => f.id === filter) ? filter : "all";
+  const shown = needs.filter((r) => inFilter(r, shownFilter));
+  return (
+    <section className="page now" aria-label="Now">
+      <div className="now-head">
+        {crumbs}
+        <p className="now-summary">
+          {summary({
+            needs: needs.length,
+            working,
+            lapsed: counts.lapsed,
+            landed: done.total,
+          })}
+        </p>
+      </div>
+      <div className="now-grid">
+        <Needs
+          rows={shown}
+          total={needs.length}
+          filters={filters}
+          filter={shownFilter}
+          choose={choose}
+          open={openNeed}
+          now={now}
+          desktop={bridge.approvals}
+        />
+        <section className="now-landed" aria-labelledby="now-landed">
+          <h2 id="now-landed">Landed this week</h2>
+          {done.rows.length ? (
+            <ul>
+              {done.rows.map((r) => (
+                <li key={`${r.project.id}:${r.item.id}`}>
+                  <button
+                    type="button"
+                    className="text-link"
+                    data-nav={`landed:${r.item.id}`}
+                    onClick={() => openItem(r.project, r.item.id)}
+                  >
+                    {r.key && <span className="key">{r.key}</span>} {r.item.title}
+                  </button>
+                  <small>
+                    {r.project.title} · Closed by {r.by} · {touchedLabel(r.at, new Date(now))}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="quiet">Nothing was finished in the last seven days.</p>
+          )}
+          {done.more > 0 && <p className="quiet">And {done.more} more.</p>}
+        </section>
+        <Agents
+          counts={counts}
+          working={working}
+          agents={agents}
+          activity={activity}
+          openControl={openControl}
+        />
+      </div>
+      <Moving rows={moves} now={now} open={openItem} />
+      <Projects
+        lines={lines}
+        empty={!projects.length}
+        open={openProject}
+        openItem={openItem}
+        newProject={newProject}
+        allWork={allWork}
+      />
+    </section>
+  );
+}
+
+function Needs({
+  rows,
+  total,
+  filters,
+  filter,
+  choose,
+  open,
+  now,
+  desktop,
+}: {
+  rows: NeedRow[];
+  total: number;
+  filters: ReturnType<typeof needFilterCounts>;
+  filter: NeedFilter;
+  choose: (filter: NeedFilter) => void;
+  open: (row: NeedRow) => void;
+  now: number;
+  desktop: boolean;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  function move(from: HTMLElement, step: number) {
+    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>(".now-row") ?? [])];
+    buttons[buttons.indexOf(from as HTMLButtonElement) + step]?.focus();
+  }
+  return (
+    <section className="now-needs" aria-labelledby="now-needs">
+      <div className="now-needs-head">
+        <h2 id="now-needs" tabIndex={-1} data-section="needs">
+          Needs you{" "}
+          <span className="now-count" data-tone={total ? "wait" : undefined}>
+            {total}
+          </span>
+        </h2>
+        <nav aria-label="Needs you filters">
+          {filters.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={filter === f.id}
+              onClick={() => choose(f.id)}
+            >
+              {f.label} <span>{f.count}</span>
+            </button>
+          ))}
+        </nav>
+      </div>
+      {rows.length > 0 && (
+        <p className="now-keys">
+          <kbd>j</kbd> <kbd>k</kbd> move · <kbd>Enter</kbd> open
+        </p>
+      )}
+      {rows.length ? (
+        <ul className="now-list" ref={list} aria-label="Needs you">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <button
+                type="button"
+                className="now-row"
+                data-kind={row.kind}
+                data-nav={`need:${row.id}`}
+                onClick={() => open(row)}
+                onKeyDown={(event) => {
+                  if (event.ctrlKey || event.metaKey || event.altKey) return;
+                  const k = event.key;
+                  if (k === "j" || k === "ArrowDown") move(event.currentTarget, 1);
+                  else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
+                  else return;
+                  event.preventDefault();
+                }}
+              >
+                <span className="now-kind">{needWords[row.kind]}</span>
+                <span className="now-main">
+                  <strong>{row.title}</strong>
+                  {/* A revisit's title is its project already. */}
+                  <small>
+                    {[row.kind === "revisit" ? null : row.project, row.key, row.who]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
+                  <span className="now-line">
+                    <Markdown inline text={row.line} />
+                  </span>
+                </span>
+                <span className="now-age">
+                  {row.date ? `Due ${row.date}` : row.since !== null ? age(row.since, now) : ""}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="quiet">
+          {total ? "Nothing of this kind is waiting on you." : "Nothing is waiting on you."}
+        </p>
+      )}
+      {!desktop && (
+        <p className="now-note">
+          Requests from agents, notes they drop and harness sessions show up here in the desktop
+          app.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Agents({
+  counts,
+  working,
+  agents,
+  activity,
+  openControl,
+}: {
+  counts: Record<AgentState, number>;
+  working: number;
+  agents: boolean;
+  activity: ReturnType<typeof useActivity>;
+  openControl: () => void;
+}) {
+  const [message, say] = useState("");
+  const [busy, setBusy] = useState(false);
+  const paused = !!activity.state.paused;
+  async function toggle() {
+    setBusy(true);
+    try {
+      const ok = await setPaused(!paused, activity.update);
+      say(
+        ok
+          ? paused
+            ? "Agents resumed."
+            : "Agents paused. They can still read; writes and requests wait for you."
+          : "Could not change the pause. Try again.",
+      );
+    } catch {
+      say("Could not change the pause. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="now-agents" aria-labelledby="now-agents">
+      <h2 id="now-agents">Agents</h2>
+      {agents ? (
+        <>
+          <p className="now-working">
+            {paused
+              ? "Agents are paused."
+              : working
+                ? `${working} ${working === 1 ? "agent is" : "agents are"} working.`
+                : "No agents are working."}
+          </p>
+          <dl className="now-states">
+            {agentStates.map((s) => (
+              <div key={s} data-state={s}>
+                <dt>{stateWords[s]}</dt>
+                <dd data-tone={s === "waiting" && counts[s] ? "wait" : undefined}>{counts[s]}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="actions">
+            <button type="button" className="soft" disabled={busy} onClick={toggle}>
+              {paused ? <Play size={14} /> : <Pause size={14} />}
+              {paused ? "Resume agents" : "Pause all agents"}
+            </button>
+            <button type="button" className="text-link" onClick={openControl}>
+              Open control room
+            </button>
+          </div>
+          <small role="status">{message}</small>
+        </>
+      ) : (
+        <p className="now-note">
+          Agents connect to the desktop app. This demo has none, so there is nothing to count or
+          pause.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Moving({
+  rows,
+  now,
+  open,
+}: {
+  rows: MovingRow[];
+  now: number;
+  open: (p: Project, item: string) => void;
+}) {
+  return (
+    <section className="now-moving" aria-labelledby="now-moving">
+      <h2 id="now-moving" tabIndex={-1} data-section="moving">
+        Moving
+      </h2>
+      {rows.length ? (
+        <div className="now-table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Work</th>
+                <th scope="col">Project</th>
+                <th scope="col">Agent</th>
+                <th scope="col">Tasks</th>
+                <th scope="col">Last heard</th>
+                <th scope="col">State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={`${r.project.id}:${r.item.id}`}>
+                  <td data-label="Work">
+                    <button
+                      type="button"
+                      className="text-link"
+                      data-nav={`moving:${r.item.id}`}
+                      onClick={() => open(r.project, r.item.id)}
+                    >
+                      {r.key && <span className="key">{r.key}</span>} {r.item.title}
+                    </button>
+                  </td>
+                  <td data-label="Project">{r.project.title}</td>
+                  <td data-label="Agent">
+                    {r.agent ?? "Unknown"}
+                    {r.session && <small> · session {r.session.slice(0, 8)}</small>}
+                  </td>
+                  <td data-label="Tasks">{rollupWords(r.tasks) ?? "No agent tasks"}</td>
+                  <td data-label="Last heard">{r.heard ? ago(Date.parse(r.heard), now) : "—"}</td>
+                  <td data-label="State">
+                    <span
+                      className="now-state"
+                      data-state={r.state}
+                      data-tone={r.state === "waiting" ? "wait" : undefined}
+                    >
+                      {r.text ?? stateWords[r.state]}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="quiet">No agent is holding any work right now.</p>
+      )}
+    </section>
+  );
+}
+
+function Next({
+  line,
+  openItem,
+}: {
+  line: ProjectLine;
+  openItem: (p: Project, item: string) => void;
+}) {
+  const next = line.next;
+  if (next.kind === "item")
+    return (
+      <button
+        type="button"
+        className="text-link"
+        onClick={() => openItem(line.project, next.itemId)}
+      >
+        {next.key && <span className="key">{next.key}</span>} {next.text}
+        {next.held && <small> · {holdWords}</small>}
+      </button>
+    );
+  if (next.kind === "revisit")
+    return next.due ? (
+      <span data-tone="wait">Revisit due {next.date}</span>
+    ) : (
+      <span>Revisit on {next.date}</span>
+    );
+  if (next.kind === "resume")
+    return (
+      <span>
+        Resume when <Markdown inline text={next.text} />
+      </span>
+    );
+  if (next.kind === "action") return <Markdown inline text={next.text} />;
+  return <span className="quiet">No next action</span>;
+}
+
+function Projects({
+  lines,
+  empty,
+  open,
+  openItem,
+  newProject,
+  allWork,
+}: {
+  lines: ProjectLine[];
+  /** The catalog has no projects at all. */
+  empty: boolean;
+  open: (p: Project) => void;
+  openItem: (p: Project, item: string) => void;
+  newProject: () => void;
+  allWork: () => void;
+}) {
+  const prefs = useContext(Config);
+  const [done, setDone] = useState(false);
+  const [limit, setLimit] = useState(projectsShown);
+  const open_ = lines.filter((l) => !l.completed);
+  const closed = lines.filter((l) => l.completed);
+  const list = done ? closed : open_;
+  const agentsText = (l: ProjectLine) =>
+    agentStates
+      .filter((s) => l.agents[s])
+      .map((s) => `${l.agents[s]} ${stateWords[s].toLowerCase()}`)
+      .join(" · ") || "None";
+  return (
+    <section className="now-projects" aria-labelledby="now-projects">
+      <div className="now-projects-head">
+        <h2 id="now-projects" tabIndex={-1} data-section="projects">
+          Projects
+        </h2>
+        <nav aria-label="Project filters">
+          {[
+            { id: false, label: "Open", count: open_.length },
+            { id: true, label: "Completed", count: closed.length },
+          ].map((f) => (
+            <button
+              key={f.label}
+              type="button"
+              aria-pressed={done === f.id}
+              onClick={() => {
+                setDone(f.id);
+                setLimit(projectsShown);
+              }}
+            >
+              {f.label} <span>{f.count}</span>
+            </button>
+          ))}
+        </nav>
+        <button type="button" className="primary" onClick={newProject}>
+          <Plus size={16} />
+          New project
+        </button>
+        <button type="button" className="text-link" onClick={allWork}>
+          All work across projects
+        </button>
+      </div>
+      {empty ? (
+        // The desktop smoke test waits for this marker on a new, empty catalog.
+        <div className="empty now-empty" data-empty="local">
+          <Boxes size={36} />
+          <h3>No projects yet</h3>
+          Create a project with just a title. You can add the details later.
+        </div>
+      ) : list.length ? (
+        <div className="now-table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Project</th>
+                <th scope="col">Progress</th>
+                <th scope="col">Needs you</th>
+                <th scope="col">Agents</th>
+                <th scope="col">Next</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.slice(0, limit).map((l) => {
+                const p = l.project;
+                const categories = p.categories.map((id) => display(prefs.categories, id));
+                return (
+                  <tr key={p.id}>
+                    <td data-label="Project">
+                      <button
+                        type="button"
+                        className="text-link now-project"
+                        data-nav={`now-project:${p.id}`}
+                        onClick={() => open(p)}
+                      >
+                        {p.title}
+                      </button>
+                      {p.key && <span className="key">{p.key}</span>}
+                      <small>
+                        {categories.join(" · ") || "Uncategorized"} ·{" "}
+                        <Mark rows={prefs.statuses} id={p.status} />
+                      </small>
+                    </td>
+                    <td data-label="Progress">
+                      {l.total ? `${l.done} of ${l.total} done` : "No planned work"}
+                    </td>
+                    <td data-label="Needs you">
+                      {l.needs ? <span data-tone="wait">{l.needs} waiting on you</span> : "None"}
+                    </td>
+                    <td data-label="Agents">{agentsText(l)}</td>
+                    <td data-label="Next">
+                      <Next line={l} openItem={openItem} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="quiet">
+          {done ? "No completed projects." : "No open projects. Create one with just a title."}
+        </p>
+      )}
+      {list.length > limit && (
+        <button type="button" className="more" onClick={() => setLimit(limit + projectsShown)}>
+          Show more ({list.length - limit} remaining)
+        </button>
+      )}
+    </section>
+  );
+}

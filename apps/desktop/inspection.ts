@@ -1,9 +1,15 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { scan } from "../../packages/platform/discovery";
+import { indexDocs } from "../../packages/platform/docs";
 import { gitStatus } from "../../packages/platform/git";
 
 const result =
   workerData.kind === "scan"
     ? scan(workerData.root, workerData.exclusions, workerData.linked, workerData.ignored)
-    : gitStatus(workerData.location);
+    : workerData.kind === "docs"
+      ? indexDocs(workerData.projectId, workerData.locations, {
+          synced: workerData.synced,
+          limits: { milliseconds: workerData.milliseconds },
+        })
+      : gitStatus(workerData.location);
 result.then((value) => parentPort?.postMessage(value)).catch(() => parentPort?.postMessage(null));
