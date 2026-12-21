@@ -181,6 +181,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
 export type DiscoveryResult = z.infer<typeof discoveryResult>;
 
 import type { ContextRequest, ContextResult } from "./context";
+import type { DocsRequest, DocsResult } from "./docs";
 import type { HarnessRequest, HarnessState } from "./harness";
 import type { InboxRequest, InboxResult } from "./inbox";
 import { listing, type MoveCommand, moveError } from "./moves";
@@ -218,4 +219,9 @@ export interface Portfolio {
   inbox?(input: InboxRequest): Promise<InboxResult>;
   /** The shared context folder (ADR 0037); desktop only, not a client method. */
   context?(input: ContextRequest): Promise<ContextResult>;
+  /**
+   * Docs from linked folders (ADR 0044, B66); desktop only, not a client method.
+   * Takes a project ID, an opaque document ID or a query, never a path.
+   */
+  docs?(input: DocsRequest): Promise<DocsResult>;
 }

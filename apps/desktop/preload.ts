@@ -23,5 +23,6 @@ const api: Portfolio = {
   harness: (input) => ipcRenderer.invoke("portfolio:harness", input),
   inbox: (input) => ipcRenderer.invoke("portfolio:inbox", input),
   context: (input) => ipcRenderer.invoke("portfolio:context", input),
+  docs: (input) => ipcRenderer.invoke("portfolio:docs", input),
 };
 contextBridge.exposeInMainWorld("portfolio", api);

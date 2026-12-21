@@ -699,6 +699,13 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
     now += 3600001;
     expect(sessions.status().grants).toHaveLength(2);
     expect(await call("desktop", { method: "access" })).toMatchObject({ ok: false });
+    // Docs from linked folders are the window's only (B66): no client method reads files.
+    expect(
+      await call("desktop", {
+        method: "docs",
+        input: { type: "list", projectId: scopedProject.id },
+      }),
+    ).toMatchObject({ ok: false });
     expect(
       await call("desktop", {
         method: "save",

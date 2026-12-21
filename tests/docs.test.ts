@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import { docsSource } from "../apps/desktop/docs";
 import {
   type DocsIndex,
   docLimits,
@@ -646,4 +647,234 @@ test("the contract takes no paths from the renderer and checks every reply", asy
   expect(
     docsResult.parse({ type: "search", hits: docSearch([index], "readme"), searched: 1 }),
   ).toMatchObject({ hits: [{ path: "README.md" }] });
+});
+
+/* Step 2: the desktop source, with the reader called directly in place of the worker. */
+function source(projects: Map<string, Location[]>, clock = { now: 1_000_000 }) {
+  const builds: [string, "read" | "skip"][] = [];
+  const reads: string[] = [];
+  const docs = docsSource({
+    locations: (id) => projects.get(id),
+    build: (projectId, locations, synced) => {
+      builds.push([projectId, synced]);
+      return indexDocs(projectId, locations, { synced });
+    },
+    read: (location, path) => {
+      reads.push(path);
+      return readDoc(location, path);
+    },
+    now: () => clock.now,
+  });
+  return { docs, builds, reads, clock };
+}
+const list = async (docs: ReturnType<typeof docsSource>, projectId: string, refresh?: boolean) => {
+  const r = await docs.request({ type: "list", projectId, ...(refresh ? { refresh } : {}) });
+  if (r.type !== "list") throw Error("Not a list");
+  return r.index;
+};
+
+test("the docs channel throws for malformed requests, unknown projects and unknown documents", async () => {
+  const repo = temp();
+  put(repo, "README.md", "# Readme");
+  const { docs, builds } = source(new Map([["p1", [await inspectLocation(repo, "folder")]]]));
+  for (const bad of [
+    undefined,
+    null,
+    "list",
+    {},
+    { type: "list" },
+    { type: "list", projectId: "p1", path: repo },
+    { type: "list", projectId: "p1", refresh: "yes" },
+    { type: "read", projectId: "p1", id: "README.md" },
+    { type: "read", projectId: "p1", id: `../${"a".repeat(29)}` },
+    { type: "read", projectId: "p1", path: "README.md", id: "a".repeat(32) },
+    { type: "search", query: "re" },
+    { type: "search", query: "readme", projectIds: ["p1"] },
+    { type: "index", projectId: "p1" },
+  ])
+    await expect(docs.request(bad), JSON.stringify(bad)).rejects.toThrow("Invalid request");
+  await expect(docs.request({ type: "list", projectId: "nope" })).rejects.toThrow(
+    "Unknown project",
+  );
+  await expect(
+    docs.request({ type: "search", query: "readme", projectId: "nope" }),
+  ).rejects.toThrow("Unknown project");
+  await expect(
+    docs.request({ type: "read", projectId: "nope", id: "a".repeat(32) }),
+  ).rejects.toThrow("Unknown project");
+  // A well-formed ID that no index of this project holds, before and after a list.
+  await expect(docs.request({ type: "read", projectId: "p1", id: "a".repeat(32) })).rejects.toThrow(
+    "Unknown document",
+  );
+  const index = await list(docs, "p1");
+  await expect(docs.request({ type: "read", projectId: "p1", id: "a".repeat(32) })).rejects.toThrow(
+    "Unknown document",
+  );
+  const id = index.docs[0]?.id ?? "";
+  expect(await docs.request({ type: "read", projectId: "p1", id })).toMatchObject({
+    type: "read",
+    doc: { id, text: "# Readme" },
+  });
+  expect(builds).toEqual([["p1", "read"]]);
+});
+
+test("opening Docs indexes the project once, reuses it, and refresh is rate-limited", async () => {
+  const repo = temp();
+  put(repo, "README.md", "# Readme");
+  const first = await inspectLocation(repo, "folder");
+  const projects = new Map([
+    ["p1", [first]],
+    ["empty", [] as Location[]],
+  ]);
+  const { docs, builds, clock } = source(projects);
+  // A project without locations answers at once and reads nothing.
+  expect(await list(docs, "empty")).toMatchObject({ locations: [], docs: [], limited: false });
+  expect(builds).toEqual([]);
+
+  // Concurrent opens share one build.
+  const [a, b] = await Promise.all([list(docs, "p1"), list(docs, "p1")]);
+  expect(a).toEqual(b);
+  expect(builds).toHaveLength(1);
+  clock.now += 60_000;
+  await list(docs, "p1");
+  expect(builds).toHaveLength(1);
+  clock.now += 61_000;
+  await list(docs, "p1");
+  expect(builds).toHaveLength(2);
+  await list(docs, "p1", true);
+  expect(builds).toHaveLength(2);
+  clock.now += 5000;
+  await list(docs, "p1", true);
+  expect(builds).toHaveLength(3);
+
+  // A relink or detach drops the index at once; a read through it is gone.
+  const id = a.docs[0]?.id ?? "";
+  projects.set("p1", []);
+  expect(await docs.request({ type: "read", projectId: "p1", id })).toEqual({
+    type: "read",
+    problem: "gone",
+  });
+  expect(await list(docs, "p1")).toMatchObject({ locations: [], docs: [] });
+  projects.set("p1", [first]);
+  await list(docs, "p1");
+  expect(builds).toHaveLength(4);
+  docs.clear();
+  await expect(docs.request({ type: "read", projectId: "p1", id })).rejects.toThrow(
+    "Unknown document",
+  );
+  expect(docs.indexed()).toEqual([]);
+});
+
+test("palette search reads only the open project and searches what was indexed this session", async () => {
+  const projects = new Map<string, Location[]>();
+  for (const [id, title] of [
+    ["synth", "Synth wiring"],
+    ["lamp", "Lamp wiring"],
+    ["boat", "Boat wiring"],
+  ] as const) {
+    const repo = temp();
+    put(repo, "README.md", `# ${title}`);
+    projects.set(id, [await inspectLocation(repo, "folder")]);
+  }
+  const { docs, builds } = source(projects);
+  const search = async (query: string, projectId?: string) => {
+    const r = await docs.request({ type: "search", query, ...(projectId ? { projectId } : {}) });
+    if (r.type !== "search") throw Error("Not a search");
+    return r;
+  };
+  // Nothing indexed and no open project: no reads at all.
+  expect(await search("wiring")).toEqual({ type: "search", hits: [], searched: 0 });
+  expect(builds).toEqual([]);
+  // The open project is read for the search, cloud-synced locations skipped.
+  let r = await search("wiring", "synth");
+  expect(r.hits.map((h) => h.projectId)).toEqual(["synth"]);
+  expect(r.searched).toBe(1);
+  expect(builds).toEqual([["synth", "skip"]]);
+  // The owner opens the lamp's Docs; the boat is never read by any search.
+  await list(docs, "lamp");
+  r = await search("wiring");
+  expect(r.hits.map((h) => h.projectId).sort()).toEqual(["lamp", "synth"]);
+  expect(r.searched).toBe(2);
+  r = await search("wiring", "lamp");
+  expect(r.searched).toBe(2);
+  expect(builds).toEqual([
+    ["synth", "skip"],
+    ["lamp", "read"],
+  ]);
+  expect(builds.some(([id]) => id === "boat")).toBe(false);
+  // A project whose locations changed since its index drops out of search until listed again.
+  projects.set("lamp", []);
+  r = await search("wiring");
+  expect(r.hits.map((h) => h.projectId)).toEqual(["synth"]);
+  expect(builds).toHaveLength(2);
+});
+
+test("a synced location is left for Docs, and a file swapped for a link reads as refused", async () => {
+  const synced = join(temp(), "Dropbox", "repo");
+  put(synced, "README.md", "# Synced notes");
+  const repo = temp();
+  put(repo, "docs/guide.md", "# Guide");
+  put(repo, "docs/big.md", `# Big\n${"x".repeat(300 * 1024)}`);
+  const outside = temp();
+  put(outside, "secret.md", "# TOP SECRET");
+  const [cloud, plain] = [
+    await inspectLocation(synced, "folder"),
+    await inspectLocation(repo, "folder"),
+  ];
+  const { docs, builds, reads } = source(new Map([["p1", [cloud, plain]]]));
+  const r = await docs.request({ type: "search", query: "notes", projectId: "p1" });
+  expect(r).toEqual({ type: "search", hits: [], searched: 1 });
+  // Opening Docs reads the synced location, so the search-built index is not reused.
+  const index = await list(docs, "p1");
+  expect(builds).toEqual([
+    ["p1", "skip"],
+    ["p1", "read"],
+  ]);
+  expect(index.locations.map((l) => [l.state, l.synced ?? null])).toEqual([
+    ["available", "Dropbox"],
+    ["available", null],
+  ]);
+  expect(await docs.request({ type: "search", query: "notes", projectId: "p1" })).toMatchObject({
+    hits: [{ path: "README.md", title: "Synced notes" }],
+  });
+  expect(builds).toHaveLength(2);
+
+  const id = (path: string) => index.docs.find((d) => d.path === path)?.id ?? "";
+  expect(await docs.request({ type: "read", projectId: "p1", id: id("docs/big.md") })).toEqual({
+    type: "read",
+    problem: "too-large",
+  });
+  expect(reads).toEqual([]);
+  rmSync(join(repo, "docs", "guide.md"));
+  symlinkSync(join(outside, "secret.md"), join(repo, "docs", "guide.md"), "file");
+  const refusedRead = await docs.request({
+    type: "read",
+    projectId: "p1",
+    id: id("docs/guide.md"),
+  });
+  expect(refusedRead).toEqual({ type: "read", problem: "refused" });
+  expect(JSON.stringify(refusedRead)).not.toContain("SECRET");
+});
+
+test("a worker that stops, fails or answers for another project marks the locations and lists nothing", async () => {
+  const repo = temp();
+  put(repo, "README.md", "# Readme");
+  const location = await inspectLocation(repo, "folder");
+  let answer: (projectId: string) => Promise<unknown> = () => Promise.reject(Error("Timeout"));
+  const docs = docsSource({
+    locations: () => [location],
+    build: (projectId) => answer(projectId),
+    now: () => 5_000_000,
+  });
+  expect(await list(docs, "p1")).toEqual({
+    projectId: "p1",
+    builtAt: 5_000_000,
+    locations: [{ locationId: location.id, state: "slow", refused: [], limited: true }],
+    docs: [],
+    limited: true,
+  });
+  answer = () => Promise.resolve(null);
+  expect((await list(docs, "p2")).locations[0]?.state).toBe("inaccessible");
+  answer = (projectId) => indexDocs(`${projectId}-other`, [location]);
+  expect((await list(docs, "p3")).locations[0]?.state).toBe("inaccessible");
 });
