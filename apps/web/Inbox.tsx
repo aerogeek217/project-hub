@@ -142,6 +142,8 @@ const workErrors: Record<string, string> = {
   conflict: "This project changed. It has been reloaded; try again.",
   invalid: "This item can no longer be changed that way.",
   held: "This item is on hold. Open it to lift the hold first.",
+  reserved: "Another item holds the files this one writes. Open it to see which.",
+  unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
 };
 
 export function Inbox({

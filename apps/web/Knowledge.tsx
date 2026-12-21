@@ -17,6 +17,8 @@ export function summary(e: Entry) {
   if (w.type === "document") return `${w.document.kind} · ${w.document.title}`;
   if (w.type === "snooze") return `Revisit · ${w.date}`;
   if (w.type === "order") return `Next up reordered · ${w.ids.length}`;
+  if (w.type === "scope")
+    return w.required ? "Work must declare what it writes" : "Work may start without a scope";
   return `${w.type} · ${w.item.title}`;
 }
 function Source({ entry }: { entry?: Entry }) {

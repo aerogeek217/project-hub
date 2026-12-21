@@ -1,14 +1,30 @@
 import { type Project, project } from "../contracts";
-import type { DocumentEntry, Item, WorkCommand, WorkEvent } from "../contracts/work";
+import {
+  type DocumentEntry,
+  folded,
+  type Item,
+  type WorkCommand,
+  type WorkEvent,
+} from "../contracts/work";
 import { by, Conflict, details, holderSession } from "./index";
 
 export class WorkError extends Error {
   constructor(
-    public reason: "cycle" | "blocked" | "held" | "claimed" | "expired" | "invalid",
+    public reason:
+      | "cycle"
+      | "blocked"
+      | "held"
+      | "reserved"
+      | "unscoped"
+      | "claimed"
+      | "expired"
+      | "invalid",
     /** The prerequisites still open, for `blocked` (B70). */
     public unmet?: string[],
     /** The hold's reason, for `held` (B70). */
     public hold?: string,
+    /** The reservations in the way, for `reserved` (B72). */
+    public conflicts?: Reservation[],
   ) {
     super(reason);
   }
@@ -17,7 +33,7 @@ export function workspace(p: Project) {
   const items = new Map<string, Item>();
   const documents = new Map<string, DocumentEntry>();
   for (const { work } of p.history) {
-    if (!work || work.type === "snooze" || work.type === "order") continue;
+    if (!work || work.type === "snooze" || work.type === "order" || work.type === "scope") continue;
     if (work.type === "document") documents.set(work.document.id, work.document);
     else items.set(work.item.id, work.item);
   }
@@ -40,8 +56,50 @@ function refuseBlocked(item: Item, items: Map<string, Item>) {
   const unmet = blockedBy(item, items);
   if (unmet.length) throw new WorkError("blocked", unmet);
 }
+/** Whether work must declare its resources before it starts: the newest `scope` entry (B72). */
+export function scopeRequired(p: Project) {
+  for (let i = p.history.length - 1; i >= 0; i--) {
+    const work = p.history[i]?.work;
+    if (work?.type === "scope") return work.required;
+  }
+  return false;
+}
+/** A parent overlaps its children. Segments compare whole, without regard to case (B72). */
+export function overlap(a: string, b: string) {
+  const x = folded(a).split("/");
+  const y = folded(b).split("/");
+  return x.slice(0, y.length).every((segment, i) => segment === y[i]);
+}
+/**
+ * What an item holds: its declared resources from the moment it starts, through
+ * Review, rework and a lapsed lease, until it is Done, back in To do, or its
+ * reservation is released by hand (B72, ADR 0047).
+ */
+export function reserved(item: Item) {
+  const started = item.stage === "Doing" || item.stage === "Review";
+  return started && !item.unreserved ? (item.resources ?? []) : [];
+}
+/** Another item's reservation, and the resource of yours that it overlaps. */
+export type Reservation = { id: string; resource: string; yours: string };
+/** Reservations of other items that overlap what this item writes, one per reserved resource. */
+export function reservedBy(item: Item, items: Map<string, Item>) {
+  const out: Reservation[] = [];
+  if (!item.resources?.length) return out;
+  for (const other of items.values()) {
+    if (other.id === item.id) continue;
+    for (const resource of reserved(other)) {
+      const yours = item.resources.find((mine) => overlap(mine, resource));
+      if (yours !== undefined) out.push({ id: other.id, resource, yours });
+    }
+  }
+  return out;
+}
+function refuseReserved(item: Item, items: Map<string, Item>) {
+  const conflicts = reservedBy(item, items);
+  if (conflicts.length) throw new WorkError("reserved", undefined, undefined, conflicts);
+}
 /** `previous` is the item before this write; a new item has none. */
-function validate(item: Item, items: Map<string, Item>, previous?: Item) {
+function validate(item: Item, items: Map<string, Item>, required: boolean, previous?: Item) {
   items.set(item.id, item);
   if (
     (item.start && item.due && item.start > item.due) ||
@@ -88,6 +146,19 @@ function validate(item: Item, items: Map<string, Item>, previous?: Item) {
     throw new WorkError("held", undefined, item.hold);
   if (item.stage !== "To do" && (leavingToDo || (previous && deps(previous) !== deps(item))))
     refuseBlocked(item, items);
+  // Under the project's rule, work does not start, or carry on, with an unknown scope.
+  const started = item.stage === "Doing" || item.stage === "Review";
+  if (
+    required &&
+    started &&
+    item.resources === undefined &&
+    (leavingToDo || previous?.resources !== undefined)
+  )
+    throw new WorkError("unscoped");
+  // Whatever the item newly holds is checked against the other reservations:
+  // a start, a wider scope, or a scope declared on work under way (B72).
+  const holds = (i?: Item) => (i ? reserved(i).map(folded).sort().join("\n") : "");
+  if (holds(item) && holds(item) !== holds(previous)) refuseReserved(item, items);
 }
 export const leaseMs = 30 * 60 * 1000;
 function update(
@@ -98,7 +169,8 @@ function update(
 ): WorkEvent {
   const { items, documents } = workspace(p);
   const revision = p.revision + 1;
-  if (a.type === "snooze") return a;
+  const required = scopeRequired(p);
+  if (a.type === "snooze" || a.type === "scope") return a;
   if (a.type === "order") {
     if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
     return a;
@@ -113,8 +185,10 @@ function update(
     return { type: a.type, document: { ...a.fields, id: a.id ?? requestId, revision } };
   }
   if (a.type === "create") {
+    const { resources: declared, ...fields } = a.fields;
     const item = {
-      ...a.fields,
+      ...fields,
+      ...(declared ? { resources: declared } : {}),
       id: requestId,
       revision,
       lease: null,
@@ -122,7 +196,7 @@ function update(
       // An agent idea starts in Later and counts only once the owner accepts it.
       ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
     };
-    validate(item, items);
+    validate(item, items, required);
     return { type: a.type, item };
   }
   const current = items.get(a.id);
@@ -143,9 +217,17 @@ function update(
       const { hold: _lifted, ...free } = item;
       return { type: a.type, item: free, note: a.note };
     }
+    case "unreserve":
+      // The earlier work is reconciled. The item keeps its stage and holds nothing
+      // until it is claimed or started again.
+      if (!reserved(current).length) throw new WorkError("invalid");
+      return { type: a.type, item: { ...item, unreserved: true }, note: a.note };
     case "attach":
       return { type: a.type, item, attachment: a.attachment };
-    case "edit":
+    case "edit": {
+      // An edit replaces every field but the resources, which it keeps unless it
+      // names them: `null` clears the list to unknown (B72).
+      const { resources: declared, ...fields } = a.fields;
       if (a.fields.kind !== current.kind) throw new WorkError("invalid");
       if (
         active &&
@@ -153,9 +235,15 @@ function update(
           JSON.stringify(a.fields.worker) !== JSON.stringify(current.worker))
       )
         throw new WorkError("claimed");
-      Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, a.fields);
+      Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, fields);
+      if (declared) item.resources = declared;
+      else if (declared === null) delete item.resources;
       if (item.stage === "Done" || item.stage === "To do") item.lease = null;
+      // A release by hand lasts until the work is closed, shelved or started again.
+      if (item.stage === "Done" || item.stage === "To do" || current.stage === "To do")
+        delete item.unreserved;
       break;
+    }
     case "accept":
       // Accept an open idea into Next, or restore a dismissed item where it was.
       if (current.suggestion === "open") item.lane = "Next";
@@ -180,6 +268,12 @@ function update(
       item.stage = "Doing";
       delete item.stageId;
       item.lease = lease;
+      // The claim takes the reservation in the same write, also one released by
+      // hand, and may declare what it will write (B72).
+      if (a.resources) item.resources = a.resources;
+      delete item.unreserved;
+      if (required && item.resources === undefined) throw new WorkError("unscoped");
+      refuseReserved(item, items);
       break;
     default:
       if (!active) throw new WorkError("expired");
@@ -195,7 +289,7 @@ function update(
         item.stage = a.type === "review" ? "Review" : "Doing";
       }
   }
-  validate(item, items, current);
+  validate(item, items, required, current);
   return { type: a.type, item, note: "note" in a ? a.note : undefined };
 }
 /** `agent` names the agent that made the change; without it the owner did (B47). */

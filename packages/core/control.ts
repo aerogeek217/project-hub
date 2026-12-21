@@ -3,7 +3,7 @@ import { type Item, type WorkInput, workFields } from "../contracts/work";
 import { counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
-import { blockedBy, workspace } from "./work";
+import { blockedBy, reservedBy, workspace } from "./work";
 
 /** An edit replaces every field, so start from the item's own (ADR 0033). */
 export function fieldsOf(item: Item) {
@@ -22,8 +22,9 @@ const agentAssigned = (item: Item) => item.assignee?.kind === "Agent";
 export type Ready = { project: Project; item: Item; key?: string };
 /**
  * Items an agent could start now: To do in the Now or Next lane, accepted,
- * unblocked, with no worker, no live claim and no agent assignee. Projects
- * follow their priority; items keep Next up order within each project.
+ * unblocked, writing nothing another item reserves, with no worker, no live
+ * claim and no agent assignee. Projects follow their priority; items keep
+ * Next up order within each project.
  */
 export function readyToDispatch(
   projects: Project[],
@@ -49,7 +50,8 @@ export function readyToDispatch(
           !agentAssigned(i) &&
           !live(i, now) &&
           !i.hold &&
-          !blockedBy(i, items).length,
+          !blockedBy(i, items).length &&
+          !reservedBy(i, items).length,
       )
       .sort(nextUpCompare(p, rank, order));
     for (const item of ready) out.push({ project: p, item, key: keys.get(item.id) });
@@ -105,7 +107,7 @@ export function queueFor(projects: Project[], agent: string, client: string, now
     const since = new Map<string, string>();
     for (const h of p.history) {
       const w = h.work;
-      if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+      if (!w || !("item" in w)) continue;
       const mine = w.item.assignee?.kind === "Agent" && w.item.assignee.name === agent;
       if (!mine) since.delete(w.item.id);
       else if (!since.has(w.item.id)) since.set(w.item.id, h.at);
@@ -207,7 +209,7 @@ export function controlRoom(
     const sentBack = new Set<string>();
     for (const h of p.history) {
       const w = h.work;
-      if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+      if (!w || !("item" in w)) continue;
       const id = w.item.id;
       const before = workers.get(id) ?? null;
       const agent = w.item.worker?.kind === "Agent" ? w.item.worker.name : null;

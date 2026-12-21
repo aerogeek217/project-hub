@@ -16,8 +16,8 @@ export const organization = `## How work is organized
 - Ideas an agent suggests stay suggestions until the owner accepts them.`;
 
 export const tools = `- \`queue\` lists items the owner dispatched to you. Prefer those. \`list\` and \`inspect\` read the project's items; with full access, \`projects\` and \`project\` read across projects.
-- \`claim\` takes an item for 30 minutes and moves it to Doing. Renew with \`progress\` and a short note before the time runs out. It is refused as \`blocked\` until every prerequisite is Done, and as \`held\` while the owner has the item on hold.
-- \`issue\` records new work you find, with scope, acceptance criteria and dependencies. Add \`retests\` only for an issue that retests a prerequisite's candidate. \`idea\` suggests something for later.
+- \`claim\` takes an item for 30 minutes and moves it to Doing. Renew with \`progress\` and a short note before the time runs out. It is refused as \`blocked\` until every prerequisite is Done, as \`held\` while the owner has the item on hold, and as \`reserved\` while another item in Doing or Review writes the same files.
+- \`issue\` records new work you find, with scope, acceptance criteria and dependencies. Add \`retests\` only for an issue that retests a prerequisite's candidate. List what the work writes under \`resources\`, or pass them with \`claim\`. \`idea\` suggests something for later.
 - Finish with \`review\` (summary, evidence, verification and what remains), or \`handoff\` to a person or agent, or \`release\`.`;
 
 export const rules = `The issue standard:
@@ -41,7 +41,7 @@ ${organization}
 ## How to start
 
 1. Call \`queue\` and prefer items the owner dispatched to you.
-2. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and \`list\`, take a To do item in Now, then Next, that nobody holds, with no \`blockedBy\` and no \`hold\`, and confirm it with the owner if you can.
+2. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and \`list\`, take a To do item in Now, then Next, that nobody holds, with no \`blockedBy\`, \`hold\` or \`reservedBy\`, and confirm it with the owner if you can.
 3. \`inspect\` the item and \`claim\` it before you change anything. Do the work in the project's own folder or repository, as usual.
 
 ## Tools

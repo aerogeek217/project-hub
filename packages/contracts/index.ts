@@ -145,6 +145,8 @@ export const workResult = z.discriminatedUnion("ok", [
       "expired",
       "blocked",
       "held",
+      "reserved",
+      "unscoped",
       "conflict",
       "cycle",
     ]),

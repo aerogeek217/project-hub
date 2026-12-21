@@ -5,7 +5,15 @@ import { queueFor } from "./control";
 import { agentGuide } from "./guide";
 import { author, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { blockedBy, WorkError, workspace } from "./work";
+import {
+  blockedBy,
+  type Reservation,
+  reserved,
+  reservedBy,
+  scopeRequired,
+  WorkError,
+  workspace,
+} from "./work";
 export interface Owner {
   get(id: string): Project | undefined;
   /** `agent` names the agent the history entry is attributed to (B47). */
@@ -66,14 +74,40 @@ function holding(item: Item, client: string, last: Map<string, string>, now = Da
 }
 /**
  * What keeps an item from being started: unmet prerequisites by key and stage,
- * and the owner's hold. Absent when nothing does, to keep rows short (B70).
+ * the owner's hold, and other issues' reservations of what it writes. Also
+ * what it writes and whether it holds that now. Each is absent when it does
+ * not apply, to keep rows short (B70, B72).
  */
 function readiness(p: Project, item: Item, items: Map<string, Item>, numbers: Map<string, number>) {
-  const unmet = item.stage === "Done" ? [] : blockedBy(item, items);
+  const open = item.stage !== "Done";
+  const unmet = open ? blockedBy(item, items) : [];
+  const taken = open ? reservedBy(item, items) : [];
   return {
     ...(unmet.length ? { blockedBy: unmet.map((id) => prerequisite(p, id, items, numbers)) } : {}),
     ...(item.hold ? { hold: item.hold } : {}),
+    ...(item.resources ? { resources: item.resources } : {}),
+    ...(reserved(item).length ? { reserved: true } : {}),
+    ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
   };
+}
+/** Who holds what, at most eight: the issue, its stage and worker, and the resource (B72). */
+function reservations(
+  p: Project,
+  taken: Reservation[],
+  items: Map<string, Item>,
+  numbers: Map<string, number>,
+) {
+  return taken.slice(0, 8).map(({ id, resource, yours }) => {
+    const other = items.get(id);
+    return {
+      key: formatKey(p.key, numbers.get(id), id),
+      stage: other?.stage ?? null,
+      worker: other?.worker?.name ?? null,
+      resource,
+      // Yours, when it is spelled differently: a file under a reserved directory, say.
+      ...(yours !== resource ? { yours } : {}),
+    };
+  });
 }
 function prerequisite(
   p: Project,
@@ -158,6 +192,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         acceptance,
         dependencies: refs,
         retests: tests,
+        resources,
       } = operations.issue.parse(payload);
       const dependencies = refs.map((ref) => resolveItem(db, projectId, ref));
       const retests = (tests ?? []).map((t) => ({
@@ -172,6 +207,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           description: `Scope\n${scope}\n\nAcceptance criteria\n${acceptance}`,
           dependencies,
           retests,
+          ...(resources ? { resources } : {}),
         },
         creator,
       };
@@ -306,6 +342,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         requestId,
         revision: p.revision,
         title: p.title,
+        // Work here must declare what it writes before it starts (B72).
+        ...(scopeRequired(p) ? { scopeRequired: true } : {}),
         items: rows,
         next: offset + rows.length < items.size ? offset + rows.length : null,
       };
@@ -332,9 +370,10 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       };
     } else if (operation === "progress")
       action = { type: operation, id, note: operations.progress.parse(payload).note };
-    else
-      action =
-        operation === "claim" ? { type: "claim", id, worker: creator } : { type: "release", id };
+    else if (operation === "claim") {
+      const { resources } = operations.claim.parse(payload);
+      action = { type: "claim", id, worker: creator, ...(resources ? { resources } : {}) };
+    } else action = { type: "release", id };
     const result = db.work(
       { projectId, requestId, expectedRevision, action },
       client,
@@ -360,7 +399,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         ...(db.get(projectId) ? { revision: db.get(projectId)?.revision } : {}),
       };
     if (!(error instanceof WorkError)) return fail("internal");
-    // Say which prerequisites are open, or why the item is held (B70).
+    // Say which prerequisites are open, why the item is held (B70), or who holds
+    // what it writes (B72).
     const p = db.get(projectId);
     const items = p ? workspace(p).items : undefined;
     const numbers = p ? itemNumbers(p) : undefined;
@@ -370,6 +410,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         ? { blockedBy: error.unmet.map((id) => prerequisite(p, id, items, numbers)) }
         : {}),
       ...(error.hold ? { hold: error.hold } : {}),
+      ...(error.conflicts && p && items && numbers
+        ? { reservedBy: reservations(p, error.conflicts, items, numbers) }
+        : {}),
     };
   }
 }

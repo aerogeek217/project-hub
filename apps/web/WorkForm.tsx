@@ -54,6 +54,10 @@ export function WorkForm({
       onSubmit={(e) => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
+        const writes = String(data.get("resources") ?? "")
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean);
         const input = {
           title: data.get("title"),
           description: data.get("description"),
@@ -67,6 +71,15 @@ export function WorkForm({
           retests: (item?.retests ?? []).filter((r) =>
             data.getAll("dependencies").includes(r.dependency),
           ),
+          // Read-only work is an empty list. Nothing entered means the scope is not
+          // known, which an edit has to say outright to clear a list (B72).
+          ...(data.get("readOnly")
+            ? { resources: [] }
+            : writes.length
+              ? { resources: writes }
+              : item?.resources
+                ? { resources: null }
+                : {}),
           assignee: roleValue(data, "Assignee"),
           worker: roleValue(data, "Worker"),
           reviewer: roleValue(data, "Reviewer"),
@@ -77,7 +90,11 @@ export function WorkForm({
         };
         const parsed = workFields.safeParse(input);
         if (!parsed.success) {
-          setError("Check the title, dates and assignments.");
+          setError(
+            parsed.error.issues.some((issue) => issue.path[0] === "resources")
+              ? "Check Writes: one path or name per line, each once, without * or ? or a .. step."
+              : "Check the title, dates and assignments.",
+          );
           return;
         }
         setError("");
@@ -179,6 +196,21 @@ export function WorkForm({
           ))}
         </fieldset>
       )}
+      <label>
+        Writes
+        <textarea
+          name="resources"
+          rows={3}
+          defaultValue={item?.resources?.join("\n")}
+          placeholder="One path or name per line, such as src/core or branch:ps-12. Leave empty when not known."
+        />
+      </label>
+      <fieldset className="checks">
+        <label>
+          <input type="checkbox" name="readOnly" defaultChecked={item?.resources?.length === 0} />
+          Writes nothing
+        </label>
+      </fieldset>
       <Role name="Assignee" value={item?.assignee} />
       <Role name="Worker" value={item?.worker} />
       <Role name="Reviewer" value={item?.reviewer} />

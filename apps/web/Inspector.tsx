@@ -6,7 +6,7 @@ import { fieldsOf } from "../../packages/core/control";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
-import { blockedBy } from "../../packages/core/work";
+import { blockedBy, reserved, reservedBy } from "../../packages/core/work";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
 import { Config, Mark, Options } from "./Settings";
@@ -54,6 +54,8 @@ export function Inspector({
   const fields = fieldsOf(item);
   const live = lease && Date.parse(lease.until) > now;
   const blocked = blockedBy(item, items);
+  // Other items in Doing or Review that write the same files (B72).
+  const taken = item.stage === "Done" ? [] : reservedBy(item, items);
   function link(id: string) {
     return (
       <button key={id} type="button" className="text-link" onClick={() => select(id)}>
@@ -235,6 +237,33 @@ export function Inspector({
         )
       )}
       {blocked.length > 0 && <p className="warning">Blocked by {blocked.map(link)}</p>}
+      {item.resources && (
+        <p>
+          Writes · {item.resources.length ? item.resources.join(", ") : "nothing"}
+          {reserved(item).length > 0 && (
+            <>
+              {" · reserved "}
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => send({ type: "unreserve", id })}
+              >
+                Release reservation
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {taken.length > 0 && (
+        <p className="warning">
+          Reserved by{" "}
+          {taken.map((c) => (
+            <span key={`${c.id} ${c.resource}`}>
+              {link(c.id)} · {c.resource}{" "}
+            </span>
+          ))}
+        </p>
+      )}
       {live ? (
         <>
           <p>
@@ -252,7 +281,8 @@ export function Inspector({
       ) : (
         item.stage !== "Done" &&
         !item.hold &&
-        blocked.length === 0 && (
+        blocked.length === 0 &&
+        taken.length === 0 && (
           <div className="actions">
             <button
               type="button"

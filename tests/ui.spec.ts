@@ -267,6 +267,60 @@ test("a hold removes Claim and refuses Done until the owner lifts it (B70)", asy
   await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
 });
 
+test("an item reserves what it writes until the reservation is released (B72)", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openCard(page, "Pocket Synth");
+  const d = view(page);
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  const claim = d.getByRole("button", { name: "Claim", exact: true });
+  const inspector = d.locator(".inspector");
+  const add = async (title: string, writes?: string) => {
+    await press("New item");
+    await d.getByLabel("Item title").fill(title);
+    if (writes) await d.getByLabel("Writes", { exact: true }).fill(writes);
+    await press("Save item");
+  };
+  await press("Work");
+  await add("Rework the filter", "./firmware/filter/");
+  await expect(inspector).toContainText("Writes · firmware/filter");
+  await press("Claim");
+  await expect(inspector).toContainText("Writes · firmware/filter · reserved");
+  // Releasing the claim keeps the reservation.
+  await press("Release");
+  await expect(inspector).toContainText("reserved");
+
+  await add("Tune the cutoff", "Firmware/Filter/cutoff.c");
+  await expect(inspector).toContainText("Reserved by Rework the filter · firmware/filter");
+  await expect(claim).toHaveCount(0);
+  await d.getByLabel("Move to stage").selectOption("Doing");
+  await expect(d.getByText("Another item in Doing or Review writes the same files")).toBeVisible();
+  await expect(d.getByLabel("Move to stage")).toHaveValue("To do");
+  await page.screenshot({ path: "test-results/reserved.png", fullPage: true });
+
+  // The owner reconciles the first item and releases its reservation.
+  await inspector.getByRole("button", { name: "Rework the filter" }).click();
+  await press("Release reservation");
+  await expect(inspector).toContainText("Writes · firmware/filter");
+  await expect(inspector).not.toContainText("reserved");
+  await d.locator(".ticket").filter({ hasText: "Tune the cutoff" }).click();
+  await press("Claim");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
+
+  // With the project rule on, work says what it writes before it starts.
+  await d.getByLabel("Require Writes").check();
+  await add("Check the manual");
+  await press("Claim");
+  await expect(d.getByText("This project needs to know what the work writes")).toBeVisible();
+  await press("Edit item");
+  await d.getByLabel("Writes nothing").check();
+  await press("Save item");
+  await expect(inspector).toContainText("Writes · nothing");
+  await press("Claim");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
+});
+
 test("work views share selection and claims, notes and sources survive reload", async ({
   page,
 }) => {

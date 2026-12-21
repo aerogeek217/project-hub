@@ -3,7 +3,7 @@ import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import { holderLane, holderLanes } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
-import { blockedBy, workspace } from "../../packages/core/work";
+import { blockedBy, reservedBy, scopeRequired, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { useSessionViews } from "./Harness";
 import { Inspector } from "./Inspector";
@@ -17,6 +17,9 @@ export const messages = {
   blocked:
     "Resolve dependencies before starting work: each prerequisite must be Done, or in Review for a retest.",
   held: "This item is on hold. Lift the hold before starting it or marking it Done.",
+  reserved:
+    "Another item in Doing or Review writes the same files. Finish that item or release its reservation first.",
+  unscoped: "This project needs to know what the work writes. Edit the item and fill in Writes.",
   expired: "The claim has expired. Claim again before reporting.",
   conflict: "The project changed. Reload current work and check the worker before retrying.",
   invalid: "Check the fields, dates, parent and links. Subtasks need a parent.",
@@ -94,6 +97,7 @@ export function Workspace({
   }
   function ticket(item: Item) {
     const blockers = blockedBy(item, items);
+    const taken = item.stage === "Done" ? [] : reservedBy(item, items);
     return (
       <button
         key={item.id}
@@ -116,6 +120,7 @@ export function Workspace({
         {item.assignee && <span>{item.assignee.name}</span>}
         {item.due && <small>Due {item.due}</small>}
         {!!blockers.length && <em>Blocked · {blockers.length}</em>}
+        {!!taken.length && <em>Reserved · {taken.length}</em>}
         {item.suggestion === "open" && <em>Suggested · {item.creator?.name}</em>}
         {item.suggestion === "dismissed" && <em>Dismissed</em>}
         {sessionsOf(item.id).map((v) => (
@@ -212,6 +217,14 @@ export function Workspace({
                   </select>
                 </label>
               )}
+              <label className="rule-choice">
+                <input
+                  type="checkbox"
+                  checked={scopeRequired(project)}
+                  onChange={(e) => void send({ type: "scope", required: e.target.checked })}
+                />
+                Require Writes
+              </label>
               <button type="button" className="primary" onClick={() => setMode("create")}>
                 New item
               </button>

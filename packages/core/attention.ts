@@ -34,7 +34,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
     const workers = new Map<string, string | null>();
     for (const h of p.history) {
       const w = h.work;
-      if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+      if (!w || !("item" in w)) continue;
       const before = workers.get(w.item.id) ?? null;
       workers.set(w.item.id, w.item.worker?.name ?? null);
       if (w.type === "comment" || w.type === "attach") continue;

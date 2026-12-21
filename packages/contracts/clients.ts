@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { candidate } from "./work";
+import { candidate, resources } from "./work";
 
 const id = z.uuid();
 /** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
@@ -26,6 +26,8 @@ export const operations = {
     dependencies: ref.array().max(64),
     /** Prerequisites this issue only retests, each with its candidate (B70). */
     retests: z.strictObject({ dependency: ref, candidate }).array().max(64).optional(),
+    /** What the work writes: paths or names. Empty for read-only work (B72). */
+    resources: resources.optional(),
   }),
   /** Suggest an idea for the owner to accept or dismiss (ADR 0027). */
   idea: z.strictObject({
@@ -33,7 +35,8 @@ export const operations = {
     title: z.string().trim().min(1).max(160),
     note: note.optional(),
   }),
-  claim: z.strictObject(write),
+  /** `resources` declares what this claim will write, replacing the issue's list (B72). */
+  claim: z.strictObject({ ...write, resources: resources.optional() }),
   progress: z.strictObject({ ...write, note }),
   review: z.strictObject({ ...write, note, evidence: note, verification: note, remaining: note }),
   handoff: z.strictObject({
@@ -107,7 +110,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 1;
+export const toolsLevel = 2;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

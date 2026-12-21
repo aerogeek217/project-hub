@@ -25,6 +25,36 @@ export const candidate = z
 const retest = z.strictObject({ dependency: id, candidate });
 /** Why an item must not be started yet. Set and lifted on its own, never by an edit (B70). */
 const hold = z.string().trim().min(1).max(500);
+/** One separator, no empty or `.` segment, the spelling kept. */
+const tidy = (resource: string) =>
+  resource
+    .replaceAll("\\", "/")
+    .split("/")
+    .filter((segment) => segment && segment !== ".")
+    .join("/");
+/**
+ * Something the work writes: a path, or a name such as `branch:codex/coordination`.
+ * Hub never reads the disk. A project with several worktrees writes paths
+ * relative to the repository. Patterns are refused: name the directory (B72, ADR 0047).
+ */
+export const resource = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^[^\p{Cc}\p{Cf}*?]+$/u)
+  .overwrite(tidy)
+  .refine((r) => r !== "" && !r.split("/").includes(".."));
+/** How two resources are compared: without regard to case or Unicode form. */
+export const folded = (resource: string) => resource.normalize("NFC").toLowerCase();
+/**
+ * What an item writes. An empty list is read-only work. A missing list means
+ * the scope is unknown.
+ */
+export const resources = resource
+  .array()
+  .max(32)
+  .refine((list) => new Set(list.map(folded)).size === list.length);
 export const workFields = z.strictObject({
   kind: z.enum(kinds),
   kindId: id.optional(),
@@ -36,6 +66,11 @@ export const workFields = z.strictObject({
   milestone: id.nullable().default(null),
   dependencies: id.array().max(64).default([]),
   retests: retest.array().max(64).default([]),
+  /**
+   * An edit that leaves this out keeps the item's list, so a client that does
+   * not know the field cannot drop a reservation. `null` clears it to unknown.
+   */
+  resources: resources.nullable().optional(),
   lane: z.union([z.enum(lanes), id]).default("Now"),
   stage: z.enum(stages).default("To do"),
   start: z.iso.date().nullable().default(null),
@@ -48,12 +83,15 @@ const revision = z.number().int().positive();
 /** Agent ideas wait for the owner (ADR 0027): open until accepted or dismissed. */
 export const suggestions = ["open", "accepted", "dismissed"] as const;
 const item = workFields.extend({
+  resources: resources.optional(),
   id,
   revision,
   lease: z.strictObject({ client: z.string().min(1).max(128), until: z.iso.datetime() }).nullable(),
   creator: actor.optional(),
   suggestion: z.enum(suggestions).optional(),
   hold: hold.optional(),
+  /** Its reservation was released by hand. The next claim or start takes it again (B72). */
+  unreserved: z.literal(true).optional(),
 });
 /** Explicit Next up order, newest event wins. Reordering changes no priority. */
 const order = id
@@ -85,7 +123,13 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("dismiss"), id }),
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("edit"), id, fields: workFields }),
-  z.strictObject({ type: z.literal("claim"), id, worker: actor }),
+  /** `resources` declares what this claim will write, replacing the item's list (B72). */
+  z.strictObject({
+    type: z.literal("claim"),
+    id,
+    worker: actor,
+    resources: resources.optional(),
+  }),
   z.strictObject({ type: z.literal("progress"), id, note: text }),
   z.strictObject({ type: z.literal("review"), id, note: text }),
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
@@ -93,6 +137,10 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("comment"), id, note: text }),
   z.strictObject({ type: z.literal("hold"), id, reason: hold }),
   z.strictObject({ type: z.literal("unhold"), id, note: text.optional() }),
+  /** Release what an item reserves without closing it, once its work is reconciled (B72). */
+  z.strictObject({ type: z.literal("unreserve"), id, note: text.optional() }),
+  /** Whether work in this project must declare its resources before it starts (B72). */
+  z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
   z.strictObject({ type: z.literal("document"), id: id.optional(), fields: docFields }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
@@ -107,6 +155,7 @@ export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
   z.strictObject({ type: z.literal("order"), ids: order }),
+  z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   z.strictObject({
     type: z.enum([
       "accept",
@@ -121,6 +170,7 @@ export const workEvent = z.discriminatedUnion("type", [
       "comment",
       "hold",
       "unhold",
+      "unreserve",
       "attach",
     ]),
     item,

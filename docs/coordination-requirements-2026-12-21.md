@@ -76,6 +76,8 @@ The resource part of B54. Schema 20.
 
 **Limit.** A reservation cannot stop a process from writing a file.
 
+**As built** ([ADR 0047](adr/0047-resource-reservations.md)). The reservation follows the stage: an item holds its resources while it is in Doing or Review. That covers work the owner starts by hand and work in flight at the upgrade, which a flag set at the first claim would miss. Moving an item back to To do releases it, as does `unreserve` through the `work` method. `claim` takes an optional `resources` list, so an existing issue can declare its scope in the write that claims it. An edit that leaves `resources` out keeps the list, and `null` clears it. Patterns with `*` or `?` and `..` segments are refused. A reply lists at most eight overlaps.
+
 ## B73 · One write for common transitions
 
 1. `return`: a reviewer or coordinator sends an item in Review back for corrections with a reason. One revision-checked write moves it to Doing, records the reason, and names the prior worker and session as the intended recipient. It shows as undelivered until that session, or another, claims it.
