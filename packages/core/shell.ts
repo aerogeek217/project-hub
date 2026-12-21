@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
-import { itemKeys } from "./keys";
+import { formatKey, itemNumbers, parseKey, prefixesOf } from "./keys";
 import { agentTasks } from "./tiers";
 import { workspace } from "./work";
 
@@ -28,12 +28,21 @@ export type PaletteHit =
   | { kind: "item"; project: Project; item: Item; key: string };
 
 const words = (value: string) => value.toLowerCase().split(/\s+/).filter(Boolean);
+/** The start of a key as it is typed: "AI-", "AI-9". */
+const keyStart = /^([A-Za-z][A-Za-z0-9]{0,5})-([0-9]{0,6})$/;
+/** A bare item number: "90" or "#90". */
+const bareNumber = /^#?([1-9][0-9]{0,5})$/;
 
 /**
- * Projects and work items for the command palette (ADR 0031). An exact item key wins,
- * then projects by title or key, then items whose title holds every word. Title
- * search finds agent tasks only when `agentWork` shows them; an exact key always
- * opens its item (B59).
+ * Projects and work items for the command palette (ADR 0031), in this order:
+ * the item a whole key names, under the project's prefix or a retired one;
+ * items with that number in every project when only a number is typed; items
+ * whose key starts with what was typed, newest first for a bare prefix such
+ * as "AI-" and in number order once digits follow; projects by title or key;
+ * then items whose key and title hold every word, open work before Done and
+ * newest first. Title and key search find agent tasks only when `agentWork`
+ * shows them, and dismissed ideas not at all; a whole key always opens its
+ * item (B59).
  */
 export function paletteSearch(
   projects: Project[],
@@ -43,25 +52,53 @@ export function paletteSearch(
 ): PaletteHit[] {
   const terms = words(query);
   if (!terms.length) return [];
+  const typed = query.trim();
+  const upper = typed.toUpperCase();
+  const whole = parseKey(typed);
+  const start = keyStart.exec(typed);
+  const startPrefix = start?.[1]?.toUpperCase();
+  const startDigits = start?.[2] ?? "";
+  const number = bareNumber.exec(typed)?.[1];
+  type Ranked = { hit: PaletteHit; n: number; open: boolean };
   const exact: PaletteHit[] = [];
+  const numbered: PaletteHit[] = [];
+  const keyed: Ranked[] = [];
   const named: PaletteHit[] = [];
-  const titled: PaletteHit[] = [];
-  const upper = query.trim().toUpperCase();
+  const titled: Ranked[] = [];
   for (const project of projects) {
     const hay = `${project.title} ${project.key ?? ""}`.toLowerCase();
     if (terms.every((t) => hay.includes(t))) named.push({ kind: "project", project });
-    const keys = itemKeys(project);
+    const numbers = itemNumbers(project);
+    const prefixes = prefixesOf(project);
+    const wholeHere = whole && prefixes.includes(whole.prefix) ? whole.number : undefined;
+    const startHere = startPrefix !== undefined && prefixes.includes(startPrefix);
     const hidden = o.agentWork ? null : agentTasks(project);
     for (const item of workspace(project).items.values()) {
-      if (item.suggestion === "dismissed") continue;
-      const key = keys.get(item.id) ?? item.id.slice(0, 8);
+      const n = numbers.get(item.id);
+      const key = formatKey(project.key, n, item.id);
       const hit = { kind: "item" as const, project, item, key };
-      if (key.toUpperCase() === upper) exact.push(hit);
-      else if (hidden?.has(item.id)) continue;
-      else if (terms.every((t) => item.title.toLowerCase().includes(t))) titled.push(hit);
+      if ((n !== undefined && n === wholeHere) || key.toUpperCase() === upper) {
+        exact.push(hit);
+        continue;
+      }
+      if (item.suggestion === "dismissed" || hidden?.has(item.id)) continue;
+      const ranked = { hit, n: n ?? 0, open: item.stage !== "Done" };
+      if (project.key && n !== undefined && String(n) === number) numbered.push(hit);
+      else if (startHere && n !== undefined && String(n).startsWith(startDigits))
+        keyed.push(ranked);
+      else if (terms.every((t) => `${key} ${item.title}`.toLowerCase().includes(t)))
+        titled.push(ranked);
     }
   }
-  return [...exact, ...named, ...titled].slice(0, limit);
+  keyed.sort((a, b) => (startDigits ? a.n - b.n : b.n - a.n));
+  titled.sort((a, b) => Number(b.open) - Number(a.open) || b.n - a.n);
+  return [
+    ...exact,
+    ...numbered,
+    ...keyed.map((k) => k.hit),
+    ...named,
+    ...titled.map((t) => t.hit),
+  ].slice(0, limit);
 }
 
 export type NoteHit = { project: Project; id: string; title: string; kind: string };

@@ -78,3 +78,35 @@ test("palette notes: Hub's own documents by title or kind, from three characters
   expect(noteSearch([p], "decision", 1)).toHaveLength(1);
   expect(noteSearch([p], "synthetic")).toEqual([]);
 });
+
+test("palette lists keys as they are typed, by number, under retired prefixes, open work first", () => {
+  const p = synth();
+  // A bare prefix lists the project's items newest first; digits narrow it in number order.
+  const keys = (hits: ReturnType<typeof paletteSearch>) =>
+    hits.map((h) => (h.kind === "item" ? h.key : h.project.title));
+  expect(keys(paletteSearch([p], "ps-"))).toEqual(["PS-4", "PS-3", "PS-2", "PS-1"]);
+  let big = fixture("big", "Big list", active, "AB");
+  for (let i = 1; i <= 12; i++)
+    big = run(big, { type: "create", fields: { kind: "Issue", title: `Step ${i}` } as never });
+  expect(keys(paletteSearch([big], "ab-1"))).toEqual(["AB-1", "AB-10", "AB-11", "AB-12"]);
+  expect(keys(paletteSearch([big], "AB-", 30))).toHaveLength(12);
+  // A number alone finds that item in every project with keys.
+  expect(keys(paletteSearch([p, big], "2"))).toEqual(["PS-2", "AB-2", "AB-12"]);
+  expect(keys(paletteSearch([p, big], "#3"))).toEqual(["PS-3", "AB-3"]);
+  // A key typed under a retired prefix still opens the item, shown under today's key.
+  const renamed = project.parse({
+    ...p,
+    history: [
+      { ...p.history[0], after: { ...p.history[0]?.after, key: "OLD" } },
+      ...p.history.slice(1),
+    ],
+  });
+  expect(keys(paletteSearch([renamed], "old-2"))).toEqual(["PS-2"]);
+  // Key and title search together; open work comes before Done.
+  const tuned = run(p, {
+    type: "create",
+    fields: { kind: "Issue", title: "Tune the filter" } as never,
+  });
+  expect(keys(paletteSearch([tuned], "tune"))).toEqual(["PS-5", "PS-3"]);
+  expect(keys(paletteSearch([tuned], "ps-2 filter"))).toEqual(["PS-2"]);
+});

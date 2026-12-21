@@ -2,9 +2,12 @@ import { ArrowLeft, Command, FileText, FolderKanban, StickyNote } from "lucide-r
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
+import type { Item } from "../../packages/contracts/work";
 import type { NeedFilter } from "../../packages/core/now";
-import { agentMark } from "../../packages/core/project";
+import { agentMark, stageText } from "../../packages/core/project";
 import { noteSearch, type PaletteHit, paletteSearch } from "../../packages/core/shell";
+import { isAgentTask } from "../../packages/core/tiers";
+import { workspace } from "../../packages/core/work";
 
 /** A project's sub-pages, under its one-page overview (B58). */
 export type ProjectView = "work" | "docs" | "history" | "details" | "plan" | "tools";
@@ -207,6 +210,16 @@ export function AgentWorkSwitch({
 export type PaletteCommand = { label: string; run: () => void };
 /** Doc and note rows the palette shows after projects and items (B66). */
 const docRowsShown = 4;
+/** Projects and items listed at most; the list scrolls, so a bare prefix such as "AI-" shows plenty. */
+const itemRowsShown = 30;
+
+/** An item's stage for its palette row, in the project page's words. Dismissed ideas say so. */
+function paletteStage(p: Project, item: Item) {
+  if (item.suggestion === "dismissed") return "Dismissed";
+  if (item.kind !== "Issue" && item.kind !== "Subtask") return item.kind;
+  return stageText(item, workspace(p).items, undefined, isAgentTask(p, item));
+}
+
 /** The pause after typing before docs are searched. */
 const docSearchDelayMs = 150;
 /**
@@ -280,22 +293,25 @@ export function Palette({
   };
   const rows = useMemo<Row[]>(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = paletteSearch(projects, query, 8, { agentWork }).map((h: PaletteHit, i) =>
-      h.kind === "project"
-        ? {
-            id: `p${i}`,
-            label: h.project.title,
-            hint: h.project.key ? `Project · ${h.project.key}` : "Project",
-            kind: "project" as const,
-            run: () => openProject(h.project),
-          }
-        : {
-            id: `i${i}`,
-            label: `${h.key} ${h.item.title}`,
-            hint: [h.project.title, agentMark(h.project, h.item)].filter(Boolean).join(" · "),
-            kind: "project" as const,
-            run: () => openItem(h.project, h.item.id),
-          },
+    const hits = paletteSearch(projects, query, itemRowsShown, { agentWork }).map(
+      (h: PaletteHit, i) =>
+        h.kind === "project"
+          ? {
+              id: `p${i}`,
+              label: h.project.title,
+              hint: h.project.key ? `Project · ${h.project.key}` : "Project",
+              kind: "project" as const,
+              run: () => openProject(h.project),
+            }
+          : {
+              id: `i${i}`,
+              label: `${h.key} ${h.item.title}`,
+              hint: [h.project.title, agentMark(h.project, h.item), paletteStage(h.project, h.item)]
+                .filter(Boolean)
+                .join(" · "),
+              kind: "project" as const,
+              run: () => openItem(h.project, h.item.id),
+            },
     );
     const byId = new Map(projects.map((p) => [p.id, p]));
     const docs: Row[] = (openDoc && found?.query === query.trim() ? found.hits : []).flatMap(
@@ -364,7 +380,7 @@ export function Palette({
           aria-activedescendant={rows[current] ? `${id}-${rows[current].id}` : undefined}
           aria-autocomplete="list"
           aria-label="Search projects, items, docs and commands"
-          placeholder="Search projects, items by key, docs or commands…"
+          placeholder="Search projects, items by key, number or title, docs or commands…"
           maxLength={240}
           value={query}
           onChange={(e) => {
