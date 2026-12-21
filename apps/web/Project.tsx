@@ -31,7 +31,7 @@ import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
-import { ago, useNeeds, useNow } from "./Now";
+import { ago, useNeeds } from "./Now";
 import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
 import { Config, Mark } from "./Settings";
@@ -59,6 +59,7 @@ export function ProjectPage({
   path,
   inbox,
   owner,
+  now,
   openNeed,
   agentWork,
   showAgentWork,
@@ -74,6 +75,8 @@ export function ProjectPage({
   path: Crumb[];
   inbox: ReturnType<typeof useInbox>;
   owner: OwnerRow[];
+  /** The clock the header and Now share, so the strip counts the same needs. */
+  now: number;
   openNeed: (row: NeedRow) => void;
   /** Show agent work: off by default, kept for the session. */
   agentWork: boolean;
@@ -170,6 +173,7 @@ export function ProjectPage({
           nav={nav}
           inbox={inbox}
           owner={owner}
+          now={now}
           openNeed={openNeed}
           openItem={openItem}
           agentWork={agentWork}
@@ -188,6 +192,7 @@ function Overview({
   nav,
   inbox,
   owner,
+  now,
   openNeed,
   openItem,
   agentWork,
@@ -200,6 +205,7 @@ function Overview({
   nav: Navigation;
   inbox: ReturnType<typeof useInbox>;
   owner: OwnerRow[];
+  now: number;
   openNeed: (row: NeedRow) => void;
   openItem: (item: string) => void;
   agentWork: boolean;
@@ -211,7 +217,6 @@ function Overview({
   const { items } = useMemo(() => workspace(project), [project]);
   const keys = useMemo(() => itemKeys(project), [project]);
   const rows = useMemo(() => areaRows(data.areas, items), [data, items]);
-  const now = useNow();
   const work = useAct(project, update);
   // The same rule and count as Needs you on Now, for this project alone.
   const single = useMemo(() => [project], [project]);

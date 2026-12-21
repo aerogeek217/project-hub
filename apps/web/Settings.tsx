@@ -57,16 +57,23 @@ export function Mark({
     </>
   );
 }
+/** Pages and tools Settings opens in its place (B58). */
+export type SettingsTarget = "access" | "sessions" | "sources" | "discover";
 export function Settings({
   review,
   projects,
   close,
   saved,
+  agents,
+  open,
 }: {
   review: (id: string) => void;
   projects: Project[];
   close: () => void;
   saved: (p: Preferences, projects: Project[]) => void;
+  /** The desktop reports agent access and harness sessions. */
+  agents: boolean;
+  open: (target: SettingsTarget) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
@@ -185,6 +192,35 @@ export function Settings({
               Context folder
             </button>
           )}
+          {!demo && (
+            <button
+              type="button"
+              className="ticket"
+              aria-pressed={panel === "backup"}
+              onClick={() => panelSet("backup")}
+            >
+              Backup
+            </button>
+          )}
+          <fieldset className="settings-open">
+            <legend>Open</legend>
+            {agents && (
+              <>
+                <button type="button" className="ticket" onClick={() => open("access")}>
+                  Agent access
+                </button>
+                <button type="button" className="ticket" onClick={() => open("sessions")}>
+                  Agent sessions
+                </button>
+                <button type="button" className="ticket" onClick={() => open("sources")}>
+                  Session sources
+                </button>
+              </>
+            )}
+            <button type="button" className="ticket" onClick={() => open("discover")}>
+              Discover projects
+            </button>
+          </fieldset>
         </div>
         {panel === "places" ? (
           <PlaceSettings />
@@ -194,6 +230,8 @@ export function Settings({
           <WatchSettings review={review} />
         ) : panel === "context" ? (
           <ContextSettings projects={projects} />
+        ) : panel === "backup" ? (
+          <Backup />
         ) : (
           <div className="reading">
             <div className="row">
@@ -392,5 +430,35 @@ export function Settings({
         </footer>
       )}
     </dialog>
+  );
+}
+
+/** A manual snapshot of the catalog, moved here from the header (B58). */
+function Backup() {
+  const [state, set] = useState("");
+  async function save() {
+    set("Saving…");
+    try {
+      set(
+        (await window.portfolio?.backup()) ? "Backup saved." : "Backup failed. Check free space.",
+      );
+    } catch {
+      set("Backup failed. Check free space.");
+    }
+  }
+  return (
+    <div className="reading settings-backup">
+      <h3>Backup</h3>
+      <p>
+        Save a snapshot of the catalog now. Hub also saves one each day. Snapshots aren't encrypted
+        and stay until you remove them. Keep a copy off this device too.
+      </p>
+      <div className="actions">
+        <button type="button" disabled={state === "Saving…"} onClick={save}>
+          Back up
+        </button>
+        <small role="status">{state}</small>
+      </div>
+    </div>
   );
 }

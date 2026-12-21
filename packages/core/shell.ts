@@ -3,7 +3,7 @@ import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
 import { workspace } from "./work";
 
-/** Issues and subtasks that are not Done and not dismissed ideas (ADR 0031 sidebar). */
+/** Issues and subtasks that are not Done and not dismissed ideas: the All work count (B58). */
 export function openWork(p: Project) {
   let n = 0;
   for (const item of workspace(p).items.values())
@@ -14,28 +14,6 @@ export function openWork(p: Project) {
     )
       n++;
   return n;
-}
-
-export type SidebarGroup = {
-  status: string;
-  projects: { project: Project; open: number }[];
-};
-/** Projects grouped by status in the owner's status order, then by title. */
-export function sidebarGroups(projects: Project[], statuses: string[]): SidebarGroup[] {
-  const order = new Map(statuses.map((s, i) => [s, i]));
-  const groups = new Map<string, SidebarGroup>();
-  for (const project of projects) {
-    const group = groups.get(project.status) ?? { status: project.status, projects: [] };
-    group.projects.push({ project, open: openWork(project) });
-    groups.set(project.status, group);
-  }
-  for (const g of groups.values())
-    g.projects.sort((a, b) => a.project.title.localeCompare(b.project.title));
-  return [...groups.values()].sort(
-    (a, b) =>
-      (order.get(a.status) ?? statuses.length) - (order.get(b.status) ?? statuses.length) ||
-      a.status.localeCompare(b.status),
-  );
 }
 
 export type PaletteHit =

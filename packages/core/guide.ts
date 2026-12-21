@@ -29,7 +29,7 @@ ${issueStandard
 
 export const ownerSees = `## What the owner sees
 
-Hub's Inbox gathers everything that needs the owner: requests waiting for approval, reviews, work handed to a person, dropped notes and due revisits. Each project's page lists what needs the owner there, its areas with their open work, what is in work and who holds it, then Up next, Triage and Ideas. Keep your notes short and specific so they are quick to act on there. Hub renders Markdown in briefs, descriptions and notes. A project's brief is a short status summary at the top of its page, not a copy of its README.`;
+Hub opens on Now, where Needs you gathers everything that needs the owner: requests waiting for approval, reviews, ideas to triage, work handed to a person, dropped notes and due revisits. Each project's page lists what needs the owner there, its areas with their open work, what is in work and who holds it, then Up next, Triage and Ideas. Keep your notes short and specific so they are quick to act on there. Hub renders Markdown in briefs, descriptions and notes. A project's brief is a short status summary at the top of its page, not a copy of its README.`;
 
 /** What a connected client reads: the guide for an agent that has Hub's tools. */
 export const agentGuide = `# Working with Project Hub

@@ -1,4 +1,4 @@
-import { Pause, Play, Plus } from "lucide-react";
+import { Boxes, Pause, Play, Plus } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { harnessOn } from "../../packages/contracts/harness";
@@ -72,7 +72,9 @@ export function useNeeds(
         projects,
         now,
         owner,
-        ...(inbox.available ? { pending: inbox.pending, drops: inbox.drops } : {}),
+        // Dropped notes come from the context folder, which works without the approvals bridge.
+        ...(inbox.available ? { pending: inbox.pending } : {}),
+        drops: inbox.drops,
         ...(sessions ? { sessions } : {}),
       }),
     [projects, now, owner, inbox.available, inbox.pending, inbox.drops, sessions],
@@ -81,14 +83,16 @@ export function useNeeds(
 }
 
 /**
- * Now (B58, ADR 0044): what needs you, what is moving and what landed, across
- * projects, from data Hub already has. The demo has no agents, so it shows the
- * catalog's own reviews, ideas and revisits and says where the rest comes from.
+ * Now (B58, ADR 0044), Hub's home: what needs you, what is moving and what
+ * landed, across projects, from data Hub already has. The demo has no agents,
+ * so it shows the catalog's own reviews, ideas and revisits and says where the
+ * rest comes from.
  */
 export function Now({
   projects,
   inbox,
   owner,
+  now,
   activity,
   agents,
   filter,
@@ -104,6 +108,8 @@ export function Now({
   projects: Project[];
   inbox: ReturnType<typeof useInbox>;
   owner: OwnerRow[];
+  /** The clock the header shares, so both count the same needs. */
+  now: number;
   activity: ReturnType<typeof useActivity>;
   /** The desktop reports agent activity and can pause agents. */
   agents: boolean;
@@ -119,7 +125,6 @@ export function Now({
 }) {
   const prefs = useContext(Config);
   const rank = useRank(prefs);
-  const now = useNow();
   const { needs, sessions, bridge } = useNeeds(projects, inbox, owner, now);
   const moves = useMemo(() => moving(projects, now), [projects, now]);
   const done = useMemo(() => landed(projects, now), [projects, now]);
@@ -203,6 +208,7 @@ export function Now({
       <Moving rows={moves} now={now} open={openItem} />
       <Projects
         lines={lines}
+        empty={!projects.length}
         open={openProject}
         openItem={openItem}
         newProject={newProject}
@@ -402,7 +408,9 @@ function Moving({
 }) {
   return (
     <section className="now-moving" aria-labelledby="now-moving">
-      <h2 id="now-moving">Moving</h2>
+      <h2 id="now-moving" tabIndex={-1} data-section="moving">
+        Moving
+      </h2>
       {rows.length ? (
         <div className="now-table">
           <table>
@@ -495,12 +503,15 @@ function Next({
 
 function Projects({
   lines,
+  empty,
   open,
   openItem,
   newProject,
   allWork,
 }: {
   lines: ProjectLine[];
+  /** The catalog has no projects at all. */
+  empty: boolean;
   open: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
   newProject: () => void;
@@ -520,7 +531,9 @@ function Projects({
   return (
     <section className="now-projects" aria-labelledby="now-projects">
       <div className="now-projects-head">
-        <h2 id="now-projects">Projects</h2>
+        <h2 id="now-projects" tabIndex={-1} data-section="projects">
+          Projects
+        </h2>
         <nav aria-label="Project filters">
           {[
             { id: false, label: "Open", count: open_.length },
@@ -547,7 +560,14 @@ function Projects({
           All work across projects
         </button>
       </div>
-      {list.length ? (
+      {empty ? (
+        // The desktop smoke test waits for this marker on a new, empty catalog.
+        <div className="empty now-empty" data-empty="local">
+          <Boxes size={36} />
+          <h3>No projects yet</h3>
+          Create a project with just a title. You can add the details later.
+        </div>
+      ) : list.length ? (
         <div className="now-table">
           <table>
             <thead>

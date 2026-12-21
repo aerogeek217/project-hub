@@ -159,7 +159,7 @@ export function Issues({
     </option>
   ));
   return (
-    <section className="page studio work issues" aria-label="Issues">
+    <section className="page studio work issues" aria-label="All work">
       <div className="row studio-head">
         {crumbs}
         <div className="actions">

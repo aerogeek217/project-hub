@@ -14,7 +14,11 @@ function summary(root: WatchRoot) {
     .filter(Boolean)
     .join(" · ");
 }
-export function Watch({ open }: { open: (id: string) => void }) {
+/**
+ * Polls watched folders while Hub is open. Portfolio lists every watch; Now
+ * shows only the ones with new matches (B58).
+ */
+export function Watch({ open, fresh }: { open: (id: string) => void; fresh?: boolean }) {
   const [roots, set] = useState<WatchRoot[]>([]);
   useEffect(() => {
     let active = true;
@@ -43,9 +47,10 @@ export function Watch({ open }: { open: (id: string) => void }) {
       clearTimeout(timer);
     };
   }, []);
+  const shown = fresh ? roots.filter((r) => r.last?.available && r.last.count > 0) : roots;
   return (
     <>
-      {roots.map((r) => (
+      {shown.map((r) => (
         <div className="actions watch-hint" key={r.location.id}>
           <small>
             Watching {r.location.path} · {summary(r)}

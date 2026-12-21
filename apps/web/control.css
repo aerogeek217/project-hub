@@ -42,7 +42,6 @@
 .lane-events li[data-type=review] span{color:#7a4600}
 .lane-events .text-link{text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lane-events small{grid-column:3;color:#63716d}
-button[data-paused]{background:#fdf1df;color:#7a4600}
 @media(max-width:900px){.control-grid{grid-template-columns:1fr}.control-counts{margin:0}}
 .control .text-link{display:inline;width:auto;text-align:left;padding:0;font-size:13px}
 .lane-item .text-link{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

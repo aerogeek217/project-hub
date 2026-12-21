@@ -1,16 +1,15 @@
-import { ArrowLeft, Command, FolderKanban, PanelLeft } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Command, FolderKanban } from "lucide-react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { display } from "../../packages/contracts/preferences";
 import type { NeedFilter } from "../../packages/core/now";
-import { type PaletteHit, paletteSearch, sidebarGroups } from "../../packages/core/shell";
-import { Config } from "./Settings";
+import { type PaletteHit, paletteSearch } from "../../packages/core/shell";
 
 /** A project's sub-pages, under its one-page overview (B58). */
 export type ProjectView = "work" | "docs" | "history" | "details" | "plan" | "tools";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
+  /** The grid, table and board, under More since Now became home (B58). */
   | { kind: "portfolio" }
   | {
       kind: "project";
@@ -31,6 +30,8 @@ export type Page =
       id?: string;
     }
   | { kind: "now"; filter?: NeedFilter };
+/** A section of Now the header can open: its project list or what is moving. */
+export type NowSection = "projects" | "moving";
 
 type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
@@ -38,21 +39,26 @@ const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
 /**
  * In-memory Back stack. No URL routes, so the desktop navigation lock is unchanged.
  * Going back restores the scroll position and focuses the control that opened the page.
+ * Hub opens on Now (B58) and leaves focus where the browser puts it until the owner moves.
  */
 export function useNavigation() {
-  const [page, setPage] = useState<Page>({ kind: "portfolio" });
+  const [page, setPage] = useState<Page>({ kind: "now" });
   const trail = useRef<Entry[]>([]);
   const restore = useRef<Entry | null>(null);
   const [depth, setDepth] = useState(0);
   /** A change within the page, such as a tab: no Back entry and no focus move. */
   const still = useRef(false);
+  /** The section of Now that home() opens. */
+  const section = useRef<NowSection | null>(null);
+  const mounted = useRef(false);
   function replace(next: Page) {
     still.current = true;
     setPage(next);
   }
-  function go(next: Page) {
+  /** Opens a page. Back returns focus to `from`, else to what had focus. */
+  function go(next: Page, from?: Element | null) {
     if (same(next, page)) return;
-    const opener = document.activeElement;
+    const opener = from ?? document.activeElement;
     trail.current.push({
       page,
       opener,
@@ -70,21 +76,39 @@ export function useNavigation() {
     setDepth(trail.current.length);
     setPage(entry.page);
   }
-  /** The Projects crumb: back to the portfolio the owner started from. */
-  function home() {
-    const first = trail.current.find((e) => e.page.kind === "portfolio");
+  /**
+   * Home is Now, with a clear Back stack. With a section it opens there;
+   * without one it returns to where the owner left Now.
+   */
+  function home(to?: NowSection) {
+    const first = trail.current.find((e) => e.page.kind === "now");
     trail.current = [];
-    restore.current = first ?? null;
+    restore.current = to ? null : (first ?? null);
+    section.current = to ?? null;
     setDepth(0);
-    setPage({ kind: "portfolio" });
+    setPage({ kind: "now" });
   }
   useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
     if (still.current) {
       still.current = false;
       return;
     }
     const entry = restore.current;
     restore.current = null;
+    const to = section.current;
+    section.current = null;
+    if (to) {
+      const heading = document.querySelector<HTMLElement>(`[data-section="${to}"]`);
+      if (heading) {
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: "start" });
+        return;
+      }
+    }
     if (entry) {
       window.scrollTo(0, entry.scroll);
       const target =
@@ -98,7 +122,6 @@ export function useNavigation() {
       });
       return;
     }
-    if (page.kind === "portfolio") return;
     window.scrollTo(0, 0);
     // A page may name what takes focus first, such as the request Now opened; else its heading.
     const first = document.querySelector<HTMLElement>("[data-initial-focus]");
@@ -110,19 +133,6 @@ export function useNavigation() {
   return { page, go, replace, back, home, previous, canGoBack: depth > 0 };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
-
-/** True at the sidebar breakpoint, 1100 CSS pixels. */
-export function useWide() {
-  const query = "(min-width: 1100px)";
-  const [wide, set] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const change = () => set(media.matches);
-    media.addEventListener("change", change);
-    return () => media.removeEventListener("change", change);
-  }, []);
-  return wide;
-}
 
 export type Crumb = { label: string; onClick?: () => void };
 /** Back, then the path to the current page, which is the page heading. */
@@ -166,122 +176,6 @@ export function Crumbs({
       </nav>
       {children}
     </div>
-  );
-}
-
-/** Projects grouped by status with key and open-work count (ADR 0031). */
-export function Sidebar({
-  projects,
-  current,
-  open,
-  drawer,
-  close,
-}: {
-  projects: Project[];
-  current?: string;
-  open: (p: Project) => void;
-  drawer: boolean;
-  close: () => void;
-}) {
-  const prefs = useContext(Config);
-  const groups = useMemo(
-    () =>
-      sidebarGroups(
-        projects,
-        prefs.statuses.map((s) => s.id),
-      ),
-    [projects, prefs.statuses],
-  );
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!drawer) return;
-    ref.current?.querySelector<HTMLElement>("[aria-current=page], button")?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      close();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [drawer, close]);
-  return (
-    <>
-      {drawer && (
-        <button type="button" className="scrim" aria-label="Close projects" onClick={close} />
-      )}
-      <aside id="sidebar" className={drawer ? "sidebar drawer" : "sidebar"} ref={ref}>
-        <nav aria-label="Projects by status">
-          {groups.map((g, i) => (
-            <details
-              key={g.status}
-              open={i === 0 || g.projects.some((x) => x.project.id === current)}
-            >
-              <summary>
-                {display(prefs.statuses, g.status)} <span>{g.projects.length}</span>
-              </summary>
-              <ul>
-                {g.projects.map(({ project, open: count }) => (
-                  <li key={project.id}>
-                    {/* biome-ignore lint/a11y/useSemanticElements: navigates in memory, with no URL */}
-                    <button
-                      type="button"
-                      role="link"
-                      aria-current={project.id === current ? "page" : undefined}
-                      onClick={() => open(project)}
-                    >
-                      <span className="side-title">{project.title}</span>
-                      {project.key && <small className="prefix">{project.key}</small>}
-                      {count > 0 && (
-                        <small className="open" title={`${count} open`}>
-                          {count}
-                        </small>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ))}
-        </nav>
-      </aside>
-    </>
-  );
-}
-
-export function SidebarToggle({ shown, toggle }: { shown: boolean; toggle: () => void }) {
-  return (
-    <button
-      type="button"
-      className="soft sidebar-toggle"
-      aria-label="Project list"
-      aria-expanded={shown}
-      aria-controls="sidebar"
-      onClick={toggle}
-    >
-      <PanelLeft size={17} />
-    </button>
-  );
-}
-
-/** What waits on the owner and what is at work. Each count opens its page. */
-export function Counts({
-  waiting,
-  working,
-  open,
-}: {
-  waiting: number;
-  working: number;
-  open: () => void;
-}) {
-  return (
-    <span className="counts">
-      <button type="button" className={waiting ? "count wait" : "count"} onClick={open}>
-        {waiting} waiting on you
-      </button>
-      <button type="button" className="count" onClick={open}>
-        {working} at work
-      </button>
-    </span>
   );
 }
 

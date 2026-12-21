@@ -303,10 +303,10 @@ export function Inbox({
   const counts = (id: InboxTab) =>
     id === "all" ? all.length : all.filter((r) => tabOf[r.kind] === id).length;
   return (
-    <section className="page inbox" aria-label="Inbox">
+    <section className="page inbox" aria-label="Needs you">
       <div className="row inbox-head">
         {crumbs}
-        <nav aria-label="Inbox views">
+        <nav aria-label="Needs you filters">
           {inboxTabs.map((t) => (
             <button
               key={t.id}
