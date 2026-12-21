@@ -1,8 +1,8 @@
 # 0045 · Named profiles for preview builds
 
-Accepted. Implemented in B68. Covers F04 and S03. Comes before the owner workflow work of ADR 0044, which changes the catalog schema.
+Accepted. Implemented in B57. Covers F04 and S03. Comes before the owner workflow work of ADR 0044, which changes the catalog schema.
 
-The owner uses Hub every day while the owner workflow (B56 onward) is built on a development branch. Electron picks the data folder from the product name. So `pnpm desktop` from a checkout opens the same catalog as the installed app: `%APPDATA%\Project Hub` on Windows, `~/Library/Application Support/Project Hub` on macOS. A branch that changes the schema would migrate the everyday catalog the first time it runs. A build from an older branch would then refuse the newer schema.
+The owner uses Hub every day while the owner workflow (B58 onward) is built on a development branch. Electron picks the data folder from the product name. So `pnpm desktop` from a checkout opens the same catalog as the installed app: `%APPDATA%\Project Hub` on Windows, `~/Library/Application Support/Project Hub` on macOS. A branch that changes the schema would migrate the everyday catalog the first time it runs. A build from an older branch would then refuse the newer schema.
 
 **Decision.**
 

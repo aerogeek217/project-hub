@@ -30,7 +30,7 @@ Use headings, labeled search, pressed states, text alongside status colors, visi
 
 ## Owner workflow screens
 
-Agreed with the owner on 20 December 2026 from a clickable mockup (B55, [ADR 0044](docs/adr/0044-owner-workflow.md)). Not built. B56 builds the shell on data that exists today; later backlog rows fill in requirements, requests and images. The test for every screen: after days away, one glance shows what needs the owner, what is moving and what landed.
+Agreed with the owner on 20 December 2026 from a clickable mockup (B56, [ADR 0044](docs/adr/0044-owner-workflow.md)). Not built. B58 builds the shell on data that exists today; later backlog rows fill in requirements, requests and images. The test for every screen: after days away, one glance shows what needs the owner, what is moving and what landed.
 
 **Navigation.** The header holds Now, Projects, search (Ctrl K or Cmd K), a count of agents working that opens Moving, and Settings. There is no sidebar; the palette switches projects. Settings, editors and confirmations stay dialogs. Back, Escape and focus return work as in the shipped shell.
 
@@ -46,7 +46,7 @@ Agreed with the owner on 20 December 2026 from a clickable mockup (B55, [ADR 004
 
 - A breadcrumb back to Now, then the title, key, status, the review setting as a button, and Report bug, Add idea and Add requirement. The brief sits under the title.
 - An amber strip lists what needs the owner in this project, each a link.
-- **Requirements** shows each capability as a row of requirement chips. A chip shows the key, the status in words and the title; a dropped one is struck through and a proposed one has a dashed border. A summary line counts each status. Choosing a chip fills the detail panel beside it: statement, acceptance criteria marked met or not, the work that delivers it with each stage, how it was verified, and Open Verify for a delivered requirement or Accept and Drop for a proposed one. Until B60, rows are areas and show their open work.
+- **Requirements** shows each capability as a row of requirement chips. A chip shows the key, the status in words and the title; a dropped one is struck through and a proposed one has a dashed border. A summary line counts each status. Choosing a chip fills the detail panel beside it: statement, acceptance criteria marked met or not, the work that delivers it with each stage, how it was verified, and Open Verify for a delivered requirement or Accept and Drop for a proposed one. Until B62, rows are areas and show their open work.
 - **In work** lists the owner's issues in progress with the requirement each delivers, the agent, last heard, agent tasks as a bar and a count, and a state. Show agent work reveals each issue's agent tasks with who made them and their stage. It is off by default.
 - **Up next**, **Triage** (Accept, Merge, Park and Drop for a bug; Accept, Edit and Drop for a proposed requirement) and **Ideas** sit side by side.
 - Links at the bottom open Docs, All work (today's board, roadmap, table and hierarchy), History, and Details and locations.
