@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { candidate, resources } from "./work";
 
 const id = z.uuid();
 /** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
@@ -8,14 +9,25 @@ const note = z.string().trim().min(1).max(2000);
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
   standard: z.strictObject({}),
-  /** `before` pages back through activity: pass the previous reply's `earlier` (B51). */
-  inspect: z.strictObject({ id: ref, before: z.number().int().positive().optional() }),
+  /**
+   * `before` pages back through activity: pass the previous reply's `earlier` (B51).
+   * `revision` returns the one note written at that revision, whole (B71).
+   */
+  inspect: z.strictObject({
+    id: ref,
+    before: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+  }),
   issue: z.strictObject({
     expectedRevision: write.expectedRevision,
     title: z.string().trim().min(1).max(160),
     scope: note,
     acceptance: note,
     dependencies: ref.array().max(64),
+    /** Prerequisites this issue only retests, each with its candidate (B70). */
+    retests: z.strictObject({ dependency: ref, candidate }).array().max(64).optional(),
+    /** What the work writes: paths or names. Empty for read-only work (B72). */
+    resources: resources.optional(),
   }),
   /** Suggest an idea for the owner to accept or dismiss (ADR 0027). */
   idea: z.strictObject({
@@ -23,16 +35,33 @@ export const operations = {
     title: z.string().trim().min(1).max(160),
     note: note.optional(),
   }),
-  claim: z.strictObject(write),
+  /**
+   * `resources` declares what this claim will write, replacing the issue's list (B72).
+   * `note` is a kickoff note recorded with the claim (B73).
+   */
+  claim: z.strictObject({ ...write, resources: resources.optional(), note: note.optional() }),
   progress: z.strictObject({ ...write, note }),
-  review: z.strictObject({ ...write, note, evidence: note, verification: note, remaining: note }),
+  /**
+   * `release` ends the claim in the same write (B73). `candidate` is the exact
+   * commit or digest delivered, which retests of this issue are tied to (B74).
+   */
+  review: z.strictObject({
+    ...write,
+    note,
+    evidence: note,
+    verification: note,
+    remaining: note,
+    release: z.boolean().optional(),
+    candidate: candidate.optional(),
+  }),
   handoff: z.strictObject({
     ...write,
     note,
     recipient: z.string().trim().min(1).max(80),
     kind: z.enum(["Agent", "Human"]),
   }),
-  release: z.strictObject(write),
+  /** `note` is a checkpoint recorded with the release (B73). */
+  release: z.strictObject({ ...write, note: note.optional() }),
   /** Open items the owner dispatched to this agent, oldest first (ADR 0033). Read-only. */
   queue: z.strictObject({}),
 };
@@ -89,10 +118,26 @@ export const tools = {
  * grant hold their own claims. It separates cooperating sessions; it is not a credential.
  */
 export const session = z.string().regex(/^[A-Za-z0-9._:-]{1,64}$/);
+/** The release these sources build. A test keeps it equal to package.json. */
+export const release = "0.19.0";
+/**
+ * Raise this when a tool, an argument, a reply field or a rule of the agent
+ * tools changes. A connector started before an app update keeps its old level,
+ * and the app tells it that it is outdated (B71). Releases alone cannot: the
+ * owner installs several builds of one version.
+ */
+export const toolsLevel = 4;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
   session: session.optional(),
+  /** What the connector was built from. One from before B71 sends nothing. */
+  client: z
+    .strictObject({
+      version: z.string().regex(/^[0-9A-Za-z.+-]{1,32}$/),
+      tools: z.int().nonnegative(),
+    })
+    .optional(),
 });
 export const access = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("session"), name }),

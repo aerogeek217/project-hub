@@ -129,7 +129,10 @@ export function checkFields(p: Preferences, fields: Fields) {
     for (const id of fields[key])
       if (p[key].some((r) => r.id !== id && r.name === id)) throw new Conflict();
 }
-export function checkItem(p: Preferences, i: Omit<Item, "lease" | "revision" | "id">) {
+export function checkItem(
+  p: Preferences,
+  i: Pick<Item, "stage" | "stageId" | "kind" | "kindId" | "lane" | "priority">,
+) {
   if (
     !p.stages.some((r) => r.id === (i.stageId ?? i.stage) && r.semantic === i.stage) ||
     !p.kinds.some((r) => r.id === (i.kindId ?? i.kind) && r.semantic === i.kind) ||

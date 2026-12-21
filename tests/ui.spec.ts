@@ -240,6 +240,184 @@ test("named checks distinguish local and manifest entries and never execute in d
   await expect(d.locator(".launches article")).toHaveCount(1);
 });
 
+test("a hold removes Claim and refuses Done until the owner lifts it (B70)", async ({ page }) => {
+  await page.goto("/");
+  await openCard(page, "Pocket Synth");
+  const d = view(page);
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  const claim = d.getByRole("button", { name: "Claim", exact: true });
+  await press("Work");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Wire the jack");
+  await press("Save item");
+  await expect(claim).toBeVisible();
+  await d.getByLabel("Reason for a hold").fill("Wait for the board");
+  await press("Hold");
+  await expect(d.locator(".inspector")).toContainText("On hold · Wait for the board");
+  await expect(claim).toHaveCount(0);
+  await d.getByLabel("Move to stage").selectOption("Done");
+  await expect(d.getByText("This item is on hold. Lift the hold before")).toBeVisible();
+  await expect(d.getByLabel("Move to stage")).toHaveValue("To do");
+  // An edit that does not start the item keeps the hold.
+  await d.getByLabel("Move to lane").selectOption("Next");
+  await expect(d.locator(".inspector")).toContainText("On hold · Wait for the board");
+  await press("Lift hold");
+  await expect(d.getByLabel("Reason for a hold")).toBeVisible();
+  await press("Claim");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
+});
+
+test("an item reserves what it writes until the reservation is released (B72)", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openCard(page, "Pocket Synth");
+  const d = view(page);
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  const claim = d.getByRole("button", { name: "Claim", exact: true });
+  const inspector = d.locator(".inspector");
+  const add = async (title: string, writes?: string) => {
+    await press("New item");
+    await d.getByLabel("Item title").fill(title);
+    if (writes) await d.getByLabel("Writes", { exact: true }).fill(writes);
+    await press("Save item");
+  };
+  await press("Work");
+  await add("Rework the filter", "./firmware/filter/");
+  await expect(inspector).toContainText("Writes · firmware/filter");
+  await press("Claim");
+  await expect(inspector).toContainText("Writes · firmware/filter · reserved");
+  // Releasing the claim keeps the reservation.
+  await press("Release");
+  await expect(inspector).toContainText("reserved");
+
+  await add("Tune the cutoff", "Firmware/Filter/cutoff.c");
+  await expect(inspector).toContainText("Reserved by Rework the filter · firmware/filter");
+  await expect(claim).toHaveCount(0);
+  await d.getByLabel("Move to stage").selectOption("Doing");
+  await expect(d.getByText("Another item in Doing or Review writes the same files")).toBeVisible();
+  await expect(d.getByLabel("Move to stage")).toHaveValue("To do");
+  await page.screenshot({ path: "test-results/reserved.png", fullPage: true });
+
+  // The owner reconciles the first item and releases its reservation.
+  await inspector.getByRole("button", { name: "Rework the filter" }).click();
+  await press("Release reservation");
+  await expect(inspector).toContainText("Writes · firmware/filter");
+  await expect(inspector).not.toContainText("reserved");
+  await d.locator(".ticket").filter({ hasText: "Tune the cutoff" }).click();
+  await press("Claim");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
+
+  // With the project rule on, work says what it writes before it starts.
+  await d.getByLabel("Require Writes").check();
+  await add("Check the manual");
+  await press("Claim");
+  await expect(d.getByText("This project needs to know what the work writes")).toBeVisible();
+  await press("Edit item");
+  await d.getByLabel("Writes nothing").check();
+  await press("Save item");
+  await expect(inspector).toContainText("Writes · nothing");
+  await press("Claim");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
+});
+
+test("a review is returned for corrections or accepted in one step (B73)", async ({ page }) => {
+  await page.goto("/");
+  await openCard(page, "Pocket Synth");
+  const d = view(page);
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  const inspector = d.locator(".inspector");
+  const stage = d.getByLabel("Move to stage");
+  await press("Work");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Wire the jack");
+  await d.getByLabel("Writes", { exact: true }).fill("board/jack");
+  await press("Save item");
+  await press("Claim");
+  await d.getByLabel("Activity note").fill("Soldered and tested");
+  await press("Review");
+  await expect(stage).toHaveValue("Review");
+
+  // Sent back with a reason: Doing again, nobody holds it, and it says so.
+  await d.getByLabel("Activity note").fill("The left channel is silent");
+  await press("Return for corrections");
+  await expect(stage).toHaveValue("Doing");
+  await expect(inspector).toContainText("Returned for corrections · waiting for Owner to claim it");
+  await expect(inspector).toContainText("The left channel is silent");
+  await expect(inspector).toContainText("Writes · board/jack · reserved");
+  await page.screenshot({ path: "test-results/returned.png", fullPage: true });
+  await press("Claim");
+  await expect(inspector).not.toContainText("Returned for corrections");
+  await d.getByLabel("Activity note").fill("Fixed the left channel");
+  await press("Review");
+  await press("Release");
+
+  // Accepted without opening the edit form. What it writes is kept.
+  await press("Accept as Done");
+  await expect(stage).toHaveValue("Done");
+  await expect(inspector).toContainText("Writes · board/jack");
+  await expect(inspector).not.toContainText("reserved");
+});
+
+test("a retest is tied to the candidate its prerequisite's review delivered (B74)", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openCard(page, "Pocket Synth");
+  const d = view(page);
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  const inspector = d.locator(".inspector");
+  const ticket = (title: string) => d.locator(".ticket").filter({ hasText: title });
+  await press("Work");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Shared core");
+  await press("Save item");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Retest the pads");
+  await d.getByRole("checkbox", { name: "Shared core" }).check();
+  await press("Save item");
+  // An agent records the retest with its candidate. The form only edits one.
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem("hub.demo.v2") as string);
+    type Entry = { work?: { item?: { id: string; title: string; retests: unknown[] } } };
+    const entries = (data.projects as { history: Entry[] }[]).flatMap((p) => p.history);
+    const core = entries.find((h) => h.work?.item?.title === "Shared core")?.work?.item?.id;
+    for (const h of entries)
+      if (h.work?.item?.title === "Retest the pads")
+        h.work.item.retests = [{ dependency: core, candidate: "8c1941c" }];
+    localStorage.setItem("hub.demo.v2", JSON.stringify(data));
+  });
+  await page.reload();
+  await openCard(page, "Pocket Synth");
+  await press("Work");
+
+  // The provider's review says what it delivers.
+  await ticket("Shared core").click();
+  await press("Claim");
+  await d.getByLabel("Activity note").fill("Ready for the retest");
+  await d.getByLabel("Candidate for review (optional)").fill("9d2f04a");
+  await press("Review");
+  await expect(inspector).toContainText("Delivered · 9d2f04a");
+  await press("Release");
+
+  // The retest names another candidate: flagged, and it cannot start.
+  await ticket("Retest the pads").click();
+  await expect(inspector).toContainText(
+    "Retest of Shared core names 8c1941c, but 9d2f04a was delivered. Check again on what was delivered.",
+  );
+  await expect(inspector).toContainText("Blocked by Shared core");
+  await page.screenshot({ path: "test-results/recheck.png", fullPage: true });
+
+  // Named again on what was delivered, it may start.
+  await press("Edit item");
+  await d.getByLabel("Retest candidate · Shared core").fill("9d2f04a");
+  await press("Save item");
+  await expect(inspector).not.toContainText("Check again");
+  await expect(inspector).not.toContainText("Blocked by");
+  await press("Claim");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
+});
+
 test("work views share selection and claims, notes and sources survive reload", async ({
   page,
 }) => {
@@ -2660,7 +2838,7 @@ test("inbox gathers held agent requests, reviews, handoffs and revisits with key
           }) => {
             calls.push(cmd.action);
             const p = projects.find((r) => r.id === cmd.projectId) as (typeof projects)[number];
-            if (cmd.action.type === "edit") return { ok: false, reason: "claimed" };
+            if (cmd.action.type === "close") return { ok: false, reason: "claimed" };
             const revision = p.revision + 1;
             const before = fields[p.id];
             const after =
@@ -2769,8 +2947,9 @@ test("inbox gathers held agent requests, reviews, handoffs and revisits with key
       .filter((c) => !("type" in (c as object)) || (c as { type: string }).type !== "list")
       .slice(3),
   ).toEqual([
-    expect.objectContaining({ type: "edit", fields: expect.objectContaining({ stage: "Done" }) }),
-    expect.objectContaining({ type: "comment", note: "Changes requested: Add a test" }),
+    // Accepting and sending back are one write each and resend none of the item (B73).
+    { type: "close", id: expect.any(String) },
+    { type: "return", id: expect.any(String), note: "Changes requested: Add a test" },
     { type: "snooze", date: "2026-03-21" },
   ]);
   // Enter opens the handoff's item in its project, and Back returns to the inbox.

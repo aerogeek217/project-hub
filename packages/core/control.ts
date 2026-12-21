@@ -3,7 +3,7 @@ import { type Item, type WorkInput, workFields } from "../contracts/work";
 import { counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
-import { blockedBy, workspace } from "./work";
+import { blockedBy, reservedBy, returned, workspace } from "./work";
 
 /** An edit replaces every field, so start from the item's own (ADR 0033). */
 export function fieldsOf(item: Item) {
@@ -22,8 +22,9 @@ const agentAssigned = (item: Item) => item.assignee?.kind === "Agent";
 export type Ready = { project: Project; item: Item; key?: string };
 /**
  * Items an agent could start now: To do in the Now or Next lane, accepted,
- * unblocked, with no worker, no live claim and no agent assignee. Projects
- * follow their priority; items keep Next up order within each project.
+ * unblocked, writing nothing another item reserves, with no worker, no live
+ * claim and no agent assignee. Projects follow their priority; items keep
+ * Next up order within each project.
  */
 export function readyToDispatch(
   projects: Project[],
@@ -48,7 +49,9 @@ export function readyToDispatch(
           !i.worker &&
           !agentAssigned(i) &&
           !live(i, now) &&
-          !blockedBy(i, items).length,
+          !i.hold &&
+          !blockedBy(i, items).length &&
+          !reservedBy(i, items).length,
       )
       .sort(nextUpCompare(p, rank, order));
     for (const item of ready) out.push({ project: p, item, key: keys.get(item.id) });
@@ -86,9 +89,13 @@ export type QueueRow = {
   stage: Item["stage"];
   lane: string;
   blocked: number;
+  /** The owner's reason when the item is on hold (B70). */
+  hold?: string;
   claimedUntil: string | null;
   mine: boolean;
   dispatched: string | null;
+  /** Sent back from review for this agent and not claimed since: where to read why (B73). */
+  returned?: { revision: number; session: string | null };
 };
 export const queueLimit = 50;
 /**
@@ -102,14 +109,20 @@ export function queueFor(projects: Project[], agent: string, client: string, now
     const since = new Map<string, string>();
     for (const h of p.history) {
       const w = h.work;
-      if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+      if (!w || !("item" in w)) continue;
       const mine = w.item.assignee?.kind === "Agent" && w.item.assignee.name === agent;
       if (!mine) since.delete(w.item.id);
       else if (!since.has(w.item.id)) since.set(w.item.id, h.at);
     }
     const { items } = workspace(p);
+    // A review returned to this agent is work for it, dispatched or not (B73).
+    const sentBack = returned(p);
+    for (const [id, back] of sentBack)
+      if (back.to.worker === agent && !since.has(id))
+        since.set(id, p.history.find((h) => h.revision === back.revision)?.at ?? "");
     for (const [id, at] of since) {
       const item = items.get(id);
+      const back = sentBack.get(id);
       if (!item || item.stage === "Done" || item.suggestion === "dismissed") continue;
       rows.push({
         projectId: p.id,
@@ -121,6 +134,10 @@ export function queueFor(projects: Project[], agent: string, client: string, now
         stage: item.stage,
         lane: item.lane,
         blocked: blockedBy(item, items).length,
+        ...(item.hold ? { hold: item.hold } : {}),
+        ...(back?.to.worker === agent
+          ? { returned: { revision: back.revision, session: back.to.session } }
+          : {}),
         claimedUntil: item.lease?.until ?? null,
         mine: item.lease?.client === client && live(item, now),
         dispatched: at,
@@ -203,7 +220,7 @@ export function controlRoom(
     const sentBack = new Set<string>();
     for (const h of p.history) {
       const w = h.work;
-      if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+      if (!w || !("item" in w)) continue;
       const id = w.item.id;
       const before = workers.get(id) ?? null;
       const agent = w.item.worker?.kind === "Agent" ? w.item.worker.name : null;
@@ -212,8 +229,10 @@ export function controlRoom(
       const wasAssigned = assignees.get(id) ?? null;
       assignees.set(id, assigned);
       if (w.type === "review") sentBack.delete(id);
+      // Sent back for corrections: a `return`, or the owner's comment from before B73.
       const back =
-        w.type === "comment" && typeof w.note === "string" && w.note.startsWith(changesRequested);
+        w.type === "return" ||
+        (w.type === "comment" && typeof w.note === "string" && w.note.startsWith(changesRequested));
       if (back) sentBack.add(id);
       const at = Date.parse(h.at);
       if (at < since) continue;
@@ -225,7 +244,9 @@ export function controlRoom(
         lane(agent).events.push({
           ...base,
           type: "changes",
-          note: note?.slice(changesRequested.length).trim(),
+          note: note?.startsWith(changesRequested)
+            ? note.slice(changesRequested.length).trim()
+            : note,
         });
       if (w.type === "handoff" && before)
         lane(before).events.push({ ...base, type: "handoff", note });

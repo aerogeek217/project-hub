@@ -1,9 +1,31 @@
 import { type Project, project } from "../contracts";
-import type { DocumentEntry, Item, WorkCommand, WorkEvent } from "../contracts/work";
-import { by, Conflict, details, holderSession } from "./index";
+import {
+  type DocumentEntry,
+  folded,
+  type Item,
+  type WorkCommand,
+  type WorkEvent,
+} from "../contracts/work";
+import { author, by, Conflict, details, holderSession } from "./index";
 
 export class WorkError extends Error {
-  constructor(public reason: "cycle" | "blocked" | "claimed" | "expired" | "invalid") {
+  constructor(
+    public reason:
+      | "cycle"
+      | "blocked"
+      | "held"
+      | "reserved"
+      | "unscoped"
+      | "claimed"
+      | "expired"
+      | "invalid",
+    /** The prerequisites still open, for `blocked` (B70). */
+    public unmet?: string[],
+    /** The hold's reason, for `held` (B70). */
+    public hold?: string,
+    /** The reservations in the way, for `reserved` (B72). */
+    public conflicts?: Reservation[],
+  ) {
     super(reason);
   }
 }
@@ -11,28 +33,102 @@ export function workspace(p: Project) {
   const items = new Map<string, Item>();
   const documents = new Map<string, DocumentEntry>();
   for (const { work } of p.history) {
-    if (!work || work.type === "snooze" || work.type === "order") continue;
+    if (!work || work.type === "snooze" || work.type === "order" || work.type === "scope") continue;
     if (work.type === "document") documents.set(work.document.id, work.document);
     else items.set(work.item.id, work.item);
   }
   return { items, documents };
 }
 /**
- * Prerequisites still open. One in Review counts as delivered, so a dependent
- * can retest it before the owner marks it Done (B52, ADR 0043).
+ * Prerequisites still open. A prerequisite is met when it is Done. One the item
+ * lists as a retest is also met in Review, so its candidate can be checked
+ * before the owner closes it, unless that prerequisite is on hold (B70,
+ * ADR 0046, which amends B52), and only while the candidate its review
+ * delivered is the one the retest names (B74).
  */
 export function blockedBy(item: Item, items: Map<string, Item>) {
+  const tested = new Map(item.retests.map((r) => [r.dependency, r.candidate]));
   return item.dependencies.filter((id) => {
-    const stage = items.get(id)?.stage;
-    return stage !== "Review" && stage !== "Done";
+    const dep = items.get(id);
+    if (dep?.stage === "Done") return false;
+    const named = tested.get(id);
+    return !(
+      dep?.stage === "Review" &&
+      !dep.hold &&
+      named !== undefined &&
+      named === dep.candidate
+    );
   });
 }
+/**
+ * Retests that name another candidate than their prerequisite delivered, so
+ * they need a fresh check: in Review, where none recorded counts too, and
+ * after Done when one was recorded. The retest's own stage does not matter: a
+ * finished one that passed on something else is flagged as well (B74).
+ */
+export function recheck(item: Item, items: Map<string, Item>) {
+  return item.retests.flatMap(({ dependency, candidate }) => {
+    const dep = items.get(dependency);
+    const delivered = dep?.candidate ?? null;
+    const compared = dep?.stage === "Review" || (dep?.stage === "Done" && delivered !== null);
+    return compared && delivered !== candidate ? [{ dependency, candidate, delivered }] : [];
+  });
+}
+function refuseBlocked(item: Item, items: Map<string, Item>) {
+  const unmet = blockedBy(item, items);
+  if (unmet.length) throw new WorkError("blocked", unmet);
+}
+/** Whether work must declare its resources before it starts: the newest `scope` entry (B72). */
+export function scopeRequired(p: Project) {
+  for (let i = p.history.length - 1; i >= 0; i--) {
+    const work = p.history[i]?.work;
+    if (work?.type === "scope") return work.required;
+  }
+  return false;
+}
+/** A parent overlaps its children. Segments compare whole, without regard to case (B72). */
+export function overlap(a: string, b: string) {
+  const x = folded(a).split("/");
+  const y = folded(b).split("/");
+  return x.slice(0, y.length).every((segment, i) => segment === y[i]);
+}
+/**
+ * What an item holds: its declared resources from the moment it starts, through
+ * Review, rework and a lapsed lease, until it is Done, back in To do, or its
+ * reservation is released by hand (B72, ADR 0047).
+ */
+export function reserved(item: Item) {
+  const started = item.stage === "Doing" || item.stage === "Review";
+  return started && !item.unreserved ? (item.resources ?? []) : [];
+}
+/** Another item's reservation, and the resource of yours that it overlaps. */
+export type Reservation = { id: string; resource: string; yours: string };
+/** Reservations of other items that overlap what this item writes, one per reserved resource. */
+export function reservedBy(item: Item, items: Map<string, Item>) {
+  const out: Reservation[] = [];
+  if (!item.resources?.length) return out;
+  for (const other of items.values()) {
+    if (other.id === item.id) continue;
+    for (const resource of reserved(other)) {
+      const yours = item.resources.find((mine) => overlap(mine, resource));
+      if (yours !== undefined) out.push({ id: other.id, resource, yours });
+    }
+  }
+  return out;
+}
+function refuseReserved(item: Item, items: Map<string, Item>) {
+  const conflicts = reservedBy(item, items);
+  if (conflicts.length) throw new WorkError("reserved", undefined, undefined, conflicts);
+}
 /** `previous` is the item before this write; a new item has none. */
-function validate(item: Item, items: Map<string, Item>, previous?: Item) {
+function validate(item: Item, items: Map<string, Item>, required: boolean, previous?: Item) {
   items.set(item.id, item);
   if (
     (item.start && item.due && item.start > item.due) ||
-    new Set(item.dependencies).size !== item.dependencies.length
+    new Set(item.dependencies).size !== item.dependencies.length ||
+    // A retest names a prerequisite of this item, once.
+    new Set(item.retests.map((r) => r.dependency)).size !== item.retests.length ||
+    item.retests.some((r) => !item.dependencies.includes(r.dependency))
   )
     throw new WorkError("invalid");
   if (
@@ -56,15 +152,67 @@ function validate(item: Item, items: Map<string, Item>, previous?: Item) {
     }
   }
   // Prerequisites are checked when work starts or its prerequisites change, not
-  // on every write: a prerequisite may go back to Doing for rework while a
-  // dependent retests it (B52).
-  const deps = (i: Item) => [...i.dependencies].sort().join();
-  const starting =
-    item.stage !== "To do" &&
-    (!previous || previous.stage === "To do" || deps(previous) !== deps(item));
-  if (starting && blockedBy(item, items).length) throw new WorkError("blocked");
+  // on every write: a prerequisite may reopen for rework without stranding the
+  // work in hand (B52). A claim checks them as well, in `update` (B70).
+  const deps = (i: Item) =>
+    [...i.dependencies].sort().join() +
+    "|" +
+    i.retests
+      .map((r) => r.dependency)
+      .sort()
+      .join();
+  const leavingToDo = item.stage !== "To do" && (!previous || previous.stage === "To do");
+  // A hold stops work from starting and from being accepted as Done. It does
+  // not interrupt work in hand: the holder may still report, review and release.
+  if (item.hold && (leavingToDo || item.stage === "Done"))
+    throw new WorkError("held", undefined, item.hold);
+  if (item.stage !== "To do" && (leavingToDo || (previous && deps(previous) !== deps(item))))
+    refuseBlocked(item, items);
+  // Under the project's rule, work does not start, or carry on, with an unknown scope.
+  const started = item.stage === "Doing" || item.stage === "Review";
+  if (
+    required &&
+    started &&
+    item.resources === undefined &&
+    (leavingToDo || previous?.resources !== undefined)
+  )
+    throw new WorkError("unscoped");
+  // Whatever the item newly holds is checked against the other reservations:
+  // a start, a wider scope, or a scope declared on work under way (B72).
+  const holds = (i?: Item) => (i ? reserved(i).map(folded).sort().join("\n") : "");
+  if (holds(item) && holds(item) !== holds(previous)) refuseReserved(item, items);
 }
 export const leaseMs = 30 * 60 * 1000;
+const held = new Set(["claim", "progress", "review", "release", "handoff"]);
+/** A review sent back and not yet taken up: when, by whom and for whom. */
+export type Returned = {
+  revision: number;
+  by: string;
+  to: { worker: string | null; session: string | null };
+};
+/**
+ * Reviews returned for corrections that nobody has claimed since, by item.
+ * `to` is the worker and the last session that held the item, so the right
+ * session can pick it up, though any may (B73).
+ */
+export function returned(p: Project) {
+  const pending = new Map<string, Returned>();
+  const sessions = new Map<string, string>();
+  for (const entry of p.history) {
+    const work = entry.work;
+    if (!work || !("item" in work)) continue;
+    const { id, stage, worker } = work.item;
+    if (work.type === "return")
+      pending.set(id, {
+        revision: entry.revision,
+        by: author(entry),
+        to: { worker: worker?.name ?? null, session: sessions.get(id) ?? null },
+      });
+    else if (work.type === "claim" || stage !== "Doing") pending.delete(id);
+    if (entry.session && held.has(work.type)) sessions.set(id, entry.session);
+  }
+  return pending;
+}
 function update(
   p: Project,
   { action: a, requestId }: WorkCommand,
@@ -73,7 +221,8 @@ function update(
 ): WorkEvent {
   const { items, documents } = workspace(p);
   const revision = p.revision + 1;
-  if (a.type === "snooze") return a;
+  const required = scopeRequired(p);
+  if (a.type === "snooze" || a.type === "scope") return a;
   if (a.type === "order") {
     if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
     return a;
@@ -88,8 +237,10 @@ function update(
     return { type: a.type, document: { ...a.fields, id: a.id ?? requestId, revision } };
   }
   if (a.type === "create") {
+    const { resources: declared, ...fields } = a.fields;
     const item = {
-      ...a.fields,
+      ...fields,
+      ...(declared ? { resources: declared } : {}),
       id: requestId,
       revision,
       lease: null,
@@ -97,7 +248,7 @@ function update(
       // An agent idea starts in Later and counts only once the owner accepts it.
       ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
     };
-    validate(item, items);
+    validate(item, items, required);
     return { type: a.type, item };
   }
   const current = items.get(a.id);
@@ -109,9 +260,45 @@ function update(
   switch (a.type) {
     case "comment":
       return { type: a.type, item, note: a.note };
+    case "hold":
+      // The owner's "not yet". The reason is the entry's note, so it reads in the activity.
+      if (current.stage === "Done") throw new WorkError("invalid");
+      return { type: a.type, item: { ...item, hold: a.reason }, note: a.reason };
+    case "unhold": {
+      if (!current.hold) throw new WorkError("invalid");
+      const { hold: _lifted, ...free } = item;
+      return { type: a.type, item: free, note: a.note };
+    }
+    case "unreserve":
+      // The earlier work is reconciled. The item keeps its stage and holds nothing
+      // until it is claimed or started again.
+      if (!reserved(current).length) throw new WorkError("invalid");
+      return { type: a.type, item: { ...item, unreserved: true }, note: a.note };
     case "attach":
       return { type: a.type, item, attachment: a.attachment };
-    case "edit":
+    case "return":
+      // Corrections are wanted. The item goes back to Doing with nobody holding
+      // it, also when the reviewer's lease was live: the next claim is how the
+      // return is delivered (B73).
+      if (current.stage !== "Review") throw new WorkError("invalid");
+      item.stage = "Doing";
+      delete item.stageId;
+      item.lease = null;
+      break;
+    case "close":
+      // The review is accepted. Only the stage moves, so nothing has to be resent.
+      // As with an edit, not over another client's live claim.
+      if (current.stage !== "Review") throw new WorkError("invalid");
+      if (active && active.client !== client) throw new WorkError("claimed");
+      item.stage = "Done";
+      delete item.stageId;
+      delete item.unreserved;
+      item.lease = null;
+      break;
+    case "edit": {
+      // An edit replaces every field but the resources, which it keeps unless it
+      // names them: `null` clears the list to unknown (B72).
+      const { resources: declared, ...fields } = a.fields;
       if (a.fields.kind !== current.kind) throw new WorkError("invalid");
       if (
         active &&
@@ -119,9 +306,18 @@ function update(
           JSON.stringify(a.fields.worker) !== JSON.stringify(current.worker))
       )
         throw new WorkError("claimed");
-      Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, a.fields);
+      Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, fields);
+      if (declared) item.resources = declared;
+      else if (declared === null) delete item.resources;
       if (item.stage === "Done" || item.stage === "To do") item.lease = null;
+      // A release by hand lasts until the work is closed, shelved or started again.
+      if (item.stage === "Done" || item.stage === "To do" || current.stage === "To do")
+        delete item.unreserved;
+      // Moved into Review by hand: nothing says what is delivered now, and what
+      // an earlier review delivered may have changed since (B74).
+      if (item.stage === "Review" && current.stage !== "Review") delete item.candidate;
       break;
+    }
     case "accept":
       // Accept an open idea into Next, or restore a dismissed item where it was.
       if (current.suggestion === "open") item.lane = "Next";
@@ -138,10 +334,20 @@ function update(
     case "claim":
       if (active) throw new WorkError("claimed");
       if (item.stage === "Done") throw new WorkError("blocked");
+      // Every claim is a start for whoever makes it, also on work already in
+      // Doing whose lease lapsed or was released (B70).
+      if (item.hold) throw new WorkError("held", undefined, item.hold);
+      refuseBlocked(item, items);
       item.worker = a.worker;
       item.stage = "Doing";
       delete item.stageId;
       item.lease = lease;
+      // The claim takes the reservation in the same write, also one released by
+      // hand, and may declare what it will write (B72).
+      if (a.resources) item.resources = a.resources;
+      delete item.unreserved;
+      if (required && item.resources === undefined) throw new WorkError("unscoped");
+      refuseReserved(item, items);
       break;
     default:
       if (!active) throw new WorkError("expired");
@@ -156,8 +362,16 @@ function update(
         delete item.stageId;
         item.stage = a.type === "review" ? "Review" : "Doing";
       }
+      // Review and release in one write, so no second revision is needed (B73).
+      if (a.type === "review" && a.release) item.lease = null;
+      // A review says what it delivers. One that names nothing clears the
+      // record: what an earlier review delivered is not what is in review now (B74).
+      if (a.type === "review") {
+        if (a.candidate) item.candidate = a.candidate;
+        else delete item.candidate;
+      }
   }
-  validate(item, items, current);
+  validate(item, items, required, current);
   return { type: a.type, item, note: "note" in a ? a.note : undefined };
 }
 /** `agent` names the agent that made the change; without it the owner did (B47). */

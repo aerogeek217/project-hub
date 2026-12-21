@@ -9,8 +9,10 @@ import {
   type Method,
   operations,
   reads,
+  release,
   type SessionInfo,
   tools,
+  toolsLevel,
 } from "../../packages/contracts/clients";
 import { discovery } from "../../packages/contracts/discovery";
 import { draftRequest } from "../../packages/contracts/inference";
@@ -232,7 +234,24 @@ export class Sessions {
     this.active.set(id, { info, close: channel.close });
     return { id, secret: channel.secret };
   }
+  /**
+   * Answer a request, then tell a connector what it cannot know by itself: that
+   * it is older than this app, or that its claim named no session (B71).
+   */
   private async route(info: SessionInfo, input: unknown, authorize: () => void) {
+    const reply: Record<string, unknown> = await this.answer(info, input, authorize);
+    const parsed = agentEnvelope.safeParse(input);
+    if (!parsed.success) return reply;
+    const { client, session, operation } = parsed.data;
+    return {
+      ...reply,
+      ...(operation === "claim" && reply.ok && !session ? { noSession: true } : {}),
+      ...(!client || client.tools < toolsLevel
+        ? { outdated: true, hub: release, connector: client?.version ?? null }
+        : {}),
+    };
+  }
+  private async answer(info: SessionInfo, input: unknown, authorize: () => void) {
     const parsed = agentEnvelope.safeParse(input);
     const event: Activity = {
       id: randomUUID(),
@@ -261,7 +280,7 @@ export class Sessions {
     try {
       authorize();
       if (!parsed.success) return fail("invalid");
-      const { session, ...request } = parsed.data;
+      const { session, client: _client, ...request } = parsed.data;
       const { operation, payload, requestId } = request;
       // Sessions on one grant hold their own claims; the grant still authorizes (ADR 0043).
       const holder = session ? `${info.id}/${session}` : info.id;
