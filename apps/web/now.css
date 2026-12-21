@@ -55,6 +55,7 @@
 .now-table td small{display:block;color:#63716d;font-size:12px}
 .now-project{font-size:14px;font-weight:620;margin-right:6px}
 .now-state{white-space:nowrap}
+.now-state[data-state=review]{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:900px){.now-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"needs" "landed" "agents"}}
 @media(max-width:650px){
 .now nav span{display:inline}

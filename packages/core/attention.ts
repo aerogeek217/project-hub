@@ -21,9 +21,10 @@ export type OwnerRow = {
 
 /**
  * Reviews waiting on a person, open work handed to a person, and projects whose
- * revisit is due or overdue, oldest first within each kind. An agent task never
- * waits for the owner's review, but one handed to a person still asks a human
- * (B59).
+ * revisit is due or overdue, oldest first within each kind. A review with no
+ * reviewer waits on the owner; one an agent reviews, such as a coordinator, waits
+ * on nobody and is left out. An agent task never waits for the owner's review,
+ * but one handed to a person still asks a human (B59).
  */
 export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
   const reviews: OwnerRow[] = [];

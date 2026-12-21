@@ -4286,3 +4286,116 @@ test("an agent task in review waits on nobody, and a long roll-up wraps at 360 p
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
   await page.screenshot({ path: "test-results/control-narrow.png", fullPage: true });
 });
+
+test("an agent's review stays out of Needs you and shows quietly in Moving and In work (B58)", async ({
+  page,
+}) => {
+  const at = new Date(2026, 2, 14, 12);
+  const { synth: base, pending, make } = projectSynth(at);
+  const { iso, item, add } = b58Kit(at);
+  const named = (title: string) =>
+    base.history
+      .map((e) => (e.work as { item?: { id: string; title: string } } | undefined)?.item)
+      .find((i) => i?.title === title) as Record<string, unknown> & { id: string };
+  const builder = { kind: "Agent", name: "Builder" };
+  const coordinator = { kind: "Agent", name: "Coordinator" };
+  const asBuilder = { agent: "Builder", session: "s1" };
+  const lease = (minutes: number) => ({ client: "g1/s1", until: iso(minutes) });
+  // Builder sends Pick knobs (SY-6) to Coordinator, another agent, for review, and leaves a
+  // task of its own under Tune resonance with Coordinator too.
+  const knobs = named("Pick knobs");
+  let synth = add(
+    base,
+    { type: "claim", item: { ...knobs, stage: "Doing", worker: builder, lease: lease(10) } },
+    -40,
+    asBuilder,
+  );
+  synth = add(
+    synth,
+    {
+      type: "review",
+      item: { ...knobs, stage: "Review", worker: builder, reviewer: coordinator, lease: lease(20) },
+      note: "Ready for Coordinator",
+    },
+    -20,
+    asBuilder,
+  );
+  const calibrate = item("Calibrate", {
+    kind: "Subtask",
+    parent: named("Tune resonance").id,
+    creator: builder,
+    stage: "Review",
+    reviewer: coordinator,
+  });
+  synth = add(synth, { type: "create", item: calibrate }, -15, asBuilder);
+  await stubDesktop(page, at, [synth, make("Lamp")], pending);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+
+  // Needs you and its count leave the agent's reviews out.
+  const home = header(page).getByRole("link", { name: /^Now/ });
+  await expect(home).toHaveAccessibleName("Now, 3 need you");
+  const now = page.getByRole("region", { name: "Now", exact: true });
+  await expect(now.locator(".now-row")).toHaveCount(3);
+  await expect(now.getByRole("region", { name: "Needs you" })).not.toContainText("Pick knobs");
+  await expect(now.getByRole("region", { name: "Agents" }).locator(".now-states > div")).toHaveText(
+    ["Working1", "Waiting on you1", "Quiet0", "Claim lapsed0"],
+  );
+
+  // Moving lists the owner's work under review in plain words, never amber.
+  const moving = now.getByRole("region", { name: "Moving" });
+  await expect(moving.locator("tbody tr")).toHaveText([
+    /SY-2 Filter sweep.*Builder.*Waiting on you/s,
+    /SY-3 Tune resonance.*Builder.*0 of 2 agent tasks done.*Working/s,
+    /SY-6 Pick knobs.*Builder · session s1.*No agent tasks.*20 min ago.*In review by Coordinator/s,
+  ]);
+  const amber = "rgb(122, 70, 0)";
+  const review = moving.getByText("In review by Coordinator");
+  await expect(review).not.toHaveAttribute("data-tone", "wait");
+  await expect(review).not.toHaveCSS("color", amber);
+
+  // The project page: not in the strip, and In work says who reviews it, without amber.
+  await openFromNow(page, "Synth");
+  const d = view(page);
+  const strip = d.getByRole("region", { name: "3 need you here" });
+  await expect(strip).not.toContainText("Pick knobs");
+  const work = d.getByRole("region", { name: "In work" });
+  const row = work.locator(".inwork-row", { hasText: "Pick knobs" });
+  await expect(row).toHaveText(/SY-6 Pick knobs.*Builder \(agent\).*In review by Coordinator/s);
+  await expect(row.locator("[data-tone=wait]")).toHaveCount(0);
+  const map = d.getByRole("region", { name: "Areas" });
+  const chip = map.getByRole("button", { name: /Pick knobs/ });
+  await expect(chip).toContainText("In review by Coordinator");
+  await expect(chip.locator("[data-tone=wait]")).toHaveCount(0);
+
+  // Builder's own task under review stays hidden until Show agent work is on.
+  await expect(work).not.toContainText("Calibrate");
+  await work.getByRole("checkbox", { name: "Show agent work" }).check();
+  const tasks = work.getByRole("list", { name: "Tasks under Tune resonance" });
+  await expect(tasks.getByRole("listitem").filter({ hasText: "Calibrate" })).toContainText(
+    "In review by Coordinator",
+  );
+  await expect(tasks.locator("[data-tone=wait]")).toHaveCount(0);
+  await expect(home).toHaveAccessibleName("Now, 3 need you");
+
+  // Amber marks only what waits on a person.
+  const strays = await d.evaluate((root) =>
+    [...root.querySelectorAll("*")]
+      .filter((e) => {
+        const s = getComputedStyle(e);
+        const tinted = [s.color, s.backgroundColor].some(
+          (c) => c === "rgb(122, 70, 0)" || c === "rgb(253, 241, 223)",
+        );
+        return tinted && !e.closest("[data-tone=wait]");
+      })
+      .map((e) => e.outerHTML.slice(0, 80)),
+  );
+  expect(strays).toEqual([]);
+
+  // A long review line wraps on Now at 360 pixels.
+  await work.getByRole("checkbox", { name: "Show agent work" }).uncheck();
+  await home.click();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(moving.getByText("In review by Coordinator")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});

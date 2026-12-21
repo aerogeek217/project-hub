@@ -4,7 +4,7 @@ import type { DroppedNote } from "../contracts/context";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
-import { waiting } from "./focus";
+import { inAgentReview, reviewText, waiting } from "./focus";
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { author, holderSession } from "./index";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
@@ -210,9 +210,10 @@ export function needFilterCounts(
 }
 
 /** How a piece of work stands. Only waiting is amber. */
-export type WorkState = "waiting" | "working" | "quiet" | "lapsed" | "person";
+export type WorkState = "waiting" | "review" | "working" | "quiet" | "lapsed" | "person";
 export const stateWords: Record<WorkState, string> = {
   waiting: "Waiting on you",
+  review: "In review",
   working: "Working",
   quiet: "Quiet",
   lapsed: "Claim lapsed",
@@ -220,10 +221,12 @@ export const stateWords: Record<WorkState, string> = {
 };
 const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
 /**
- * Review waits on you. An agent with a live claim is working while it was
- * heard from in the last 10 minutes and quiet after that; its claim has lapsed
- * once the lease ends with the item still in Doing. A person in Doing holds it.
- * An agent's own `task` in Review waits on nobody: it is still the agent's work (B59).
+ * Review waits on you, unless an agent reviews it, such as a coordinator: then
+ * it is in review and waits on nobody. An agent with a live claim is working
+ * while it was heard from in the last 10 minutes and quiet after that; its
+ * claim has lapsed once the lease ends with the item still in Doing. A person
+ * in Doing holds it. An agent's own `task` in Review waits on nobody: it is
+ * still the agent's work (B59).
  */
 export function workState(
   item: Item,
@@ -233,6 +236,7 @@ export function workState(
 ): WorkState | null {
   if (item.stage === "Done" || item.suggestion === "dismissed") return null;
   if (!task && waiting(item)) return "waiting";
+  if (!task && inAgentReview(item)) return "review";
   if (item.stage !== "Doing" && !(task && item.stage === "Review")) return null;
   if (item.worker?.kind === "Agent") {
     if (!live(item, now)) return "lapsed";
@@ -254,22 +258,27 @@ export type MovingRow = {
   agent: string | null;
   session: string | null;
   state: AgentState;
-  /** A harness session's own words when its wait sets the state (ADR 0028). */
+  /**
+   * A harness session's own words when its wait sets the state (ADR 0028), else
+   * who a review waits on, or the agent reviewing it: "In review by Coordinator".
+   */
   text?: string;
   /** When the agent was last heard from on this work. */
   heard: string | null;
   /** Its agent tasks, rolled up (B59). */
   tasks: Rollup;
 };
-const statePriority: AgentState[] = ["waiting", "working", "quiet", "lapsed"];
+const statePriority: AgentState[] = ["waiting", "working", "quiet", "lapsed", "review"];
 /**
- * Work agents hold, the work itself or a task under it, with agent tasks rolled up.
- * The row takes the most active state among what agents hold: waiting, then
- * working, quiet and lapsed. Work in Review waits on you whoever holds its
- * tasks. A linked harness session that needs you makes its work wait too, and
- * a session that needs you on work no agent claims is a row of its own. Live
- * work always shows: under its top-level work, else its nearest open work,
- * else itself. Waiting first, then most recently heard.
+ * Work agents hold, the work itself or a task under it, with agent tasks rolled up,
+ * and the owner's work in an agent's review. The row takes the most active state
+ * among what agents hold: waiting, then working, quiet, lapsed and in review.
+ * Work in Review waits on you or the person named, whoever holds its tasks, and
+ * work an agent reviews, such as a coordinator, is in review by that agent and
+ * never waits. A linked harness session that needs you makes its work wait too,
+ * and a session that needs you on work no agent claims is a row of its own.
+ * Live work always shows: under its top-level work, else its nearest open
+ * work, else itself. Waiting first, then most recently heard.
  */
 export function moving(
   projects: Project[],
@@ -317,7 +326,23 @@ export function moving(
         .at(-1);
       const lease = lead?.item.lease;
       const key = f.keys.get(under.id);
-      const agent = lead?.item.worker?.name ?? wait?.name ?? null;
+      // The agent at work on it, else the agent reviewing it.
+      const agent =
+        (lead?.item.worker?.kind === "Agent"
+          ? lead.item.worker.name
+          : lead?.state === "review"
+            ? lead.item.reviewer?.name
+            : undefined) ??
+        wait?.name ??
+        null;
+      // The work's own Review sets its state, whoever works on the tasks under it.
+      const state: AgentState =
+        wait || waiting(under)
+          ? "waiting"
+          : inAgentReview(under)
+            ? "review"
+            : (lead?.state as AgentState);
+      const reviewed = under.stage === "Review" ? under : lead?.item;
       rows.push({
         project: p,
         item: under,
@@ -327,9 +352,13 @@ export function moving(
           (lead && lease && live(lead.item, now) ? holderSession(lease.client) : undefined) ??
           (lead ? f.heard.get(lead.item.id)?.session : undefined) ??
           null,
-        state: wait || waiting(under) ? "waiting" : (lead?.state as AgentState),
+        state,
         // The session's words, naming it when the row names an agent's claim instead.
-        ...(wait ? { text: wait.name === agent ? wait.text : `${wait.text} · ${wait.name}` } : {}),
+        ...(wait
+          ? { text: wait.name === agent ? wait.text : `${wait.text} · ${wait.name}` }
+          : (state === "waiting" || state === "review") && reviewed
+            ? { text: reviewText(reviewed) }
+            : {}),
         heard: heard ?? null,
         tasks: rollupOf(p, under),
       });
@@ -345,7 +374,7 @@ export function moving(
 
 /** Moving rows by state, for the Agents panel. */
 export function agentCounts(rows: MovingRow[]): Record<AgentState, number> {
-  const counts = { working: 0, waiting: 0, quiet: 0, lapsed: 0 };
+  const counts = { working: 0, waiting: 0, quiet: 0, lapsed: 0, review: 0 };
   for (const r of rows) counts[r.state]++;
   return counts;
 }

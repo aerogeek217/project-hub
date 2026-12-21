@@ -284,7 +284,7 @@ test("reviews, handoffs and due revisits reach the inbox oldest first (B34)", ()
   ]);
 });
 
-test("a review reaches the inbox whether its reviewer names a person, an agent or nobody (B58)", () => {
+test("a review reaches the inbox when its reviewer names a person or nobody, not an agent (B58)", () => {
   const at = new Date(2026, 2, 14, 9);
   const fields = { title: "Synth", status: "Active", key: "SY" };
   let p = project.parse({
@@ -320,9 +320,9 @@ test("a review reaches the inbox whether its reviewer names a person, an agent o
     step({ type: "review", id, note: `Ready ${i}` }, "g1", 20 + i);
   });
   const rows = ownerRows([p], new Date(2026, 2, 14, 18));
+  // SY-2 waits on its agent reviewer, Checker, so it is not the owner's to review.
   expect(rows.map((r) => [r.kind, r.key, r.requester, r.line])).toEqual([
     ["review", "SY-1", "Builder", "Ready 0"],
-    ["review", "SY-2", "Builder", "Ready 1"],
     ["review", "SY-3", "Builder", "Ready 2"],
   ]);
 });

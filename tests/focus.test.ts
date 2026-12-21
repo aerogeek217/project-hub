@@ -7,10 +7,12 @@ import {
   areaOf,
   bucket,
   focus,
+  inAgentReview,
   initials,
   otherArea,
   quickAdd,
   reviewerName,
+  reviewText,
   waiting,
 } from "../packages/core/focus";
 import { applyWork, workspace } from "../packages/core/work";
@@ -132,7 +134,7 @@ test("a claimed item shows its live holder, and a lapsed claim still shows the w
   expect(later?.current?.who?.name).toBe("Builder");
 });
 
-test("every item in Review waits on you unless a person is named, and only a person holds it (B58)", () => {
+test("Review waits on the person named or you, and an agent's review waits on nobody (B58)", () => {
   let { p, ids } = build();
   const reviews: Record<string, string> = {};
   for (const [name, reviewer] of [
@@ -160,18 +162,36 @@ test("every item in Review waits on you unless a person is named, and only a per
   }
   const { items } = workspace(p);
   const item = (id?: string) => items.get(id as string) as never;
+  // No reviewer waits on you, so nothing is lost; a person named waits on that person.
   expect(waiting(item(reviews.none))).toBe(true);
-  expect(waiting(item(reviews.agent))).toBe(true);
+  expect(reviewText(item(reviews.none))).toBe("Waiting on you");
   expect(reviewerName(item(reviews.none))).toBe("you");
-  expect(reviewerName(item(reviews.agent))).toBe("you");
-  expect(reviewerName(item(ids.tune))).toBe("Alex");
+  expect(waiting(item(ids.tune))).toBe(true);
+  expect(reviewText(item(ids.tune))).toBe("Waiting on Alex");
+  // An agent reviewer, such as a coordinator, is in review and waits on nobody.
+  expect(waiting(item(reviews.agent))).toBe(false);
+  expect(inAgentReview(item(reviews.agent))).toBe(true);
+  expect(reviewText(item(reviews.agent))).toBe("In review by Checker");
+  for (const id of [reviews.none, ids.tune, ids.bom]) expect(inAgentReview(item(id))).toBe(false);
   const f = focus(p, rank, now);
-  expect(f.waiting).toBe(3);
+  expect(f.waiting).toBe(2);
   const parts = f.areas[1];
   expect(parts?.current?.waiting).toBe(true);
   expect(parts?.current?.item.title).toBe("Review by none");
   // Nobody is named, so no avatar stands in for the owner.
   expect(parts?.current?.who).toBeNull();
+  // With only the agent's review in work, the area waits on nobody.
+  p = run(p, {
+    type: "edit",
+    id: reviews.none as string,
+    fields: { kind: "Issue", title: "Review by none", parent: ids.parts, stage: "Done" },
+  }).p;
+  const after = focus(p, rank, now);
+  expect(after.waiting).toBe(1);
+  expect(after.areas[1]?.current).toMatchObject({
+    item: { id: reviews.agent },
+    waiting: false,
+  });
 });
 
 test("initials use two words or the first two letters", () => {

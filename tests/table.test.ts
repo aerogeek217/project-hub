@@ -118,7 +118,7 @@ test("each Needs attention reason is named and views keep the right rows (B32)",
   expect(sortRows(rows, "project", false)[0]?.project.title).toBe("Agent work");
 });
 
-test("a review with no reviewer, or an agent reviewer, counts as waiting (B58)", () => {
+test("a review with no reviewer counts as waiting, and an agent's review does not (B58)", () => {
   let p = fixture("Review box", { nextAction: "x" });
   p = create(p, { title: "Unnamed", stage: "Review" });
   p = create(p, {
@@ -127,7 +127,15 @@ test("a review with no reviewer, or an agent reviewer, counts as waiting (B58)",
     reviewer: { kind: "Agent", name: "Checker" },
   });
   p = create(p, { title: "Still to do" });
-  expect(portfolioRow(p, ctx)).toMatchObject({ waiting: 2, open: 3, attention: ["waiting"] });
+  expect(portfolioRow(p, ctx)).toMatchObject({ waiting: 1, open: 3, attention: ["waiting"] });
+  // An agent's review alone is no reason for the owner's attention.
+  let q = fixture("Agent review box", { nextAction: "x" });
+  q = create(q, {
+    title: "By coordinator",
+    stage: "Review",
+    reviewer: { kind: "Agent", name: "Coordinator" },
+  });
+  expect(portfolioRow(q, ctx)).toMatchObject({ waiting: 0, open: 1, attention: [] });
 });
 
 test("saved views keep definition IDs and drop retired ones visibly (B32)", () => {

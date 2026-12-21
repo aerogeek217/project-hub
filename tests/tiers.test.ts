@@ -344,6 +344,36 @@ test("an agent task in Review says In review, never amber (B59)", () => {
   expect(stageText(b.item(ids.sketch), f.items, undefined, true)).toBe("Done");
 });
 
+test("an agent task in an agent's review stays hidden until Show agent work is on (B58, B59)", () => {
+  const { b, ids } = synth();
+  // Builder hands its task in Review to Coordinator, another agent, to review.
+  b.edit(ids.check, { reviewer: agent("Coordinator") }, { ...builder, min: -1 });
+  const { p } = b;
+  const f = facts(p);
+  const check = b.item(ids.check);
+  expect(check.stage).toBe("Review");
+  // Hidden: Needs you, Moving and In work list only the owner's work, which waits on nobody.
+  const needs = needsYou({ projects: [p], now: ms(0) });
+  expect(needs.map((r) => [r.kind, r.title])).toEqual([["handoff", "Solder"]]);
+  expect(moving([p], ms(0)).map((r) => [r.item.title, r.state, r.text])).toEqual([
+    ["Tune resonance", "working", undefined],
+  ]);
+  const work = inWork(p, focus(p, rank, at(0)).areas, ms(0));
+  expect(work.map((r) => [r.item.title, r.text, r.wait])).toEqual([
+    ["Tune resonance", "Working", false],
+  ]);
+  const off = controlRoom([p], new Map(), 0, ms(0)).find((l) => l.name === "Builder");
+  expect(off?.running.map((i) => i.title)).toEqual(["Tune resonance"]);
+  // Shown: the task says who reviews it, in plain text, and waits on nobody.
+  expect(work[0]?.tasks.map((t) => t.title)).toContain("Check");
+  expect(chipState(check, f.items, undefined, true)).toBe("inWork");
+  expect(stageText(check, f.items, undefined, true)).toBe("In review by Coordinator");
+  const on = controlRoom([p], new Map(), 0, ms(0), { agentWork: true });
+  const lane = on.find((l) => l.name === "Builder");
+  expect(lane?.running.map((i) => i.title)).toContain("Check");
+  expect(lane?.waiting).toBe(0);
+});
+
 test("a session or claim on an agent task shows on the owner's work (B59)", () => {
   const { b, ids } = synth();
   const { p } = b;

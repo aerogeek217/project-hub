@@ -64,16 +64,32 @@ export function bucket(item: Item): Bucket {
 }
 
 /**
- * Something waits on a person: every item in Review, whoever sent it there and
- * whether or not its reviewer field names anyone (B58).
+ * Something waits on a person: an item in Review whose reviewer is a person or
+ * nobody, whoever sent it there, so a review with no reviewer still reaches the
+ * owner (B58). An agent reviewer waits on nobody: see `inAgentReview`.
  */
 export function waiting(item: Item) {
-  return item.stage === "Review";
+  return item.stage === "Review" && item.reviewer?.kind !== "Agent";
 }
 
-/** Who a Review item waits on: the person its reviewer field names, else you. */
+/**
+ * In Review with an agent as reviewer, such as a coordinator: kept out of Needs
+ * you and its counts, and never amber.
+ */
+export function inAgentReview(item: Item) {
+  return item.stage === "Review" && item.reviewer?.kind === "Agent";
+}
+
+/** Who a waiting item waits on: the person its reviewer field names, else you. */
 export function reviewerName(item: Item) {
   return item.reviewer?.kind === "Human" ? item.reviewer.name : "you";
+}
+
+/** A Review item in words: "In review by <agent>" for an agent's review, else who it waits on. */
+export function reviewText(item: Item) {
+  return item.reviewer?.kind === "Agent"
+    ? `In review by ${item.reviewer.name}`
+    : `Waiting on ${reviewerName(item)}`;
 }
 
 /** Topmost epic ancestor, or the item itself when it is a top-level epic. */
@@ -116,7 +132,7 @@ function holder(
     return { item: sessionItem, who: asAgent(session), waiting: true, session };
   const active = list.filter((i) => bucket(i) === "inWork");
   const review = active.find(waiting);
-  // Only a named person is shown as the holder; an agent reviewer is not who it waits on.
+  // Only a named person is shown as the holder; with no reviewer, nobody stands in for you.
   if (review)
     return {
       item: review,

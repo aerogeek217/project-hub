@@ -4,7 +4,8 @@ import type { DroppedNote } from "../packages/contracts/context";
 import type { PendingRequest } from "../packages/contracts/inbox";
 import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
 import { ownerRows } from "../packages/core/attention";
-import { fieldsOf } from "../packages/core/control";
+import { contextPages } from "../packages/core/context";
+import { controlRoom, fieldsOf } from "../packages/core/control";
 import { focus } from "../packages/core/focus";
 import type { SessionRow } from "../packages/core/harness";
 import {
@@ -21,6 +22,7 @@ import {
 } from "../packages/core/now";
 import { areaRows, chipState, inWork, madeBy, stageText } from "../packages/core/project";
 import { facts, isTop, shownUnder, tasksOf } from "../packages/core/rollup";
+import { portfolioRow } from "../packages/core/table";
 import { applyWork, workspace } from "../packages/core/work";
 
 /* Synthetic projects, requests and sessions only (B58). */
@@ -119,13 +121,14 @@ const note = (projectId: string, minutes: number): DroppedNote => ({
   receivedAt: ms(minutes),
 });
 
-test("needs you lists every kind in its order, oldest first, and widens Review (B58)", () => {
+test("needs you lists every kind in its order, oldest first, and widens Review to no reviewer (B58)", () => {
   const synth = new Build("Synth");
   const human = synth.add({ title: "Named review" }, { min: -50 });
   const bare = synth.add({ title: "Agent review" }, { min: -49 });
   const byAgent = synth.add({ title: "Agent reviewer" }, { min: -48 });
   const builder = { client: "g1/s1", by: "Builder" };
-  // One review names a person, one names nobody and one names an agent: all three wait on you.
+  // One review names a person and one names nobody: both wait on you. One names an agent
+  // to review it, so it waits on nobody and stays out.
   for (const [id, min, reviewer] of [
     [bare, -40, null],
     [human, -30, person("Alex")],
@@ -167,7 +170,6 @@ test("needs you lists every kind in its order, oldest first, and widens Review (
     ["session", "asking", undefined, "Lamp", "Claude Code", "Allow this command?"],
     ["review", "Agent review", "SY-2", "Synth", "Builder", "Ready -40"],
     ["review", "Named review", "SY-1", "Synth", "Builder", "Ready -30"],
-    ["review", "Agent reviewer", "SY-3", "Synth", "Builder", "Ready -20"],
     ["triage", "Try a ladder filter", "SY-4", "Synth", "Planner", "Warmer sound"],
     ["note", "note.md", undefined, "Lamp", "Author unverified", "Left a note"],
     ["handoff", "Wire", "LA-1", "Lamp", "Planner", "Needs a soldering iron"],
@@ -181,14 +183,7 @@ test("needs you lists every kind in its order, oldest first, and widens Review (
   expect(rows.find((r) => r.title === "Named review")?.id).toBe(`${synth.p.id}:${human}`);
   // Without the bridge, the catalog alone still gives reviews, triage, handoffs and revisits.
   const plain = needsYou({ projects, now: ms(0) });
-  expect(plain.map((r) => r.kind)).toEqual([
-    "review",
-    "review",
-    "review",
-    "triage",
-    "handoff",
-    "revisit",
-  ]);
+  expect(plain.map((r) => r.kind)).toEqual(["review", "review", "triage", "handoff", "revisit"]);
   // Rows the request page already has are used as they are.
   expect(needsYou({ projects, now: ms(0), owner: ownerRows([lamp.p], at(0)) })).toHaveLength(3);
 });
@@ -295,7 +290,7 @@ test("moving rolls agent tasks up into top-level work, waiting first, with agent
     ["SY-7", "Pick knobs", "Builder", "s1", "quiet", none],
   ]);
   expect(rows[1]?.heard).toBe(at(0).toISOString());
-  expect(agentCounts(rows)).toEqual({ working: 1, waiting: 1, quiet: 1, lapsed: 0 });
+  expect(agentCounts(rows)).toEqual({ working: 1, waiting: 1, quiet: 1, lapsed: 0, review: 0 });
   // An hour later both claims have lapsed; the review still waits.
   const later = moving([b.p], ms(60));
   expect(later.map((r) => r.state)).toEqual(["waiting", "lapsed", "lapsed"]);
@@ -410,7 +405,7 @@ test("project lines give progress, needs, agents and the next item or revisit (B
     ["Shelved synth", false, "0/1", 0, { kind: "revisit", date: "2026-05-01", due: false }],
     ["Text only", false, "0/0", 0, { kind: "action", text: "Call the shop" }],
   ]);
-  expect(lines[0]?.agents).toEqual({ working: 1, waiting: 0, quiet: 0, lapsed: 0 });
+  expect(lines[0]?.agents).toEqual({ working: 1, waiting: 0, quiet: 0, lapsed: 0, review: 0 });
 });
 
 test("the summary is one plain sentence (B58)", () => {
@@ -628,6 +623,93 @@ test("a chip says what In work and Moving say of the same work (B58)", () => {
   expect(moving([b.p], ms(3)).map((r) => [r.item.title, r.state])).toEqual([
     ["Tune resonance", "waiting"],
   ]);
+});
+
+test("an agent's review stays out of Needs you and shows quietly in Moving and In work (B58)", () => {
+  const b = new Build("Synth");
+  const builder = { client: "g1/s1", by: "Builder" };
+  const sound = b.add({ kind: "Epic", title: "Sound" });
+  const sweep = b.add({ title: "Filter sweep", parent: sound });
+  const jack = b.add({ title: "Wire jack", parent: sound });
+  const knobs = b.add({ title: "Pick knobs", parent: sound });
+  const paint = b.add({ title: "Paint case" });
+  // Builder sends one issue to Coordinator, an agent, and one each to nobody and to Alex.
+  for (const [id, min, reviewer] of [
+    [sweep, -30, agent("Coordinator")],
+    [jack, -20, null],
+    [knobs, -10, person("Alex")],
+  ] as const) {
+    b.run({ type: "claim", id, worker: agent("Builder") }, { ...builder, min });
+    if (reviewer) b.edit(id, { reviewer }, { ...builder, min });
+    b.run({ type: "review", id, note: `Ready ${min}` }, { ...builder, min: min + 1 });
+  }
+  // The owner hands a fifth to Coordinator for review with nobody as its worker.
+  b.edit(paint, { stage: "Review", reviewer: agent("Coordinator") }, { min: -5 });
+  const projects = [b.p];
+
+  // Needs you, its count and the project's own count list only what waits on a person.
+  const needs = needsYou({ projects, now: ms(0) });
+  expect(needs.map((r) => [r.kind, r.title])).toEqual([
+    ["review", "Wire jack"],
+    ["review", "Pick knobs"],
+  ]);
+  const rows = moving(projects, ms(0));
+  const lines = projectLines(projects, {
+    now: at(0),
+    rank,
+    completed: () => false,
+    needs,
+    moving: rows,
+  });
+  expect(lines[0]?.needs).toBe(2);
+  expect(portfolioRow(b.p, { now: at(0), rank })).toMatchObject({ waiting: 2 });
+
+  // Moving: the agent's reviews are rows in words, never waiting, and never lapse.
+  expect(rows.map((r) => [r.item.title, r.agent, r.state, r.text])).toEqual([
+    ["Pick knobs", "Builder", "waiting", "Waiting on Alex"],
+    ["Wire jack", "Builder", "waiting", "Waiting on you"],
+    ["Paint case", "Coordinator", "review", "In review by Coordinator"],
+    ["Filter sweep", "Builder", "review", "In review by Coordinator"],
+  ]);
+  expect(agentCounts(rows)).toEqual({ working: 0, waiting: 2, quiet: 0, lapsed: 0, review: 2 });
+  expect(workState(b.item(sweep), undefined, ms(600))).toBe("review");
+  expect(moving(projects, ms(600)).filter((r) => r.state === "review")).toHaveLength(2);
+
+  // In work and the chips say the same, and only what waits on a person is amber.
+  const data = focus(b.p, rank, at(0));
+  const work = inWork(b.p, data.areas, ms(0));
+  expect(work.map((r) => [r.item.title, r.who, r.text, r.wait])).toEqual([
+    ["Pick knobs", "Builder", "Waiting on Alex", true],
+    ["Wire jack", "Builder", "Waiting on you", true],
+    ["Paint case", "Coordinator", "In review by Coordinator", false],
+    ["Filter sweep", "Builder", "In review by Coordinator", false],
+  ]);
+  const { items } = workspace(b.p);
+  const held = new Map(work.map((r) => [r.item.id, { wait: r.wait, text: r.text }]));
+  expect(
+    areaRows(data.areas, items, held)[0]?.chips.map((c) => [
+      c.item.title,
+      c.state,
+      stageText(c.item, items, c.held),
+    ]),
+  ).toEqual([
+    ["Wire jack", "waiting", "Waiting on you"],
+    ["Pick knobs", "waiting", "Waiting on Alex"],
+    ["Filter sweep", "inWork", "In review by Coordinator"],
+  ]);
+  expect(chipState(b.item(sweep), items)).toBe("inWork");
+  expect(stageText(b.item(sweep), items)).toBe("In review by Coordinator");
+  expect(data.waiting).toBe(2);
+
+  // The control room's Waiting on you and the context folder's NOW.md leave it out too.
+  const lane = controlRoom(projects, new Map(), 0, ms(0)).find((l) => l.name === "Builder");
+  expect(lane?.waiting).toBe(2);
+  const page = contextPages(projects, { now: at(0) }).get("NOW.md") ?? "";
+  const waits = page.split("## Waiting on the owner")[1]?.split("\n## ")[0] ?? "";
+  expect(waits).toContain("Wire jack");
+  expect(waits).toContain("Pick knobs");
+  expect(waits).not.toContain("Filter sweep");
+  expect(waits).not.toContain("Paint case");
 });
 
 test("facts survive a reload of the same project and are rebuilt when its history changes (B58)", () => {

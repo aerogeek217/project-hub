@@ -9,10 +9,11 @@ import {
   buckets,
   type Focus as FocusData,
   focus,
+  inAgentReview,
   initials,
   quickAdd,
   reorder,
-  reviewerName,
+  reviewText,
   waiting,
 } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
@@ -71,7 +72,9 @@ export function status(area: Area) {
       text: `${c.session.text} · ${c.session.name}`,
       tone: c.waiting ? ("wait" as const) : "",
     };
-  if (c?.waiting) return { text: `Waiting on ${reviewerName(c.item)}`, tone: "wait" as const };
+  if (c?.waiting) return { text: reviewText(c.item), tone: "wait" as const };
+  // An agent's review, such as a coordinator's, waits on nobody: plain text, never amber.
+  if (c && inAgentReview(c.item)) return { text: reviewText(c.item), tone: "" };
   if (c?.who)
     return { text: `${c.who.kind === "Agent" ? "Working" : "Claimed"} · ${c.who.name}`, tone: "" };
   const parts = [
@@ -307,9 +310,10 @@ function ItemRow({
       <span>{item.title}</span>
       {wait && (
         <small className="tile-status wait" data-tone="wait">
-          Waiting on {reviewerName(item)}
+          {reviewText(item)}
         </small>
       )}
+      {inAgentReview(item) && <small className="tile-status">{reviewText(item)}</small>}
       {blocked && <small className="tile-status blocked">Blocked</small>}
       <Avatar
         who={

@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
-import { bucket, counted } from "./focus";
+import { bucket, counted, inAgentReview } from "./focus";
 import { itemKeys } from "./keys";
 import { agentTasks, ownerOf, perProject } from "./tiers";
 import { blockedBy, workspace } from "./work";
@@ -35,7 +35,10 @@ export type Facts = {
    * that wrote it; and the agent Hub recorded for the create, if any.
    */
   created: Map<string, { at: string; by: string | null; agent?: string }>;
-  /** Open work an agent holds as its worker in Doing or Review, its own tasks included. */
+  /**
+   * Open work an agent holds as its worker in Doing or Review, its own tasks
+   * included, and open work in an agent's review, whoever did it.
+   */
   held: Item[];
   /** Open agent ideas waiting for the owner to accept or dismiss (ADR 0027). */
   ideas: Item[];
@@ -105,8 +108,8 @@ export const facts = perProject((p): Facts => {
     if (item.suggestion === "open" && open) ideas.push(item);
     if (
       open &&
-      item.worker?.kind === "Agent" &&
-      (item.stage === "Doing" || item.stage === "Review")
+      ((item.worker?.kind === "Agent" && (item.stage === "Doing" || item.stage === "Review")) ||
+        inAgentReview(item))
     )
       held.push(item);
     if (isTop(item, items, agent) && bucket(item) !== "ideas") {

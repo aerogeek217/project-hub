@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
-import { type Area, bucket, counted, reviewerName, waiting } from "./focus";
+import { type Area, bucket, counted, inAgentReview, reviewText, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { moving, stateWords } from "./now";
 import { facts, isTop, type Rollup, rollUp, shownUnder, tasksOf } from "./rollup";
@@ -22,6 +22,7 @@ export type Held = Pick<InWorkRow, "wait" | "text">;
  * Waiting on someone first, then blocked, then the stage the work is in. Work
  * that In work lists, held by an agent, a harness session or a person, takes
  * that row's state: amber when the row is, and in work even while still To do.
+ * Work in an agent's review, such as a coordinator's, is in work, never waiting.
  */
 export function chipState(
   item: Item,
@@ -32,20 +33,22 @@ export function chipState(
   // An agent's own task in Review waits on nobody: it is still the agent's work (B59).
   if ((waiting(item) && !task) || held?.wait) return "waiting";
   if (blockedBy(item, items).length) return "blocked";
-  return item.stage === "Doing" || waiting(item) || held ? "inWork" : "todo";
+  return item.stage === "Doing" || item.stage === "Review" || held ? "inWork" : "todo";
 }
 
 /**
  * Who a waiting item waits on, or the stage in words; In work's words for held
- * work. Done work says Done; an agent task (`task`) in Review says In review.
+ * work. Done work says Done; work in an agent's review says In review by that
+ * agent, and any other agent task (`task`) in Review says In review.
  */
 export function stageText(item: Item, items: Map<string, Item>, held?: Held, task = false) {
   if (item.stage === "Done") return "Done";
   const state = chipState(item, items, held, task);
   if (held && state !== "blocked") return held.text;
-  if (state === "inWork" && task && waiting(item)) return "In review";
+  if (state === "inWork" && item.stage === "Review")
+    return inAgentReview(item) ? reviewText(item) : "In review";
   return state === "waiting"
-    ? `Waiting on ${reviewerName(item)}`
+    ? reviewText(item)
     : { inWork: "In work", blocked: "Blocked", todo: "To do" }[state];
 }
 
@@ -169,7 +172,7 @@ export function inWork(
       who: holder?.name ?? null,
       agent: holder?.kind === "Agent",
       session: null,
-      text: waiting(item) ? `Waiting on ${reviewerName(item)}` : "In work",
+      text: item.stage === "Review" ? reviewText(item) : "In work",
       wait: waiting(item),
       heard: f.heard.get(item.id)?.at ?? null,
     });
