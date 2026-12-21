@@ -4,10 +4,13 @@ import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import { itemKeys } from "../../packages/core/keys";
+import { agentMark } from "../../packages/core/project";
+import { rollupOf, rollupWords } from "../../packages/core/rollup";
 import { blockedBy, localDay, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { Inspector } from "./Inspector";
 import { Config, Mark, Options } from "./Settings";
+import { AgentWorkSwitch } from "./Shell";
 import { WorkForm } from "./WorkForm";
 import { messages } from "./Workspace";
 
@@ -18,11 +21,16 @@ export function Issues({
   projects,
   refresh,
   open,
+  agentWork,
+  showAgentWork,
   crumbs,
 }: {
   projects: Project[];
   refresh: (ps: Project[]) => void;
   open: (p: Project) => void;
+  /** Agent tasks are listed only with Show agent work on; the owner's work shows their roll-up (B59). */
+  agentWork: boolean;
+  showAgentWork: (shown: boolean) => void;
   crumbs: ReactNode;
 }) {
   const prefs = useContext(Config);
@@ -67,6 +75,8 @@ export function Issues({
           p,
           i,
           key: keys.get(i.id) ?? "",
+          agent: agentMark(p, i),
+          rollup: rollupWords(rollupOf(p, i)),
           priority: i.priority ?? p.priority,
           stage: i.stageId ?? i.stage,
           kind: i.kindId ?? i.kind,
@@ -84,7 +94,8 @@ export function Issues({
   const f = filters;
   const rows = all
     .filter(
-      ({ p, i, key, priority, stage, kind, blocked }) =>
+      ({ p, i, key, priority, stage, kind, blocked, agent }) =>
+        (agentWork || !agent) &&
         (!f.project || f.project === p.id) &&
         (!f.stage || f.stage === stage) &&
         (!f.priority || f.priority === priority) &&
@@ -296,6 +307,7 @@ export function Issues({
                   </button>
                 ))}
               </div>
+              <AgentWorkSwitch shown={agentWork} show={showAgentWork} />
               <label className="gate">
                 Sort
                 <select value={f.sort} onChange={(e) => set({ ...f, sort: e.target.value })}>
@@ -339,7 +351,7 @@ export function Issues({
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.slice(0, limit).map(({ p, i, key, stage, priority, kind, blocked }) => (
+                    {rows.slice(0, limit).map(({ p, i, key, stage, priority, kind, ...r }) => (
                       <tr key={p.id + i.id}>
                         <td>
                           <button
@@ -352,7 +364,8 @@ export function Issues({
                           <small>
                             <span className="key">{key}</span> ·{" "}
                             <Mark rows={prefs.kinds} id={kind} />
-                            {blocked && " · Blocked"}
+                            {r.blocked && " · Blocked"}
+                            {(r.agent ?? r.rollup) && ` · ${r.agent ?? r.rollup}`}
                           </small>
                         </td>
                         <td>

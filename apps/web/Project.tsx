@@ -8,15 +8,16 @@ import { itemKeys } from "../../packages/core/keys";
 import { type NeedRow, needWords } from "../../packages/core/now";
 import {
   type AreaRow,
+  agentMark,
   areaRows,
   chipState,
   type Held,
   type InWorkRow,
   inWork,
-  madeBy,
+  ownerTasksOf,
   stageText,
 } from "../../packages/core/project";
-import { facts, tasksOf } from "../../packages/core/rollup";
+import { facts, rollUp, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { openWork } from "../../packages/core/shell";
 import { issueStandard } from "../../packages/core/standard";
 import { blockedBy, workspace } from "../../packages/core/work";
@@ -34,7 +35,14 @@ import { ago } from "./Now";
 import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
 import { Config, Mark } from "./Settings";
-import { type Crumb, Crumbs, type Navigation, type Page, type ProjectView } from "./Shell";
+import {
+  AgentWorkSwitch,
+  type Crumb,
+  Crumbs,
+  type Navigation,
+  type Page,
+  type ProjectView,
+} from "./Shell";
 import { Shortcuts } from "./Shortcuts";
 import { Workspace } from "./Workspace";
 
@@ -122,6 +130,8 @@ export function ProjectPage({
         project={project}
         initial="Work"
         selected={page.item}
+        agentWork={agentWork}
+        showAgentWork={showAgentWork}
         update={update}
       />
     );
@@ -366,6 +376,7 @@ function Overview({
                 keys={keys}
                 area={areaTitle.get(chosenItem.id) ?? null}
                 held={held}
+                agentWork={agentWork}
                 close={clear}
                 open={openItem}
               />
@@ -482,7 +493,11 @@ function AreaLine({
   );
 }
 
-/** The chosen chip: its stage, description, tasks and blockers, with a way into All work. */
+/**
+ * The chosen chip: its stage, description, tasks and blockers, with a way into
+ * All work. Its tasks are the owner's own subtasks, then its agent tasks with
+ * Show agent work on; the roll-up of its agent tasks shows either way (B59).
+ */
 function WorkDetail({
   project,
   item,
@@ -490,6 +505,7 @@ function WorkDetail({
   keys,
   area,
   held,
+  agentWork,
   close,
   open,
 }: {
@@ -500,12 +516,16 @@ function WorkDetail({
   area: string | null;
   /** In work by item, so the detail says what In work says. */
   held: Map<string, Held>;
+  agentWork: boolean;
   close: () => void;
   open: (id: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
-  const tasks = tasksOf(project, item);
+  const own = ownerTasksOf(project, item);
+  const agents = tasksOf(project, item);
+  const rollup = rollupWords(rollUp(agents, items));
+  const tasks = agentWork ? [...own, ...agents] : own;
   const blockers = blockedBy(item, items).flatMap((id) => items.get(id) ?? []);
   const holder = item.worker ?? item.assignee;
   const line = (i: Item) => (
@@ -513,6 +533,7 @@ function WorkDetail({
       <span className="item-row">
         <small className="key">{keys.get(i.id)}</small>
         <span>{i.title}</span>
+        {agentMark(project, i) && <small className="agent-mark">{agentMark(project, i)}</small>}
         <small
           className="tile-status"
           data-tone={
@@ -557,10 +578,13 @@ function WorkDetail({
         <p className="quiet">No description yet.</p>
       )}
       <h4>Tasks</h4>
+      {rollup && <p className="work-rollup">{rollup}</p>}
       {tasks.length ? (
-        <ul className="item-rows">{tasks.map(line)}</ul>
+        <ul className="item-rows" aria-label={`Tasks under ${item.title}`}>
+          {tasks.map(line)}
+        </ul>
       ) : (
-        <p className="quiet">No tasks.</p>
+        !rollup && <p className="quiet">No tasks.</p>
       )}
       {blockers.length > 0 && (
         <>
@@ -606,14 +630,7 @@ function InWork({
     <section className="project-inwork" aria-labelledby="project-inwork">
       <div className="section-head">
         <h2 id="project-inwork">In work</h2>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={agentWork}
-            onChange={(e) => showAgentWork(e.target.checked)}
-          />
-          Show agent work
-        </label>
+        <AgentWorkSwitch shown={agentWork} show={showAgentWork} />
       </div>
       {rows.length ? (
         <ul className="inwork-rows">
@@ -643,7 +660,7 @@ function InWork({
                         <span style={{ width: `${(r.done / total) * 100}%` }} />
                       </span>
                     )}
-                    <small>{total ? `${r.done} of ${total} tasks done` : "No tasks"}</small>
+                    <small>{rollupWords(r.rollup) ?? "No agent tasks"}</small>
                   </span>
                   <small className="inwork-heard">
                     {r.heard ? `Heard ${ago(Date.parse(r.heard), now)}` : ""}
@@ -658,7 +675,7 @@ function InWork({
                       <li key={t.id}>
                         <span className="key">{keys.get(t.id)}</span>{" "}
                         <span className="agent-task">{t.title}</span>{" "}
-                        <small>made by {madeBy(project, t)}</small>{" "}
+                        <small className="agent-mark">{agentMark(project, t)}</small>{" "}
                         <small
                           data-tone={
                             t.stage !== "Done" && chipState(t, items) === "waiting"

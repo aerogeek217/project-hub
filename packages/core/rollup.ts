@@ -155,6 +155,11 @@ export type Rollup = { done: number; inWork: number; blocked: number; toDo: numb
 export function rollupOf(p: Project, item: Item): Rollup {
   return rollUp(tasksOf(p, item), facts(p).items);
 }
+/** A roll-up in words, "2 of 5 agent tasks done, 1 blocked"; null with no agent tasks (B59). */
+export function rollupWords(r: Rollup) {
+  if (!r.total) return null;
+  return `${r.done} of ${r.total} agent tasks done${r.blocked ? `, ${r.blocked} blocked` : ""}`;
+}
 /** Count tasks as a roll-up; `items` is every item, so a hidden prerequisite still blocks. */
 export function rollUp(tasks: Item[], items: Map<string, Item>): Rollup {
   const r: Rollup = { done: 0, inWork: 0, blocked: 0, toDo: 0, total: 0 };

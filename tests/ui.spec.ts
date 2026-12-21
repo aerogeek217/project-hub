@@ -3747,9 +3747,9 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
   ]);
   const moving = now.getByRole("region", { name: "Moving" });
   await expect(moving.locator("tbody tr")).toHaveText([
-    /SY-1 Filter sweep.*Synth.*Builder · session s1.*No tasks.*10 min ago.*Waiting on you/s,
-    /SY-2 Tune resonance.*Synth.*Builder · session s1.*0 of 1 done.*3 min ago.*Working/s,
-    /SY-4 Wire jack.*Synth.*Planner.*No tasks.*2 h ago.*Claim lapsed/s,
+    /SY-1 Filter sweep.*Synth.*Builder · session s1.*No agent tasks.*10 min ago.*Waiting on you/s,
+    /SY-2 Tune resonance.*Synth.*Builder · session s1.*0 of 1 agent tasks done.*3 min ago.*Working/s,
+    /SY-4 Wire jack.*Synth.*Planner.*No agent tasks.*2 h ago.*Claim lapsed/s,
   ]);
   const amber = "rgb(122, 70, 0)";
   await expect(moving.getByText("Waiting on you")).toHaveCSS("color", amber);
@@ -3802,10 +3802,12 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
   await page.screenshot({ path: "test-results/now-narrow.png", fullPage: true });
 });
 
-test("the project page shows what needs you here, its areas, what is in work and more (B58)", async ({
-  page,
-}) => {
-  const at = new Date(2026, 2, 14, 12);
+/**
+ * Synth for the project page (B58, B59): an agent review, the owner's issue Tune resonance with the
+ * owner's own subtask Log readings and Builder's task Measure, blocked and planned work, a person's
+ * work, an agent idea, an idea of the owner's and finished work; and one held request.
+ */
+function projectSynth(at: Date) {
   const { iso, make, item, add } = b58Kit(at);
   const builder = { kind: "Agent", name: "Builder" };
   const asBuilder = { agent: "Builder", session: "s1" };
@@ -3867,6 +3869,14 @@ test("the project page shows what needs you here, its areas, what is in work and
       confirming: false,
     },
   ];
+  return { synth, pending, make };
+}
+
+test("the project page shows what needs you here, its areas, what is in work and more (B58)", async ({
+  page,
+}) => {
+  const at = new Date(2026, 2, 14, 12);
+  const { synth, pending, make } = projectSynth(at);
   await stubDesktop(page, at, [synth, make("Lamp")], pending);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
@@ -3947,9 +3957,9 @@ test("the project page shows what needs you here, its areas, what is in work and
   // In work: agent and owner work with who holds it, tasks, last heard and state.
   const work = d.getByRole("region", { name: "In work" });
   await expect(work.locator(".inwork-row")).toHaveText([
-    /SY-2 Filter sweep.*Sound.*Builder \(agent\).*session s1.*No tasks.*Heard 10 min ago.*Waiting on you/s,
-    /SY-3 Tune resonance.*Sound.*Builder \(agent\).*session s1.*0 of 1 tasks done.*Heard 3 min ago.*Working/s,
-    /SY-7 Paint case.*Other.*Sam.*No tasks.*In work/s,
+    /SY-2 Filter sweep.*Sound.*Builder \(agent\).*session s1.*No agent tasks.*Heard 10 min ago.*Waiting on you/s,
+    /SY-3 Tune resonance.*Sound.*Builder \(agent\).*session s1.*0 of 1 agent tasks done.*Heard 3 min ago.*Working/s,
+    /SY-7 Paint case.*Other.*Sam.*No agent tasks.*In work/s,
   ]);
   // Show agent work is off by default and stays as set for the session.
   const toggle = work.getByRole("checkbox", { name: "Show agent work" });
@@ -3958,7 +3968,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   await toggle.check();
   await expect(
     work.getByRole("list", { name: "Tasks under Tune resonance" }).locator("li"),
-  ).toHaveText([/SY-10.*Measure.*made by Builder.*In work/]);
+  ).toHaveText([/SY-10.*Measure.*Agent task · Builder.*In work/]);
   // Log readings is the owner's own subtask, not an agent task (B59).
   await expect(work).not.toContainText("Log readings");
   await d.getByRole("button", { name: "Back", exact: true }).click();
@@ -4022,4 +4032,193 @@ test("the project page shows what needs you here, its areas, what is in work and
   await page.screenshot({ path: "test-results/project-narrow.png", fullPage: true });
   await page.keyboard.press("Escape");
   await expect(d).toHaveAccessibleName("Now");
+});
+
+test("Show agent work reveals agent tasks in every view and changes no count (B59)", async ({
+  page,
+}) => {
+  const at = new Date(2026, 2, 14, 12);
+  // Measure (SY-10) is Builder's task under Tune resonance (SY-3); Log readings (SY-4) is the owner's.
+  const { synth, pending, make } = projectSynth(at);
+  await stubDesktop(page, at, [synth, make("Lamp")], pending);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  const home = header(page).getByRole("link", { name: /^Now/ });
+  await expect(home).toHaveAccessibleName("Now, 3 need you");
+  const synthRow = page.getByRole("region", { name: "Projects" }).locator("tbody tr", {
+    hasText: "Synth",
+  });
+  const projectsRow = await synthRow.textContent();
+  // Now never lists agent tasks: Moving counts them on the owner's issue.
+  await expect(
+    page.getByRole("region", { name: "Moving" }).locator("tbody tr", { hasText: "Tune resonance" }),
+  ).toContainText("0 of 1 agent tasks done");
+
+  // Off at launch. The project page lists the owner's work, with Builder's task as a count.
+  await openFromNow(page, "Synth");
+  const d = view(page);
+  const map = d.getByRole("region", { name: "Areas" });
+  await map.getByRole("button", { name: /Tune resonance/ }).click();
+  const detail = map.getByRole("region", { name: "SY-3 Tune resonance" });
+  const detailTasks = detail.getByRole("list", { name: "Tasks under Tune resonance" });
+  await expect(detail.locator(".work-rollup")).toHaveText("0 of 1 agent tasks done");
+  await expect(detailTasks.getByRole("listitem")).toHaveText([/SY-4.*Log readings.*To do/s]);
+  const work = d.getByRole("region", { name: "In work" });
+  await expect(work.getByRole("checkbox", { name: "Show agent work" })).not.toBeChecked();
+  await expect(work.locator(".agent-tasks")).toHaveCount(0);
+  await expect(work).toContainText("0 of 1 agent tasks done");
+  const upNext = await d.getByRole("region", { name: "Up next" }).textContent();
+  const areas = await map.locator(".section-head").textContent();
+
+  // All work on the project: the issue carries the roll-up and its owner subtask shows; the task does not.
+  await projectLink(page, "All work");
+  await expect(d.getByRole("link", { name: "All work (8)" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(d.getByRole("checkbox", { name: "Show agent work" })).not.toBeChecked();
+  const tickets = d.locator(".ticket");
+  await expect(tickets.filter({ hasText: "SY-3 ·" })).toContainText("0 of 1 agent tasks done");
+  await expect(tickets.filter({ hasText: "SY-4 ·" })).toContainText("Log readings");
+  await expect(tickets.filter({ hasText: "Measure" })).toHaveCount(0);
+
+  // The palette finds a hidden task by its exact key only, and opens it marked as Builder's.
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const input = palette.getByRole("combobox");
+  await input.fill("measure");
+  await expect(palette.getByRole("option", { name: /SY-10/ })).toHaveCount(0);
+  await input.fill("sy-10");
+  await expect(palette.getByRole("option").first()).toHaveText(
+    /SY-10 Measure.*Synth · Agent task · Builder/,
+  );
+  await input.press("Enter");
+  await expect(d.locator(".inspector .key")).toHaveText("SY-10");
+  await expect(d.locator(".inspector")).toContainText("Agent task · Builder");
+  await expect(tickets.filter({ hasText: "Measure" })).toHaveCount(0);
+
+  // The cross-project list: the same.
+  await page.keyboard.press("Control+k");
+  await input.fill("all work");
+  await input.press("Enter");
+  const all = page.getByRole("region", { name: "All work" });
+  const rows = all.locator("tbody tr");
+  await expect(all.locator("th").first()).toHaveText("Work item · 10");
+  await expect(rows.filter({ hasText: "SY-3 ·" })).toContainText("0 of 1 agent tasks done");
+  await expect(rows.filter({ hasText: "Measure" })).toHaveCount(0);
+
+  // The control room shows Builder's task on the issue, and Take over says it claims the issue.
+  await more(page, "Control room");
+  const room = page.getByRole("region", { name: "Control room" });
+  const ready = await room.getByRole("region", { name: "Ready to dispatch" }).textContent();
+  const lane = room.getByRole("region", { name: "Agent Builder" });
+  await expect(lane.locator(".lane-item")).toHaveText([
+    /SY-2 Filter sweep.*Leased until/s,
+    /SY-3 Tune resonance.*0 of 1 agent tasks done.*Working on an agent task under it/s,
+  ]);
+  await expect(
+    lane.getByRole("button", { name: "Take over SY-3, not the agent tasks under it" }),
+  ).toBeVisible();
+  await expect(lane.getByRole("list", { name: "Builder recent activity" })).not.toContainText(
+    "Measure",
+  );
+
+  // On: the task shows itself, and Take over acts on it.
+  const toggle = room.getByRole("checkbox", { name: "Show agent work" });
+  await toggle.check();
+  await expect(lane.locator(".lane-item")).toHaveText([
+    /SY-2 Filter sweep.*Leased until/s,
+    /SY-10 Measure.*Agent task · Builder.*Leased until/s,
+  ]);
+  await expect(lane.getByRole("button", { name: "Take over SY-10", exact: true })).toBeVisible();
+  await expect(lane.getByRole("list", { name: "Builder recent activity" })).toContainText(
+    /Claimed.*SY-10.*Measure.*Agent task · Builder/s,
+  );
+  expect(await room.getByRole("region", { name: "Ready to dispatch" }).textContent()).toBe(ready);
+
+  // The palette turns it off and on again.
+  await page.keyboard.press("Control+k");
+  await input.fill("agent work");
+  await expect(palette.getByRole("option")).toHaveText([/Hide agent work\s*Command/]);
+  await input.press("Enter");
+  await expect(toggle).not.toBeChecked();
+  await expect(lane).toContainText("SY-3 Tune resonance");
+  await page.keyboard.press("Control+k");
+  await input.fill("agent work");
+  await expect(palette.getByRole("option")).toHaveText([/Show agent work\s*Command/]);
+  await input.press("Enter");
+  await expect(toggle).toBeChecked();
+
+  // It stays on from page to page; the header, Now's tables and the project counts do not move.
+  await home.click();
+  await expect(home).toHaveAccessibleName("Now, 3 need you");
+  expect(await synthRow.textContent()).toBe(projectsRow);
+  await openFromNow(page, "Synth");
+  await expect(work.getByRole("checkbox", { name: "Show agent work" })).toBeChecked();
+  await expect(
+    work.getByRole("list", { name: "Tasks under Tune resonance" }).getByRole("listitem"),
+  ).toHaveText([/SY-10.*Measure.*Agent task · Builder.*In work/s]);
+  await map.getByRole("button", { name: /Tune resonance/ }).click();
+  await expect(detail.locator(".work-rollup")).toHaveText("0 of 1 agent tasks done");
+  await expect(detailTasks.getByRole("listitem")).toHaveText([
+    /SY-4.*Log readings.*To do/s,
+    /SY-10.*Measure.*Agent task · Builder.*In work/s,
+  ]);
+  expect(await d.getByRole("region", { name: "Up next" }).textContent()).toBe(upNext);
+  expect(await map.locator(".section-head").textContent()).toBe(areas);
+  await projectLink(page, "All work");
+  await expect(d.getByRole("link", { name: "All work (8)" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(d.getByRole("checkbox", { name: "Show agent work" })).toBeChecked();
+  await expect(tickets.filter({ hasText: "Measure" })).toContainText("Agent task · Builder");
+  await d.getByRole("button", { name: "Hierarchy", exact: true }).click();
+  await expect(tickets.filter({ hasText: "Measure" })).toHaveCount(1);
+  await page.keyboard.press("Control+k");
+  await input.fill("measure");
+  await expect(palette.getByRole("option", { name: /SY-10 Measure/ })).toHaveCount(1);
+  // Escape, then Ctrl+K at once. The browser can run that key press before the dialog's close
+  // event, as on a busy page: hold the event back until after Ctrl+K, so the race always happens.
+  await page.evaluate(() => {
+    const w = window as unknown as { held?: EventTarget[] };
+    w.held = [];
+    document.addEventListener(
+      "close",
+      function hold(e) {
+        if (!w.held) return document.removeEventListener("close", hold, true);
+        e.stopImmediatePropagation();
+        w.held.push(e.target as EventTarget);
+      },
+      true,
+    );
+  });
+  await input.press("Escape");
+  await expect(palette).toHaveCount(0);
+  await expect(d.getByRole("button", { name: "Hierarchy", exact: true })).toBeFocused();
+  await page.keyboard.press("Control+k");
+  await expect(input).toBeFocused();
+  await page.evaluate(() => {
+    const w = window as unknown as { held?: EventTarget[] };
+    const late = w.held ?? [];
+    w.held = undefined;
+    for (const target of late) target.dispatchEvent(new Event("close"));
+  });
+  await expect(input).toBeFocused();
+  await input.fill("all work");
+  await input.press("Enter");
+  await expect(all.locator("th").first()).toHaveText("Work item · 11");
+  await expect(rows.filter({ hasText: "Measure" })).toContainText(
+    "SY-10 · Subtask · Agent task · Builder",
+  );
+  await page.screenshot({ path: "test-results/agent-work.png", fullPage: true });
+
+  // One column at 360 pixels, with the tasks shown.
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await projectLink(page, "Overview");
+  await expect(work.locator(".agent-tasks")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.screenshot({ path: "test-results/agent-work-narrow.png", fullPage: true });
 });

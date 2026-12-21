@@ -23,6 +23,7 @@ import {
   stateWords,
   summary,
 } from "../../packages/core/now";
+import { rollupWords } from "../../packages/core/rollup";
 import type { useActivity } from "./ClientAccess";
 import { setPaused } from "./Control";
 import type { HarnessView } from "./Harness";
@@ -461,9 +462,7 @@ function Moving({
                     {r.agent ?? "Unknown"}
                     {r.session && <small> · session {r.session.slice(0, 8)}</small>}
                   </td>
-                  <td data-label="Tasks">
-                    {r.tasks.total ? `${r.tasks.done} of ${r.tasks.total} done` : "No tasks"}
-                  </td>
+                  <td data-label="Tasks">{rollupWords(r.tasks) ?? "No agent tasks"}</td>
                   <td data-label="Last heard">{r.heard ? ago(Date.parse(r.heard), now) : "—"}</td>
                   <td data-label="State">
                     <span

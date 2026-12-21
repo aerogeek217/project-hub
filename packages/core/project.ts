@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
-import { type Area, bucket, reviewerName, waiting } from "./focus";
+import { type Area, bucket, counted, reviewerName, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { moving, stateWords } from "./now";
 import { facts, isTop, type Rollup, rollUp, shownUnder, tasksOf } from "./rollup";
@@ -168,6 +168,34 @@ export function inWork(
     .map((row, index) => ({ row, index }))
     .sort((a, b) => Number(b.row.wait) - Number(a.row.wait) || a.index - b.index)
     .map(({ row }) => row);
+}
+
+/** How an agent task is marked wherever it shows: "Agent task · Builder". Null for the owner's work (B59). */
+export function agentMark(p: Project, item: Item) {
+  const f = facts(p);
+  if (!f.agent.has(item.id)) return null;
+  const by = f.created.get(item.id)?.by;
+  return by ? `Agent task · ${by}` : "Agent task";
+}
+
+/**
+ * The owner's own work under an item at any depth, in the order it was made:
+ * what its detail always lists. Agent tasks, and anything under them, are left
+ * to the roll-up and to Show agent work (B59).
+ */
+export function ownerTasksOf(p: Project, item: Item) {
+  const { children, agent } = facts(p);
+  const out: Item[] = [];
+  const seen = new Set([item.id]);
+  const stack = [...(children.get(item.id) ?? [])].reverse();
+  while (stack.length) {
+    const next = stack.pop();
+    if (!next || seen.has(next.id) || agent.has(next.id)) continue;
+    seen.add(next.id);
+    if (counted(next) && next.suggestion !== "open") out.push(next);
+    stack.push(...[...(children.get(next.id) ?? [])].reverse());
+  }
+  return out;
 }
 
 /** Who made a task: the creator it names or the agent that wrote it, else the owner. */

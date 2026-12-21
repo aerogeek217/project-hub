@@ -55,3 +55,10 @@ dialog.palette{width:min(620px,94vw);margin-top:12vh;padding:0}
 dialog.palette .palette-input{width:100%;background:none}
 dialog.palette .palette-input input{outline:none;padding:4px 0}
 .portfolio{padding:0}
+/* Show agent work (B59): one switch, styled the same on every page that lists work. */
+label.agent-switch{display:inline-flex;flex:none;align-items:center;gap:6px;width:auto;margin:0;border:0;padding:0;background:none;font-size:13px;font-weight:500;color:#33433f;white-space:nowrap}
+label.agent-switch input{width:auto;margin:0;padding:0;border:0;accent-color:#155747}
+label.agent-switch:focus-within{outline:2px solid #329681;outline-offset:2px;border-radius:4px}
+.agent-mark{color:#36577a}
+/* All work across projects is a page, not a dialog: at narrow widths it takes the page's width, not 96vw. */
+@media(max-width:650px){main>.page.studio{width:auto}}

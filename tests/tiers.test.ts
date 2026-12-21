@@ -11,8 +11,15 @@ import { contextPages } from "../packages/core/context";
 import { controlRoom, fieldsOf, readyToDispatch } from "../packages/core/control";
 import { focus } from "../packages/core/focus";
 import { landed, moving, needsYou, projectLines } from "../packages/core/now";
-import { areaRows, chipState, inWork, stageText } from "../packages/core/project";
-import { facts, isTop, rollupOf, shownUnder, tasksOf } from "../packages/core/rollup";
+import {
+  agentMark,
+  areaRows,
+  chipState,
+  inWork,
+  ownerTasksOf,
+  stageText,
+} from "../packages/core/project";
+import { facts, isTop, rollupOf, rollupWords, shownUnder, tasksOf } from "../packages/core/rollup";
 import { openWork, paletteSearch } from "../packages/core/shell";
 import { portfolioRow } from "../packages/core/table";
 import { agentTasks, isAgentTask } from "../packages/core/tiers";
@@ -415,4 +422,26 @@ test("context pages list the owner's work with agent tasks as a count (B59)", ()
     /## To do\n\n- \*\*SY-1\*\* Sound\n- \*\*SY-8\*\* Log readings\n- \*\*SY-9\*\* Pick knobs\n/,
   );
   expect(page).toMatch(/## Recent handoffs\n\n- .* \*\*SY-6\*\* Solder → Sam: Needs an iron/);
+});
+
+test("views mark agent tasks, word roll-ups and list the owner's own subtasks (B59)", () => {
+  const { b, ids } = synth();
+  const tune = b.item(ids.tune);
+  // The owner's own subtask always lists; agent tasks are left to the roll-up and the switch.
+  expect(ownerTasksOf(b.p, tune).map((i) => i.title)).toEqual(["Log readings"]);
+  const nested = b.add({ kind: "Subtask", title: "Graph", parent: ids.log });
+  b.add({ kind: "Subtask", title: "Plot", parent: nested }, asBuilder);
+  b.add({ kind: "Subtask", title: "Under a task", parent: ids.measure });
+  expect(ownerTasksOf(b.p, b.item(ids.tune)).map((i) => i.title)).toEqual([
+    "Log readings",
+    "Graph",
+  ]);
+  expect(agentMark(b.p, b.item(ids.measure))).toBe("Agent task · Builder");
+  expect(agentMark(b.p, b.item(ids.log))).toBeNull();
+  expect(agentMark(b.p, b.item(ids.tune))).toBeNull();
+  expect(rollupWords(rollupOf(b.p, b.item(ids.tune)))).toBe("1 of 7 agent tasks done");
+  expect(rollupWords({ done: 2, inWork: 1, blocked: 1, toDo: 1, total: 5 })).toBe(
+    "2 of 5 agent tasks done, 1 blocked",
+  );
+  expect(rollupWords(rollupOf(b.p, b.item(ids.docs)))).toBeNull();
 });

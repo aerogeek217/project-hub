@@ -5,6 +5,7 @@ import { author } from "../../packages/core";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
+import { agentMark } from "../../packages/core/project";
 import { blockedBy } from "../../packages/core/work";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
@@ -51,6 +52,8 @@ export function Inspector({
   const { id, revision: _revision, lease, ...fields } = item;
   const live = lease && Date.parse(lease.until) > now;
   const blocked = blockedBy(item, items);
+  // An agent's task says so, wherever it opens (B59).
+  const mark = agentMark(project, item);
   function link(id: string) {
     return (
       <button key={id} type="button" className="text-link" onClick={() => select(id)}>
@@ -117,9 +120,9 @@ export function Inspector({
           )}
         </div>
       ) : (
-        item.creator && (
+        (mark || item.creator) && (
           <small className="quiet">
-            Created by {item.creator.name} · {item.creator.kind.toLowerCase()}
+            {mark ?? `Created by ${item.creator?.name} · ${item.creator?.kind.toLowerCase()}`}
           </small>
         )
       )}

@@ -109,7 +109,10 @@ function App() {
   const [sort, setSort] = useState<Sort>(null);
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
-  /** Show agent work on project pages: off by default, kept for the session (B58). */
+  /**
+   * Show agent work, one switch for the whole app (B59): off at every launch,
+   * kept while the app is open, and passed to every page that lists work.
+   */
   const [agentWork, showAgentWork] = useState(false);
   /** Create project… from an unlinked harness session: its name, then a manual link. */
   const [fromSession, setFromSession] = useState<HarnessSession>();
@@ -340,6 +343,10 @@ function App() {
                 run: () => void setPaused(!activity.state.paused, activity.update),
               },
             ]),
+        {
+          label: agentWork ? "Hide agent work" : "Show agent work",
+          run: () => showAgentWork(!agentWork),
+        },
         { label: "Discover projects", run: () => showDiscovery(true) },
         ...(entries
           ? [
@@ -607,6 +614,8 @@ function App() {
             projects={projects}
             refresh={setProjects}
             open={openProject}
+            agentWork={agentWork}
+            showAgentWork={showAgentWork}
             crumbs={<Crumbs path={[home]} current="All work" back={nav.back} />}
           />
         ) : page.kind === "inbox" ? (
@@ -664,6 +673,8 @@ function App() {
                 update={activity.update}
                 pending={inbox.pending}
                 holds={holds}
+                agentWork={agentWork}
+                showAgentWork={showAgentWork}
                 open={(p, item) => open(p, item ? "work" : undefined, item)}
               />
             }
@@ -677,6 +688,7 @@ function App() {
           key={palette}
           projects={projects}
           commands={commands}
+          agentWork={agentWork}
           close={() => showPalette(false)}
           openProject={openProject}
           openItem={openItem}

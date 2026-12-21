@@ -3,12 +3,16 @@ import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import { holderLane, holderLanes } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
+import { agentMark } from "../../packages/core/project";
+import { rollupOf, rollupWords } from "../../packages/core/rollup";
+import { agentTasks } from "../../packages/core/tiers";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { useSessionViews } from "./Harness";
 import { Inspector } from "./Inspector";
 import { Knowledge } from "./Knowledge";
 import { Config, Mark } from "./Settings";
+import { AgentWorkSwitch } from "./Shell";
 import { WorkForm } from "./WorkForm";
 
 export const messages = {
@@ -21,10 +25,12 @@ export const messages = {
   invalid: "Check the fields, dates, parent and links. Subtasks need a parent.",
   storage: "Could not confirm the change. Reload before trying again.",
 };
+/** Items as a tree. An item whose parent is not listed, such as one under a hidden agent task, is a root. */
 function hierarchy(items: Item[]) {
   const rows: { item: Item; depth: number }[] = [];
+  const listed = new Set(items.map((x) => x.id));
   const stack = items
-    .filter((x) => !x.parent)
+    .filter((x) => !x.parent || !listed.has(x.parent))
     .reverse()
     .map((item) => ({ item, depth: 0 }));
   const children = new Map<string, Item[]>();
@@ -48,6 +54,8 @@ export function Workspace({
   update,
   initial,
   selected: initialSelection,
+  agentWork = false,
+  showAgentWork,
 }: {
   project: Project;
   update: (p: Project) => void;
@@ -55,6 +63,9 @@ export function Workspace({
   initial: "Work" | "Knowledge";
   /** Item to select on open, from the project page or Plan. */
   selected?: string;
+  /** Show agent work: agent tasks are listed only with it on, and open by key either way (B59). */
+  agentWork?: boolean;
+  showAgentWork?: (shown: boolean) => void;
 }) {
   const prefs = useContext(Config);
   const page = initial;
@@ -66,7 +77,12 @@ export function Workspace({
   const [error, setError] = useState("");
   const { items, documents } = workspace(project);
   const list = [...items.values()];
+  // Views list the owner's work, and agent tasks too with Show agent work on (B59).
+  const hidden = agentWork ? null : agentTasks(project);
+  const shown = hidden ? list.filter((i) => !hidden.has(i.id)) : list;
   const keys = itemKeys(project);
+  /** "Agent task · Builder" on an agent's task; its agent tasks in words on the owner's work. */
+  const tier = (item: Item) => agentMark(project, item) ?? rollupWords(rollupOf(project, item));
   const current = selected ? items.get(selected) : undefined;
   const sessions = useSessionViews(project.id);
   const [rows, setRows] = useState<"none" | "holder">("none");
@@ -115,6 +131,7 @@ export function Workspace({
         {item.assignee && <span>{item.assignee.name}</span>}
         {item.due && <small>Due {item.due}</small>}
         {!!blockers.length && <em>Blocked · {blockers.length}</em>}
+        {tier(item) && <small className="agent-mark">{tier(item)}</small>}
         {item.suggestion === "open" && <em>Suggested · {item.creator?.name}</em>}
         {item.suggestion === "dismissed" && <em>Dismissed</em>}
         {sessionsOf(item.id).map((v) => (
@@ -199,6 +216,7 @@ export function Workspace({
                   </button>
                 ))}
               </div>
+              {showAgentWork && <AgentWorkSwitch shown={agentWork} show={showAgentWork} />}
               {view === "Board" && (
                 <label className="rows-choice">
                   Rows
@@ -233,7 +251,7 @@ export function Workspace({
                         </tr>
                       </thead>
                       <tbody>
-                        {list.map((item) => (
+                        {shown.map((item) => (
                           <tr key={item.id} className={current?.id === item.id ? "highlight" : ""}>
                             <td>
                               <button
@@ -246,6 +264,7 @@ export function Workspace({
                               <small>
                                 <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} />
                                 {item.parent && ` · ${items.get(item.parent)?.title}`}
+                                {tier(item) && ` · ${tier(item)}`}
                               </small>
                             </td>
                             <td>
@@ -262,14 +281,14 @@ export function Workspace({
                     </table>
                   </div>
                 ) : view === "Hierarchy" ? (
-                  hierarchy(list).map(({ item, depth }) => (
+                  hierarchy(shown).map(({ item, depth }) => (
                     <div key={item.id} style={{ marginLeft: Math.min(depth * 18, 100) }}>
                       {ticket(item)}
                     </div>
                   ))
                 ) : view === "Board" && rows === "holder" ? (
                   holderLanes.map((lane) => {
-                    const group = list.filter((i) => holderLane(i, withSessions) === lane.id);
+                    const group = shown.filter((i) => holderLane(i, withSessions) === lane.id);
                     if (!group.length) return null;
                     return (
                       <section key={lane.id} className="swimlane" aria-label={lane.label}>
@@ -281,7 +300,7 @@ export function Workspace({
                     );
                   })
                 ) : (
-                  columns(list)
+                  columns(shown)
                 )}
               </div>
               {current && (

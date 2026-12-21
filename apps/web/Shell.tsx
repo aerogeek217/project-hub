@@ -2,6 +2,7 @@ import { ArrowLeft, Command, FolderKanban } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { NeedFilter } from "../../packages/core/now";
+import { agentMark } from "../../packages/core/project";
 import { type PaletteHit, paletteSearch } from "../../packages/core/shell";
 
 /** A project's sub-pages, under its one-page overview (B58). */
@@ -179,6 +180,25 @@ export function Crumbs({
   );
 }
 
+/**
+ * The one Show agent work switch (B59, ADR 0044): off at every launch, kept
+ * while the app is open, and the same on every page that lists work.
+ */
+export function AgentWorkSwitch({
+  shown,
+  show,
+}: {
+  shown: boolean;
+  show: (shown: boolean) => void;
+}) {
+  return (
+    <label className="check agent-switch">
+      <input type="checkbox" checked={shown} onChange={(e) => show(e.target.checked)} />
+      Show agent work
+    </label>
+  );
+}
+
 export type PaletteCommand = { label: string; run: () => void };
 /**
  * Ctrl+K palette over projects, items by key or title, and safe commands. A command does only
@@ -187,12 +207,15 @@ export type PaletteCommand = { label: string; run: () => void };
 export function Palette({
   projects,
   commands,
+  agentWork,
   close,
   openProject,
   openItem,
 }: {
   projects: Project[];
   commands: PaletteCommand[];
+  /** Title search finds agent tasks only with Show agent work on; an exact key always does. */
+  agentWork: boolean;
   close: () => void;
   openProject: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
@@ -208,7 +231,7 @@ export function Palette({
   type Row = { id: string; label: string; hint: string; run: () => void };
   const rows = useMemo<Row[]>(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = paletteSearch(projects, query).map((h: PaletteHit, i) =>
+    const hits = paletteSearch(projects, query, 8, { agentWork }).map((h: PaletteHit, i) =>
       h.kind === "project"
         ? {
             id: `p${i}`,
@@ -219,7 +242,7 @@ export function Palette({
         : {
             id: `i${i}`,
             label: `${h.key} ${h.item.title}`,
-            hint: h.project.title,
+            hint: [h.project.title, agentMark(h.project, h.item)].filter(Boolean).join(" · "),
             run: () => openItem(h.project, h.item.id),
           },
     );
@@ -227,17 +250,28 @@ export function Palette({
       .filter((c) => words.every((w) => c.label.toLowerCase().includes(w)))
       .map((c, i) => ({ id: `c${i}`, label: c.label, hint: "Command", run: c.run }));
     return [...hits, ...matching];
-  }, [projects, commands, query, openProject, openItem]);
+  }, [projects, commands, agentWork, query, openProject, openItem]);
   const current = Math.min(active, rows.length - 1);
-  function choose(row: Row | undefined) {
-    if (!row) return;
-    // Close now: the dialog's close event arrives later, after a quick Ctrl+K may reopen.
+  // Close now: the dialog's close event arrives later, and a quick Ctrl+K can come first. The
+  // browser may run that key press before the event, so a late close would leave nothing open.
+  function dismiss() {
     close();
     ref.current?.close();
+  }
+  function choose(row: Row | undefined) {
+    if (!row) return;
+    dismiss();
     row.run();
   }
   return (
-    <dialog ref={ref} className="palette" aria-label="Command palette" onClose={close}>
+    <dialog
+      ref={ref}
+      className="palette"
+      aria-label="Command palette"
+      // Escape and a click outside fire cancel at once; close them the same way as a choice.
+      onCancel={dismiss}
+      onClose={close}
+    >
       <label className="palette-input">
         <Command size={16} />
         <input
