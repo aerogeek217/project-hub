@@ -3,12 +3,14 @@ import { type ReactNode, useContext, useEffect, useMemo, useState } from "react"
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item, WorkInput } from "../../packages/contracts/work";
-import { holdWords, onHold } from "../../packages/core/focus";
+import { refusalText } from "../../packages/core/control";
+import { holdText } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
 import { blockedBy, localDay, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
+import { HoldMark } from "./Hold";
 import { Inspector } from "./Inspector";
 import { Config, Mark, Options } from "./Settings";
 import { AgentWorkSwitch } from "./Shell";
@@ -82,7 +84,7 @@ export function Issues({
           stage: i.stageId ?? i.stage,
           kind: i.kindId ?? i.kind,
           blocked: !!blockedBy(i, items).length,
-          held: onHold(i),
+          hold: holdText(i),
           updated: p.history[i.revision - 1]?.at ?? "",
         }));
       }),
@@ -151,7 +153,10 @@ export function Issues({
     try {
       const result = await submitWork(p, action);
       if (!result.ok) {
-        say(messages[result.reason]);
+        // As on a project's own page: a question, a hold or a reservation names itself.
+        const named =
+          "id" in action && action.id ? refusalText(p, action.id, result.reason) : undefined;
+        say(named ?? messages[result.reason]);
         return false;
       }
       refresh(projects.map((x) => (x.id === p.id ? result.project : x)));
@@ -366,7 +371,7 @@ export function Issues({
                           <small>
                             <span className="key">{key}</span> ·{" "}
                             <Mark rows={prefs.kinds} id={kind} />
-                            {r.held && ` · ${holdWords}`}
+                            <HoldMark hold={r.hold} title={i.hold} />
                             {r.blocked && " · Blocked"}
                             {(r.agent ?? r.rollup) && ` · ${r.agent ?? r.rollup}`}
                           </small>

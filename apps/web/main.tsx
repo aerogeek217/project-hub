@@ -63,6 +63,7 @@ import { freshest } from "../../packages/core/answers";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { requestRowId } from "../../packages/core/checks";
 import type { NeedRow } from "../../packages/core/now";
+import { requests } from "../../packages/core/requests";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
@@ -302,9 +303,10 @@ function App() {
       else if ("item" in target) openItem(p, target.item);
       else {
         const id = requestRowId(p, target.request);
-        if (page.kind === "inbox")
-          nav.replace({ kind: "inbox", tab: "all", id, again: Date.now() });
-        else nav.go({ kind: "inbox", tab: "all", id });
+        // An agent's review has a tab of its own, since it is not in All.
+        const tab = requests(p).get(target.request)?.kind === "review" ? "agents" : "all";
+        if (page.kind === "inbox") nav.replace({ kind: "inbox", tab, id, again: Date.now() });
+        else nav.go({ kind: "inbox", tab, id });
       }
     },
     restart: start,

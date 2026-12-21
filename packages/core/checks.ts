@@ -198,7 +198,8 @@ export function settledWords(r: Request): string {
   switch (s.outcome) {
     case "answered": {
       const choice = s.choice === undefined ? undefined : r.raise.decide?.options[s.choice];
-      return choice ? `you chose ${choice.title}` : "you answered it";
+      // The option's title is an agent's, so it stands in quotation marks.
+      return choice ? `you chose “${choice.title}”` : "you answered it";
     }
     case "dismissed":
       return "you dismissed it";

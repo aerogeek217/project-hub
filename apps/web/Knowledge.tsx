@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { type DocumentEntry, topics } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
+import { entryWords } from "../../packages/core/checks";
 import { Markdown } from "./Markdown";
 import type { Send } from "./WorkForm";
 
@@ -19,7 +20,7 @@ export function summary(e: Entry) {
   if (w.type === "order") return `Next up reordered · ${w.ids.length}`;
   if (w.type === "scope")
     return w.required ? "Work must declare what it writes" : "Work may start without a scope";
-  return `${w.type} · ${w.item.title}`;
+  return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}`;
 }
 function Source({ entry }: { entry?: Entry }) {
   if (!entry) return <p>Source unavailable</p>;

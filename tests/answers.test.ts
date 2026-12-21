@@ -536,6 +536,29 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
   await settle();
   expect([d.verdicts(check), d.state(check)]).toEqual([1, "saved"]);
   expect(d.words(check)?.text).toBe("SY-3 passed and closed.");
+
+  // Work a question holds says so, and leads to the question.
+  const other = d.issue("Paint the case");
+  d.act({ type: "claim", id: other, worker }, builder);
+  const paint = d.act({ type: "review", id: other, note: "Ready" }, builder);
+  d.look();
+  d.pass(paint);
+  const colour = d.act(
+    {
+      type: "ask",
+      id: other,
+      kind: "decide",
+      blocks: true,
+      decide: { question: "Which colour?", fallback: "Red" },
+    },
+    builder,
+  );
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.words(paint)).toEqual({
+    text: "SY-4 waits for your decision, so it can't be passed. Answer the question first.",
+    open: { request: colour, label: "Open the question" },
+    retry: true,
+  });
 });
 
 test("flush sends what is waiting (B60)", async () => {

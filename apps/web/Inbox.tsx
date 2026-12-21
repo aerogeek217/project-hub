@@ -24,6 +24,7 @@ import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
 import { AgentReviewPane, DecidePane, EndedPane, VerifyPane } from "./Requests";
 import { Config } from "./Settings";
+import { age } from "./time";
 
 /** Agent reviews come last: they wait on nobody, so they have no count and are not in All (B60). */
 export const inboxTabs = [
@@ -133,14 +134,6 @@ const kindLabel: Record<Row["kind"], string> = {
   agents: "In review",
 };
 
-export function age(from: number, now: number) {
-  const minutes = Math.max(0, Math.floor((now - from) / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h`;
-  return `${Math.floor(hours / 24)} days`;
-}
 function since(row: Row, now: number) {
   if (row.kind === "approval") return age(row.request.created, now);
   if (row.kind === "drop") return age(row.note.receivedAt, now);
@@ -454,7 +447,7 @@ export function Inbox({
         </nav>
       </div>
       {sessionsWaiting > 0 && (
-        <p className="inbox-sessions">
+        <p className="inbox-sessions" data-tone="wait">
           {sessionsWaiting} harness {sessionsWaiting === 1 ? "session needs" : "sessions need"} you.
           Hub answers only Claude Code permission requests, when answering is on.{" "}
           <button type="button" className="link" onClick={openSessions}>
@@ -519,7 +512,12 @@ export function Inbox({
                       event.preventDefault();
                     }}
                   >
-                    <span className="inbox-kind">{kindLabel[row.kind]}</span>
+                    <span
+                      className="inbox-kind"
+                      data-tone={row.kind === "approval" ? "wait" : undefined}
+                    >
+                      {kindLabel[row.kind]}
+                    </span>
                     <span className="inbox-main">
                       <strong>
                         {row.kind === "approval"

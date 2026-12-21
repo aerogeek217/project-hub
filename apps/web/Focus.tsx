@@ -5,10 +5,12 @@ import type { Item, Participant, WorkInput } from "../../packages/contracts/work
 import {
   type AddAs,
   type Area,
+  awaitingDecision,
   bucket,
   buckets,
   type Focus as FocusData,
   focus,
+  holdText,
   holdWords,
   inAgentReview,
   initials,
@@ -23,6 +25,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { useHolds } from "./Harness";
+import { HoldMark } from "./Hold";
 import { Config } from "./Settings";
 import { messages } from "./Workspace";
 
@@ -180,7 +183,7 @@ export function NextUp({
                 <span>{item.title}</span>
                 <small>
                   <span className="key">{keys.get(item.id)}</span> · {areaTitle.get(item.id)}
-                  {onHold(item) && <span title={item.hold}> · {holdWords}</span>}
+                  <HoldMark hold={holdText(item)} title={item.hold} />
                 </small>
               </span>
               {item.assignee && <Avatar who={item.assignee} queued />}
@@ -330,12 +333,15 @@ function ItemRow({
           {reviewText(item)}
         </small>
       )}
-      {inAgentReview(item) && !held && <small className="tile-status">{reviewText(item)}</small>}
+      {inAgentReview(item) && !held && !wait && (
+        <small className="tile-status">{reviewText(item)}</small>
+      )}
       {blocked && <small className="tile-status blocked">Blocked</small>}
       <Avatar
         who={
+          // A decision is the owner's alone, whoever the item names as reviewer (B60).
           wait
-            ? item.reviewer?.kind === "Human"
+            ? item.reviewer?.kind === "Human" && !awaitingDecision(item)
               ? item.reviewer
               : null
             : (item.worker ?? item.assignee)

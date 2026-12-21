@@ -107,7 +107,12 @@ export function WorkForm({
         void send(
           item
             ? { type: "edit", id: item.id, fields: parsed.data }
-            : { type: "create", fields: parsed.data },
+            : {
+                type: "create",
+                fields: parsed.data,
+                // In the same write, so no item is left unmarked by a second one (B60).
+                ...(data.get("ownerCheck") ? { ownerCheck: true as const } : {}),
+              },
         );
       }}
     >
@@ -186,6 +191,15 @@ export function WorkForm({
         Description
         <textarea name="description" maxLength={8000} defaultValue={item?.description} />
       </label>
+      {!item && (
+        <div className="owner-check">
+          <label>
+            <input type="checkbox" name="ownerCheck" aria-describedby="new-owner-check" />
+            I'll check this myself
+          </label>
+          <small id="new-owner-check">Agents can't close it.</small>
+        </div>
+      )}
       {!!others.length && (
         <fieldset className="checks">
           <legend>Depends on</legend>

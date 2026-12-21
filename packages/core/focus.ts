@@ -104,6 +104,11 @@ export function holdText(item: Item) {
   if (awaitingDecision(item)) return { text: decisionWords, wait: true };
   return onHold(item) ? { text: holdWords, wait: false } : null;
 }
+/** The same for the next thing to do as a table keeps it: only that it is held, and by a question. */
+export function nextHold(next: { held?: boolean; waits?: boolean }) {
+  if (!next.held) return null;
+  return next.waits ? { text: decisionWords, wait: true } : { text: holdWords, wait: false };
+}
 /** A review sent back for corrections, until someone claims it (B73). */
 export const returnedWords = "Returned for corrections";
 

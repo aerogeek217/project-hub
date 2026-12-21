@@ -20,12 +20,16 @@ import {
   concernSentence,
   foundBugs,
   sentBy,
+  settledWords,
 } from "../../packages/core/checks";
+import { decisionWords } from "../../packages/core/focus";
 import { clip } from "../../packages/core/index";
 import { itemKeys } from "../../packages/core/keys";
-import type { Request } from "../../packages/core/requests";
+import { heldQuestion, openOn, type Request, requests } from "../../packages/core/requests";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
+import { copyText } from "./copy";
+import { age, ago } from "./time";
 
 /**
  * The owner's request pages (ADR 0044, B60): a question to answer, delivered
@@ -65,24 +69,6 @@ export function PlainText({ text, max = shown }: { text: string; max?: number })
   );
 }
 
-/** Copies without asking for the clipboard permission, which the desktop denies to every page. */
-function copy(text: string) {
-  const back = document.activeElement;
-  const area = document.createElement("textarea");
-  area.value = text;
-  area.className = "req-copying";
-  document.body.append(area);
-  area.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    // Falls through to the words that say so.
-  }
-  area.remove();
-  if (back instanceof HTMLElement) back.focus({ preventScroll: true });
-  return ok;
-}
 /** Where to get a build, as text to copy. Hub never opens or runs it, and never links it. */
 export function CopyText({ text, label }: { text: string; label: string }) {
   const [said, say] = useState("");
@@ -93,7 +79,7 @@ export function CopyText({ text, label }: { text: string; label: string }) {
         type="button"
         className="soft"
         aria-label={`Copy ${label}`}
-        onClick={() => say(copy(text) ? "Copied" : "Couldn't copy. Select the text instead.")}
+        onClick={() => say(copyText(text) ? "Copied" : "Couldn't copy. Select the text instead.")}
       >
         Copy
       </button>
@@ -145,7 +131,6 @@ function useOpened(open: boolean) {
   return { field, opener };
 }
 
-const ago = (when: string) => (!when || when === "just now" ? when : `${when} ago`);
 function Meta({ parts }: { parts: (string | null | undefined)[] }) {
   return <p className="req-meta">{parts.filter(Boolean).join(" · ")}</p>;
 }
@@ -207,13 +192,19 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
                     checked={draft.choice === i}
                     onChange={() => update({ choice: i })}
                     aria-labelledby={`${id}-${i}`}
-                    aria-describedby={`${id}-${i}-case`}
+                    aria-describedby={`${id}-${i}-pick ${id}-${i}-case`}
                   />
-                  <span className="req-option-title" id={`${id}-${i}`}>
-                    {o.title}
+                  <span className="req-option-head">
+                    <span className="req-option-title" id={`${id}-${i}`}>
+                      {o.title}
+                    </span>
+                    {d.recommend === i && (
+                      <em className="req-pick" id={`${id}-${i}-pick`}>
+                        {who} suggests this
+                      </em>
+                    )}
                   </span>
                   <span className="req-case" id={`${id}-${i}-case`}>
-                    {d.recommend === i && <em className="req-pick">{who} suggests this</em>}
                     {(["for", "against", "effort"] as const).map(
                       (side) =>
                         o[side] && (
@@ -459,7 +450,9 @@ export function VerifyAnswer({
       )}
       {item.hold && (
         <p className="req-stopped">
-          {key} is on hold, so it can't be passed. Open it to lift the hold first.
+          {item.heldFor
+            ? `${key} waits for your decision, so it can't be passed yet. Answer the question first.`
+            : `${key} is on hold, so it can't be passed. Lift the hold first.`}
         </p>
       )}
       {failing ? (
@@ -653,3 +646,121 @@ export function EndedPane({
     </div>
   );
 }
+
+/** Settled requests shown in an item's panel before Show all. */
+const settledShown = 5;
+const kindWords = { decide: "Question", verify: "Check", review: "Agent review" } as const;
+
+/** A question that holds work: said in amber, asked in the agent's words, with a way to answer. */
+export function DecisionHold({
+  project,
+  item,
+  lift,
+  busy,
+}: {
+  project: Project;
+  item: Item;
+  lift: () => void;
+  busy?: boolean;
+}) {
+  const answers = useAnswerDesk();
+  const question = heldQuestion(project, item);
+  if (!question || !item.heldFor) return null;
+  const request = item.heldFor;
+  return (
+    <div className="decision-hold">
+      <p data-tone="wait">{decisionWords}</p>
+      <PlainText text={question} />
+      <div className="actions">
+        <button
+          type="button"
+          className="primary"
+          data-nav={`answer:${item.id}`}
+          onClick={() => answers.open(project.id, { request, label: "Answer" })}
+        >
+          Answer
+        </button>
+        <button type="button" disabled={busy} onClick={lift}>
+          Lift hold
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The requests on an item, in its panel: the open ones, with a way to answer
+ * each, then how the last ones went. An open check is passed or failed right
+ * here, by the same buttons and with the same Undo as on its own page. The
+ * question that holds the work has its place above, in `DecisionHold`.
+ */
+export function ItemRequests({
+  project,
+  item,
+  now,
+}: {
+  project: Project;
+  item: Item;
+  now: number;
+}) {
+  const answers = useAnswerDesk();
+  const [all, setAll] = useState(false);
+  const here = [...requests(project).values()].filter((r) => r.on === item.id);
+  const open = here.filter((r) => !r.resolution && r.id !== item.heldFor);
+  const settled = here
+    .filter((r) => r.resolution)
+    .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));
+  if (!open.length && !settled.length) return null;
+  const row = (r: Request) => {
+    const who = r.kind === "decide" ? r.by.agent : sentBy(project, r);
+    const when = ago(age(Date.parse(r.resolution?.at ?? r.at), now));
+    return (
+      <li key={r.id}>
+        <div className="item-request">
+          <div>
+            <span className="req-kind">{kindWords[r.kind]}</span>
+            {r.raise.decide && <PlainText text={r.raise.decide.question} />}
+            <small>
+              {[who, when].filter(Boolean).join(" · ")} ·{" "}
+              <span data-tone={!r.resolution && !r.for ? "wait" : undefined}>
+                {settledWords(r)}
+              </span>
+            </small>
+          </div>
+          {!r.resolution && (
+            <button
+              type="button"
+              className="soft"
+              data-nav={`request:${r.id}`}
+              aria-label={`Open the ${kindWords[r.kind].toLowerCase()}`}
+              onClick={() => answers.open(project.id, { request: r.id, label: "Open" })}
+            >
+              Open
+            </button>
+          )}
+        </div>
+        {!r.resolution && r.kind === "verify" && (
+          <VerifyAnswer project={project} request={r} item={item} />
+        )}
+      </li>
+    );
+  };
+  return (
+    <section className="item-requests" aria-label="Requests on this item">
+      <h3>Requests</h3>
+      <ul>
+        {open.map(row)}
+        {(all ? settled : settled.slice(0, settledShown)).map(row)}
+      </ul>
+      {settled.length > settledShown && (
+        <button type="button" className="text-link" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${settled.length} settled`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** The owner's open check on an item, which only Pass and Fail settle. */
+export const openCheck = (project: Project, item: Item) =>
+  openOn(project, item).find((r) => r.kind === "verify");

@@ -2815,7 +2815,7 @@ test("a request and its entries read in the owner's words (B60)", () => {
   expect([words(picked), entry()]).toEqual(["waiting on you", "Question"]);
   const answer = { type: "answer", id, outcome: "answered" } as const;
   act({ ...answer, request: picked, choice: 1, decision: { id: crypto.randomUUID() } });
-  expect([words(picked), entry()]).toEqual(["you chose Fastest", "Answer"]);
+  expect([words(picked), entry()]).toEqual(["you chose “Fastest”", "Answer"]);
   const open = ask({ options: [], recommend: undefined });
   act({ ...answer, request: open, note: "Neither", decision: { id: crypto.randomUUID() } });
   expect(words(open)).toBe("you answered it");

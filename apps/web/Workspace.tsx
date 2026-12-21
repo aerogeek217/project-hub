@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import { refusalText } from "../../packages/core/control";
-import { holdWords, onHold } from "../../packages/core/focus";
+import { holdText } from "../../packages/core/focus";
 import { holderLane, holderLanes } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
@@ -11,6 +11,7 @@ import { agentTasks } from "../../packages/core/tiers";
 import { blockedBy, reservedBy, scopeRequired, sharing, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { useSessionViews } from "./Harness";
+import { HoldMark } from "./Hold";
 import { Inspector } from "./Inspector";
 import { Knowledge } from "./Knowledge";
 import { Config, Mark } from "./Settings";
@@ -120,6 +121,7 @@ export function Workspace({
   }
   function ticket(item: Item) {
     const blockers = blockedBy(item, items);
+    const hold = holdText(item);
     const taken =
       item.stage === "Done" ? [] : reservedBy(item, items, sharing(project, Date.now(), true));
     return (
@@ -143,7 +145,11 @@ export function Workspace({
         {item.milestone && <small>{items.get(item.milestone)?.title}</small>}
         {item.assignee && <span>{item.assignee.name}</span>}
         {item.due && <small>Due {item.due}</small>}
-        {onHold(item) && <em title={item.hold}>{holdWords}</em>}
+        {hold && (
+          <em>
+            <HoldMark hold={hold} title={item.hold} dot={false} />
+          </em>
+        )}
         {!!blockers.length && <em>Blocked · {blockers.length}</em>}
         {!!taken.length && <em>Reserved · {taken.length}</em>}
         {tier(item) && <small className="agent-mark">{tier(item)}</small>}

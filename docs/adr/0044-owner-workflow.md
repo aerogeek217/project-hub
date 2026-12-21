@@ -272,3 +272,34 @@ B67 shows the pull requests that belong to a check or an issue, read from GitHub
 - **A fixed version.** Each request names GitHub's API version 2026-03-10, so its answers do not change under Hub. GitHub supports a version for at least 24 months after the next one appears.
 - **The fake.** tests/fixtures/github.ts stands in for `fetch`. It keeps every call and fails the test on another method, host, repository, path or redirect setting, on a header that is missing, added or has another value, on credentials, a body or a cached answer, or without a time limit. It also fails a test that leaves an answer open. It does so even when the code under test swallows the error.
 - **Not covered by tests.** No test uses the real GitHub. That a real `fetch` reports a refused redirect and an answer it can't unpack in the way the reader looks for was checked by hand on Node 24, against a local server. If that changes, either reads as offline instead.
+
+Step 4, as built:
+
+The owner's screens. Where the plan met the code and gave way:
+
+- **Two kinds of hold.** `onHold` now means the owner's own hold, and `awaitingDecision` a question's. What stops a claim, a start or Done tests `item.hold`, which is either. A question's hold counts as waiting on the owner in every view, and reads "Waiting on you · decision", in amber.
+- **The mark on a new item is one write.** `create` takes `ownerCheck: true`. A second write could fail and leave an item silently unmarked, and the mark is the one hard guarantee. An agent sending it is refused as `forbidden`, with the reason, and it is `invalid` on a suggestion or with an agent as creator.
+- **Open questions always show,** also on work that is Done or dismissed. Closing an item ends its checks but not its questions, and a hidden question would never be answered and would use up the limits.
+- **A held check.** A check on held work can't be passed, so it leaves Needs you while the hold shows elsewhere: as its question's own row, or as On hold on the project page, which lists top-level work. On other work, such as a subtask or an epic, no such page shows the hold, and a full-access agent can set one. There the check stays in Needs you and says it is on hold, so no hold can hide a check without a trace. The portfolio table's count of waiting work leaves these out. A check on a dismissed item shows too, since an agent can still claim one.
+- **Landed shows every unchecked close,** a subtask's or an epic's too, before the rest, so the limit of eight never hides one. They leave after seven days like everything there, and the item's activity keeps the record.
+- **Who sent the work.** A check an approval opened is written by the approver. The screens name the agent whose review delivered the work, and keep the approver's note apart from what changed.
+- **The guide and the context folder.** Needs you gathers "questions you ask with `decide`" and "work you send with `review`" first. NOW.md lists questions and checks, held work is "with" someone rather than "held by" them, and a decision shows its answer, read from the document so the owner's later edits show.
+
+Answers and Undo:
+
+- **The outbox** (packages/core/answers.ts) holds an answer in the window's memory for five seconds. One answer waits at a time, and answering another request sends the first at once. An answer keeps one write ID for its whole life, so the catalog takes it once however often it is sent.
+- **When it can't be saved.** A stale answer is sent again at the new revision, up to three times, which is safe because a request's text never changes. After a lost reply Hub reads the catalog and looks, and never sends again by itself. Every other refusal keeps the answer, says why and offers Try again. A check that was sent again, closed or returned meanwhile is not answered, and the owner's note is carried into the new check.
+- **Closing the window** holds it until the answer is saved, and then closes it. A refusal keeps it open with the reason. A second close always goes through, so a stuck write can't trap the owner. The desktop smoke test does this in the real window. A crash or a forced quit loses the answer and leaves the request open.
+- **Reloading** saves first and then starts the page afresh in place, since the window may not navigate itself. The page can't tell a reload from a close as it unloads, so it notes the keys (F5, Ctrl+R, Cmd+R). Reload chosen from the menu with the mouse in those five seconds reads as a close: Hub saves and closes.
+- **The owner's text** loses the characters a request can't hold, such as the joiner in some emoji, instead of being refused.
+- **A question with options needs one of them.** An answer of the owner's own is a dismissal with a note.
+
+On the item:
+
+- **An open check is settled only by Pass or Fail** in the inspector, through the same outbox. Return for corrections and Accept as Done stay for reviews with no request and for an agent's open Review. Choosing another stage by hand still ends a check without a verdict, as closed or moved, since the owner may always move their work.
+- **Agent text stays apart.** An option's title stands in quotation marks inside Hub's own sentences, and the agent's reason has a heading of its own.
+- **Enter on a question or a check** in Requests goes to its pane, not to the item in All work.
+- **Copying** a build address, a note or a branch name uses the older browser command. The desktop denies every page the clipboard permission, so the newer one is refused there.
+- **The demo** has a sample question and a sample check, written by the same rules, since it has no agents.
+
+Rollback: step 4 changes no schema. The build of step 3, which like this one was only on the branch, reads the same catalog, and shows a check as a review and a question's hold as an ordinary one.

@@ -412,7 +412,14 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
       retry: false,
     };
   if (reason === "held") {
-    if (items?.get(e.on)?.hold)
+    const item = items?.get(e.on);
+    if (item?.heldFor)
+      return {
+        text: `${key} waits for your decision, so it can't be passed. Answer the question first.`,
+        open: { request: item.heldFor, label: "Open the question" },
+        retry: true,
+      };
+    if (item?.hold)
       return {
         text: `${key} is on hold, so it can't be passed. Lift the hold first.`,
         open: { item: e.on, label: "Open" },

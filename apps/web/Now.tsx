@@ -4,14 +4,16 @@ import type { Project } from "../../packages/contracts";
 import { harnessOn } from "../../packages/contracts/harness";
 import { display } from "../../packages/contracts/preferences";
 import type { OwnerRow } from "../../packages/core/attention";
-import { holdWords } from "../../packages/core/focus";
+import { nextHold } from "../../packages/core/focus";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
 import {
   type AgentState,
   agentCounts,
   agentsWorking,
   inFilter,
+  type LandedRow,
   landed,
+  landedShown,
   type MovingRow,
   moving,
   type NeedFilter,
@@ -24,14 +26,17 @@ import {
   stateWords,
   summary,
 } from "../../packages/core/now";
+import { uncheckedWords } from "../../packages/core/requests";
 import { rollupWords } from "../../packages/core/rollup";
 import type { useActivity } from "./ClientAccess";
 import { setPaused } from "./Control";
 import type { HarnessView } from "./Harness";
-import { age, type useInbox } from "./Inbox";
+import { HoldMark } from "./Hold";
+import type { useInbox } from "./Inbox";
 import { Markdown } from "./Markdown";
 import { Config, Mark } from "./Settings";
 import { touchedLabel, useRank } from "./Table";
+import { age } from "./time";
 
 const tickMs = 15_000;
 const projectsShown = 24;
@@ -95,7 +100,8 @@ export function useNowData({
     [list, owner, inbox.available, inbox.pending, inbox.drops, sessions],
   );
   const moves = useMemo(() => moving(list, now, holds), [list, now, holds]);
-  const done = useMemo(() => landed(list, now), [list, now]);
+  // All of it: the panel shows the first few, and the rest on request.
+  const done = useMemo(() => landed(list, now, Number.POSITIVE_INFINITY), [list, now]);
   return {
     needs,
     sessions,
@@ -193,31 +199,7 @@ export function Now({
           now={now}
           desktop={bridge.approvals}
         />
-        <section className="now-landed" aria-labelledby="now-landed">
-          <h2 id="now-landed">Landed this week</h2>
-          {done.rows.length ? (
-            <ul>
-              {done.rows.map((r) => (
-                <li key={`${r.project.id}:${r.item.id}`}>
-                  <button
-                    type="button"
-                    className="text-link"
-                    data-nav={`landed:${r.item.id}`}
-                    onClick={() => openItem(r.project, r.item.id)}
-                  >
-                    {r.key && <span className="key">{r.key}</span>} {r.item.title}
-                  </button>
-                  <small>
-                    {r.project.title} · Closed by {r.by} · {touchedLabel(r.at, new Date(now))}
-                  </small>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="quiet">Nothing was finished in the last seven days.</p>
-          )}
-          {done.more > 0 && <p className="quiet">And {done.more} more.</p>}
-        </section>
+        <Landed rows={done.rows} now={now} open={openItem} />
         <Agents
           counts={counts}
           working={working}
@@ -235,6 +217,55 @@ export function Now({
         newProject={newProject}
         allWork={allWork}
       />
+    </section>
+  );
+}
+
+/**
+ * What was finished this week. Work an agent closed before the owner checked it
+ * comes first and says so, once; its item keeps the record (B60).
+ */
+function Landed({
+  rows,
+  now,
+  open,
+}: {
+  rows: LandedRow[];
+  now: number;
+  open: (p: Project, item: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  return (
+    <section className="now-landed" aria-labelledby="now-landed">
+      <h2 id="now-landed">Landed this week</h2>
+      {rows.length ? (
+        <ul>
+          {(all ? rows : rows.slice(0, landedShown)).map((r) => (
+            <li key={`${r.project.id}:${r.item.id}`}>
+              <button
+                type="button"
+                className="text-link"
+                data-nav={`landed:${r.item.id}`}
+                onClick={() => open(r.project, r.item.id)}
+              >
+                {r.key && <span className="key">{r.key}</span>} {r.item.title}
+              </button>
+              <small>
+                {r.project.title} ·{" "}
+                {r.unchecked ? uncheckedWords(r.unchecked) : `Closed by ${r.by}`} ·{" "}
+                {touchedLabel(r.at, new Date(now))}
+              </small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="quiet">Nothing was finished in the last seven days.</p>
+      )}
+      {rows.length > landedShown && (
+        <button type="button" className="text-link" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${rows.length}`}
+        </button>
+      )}
     </section>
   );
 }
@@ -507,7 +538,11 @@ function Next({
         onClick={() => openItem(line.project, next.itemId)}
       >
         {next.key && <span className="key">{next.key}</span>} {next.text}
-        {next.held && <small> · {holdWords}</small>}
+        {next.held && (
+          <small>
+            <HoldMark hold={nextHold(next)} />
+          </small>
+        )}
       </button>
     );
   if (next.kind === "revisit")

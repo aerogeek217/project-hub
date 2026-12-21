@@ -1,0 +1,11 @@
+/** How long ago, in short words: "10 min", "3 h", "4 days". */
+export function age(from: number, now: number) {
+  const minutes = Math.max(0, Math.floor((now - from) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} h`;
+  return `${Math.floor(hours / 24)} days`;
+}
+/** An age in a sentence: "10 min ago", or "just now" as it is. */
+export const ago = (when: string) => (!when || when === "just now" ? when : `${when} ago`);

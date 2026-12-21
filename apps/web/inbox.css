@@ -56,7 +56,7 @@
 .req-case .req-text{border-left:0;padding-left:0}
 .req-said .text-link{padding:2px 0;font-size:12.5px}
 .req-saving{font-weight:600;color:#155747}
-.req-form{padding:0;gap:12px}
+form.req-form{padding:0;gap:12px}
 .req-form fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
 .req-form legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:650;color:#40534e}
 .req-form .req-option{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;align-items:start;width:auto;padding:11px 13px;background:white;border:1px solid #d3dcd7;border-radius:10px;font-size:13.5px;font-weight:400;cursor:pointer}
@@ -65,28 +65,54 @@
 .req-form .req-option:has(input:focus-visible){outline:3px solid #329681;outline-offset:1px}
 .req-form :is(input[type=radio],input[type=checkbox]){width:auto;margin:3px 0 0;padding:0;border:0;accent-color:#155747}
 .req-form .req-option input:focus{outline:none}
+.req-option-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:3px}
 .req-option-title{font-size:15px;font-weight:650;color:#17221f;overflow-wrap:anywhere}
 .req-case{grid-column:2;display:grid;gap:4px;font-size:13px}
-.req-pick{justify-self:start;font-style:normal;font-size:12px;font-weight:600;color:#155747;background:#e2efe9;border-radius:5px;padding:1px 7px}
+.req-pick{font-style:normal;font-size:12px;font-weight:600;color:#155747;background:#e2efe9;border-radius:5px;padding:1px 7px}
 .req-side{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;align-items:baseline}
 .req-side b{font-size:12px;font-weight:600;color:#63716d}
 .req-default{display:grid;gap:2px;font-size:13px}
 .req-form .req-field{display:grid;gap:5px;font-size:13px;font-weight:600;color:#324942}
 .req-form .req-field textarea{min-height:64px}
 .req-form .actions,.req>.actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
-.req-form .danger{background:#9a3d12;color:white;border-radius:10px;padding:12px 16px;font-weight:600}
-.req-form .danger:hover{background:#7d300d}
-.req-form .actions :is(.soft,button:not([class])){padding:11px 14px}
+/* One main action to a row, solid; the rest stay quiet, all of one height. */
+:is(.inbox-detail,.item-requests,.decision-hold) .actions>button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 15px;border-radius:9px;font-size:13.5px;font-weight:600}
+:is(.inbox-detail,.item-requests,.decision-hold) .actions>.primary{background:#155747;color:white}
+:is(.inbox-detail,.item-requests,.decision-hold) .actions>.primary:not(:disabled):hover{background:#0e4538}
+:is(.inbox-detail,.item-requests,.decision-hold) .actions>.danger{background:#9a3d12;color:white}
+:is(.inbox-detail,.item-requests,.decision-hold) .actions>.danger:not(:disabled):hover{background:#7d300d}
 .req-form .req-bugs label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13.5px;font-weight:500}
 .req-bugs p{font-size:13.5px;overflow-wrap:anywhere}
 .req-copy{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .req-copy code{flex:1 1 200px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f5f3;border-radius:7px;padding:6px 9px;user-select:all}
-.req-copying{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
+.copying{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
 .req-more{border-top:1px solid #eef1ee;padding-top:10px}
 .req-more .req-section{margin-top:10px}
 .req-open{justify-self:start;padding:2px 0;font-size:13px}
 @media(max-width:900px){.inbox-body[data-request]{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:650px){.inbox-body{padding:10px 12px 14px}.inbox-body[data-request] .inbox-detail{padding:14px}.req h2{font-size:19px}.req-side{grid-template-columns:minmax(0,1fr);gap:0}}
+@media(max-width:650px){.inbox-keys{display:none}.inbox-body{padding:10px 12px 14px}.inbox-body[data-request] .inbox-detail{padding:14px}.req h2{font-size:19px}.req-side{grid-template-columns:minmax(0,1fr);gap:0}}
+/* Requests in an item's panel and on the project page: the same parts, in less room. */
+.work .item-requests{padding:0;margin:14px 0}
+.item-requests h3{margin:0 0 8px;padding:0;border:0}
+.item-requests ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.item-requests li{border:1px solid #dce5e0;border-radius:10px;padding:10px 12px;display:grid;gap:10px}
+.item-request{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.item-request>div{display:grid;gap:3px;min-width:0}
+.item-request .soft{flex:none}
+.item-request .req-kind,.item-requests .req-kind{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
+.inspector form.req-form{padding:0}
+.decision-hold{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb}
+.decision-hold p{margin:0}
+.decision-hold .actions{margin:0}
+.decision-hold [data-tone=wait],.item-requests [data-tone=wait],.hold-mark[data-tone=wait]{color:#7a4600;font-weight:650}
+.ticket .hold-mark{padding:0;background:none;color:inherit}
+.ticket .hold-mark[data-tone=wait]{color:#7a4600}
+.work-request{margin:0;font-size:13px;overflow-wrap:anywhere}
+.work-request q{color:#22332f}
+.owner-check{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin:10px 0}
+.owner-check label,.work .owner-check label{display:inline-flex;align-items:center;gap:8px;width:auto;border:0;padding:0;background:none;font-size:13px;font-weight:600;color:#22332f}
+.owner-check input,.work .owner-check input{width:auto;flex:none;margin:0;accent-color:#155747}
+.owner-check small{font-size:12px;font-weight:400}
 /* The owner's answers: one bar at the bottom of every page. The page keeps room to scroll past it. */
 .answers{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:30;width:min(560px,calc(100vw - 24px));display:grid;gap:8px}
 .answers>div{display:grid;gap:8px}

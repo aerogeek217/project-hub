@@ -15,7 +15,7 @@ import {
   refusalText,
   windows,
 } from "../../packages/core/control";
-import { holdWords, returnedWords } from "../../packages/core/focus";
+import { holdText, returnedWords } from "../../packages/core/focus";
 import type { SessionHold } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
@@ -49,6 +49,8 @@ const errors: Record<string, string> = {
   reserved: "Another item holds the files this one writes. Open it to see which.",
   unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
   expired: "The claim has expired. Try again.",
+  forbidden: "Hub wouldn't accept this change. Nothing was saved.",
+  limited: "Too many requests are open in this project. Nothing was saved.",
 };
 
 /** Pause every agent from anywhere in the app (ADR 0033). */
@@ -400,6 +402,7 @@ function AgentLane({
         const back = lane.returned.includes(item);
         // A hold, a question's too, refuses every claim, Take over included, until it is
         // lifted (B60, B70).
+        const hold = holdText(item);
         const held = !!item.hold;
         const p = byItem(item.id);
         const label = keyOf(item.id) ?? item.title;
@@ -414,9 +417,12 @@ function AgentLane({
               <code>{keyOf(item.id)}</code> {item.title}
             </button>
             {(mark ?? rollup) && <small className="lane-tier">{mark ?? rollup}</small>}
-            <small title={held ? item.hold : undefined}>
-              {held
-                ? holdWords
+            <small
+              title={held ? item.hold : undefined}
+              data-tone={hold?.wait ? "amber" : undefined}
+            >
+              {hold
+                ? hold.text
                 : back
                   ? returnedWords
                   : stalled

@@ -12,6 +12,7 @@ import {
   focus,
   holdText,
   inAgentReview,
+  nextHold,
   onHold,
   waiting,
 } from "../packages/core/focus";
@@ -1145,6 +1146,10 @@ test("a decision hold reads Waiting on you, an owner's hold reads On hold (B60)"
   expect(holdText(b.item(sweep))).toEqual({ text: waitsOnDecision, wait: true });
   expect(holdText(b.item(jack))).toEqual({ text: "On hold", wait: false });
   expect(holdText(b.item(sound))).toBeNull();
+  // A next thing to do says the same, from the little it keeps.
+  expect(nextHold({ held: true, waits: true })).toEqual({ text: waitsOnDecision, wait: true });
+  expect(nextHold({ held: true })).toEqual({ text: "On hold", wait: false });
+  expect(nextHold({})).toBeNull();
   expect([awaitingDecision(b.item(sweep)), onHold(b.item(sweep))]).toEqual([true, false]);
   expect([awaitingDecision(b.item(jack)), onHold(b.item(jack))]).toEqual([false, true]);
 
@@ -1335,6 +1340,10 @@ test("every unchecked close shows once under Landed, first, subtasks included (B
     ...[8, 7, 6, 5, 4].map((i) => [`Mine ${i}`, undefined]),
   ]);
   expect(rows[0]?.by).toBe("Coordinator (agent, s2)");
+  // Show all has every one of them, in the same order.
+  const whole = landed([b.p], ms(0), Number.POSITIVE_INFINITY);
+  expect([whole.rows.length, whole.more]).toEqual([12, 0]);
+  expect(whole.rows.slice(0, 8)).toEqual(rows);
   // Progress still counts top-level work alone: neither the subtask nor the epic.
   expect(facts(b.p).top).toEqual({ done: 10, total: 11 });
   // Reopened and closed by the owner, it has been checked: a subtask leaves the list.

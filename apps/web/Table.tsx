@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Project } from "../../packages/contracts";
 import { type Availability, checks } from "../../packages/contracts/locations";
 import { display, historical, type Preferences } from "../../packages/contracts/preferences";
-import { holdWords } from "../../packages/core/focus";
+import { nextHold } from "../../packages/core/focus";
 import type { SessionHold } from "../../packages/core/harness";
 import {
   attentionReasons,
@@ -19,6 +19,7 @@ import {
   viewRows,
 } from "../../packages/core/table";
 import { demo } from "./catalog";
+import { HoldMark } from "./Hold";
 import { Markdown } from "./Markdown";
 import { Config, Mark } from "./Settings";
 
@@ -492,7 +493,7 @@ function Row({
         {row.next ? (
           <>
             {row.next.key && <span className="key">{row.next.key}</span>} {row.next.text}
-            {row.next.held && ` · ${holdWords}`}
+            <HoldMark hold={nextHold(row.next)} />
           </>
         ) : (
           <span className="none">
@@ -559,8 +560,9 @@ function Peek({
       <h3>Next action</h3>
       <p>
         {row.next
-          ? `${row.next.key ? `${row.next.key} · ` : ""}${row.next.text}${row.next.held ? ` · ${holdWords}` : ""}`
+          ? `${row.next.key ? `${row.next.key} · ` : ""}${row.next.text}`
           : "No next action"}
+        {row.next && <HoldMark hold={nextHold(row.next)} />}
       </p>
       {row.blocked.length > 0 && (
         <>
