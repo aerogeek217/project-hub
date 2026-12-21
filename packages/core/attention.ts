@@ -23,8 +23,10 @@ export type OwnerRow = {
  * Reviews waiting on a person, open work handed to a person, and projects whose
  * revisit is due or overdue, oldest first within each kind. A review with no
  * reviewer waits on the owner; one an agent reviews, such as a coordinator, waits
- * on nobody and is left out. An agent task never waits for the owner's review,
- * but one handed to a person still asks a human (B59).
+ * on nobody and is left out, as is one the owner holds (B70). A review sent back
+ * with `return` is in Doing and closed with `close` is Done, so neither waits (B73).
+ * An agent task never waits for the owner's review, but one handed to a person
+ * still asks a human (B59).
  */
 export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
   const reviews: OwnerRow[] = [];
@@ -38,10 +40,19 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
     const workers = new Map<string, string | null>();
     for (const h of p.history) {
       const w = h.work;
-      if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+      if (!w || !("item" in w)) continue;
       const before = workers.get(w.item.id) ?? null;
       workers.set(w.item.id, w.item.worker?.name ?? null);
-      if (w.type === "comment" || w.type === "attach") continue;
+      // Notes, files, the owner's hold and a released reservation change nobody's turn:
+      // a handoff or review stays the last word on who an item waits on (B70, B72).
+      if (
+        w.type === "comment" ||
+        w.type === "attach" ||
+        w.type === "hold" ||
+        w.type === "unhold" ||
+        w.type === "unreserve"
+      )
+        continue;
       last.set(w.item.id, {
         type: w.type,
         at: h.at,
@@ -52,7 +63,8 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
     const { items } = workspace(p);
     const agent = agentTasks(p);
     for (const item of items.values()) {
-      if (item.suggestion === "dismissed" || item.stage === "Done") continue;
+      // Held work waits on nobody until the owner lifts the hold (B70).
+      if (item.suggestion === "dismissed" || item.stage === "Done" || item.hold) continue;
       const event = last.get(item.id);
       const base = {
         id: `${p.id}:${item.id}`,

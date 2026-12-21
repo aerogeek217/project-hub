@@ -2,11 +2,13 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
+import { fieldsOf } from "../../packages/core/control";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark } from "../../packages/core/project";
-import { blockedBy } from "../../packages/core/work";
+import { agentTasks } from "../../packages/core/tiers";
+import { blockedBy, recheck, reserved, reservedBy, returned } from "../../packages/core/work";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
 import { Config, Mark, Options } from "./Settings";
@@ -39,6 +41,7 @@ export function Inspector({
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [transfer, setTransfer] = useState(false);
+  const [candidate, setCandidate] = useState("");
   const [copied, setCopied] = useState(false);
   const key = useMemo(
     () => itemKeys(project).get(item.id) ?? item.id.slice(0, 8),
@@ -49,11 +52,19 @@ export function Inspector({
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
   }, []);
-  const { id, revision: _revision, lease, ...fields } = item;
+  const { id, lease } = item;
+  // An edit replaces every field. Stored-only values such as the hold stay out of it.
+  const fields = fieldsOf(item);
   const live = lease && Date.parse(lease.until) > now;
   const blocked = blockedBy(item, items);
   // An agent's task says so, wherever it opens (B59).
   const mark = agentMark(project, item);
+  // Other items in Doing or Review that write the same files (B72).
+  const taken = item.stage === "Done" ? [] : reservedBy(item, items, agentTasks(project));
+  // Sent back from review, and nobody has claimed it since (B73).
+  const back = useMemo(() => returned(project).get(item.id), [project, item.id]);
+  // Retests that name another candidate than their prerequisite delivered (B74).
+  const again = recheck(item, items);
   function link(id: string) {
     return (
       <button key={id} type="button" className="text-link" onClick={() => select(id)}>
@@ -61,8 +72,13 @@ export function Inspector({
       </button>
     );
   }
-  async function record(type: "comment" | "progress" | "review") {
-    if (await send({ type, id, note })) setNote("");
+  async function record(type: "comment" | "progress" | "review" | "return") {
+    // A review says what it delivers, so retests can be tied to it (B74).
+    const delivered = type === "review" && candidate.trim() ? { candidate: candidate.trim() } : {};
+    if (await send({ type, id, note, ...delivered })) {
+      setNote("");
+      setCandidate("");
+    }
   }
   return (
     <aside className="inspector">
@@ -205,9 +221,77 @@ export function Inspector({
           </div>
         ))}
       </dl>
-      {blocked.length > 0 ? (
-        <p className="warning">Blocked by {blocked.map(link)}</p>
-      ) : live ? (
+      {item.hold ? (
+        <p className="warning">
+          On hold · {item.hold}{" "}
+          <button type="button" className="text-link" onClick={() => send({ type: "unhold", id })}>
+            Lift hold
+          </button>
+        </p>
+      ) : (
+        item.stage !== "Done" && (
+          <form
+            className="actions"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const reason = String(new FormData(form).get("reason")).trim();
+              if (reason && (await send({ type: "hold", id, reason }))) form.reset();
+            }}
+          >
+            <input
+              name="reason"
+              required
+              maxLength={500}
+              aria-label="Reason for a hold"
+              placeholder="Reason for a hold"
+            />
+            <button type="submit">Hold</button>
+          </form>
+        )
+      )}
+      {blocked.length > 0 && <p className="warning">Blocked by {blocked.map(link)}</p>}
+      {again.map((r) => (
+        <p className="warning" key={r.dependency}>
+          Retest of {link(r.dependency)} names {r.candidate}, but{" "}
+          {r.delivered ? `${r.delivered} was delivered` : "its review named no candidate"}. Check
+          again on what was delivered.
+        </p>
+      ))}
+      {item.candidate && <p>Delivered · {item.candidate}</p>}
+      {back && (
+        <p className="warning">
+          Returned for corrections · waiting for {back.to.worker ?? "a worker"} to claim it
+        </p>
+      )}
+      {item.resources && (
+        <p>
+          Writes · {item.resources.length ? item.resources.join(", ") : "nothing"}
+          {reserved(item).length > 0 && (
+            <>
+              {" · reserved "}
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => send({ type: "unreserve", id })}
+              >
+                Release reservation
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {taken.length > 0 && (
+        <p className="warning">
+          Reserved by{" "}
+          {taken.map((c) => (
+            <span key={`${c.id} ${c.resource}`}>
+              {link(c.id)} · {c.resource}{" "}
+            </span>
+          ))}
+        </p>
+      )}
+      {live ? (
         <>
           <p>
             Claimed by {item.worker?.name} until {new Date(lease.until).toLocaleString()}
@@ -222,7 +306,10 @@ export function Inspector({
           </div>
         </>
       ) : (
-        item.stage !== "Done" && (
+        item.stage !== "Done" &&
+        !item.hold &&
+        blocked.length === 0 &&
+        taken.length === 0 && (
           <div className="actions">
             <button
               type="button"
@@ -272,6 +359,17 @@ export function Inspector({
           placeholder="Add context or record progress…"
         />
       </label>
+      {live && (
+        <label>
+          Candidate for review (optional)
+          <input
+            maxLength={200}
+            value={candidate}
+            onChange={(e) => setCandidate(e.target.value)}
+            placeholder="Commit or digest delivered"
+          />
+        </label>
+      )}
       <div className="actions">
         <button type="button" disabled={!note.trim()} onClick={() => record("comment")}>
           Comment
@@ -283,6 +381,23 @@ export function Inspector({
             </button>
             <button type="button" disabled={!note.trim()} onClick={() => record("review")}>
               Review
+            </button>
+          </>
+        )}
+        {item.stage === "Review" && (
+          <>
+            <button type="button" disabled={!note.trim()} onClick={() => record("return")}>
+              Return for corrections
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const reason = note.trim();
+                if (await send({ type: "close", id, ...(reason ? { note: reason } : {}) }))
+                  setNote("");
+              }}
+            >
+              Accept as Done
             </button>
           </>
         )}

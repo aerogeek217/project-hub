@@ -127,3 +127,5 @@ header .wrap{flex-wrap:wrap;min-height:72px;height:auto;padding:10px 0}
 .issues .gate select{width:auto}
 .classification{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .classification span{overflow-wrap:anywhere}
+.work .row label.rule-choice{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;gap:6px;font-size:13px;margin:0}
+.work .row label.rule-choice input{width:auto;flex:none;accent-color:#155747}

@@ -71,7 +71,7 @@ At every level the owner decides requirement changes and gated actions, and agen
 - ADR 0032: the Inbox gains Decide, Verify and Triage. Routing by setting replaces the rule that a review needs a human reviewer.
 - ADR 0033: dispatch offers owner-tier issues only. Agents create their own subtasks after claiming.
 - ADR 0037: `_hub` sits beside the context folder's drop box and follows its rules for untrusted files. Dropped notes go to triage.
-- ADR 0043 and B52: a dependent may start when its prerequisite reaches Review, so waiting for the owner's Verify does not stop agents.
+- ADR 0043 and B52: a dependent may start when its prerequisite reaches Review, so waiting for the owner's Verify does not stop agents. Amended by [ADR 0046](0046-dependency-readiness.md): since B70 this holds only for a named retest. Any other dependent waits for Done.
 - B54: its blocked state with a reason and its several review verdicts per issue move to B60.
 
 ## Rejected and set aside
@@ -94,7 +94,7 @@ At every level the owner decides requirement changes and gated actions, and agen
 
 ## Migration, expected
 
-Requirements, typed requests, tiers and the merged ideas need a schema change. Take a snapshot first, restore backups from v18 and from the coordination work's v19 and v20 (B70, B72, ADR 0046), and offer existing Requirement documents and Ideas conversations as drafts rather than converting them silently. Existing Later-lane ideas become parked ideas. The `_hub` folder and the review settings are device-local or catalog settings with no backup content. Each backlog row states its own rollback. Schema numbers 19 and 20 are reserved for the coordination work, which merges to main first, so this design's first schema step is 21 or later. B60 builds its blocked state with a reason on B70's hold rather than beside it.
+Requirements, typed requests, tiers and the merged ideas need a schema change. Take a snapshot first, restore backups from v18 and from the coordination work's v19 to v22 (B70 to B74, ADRs 0046 to 0049), and offer existing Requirement documents and Ideas conversations as drafts rather than converting them silently. Existing Later-lane ideas become parked ideas. The `_hub` folder and the review settings are device-local or catalog settings with no backup content. Each backlog row states its own rollback. Schema numbers 19 to 22 went to the coordination work, which is on main, so this design's first schema step is 23 or later. B60 builds its blocked state with a reason on B70's hold, which is on main, rather than beside it.
 
 ## Open questions
 
@@ -136,6 +136,17 @@ B59 built the two tiers with no schema, IPC or storage change. A B58 build reads
 - **Take over.** With the switch off, an agent's work on a task shows on the owner's work above it. Take over then claims that work, and its accessible name says so: "Take over SY-3, not the agent tasks under it". The agent can add no more tasks anywhere under that work, even under a task it holds, and the tasks it has claimed stay its own to finish. The message after Take over says so. With the switch on, the lane shows the task, and Take over claims the task.
 - **Known gap until B63.** A full-access session can still create issues, accept suggestions and add subtasks through `desktop` and `work`, as SECURITY allows. The guide tells it not to, and the tier rule still hides any subtask it adds. Refusing owner actions to full sessions is B63's.
 - **The palette closes at once.** Escape or a click outside now closes the command palette straight away, as choosing a result does. Before, a Ctrl+K that arrived ahead of the dialog's close event did nothing.
+
+## Merging the coordination work (B70 to B74)
+
+The two tiers merged with B70 to B74 with no schema, IPC or storage change of their own. Where they meet:
+
+- **Dependencies.** An agent task's prerequisites follow B70: Done meets them, and Review only for a named retest whose candidate matches. The roll-up counts a task blocked by the same rule.
+- **Holds.** Held work reads On hold, never waiting, in Areas, the area's panel, the project's chips, In work, Moving, All work, Issues and the context folder, and it leaves Needs you and Requests until the hold is lifted. The project page's panel and the inspector hold and lift. A hold does not interrupt work in hand: the session whose live claim is on held work can still add tasks under it and close them, but nobody else can claim a task under held work, and a hold on a task refuses its close.
+- **Reservations.** An agent task and the work above it, up to the issue, are one piece of work, so their resources never refuse each other and a task can be claimed while its issue holds the same files. Any other item, a sibling task included, is refused as `reserved` as usual. A task that `review` closes lets go of its reservation, as `close` does.
+- **Review on a task.** B59's rule comes first: `review` on an agent task moves it to Done at once. `release: true` adds nothing there, since Done ends the task's claim, and it never ends the claim above. The `candidate` is recorded on the task, or cleared when the review names none, as on any review.
+- **Returned and closed work.** A review sent back with `return` reads "Returned for corrections" in Moving and In work until the next claim, and Now's summary never counts it as a lapsed claim. Work accepted with `close` lands in Landed like any move to Done. Hold, lift and released-reservation entries are not an item's last word, so they no longer hide a handoff from Needs you.
+- **Tools level 5.** B59's `task` and tier fields changed the tool schemas, so the tools level moves from 4 to 5 and a connector from before the merge is told it is outdated.
 
 ## Implementation notes (B66)
 

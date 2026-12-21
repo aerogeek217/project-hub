@@ -53,6 +53,8 @@ function itemLine(p: Project, i: Item, key: string | undefined, project?: string
   if (project) parts.push(project);
   const who = holder(i);
   if (who) parts.push(`held by ${who}`);
+  // The owner's "not yet": no claim or start until it is lifted (B70).
+  if (i.hold && i.stage !== "Done") parts.push(`on hold: ${line(i.hold)}`);
   if (i.due) parts.push(`due ${i.due}`);
   // Work rolls its agent tasks up into a count (B59); areas leave that to their issues.
   const tasks = i.kind === "Issue" || i.kind === "Subtask" ? rollupOf(p, i) : null;

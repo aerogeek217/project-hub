@@ -597,6 +597,117 @@ test("an agent cannot overwrite the owner's work or add tasks under work the own
   }
 });
 
+test("agent tasks follow dependencies, holds, reservations and one-write reviews (B59 with B70-B74)", async () => {
+  const db = await openCatalog(":memory:");
+  try {
+    const p = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Pocket Synth", key: "PS" },
+    });
+    const revision = () => db.get(p.id)?.revision ?? 0;
+    const owner = (action: Record<string, unknown>) => {
+      const requestId = crypto.randomUUID();
+      db.work({ projectId: p.id, requestId, expectedRevision: revision(), action }, "owner");
+      return requestId;
+    };
+    const call = (session: string, operation: string, payload: Record<string, unknown>) =>
+      dispatch(
+        db,
+        { client: `g1/${session}`, projectId: p.id, write: true, name: "Builder" },
+        { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload },
+      ) as Record<string, unknown>;
+    const write = (session: string, operation: string, payload: Record<string, unknown>) =>
+      call(session, operation, { expectedRevision: revision(), ...payload });
+    const review = (session: string, id: string, more: Record<string, unknown> = {}) =>
+      write(session, "review", {
+        id,
+        note: "Measured",
+        evidence: "Width 42 mm",
+        verification: "Calipers",
+        remaining: "None",
+        ...more,
+      });
+    const item = (id: unknown) => workspace(db.get(p.id) as Project).items.get(String(id));
+    const tune = owner({ type: "create", fields: { kind: "Issue", title: "Tune" } });
+    const gate = owner({ type: "create", fields: { kind: "Issue", title: "Gate" } });
+    const other = owner({ type: "create", fields: { kind: "Issue", title: "Other" } });
+
+    // The issue reserves the core; its own tasks write within it.
+    expect(write("s1", "claim", { id: tune, resources: ["src/core"] })).toMatchObject({ ok: true });
+    const add = (title: string, more: Record<string, unknown> = {}) =>
+      write("s1", "task", { parent: "PS-1", title, ...more }).id as string;
+    const measure = add("Measure");
+    const probe = add("Probe", { dependencies: [gate] });
+    expect(write("s1", "claim", { id: measure, resources: ["src/core/work.ts"] })).toMatchObject({
+      ok: true,
+      stage: "Doing",
+    });
+    // Another issue is still refused by both, and names them.
+    expect(write("s2", "claim", { id: other, resources: ["SRC/core/work.ts"] })).toMatchObject({
+      ok: false,
+      reason: "reserved",
+      reservedBy: [
+        { key: "PS-1", resource: "src/core" },
+        { key: "PS-4", resource: "src/core/work.ts" },
+      ],
+    });
+    expect(call("s1", "inspect", { id: measure })).not.toHaveProperty("reservedBy");
+
+    // A task waits for its prerequisite to be Done, not in Review.
+    owner({ type: "claim", id: gate, worker: { kind: "Human", name: "Owner" } });
+    owner({ type: "review", id: gate, note: "Ready", release: true });
+    expect(item(gate)?.stage).toBe("Review");
+    expect(write("s1", "claim", { id: probe })).toMatchObject({
+      ok: false,
+      reason: "blocked",
+      blockedBy: [{ key: "PS-2", stage: "Review" }],
+    });
+    expect(call("s1", "inspect", { id: tune })).toMatchObject({
+      rollup: { done: 0, inWork: 1, blocked: 1, toDo: 0, total: 2 },
+    });
+
+    // Review closes a task at once and comes before release and candidate: the task's
+    // claim and reservation end, the claim on the issue stays, and the candidate is kept.
+    expect(review("s1", measure, { release: true, candidate: "8c1941c" })).toMatchObject({
+      ok: true,
+      stage: "Done",
+      claimedUntil: null,
+    });
+    expect(item(measure)).toMatchObject({ stage: "Done", lease: null, candidate: "8c1941c" });
+    expect(call("s1", "inspect", { id: measure })).not.toHaveProperty("reserved");
+    expect(call("s1", "inspect", { id: tune })).toMatchObject({ mine: true, reserved: true });
+
+    // The owner holds the issue. Its holder carries on: it adds and closes tasks.
+    owner({ type: "hold", id: tune, reason: "Wait for the new board" });
+    const log = add("Log");
+    expect(item(log)).toMatchObject({ stage: "To do", parent: tune });
+    expect(write("s1", "claim", { id: log })).toMatchObject({ ok: true, stage: "Doing" });
+    expect(write("s1", "release", { id: log, note: "Paused" })).toMatchObject({ ok: true });
+    // Nobody else takes a task under the held issue up, and says why.
+    expect(write("s2", "claim", { id: log })).toMatchObject({
+      ok: false,
+      reason: "held",
+      hold: "Wait for the new board",
+    });
+    expect(review("s1", log)).toMatchObject({ ok: true, stage: "Done" });
+    // A hold on the task itself refuses its close, as it refuses every move to Done.
+    const trim = add("Trim");
+    owner({ type: "hold", id: trim, reason: "Not this one" });
+    expect(review("s1", trim)).toMatchObject({ ok: false, reason: "held", hold: "Not this one" });
+    // Once the holder lets the issue go, no more tasks go under it.
+    expect(write("s1", "release", { id: tune })).toMatchObject({ ok: true });
+    expect(write("s1", "task", { parent: "PS-1", title: "Late" })).toMatchObject({
+      ok: false,
+      reason: "expired",
+    });
+    expect(write("s1", "claim", { id: tune })).toMatchObject({ ok: false, reason: "held" });
+  } finally {
+    db.close();
+  }
+});
+
 test("a paused agent cannot add a task (B59)", async () => {
   const db = await openCatalog(":memory:");
   const sessions = new Sessions(db, () => {

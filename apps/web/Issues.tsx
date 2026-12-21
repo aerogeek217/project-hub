@@ -3,6 +3,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useState } from "react"
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item, WorkInput } from "../../packages/contracts/work";
+import { holdWords, onHold } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
@@ -81,6 +82,7 @@ export function Issues({
           stage: i.stageId ?? i.stage,
           kind: i.kindId ?? i.kind,
           blocked: !!blockedBy(i, items).length,
+          held: onHold(i),
           updated: p.history[i.revision - 1]?.at ?? "",
         }));
       }),
@@ -364,6 +366,7 @@ export function Issues({
                           <small>
                             <span className="key">{key}</span> ·{" "}
                             <Mark rows={prefs.kinds} id={kind} />
+                            {r.held && ` · ${holdWords}`}
                             {r.blocked && " · Blocked"}
                             {(r.agent ?? r.rollup) && ` · ${r.agent ?? r.rollup}`}
                           </small>

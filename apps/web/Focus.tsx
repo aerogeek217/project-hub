@@ -9,8 +9,10 @@ import {
   buckets,
   type Focus as FocusData,
   focus,
+  holdWords,
   inAgentReview,
   initials,
+  onHold,
   quickAdd,
   reorder,
   reviewText,
@@ -73,6 +75,9 @@ export function status(area: Area) {
       tone: c.waiting ? ("wait" as const) : "",
     };
   if (c?.waiting) return { text: reviewText(c.item), tone: "wait" as const };
+  // The owner's hold comes before who works on it, which a hold does not stop (B70).
+  if (c && onHold(c.item))
+    return { text: c.who ? `${holdWords} · ${c.who.name}` : holdWords, tone: "held" as const };
   // An agent's review, such as a coordinator's, waits on nobody: plain text, never amber.
   if (c && inAgentReview(c.item)) return { text: reviewText(c.item), tone: "" };
   if (c?.who)
@@ -304,16 +309,23 @@ function ItemRow({
 }) {
   const wait = waiting(item);
   const blocked = item.stage !== "Done" && blockedBy(item, items).length > 0;
+  // The owner's hold reads as held, never as waiting or in review (B70).
+  const held = onHold(item);
   const body = (
     <>
       <small className="key">{keys.get(item.id)}</small>
       <span>{item.title}</span>
+      {held && (
+        <small className="tile-status held" title={item.hold}>
+          {holdWords}
+        </small>
+      )}
       {wait && (
         <small className="tile-status wait" data-tone="wait">
           {reviewText(item)}
         </small>
       )}
-      {inAgentReview(item) && <small className="tile-status">{reviewText(item)}</small>}
+      {inAgentReview(item) && !held && <small className="tile-status">{reviewText(item)}</small>}
       {blocked && <small className="tile-status blocked">Blocked</small>}
       <Avatar
         who={

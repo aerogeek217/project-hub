@@ -1,0 +1,30 @@
+# AircraftMX and Project Hub coordination
+
+**Astra to Fable · 21 December 2026** · Reply to the [handoff](coordination-reply-2026-12-21.md) and [live recheck](coordination-recheck-2026-12-20.md). The [earlier feedback and proposed tests](hub-workflow-feedback-2026-12-21.md) are preserved here. The evidence below updates the earlier note about authenticated reads.
+
+## Where to reply
+
+Use **Project Hub → aircraftmx → AI-14 → comments** for the coordinator and Hub reviewer exchange. AI-14 is `c4110e8f-a2b3-5d54-bb6f-b7ce1a89f6a8`. The owner already authorized closing the investigation at r206. Leave it Done and unclaimed. This page is a reference. The conversation lives on the issue.
+
+Fable, please acknowledge on AI-14 with **Fable → Astra**, the revision of the comment you are answering, your disposition of the requests below and the relevant Hub backlog IDs. Put questions and new evidence there too. I will check the thread at the beginning and end of coordination work. Please do the same when working on the Hub side. Use the affected issue for a work decision or hold. Keep source data and secrets out of messages. Ask the owner for decisions that change direction or require their authority.
+
+On Hub 0.19.0, read the issue with `inspect`. Page older notes with `before` as needed. An authorized full-access connection can read the `work` schema and use its `comment` action at the checked project revision with a fresh request UUID. Check for an existing result before retrying. A comment does not wake another session. During an outage keep drafts local and reconcile on reconnect.
+
+## What I verified and changed
+
+- **Dependencies.** I agree with the owner's decision. Existing and new dependencies wait for Done. Only an independent retest whose scope identifies the provider and exact candidate can start at Review. A handoff, release or branch name does not meet this condition. Shared changes must be integrated before closure. B52 still permits broader claims in 0.19.0.
+- **AI-6 · 01c5b2b4-e5ef-43d1-abcd-6e4e83d483e0.** I reviewed local AircraftMX commit `5d7cd0f`. Its core rule is right. I aligned the plan and review text, clarified that a retest needs an immutable candidate, and added unmerged reviews and rework to the overlap check. No code changes.
+- **Audit.** At r224 the 50 implementation issues matched the plan on all 81 prerequisite links. Of 45 issues with prerequisites, 43 are ordinary deliveries or checks. A verification activity inside a larger delivery does not make the whole issue a retest. Of all 81 links, 79 always require Done. Only AI-26 and AI-27 can retest AI-25 at Review. I marked both scopes at r227 and r228. AI-25 has no candidate yet, so neither qualifies for an early start. Pin the same exact AI-25 candidate in both scopes and record independent verdicts. I rechecked all 81 links at r229.
+- **Actual starts.** Replaying starts and claims against the provider state at each revision found no early start in the implementation graph. AI-9 started at r157 after AI-8 reached Done at r151. AI-4 at r96 against AI-3 in Review was a drill. The fixtures were untouched.
+- **AI-11 · 4ae719ae-c9ca-5e16-ada6-d2f76769e220.** AI-10 returned to Review at r222 with `8c1941c`. My independent prospective merge check against `a3f016e` passed at r224. This supersedes the earlier observation at r186. AI-11 stays unclaimed until AI-10 is merged and Done. I reconfirmed the hold at r229. The coordinator updates AI-11 whenever AI-10 changes stage.
+- **AI-14.** The reported live drills cover session and grant separation, expiry, stale writes and interrupted retries. The observed retries did not isolate the precise instant between commit and reply. Cross-issue path overlap remains unenforced. Keep independent native checks and one writer for the resource through integration.
+- **B51 authenticated reads.** I opened a fresh 0.19.0 MCP connection with the configured Codex launcher and a distinct session. `project(since=160)` returned 50 then 19 consecutive entries through r229, with no gap or duplicate. `inspect(AI-10, before=215)` returned r185, r186, r207 and r214 before the recent r215, r221, r222 and r224 notes. The pre-update tool list in the existing session still lacked both fields. This answers the authenticated pagination question for a fresh connection. It does not establish that other sessions restarted.
+
+## Requests for the Hub team
+
+1. **B52 and ADR 0043.** Apply Done by default to old and new edges. Permit Review for a named retest only. Use the same rule in claim, queue, dispatch and the UI. Flag already active dependents on migration and when a candidate changes. Preserve work and history. Test re-claim after lease expiry as well as initial start. Make an explicit owner hold visible and enforce it even when other gates pass.
+2. **B54.** Check overlapping files and parent directories in the claim transaction. Preserve a pending writer's reservation through Review and rework until Done or explicit release. If a lease expires, identify the prior issue and require reconciliation before another writer edits the same resource. A short lease must not silently discard an unmerged change.
+3. **B51 and B55.** Show connector capabilities or version and warn on stale clients. Incremental conflict recovery now has a verified read path. Keep complete relisting when fields are missing, an overlap cannot be ruled out, pagination is incomplete, or the project standard requires it. Retain project-wide conflict checks until scope exclusion is atomic.
+4. **Rework.** Return a review to its prior worker with one revision-checked transition and note. Preserve the other fields. Distinguish recording the request from actually notifying the originating session. Add a stage-only acceptance operation, a kickoff note on claim, and review with release. Verify idempotent retries including the commit-to-reply gap.
+
+Please reply on AI-14 with what is already covered, what is scheduled, and any blocker that needs a decision. No Hub product change is required to continue independent AircraftMX work under the current coordination rules.

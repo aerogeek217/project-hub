@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import { envelope, type Grant, operations } from "../contracts/clients";
+import { envelope, type Grant, operations, release } from "../contracts/clients";
 import type { Item, WorkInput } from "../contracts/work";
 import { queueFor } from "./control";
 import { agentGuide } from "./guide";
@@ -7,7 +7,19 @@ import { author, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
-import { claimsAbove, WorkError, workspace } from "./work";
+import {
+  blockedBy,
+  claimsAbove,
+  type Reservation,
+  type Returned,
+  recheck,
+  reserved,
+  reservedBy,
+  returned,
+  scopeRequired,
+  WorkError,
+  workspace,
+} from "./work";
 export interface Owner {
   get(id: string): Project | undefined;
   /**
@@ -94,6 +106,91 @@ function written(p: Project, id: string) {
     stage: workspace(p).items.get(id)?.stage ?? null,
   };
 }
+/**
+ * What keeps an item from being started: unmet prerequisites by key and stage,
+ * the owner's hold, and other issues' reservations of what it writes. Also
+ * what it writes and whether it holds that now. Each is absent when it does
+ * not apply, to keep rows short (B70, B72).
+ */
+function readiness(
+  p: Project,
+  item: Item,
+  items: Map<string, Item>,
+  numbers: Map<string, number>,
+  sentBack: Map<string, Returned>,
+) {
+  const open = item.stage !== "Done";
+  const back = sentBack.get(item.id);
+  const unmet = open ? blockedBy(item, items) : [];
+  const taken = open ? reservedBy(item, items, agentTasks(p)) : [];
+  // Also on a finished retest: it passed, but on another candidate (B74).
+  const again = recheck(item, items);
+  return {
+    ...(unmet.length
+      ? { blockedBy: unmet.map((id) => prerequisite(p, id, items, numbers, item)) }
+      : {}),
+    // What this item's last review delivered.
+    ...(item.candidate ? { candidate: item.candidate } : {}),
+    ...(again.length
+      ? {
+          recheck: again.map((r) => ({
+            ...r,
+            dependency: formatKey(p.key, numbers.get(r.dependency), r.dependency),
+          })),
+        }
+      : {}),
+    ...(item.hold ? { hold: item.hold } : {}),
+    ...(item.resources ? { resources: item.resources } : {}),
+    ...(reserved(item).length ? { reserved: true } : {}),
+    ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
+    // Sent back from review for corrections, and nobody has claimed it since (B73).
+    ...(back ? { returned: back } : {}),
+  };
+}
+/** Who holds what, at most eight: the issue, its stage and worker, and the resource (B72). */
+function reservations(
+  p: Project,
+  taken: Reservation[],
+  items: Map<string, Item>,
+  numbers: Map<string, number>,
+) {
+  return taken.slice(0, 8).map(({ id, resource, yours }) => {
+    const other = items.get(id);
+    return {
+      key: formatKey(p.key, numbers.get(id), id),
+      stage: other?.stage ?? null,
+      worker: other?.worker?.name ?? null,
+      resource,
+      // Yours, when it is spelled differently: a file under a reserved directory, say.
+      ...(yours !== resource ? { yours } : {}),
+    };
+  });
+}
+function prerequisite(
+  p: Project,
+  id: string,
+  items: Map<string, Item>,
+  numbers: Map<string, number>,
+  dependent?: Item,
+) {
+  const dep = items.get(id);
+  const retested = dependent?.retests.some((r) => r.dependency === id);
+  return {
+    key: formatKey(p.key, numbers.get(id), id),
+    stage: dep?.stage ?? null,
+    // In Review but on hold: its retest waits for the hold to be lifted.
+    ...(dep?.hold ? { held: true } : {}),
+    // In Review on another candidate than the retest names, or on none (B74).
+    ...(retested && dep?.stage === "Review" ? { delivered: dep.candidate ?? null } : {}),
+  };
+}
+/** Notes in lists stay short. A cut one says so, with its full length (B71). */
+const noteLimit = 1500;
+function brief(note: string) {
+  return note.length > noteLimit
+    ? { note: note.slice(0, noteLimit), cut: true, length: note.length }
+    : { note };
+}
 /** History after a revision, one line per change, for the full-access `project` read (B51). */
 export function historySince(p: Project, since: number, limit = 50) {
   const after = p.history.filter((e) => e.revision > since);
@@ -118,7 +215,7 @@ export function historySince(p: Project, since: number, limit = 50) {
               stage: item.stage,
             }
           : {}),
-        ...(note ? { note: note.slice(0, 1500) } : {}),
+        ...(note ? brief(note) : {}),
       };
     }),
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
@@ -133,9 +230,12 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
   if (!params.success) return fail("invalid");
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
+  /** The item a write is about, for saying why it was refused. */
+  let subject: string | undefined;
   try {
     const data = params.data;
-    if (operation === "standard") return { ok: true, requestId, standard: agentGuide };
+    if (operation === "standard")
+      return { ok: true, requestId, hub: release, standard: agentGuide };
     if (operation === "queue") {
       // A project grant sees its own project; a full session sees every project.
       const projects = projectId
@@ -154,8 +254,14 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         scope,
         acceptance,
         dependencies: refs,
+        retests: tests,
+        resources,
       } = operations.issue.parse(payload);
       const dependencies = refs.map((ref) => resolveItem(db, projectId, ref));
+      const retests = (tests ?? []).map((t) => ({
+        dependency: resolveItem(db, projectId, t.dependency),
+        candidate: t.candidate,
+      }));
       // An agent's finding waits in the owner's triage and counts once accepted (B59).
       const action: WorkInput = {
         type: "create",
@@ -164,6 +270,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           title,
           description: `Scope\n${scope}\n\nAcceptance criteria\n${acceptance}`,
           dependencies,
+          retests,
+          ...(resources ? { resources } : {}),
         },
         creator,
         suggest: true,
@@ -239,11 +347,13 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     }
     if (operation === "inspect") {
       if (!grant.write) return fail("forbidden");
-      const { id: ref, before } = operations.inspect.parse(payload);
+      const { id: ref, before, revision: at } = operations.inspect.parse(payload);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
-      const item = p && workspace(p).items.get(id);
-      if (!item || !p) return fail("unavailable");
+      const items = p ? workspace(p).items : undefined;
+      const item = items?.get(id);
+      if (!item || !p || !items) return fail("unavailable");
+      const numbers = itemNumbers(p);
       // Notes with time and author, four at a time, newest last (B51).
       const notes = p.history.flatMap((entry) => {
         const { revision, at, work } = entry;
@@ -255,14 +365,35 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
                 by: author(entry),
                 ...(entry.session ? { session: entry.session } : {}),
                 type: work.type,
-                note: work.note.slice(0, 1500),
+                ...brief(work.note),
               },
             ]
           : [];
       });
+      if (at !== undefined) {
+        // One note, whole: `brief` cut it in the activity above (B71).
+        const entry = p.history.find((e) => e.revision === at);
+        const work = entry?.work;
+        if (!entry || !work || !("item" in work) || work.item.id !== id || !work.note)
+          return fail("unavailable");
+        return {
+          ok: true,
+          requestId,
+          revision: p.revision,
+          id,
+          key: keyOf(p, id),
+          note: {
+            revision: at,
+            at: entry.at,
+            by: author(entry),
+            ...(entry.session ? { session: entry.session } : {}),
+            type: work.type,
+            note: work.note,
+          },
+        };
+      }
       const older = before === undefined ? notes : notes.filter((n) => n.revision < before);
       const activity = older.slice(-4);
-      const numbers = itemNumbers(p);
       // The agent tasks under it, oldest first, and how they stand (B59).
       const tasks = tasksOf(p, item)
         .sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0))
@@ -279,6 +410,15 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         stage: item.stage,
         ...placing(p, item, numbers),
         dependencies: item.dependencies,
+        ...(item.retests.length
+          ? {
+              retests: item.retests.map((r) => ({
+                dependency: formatKey(p.key, numbers.get(r.dependency), r.dependency),
+                candidate: r.candidate,
+              })),
+            }
+          : {}),
+        ...readiness(p, item, items, numbers, returned(p)),
         ...holding(item, client, lastLeaseEvents(p)),
         tasks,
         rollup: rollupOf(p, item),
@@ -292,6 +432,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       const { items } = workspace(p);
       const numbers = itemNumbers(p);
       const last = lastLeaseEvents(p);
+      const sentBack = returned(p);
       const offset = operations.list.parse(payload).offset ?? 0;
       const rows = [...items.values()].slice(offset, offset + 25).map((item) => ({
         kind: item.kind,
@@ -302,6 +443,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         lane: item.lane,
         ...placing(p, item, numbers),
         dependencies: item.dependencies,
+        ...readiness(p, item, items, numbers, sentBack),
         ...holding(item, client, last),
       }));
       return {
@@ -309,6 +451,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         requestId,
         revision: p.revision,
         title: p.title,
+        // Work here must declare what it writes before it starts (B72).
+        ...(scopeRequired(p) ? { scopeRequired: true } : {}),
         items: rows,
         next: offset + rows.length < items.size ? offset + rows.length : null,
       };
@@ -316,6 +460,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     if (!grant.write) return fail("forbidden");
     if (!("id" in data) || !("expectedRevision" in data)) return fail("invalid");
     const id = resolveItem(db, projectId, data.id);
+    subject = id;
     const { expectedRevision } = data;
     let action: WorkInput;
     if (operation === "handoff") {
@@ -327,17 +472,30 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         worker: { kind: transfer.kind, name: transfer.recipient },
       };
     } else if (operation === "review") {
-      const { note, evidence, verification, remaining } = operations.review.parse(payload);
+      const { note, evidence, verification, remaining, release, candidate } =
+        operations.review.parse(payload);
       action = {
         type: "review",
         id,
         note: `${note}\nEvidence · ${evidence}\nVerification · ${verification}\nRemaining · ${remaining}`,
+        ...(release ? { release } : {}),
+        ...(candidate ? { candidate } : {}),
       };
     } else if (operation === "progress")
       action = { type: operation, id, note: operations.progress.parse(payload).note };
-    else
-      action =
-        operation === "claim" ? { type: "claim", id, worker: creator } : { type: "release", id };
+    else if (operation === "claim") {
+      const { resources, note } = operations.claim.parse(payload);
+      action = {
+        type: "claim",
+        id,
+        worker: creator,
+        ...(resources ? { resources } : {}),
+        ...(note ? { note } : {}),
+      };
+    } else {
+      const { note } = operations.release.parse(payload);
+      action = { type: "release", id, ...(note ? { note } : {}) };
+    }
     const result = db.work(
       { projectId, requestId, expectedRevision, action },
       client,
@@ -362,6 +520,25 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         ...(error.why ? { cause: error.why } : {}),
         ...(db.get(projectId) ? { revision: db.get(projectId)?.revision } : {}),
       };
-    return fail(error instanceof WorkError ? error.reason : "internal");
+    if (!(error instanceof WorkError)) return fail("internal");
+    // Say which prerequisites are open, why the item is held (B70), or who holds
+    // what it writes (B72).
+    const p = db.get(projectId);
+    const items = p ? workspace(p).items : undefined;
+    const numbers = p ? itemNumbers(p) : undefined;
+    return {
+      ...fail(error.reason),
+      ...(error.unmet && p && items && numbers
+        ? {
+            blockedBy: error.unmet.map((id) =>
+              prerequisite(p, id, items, numbers, subject ? items.get(subject) : undefined),
+            ),
+          }
+        : {}),
+      ...(error.hold ? { hold: error.hold } : {}),
+      ...(error.conflicts && p && items && numbers
+        ? { reservedBy: reservations(p, error.conflicts, items, numbers) }
+        : {}),
+    };
   }
 }

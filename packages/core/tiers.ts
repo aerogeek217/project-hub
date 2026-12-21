@@ -52,7 +52,7 @@ export const agentTasks = perProject((p): ReadonlySet<string> => {
   const made = new Set<string>();
   for (const entry of p.history) {
     const w = entry.work;
-    if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+    if (!w || !("item" in w)) continue;
     items.set(w.item.id, w.item);
     if (w.type === "create" && (entry.actor === "Agent" || w.item.creator?.kind === "Agent"))
       made.add(w.item.id);

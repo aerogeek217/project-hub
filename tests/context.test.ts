@@ -149,6 +149,32 @@ test("pages summarize the catalog, leave out opted-out projects and harness sess
   }
 });
 
+test("held work says so in the folder and leaves Waiting on the owner (B70 with B58)", async () => {
+  const { db, get, make, act, add } = await catalog();
+  try {
+    const synth = make("Pocket Synth", "PS");
+    const sweep = add(synth, "Filter sweep");
+    act(synth, { type: "claim", id: sweep, worker: { kind: "Agent", name: "Builder" } });
+    act(synth, {
+      type: "handoff",
+      id: sweep,
+      worker: { kind: "Human", name: "Owner" },
+      note: "Pick",
+    });
+    act(synth, { type: "hold", id: sweep, reason: "Waiting for the new board" });
+    const pages = contextPages([get(synth.id)], { now: new Date(2026, 11, 19) });
+    const now = pages.get("NOW.md") ?? "";
+    expect(now).not.toContain("Handoff: **PS-1**");
+    const ps = pages.get("projects/PS/context.md") ?? "";
+    expect(ps).toContain(
+      "Filter sweep · held by person Owner · on hold: Waiting for the new board",
+    );
+    expect(now).toContain("Filter sweep · Pocket Synth · held by person Owner · on hold:");
+  } finally {
+    db.close();
+  }
+});
+
 test("synced folders are named for the warning (B42)", () => {
   expect(syncedService("/Users/o/Library/Mobile Documents/com~apple~CloudDocs/Hub")).toBe(
     "iCloud Drive",

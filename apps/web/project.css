@@ -40,6 +40,7 @@
 .chip small{font-size:11.5px;white-space:nowrap}
 .chip[data-state=inWork] small{color:#2a5ca8}
 .chip[data-state=blocked] small{color:#8a2f1d}
+.chip[data-state=held] small{color:#5b5470}
 .project-page .key{font-size:11px;font-weight:650;color:#155747}
 .map-empty{margin:4px 0!important}
 .map-detail{position:sticky;top:64px;display:flex;flex-direction:column;gap:14px;padding:14px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb;min-width:0}
@@ -51,6 +52,9 @@
 .work-detail h4{margin:6px 0 0;font-size:12px;font-weight:620;color:#53635e}
 .work-detail .soft{align-self:flex-start}
 .work-stage{margin:0;font-size:13px}
+.work-hold{margin:0;font-size:13px;color:#5b5470;overflow-wrap:anywhere}
+form.work-hold{display:flex;gap:6px;flex-wrap:wrap}
+form.work-hold input{flex:1 1 160px;min-width:0}
 .work-detail .description{font-size:13.5px}
 .work-detail .item-row{cursor:default}
 .map-detail .quick-add{padding:0}

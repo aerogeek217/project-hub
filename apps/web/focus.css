@@ -9,6 +9,8 @@
 .tile-status.wait{color:#7a4600;font-weight:600}
 /* Amber is only for waiting; Blocked is said in words, in its own colour. */
 .tile-status.blocked{color:#8a2f1d}
+/* The owner's hold is not a wait either (B70). */
+.tile-status.held{color:#5b5470}
 .who{width:20px;height:20px;flex:none;display:inline-grid;place-items:center;font-size:9.5px;font-weight:700;background:#e4e9e7;color:#33433f;border-radius:50%}
 .who.agent{border-radius:5px;background:#dfe8f7;color:#244d93}
 .who.queued{background:white;border:1px dashed #9db8e3}

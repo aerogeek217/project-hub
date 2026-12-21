@@ -4,6 +4,7 @@ import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
+import { holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { type NeedRow, needWords } from "../../packages/core/now";
 import {
@@ -26,7 +27,17 @@ import { demo } from "./catalog";
 import { CoverDesigner, Repository } from "./Discovery";
 import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
-import { AreaPanel, Ideas, NextUp, PlanView, QuickAdd, Triage, useAct, useFocus } from "./Focus";
+import {
+  type Act,
+  AreaPanel,
+  Ideas,
+  NextUp,
+  PlanView,
+  QuickAdd,
+  Triage,
+  useAct,
+  useFocus,
+} from "./Focus";
 import { SessionsPanel } from "./Harness";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -392,6 +403,7 @@ function Overview({
                 area={areaTitle.get(chosenItem.id) ?? null}
                 held={held}
                 agentWork={agentWork}
+                work={work}
                 close={clear}
                 open={openItem}
               />
@@ -509,9 +521,10 @@ function AreaLine({
 }
 
 /**
- * The chosen chip: its stage, description, tasks and blockers, with a way into
- * All work. Its tasks are the owner's own subtasks, then its agent tasks with
- * Show agent work on; the roll-up of its agent tasks shows either way (B59).
+ * The chosen chip: its stage, the owner's hold, description, tasks and
+ * blockers, with a way into All work. Its tasks are the owner's own subtasks,
+ * then its agent tasks with Show agent work on; the roll-up of its agent tasks
+ * shows either way (B59). The hold is set and lifted here as in the inspector (B70).
  */
 function WorkDetail({
   project,
@@ -521,6 +534,7 @@ function WorkDetail({
   area,
   held,
   agentWork,
+  work,
   close,
   open,
 }: {
@@ -532,6 +546,8 @@ function WorkDetail({
   /** In work by item, so the detail says what In work says. */
   held: Map<string, Held>;
   agentWork: boolean;
+  /** Sends the hold and its lifting, with the page's alert on failure. */
+  work: Act;
   close: () => void;
   open: (id: string) => void;
 }) {
@@ -592,6 +608,42 @@ function WorkDetail({
           </span>
         )}
       </p>
+      {item.hold ? (
+        <p className="work-hold">
+          {holdWords} · {item.hold}{" "}
+          <button
+            type="button"
+            className="text-link"
+            disabled={work.busy}
+            onClick={() => void work.act({ type: "unhold", id: item.id })}
+          >
+            Lift hold
+          </button>
+        </p>
+      ) : (
+        item.stage !== "Done" && (
+          <form
+            className="actions work-hold"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const reason = String(new FormData(form).get("reason")).trim();
+              if (reason && (await work.act({ type: "hold", id: item.id, reason }))) form.reset();
+            }}
+          >
+            <input
+              name="reason"
+              required
+              maxLength={500}
+              aria-label="Reason for a hold"
+              placeholder="Reason for a hold"
+            />
+            <button type="submit" className="soft" disabled={work.busy}>
+              Hold
+            </button>
+          </form>
+        )
+      )}
       {item.description.trim() ? (
         <Markdown className="description" text={item.description} />
       ) : (

@@ -3,7 +3,7 @@ import type { Item } from "../contracts/work";
 import { bucket, counted, inAgentReview } from "./focus";
 import { itemKeys } from "./keys";
 import { agentTasks, ownerOf, perProject } from "./tiers";
-import { blockedBy, workspace } from "./work";
+import { blockedBy, type Returned, returned, workspace } from "./work";
 
 /**
  * Per-project facts the Now page rolls up (B58). Pure: derived from the
@@ -46,6 +46,8 @@ export type Facts = {
   top: { done: number; total: number };
   /** Top-level work that is Done, with its latest close and its time, newest first: what Landed reads. */
   landings: { item: Item; close: Closed; at: number }[];
+  /** Reviews sent back for corrections that nobody has claimed since (B73). */
+  returned: Map<string, Returned>;
 };
 
 const none: ReadonlySet<string> = new Set();
@@ -70,7 +72,7 @@ export const facts = perProject((p): Facts => {
   const stage = new Map<string, Item["stage"]>();
   for (const entry of p.history) {
     const w = entry.work;
-    if (!w || w.type === "snooze" || w.type === "order" || w.type === "document") continue;
+    if (!w || !("item" in w)) continue;
     const id = w.item.id;
     const heard: Heard = {
       at: entry.at,
@@ -136,6 +138,7 @@ export const facts = perProject((p): Facts => {
     ideas,
     top,
     landings,
+    returned: returned(p),
   };
 });
 

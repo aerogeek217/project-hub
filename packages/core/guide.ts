@@ -16,11 +16,12 @@ export const organization = `## How work is organized
 - An item can name an assignee, a worker who holds it and a reviewer, each a person or an agent.
 - Issues and ideas an agent files stay in the owner's triage until the owner accepts them.`;
 
-export const tools = `- \`queue\` lists items the owner dispatched to you. Prefer those. \`list\` and \`inspect\` read the project's items, with each item's tier and parent, and \`inspect\` gives an issue's tasks; with full access, \`projects\` and \`project\` read across projects.
-- \`claim\` takes an item for 30 minutes and moves it to Doing. Renew with \`progress\` and a short note before the time runs out.
-- \`task\` adds a step of your own work under the issue you hold, or under one of its subtasks. Close each task with \`review\` and short evidence: it goes to Done at once.
-- \`issue\` files a finding outside the issue you hold, with scope, acceptance criteria and dependencies, for the owner's triage. \`idea\` suggests something for later. Both count only once the owner accepts them.
-- Finish an issue with \`review\` (summary, evidence, verification and what remains), or \`handoff\` to a person or agent, or \`release\`.`;
+export const tools = `- \`queue\` lists items the owner dispatched to you, and reviews returned to you for corrections. Prefer those. \`list\` and \`inspect\` read the project's items, with each item's tier and parent, and \`inspect\` gives an issue's tasks; with full access, \`projects\` and \`project\` read across projects.
+- \`claim\` takes an item for 30 minutes and moves it to Doing, with an optional kickoff \`note\`. Renew with \`progress\` and a short note before the time runs out. It is refused as \`blocked\` until every prerequisite is Done, as \`held\` while the owner has the item on hold, and as \`reserved\` while another item in Doing or Review writes the same files.
+- \`task\` adds a step of your own work under the issue you hold, or under one of its subtasks. Close each task with \`review\` and short evidence: it goes to Done at once, and its claim and reservation end with it.
+- \`issue\` files a finding outside the issue you hold, with scope, acceptance criteria and dependencies, for the owner's triage. Add \`retests\` only for an issue that retests a prerequisite's candidate. List what the work writes under \`resources\`, or pass them with \`claim\`. \`idea\` suggests something for later. Both count only once the owner accepts them.
+- Finish an issue with \`review\` (summary, evidence, verification and what remains), which waits on its reviewer, or on the owner when none is named; or \`handoff\` to a person or agent, or \`release\`. \`review\` with \`release: true\` ends your claim in the same write, and \`release\` takes a checkpoint note. Give \`review\` the \`candidate\` you deliver, the exact commit or digest. A retest starts while its prerequisite is in Review only when both name the same candidate, and \`recheck\` marks a retest that named another.
+- A row marked \`returned\` was sent back from review for corrections. Read why with \`inspect\`, then \`claim\` it.`;
 
 export const rules = `The issue standard:
 
@@ -43,7 +44,7 @@ ${organization}
 ## How to start
 
 1. Call \`queue\` and prefer items the owner dispatched to you.
-2. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and \`list\`, take a To do issue in Now, then Next, that nobody holds and has no open dependencies, and confirm it with the owner if you can.
+2. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and \`list\`, take a To do issue in Now, then Next, that nobody holds, with no \`blockedBy\`, \`hold\` or \`reservedBy\`, and confirm it with the owner if you can.
 3. \`inspect\` the issue and \`claim\` it before you change anything. Do the work in the project's own folder or repository, as usual.
 4. Split the work into tasks under the issue with \`task\`, and close each with \`review\` as you finish it. File anything outside the issue with \`issue\` or \`idea\` for the owner's triage.
 

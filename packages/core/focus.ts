@@ -66,11 +66,23 @@ export function bucket(item: Item): Bucket {
 /**
  * Something waits on a person: an item in Review whose reviewer is a person or
  * nobody, whoever sent it there, so a review with no reviewer still reaches the
- * owner (B58). An agent reviewer waits on nobody: see `inAgentReview`.
+ * owner (B58). An agent reviewer waits on nobody: see `inAgentReview`. Neither
+ * does work the owner holds, which cannot be accepted until the hold is
+ * lifted: it reads as held (B70).
  */
 export function waiting(item: Item) {
-  return item.stage === "Review" && item.reviewer?.kind !== "Agent";
+  return item.stage === "Review" && item.reviewer?.kind !== "Agent" && !item.hold;
 }
+
+/**
+ * The owner's "not yet" on open work (B70, ADR 0046). It reads On hold
+ * wherever the item shows, never as moving or waiting on you.
+ */
+export function onHold(item: Item) {
+  return item.stage !== "Done" && !!item.hold;
+}
+/** A held item's words. The reason itself is the owner's text, shown where there is room. */
+export const holdWords = "On hold";
 
 /**
  * In Review with an agent as reviewer, such as a coordinator: kept out of Needs

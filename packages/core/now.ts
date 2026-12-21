@@ -4,7 +4,7 @@ import type { DroppedNote } from "../contracts/context";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
-import { inAgentReview, reviewText, waiting } from "./focus";
+import { holdWords, inAgentReview, onHold, reviewText, waiting } from "./focus";
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { author, holderSession } from "./index";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
@@ -210,13 +210,16 @@ export function needFilterCounts(
 }
 
 /** How a piece of work stands. Only waiting is amber. */
-export type WorkState = "waiting" | "review" | "working" | "quiet" | "lapsed" | "person";
+export type WorkState =
+  "waiting" | "review" | "working" | "quiet" | "lapsed" | "returned" | "held" | "person";
 export const stateWords: Record<WorkState, string> = {
   waiting: "Waiting on you",
   review: "In review",
   working: "Working",
   quiet: "Quiet",
   lapsed: "Claim lapsed",
+  returned: "Returned for corrections",
+  held: holdWords,
   person: "With a person",
 };
 const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
@@ -227,21 +230,27 @@ const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.
  * claim has lapsed once the lease ends with the item still in Doing. A person
  * in Doing holds it. An agent's own `task` in Review waits on nobody: it is
  * still the agent's work (B59). In an agent's review it has no state at all.
+ * Work the owner holds is held whoever works on it, since a hold does not stop
+ * a live claim (B70). A review sent back (`back`) is returned until someone
+ * claims it, not a lapsed claim (B73).
  */
 export function workState(
   item: Item,
   heard: Heard | undefined,
   now: number,
   task = false,
+  back = false,
 ): WorkState | null {
   if (item.stage === "Done" || item.suggestion === "dismissed") return null;
+  // A hold on an agent task is the task's own: the owner's work above it is not held.
+  if (!task && onHold(item)) return "held";
   if (!task && waiting(item)) return "waiting";
   if (!task && inAgentReview(item)) return "review";
   // An agent task in an agent's review stays hidden: it is neither worked on nor lapsed.
   if (task && inAgentReview(item)) return null;
   if (item.stage !== "Doing" && !(task && item.stage === "Review")) return null;
   if (item.worker?.kind === "Agent") {
-    if (!live(item, now)) return "lapsed";
+    if (!live(item, now)) return back ? "returned" : "lapsed";
     const last = heard ? Date.parse(heard.at) : Number.NEGATIVE_INFINITY;
     return now - last < quietAfterMs ? "working" : "quiet";
   }
@@ -270,11 +279,20 @@ export type MovingRow = {
   /** Its agent tasks, rolled up (B59). */
   tasks: Rollup;
 };
-const statePriority: AgentState[] = ["waiting", "working", "quiet", "lapsed", "review"];
+const statePriority: AgentState[] = [
+  "waiting",
+  "working",
+  "quiet",
+  "returned",
+  "lapsed",
+  "review",
+  "held",
+];
 /**
  * Work agents hold, the work itself or a task under it, with agent tasks rolled up,
  * and the owner's work in an agent's review. The row takes the most active state
- * among what agents hold: waiting, then working, quiet, lapsed and in review.
+ * among what agents hold: waiting, then working, quiet, returned, lapsed, in
+ * review and held. Held work reads held, never waiting, whatever is under it.
  * Work in Review waits on you or the person named, whoever holds its tasks, and
  * work an agent reviews, such as a coordinator, is in review by that agent,
  * unless the owner's work under it waits on a person. A linked harness session that needs you makes its work wait too,
@@ -314,6 +332,7 @@ export function moving(
           f.heard.get(item.id),
           now,
           f.agent.has(item.id),
+          f.returned.has(item.id),
         ) as AgentState | null,
       }));
       const lead = statePriority
@@ -339,13 +358,19 @@ export function moving(
         null;
       // The work's own Review sets its state, whoever works on the tasks under it,
       // except that the owner's work waiting on a person under an agent's review still waits.
-      const below = lead?.state === "waiting" && !waiting(under) ? lead.item : undefined;
-      const state: AgentState =
-        wait || waiting(under) || below
-          ? "waiting"
-          : inAgentReview(under)
-            ? "review"
-            : (lead?.state as AgentState);
+      // The owner's hold on the work sets it before either: held work waits on nobody,
+      // though a session that needs you still does (B70).
+      const below =
+        lead?.state === "waiting" && !waiting(under) && !onHold(under) ? lead.item : undefined;
+      const state: AgentState = wait
+        ? "waiting"
+        : onHold(under)
+          ? "held"
+          : waiting(under) || below
+            ? "waiting"
+            : inAgentReview(under)
+              ? "review"
+              : (lead?.state as AgentState);
       const reviewed = below ?? (under.stage === "Review" ? under : lead?.item);
       rows.push({
         project: p,
@@ -378,7 +403,15 @@ export function moving(
 
 /** Moving rows by state, for the Agents panel. */
 export function agentCounts(rows: MovingRow[]): Record<AgentState, number> {
-  const counts = { working: 0, waiting: 0, quiet: 0, lapsed: 0, review: 0 };
+  const counts = {
+    working: 0,
+    waiting: 0,
+    quiet: 0,
+    lapsed: 0,
+    returned: 0,
+    review: 0,
+    held: 0,
+  };
   for (const r of rows) counts[r.state]++;
   return counts;
 }
