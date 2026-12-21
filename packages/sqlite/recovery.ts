@@ -40,6 +40,7 @@ const manifest = z.strictObject({
     z.literal(20),
     z.literal(21),
     z.literal(22),
+    z.literal(23),
   ]),
   database: digest,
   artifacts: digest.array().max(10000),
@@ -82,7 +83,8 @@ function inspect(file: string, keys: string[]) {
         version !== 19 &&
         version !== 20 &&
         version !== 21 &&
-        version !== 22) ||
+        version !== 22 &&
+        version !== 23) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )
@@ -105,6 +107,16 @@ function inspect(file: string, keys: string[]) {
       for (const { cover } of refs)
         if (cover !== null && !available.has(digest.parse(cover)))
           throw Error("Missing cover artifact");
+      // Images reserved for B61: one the owner kept from a request, and those a
+      // resolution names (B60).
+      if (version >= 23)
+        for (const { image } of db
+          .prepare(`SELECT json_extract(record,'$.work.kept.artifact') image FROM history
+            UNION SELECT json_extract(a.value,'$.key') FROM history h,
+              json_each(h.record,'$.work.resolve') r, json_each(r.value,'$.artifacts') a`)
+          .all())
+          if (image !== null && !available.has(digest.parse(image)))
+            throw Error("Missing image artifact");
     }
     return version;
   } finally {

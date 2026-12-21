@@ -1,6 +1,19 @@
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { ZodError } from "zod";
-import { project } from "../packages/contracts";
+import { event, type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
 import { Conflict } from "../packages/core/index";
@@ -9,6 +22,8 @@ import { openOn, requests, uncheckedWords } from "../packages/core/requests";
 import { isAgentTask } from "../packages/core/tiers";
 import { applyWork, returned, WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { exportCatalog } from "../packages/sqlite/export";
+import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 
 const now = new Date(2026, 11, 21, 12);
 const builder = { kind: "Agent", name: "Builder" } as const;
@@ -59,6 +74,108 @@ const question = (text: string, more: object = {}) => ({
   fallback: "I take the fastest",
   ...more,
 });
+/* Store tests use synthetic projects in temporary catalogs only (B60). */
+const temp = () => mkdtempSync(join(tmpdir(), "hub-requests-"));
+/** A catalog with the Demo project, written to as the desktop and agents write. */
+async function catalog(path = ":memory:") {
+  const store = await openCatalog(path);
+  const p = store.save({
+    version: 2,
+    requestId: crypto.randomUUID(),
+    expectedRevision: 0,
+    fields: { title: "Demo", key: "DE" },
+  });
+  const revision = () => store.get(p.id)?.revision as number;
+  const write = (
+    action: WorkInput,
+    as: As = owner,
+    requestId: string = crypto.randomUUID(),
+    expectedRevision = revision(),
+  ) => store.work({ projectId: p.id, requestId, expectedRevision, action }, as.client, as.agent);
+  return { store, p, revision, write };
+}
+/**
+ * The owner answers Builder's Decide, fails its first Verify with a bug, and
+ * passes the second with a follow-up and the bug closed: three composed writes,
+ * each with the entries it should store.
+ */
+function settle(c: Awaited<ReturnType<typeof catalog>>) {
+  const ids = {
+    id: crypto.randomUUID(),
+    ask: crypto.randomUUID(),
+    doc: crypto.randomUUID(),
+    first: crypto.randomUUID(),
+    bug: crypto.randomUUID(),
+    second: crypto.randomUUID(),
+    followUp: crypto.randomUUID(),
+  };
+  const composed: {
+    requestId: string;
+    at: number;
+    action: WorkInput;
+    types: string[];
+    result: Project;
+  }[] = [];
+  const compose = (action: WorkInput, types: string[]) => {
+    const requestId = crypto.randomUUID();
+    const at = c.revision();
+    composed.push({ requestId, at, action, types, result: c.write(action, owner, requestId) });
+  };
+  const { id } = ids;
+  c.write(issue("Garage selection"), owner, id);
+  c.write({ type: "claim", id, worker: builder }, asBuilder);
+  c.write(
+    { type: "ask", id, kind: "decide", decide: question("Which provider first?") },
+    asBuilder,
+    ids.ask,
+  );
+  compose(
+    {
+      type: "answer",
+      id,
+      request: ids.ask,
+      outcome: "answered",
+      choice: 1,
+      note: "Speed matters more",
+      decision: { id: ids.doc },
+    },
+    ["document", "answer"],
+  );
+  c.write({ type: "review", id, note: "Ready", release: true }, asBuilder, ids.first);
+  compose(
+    {
+      type: "return",
+      id,
+      note: "Empty on a clean profile",
+      request: ids.first,
+      bug: { id: ids.bug, title: "Empty provider list" },
+    },
+    ["create", "return"],
+  );
+  c.write({ type: "claim", id, worker: builder }, asBuilder);
+  c.write({ type: "review", id, note: "Fixed", release: true }, asBuilder, ids.second);
+  compose(
+    {
+      type: "close",
+      id,
+      note: "Works",
+      request: ids.second,
+      followUps: [{ id: ids.followUp, title: "Cache the provider list" }],
+      closes: [ids.bug],
+    },
+    ["create", "close", "close"],
+  );
+  return { ...ids, composed };
+}
+/** Every row of every table, to show that opening a catalog wrote nothing. */
+function dump(db: DatabaseSync) {
+  return Object.fromEntries(
+    db
+      .prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
+      .all()
+      .map(({ name }) => [String(name), db.prepare(`SELECT * FROM "${String(name)}"`).all()]),
+  );
+}
 /** How a write was refused: a work reason with its words, or a conflict. */
 function refusal(write: () => unknown) {
   try {
@@ -1166,45 +1283,400 @@ test("a scoped agent can't add a Review; its review still opens the owner's Veri
   }
 });
 
-test("until schema 23, the catalog refuses a composed write and keeps nothing of it (B60)", async () => {
-  const store = await openCatalog(":memory:");
+test("the catalog stores a composed write whole, and a retry replays all of it (B60)", async () => {
+  const dir = temp();
+  const path = join(dir, "catalog.sqlite");
+  const c = await catalog(path);
   try {
-    const p = store.save({
-      version: 2,
-      requestId: crypto.randomUUID(),
-      expectedRevision: 0,
-      fields: { title: "Demo", key: "DE" },
-    });
-    const write = (action: WorkInput, as: As = owner, requestId = crypto.randomUUID()) =>
-      store.work(
-        { projectId: p.id, requestId, expectedRevision: store.get(p.id)?.revision, action },
-        as.client,
-        as.agent,
+    const { composed } = settle(c);
+    for (const { requestId, at, action, types, result } of composed) {
+      // Every entry is stored, each the owner's, on consecutive revisions.
+      expect(result.revision).toBe(at + types.length);
+      expect(result.history.slice(at).map((e) => [e.revision, e.actor, e.work?.type])).toEqual(
+        types.map((type, i) => [at + 1 + i, "Owner", type]),
       );
-    const id = crypto.randomUUID();
-    write(issue("Garage selection"), owner, id);
-    write({ type: "claim", id, worker: builder }, asBuilder);
-    const verify = crypto.randomUUID();
-    write({ type: "review", id, note: "Ready", release: true }, asBuilder, verify);
-    const before = store.get(p.id);
-    expect(() =>
-      write({
-        type: "return",
-        id,
-        note: "Fails",
-        request: verify,
-        bug: { id: crypto.randomUUID(), title: "Bug" },
-      }),
-    ).toThrow("Composed work writes wait for schema 23");
-    expect(store.get(p.id)).toEqual(before);
-    // A verdict in one entry is stored as before.
-    write({ type: "return", id, note: "Fails", request: verify });
-    expect(store.get(p.id)?.history.at(-1)?.work).toMatchObject({
-      type: "return",
-      resolve: [{ id: verify, outcome: "failed" }],
-    });
+      // A retry, at the revision it was sent at or the current one, replays the whole write.
+      for (const expectedRevision of [at, c.revision()])
+        expect(c.write(action, owner, requestId, expectedRevision)).toEqual(result);
+    }
+    expect(c.store.get(c.p.id)).toEqual(composed.at(-1)?.result);
+    // One history row per entry, with the request and its command on the last row only.
+    const sql = new DatabaseSync(path, { readOnly: true });
+    try {
+      const row = sql.prepare(
+        "SELECT requestId, command IS NOT NULL AS command FROM history WHERE projectId=? AND revision=?",
+      );
+      for (const { requestId, at, types } of composed)
+        expect(types.map((_, i) => ({ ...row.get(c.p.id, at + 1 + i) }))).toEqual(
+          types.map((_, i) =>
+            i === types.length - 1 ? { requestId, command: 1 } : { requestId: null, command: 0 },
+          ),
+        );
+    } finally {
+      sql.close();
+    }
   } finally {
-    store.close();
+    c.store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a Fail is one transaction: a dropped reply and a retry leave one bug and one return (B60)", async () => {
+  const dir = temp();
+  const path = join(dir, "catalog.sqlite");
+  const c = await catalog(path);
+  try {
+    const id = crypto.randomUUID();
+    c.write(issue("Garage selection"), owner, id);
+    c.write({ type: "claim", id, worker: builder }, asBuilder);
+    const verify = crypto.randomUUID();
+    c.write({ type: "review", id, note: "Ready", release: true }, asBuilder, verify);
+    const at = c.revision();
+    const bug = crypto.randomUUID();
+    const fail: WorkInput = {
+      type: "return",
+      id,
+      note: "The list is empty on a clean profile",
+      request: verify,
+      bug: { id: bug, title: "Empty provider list" },
+    };
+    const requestId = crypto.randomUUID();
+    // The write commits, then the reply is lost: the owner's window cannot tell it landed.
+    c.write(fail, owner, requestId);
+    // The same Fail again, at the revision it was sent at and at the current one.
+    for (const expectedRevision of [at, at + 2])
+      expect(c.write(fail, owner, requestId, expectedRevision).revision).toBe(at + 2);
+    const p = c.store.get(c.p.id) as Project;
+    expect(p.revision).toBe(at + 2);
+    expect(
+      p.history.filter((e) => e.work && "item" in e.work && e.work.item.id === bug),
+    ).toHaveLength(1);
+    expect(p.history.filter((e) => e.work?.type === "return")).toHaveLength(1);
+    expect(itemNumbers(p).get(bug)).toBe(2);
+    expect(workspace(p).items.get(id)).toMatchObject({ stage: "Doing", lease: null });
+    expect(requests(p).get(verify)?.resolution).toMatchObject({
+      outcome: "failed",
+      bug,
+      revision: at + 2,
+    });
+    // Another Fail under the same request ID is refused, and changes nothing.
+    expect(
+      refusal(() =>
+        c.write({ ...fail, bug: { id: crypto.randomUUID(), title: "Other" } }, owner, requestId),
+      ),
+    ).toEqual({ conflict: "replayed" });
+    expect(c.store.get(c.p.id)).toEqual(p);
+    // On disk: the bug's row, then the return's, which carries the request.
+    const sql = new DatabaseSync(path, { readOnly: true });
+    try {
+      expect(
+        sql
+          .prepare(
+            "SELECT revision, json_extract(record,'$.work.type') type, requestId FROM history WHERE projectId=? AND revision>? ORDER BY revision",
+          )
+          .all(c.p.id, at)
+          .map((r) => ({ ...r })),
+      ).toEqual([
+        { revision: at + 1, type: "create", requestId: null },
+        { revision: at + 2, type: "return", requestId },
+      ]);
+    } finally {
+      sql.close();
+    }
+  } finally {
+    c.store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a refused part of a composed write leaves nothing behind (B60)", async () => {
+  const dir = temp();
+  const path = join(dir, "catalog.sqlite");
+  const c = await catalog(path);
+  const sql = new DatabaseSync(path);
+  try {
+    // The work sits in a lane the owner added, which its bug takes on.
+    const prefs = c.store.preferences();
+    const lane = crypto.randomUUID();
+    c.store.configure({
+      ...prefs,
+      lanes: [...prefs.lanes, { id: lane, name: "Soon", color: "#218467" }],
+    });
+    const id = crypto.randomUUID();
+    c.write(issue("Garage selection", { lane }), owner, id);
+    c.write({ type: "claim", id, worker: builder }, asBuilder);
+    const verify = crypto.randomUUID();
+    c.write({ type: "review", id, note: "Ready", release: true }, asBuilder, verify);
+    const before = c.store.get(c.p.id) as Project;
+    const rows = () =>
+      sql.prepare("SELECT count(*) n FROM history WHERE projectId=?").get(c.p.id)?.n;
+    const bug = crypto.randomUUID();
+    const fail: WorkInput = {
+      type: "return",
+      id,
+      note: "The list is empty on a clean profile",
+      request: verify,
+      bug: { id: bug, title: "Empty provider list" },
+    };
+    const requestId = crypto.randomUUID();
+
+    // The definitions lose that lane behind the app's back. The bug is checked
+    // against them like any create, and the return goes with it.
+    const saved = String(sql.prepare("SELECT record FROM definitions").get()?.record);
+    sql
+      .prepare("UPDATE definitions SET record=?")
+      .run(JSON.stringify({ ...JSON.parse(saved), lanes: prefs.lanes }));
+    expect(() => c.write(fail, owner, requestId)).toThrow(Conflict);
+    expect(c.store.get(c.p.id)).toEqual(before);
+    expect(rows()).toBe(before.revision);
+
+    // The bug's row is written, then the return's is refused: neither stays.
+    sql.prepare("UPDATE definitions SET record=?").run(saved);
+    sql.exec(`CREATE TRIGGER refuse BEFORE INSERT ON history
+      WHEN json_extract(new.record,'$.work.type')='return' BEGIN SELECT RAISE(ABORT,'refused'); END;`);
+    expect(() => c.write(fail, owner, requestId)).toThrow("refused");
+    expect(c.store.get(c.p.id)).toEqual(before);
+    expect(rows()).toBe(before.revision);
+    expect(openOn(before, id).map((r) => r.id)).toEqual([verify]);
+
+    // Nothing used the request ID: the same Fail now goes through whole.
+    sql.exec("DROP TRIGGER refuse");
+    const after = c.write(fail, owner, requestId);
+    expect(after.history.slice(before.revision).map((e) => e.work?.type)).toEqual([
+      "create",
+      "return",
+    ]);
+    expect(workspace(after).items.get(bug)).toMatchObject({ lane, parent: id, found: verify });
+  } finally {
+    sql.close();
+    c.store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a v22 catalog opens at 23 with nothing converted (B60)", async () => {
+  const dir = temp();
+  const path = join(dir, "catalog.sqlite");
+  const c = await catalog(path);
+  const worker = { kind: "Human", name: "Owner" } as const;
+  // Work from before requests, on the owner's own path: a review waiting on a
+  // named agent reviewer, a review sent back, and a hold.
+  const reviewed = crypto.randomUUID();
+  c.write(
+    issue("Garage selection", { reviewer: { kind: "Agent", name: "Coordinator" } }),
+    owner,
+    reviewed,
+  );
+  c.write({ type: "claim", id: reviewed, worker });
+  c.write({ type: "review", id: reviewed, note: "Ready", candidate: "8c1941c", release: true });
+  const sent = crypto.randomUUID();
+  c.write(issue("Battery"), owner, sent);
+  c.write({ type: "claim", id: sent, worker });
+  c.write({ type: "review", id: sent, note: "Ready", release: true });
+  c.write({ type: "return", id: sent, note: "Add a test" });
+  const held = crypto.randomUUID();
+  c.write(issue("Wiring"), owner, held);
+  c.write({ type: "hold", id: held, reason: "Waiting for parts" });
+  const original = c.store.get(c.p.id) as Project;
+  c.store.close();
+  try {
+    const old = new DatabaseSync(path);
+    old.exec("PRAGMA user_version=22");
+    const before = dump(old);
+    old.close();
+    expect(JSON.stringify(before)).not.toMatch(/raise|resolve|heldFor|"check"/);
+
+    const upgraded = await openCatalog(path);
+    try {
+      const p = upgraded.get(c.p.id) as Project;
+      expect(p).toEqual(original);
+      expect(requests(p).size).toBe(0);
+      const items = workspace(p).items;
+      expect(items.get(reviewed)).toMatchObject({ stage: "Review", candidate: "8c1941c" });
+      expect(items.get(reviewed)?.check).toBeUndefined();
+      expect(returned(p).get(sent)).toMatchObject({ by: "Owner" });
+      expect(items.get(held)).toMatchObject({ hold: "Waiting for parts" });
+      expect(items.get(held)?.heldFor).toBeUndefined();
+    } finally {
+      upgraded.close();
+    }
+    // Only the version moved. The v22 catalog was saved first.
+    const after = new DatabaseSync(path, { readOnly: true });
+    try {
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(23);
+      expect(dump(after)).toEqual(before);
+    } finally {
+      after.close();
+    }
+    const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
+    expect(backups).toHaveLength(1);
+    const manifest = readFileSync(join(`${path}.backups`, backups[0] as string, "manifest.json"));
+    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 22 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a v23 backup with answered requests restores and inspects clean (B60)", async () => {
+  const dir = temp();
+  const path = join(dir, "catalog.sqlite");
+  const c = await catalog(path);
+  const { doc } = settle(c);
+  const original = c.store.get(c.p.id) as Project;
+  c.store.close();
+  try {
+    const saved = await saveBackup(path);
+    const manifest = readFileSync(join(saved, "manifest.json"));
+    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 23 });
+    // Restoring inspects the copy: its schema, integrity and every artifact it names.
+    const restored = join(dir, "restored");
+    restoreBackup(saved, restored);
+    const reopened = await openCatalog(join(restored, "catalog.sqlite"));
+    try {
+      const p = reopened.get(c.p.id) as Project;
+      expect(p).toEqual(original);
+      expect([...requests(p).values()].map((r) => [r.kind, r.resolution?.outcome])).toEqual([
+        ["decide", "answered"],
+        ["verify", "failed"],
+        ["verify", "passed"],
+      ]);
+      expect(workspace(p).documents.get(doc)).toMatchObject({ kind: "Decision" });
+    } finally {
+      reopened.close();
+    }
+    // A catalog already at 23 opens without another backup.
+    expect(existsSync(join(restored, "catalog.sqlite.backups"))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("inspect flags a missing kept artifact (B60)", async () => {
+  const dir = temp();
+  const path = join(dir, "catalog.sqlite");
+  const c = await catalog(path);
+  const id = crypto.randomUUID();
+  c.write(issue("Garage selection"), owner, id);
+  const p = c.store.get(c.p.id) as Project;
+  const item = workspace(p).items.get(id);
+  c.store.close();
+  const sql = new DatabaseSync(path);
+  try {
+    const image = (content: string) => {
+      const bytes = Buffer.from(content);
+      return { bytes, key: createHash("sha256").update(bytes).digest("hex") };
+    };
+    /** Appends an entry as B61 will write it: the contract already reserves its shape. */
+    const append = (work: object) => {
+      const revision =
+        Number(sql.prepare("SELECT revision FROM project WHERE id=?").get(p.id)?.revision) + 1;
+      const after = p.history.at(-1)?.after;
+      const record = event.parse({
+        actor: "Owner",
+        at: now.toISOString(),
+        before: after,
+        after,
+        revision,
+        work: { ...work, item: { ...item, revision } },
+      });
+      sql
+        .prepare("INSERT INTO history VALUES(?,?,?,NULL,NULL)")
+        .run(p.id, revision, JSON.stringify(record));
+      sql.prepare("UPDATE project SET revision=? WHERE id=?").run(revision, p.id);
+    };
+    const artifacts = join(dir, "artifacts");
+    mkdirSync(artifacts);
+
+    // An image the owner kept from a request.
+    const kept = image("synthetic after");
+    append({
+      type: "keep",
+      kept: {
+        request: crypto.randomUUID(),
+        folder: "DE",
+        name: "after.png",
+        artifact: kept.key,
+        type: "png",
+      },
+    });
+    await expect(saveBackup(path)).rejects.toThrow("Missing image artifact");
+    writeFileSync(join(artifacts, kept.key), kept.bytes);
+    await saveBackup(path);
+
+    // Images a resolution names.
+    const shown = image("synthetic before");
+    append({
+      type: "comment",
+      note: "Seen",
+      resolve: [
+        {
+          id: crypto.randomUUID(),
+          outcome: "answered",
+          artifacts: [{ key: shown.key, type: "png" }],
+        },
+      ],
+    });
+    await expect(saveBackup(path)).rejects.toThrow("Missing image artifact");
+    writeFileSync(join(artifacts, shown.key), shown.bytes);
+    restoreBackup(await saveBackup(path), join(dir, "restored"));
+    sql.close();
+    // The catalog reads both entries.
+    const store = await openCatalog(path);
+    try {
+      expect(
+        store
+          .get(p.id)
+          ?.history.slice(-2)
+          .map((e) => e.work?.type),
+      ).toEqual(["keep", "comment"]);
+    } finally {
+      store.close();
+    }
+  } finally {
+    if (sql.isOpen) sql.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the export lists each request in plain words (B60)", async () => {
+  const dir = temp();
+  const c = await catalog(join(dir, "catalog.sqlite"));
+  settle(c);
+  // An open question, and a review a named agent approved on to the owner.
+  const wiring = crypto.randomUUID();
+  c.write(issue("Wiring"), owner, wiring);
+  c.write(
+    {
+      type: "ask",
+      id: wiring,
+      kind: "decide",
+      decide: question("Which connector, *JST* or Molex?"),
+    },
+    asBuilder,
+  );
+  const audited = crypto.randomUUID();
+  c.write(issue("Firmware", { reviewer: { kind: "Agent", name: "Coordinator" } }), owner, audited);
+  c.write({ type: "claim", id: audited, worker: builder }, asBuilder);
+  const review = crypto.randomUUID();
+  c.write({ type: "review", id: audited, note: "Ready", release: true }, asBuilder, review);
+  c.write({ type: "answer", id: audited, request: review, outcome: "approved" }, asCoordinator);
+  c.store.close();
+  try {
+    await exportCatalog(dir, join(dir, "export"));
+    const lines = readFileSync(join(dir, "export", "projects.md"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("    request · "));
+    const builder = "Builder (agent, one)";
+    expect(lines).toEqual([
+      `    request · Decide on DE-1 · raised by ${builder} at v4 · asks "Which provider first?" · answered by Owner at v6, chose "Fastest"`,
+      `    request · Verify on DE-1 · raised by ${builder} at v7 · failed by Owner at v9, filed bug DE-2`,
+      `    request · Verify on DE-1 · raised by ${builder} at v11 · passed by Owner at v14, added follow-ups DE-3, closed bugs DE-2`,
+      `    request · Decide on DE-4 · raised by ${builder} at v16 · asks "Which connector, *JST* or Molex?" · open`,
+      `    request · Review on DE-5 for Coordinator · raised by ${builder} at v19 · approved by Coordinator (agent, one) at v20, passed on to the owner's Verify`,
+      `    request · Verify on DE-5 · raised by Coordinator (agent, one) at v20 on approving a Review · open`,
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

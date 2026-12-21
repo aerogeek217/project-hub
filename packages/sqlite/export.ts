@@ -1,10 +1,67 @@
 import { lstatSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { list } from "../core";
+import type { Project } from "../contracts";
+import type { Outcome } from "../contracts/requests";
+import { author, list } from "../core";
+import { itemKeys } from "../core/keys";
 import { launches } from "../core/launches";
+import { type Request, requests } from "../core/requests";
 import { workspace } from "../core/work";
 import { openCatalog } from "./index";
 import { stage } from "./recovery";
+
+const kindWords = { decide: "Decide", verify: "Verify", review: "Review" } as const;
+const outcomeWords: Record<Outcome, string> = {
+  answered: "answered",
+  dismissed: "dismissed",
+  passed: "passed",
+  failed: "failed",
+  approved: "approved",
+  changes: "sent back for changes",
+  ended: "ended",
+};
+const endingWords = {
+  superseded: "a later review replaced it",
+  closed: "the work was closed",
+  returned: "the work was sent back",
+  moved: "the work left Review",
+} as const;
+/**
+ * One request in plain words: its kind, the item it is on, who raised it, and
+ * whether it is open or how it was settled (B60). Agent text stays quoted.
+ */
+function requestLine(r: Request, key: (id: string) => string) {
+  const d = r.raise.decide;
+  const parts = [
+    `request · ${kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.name}` : ""}`,
+    `raised by ${author(r.by)} at v${r.revision}${r.from ? " on approving a Review" : ""}`,
+  ];
+  if (d) parts.push(`asks ${JSON.stringify(d.question)}`);
+  const s = r.resolution;
+  if (!s) return [...parts, "open"].join(" · ");
+  let settled = `${outcomeWords[s.outcome]} by ${author(s.by)} at v${s.revision}`;
+  if (s.why) settled += `: ${endingWords[s.why]}`;
+  const chosen = d && s.choice !== undefined ? d.options[s.choice] : undefined;
+  const more = [
+    ...(s.unchecked ? ["not checked by the owner"] : []),
+    ...(chosen ? [`chose ${JSON.stringify(chosen.title)}`] : []),
+    ...(s.bug ? [`filed bug ${key(s.bug)}`] : []),
+    ...(s.followUps?.length ? [`added follow-ups ${s.followUps.map(key).join(", ")}`] : []),
+    ...(s.closes?.length ? [`closed bugs ${s.closes.map(key).join(", ")}`] : []),
+    ...(s.next ? ["passed on to the owner's Verify"] : []),
+  ];
+  return [...parts, [settled, ...more].join(", ")].join(" · ");
+}
+function requestLines(p: Project) {
+  const keys = itemKeys(p);
+  const key = (id: string) => keys.get(id) ?? id.slice(0, 8);
+  // A reviewer's name may hold a line break: indent every line as literal Markdown.
+  return [...requests(p).values()].flatMap((r) =>
+    requestLine(r, key)
+      .split(/\r\n?|\n/)
+      .map((line) => `    ${line}`),
+  );
+}
 
 export async function exportCatalog(profile: string, destination: string) {
   const file = join(profile, "catalog.sqlite");
@@ -49,6 +106,7 @@ export async function exportCatalog(profile: string, destination: string) {
         const { items, documents } = workspace(p);
         for (const item of items.values()) lines.push(`    work · ${JSON.stringify(item)}`);
         for (const doc of documents.values()) lines.push(`    knowledge · ${JSON.stringify(doc)}`);
+        lines.push(...requestLines(p));
         for (const { revision, work } of p.history)
           if (work && "item" in work && (work.note || work.attachment))
             lines.push(

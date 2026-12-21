@@ -1,6 +1,16 @@
 # Data model
 
-## Implemented schema v22
+## Implemented schema v23
+
+Schema 23 changes no tables. It stores typed requests (B60): a Decide, a Verify or a Review. A request lives in the project's history on the item it is about. An item event's `raise` opens one, and a later event's `resolve` settles it with an outcome: answered, dismissed, passed, failed, approved, changes, or ended with a reason. Two item events are new: `ask`, which raises a Decide or an extra Review, and `answer`, which settles a Decide or approves a Review. Neither moves the stage. A third, `keep`, is reserved for B61, and nothing writes it yet. An item may carry `check` (the Verify or Reviews open while it is in Review), `heldFor` (the Decide whose question holds it), `found` (the Verify that filed it as a bug) and `ownerCheck` (the owner checks it themselves). An entry may carry `concerns` from its review and `unchecked` when an agent closed the owner's work. Everything else about a request is read from history; nothing else is stored.
+
+One write may now add several history entries, each with the next revision and the same author. Answering a Decide writes the Decision document and then the answer. A Fail with a bug writes the bug and then the return. A Pass writes its follow-ups, then its bug closes, then the close. All of them commit together or not at all. The request ID and its command are stored on the last entry, so a retry of the same request gets the whole write back. Items a write creates this way are checked against the definitions like any other new item.
+
+Backups check two image references reserved for B61, an entry's `work.kept.artifact` and a resolution's `artifacts`, the way they check covers. The export lists each request in plain words: its kind, the item, who raised it, and whether it is open or how it was settled.
+
+Nothing is converted. Work already in Review stays a plain review with no request, and holds and returns read as before. Upgrade backs up schemas 1–22 first. To roll back: a v22 build refuses a v23 catalog, so restore the pre-upgrade backup with the old build. Requests raised after the upgrade are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
+
+## Schema v22
 
 Schema 22 changes no tables. A work item gains an optional `candidate`: what its last review delivered, one line of up to 200 characters. Only a `review` sets it. A review that names none removes it, and so does an edit that moves the item into Review from another stage. Each review's history entry holds the item as it then was, so earlier candidates stay readable. Whether a retest needs a fresh check is derived by comparing its `retests` entry with the prerequisite's `candidate`; nothing is stored for it. The version bump makes older binaries refuse the new field instead of rejecting it mid-read. Upgrade backs up schemas 1–21 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0049](docs/adr/0049-retest-candidates.md).
 
