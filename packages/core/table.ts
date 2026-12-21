@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Availability } from "../contracts/locations";
 import type { Item } from "../contracts/work";
-import { focus, waiting } from "./focus";
+import { focus, onHold, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
 import { agentTasks, ownerOf } from "./tiers";
@@ -20,7 +20,8 @@ export type Attention = keyof typeof attentionReasons;
 
 /** What the table needs from a project alone; cached per project revision. Owner work only (B59). */
 type Static = {
-  next: { text: string; key?: string; itemId?: string } | null;
+  /** `held` marks Next up's first item when only work on hold is left (B70). */
+  next: { text: string; key?: string; itemId?: string; held?: boolean } | null;
   open: number;
   blocked: { key: string; title: string }[];
   waiting: number;
@@ -47,14 +48,21 @@ function project(p: Project, rank: (priority: string) => number): Static {
     all.filter((i) => i.worker?.kind === "Agent").map((i) => ownerOf(i, items, agent).id),
   );
   // Next up's first item by its rules (ADR 0027); the date does not change the order.
-  const first = focus(p, rank, new Date(0)).nextUp[0];
+  // Held work is skipped, as dispatch skips it, unless nothing else is left (B70).
+  const up = focus(p, rank, new Date(0)).nextUp;
+  const first = up.find((i) => !onHold(i)) ?? up[0];
   let decision: string | null = null;
   for (const { work } of p.history)
     if (work?.type === "document" && work.document.kind === "Decision")
       decision = work.document.title;
   const value: Static = {
     next: first
-      ? { text: first.title, key: keys.get(first.id), itemId: first.id }
+      ? {
+          text: first.title,
+          key: keys.get(first.id),
+          itemId: first.id,
+          ...(onHold(first) ? { held: true } : {}),
+        }
       : p.nextAction
         ? { text: p.nextAction }
         : null,

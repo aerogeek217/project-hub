@@ -7,7 +7,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
 import { agentTasks } from "../../packages/core/tiers";
-import { blockedBy, reservedBy, scopeRequired, workspace } from "../../packages/core/work";
+import { blockedBy, reservedBy, scopeRequired, sharing, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { useSessionViews } from "./Harness";
 import { Inspector } from "./Inspector";
@@ -114,7 +114,7 @@ export function Workspace({
   }
   function ticket(item: Item) {
     const blockers = blockedBy(item, items);
-    const taken = item.stage === "Done" ? [] : reservedBy(item, items, agentTasks(project));
+    const taken = item.stage === "Done" ? [] : reservedBy(item, items, sharing(project));
     return (
       <button
         key={item.id}

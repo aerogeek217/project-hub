@@ -793,6 +793,54 @@ test("facts survive a reload of the same project and are rebuilt when its histor
   expect(facts(fork)).not.toBe(next);
 });
 
+test("the area tile, control room and Projects table read returned and held work as Moving does (B70, B73)", () => {
+  const b = new Build("Synth");
+  const builder = { client: "g1/s1", by: "Builder" };
+  const sound = b.add({ kind: "Epic", title: "Sound" });
+  const kit = b.add({ kind: "Epic", title: "Kit" });
+  const jack = b.add({ title: "Wire jack", parent: sound });
+  const tune = b.add({ title: "Tune", parent: kit });
+  const paint = b.add({ title: "Paint case", lane: "Next" });
+  const drill = b.add({ title: "Drill holes", lane: "Next" });
+  b.run({ type: "claim", id: jack, worker: agent("Builder") }, { ...builder, min: -30 });
+  b.run({ type: "review", id: jack, note: "Ready", release: true }, { ...builder, min: -20 });
+  b.run({ type: "return", id: jack, note: "Changes requested: the left channel" }, { min: -5 });
+  b.run({ type: "claim", id: tune, worker: agent("Builder") }, { ...builder, min: -4 });
+  b.run({ type: "hold", id: tune, reason: "Wait for the new board" }, { min: -3 });
+  b.run({ type: "hold", id: paint, reason: "Colour not chosen" }, { min: -2 });
+
+  // The area tile: the returned review is no one's work in hand until it is claimed.
+  const areas = focus(b.p, rank, at(0)).areas;
+  expect(areas.find((a) => a.title === "Sound")?.current).toMatchObject({
+    item: { id: jack },
+    who: agent("Builder"),
+    returned: true,
+  });
+  expect(areas.find((a) => a.title === "Kit")?.current).toMatchObject({ item: { id: tune } });
+  expect(areas.find((a) => a.title === "Kit")?.current).not.toHaveProperty("returned");
+
+  // The control room lists it as returned, not as a lease that ended; held work stays
+  // where its claim puts it, for the lane to read On hold.
+  const [lane] = controlRoom([b.p], new Map(), ms(-60), ms(0));
+  expect(lane?.returned.map((i) => i.id)).toEqual([jack]);
+  expect(lane?.stalled).toEqual([]);
+  expect(lane?.running.map((i) => i.id)).toEqual([tune]);
+
+  // The Projects table skips held work for the next thing to do, as dispatch does...
+  const line = () =>
+    projectLines([b.p], { now: at(0), rank, completed: () => false, needs: [], moving: [] })[0];
+  expect(line()?.next).toEqual({ kind: "item", text: "Drill holes", key: "SY-6", itemId: drill });
+  // ...and shows held work, marked, only when nothing else is left.
+  b.run({ type: "hold", id: drill, reason: "Wait for the bit" }, { min: 1 });
+  expect(line()?.next).toEqual({
+    kind: "item",
+    text: "Paint case",
+    key: "SY-5",
+    itemId: paint,
+    held: true,
+  });
+});
+
 test("held work reads On hold, never waiting or moving, and a returned review is not a lapsed claim (B70, B73)", () => {
   const b = new Build("Synth");
   const builder = { client: "g1/s1", by: "Builder" };

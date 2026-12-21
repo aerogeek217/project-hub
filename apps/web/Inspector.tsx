@@ -7,8 +7,14 @@ import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark } from "../../packages/core/project";
-import { agentTasks } from "../../packages/core/tiers";
-import { blockedBy, recheck, reserved, reservedBy, returned } from "../../packages/core/work";
+import {
+  blockedBy,
+  recheck,
+  reserved,
+  reservedBy,
+  returned,
+  sharing,
+} from "../../packages/core/work";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
 import { Config, Mark, Options } from "./Settings";
@@ -60,7 +66,7 @@ export function Inspector({
   // An agent's task says so, wherever it opens (B59).
   const mark = agentMark(project, item);
   // Other items in Doing or Review that write the same files (B72).
-  const taken = item.stage === "Done" ? [] : reservedBy(item, items, agentTasks(project));
+  const taken = item.stage === "Done" ? [] : reservedBy(item, items, sharing(project));
   // Sent back from review, and nobody has claimed it since (B73).
   const back = useMemo(() => returned(project).get(item.id), [project, item.id]);
   // Retests that name another candidate than their prerequisite delivered (B74).

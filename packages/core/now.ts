@@ -4,7 +4,7 @@ import type { DroppedNote } from "../contracts/context";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
-import { holdWords, inAgentReview, onHold, reviewText, waiting } from "./focus";
+import { holdWords, inAgentReview, onHold, returnedWords, reviewText, waiting } from "./focus";
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { author, holderSession } from "./index";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
@@ -218,7 +218,7 @@ export const stateWords: Record<WorkState, string> = {
   working: "Working",
   quiet: "Quiet",
   lapsed: "Claim lapsed",
-  returned: "Returned for corrections",
+  returned: returnedWords,
   held: holdWords,
   person: "With a person",
 };
@@ -470,7 +470,7 @@ export function landed(projects: Project[], now: number, shown = landedShown) {
 }
 
 export type NextLine =
-  | { kind: "item"; text: string; key?: string; itemId: string }
+  | { kind: "item"; text: string; key?: string; itemId: string; held?: boolean }
   | { kind: "revisit"; date: string; due: boolean }
   | { kind: "resume"; text: string }
   | { kind: "action"; text: string }
@@ -495,7 +495,8 @@ export type LineContext = {
 };
 /**
  * One line per project for the Projects table: for a project that is not
- * Active, its revisit date first; then Next up's first item; then, when not
+ * Active, its revisit date first; then Next up's first item not on hold, or
+ * the first held one, marked, when nothing else is left; then, when not
  * Active, what it waits for; then its next action text; else nothing. Needing
  * you first, then agents at work, then title.
  */
@@ -518,6 +519,7 @@ export function projectLines(projects: Project[], ctx: LineContext): ProjectLine
               text: first.text,
               itemId: first.itemId,
               ...(first.key ? { key: first.key } : {}),
+              ...(first.held ? { held: true } : {}),
             }
           : p.status !== "Active" && p.resumeConditions.trim()
             ? { kind: "resume", text: firstLine(p.resumeConditions) }

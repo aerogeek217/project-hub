@@ -3,14 +3,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { inputs, Sessions } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
-import { dispatchAction } from "../packages/core/control";
+import { dispatchAction, readyToDispatch } from "../packages/core/control";
 import { isAgentTask } from "../packages/core/tiers";
-import { applyWork, workspace } from "../packages/core/work";
+import { applyWork, leaseMs, reservedBy, sharing, workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 
@@ -445,12 +445,14 @@ test("an agent splits the issue it holds into tasks and closes them with review 
       item: { id: nested, stage: "Done", lease: null },
       note: expect.stringContaining("Width 42 mm"),
     });
-    // Another session's claim on a task keeps it from the issue's holder.
+    // Another session can neither take up a task nor close it while the issue's holder
+    // has a live claim: the task is that session's work.
     expect(call("s2", "claim", { id: probe, expectedRevision: revision() })).toMatchObject({
-      ok: true,
+      ok: false,
+      reason: "claimed",
     });
-    expect(review("s1", probe)).toMatchObject({ ok: false, reason: "claimed" });
-    expect(review("s2", probe)).toMatchObject({ ok: true, stage: "Done", claimedUntil: null });
+    expect(review("s2", probe)).toMatchObject({ ok: false, reason: "claimed" });
+    expect(review("s1", probe)).toMatchObject({ ok: true, stage: "Done", claimedUntil: null });
     expect(call("s2", "inspect", { id: "PS-1" })).toMatchObject({
       rollup: { done: 2, inWork: 0, blocked: 0, toDo: 1, total: 3 },
     });
@@ -685,13 +687,10 @@ test("agent tasks follow dependencies, holds, reservations and one-write reviews
     expect(item(log)).toMatchObject({ stage: "To do", parent: tune });
     expect(write("s1", "claim", { id: log })).toMatchObject({ ok: true, stage: "Doing" });
     expect(write("s1", "release", { id: log, note: "Paused" })).toMatchObject({ ok: true });
-    // Nobody else takes a task under the held issue up, and says why.
-    expect(write("s2", "claim", { id: log })).toMatchObject({
-      ok: false,
-      reason: "held",
-      hold: "Wait for the new board",
-    });
+    // Nobody else takes a task under the issue up while its holder's claim is live.
+    expect(write("s2", "claim", { id: log })).toMatchObject({ ok: false, reason: "claimed" });
     expect(review("s1", log)).toMatchObject({ ok: true, stage: "Done" });
+    const tidy = add("Tidy");
     // A hold on the task itself refuses its close, as it refuses every move to Done.
     const trim = add("Trim");
     owner({ type: "hold", id: trim, reason: "Not this one" });
@@ -703,8 +702,196 @@ test("agent tasks follow dependencies, holds, reservations and one-write reviews
       reason: "expired",
     });
     expect(write("s1", "claim", { id: tune })).toMatchObject({ ok: false, reason: "held" });
+    // Only a live claim on the held issue carries on, so now nobody takes its tasks up,
+    // its former holder included, and each refusal says why.
+    for (const session of ["s1", "s2"])
+      expect(write(session, "claim", { id: tidy })).toMatchObject({
+        ok: false,
+        reason: "held",
+        hold: "Wait for the new board",
+      });
   } finally {
     db.close();
+  }
+});
+
+test("only the session that holds the work shares its reservation or works under its hold (B59 with B70, B72)", async () => {
+  const db = await openCatalog(":memory:");
+  try {
+    const p = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Pocket Synth", key: "PS" },
+    });
+    const revision = () => db.get(p.id)?.revision ?? 0;
+    const owner = (action: Record<string, unknown>) => {
+      const requestId = crypto.randomUUID();
+      db.work({ projectId: p.id, requestId, expectedRevision: revision(), action }, "owner");
+      return requestId;
+    };
+    // A is g1/s1. B is another grant, and g1/s2 another session of A's grant.
+    const call = (client: string, operation: string, payload: Record<string, unknown>) =>
+      dispatch(
+        db,
+        { client, projectId: p.id, write: true, name: client.startsWith("g1") ? "A" : "B" },
+        { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload },
+      ) as Record<string, unknown>;
+    const write = (client: string, operation: string, payload: Record<string, unknown>) =>
+      call(client, operation, { expectedRevision: revision(), ...payload });
+    const review = (client: string, id: string) =>
+      write(client, "review", { id, note: "n", evidence: "e", verification: "v", remaining: "r" });
+    const add = (client: string, parent: string, title: string) =>
+      write(client, "task", { parent, title }).id as string;
+    const row = (client: string, id: string) =>
+      (call(client, "list", {}).items as Record<string, unknown>[]).find((r) => r.id === id);
+    const [A, B, A2] = ["g1/s1", "g2/s9", "g1/s2"];
+
+    // A holds the issue and its task. Nobody else takes the task up, or closes A's tasks
+    // through it, while A's claim is live, even writing within the issue's files.
+    const tune = owner({ type: "create", fields: { kind: "Issue", title: "Tune" } });
+    expect(write(A, "claim", { id: tune, resources: ["src/core"] })).toMatchObject({ ok: true });
+    const step = add(A, "PS-1", "Step");
+    const sub = add(A, step, "Sub-step");
+    const spare = add(A, "PS-1", "Spare");
+    for (const other of [B, A2]) {
+      expect(write(other, "claim", { id: step, resources: ["src/core/work.ts"] })).toMatchObject({
+        ok: false,
+        reason: "claimed",
+      });
+      expect(review(other, sub)).toMatchObject({ ok: false, reason: "claimed" });
+    }
+    expect(write(A, "claim", { id: step, resources: ["src/core/work.ts"] })).toMatchObject({
+      ok: true,
+    });
+    expect(row(B, step)).not.toHaveProperty("reservedBy");
+
+    // A lets the issue go but its task keeps the files under A's live claim. B cannot take
+    // the issue over them.
+    expect(write(A, "release", { id: tune })).toMatchObject({ ok: true });
+    expect(write(B, "claim", { id: tune, resources: ["src/core/work.ts"] })).toMatchObject({
+      ok: false,
+      reason: "reserved",
+      reservedBy: [{ key: "PS-2", resource: "src/core/work.ts" }],
+    });
+    // With no live claim on the issue, a task shares its files with whoever claims it.
+    expect(write(A2, "claim", { id: spare, resources: ["src/core/x.ts"] })).toMatchObject({
+      ok: true,
+    });
+    // Back in To do, nobody will claim the issue for sure: reads, the inspector and
+    // dispatch all name the tasks whose live claims hold its files.
+    owner({
+      type: "edit",
+      id: tune,
+      fields: { kind: "Issue", title: "Tune", stage: "To do", resources: ["src/core"] },
+    });
+    const fresh = db.get(p.id) as Project;
+    const { items } = workspace(fresh);
+    expect(reservedBy(items.get(tune) as never, items, sharing(fresh)).map((r) => r.id)).toEqual([
+      step,
+      spare,
+    ]);
+    expect(readyToDispatch([fresh], () => 0).map((r) => r.item.id)).not.toContain(tune);
+    expect(row(A, tune)).toMatchObject({ reservedBy: [{ key: "PS-2" }, { key: "PS-4" }] });
+    // A shares with its own task, but A2's live claim on the other one is another session's.
+    expect(write(A, "claim", { id: tune })).toMatchObject({
+      ok: false,
+      reason: "reserved",
+      reservedBy: [{ key: "PS-4", resource: "src/core/x.ts" }],
+    });
+    expect(write(A2, "release", { id: spare })).toMatchObject({ ok: true });
+    expect(write(A, "claim", { id: tune })).toMatchObject({ ok: true });
+
+    // Holds: only the session holding the live claim on the held item claims, adds or
+    // closes tasks beneath it, and a task's row reports the hold above it.
+    owner({ type: "hold", id: tune, reason: "Wait for the board" });
+    const wire = add(A, "PS-1", "Wire");
+    expect(row(B, wire)).toMatchObject({ hold: "Wait for the board" });
+    expect(write(A, "claim", { id: wire })).toMatchObject({ ok: true });
+    // The owner holds A's task itself: A cannot claim it, close it or work round it by
+    // adding a task beneath it, since A holds no live claim on that task.
+    const calibrate = add(A, "PS-1", "Calibrate");
+    owner({ type: "hold", id: calibrate, reason: "Not this one" });
+    expect(write(A, "claim", { id: calibrate })).toMatchObject({ ok: false, reason: "held" });
+    expect(write(A, "task", { parent: calibrate, title: "Calibrate, really" })).toMatchObject({
+      ok: false,
+      reason: "held",
+      hold: "Not this one",
+    });
+    expect(review(A, calibrate)).toMatchObject({ ok: false, reason: "held" });
+    // A task A claimed before the owner held it: A holds that claim, so it carries on beneath.
+    owner({ type: "hold", id: wire, reason: "Check the pinout" });
+    const pin = add(A, wire, "Pin 4");
+    expect(review(A, pin)).toMatchObject({ ok: true, stage: "Done" });
+    expect(review(A, wire)).toMatchObject({ ok: false, reason: "held", hold: "Check the pinout" });
+    // Once A lets the held issue go, its live claim on a task no longer carries it on.
+    expect(write(A, "release", { id: tune })).toMatchObject({ ok: true });
+    expect(review(A, sub)).toMatchObject({ ok: false, reason: "held", hold: "Wait for the board" });
+    expect(write(A, "task", { parent: sub, title: "Late" })).toMatchObject({
+      ok: false,
+      reason: "held",
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test("a new session takes up an issue and its task once the old session's claims lapse (B59 with B72)", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const db = await openCatalog(":memory:");
+  try {
+    const p = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Pocket Synth", key: "PS" },
+    });
+    const revision = () => db.get(p.id)?.revision ?? 0;
+    const tune = crypto.randomUUID();
+    db.work(
+      {
+        projectId: p.id,
+        requestId: tune,
+        expectedRevision: revision(),
+        action: { type: "create", fields: { kind: "Issue", title: "Tune" } },
+      },
+      "owner",
+    );
+    const write = (client: string, operation: string, payload: Record<string, unknown>) =>
+      dispatch(
+        db,
+        { client, projectId: p.id, write: true, name: "Builder" },
+        {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          operation,
+          payload: { expectedRevision: revision(), ...payload },
+        },
+      ) as Record<string, unknown>;
+    expect(write("g1/s1", "claim", { id: tune, resources: ["src/core"] })).toMatchObject({
+      ok: true,
+    });
+    const step = write("g1/s1", "task", { parent: "PS-1", title: "Step" }).id as string;
+    expect(write("g1/s1", "claim", { id: step, resources: ["src/core/a.ts"] })).toMatchObject({
+      ok: true,
+    });
+    // While the first session's claims are live, a second one is refused both.
+    expect(write("g1/s2", "claim", { id: tune })).toMatchObject({ ok: false, reason: "claimed" });
+    expect(write("g1/s2", "claim", { id: step })).toMatchObject({ ok: false, reason: "claimed" });
+    // The first session ends and its leases lapse. Both reservations stay, but neither
+    // refuses the next session, which takes up the issue and then the task.
+    vi.setSystemTime(Date.now() + leaseMs + 1000);
+    expect(write("g1/s2", "claim", { id: tune, resources: ["src/core"] })).toMatchObject({
+      ok: true,
+      stage: "Doing",
+    });
+    expect(write("g1/s2", "claim", { id: step, resources: ["src/core/a.ts"] })).toMatchObject({
+      ok: true,
+      stage: "Doing",
+    });
+  } finally {
+    db.close();
+    vi.useRealTimers();
   }
 });
 

@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
 import { agentTasks, ownerOf } from "./tiers";
-import { blockedBy, workspace } from "./work";
+import { blockedBy, returned, workspace } from "./work";
 
 /** Area key for items with no epic ancestor. */
 export const otherArea = "other";
@@ -22,6 +22,8 @@ export type Holder = {
   waiting: boolean;
   /** A linked harness session holding the item (ADR 0028). */
   session?: SessionHold;
+  /** Sent back from review for corrections, and nobody has claimed it since (B73). */
+  returned?: boolean;
 };
 export type Area = {
   id: string;
@@ -83,6 +85,8 @@ export function onHold(item: Item) {
 }
 /** A held item's words. The reason itself is the owner's text, shown where there is room. */
 export const holdWords = "On hold";
+/** A review sent back for corrections, until someone claims it (B73). */
+export const returnedWords = "Returned for corrections";
 
 /**
  * In Review with an agent as reviewer, such as a coordinator: kept out of Needs
@@ -132,6 +136,7 @@ function holder(
   now: Date,
   holds: SessionHold[],
   lift: (item: Item) => Item,
+  back: ReadonlyMap<string, unknown> = new Map(),
 ): Holder | null {
   // A linked session is the current holder; amber only for a reported wait (ADR 0028).
   const open = new Map(list.filter((i) => i.stage !== "Done").map((i) => [i.id, i]));
@@ -159,7 +164,13 @@ function holder(
   const pick =
     working.filter(live).sort((a, b) => b.revision - a.revision)[0] ??
     working.slice().sort((a, b) => b.revision - a.revision)[0];
-  return pick ? { item: lift(pick), who: pick.worker, waiting: false } : null;
+  if (!pick) return null;
+  return {
+    item: lift(pick),
+    who: pick.worker,
+    waiting: false,
+    ...(back.has(pick.id) && !live(pick) ? { returned: true } : {}),
+  };
 }
 
 /**
@@ -213,8 +224,9 @@ export function focus(
     tasks.set(id, list);
   }
   const lift = (i: Item) => ownerOf(i, items, agent);
+  const back = returned(p);
   for (const area of areas.values())
-    area.current = holder(area.items, tasks.get(area.id) ?? [], now, holds, lift);
+    area.current = holder(area.items, tasks.get(area.id) ?? [], now, holds, lift, back);
   const other = areas.get(otherArea);
   areas.delete(otherArea);
   const list = [...areas.values()];

@@ -9,6 +9,7 @@ import {
   type Patch,
   summarize,
 } from "../../packages/core/bulk";
+import { holdWords } from "../../packages/core/focus";
 import type { PortfolioRow } from "../../packages/core/table";
 import { Artwork } from "./Artwork";
 import { Config, Mark, Options } from "./Settings";
@@ -163,6 +164,7 @@ export function ProjectCard({
               {row.next ? (
                 <>
                   {row.next.key && <span className="key">{row.next.key}</span>} {row.next.text}
+                  {row.next.held && ` · ${holdWords}`}
                 </>
               ) : (
                 <span className="none">No next action</span>

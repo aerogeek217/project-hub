@@ -15,6 +15,7 @@ import {
   onHold,
   quickAdd,
   reorder,
+  returnedWords,
   reviewText,
   waiting,
 } from "../../packages/core/focus";
@@ -80,6 +81,9 @@ export function status(area: Area) {
     return { text: c.who ? `${holdWords} · ${c.who.name}` : holdWords, tone: "held" as const };
   // An agent's review, such as a coordinator's, waits on nobody: plain text, never amber.
   if (c && inAgentReview(c.item)) return { text: reviewText(c.item), tone: "" };
+  // Sent back for corrections: nobody works on it until it is claimed again (B73).
+  if (c?.returned)
+    return { text: c.who ? `${returnedWords} · ${c.who.name}` : returnedWords, tone: "" };
   if (c?.who)
     return { text: `${c.who.kind === "Agent" ? "Working" : "Claimed"} · ${c.who.name}`, tone: "" };
   const parts = [
@@ -176,6 +180,7 @@ export function NextUp({
                 <span>{item.title}</span>
                 <small>
                   <span className="key">{keys.get(item.id)}</span> · {areaTitle.get(item.id)}
+                  {onHold(item) && <span title={item.hold}> · {holdWords}</span>}
                 </small>
               </span>
               {item.assignee && <Avatar who={item.assignee} queued />}

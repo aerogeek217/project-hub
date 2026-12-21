@@ -4,6 +4,7 @@ import type { Project } from "../../packages/contracts";
 import { harnessOn } from "../../packages/contracts/harness";
 import { display } from "../../packages/contracts/preferences";
 import type { OwnerRow } from "../../packages/core/attention";
+import { holdWords } from "../../packages/core/focus";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
 import {
   type AgentState,
@@ -501,6 +502,7 @@ function Next({
         onClick={() => openItem(line.project, next.itemId)}
       >
         {next.key && <span className="key">{next.key}</span>} {next.text}
+        {next.held && <small> · {holdWords}</small>}
       </button>
     );
   if (next.kind === "revisit")

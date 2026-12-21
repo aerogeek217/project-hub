@@ -10,6 +10,8 @@ import { agentTasks } from "./tiers";
 import {
   blockedBy,
   claimsAbove,
+  heldAbove,
+  holdBarring,
   type Reservation,
   type Returned,
   recheck,
@@ -17,7 +19,9 @@ import {
   reservedBy,
   returned,
   scopeRequired,
+  sharing,
   WorkError,
+  workAbove,
   workspace,
 } from "./work";
 export interface Owner {
@@ -122,7 +126,10 @@ function readiness(
   const open = item.stage !== "Done";
   const back = sentBack.get(item.id);
   const unmet = open ? blockedBy(item, items) : [];
-  const taken = open ? reservedBy(item, items, agentTasks(p)) : [];
+  const taken = open ? reservedBy(item, items, sharing(p)) : [];
+  // An agent task under held work reports the hold above it, which refuses its
+  // claim for every session but the one holding the held item (B59, B70).
+  const hold = item.hold ?? (open ? heldAbove(item, items, agentTasks(p)) : undefined);
   // Also on a finished retest: it passed, but on another candidate (B74).
   const again = recheck(item, items);
   return {
@@ -139,7 +146,7 @@ function readiness(
           })),
         }
       : {}),
-    ...(item.hold ? { hold: item.hold } : {}),
+    ...(hold ? { hold } : {}),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
     ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
@@ -300,9 +307,13 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         if (!takesTasks(above)) throw new WorkError("invalid");
         // Only under work the caller holds, the parent or the subtasks and issue above
         // it, and nobody else holds: once the owner takes the issue, no more go under it.
-        const claims = claimsAbove(above, items, new Date());
+        const now = new Date();
+        const claims = claimsAbove(above, items, now);
         if (!claims.length) throw new WorkError("expired");
         if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
+        // Under held work, only the session holding the held item's live claim adds tasks (B70).
+        const barred = holdBarring([above, ...workAbove(above, items)], client, now);
+        if (barred) throw new WorkError("held", undefined, barred);
       };
       const action: WorkInput = {
         type: "create",

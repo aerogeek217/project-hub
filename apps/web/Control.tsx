@@ -14,6 +14,7 @@ import {
   readyToDispatch,
   windows,
 } from "../../packages/core/control";
+import { holdWords, onHold, returnedWords } from "../../packages/core/focus";
 import type { SessionHold } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
@@ -384,8 +385,12 @@ function AgentLane({
           {lane.failed > 0 && <span data-tone="red"> · {lane.failed} sent back</span>}
         </span>
       </header>
-      {[...lane.running, ...lane.stalled].map((item) => {
+      {[...lane.running, ...lane.stalled, ...lane.returned].map((item) => {
         const stalled = lane.stalled.includes(item);
+        // Sent back for corrections: it waits for the agent to claim it again (B73).
+        const back = lane.returned.includes(item);
+        // The owner's hold refuses every claim, Take over included, until it is lifted (B70).
+        const held = onHold(item);
         const p = byItem(item.id);
         const label = keyOf(item.id) ?? item.title;
         const mark = markOf(item);
@@ -399,28 +404,34 @@ function AgentLane({
               <code>{keyOf(item.id)}</code> {item.title}
             </button>
             {(mark ?? rollup) && <small className="lane-tier">{mark ?? rollup}</small>}
-            <small>
-              {stalled
-                ? "Lease ended"
-                : tasks.length
-                  ? `Working on ${tasks.length === 1 ? "an agent task" : `${tasks.length} agent tasks`} under it`
-                  : item.lease
-                    ? `Leased until ${clock(item.lease.until)}`
-                    : item.stage}
+            <small title={held ? item.hold : undefined}>
+              {held
+                ? holdWords
+                : back
+                  ? returnedWords
+                  : stalled
+                    ? "Lease ended"
+                    : tasks.length
+                      ? `Working on ${tasks.length === 1 ? "an agent task" : `${tasks.length} agent tasks`} under it`
+                      : item.lease
+                        ? `Leased until ${clock(item.lease.until)}`
+                        : item.stage}
             </small>
-            <button
-              type="button"
-              className="soft"
-              disabled={busy}
-              aria-label={
-                tasks.length
-                  ? `Take over ${label}, not the agent tasks under it`
-                  : `Take over ${label}`
-              }
-              onClick={() => takeOver(item, tasks.length)}
-            >
-              Take over
-            </button>
+            {!held && (
+              <button
+                type="button"
+                className="soft"
+                disabled={busy}
+                aria-label={
+                  tasks.length
+                    ? `Take over ${label}, not the agent tasks under it`
+                    : `Take over ${label}`
+                }
+                onClick={() => takeOver(item, tasks.length)}
+              >
+                Take over
+              </button>
+            )}
           </div>
         );
       })}

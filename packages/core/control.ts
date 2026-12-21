@@ -4,7 +4,7 @@ import { counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
 import { agentTasks, ownerOf } from "./tiers";
-import { blockedBy, reservedBy, returned, workspace } from "./work";
+import { blockedBy, reservedBy, returned, sharing, workspace } from "./work";
 
 /** An edit replaces every field, so start from the item's own (ADR 0033). */
 export function fieldsOf(item: Item) {
@@ -55,7 +55,7 @@ export function readyToDispatch(
           !live(i, now) &&
           !i.hold &&
           !blockedBy(i, items).length &&
-          !reservedBy(i, items, agent).length,
+          !reservedBy(i, items, sharing(p, now)).length,
       )
       .sort(nextUpCompare(p, rank, order));
     for (const item of ready) out.push({ project: p, item, key: keys.get(item.id) });
@@ -179,6 +179,11 @@ export type Lane = {
   running: Item[];
   /** Items it was working on whose lease ended; the owner can take them over. */
   stalled: Item[];
+  /**
+   * Reviews sent back to it for corrections that nobody has claimed since: in
+   * Doing with no live claim, but waiting for the agent, not stalled (B73).
+   */
+  returned: Item[];
   /** Assigned To do items nobody has claimed. */
   queued: number;
   /** Reviews it sent that wait on a person. */
@@ -211,6 +216,7 @@ export function controlRoom(
         events: [],
         running: [],
         stalled: [],
+        returned: [],
         queued: 0,
         waiting: 0,
         failed: 0,
@@ -265,6 +271,7 @@ export function controlRoom(
         lane(agent).events.push({ ...base, type: w.type, note });
     }
     const { items } = workspace(p);
+    const back = returned(p);
     for (const item of items.values()) {
       if (item.stage === "Done" || item.suggestion === "dismissed") continue;
       const name = item.worker?.kind === "Agent" ? item.worker.name : null;
@@ -273,7 +280,8 @@ export function controlRoom(
       const shown = task ? ownerOf(item, items, hidden) : item;
       const add = (list: Item[]) => list.some((i) => i.id === shown.id) || list.push(shown);
       if (name && live(item, now)) add(lane(name).running);
-      else if (name && item.stage === "Doing") add(lane(name).stalled);
+      else if (name && item.stage === "Doing")
+        add(back.has(item.id) ? lane(name).returned : lane(name).stalled);
       if (task) continue;
       if (name && waiting(item)) lane(name).waiting++;
       if (name && sentBack.has(item.id)) lane(name).failed++;
@@ -291,13 +299,21 @@ export function controlRoom(
   const latest = (l: Lane) => l.events.at(-1)?.at ?? "";
   for (const l of lanes.values()) {
     l.events.sort((a, b) => a.at.localeCompare(b.at));
-    // Owner work an agent still runs a task under is running, not stalled.
+    // Owner work an agent still runs a task under is running, not stalled or returned.
     l.stalled = l.stalled.filter((i) => !l.running.some((r) => r.id === i.id));
+    l.returned = l.returned.filter((i) => !l.running.some((r) => r.id === i.id));
+    l.stalled = l.stalled.filter((i) => !l.returned.some((r) => r.id === i.id));
   }
   return [...lanes.values()]
     .filter(
       (l) =>
-        l.events.length || busy(l) || l.queued || l.failed || l.stalled.length || l.sessions.length,
+        l.events.length ||
+        busy(l) ||
+        l.queued ||
+        l.failed ||
+        l.stalled.length ||
+        l.returned.length ||
+        l.sessions.length,
     )
     .sort(
       (a, b) =>
