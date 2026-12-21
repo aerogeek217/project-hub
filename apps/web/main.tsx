@@ -1,4 +1,4 @@
-import { Settings as Gear, Inbox as InboxIcon, ListChecks } from "lucide-react";
+import { Activity, Settings as Gear, Inbox as InboxIcon, ListChecks } from "lucide-react";
 import { useContext } from "react";
 import type { HarnessSession } from "../../packages/contracts/harness";
 import type { PlanningEntry } from "../../packages/contracts/planning";
@@ -23,6 +23,7 @@ import { Issues } from "./Issues";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
 import { MoveDialog } from "./Moves";
+import { Now } from "./Now";
 import { OperationsView } from "./Operations";
 import { type Destination, Planning } from "./Planning";
 import { Queue } from "./Queue";
@@ -67,12 +68,14 @@ import "./table.css";
 import "./cards.css";
 import "./inbox.css";
 import "./control.css";
+import "./now.css";
 import { Boxes, Columns3, Database, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
 import { author, type Facets, indexPortfolio } from "../../packages/core";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
+import type { NeedRow } from "../../packages/core/now";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { Artwork } from "./Artwork";
 import { demo, load, loadPlanning, submit } from "./catalog";
@@ -498,6 +501,14 @@ function App() {
   }
   const openProject = useCallback((p: Project) => open(p), [nav.go]);
   const openItem = useCallback((p: Project, item: string) => open(p, "Work", item), [nav.go]);
+  /** A Now row opens its request: sessions on Sessions, ideas in their project, the rest in the inbox. */
+  function openNeed(row: NeedRow) {
+    if (row.kind === "session") nav.go({ kind: "agents", view: "sessions" });
+    else if (row.kind === "triage") {
+      const p = projects?.find((item) => item.id === row.projectId);
+      if (p) open(p);
+    } else nav.go({ kind: "inbox", tab: "all", id: row.id });
+  }
   // Ctrl+K opens the palette, / focuses the portfolio filter and Escape goes Back (ADR 0031).
   const keys = useRef({ nav, page, editing, queue, planning, discovering });
   keys.current = { nav, page, editing, queue, planning, discovering };
@@ -548,6 +559,7 @@ function App() {
   const commands: PaletteCommand[] = projects
     ? [
         { label: "New project", run: () => setEditing("new") },
+        { label: "Now", run: () => nav.go({ kind: "now" }) },
         { label: "Issues", run: () => nav.go({ kind: "issues" }) },
         { label: "Inbox", run: () => nav.go({ kind: "inbox" }) },
         ...(demo
@@ -788,6 +800,11 @@ function App() {
           <span className="brand">Project Hub</span>
           {projects && (
             <>
+              {/* Beside today's shell until Now becomes home (B58). */}
+              <button className="soft" type="button" onClick={() => nav.go({ kind: "now" })}>
+                <Activity size={16} />
+                Now
+              </button>
               <button className="soft" type="button" onClick={() => nav.go({ kind: "issues" })}>
                 <ListChecks size={16} />
                 Issues
@@ -908,8 +925,26 @@ function App() {
               openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
               sessionsWaiting={demo ? 0 : needsYouCount(harness)}
               tab={page.tab ?? "all"}
+              id={page.id}
               choose={(tab) => nav.replace({ kind: "inbox", tab })}
               crumbs={<Crumbs path={[home]} current="Inbox" back={nav.back} />}
+            />
+          ) : page.kind === "now" && projects ? (
+            <Now
+              projects={projects}
+              inbox={inbox}
+              owner={ownerRows}
+              activity={activity}
+              agents={!demo && !!window.portfolio?.access}
+              filter={page.filter ?? "all"}
+              choose={(filter) => nav.replace({ kind: "now", filter })}
+              crumbs={<Crumbs path={[home]} current="Now" back={nav.back} />}
+              openNeed={openNeed}
+              openProject={openProject}
+              openItem={openItem}
+              openControl={() => nav.go({ kind: "agents", view: "control" })}
+              newProject={() => setEditing("new")}
+              allWork={() => nav.go({ kind: "issues" })}
             />
           ) : page.kind === "agents" && projects ? (
             <ClientAccess

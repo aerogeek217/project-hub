@@ -283,3 +283,46 @@ test("reviews, handoffs and due revisits reach the inbox oldest first (B34)", ()
     ["revisit", "Lamp", undefined, null, "Order bulbs"],
   ]);
 });
+
+test("a review reaches the inbox whether its reviewer names a person, an agent or nobody (B58)", () => {
+  const at = new Date(2026, 2, 14, 9);
+  const fields = { title: "Synth", status: "Active", key: "SY" };
+  let p = project.parse({
+    ...fields,
+    id: crypto.randomUUID(),
+    revision: 1,
+    history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: at.toISOString() }],
+  });
+  const reviewers = [null, { kind: "Agent", name: "Checker" }, { kind: "Human", name: "Alex" }];
+  reviewers.forEach((reviewer, i) => {
+    const id = crypto.randomUUID();
+    const step = (
+      action: unknown,
+      client: string,
+      minute: number,
+      requestId = crypto.randomUUID(),
+    ) => {
+      p = applyWork(
+        p,
+        workCommand.parse({ projectId: p.id, requestId, expectedRevision: p.revision, action }),
+        client,
+        new Date(2026, 2, 14, 9, minute),
+        client === "owner" ? undefined : "Builder",
+      );
+    };
+    step(
+      { type: "create", fields: { kind: "Issue", title: `Check ${i}`, reviewer } },
+      "owner",
+      i,
+      id,
+    );
+    step({ type: "claim", id, worker: { kind: "Agent", name: "Builder" } }, "g1", 10 + i);
+    step({ type: "review", id, note: `Ready ${i}` }, "g1", 20 + i);
+  });
+  const rows = ownerRows([p], new Date(2026, 2, 14, 18));
+  expect(rows.map((r) => [r.kind, r.key, r.requester, r.line])).toEqual([
+    ["review", "SY-1", "Builder", "Ready 0"],
+    ["review", "SY-2", "Builder", "Ready 1"],
+    ["review", "SY-3", "Builder", "Ready 2"],
+  ]);
+});

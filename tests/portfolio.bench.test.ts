@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { indexPortfolio, list } from "../packages/core";
+import { moving, needsYou, projectLines } from "../packages/core/now";
 import { portfolioRow, viewRows } from "../packages/core/table";
 import { openCatalog } from "../packages/sqlite";
 
@@ -53,6 +54,25 @@ test("10,000 project search and filter benchmark", async () => {
       rows.filter((p) => p.status === "Active" && !p.nextAction).length,
     );
     expect(again).toHaveLength(10000);
+    // B58: Now over every project, then again with each project's facts cached.
+    const pass = () => {
+      const needs = needsYou({ projects: rows, now: now.getTime() });
+      const moves = moving(rows, now.getTime());
+      return projectLines(rows, {
+        now,
+        rank: () => 0,
+        completed: () => false,
+        needs,
+        moving: moves,
+      });
+    };
+    const t3 = performance.now();
+    const lines = pass();
+    const nowMs = performance.now() - t3;
+    const t4 = performance.now();
+    pass();
+    console.log({ nowMs, nowCachedMs: performance.now() - t4 });
+    expect(lines).toHaveLength(10000);
   } finally {
     store.close();
   }

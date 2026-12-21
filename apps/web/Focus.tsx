@@ -12,6 +12,7 @@ import {
   initials,
   quickAdd,
   reorder,
+  reviewerName,
   waiting,
 } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
@@ -71,8 +72,7 @@ export function status(area: Area) {
       text: `${c.session.text} · ${c.session.name}`,
       tone: c.waiting ? ("wait" as const) : "",
     };
-  if (c?.waiting)
-    return { text: `Waiting on ${c.item.reviewer?.name ?? "you"}`, tone: "wait" as const };
+  if (c?.waiting) return { text: `Waiting on ${reviewerName(c.item)}`, tone: "wait" as const };
   if (c?.who)
     return { text: `${c.who.kind === "Agent" ? "Working" : "Claimed"} · ${c.who.name}`, tone: "" };
   const parts = [
@@ -343,9 +343,17 @@ function ItemRow({
     <>
       <small className="key">{keys.get(item.id)}</small>
       <span>{item.title}</span>
-      {wait && <small className="tile-status wait">Waiting on {item.reviewer?.name}</small>}
+      {wait && <small className="tile-status wait">Waiting on {reviewerName(item)}</small>}
       {blocked && <small className="tile-status blocked">Blocked</small>}
-      <Avatar who={wait ? item.reviewer : (item.worker ?? item.assignee)} />
+      <Avatar
+        who={
+          wait
+            ? item.reviewer?.kind === "Human"
+              ? item.reviewer
+              : null
+            : (item.worker ?? item.assignee)
+        }
+      />
     </>
   );
   return (

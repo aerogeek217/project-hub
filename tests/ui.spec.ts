@@ -3278,3 +3278,292 @@ test("a remembered desktop app shows its setup, which holds no secret, and revok
     { type: "revoke", id: "11111111-2222-4333-8444-555555555555" },
   ]);
 });
+
+test("Now shows what needs you, what is moving and what landed (B58)", async ({ page }) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const at = new Date(2026, 2, 14, 12);
+  const iso = (minutes: number) => new Date(at.getTime() + minutes * 60_000).toISOString();
+  type Raw = {
+    id: string;
+    revision: number;
+    fields: Record<string, unknown>;
+    history: Record<string, unknown>[];
+    [k: string]: unknown;
+  };
+  const make = (title: string, over: Record<string, unknown> = {}): Raw => {
+    const fields = { title, status: "Active", key: title.slice(0, 2).toUpperCase(), ...over };
+    return {
+      ...fields,
+      fields,
+      id: crypto.randomUUID(),
+      revision: 1,
+      locations: [],
+      history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: iso(-6000) }],
+    };
+  };
+  const item = (title: string, over: Record<string, unknown> = {}) => ({
+    kind: "Issue",
+    title,
+    description: "",
+    parent: null,
+    milestone: null,
+    dependencies: [],
+    lane: "Now",
+    stage: "To do",
+    start: null,
+    due: null,
+    assignee: null,
+    worker: null,
+    reviewer: null,
+    id: crypto.randomUUID(),
+    revision: 1,
+    lease: null,
+    ...over,
+  });
+  /** Record a work entry; an agent's names the agent and, with a session, the session. */
+  const add = (
+    p: Raw,
+    work: Record<string, unknown>,
+    minutes: number,
+    by?: { agent: string; session?: string },
+  ): Raw => {
+    const revision = p.revision + 1;
+    const w = { ...work, item: { ...(work.item as object), revision } };
+    const actor = by ? { actor: "Agent", ...by } : { actor: "Owner" };
+    const entry = { revision, at: iso(minutes), ...actor, before: p.fields, after: p.fields };
+    return { ...p, revision, history: [...p.history, { ...entry, work: w }] };
+  };
+  const builder = { kind: "Agent", name: "Builder" };
+  const planner = { kind: "Agent", name: "Planner" };
+  const asBuilder = { agent: "Builder", session: "s1" };
+  // Synth: an agent review that names no reviewer, an issue whose task an agent works on,
+  // a lapsed claim, work an agent closed today, an agent idea and planned work.
+  const filter = item("Filter sweep");
+  const tune = item("Tune resonance", { lane: "Next" });
+  const measure = item("Measure", { kind: "Subtask", parent: tune.id });
+  const jack = item("Wire jack");
+  const topology = item("Pick topology");
+  const idea = item("Ladder variant", { lane: "Later", suggestion: "open", creator: planner });
+  const demo = item("Record demo");
+  let synth = make("Synth");
+  for (const i of [filter, tune, measure, jack, topology])
+    synth = add(synth, { type: "create", item: i }, -300);
+  synth = add(synth, { type: "create", item: idea }, -30, { agent: "Planner" });
+  synth = add(synth, { type: "create", item: demo }, -300);
+  const lease = (minutes: number) => ({ client: "g1/s1", until: iso(minutes) });
+  synth = add(
+    synth,
+    { type: "claim", item: { ...filter, stage: "Doing", worker: builder, lease: lease(-30) } },
+    -60,
+    asBuilder,
+  );
+  synth = add(
+    synth,
+    {
+      type: "review",
+      item: { ...filter, stage: "Review", worker: builder, lease: lease(20) },
+      note: "Ready: resonance fixed\nDetails follow",
+    },
+    -10,
+    asBuilder,
+  );
+  synth = add(
+    synth,
+    { type: "claim", item: { ...measure, stage: "Doing", worker: builder, lease: lease(27) } },
+    -3,
+    asBuilder,
+  );
+  synth = add(
+    synth,
+    {
+      type: "claim",
+      item: { ...jack, stage: "Doing", worker: planner, lease: { client: "g2", until: iso(-90) } },
+    },
+    -120,
+    { agent: "Planner" },
+  );
+  synth = add(synth, { type: "edit", item: { ...topology, stage: "Done" } }, -600, {
+    agent: "Builder",
+  });
+  // Lamp: paused with a revisit due today, and work an agent handed to a person.
+  const bulbs = item("Order bulbs");
+  let lamp = make("Lamp", { status: "Paused", revisitDate: "2026-03-14" });
+  lamp = add(lamp, { type: "create", item: bulbs }, -300);
+  lamp = add(
+    lamp,
+    {
+      type: "claim",
+      item: { ...bulbs, stage: "Doing", worker: planner, lease: { client: "g2", until: iso(-10) } },
+    },
+    -40,
+    { agent: "Planner" },
+  );
+  lamp = add(
+    lamp,
+    {
+      type: "handoff",
+      item: { ...bulbs, stage: "Doing", worker: { kind: "Human", name: "Mika" } },
+      note: "Needs a soldering iron",
+    },
+    -30,
+    { agent: "Planner" },
+  );
+  const projects = [synth, lamp].map(({ fields: _f, ...p }) => p);
+  const pending = [
+    {
+      id: crypto.randomUUID(),
+      agent: "Builder",
+      action: "destinations · move",
+      message: "Move this folder to Archive?",
+      detail: "From D:\\Work\\Lamp\nTo F:\\Archive\\Lamp",
+      projectId: lamp.id,
+      project: "Lamp",
+      created: at.getTime() - 3 * 60_000,
+      expires: at.getTime() + 7 * 60_000,
+      confirming: false,
+    },
+  ];
+  await page.clock.install({ time: at });
+  await page.addInitScript(
+    ({ projects, prefs, pending, now }) => {
+      const calls: unknown[] = [];
+      let paused = false;
+      const events = [
+        { id: "e1", name: "Builder", action: "work · claim", started: now, status: "Running" },
+      ];
+      const state = () => ({ grants: [], events, changes: 0, paused });
+      Object.assign(window, {
+        calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          checkLocations: async () => ({}),
+          usage: async () => 0,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          inbox: async () => ({ state: { pending } }),
+          access: async (req: { type: string; paused?: boolean }) => {
+            if (req.type !== "status") calls.push(req);
+            if (req.type === "pause") paused = !!req.paused;
+            return state();
+          },
+        },
+      });
+    },
+    { projects, prefs: defaults(), pending, now: at.getTime() },
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Now", exact: true }).click();
+  const now = page.getByRole("region", { name: "Now", exact: true });
+  await expect(now.getByRole("heading", { level: 1, name: "Now" })).toBeFocused();
+  await expect(now.locator(".now-summary")).toHaveText(
+    "5 things need you, 1 agent is working, 1 claim has lapsed and 1 piece of work landed this week.",
+  );
+
+  // Needs you: every kind in order, with a filter and count for each; no sessions without a source.
+  const filters = now.getByRole("navigation", { name: "Needs you filters" });
+  await expect(filters.getByRole("button")).toHaveText([
+    "All 5",
+    "Approve 1",
+    "Review 1",
+    "Triage 1",
+    "Handoff 1",
+    "Revisit 1",
+  ]);
+  const rows = now.locator(".now-row");
+  await expect(rows).toHaveText([
+    /Approve.*Move this folder to Archive\?.*Lamp · Builder.*destinations · move.*3 min/s,
+    /Review.*Filter sweep.*Synth · SY-1 · Builder.*Ready: resonance fixed.*10 min/s,
+    /Triage.*Ladder variant.*Synth · SY-6 · Planner/s,
+    /Handoff.*Order bulbs.*Lamp · LA-1 · Planner.*Needs a soldering iron/s,
+    /Revisit.*Lamp.*Due 2026-03-14/s,
+  ]);
+  await page.screenshot({ path: "test-results/now.png", fullPage: true });
+  await rows.first().focus();
+  await page.keyboard.press("j");
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press("j");
+  await page.keyboard.press("k");
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await expect(rows.nth(1)).toBeFocused();
+
+  // Enter opens the request page with that row selected and focused; Back returns to it.
+  await page.keyboard.press("Enter");
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  const review = inbox.locator(".inbox-row[data-kind=review]");
+  await expect(review).toBeFocused();
+  await expect(review).toHaveAttribute("aria-current", "true");
+  await expect(inbox.getByRole("complementary", { name: "Details" })).toContainText("Filter sweep");
+  await page.keyboard.press("Escape");
+  await expect(rows.nth(1)).toBeFocused();
+  await filters.getByRole("button", { name: "Review 1" }).click();
+  await expect(rows).toHaveCount(1);
+  await filters.getByRole("button", { name: "All 5" }).click();
+
+  // Landed, agents by state and the work agents hold, in words.
+  const landed = now.getByRole("region", { name: "Landed this week" });
+  await expect(landed).toContainText("SY-5 Pick topology");
+  await expect(landed).toContainText("Synth · Closed by Builder (agent) · Today");
+  const agents = now.getByRole("region", { name: "Agents" });
+  await expect(agents.locator(".now-states > div")).toHaveText([
+    "Working1",
+    "Waiting on you1",
+    "Quiet0",
+    "Claim lapsed1",
+  ]);
+  const moving = now.getByRole("region", { name: "Moving" });
+  await expect(moving.locator("tbody tr")).toHaveText([
+    /SY-1 Filter sweep.*Synth.*Builder · session s1.*No tasks.*10 min ago.*Waiting on you/s,
+    /SY-2 Tune resonance.*Synth.*Builder · session s1.*0 of 1 done.*3 min ago.*Working/s,
+    /SY-4 Wire jack.*Synth.*Planner.*No tasks.*2 h ago.*Claim lapsed/s,
+  ]);
+  const amber = "rgb(122, 70, 0)";
+  await expect(moving.getByText("Waiting on you")).toHaveCSS("color", amber);
+  await expect(moving.getByText("Claim lapsed")).not.toHaveCSS("color", amber);
+
+  // Projects: needs and next item, or a due revisit for a paused project.
+  const table = now.getByRole("region", { name: "Projects" });
+  await expect(table.getByRole("navigation", { name: "Project filters" })).toContainText("Open 2");
+  await expect(table.locator("tbody tr")).toHaveText([
+    /Lamp.*LA.*Paused.*0 of 1 done.*3 waiting on you.*None.*Revisit due 2026-03-14/s,
+    /Synth.*SY.*Active.*1 of 5 done.*2 waiting on you.*1 working · 1 waiting on you · 1 claim lapsed.*SY-7 Record demo/s,
+  ]);
+  await table.getByRole("button", { name: "Synth", exact: true }).click();
+  await expect(view(page)).toHaveAccessibleName("Synth");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(table.getByRole("button", { name: "Synth", exact: true })).toBeFocused();
+
+  // Pausing is not amber; nothing is amber except what waits on you.
+  await agents.getByRole("button", { name: "Pause all agents" }).click();
+  await expect(agents.getByRole("button", { name: "Resume agents" })).toBeVisible();
+  await expect(agents).toContainText("Agents are paused.");
+  expect(await page.evaluate(() => (window as unknown as { calls: unknown[] }).calls)).toEqual([
+    { type: "pause", paused: true },
+  ]);
+  const strays = await now.evaluate((root) =>
+    [...root.querySelectorAll("*")]
+      .filter((e) => {
+        const s = getComputedStyle(e);
+        const tinted = [s.color, s.backgroundColor].some(
+          (c) => c === "rgb(122, 70, 0)" || c === "rgb(253, 241, 223)",
+        );
+        return tinted && !e.closest("[data-tone=wait]");
+      })
+      .map((e) => e.outerHTML.slice(0, 80)),
+  );
+  expect(strays).toEqual([]);
+  await expect(now.locator("[data-tone=wait]").first()).toBeVisible();
+
+  // One column at 360 pixels, with the tables stacked.
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  const needs = await now.getByRole("region", { name: "Needs you" }).boundingBox();
+  const done = await landed.boundingBox();
+  expect(needs?.x).toBe(done?.x);
+  await expect(moving.locator("thead")).toBeHidden();
+  await expect(moving.locator("tbody td").first()).toHaveCSS("display", "block");
+  await page.screenshot({ path: "test-results/now-narrow.png", fullPage: true });
+});

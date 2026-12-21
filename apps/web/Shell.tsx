@@ -2,6 +2,7 @@ import { ArrowLeft, Command, FolderKanban, PanelLeft } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
+import type { NeedFilter } from "../../packages/core/now";
 import { type PaletteHit, paletteSearch, sidebarGroups } from "../../packages/core/shell";
 import { Config } from "./Settings";
 
@@ -21,7 +22,13 @@ export type Page =
   | { kind: "project"; id: string; tab?: ProjectTab; item?: string }
   | { kind: "issues" }
   | { kind: "agents"; projectId?: string; view?: "control" | "access" | "sessions" | "sources" }
-  | { kind: "inbox"; tab?: "approvals" | "reviews" | "handoffs" | "revisits" | "all" };
+  | {
+      kind: "inbox";
+      tab?: "approvals" | "reviews" | "handoffs" | "revisits" | "all";
+      /** A row to open selected and focused, as Now opens a request (B58). */
+      id?: string;
+    }
+  | { kind: "now"; filter?: NeedFilter };
 
 type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
@@ -91,7 +98,10 @@ export function useNavigation() {
     }
     if (page.kind === "portfolio") return;
     window.scrollTo(0, 0);
-    document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
+    // A page may name what takes focus first, such as the request Now opened; else its heading.
+    const first = document.querySelector<HTMLElement>("[data-initial-focus]");
+    if (first) first.focus();
+    else document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
   }, [page]);
   return { page, go, replace, back, home, canGoBack: depth > 0 };
 }

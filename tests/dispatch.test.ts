@@ -286,6 +286,13 @@ test("the control room builds one lane per agent from work events and sessions (
     expect(rev).toMatchObject({ failed: 1, waiting: 1 });
     expect(rev?.events.map((e) => e.type)).toEqual(["dispatch", "claim", "review", "changes"]);
     expect(rev?.events.at(-1)?.note).toBe("add a test");
+    // A review that names no person still waits on you (B58).
+    const plain = add(p, "Plain review");
+    act(p, { type: "claim", id: plain, worker }, "b2");
+    act(p, { type: "review", id: plain, note: "Ready" }, "b2");
+    const widened = controlRoom([fresh(p)], new Map(), now - 3_600_000, Date.now() + 1000);
+    expect(widened.find((l) => l.name === "Builder")?.waiting).toBe(1);
+    expect(item(p, plain).reviewer).toBeNull();
     // Older events fall outside the window; current state still shows.
     const later = controlRoom([fresh(p)], new Map(), now + 3_600_000, now + 7_200_000);
     expect(later.find((l) => l.name === "Builder")?.events).toEqual([]);

@@ -1,0 +1,437 @@
+import type { Project } from "../contracts";
+import type { Activity } from "../contracts/clients";
+import type { DroppedNote } from "../contracts/context";
+import type { PendingRequest } from "../contracts/inbox";
+import type { Item } from "../contracts/work";
+import { type OwnerRow, ownerRows } from "./attention";
+import { waiting } from "./focus";
+import { quietAfterMs, type SessionRow } from "./harness";
+import { author, holderSession } from "./index";
+import { facts, type Heard, isTop, tasksOf, topOf } from "./rollup";
+import { portfolioRow } from "./table";
+import { localDay } from "./work";
+
+/**
+ * The Now page (B58, ADR 0044): what needs the owner, what is moving and what
+ * landed, across projects. Pure read projections over the catalog and, on the
+ * desktop, the held requests, dropped notes and harness sessions the bridge
+ * already supplies. Nothing here writes.
+ */
+
+export type NeedKind = "approve" | "session" | "review" | "triage" | "handoff" | "note" | "revisit";
+export const needWords: Record<NeedKind, string> = {
+  approve: "Approve",
+  session: "Session",
+  review: "Review",
+  triage: "Triage",
+  handoff: "Handoff",
+  note: "Dropped note",
+  revisit: "Revisit",
+};
+export type NeedRow = {
+  kind: NeedKind;
+  /** The row's ID on the request page, so it can open there selected. */
+  id: string;
+  title: string;
+  key?: string;
+  projectId: string | null;
+  project: string | null;
+  itemId?: string;
+  /** One line of context, inert agent or owner text. */
+  line: string;
+  who: string | null;
+  /** When it started waiting, in milliseconds. Revisits have a date instead. */
+  since: number | null;
+  date?: string;
+};
+export type NeedsInput = {
+  projects: Project[];
+  now: number;
+  /** Reviews, handoffs and revisits; computed from the projects when not given. */
+  owner?: OwnerRow[];
+  /** Held agent requests and dropped notes: the desktop only. */
+  pending?: PendingRequest[];
+  drops?: DroppedNote[];
+  /** Harness sessions as `sessionRows` gives them: the desktop only. */
+  sessions?: SessionRow[];
+};
+
+const firstLine = (text: string | undefined) =>
+  (text ?? "").split(/\r?\n/, 1)[0]?.trim().slice(0, 200) ?? "";
+const oldest = (a: NeedRow, b: NeedRow) =>
+  (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY);
+
+/**
+ * Everything waiting on the owner: approvals, sessions that need you, reviews,
+ * agent ideas to triage, handoffs and dropped notes, then due revisits. Oldest
+ * first within each kind.
+ */
+export function needsYou(input: NeedsInput): NeedRow[] {
+  const { projects, now } = input;
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const owner = input.owner ?? ownerRows(projects, new Date(now));
+  const approvals: NeedRow[] = (input.pending ?? []).map((r) => ({
+    kind: "approve",
+    id: r.id,
+    title: r.message,
+    projectId: r.projectId,
+    project: (r.projectId ? byId.get(r.projectId)?.title : undefined) ?? r.project,
+    line: r.action,
+    who: r.agent,
+    since: r.created,
+  }));
+  const sessions: NeedRow[] = (input.sessions ?? [])
+    .filter((r) => r.presence.needsYou)
+    .map((r) => {
+      const p = r.link ? byId.get(r.link.projectId) : undefined;
+      const key = p && r.link?.itemId ? facts(p).keys.get(r.link.itemId) : undefined;
+      return {
+        kind: "session",
+        id: `session:${r.session.id}`,
+        title: r.session.name,
+        ...(key ? { key } : {}),
+        projectId: p?.id ?? null,
+        project: p?.title ?? null,
+        ...(r.link?.itemId ? { itemId: r.link.itemId } : {}),
+        line: firstLine(r.session.waitingText) || r.presence.text,
+        who: r.harness,
+        since: r.session.statusSince,
+      };
+    });
+  const fromOwner = (r: OwnerRow): NeedRow => ({
+    kind: r.kind,
+    id: r.id,
+    title: r.item?.title ?? r.project.title,
+    ...(r.key ? { key: r.key } : {}),
+    projectId: r.project.id,
+    project: r.project.title,
+    ...(r.item ? { itemId: r.item.id } : {}),
+    line: r.line,
+    who: r.requester,
+    since: r.kind === "revisit" || !r.since ? null : Date.parse(r.since),
+    ...(r.kind === "revisit" && r.since ? { date: r.since } : {}),
+  });
+  const triage: NeedRow[] = [];
+  for (const p of projects) {
+    const f = facts(p);
+    for (const item of f.ideas) {
+      const made = f.created.get(item.id);
+      const key = f.keys.get(item.id);
+      triage.push({
+        kind: "triage",
+        id: `triage:${p.id}:${item.id}`,
+        title: item.title,
+        ...(key ? { key } : {}),
+        projectId: p.id,
+        project: p.title,
+        itemId: item.id,
+        line: firstLine(item.description) || "An idea to accept or dismiss",
+        who: item.creator?.name ?? made?.by ?? null,
+        since: made ? Date.parse(made.at) : null,
+      });
+    }
+  }
+  const notes: NeedRow[] = (input.drops ?? []).map((n) => ({
+    kind: "note",
+    id: `drop:${n.id}`,
+    title: n.file,
+    ...(n.key ? { key: n.key } : {}),
+    projectId: n.projectId,
+    project: byId.get(n.projectId)?.title ?? n.project,
+    ...(n.itemId ? { itemId: n.itemId } : {}),
+    line: firstLine(n.text),
+    who: "Author unverified",
+    since: n.receivedAt,
+  }));
+  const of = (kind: OwnerRow["kind"]) => owner.filter((r) => r.kind === kind).map(fromOwner);
+  return [
+    ...approvals.sort(oldest),
+    ...sessions.sort(oldest),
+    ...of("review").sort(oldest),
+    ...triage.sort(oldest),
+    ...[...of("handoff"), ...notes].sort(oldest),
+    // Revisits keep the revisit queue's order: overdue first, then by date.
+    ...of("revisit"),
+  ];
+}
+
+export const needFilters = [
+  { id: "all", label: "All" },
+  { id: "approve", label: "Approve" },
+  { id: "review", label: "Review" },
+  { id: "triage", label: "Triage" },
+  { id: "handoff", label: "Handoff" },
+  { id: "revisit", label: "Revisit" },
+  { id: "session", label: "Session" },
+] as const;
+export type NeedFilter = (typeof needFilters)[number]["id"];
+const filterOf: Record<NeedKind, NeedFilter> = {
+  approve: "approve",
+  session: "session",
+  review: "review",
+  triage: "triage",
+  handoff: "handoff",
+  note: "handoff",
+  revisit: "revisit",
+};
+export function inFilter(row: NeedRow, filter: NeedFilter) {
+  return filter === "all" || filterOf[row.kind] === filter;
+}
+/**
+ * The filters with their counts. Approve and Session appear only where the
+ * desktop supplies held requests and harness sessions. Decide and Verify
+ * arrive with B60; until then Review covers both.
+ */
+export function needFilterCounts(
+  rows: NeedRow[],
+  bridge: { approvals: boolean; sessions: boolean },
+) {
+  return needFilters
+    .filter(
+      (f) => (f.id !== "approve" || bridge.approvals) && (f.id !== "session" || bridge.sessions),
+    )
+    .map((f) => ({ ...f, count: rows.filter((r) => inFilter(r, f.id)).length }));
+}
+
+/** How a piece of work stands. Only waiting is amber. */
+export type WorkState = "waiting" | "working" | "quiet" | "lapsed" | "person";
+export const stateWords: Record<WorkState, string> = {
+  waiting: "Waiting on you",
+  working: "Working",
+  quiet: "Quiet",
+  lapsed: "Claim lapsed",
+  person: "With a person",
+};
+const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
+/**
+ * Review waits on you. An agent with a live claim is working while it was
+ * heard from in the last 10 minutes and quiet after that; its claim has lapsed
+ * once the lease ends with the item still in Doing. A person in Doing holds it.
+ */
+export function workState(item: Item, heard: Heard | undefined, now: number): WorkState | null {
+  if (item.stage === "Done" || item.suggestion === "dismissed") return null;
+  if (waiting(item)) return "waiting";
+  if (item.stage !== "Doing") return null;
+  if (item.worker?.kind === "Agent") {
+    if (!live(item, now)) return "lapsed";
+    const last = heard ? Date.parse(heard.at) : Number.NEGATIVE_INFINITY;
+    return now - last < quietAfterMs ? "working" : "quiet";
+  }
+  return item.worker?.kind === "Human" ? "person" : null;
+}
+
+export type AgentState = Exclude<WorkState, "person">;
+export type MovingRow = {
+  project: Project;
+  /** Top-level work: an area's issue, or work with no parent. */
+  item: Item;
+  key?: string;
+  agent: string | null;
+  session: string | null;
+  state: AgentState;
+  /** When the agent was last heard from on this work. */
+  heard: string | null;
+  tasks: { done: number; total: number };
+};
+const statePriority: AgentState[] = ["waiting", "working", "quiet", "lapsed"];
+/**
+ * Top-level work agents hold, the work itself or a task under it, with tasks
+ * rolled up. The row takes the most active state among what agents hold:
+ * waiting, then working, quiet and lapsed. Waiting first, then most recently heard.
+ */
+export function moving(projects: Project[], now: number): MovingRow[] {
+  const rows: MovingRow[] = [];
+  for (const p of projects) {
+    const f = facts(p);
+    if (!f.held.length) continue;
+    const groups = new Map<string, Item[]>();
+    for (const item of f.held) {
+      const top = topOf(item, f.items);
+      groups.set(top.id, [...(groups.get(top.id) ?? []), item]);
+    }
+    for (const [id, held] of groups) {
+      const top = f.items.get(id);
+      if (!top || top.stage === "Done" || !isTop(top, f.items)) continue;
+      const states = held.map((item) => ({
+        item,
+        state: workState(item, f.heard.get(item.id), now) as AgentState | null,
+      }));
+      const lead = statePriority
+        .map((s) => states.find((x) => x.state === s))
+        .find((x) => x !== undefined);
+      if (!lead?.state) continue;
+      const heard = held
+        .map((i) => f.heard.get(i.id)?.at)
+        .filter((at): at is string => !!at)
+        .sort()
+        .at(-1);
+      const lease = lead.item.lease;
+      const tasks = tasksOf(p, top);
+      const key = f.keys.get(top.id);
+      rows.push({
+        project: p,
+        item: top,
+        ...(key ? { key } : {}),
+        agent: lead.item.worker?.name ?? null,
+        session:
+          (lease && live(lead.item, now) ? holderSession(lease.client) : undefined) ??
+          f.heard.get(lead.item.id)?.session ??
+          null,
+        state: lead.state,
+        heard: heard ?? null,
+        tasks: { done: tasks.filter((t) => t.stage === "Done").length, total: tasks.length },
+      });
+    }
+  }
+  return rows.sort(
+    (a, b) =>
+      Number(b.state === "waiting") - Number(a.state === "waiting") ||
+      (b.heard ?? "").localeCompare(a.heard ?? "") ||
+      a.project.title.localeCompare(b.project.title),
+  );
+}
+
+/** Moving rows by state, for the Agents panel. */
+export function agentCounts(rows: MovingRow[]): Record<AgentState, number> {
+  const counts = { working: 0, waiting: 0, quiet: 0, lapsed: 0 };
+  for (const r of rows) counts[r.state]++;
+  return counts;
+}
+
+/**
+ * Agents at work: distinct names across Working rows, working harness sessions
+ * and running agent requests. Hub cannot tell a session from the grant it uses,
+ * so one agent seen both ways may count twice.
+ */
+export function agentsWorking(
+  rows: MovingRow[],
+  sessions: SessionRow[] = [],
+  activity: Pick<Activity, "name" | "status">[] = [],
+) {
+  const names = new Set<string>();
+  for (const r of rows) if (r.state === "working" && r.agent) names.add(r.agent);
+  for (const s of sessions) if (s.session.status === "working") names.add(s.session.name);
+  for (const a of activity) if (a.status === "Running") names.add(a.name);
+  return names.size;
+}
+
+export const weekMs = 7 * 86_400_000;
+export const landedShown = 8;
+export type LandedRow = {
+  project: Project;
+  item: Item;
+  key?: string;
+  at: string;
+  /** "you", or the agent that closed it. */
+  by: string;
+};
+/** Top-level work moved to Done in the last seven days, newest first. */
+export function landed(projects: Project[], now: number, shown = landedShown) {
+  const all: LandedRow[] = [];
+  for (const p of projects) {
+    const f = facts(p);
+    for (const [id, close] of f.closed) {
+      const item = f.items.get(id);
+      const at = Date.parse(close.at);
+      if (item?.stage !== "Done" || !isTop(item, f.items)) continue;
+      if (at < now - weekMs || at > now) continue;
+      const key = f.keys.get(id);
+      all.push({
+        project: p,
+        item,
+        ...(key ? { key } : {}),
+        at: close.at,
+        by: close.actor === "Agent" ? author(close) : "you",
+      });
+    }
+  }
+  all.sort((a, b) => b.at.localeCompare(a.at) || a.project.title.localeCompare(b.project.title));
+  return { rows: all.slice(0, shown), more: Math.max(0, all.length - shown), total: all.length };
+}
+
+export type NextLine =
+  | { kind: "item"; text: string; key?: string; itemId: string }
+  | { kind: "revisit"; date: string; due: boolean }
+  | { kind: "resume"; text: string }
+  | { kind: "action"; text: string }
+  | { kind: "none" };
+export type ProjectLine = {
+  project: Project;
+  completed: boolean;
+  /** Top-level work done out of planned, in work and done. Requirements replace this in B62. */
+  done: number;
+  total: number;
+  needs: number;
+  agents: Record<AgentState, number>;
+  next: NextLine;
+};
+export type LineContext = {
+  now: Date;
+  rank: (priority: string) => number;
+  /** Whether a status counts as completed, from the status definitions. */
+  completed: (status: string) => boolean;
+  needs: NeedRow[];
+  moving: MovingRow[];
+};
+/**
+ * One line per project for the Projects table: Next up's first item; for a
+ * project that is not Active, its revisit date or what it waits for; then its
+ * next action text; else nothing. Needing you first, then agents at work, then title.
+ */
+export function projectLines(projects: Project[], ctx: LineContext): ProjectLine[] {
+  const today = localDay(ctx.now);
+  const needs = new Map<string, number>();
+  for (const r of ctx.needs)
+    if (r.projectId) needs.set(r.projectId, (needs.get(r.projectId) ?? 0) + 1);
+  const agents = new Map<string, MovingRow[]>();
+  for (const r of ctx.moving) agents.set(r.project.id, [...(agents.get(r.project.id) ?? []), r]);
+  const lines = projects.map((p): ProjectLine => {
+    const { top } = facts(p);
+    const first = portfolioRow(p, { now: ctx.now, rank: ctx.rank }).next;
+    const next: NextLine = first?.itemId
+      ? {
+          kind: "item",
+          text: first.text,
+          itemId: first.itemId,
+          ...(first.key ? { key: first.key } : {}),
+        }
+      : p.status !== "Active" && p.revisitDate
+        ? { kind: "revisit", date: p.revisitDate, due: p.revisitDate <= today }
+        : p.status !== "Active" && p.resumeConditions.trim()
+          ? { kind: "resume", text: firstLine(p.resumeConditions) }
+          : p.nextAction.trim()
+            ? { kind: "action", text: firstLine(p.nextAction) }
+            : { kind: "none" };
+    return {
+      project: p,
+      completed: ctx.completed(p.status),
+      done: top.done,
+      total: top.total,
+      needs: needs.get(p.id) ?? 0,
+      agents: agentCounts(agents.get(p.id) ?? []),
+      next,
+    };
+  });
+  const busy = (l: ProjectLine) => l.agents.working + l.agents.waiting + l.agents.quiet;
+  return lines.sort(
+    (a, b) =>
+      b.needs - a.needs || busy(b) - busy(a) || a.project.title.localeCompare(b.project.title),
+  );
+}
+
+const count = (n: number, one: string, many: string) =>
+  n === 1 ? one : many.replace("#", String(n));
+/** One sentence under the title: what needs you, agents at work, any lapsed claim and what landed. */
+export function summary(s: { needs: number; working: number; lapsed: number; landed: number }) {
+  const parts = [
+    s.needs ? count(s.needs, "1 thing needs you", "# things need you") : "Nothing needs you",
+    s.working
+      ? count(s.working, "1 agent is working", "# agents are working")
+      : "no agents are working",
+    ...(s.lapsed ? [count(s.lapsed, "1 claim has lapsed", "# claims have lapsed")] : []),
+    s.landed
+      ? `${count(s.landed, "1 piece of work", "# pieces of work")} landed this week`
+      : "nothing landed this week",
+  ];
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}.`;
+}

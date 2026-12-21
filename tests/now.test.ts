@@ -1,0 +1,402 @@
+import { expect, test } from "vitest";
+import { type Project, project } from "../packages/contracts";
+import type { DroppedNote } from "../packages/contracts/context";
+import type { PendingRequest } from "../packages/contracts/inbox";
+import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
+import { ownerRows } from "../packages/core/attention";
+import { fieldsOf } from "../packages/core/control";
+import type { SessionRow } from "../packages/core/harness";
+import {
+  agentCounts,
+  agentsWorking,
+  inFilter,
+  landed,
+  moving,
+  needFilterCounts,
+  needsYou,
+  projectLines,
+  summary,
+  workState,
+} from "../packages/core/now";
+import { facts, isTop, tasksOf } from "../packages/core/rollup";
+import { applyWork, workspace } from "../packages/core/work";
+
+/* Synthetic projects, requests and sessions only (B58). */
+const base = new Date(2026, 2, 14, 12).getTime();
+const at = (minutes: number) => new Date(base + minutes * 60_000);
+const ms = (minutes: number) => at(minutes).getTime();
+const rank = (id: string) => ["High", "Normal", "Low"].indexOf(id);
+const agent = (name: string) => ({ kind: "Agent" as const, name });
+const person = (name: string) => ({ kind: "Human" as const, name });
+
+type Run = { min?: number; client?: string; by?: string; id?: string };
+/** A synthetic project that records work through the ordinary command path. */
+class Build {
+  p: Project;
+  constructor(title: string, over: Record<string, unknown> = {}) {
+    const fields = { title, status: "Active", key: title.slice(0, 2).toUpperCase(), ...over };
+    this.p = project.parse({
+      ...fields,
+      id: crypto.randomUUID(),
+      revision: 1,
+      history: [
+        { before: null, after: fields, revision: 1, actor: "Owner", at: at(-600).toISOString() },
+      ],
+    });
+  }
+  run(action: WorkInput, { min = 0, client = "owner", by, id }: Run = {}) {
+    const cmd = workCommand.parse({
+      projectId: this.p.id,
+      requestId: id ?? crypto.randomUUID(),
+      expectedRevision: this.p.revision,
+      action,
+    });
+    this.p = applyWork(this.p, cmd, client, at(min), by);
+    return this;
+  }
+  /** Create an issue and return its ID. */
+  add(fields: Record<string, unknown>, opts: Run = {}) {
+    const id = crypto.randomUUID();
+    this.run({ type: "create", fields: { kind: "Issue", ...fields } } as WorkInput, {
+      ...opts,
+      id,
+    });
+    return id;
+  }
+  item(id: string): Item {
+    const found = workspace(this.p).items.get(id);
+    if (!found) throw Error("missing");
+    return found;
+  }
+  edit(id: string, fields: Partial<ReturnType<typeof fieldsOf>>, opts: Run = {}) {
+    return this.run({ type: "edit", id, fields: { ...fieldsOf(this.item(id)), ...fields } }, opts);
+  }
+}
+
+function pending(message: string, minutes: number, projectId: string | null): PendingRequest {
+  return {
+    id: crypto.randomUUID(),
+    agent: "Builder",
+    action: "launch · run",
+    message,
+    detail: "",
+    projectId,
+    project: null,
+    created: ms(minutes),
+    expires: ms(minutes + 10),
+    confirming: false,
+  };
+}
+function session(name: string, status: string, minutes: number, projectId?: string): SessionRow {
+  const needsYou = status === "needs-you";
+  return {
+    session: {
+      id: `s-${name}`,
+      source: "lookout",
+      name,
+      cwd: null,
+      status: status as never,
+      ...(needsYou ? { waitingText: "Allow this command?\nmore" } : {}),
+      startedAt: ms(minutes),
+      statusSince: ms(minutes),
+      stale: false,
+    },
+    ...(projectId ? { link: { projectId, by: "folder" as const } } : {}),
+    presence: { text: needsYou ? "Needs you" : "Working", needsYou },
+    harness: "Claude Code",
+    quietMs: null,
+  };
+}
+const note = (projectId: string, minutes: number): DroppedNote => ({
+  id: "a".repeat(32),
+  projectId,
+  project: "Lamp",
+  file: "note.md",
+  text: "Left a note\nsecond",
+  size: 18,
+  receivedAt: ms(minutes),
+});
+
+test("needs you lists every kind in its order, oldest first, and widens Review (B58)", () => {
+  const synth = new Build("Synth");
+  const human = synth.add({ title: "Named review" }, { min: -50 });
+  const bare = synth.add({ title: "Agent review" }, { min: -49 });
+  const byAgent = synth.add({ title: "Agent reviewer" }, { min: -48 });
+  const builder = { client: "g1/s1", by: "Builder" };
+  // One review names a person, one names nobody and one names an agent: all three wait on you.
+  for (const [id, min, reviewer] of [
+    [bare, -40, null],
+    [human, -30, person("Alex")],
+    [byAgent, -20, agent("Checker")],
+  ] as const) {
+    synth.run({ type: "claim", id, worker: agent("Builder") }, { ...builder, min });
+    if (reviewer) synth.edit(id, { reviewer }, { ...builder, min });
+    synth.run({ type: "review", id, note: `Ready ${min}\nmore` }, { ...builder, min: min + 1 });
+  }
+  // An agent idea waits in triage with who made it.
+  synth.run(
+    {
+      type: "create",
+      fields: { kind: "Issue", title: "Try a ladder filter", description: "Warmer sound\nlater" },
+      creator: agent("Planner"),
+      suggest: true,
+    },
+    { min: -15, client: "g2", by: "Planner" },
+  );
+  const lamp = new Build("Lamp", { status: "Paused", revisitDate: "2026-03-14" });
+  const wire = lamp.add({ title: "Wire" }, { min: -90 });
+  lamp.run({ type: "claim", id: wire, worker: agent("Planner") }, { min: -80, client: "g2" });
+  lamp.run(
+    { type: "handoff", id: wire, worker: person("Mika"), note: "Needs a soldering iron" },
+    { min: -55, client: "g2" },
+  );
+  const dropped = note(lamp.p.id, -60);
+  const projects = [synth.p, lamp.p];
+  const rows = needsYou({
+    projects,
+    now: ms(0),
+    pending: [pending("Run later?", -2, null), pending("Run first?", -5, synth.p.id)],
+    drops: [dropped],
+    sessions: [session("busy", "working", -9), session("asking", "needs-you", -7, lamp.p.id)],
+  });
+  expect(rows.map((r) => [r.kind, r.title, r.key, r.project, r.who, r.line])).toEqual([
+    ["approve", "Run first?", undefined, "Synth", "Builder", "launch · run"],
+    ["approve", "Run later?", undefined, null, "Builder", "launch · run"],
+    ["session", "asking", undefined, "Lamp", "Claude Code", "Allow this command?"],
+    ["review", "Agent review", "SY-2", "Synth", "Builder", "Ready -40"],
+    ["review", "Named review", "SY-1", "Synth", "Builder", "Ready -30"],
+    ["review", "Agent reviewer", "SY-3", "Synth", "Builder", "Ready -20"],
+    ["triage", "Try a ladder filter", "SY-4", "Synth", "Planner", "Warmer sound"],
+    ["note", "note.md", undefined, "Lamp", "Author unverified", "Left a note"],
+    ["handoff", "Wire", "LA-1", "Lamp", "Planner", "Needs a soldering iron"],
+    ["revisit", "Lamp", undefined, "Lamp", null, "Due today"],
+  ]);
+  expect(synth.item(bare).reviewer).toBeNull();
+  expect(rows.find((r) => r.kind === "revisit")).toMatchObject({ date: "2026-03-14", since: null });
+  expect(rows[0]?.since).toBe(ms(-5));
+  // Row IDs match the request page's, so a row can open there selected.
+  expect(rows.find((r) => r.kind === "note")?.id).toBe(`drop:${dropped.id}`);
+  expect(rows.find((r) => r.title === "Named review")?.id).toBe(`${synth.p.id}:${human}`);
+  // Without the bridge, the catalog alone still gives reviews, triage, handoffs and revisits.
+  const plain = needsYou({ projects, now: ms(0) });
+  expect(plain.map((r) => r.kind)).toEqual([
+    "review",
+    "review",
+    "review",
+    "triage",
+    "handoff",
+    "revisit",
+  ]);
+  // Rows the request page already has are used as they are.
+  expect(needsYou({ projects, now: ms(0), owner: ownerRows([lamp.p], at(0)) })).toHaveLength(3);
+});
+
+test("filters count each kind, and Approve and Session need the desktop (B58)", () => {
+  const synth = new Build("Synth");
+  synth.add({ title: "Check", stage: "Review" });
+  const projects = [synth.p];
+  const rows = needsYou({
+    projects,
+    now: ms(0),
+    pending: [pending("Allow?", -1, synth.p.id)],
+    drops: [note(synth.p.id, -3)],
+    sessions: [session("asking", "needs-you", -4)],
+  });
+  const all = needFilterCounts(rows, { approvals: true, sessions: true });
+  expect(all.map((f) => [f.label, f.count])).toEqual([
+    ["All", 4],
+    ["Approve", 1],
+    ["Review", 1],
+    ["Triage", 0],
+    ["Handoff", 1],
+    ["Revisit", 0],
+    ["Session", 1],
+  ]);
+  const demo = needFilterCounts(needsYou({ projects, now: ms(0) }), {
+    approvals: false,
+    sessions: false,
+  });
+  expect(demo.map((f) => [f.label, f.count])).toEqual([
+    ["All", 1],
+    ["Review", 1],
+    ["Triage", 0],
+    ["Handoff", 0],
+    ["Revisit", 0],
+  ]);
+  expect(rows.filter((r) => inFilter(r, "handoff")).map((r) => r.kind)).toEqual(["note"]);
+});
+
+test("work states: waiting, working until 10 quiet minutes, lapsed and a person's (B58)", () => {
+  const b = new Build("Synth");
+  const id = b.add({ title: "Filter" });
+  const opts = { client: "g1/s1", by: "Builder" };
+  b.run({ type: "claim", id, worker: agent("Builder") }, { ...opts, min: 0 });
+  b.run({ type: "progress", id, note: "Halfway" }, { ...opts, min: 5 });
+  // An owner comment is not the agent being heard from.
+  b.run({ type: "comment", id, note: "Looks good" }, { min: 12 });
+  const item = b.item(id);
+  const heard = facts(b.p).heard.get(id);
+  expect(heard).toEqual({ at: at(5).toISOString(), agent: "Builder", session: "s1" });
+  expect(workState(item, heard, ms(14) + 59_999)).toBe("working");
+  expect(workState(item, heard, ms(15))).toBe("quiet");
+  // The progress renewed the lease to 35 minutes; at 35 the claim has lapsed.
+  expect(workState(item, heard, ms(34))).toBe("quiet");
+  expect(workState(item, heard, ms(35))).toBe("lapsed");
+  b.run({ type: "review", id, note: "Ready" }, { ...opts, min: 20 });
+  expect(workState(b.item(id), facts(b.p).heard.get(id), ms(90))).toBe("waiting");
+  const mine = b.add({ title: "Solder", stage: "Doing", worker: person("Owner") });
+  expect(workState(b.item(mine), undefined, ms(0))).toBe("person");
+  const todo = b.add({ title: "Later" });
+  expect(workState(b.item(todo), undefined, ms(0))).toBeNull();
+});
+
+test("moving rolls tasks up into top-level work, waiting first, with agent and session (B58)", () => {
+  const b = new Build("Synth");
+  const epic = b.add({ kind: "Epic", title: "Filter" });
+  const issue = b.add({ title: "Tune resonance", parent: epic });
+  const task = b.add({ kind: "Subtask", title: "Measure", parent: issue });
+  b.add({ kind: "Subtask", title: "Sketch", parent: issue, stage: "Done" });
+  const solo = b.add({ title: "Write docs" });
+  const quiet = b.add({ title: "Pick knobs" });
+  const builder = { client: "g1/s1", by: "Builder" };
+  const writer = { client: "g2/s2", by: "Writer" };
+  // The agent holds the task, not the issue: the issue is what moves.
+  b.run({ type: "claim", id: task, worker: agent("Builder") }, { ...builder, min: 0 });
+  b.run({ type: "claim", id: solo, worker: agent("Writer") }, { ...writer, min: 1 });
+  b.run({ type: "review", id: solo, note: "Ready" }, { ...writer, min: 2 });
+  b.run({ type: "claim", id: quiet, worker: agent("Builder") }, { ...builder, min: -20 });
+  const f = facts(b.p);
+  // Cached per project object.
+  expect(facts(b.p)).toBe(f);
+  expect(isTop(b.item(issue), f.items)).toBe(true);
+  expect(isTop(b.item(task), f.items)).toBe(false);
+  expect(isTop(b.item(epic), f.items)).toBe(false);
+  expect(
+    tasksOf(b.p, b.item(issue))
+      .map((t) => t.title)
+      .sort(),
+  ).toEqual(["Measure", "Sketch"]);
+  const rows = moving([b.p], ms(5));
+  expect(rows.map((r) => [r.key, r.item.title, r.agent, r.session, r.state, r.tasks])).toEqual([
+    ["SY-5", "Write docs", "Writer", "s2", "waiting", { done: 0, total: 0 }],
+    ["SY-2", "Tune resonance", "Builder", "s1", "working", { done: 1, total: 2 }],
+    ["SY-6", "Pick knobs", "Builder", "s1", "quiet", { done: 0, total: 0 }],
+  ]);
+  expect(rows[1]?.heard).toBe(at(0).toISOString());
+  expect(agentCounts(rows)).toEqual({ working: 1, waiting: 1, quiet: 1, lapsed: 0 });
+  // An hour later both claims have lapsed; the review still waits.
+  const later = moving([b.p], ms(60));
+  expect(later.map((r) => r.state)).toEqual(["waiting", "lapsed", "lapsed"]);
+  expect(later[1]?.session).toBe("s1");
+  expect(agentCounts(later).lapsed).toBe(2);
+});
+
+test("agents working counts distinct names across rows, sessions and running requests (B58)", () => {
+  const b = new Build("Synth");
+  const id = b.add({ title: "Filter" });
+  b.run({ type: "claim", id, worker: agent("Builder") }, { client: "g1", by: "Builder" });
+  const rows = moving([b.p], ms(1));
+  expect(agentsWorking(rows)).toBe(1);
+  expect(
+    agentsWorking(
+      rows,
+      [
+        session("Builder", "working", -1),
+        session("Helper", "working", -1),
+        session("Idle", "idle", -1),
+      ],
+      [
+        { name: "Builder", status: "Running" },
+        { name: "Tester", status: "Running" },
+        { name: "Old", status: "Completed" },
+      ],
+    ),
+  ).toBe(3);
+  expect(agentsWorking([])).toBe(0);
+});
+
+test("landed lists top-level work closed this week, by you or an agent, then and N more (B58)", () => {
+  const b = new Build("Synth");
+  const ids = Array.from({ length: 10 }, (_, i) =>
+    b.add({ title: `Issue ${i}` }, { min: -12_000 }),
+  );
+  // Nine closed this week, the newest by an agent with a session; one closed eight days ago.
+  ids.slice(0, 9).forEach((id, i) => {
+    const opts = i === 0 ? { by: "Closer", client: "g/abcdef123" } : {};
+    b.edit(id, { stage: "Done" }, { ...opts, min: -60 * (i + 1) });
+  });
+  b.edit(ids[9] as string, { stage: "Done" }, { min: -8 * 24 * 60 });
+  // A subtask is not top-level work, and work reopened since is not landed.
+  const sub = b.add({ kind: "Subtask", title: "Step", parent: ids[0], stage: "Done" }, { min: -5 });
+  b.edit(ids[8] as string, { stage: "Doing" }, { min: -1 });
+  const result = landed([b.p], ms(0));
+  expect(result.total).toBe(8);
+  expect(result.more).toBe(0);
+  expect(result.rows[0]).toMatchObject({ key: "SY-1", by: "Closer (agent, abcdef12)" });
+  expect(result.rows.slice(1).every((r) => r.by === "you")).toBe(true);
+  expect(result.rows.map((r) => r.item.id)).not.toContain(sub);
+  const short = landed([b.p], ms(0), 3);
+  expect(short.rows.map((r) => r.key)).toEqual(["SY-1", "SY-2", "SY-3"]);
+  expect(short.more).toBe(5);
+  // Seven days back is the edge of the window.
+  expect(landed([b.p], ms(7 * 24 * 60 - 60)).rows.map((r) => r.key)).toEqual(["SY-1"]);
+});
+
+test("project lines give progress, needs, agents and the next item or revisit (B58)", () => {
+  const active = new Build("Active synth", { nextAction: "Buy knobs" });
+  const next = active.add({ title: "Wire jack", lane: "Next" });
+  active.add({ title: "Sketch", stage: "Done" });
+  active.add({ title: "Someday", lane: "Later" });
+  active.add({ title: "Check", stage: "Review" });
+  const held = active.add({ title: "Refactor" });
+  active.run(
+    { type: "claim", id: held, worker: agent("Builder") },
+    { client: "g1", by: "Builder" },
+  );
+  const projects = [
+    new Build("Blank").p,
+    new Build("Old shelf", { status: "Completed" }).p,
+    new Build("Text only", { nextAction: "Call the shop" }).p,
+    new Build("Resume desk", { status: "Paused", resumeConditions: "When the wood dries\nthen" }).p,
+    new Build("Later lamp", { status: "Paused", revisitDate: "2026-04-01" }).p,
+    new Build("Due lamp", { status: "Paused", revisitDate: "2026-03-14" }).p,
+    active.p,
+  ];
+  const lines = projectLines(projects, {
+    now: at(0),
+    rank,
+    completed: (s) => s === "Completed",
+    needs: needsYou({ projects, now: ms(0) }),
+    moving: moving(projects, ms(1)),
+  });
+  expect(
+    lines.map((l) => [l.project.title, l.completed, `${l.done}/${l.total}`, l.needs, l.next]),
+  ).toEqual([
+    [
+      "Active synth",
+      false,
+      "1/4",
+      1,
+      { kind: "item", text: "Wire jack", key: "AC-1", itemId: next },
+    ],
+    ["Due lamp", false, "0/0", 1, { kind: "revisit", date: "2026-03-14", due: true }],
+    ["Blank", false, "0/0", 0, { kind: "none" }],
+    ["Later lamp", false, "0/0", 0, { kind: "revisit", date: "2026-04-01", due: false }],
+    ["Old shelf", true, "0/0", 0, { kind: "none" }],
+    ["Resume desk", false, "0/0", 0, { kind: "resume", text: "When the wood dries" }],
+    ["Text only", false, "0/0", 0, { kind: "action", text: "Call the shop" }],
+  ]);
+  expect(lines[0]?.agents).toEqual({ working: 1, waiting: 0, quiet: 0, lapsed: 0 });
+});
+
+test("the summary is one plain sentence (B58)", () => {
+  expect(summary({ needs: 3, working: 2, lapsed: 0, landed: 4 })).toBe(
+    "3 things need you, 2 agents are working and 4 pieces of work landed this week.",
+  );
+  expect(summary({ needs: 1, working: 1, lapsed: 1, landed: 1 })).toBe(
+    "1 thing needs you, 1 agent is working, 1 claim has lapsed and 1 piece of work landed this week.",
+  );
+  expect(summary({ needs: 0, working: 0, lapsed: 2, landed: 0 })).toBe(
+    "Nothing needs you, no agents are working, 2 claims have lapsed and nothing landed this week.",
+  );
+});

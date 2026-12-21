@@ -3,7 +3,16 @@ import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { Conflict } from "../packages/core";
 import { dispatch } from "../packages/core/clients";
-import { areaOf, bucket, focus, initials, otherArea, quickAdd } from "../packages/core/focus";
+import {
+  areaOf,
+  bucket,
+  focus,
+  initials,
+  otherArea,
+  quickAdd,
+  reviewerName,
+  waiting,
+} from "../packages/core/focus";
 import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 
@@ -121,6 +130,48 @@ test("a claimed item shows its live holder, and a lapsed claim still shows the w
   expect(parts?.current?.waiting).toBe(false);
   const later = focus(p, rank, new Date(now.getTime() + 60 * 60 * 1000)).areas[1];
   expect(later?.current?.who?.name).toBe("Builder");
+});
+
+test("every item in Review waits on you unless a person is named, and only a person holds it (B58)", () => {
+  let { p, ids } = build();
+  const reviews: Record<string, string> = {};
+  for (const [name, reviewer] of [
+    ["none", null],
+    ["agent", { kind: "Agent", name: "Checker" }],
+  ] as const) {
+    const r = run(p, {
+      type: "create",
+      fields: { kind: "Issue", title: `Review by ${name}`, parent: ids.parts, stage: "Review" },
+    });
+    p = r.p;
+    reviews[name] = r.id;
+    if (reviewer)
+      p = run(p, {
+        type: "edit",
+        id: r.id,
+        fields: {
+          kind: "Issue",
+          title: `Review by ${name}`,
+          parent: ids.parts,
+          stage: "Review",
+          reviewer,
+        },
+      }).p;
+  }
+  const { items } = workspace(p);
+  const item = (id?: string) => items.get(id as string) as never;
+  expect(waiting(item(reviews.none))).toBe(true);
+  expect(waiting(item(reviews.agent))).toBe(true);
+  expect(reviewerName(item(reviews.none))).toBe("you");
+  expect(reviewerName(item(reviews.agent))).toBe("you");
+  expect(reviewerName(item(ids.tune))).toBe("Alex");
+  const f = focus(p, rank, now);
+  expect(f.waiting).toBe(3);
+  const parts = f.areas[1];
+  expect(parts?.current?.waiting).toBe(true);
+  expect(parts?.current?.item.title).toBe("Review by none");
+  // Nobody is named, so no avatar stands in for the owner.
+  expect(parts?.current?.who).toBeNull();
 });
 
 test("initials use two words or the first two letters", () => {

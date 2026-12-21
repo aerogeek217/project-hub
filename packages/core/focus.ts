@@ -61,9 +61,17 @@ export function bucket(item: Item): Bucket {
   return item.lane === "Later" ? "ideas" : "planned";
 }
 
-/** Something waits on a person: a Review item with a human reviewer. */
+/**
+ * Something waits on a person: every item in Review, whoever sent it there and
+ * whether or not its reviewer field names anyone (B58).
+ */
 export function waiting(item: Item) {
-  return item.stage === "Review" && item.reviewer?.kind === "Human";
+  return item.stage === "Review";
+}
+
+/** Who a Review item waits on: the person its reviewer field names, else you. */
+export function reviewerName(item: Item) {
+  return item.reviewer?.kind === "Human" ? item.reviewer.name : "you";
 }
 
 /** Topmost epic ancestor, or the item itself when it is a top-level epic. */
@@ -94,7 +102,13 @@ function holder(list: Item[], now: Date, holds: SessionHold[]): Holder | null {
     return { item: sessionItem, who: asAgent(session), waiting: true, session };
   const active = list.filter((i) => bucket(i) === "inWork");
   const review = active.find(waiting);
-  if (review) return { item: review, who: review.reviewer, waiting: true };
+  // Only a named person is shown as the holder; an agent reviewer is not who it waits on.
+  if (review)
+    return {
+      item: review,
+      who: review.reviewer?.kind === "Human" ? review.reviewer : null,
+      waiting: true,
+    };
   if (session && sessionItem)
     return { item: sessionItem, who: asAgent(session), waiting: false, session };
   if (!active.length) return null;
