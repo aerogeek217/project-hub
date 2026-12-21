@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v17
+## Implemented schema v18
+
+Schema 18 changes no tables. An agent's work entry may carry `session`, the session part of the claim holder that wrote it (1–64 letters, digits, `.`, `_`, `:` or `-`). Only `Agent` entries carry one, and only when the agent's client named a session. A one-shot call speaks for its grant and records none. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–17 first. To downgrade, restore the pre-upgrade snapshot with the matching binary; writes made since the upgrade are lost. See [ADR 0043](docs/adr/0043-session-claims.md).
+
+## Schema v17
 
 Schema 17 changes no tables. A history entry's `actor` may be `Agent`, with an `agent` name of 1–80 characters taken from the grant or session that made it. The name is present exactly when the actor is `Agent`. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–16 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0041](docs/adr/0041-agent-attribution-and-compact-replies.md).
 

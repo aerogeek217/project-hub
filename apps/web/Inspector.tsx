@@ -311,13 +311,13 @@ export function Inspector({
         .slice()
         .reverse()
         .map(
-          ({ at, work, revision, actor, agent }) =>
+          ({ at, work, revision, actor, agent, session }) =>
             work &&
             "item" in work &&
             work.item.id === id && (
               <article key={revision}>
                 <small>
-                  v{revision} · {work.type} · {author({ actor, agent })} ·{" "}
+                  v{revision} · {work.type} · {author({ actor, agent, session })} ·{" "}
                   {new Date(at).toLocaleString()}
                 </small>
                 <p>
