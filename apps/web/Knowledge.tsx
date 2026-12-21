@@ -50,13 +50,16 @@ export function Knowledge({
   project,
   documents,
   send,
+  selected: initial,
 }: {
   project: Project;
   documents: Map<string, DocumentEntry>;
   send: Send;
+  /** A note to show first, as the palette opens one (B66). */
+  selected?: string;
 }) {
   const [query, setQuery] = useState("");
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState<string | undefined>(initial);
   const [mode, setMode] = useState<"create" | "edit">();
   const docs = [...documents.values()].reverse().filter((doc) =>
     query

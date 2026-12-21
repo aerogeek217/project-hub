@@ -63,3 +63,23 @@ export function paletteSearch(
   }
   return [...exact, ...named, ...titled].slice(0, limit);
 }
+
+export type NoteHit = { project: Project; id: string; title: string; kind: string };
+/**
+ * Hub's own notes, the Knowledge documents, for the palette (B66): from three
+ * characters, every word in the title or kind, newest first within a project.
+ */
+export function noteSearch(projects: Project[], query: string, limit = 4): NoteHit[] {
+  if (query.trim().length < 3) return [];
+  const terms = words(query);
+  const hits: NoteHit[] = [];
+  for (const project of projects) {
+    for (const doc of [...workspace(project).documents.values()].reverse()) {
+      const hay = `${doc.title} ${doc.kind}`.toLowerCase();
+      if (!terms.every((t) => hay.includes(t))) continue;
+      hits.push({ project, id: doc.id, title: doc.title, kind: doc.kind });
+      if (hits.length >= limit) return hits;
+    }
+  }
+  return hits;
+}

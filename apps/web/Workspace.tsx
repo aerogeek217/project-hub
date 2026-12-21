@@ -61,7 +61,7 @@ export function Workspace({
   update: (p: Project) => void;
   /** The project page's links own the title and switch between All work and Docs (B58). */
   initial: "Work" | "Knowledge";
-  /** Item to select on open, from the project page or Plan. */
+  /** Item to select on open, from the project page or Plan; on Docs, a note (B66). */
   selected?: string;
   /** Show agent work: agent tasks are listed only with it on, and open by key either way (B59). */
   agentWork?: boolean;
@@ -190,7 +190,12 @@ export function Workspace({
       )}
       <fieldset key={reload} className="workspace-body" disabled={busy}>
         {page === "Knowledge" ? (
-          <Knowledge project={project} documents={documents} send={send} />
+          <Knowledge
+            project={project}
+            documents={documents}
+            send={send}
+            selected={initialSelection}
+          />
         ) : mode ? (
           <WorkForm
             item={mode === "edit" ? current : undefined}

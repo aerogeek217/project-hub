@@ -6,6 +6,7 @@ import { Board, BulkBar, type CardActions, CardGrid, DensityPicker, useDensity }
 import { ClientAccess, useActivity } from "./ClientAccess";
 import { ControlRoom, setPaused } from "./Control";
 import { DiscoveryView } from "./Discovery";
+import { docsBridge, searchDocs } from "./Docs";
 import { Harness, needsYouCount, useHarnessSource, useHoldsByProject } from "./Harness";
 import { Header, type MoreItem } from "./Header";
 import { Inbox, useInbox, useOwnerRows } from "./Inbox";
@@ -51,6 +52,7 @@ import "./inbox.css";
 import "./control.css";
 import "./now.css";
 import "./project.css";
+import "./docs.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -254,6 +256,21 @@ function App() {
   }
   const openProject = useCallback((p: Project) => open(p), [nav.go]);
   const openItem = useCallback((p: Project, item: string) => open(p, "work", item), [nav.go]);
+  // The palette opens a doc or a note on the project's Docs page, as one Back step (B66).
+  const openDoc = useCallback(
+    (p: Project, doc: string) => nav.go({ kind: "project", id: p.id, view: "docs", doc }),
+    [nav.go],
+  );
+  const openNote = useCallback(
+    (p: Project, note: string) => nav.go({ kind: "project", id: p.id, view: "docs", note }),
+    [nav.go],
+  );
+  // Docs search covers the projects indexed this session and the open one, never every project.
+  const openProjectId = page.kind === "project" ? page.id : undefined;
+  const findDocs = useMemo(
+    () => (docsBridge() ? (query: string) => searchDocs(query, openProjectId) : undefined),
+    [openProjectId],
+  );
   /** A Now row opens its request: sessions on Sessions, ideas in their project, the rest in Requests. */
   function openNeed(row: NeedRow) {
     if (row.kind === "session") nav.go({ kind: "agents", view: "sessions" });
@@ -692,6 +709,9 @@ function App() {
           close={() => showPalette(false)}
           openProject={openProject}
           openItem={openItem}
+          searchDocs={findDocs}
+          openDoc={openDoc}
+          openNote={openNote}
         />
       )}
       {preferences && projects && (

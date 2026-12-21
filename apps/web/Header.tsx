@@ -109,7 +109,7 @@ function Links({
         type="button"
         className="header-search"
         aria-label="Search"
-        title="Search projects, items and commands (Ctrl K)"
+        title="Search projects, items, docs and commands (Ctrl K)"
         onClick={search}
       >
         <Search size={15} />

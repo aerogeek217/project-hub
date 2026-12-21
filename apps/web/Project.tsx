@@ -24,6 +24,7 @@ import { blockedBy, workspace } from "../../packages/core/work";
 import { Artwork } from "./Artwork";
 import { demo } from "./catalog";
 import { CoverDesigner, Repository } from "./Discovery";
+import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import { AreaPanel, Ideas, NextUp, PlanView, QuickAdd, Triage, useAct, useFocus } from "./Focus";
 import { SessionsPanel } from "./Harness";
@@ -96,7 +97,12 @@ export function ProjectPage({
   const prefs = useContext(Config);
   const view = page.view;
   const counts = useMemo(
-    () => ({ docs: workspace(project).documents.size, work: openWork(project) }),
+    () => ({
+      docs: workspace(project).documents.size,
+      work: openWork(project),
+      // Linked-folder docs are not counted: Hub reads them only when Docs opens (B66).
+      linked: docsBridge() && project.locations.length > 0,
+    }),
     [project],
   );
   /** Back when the overview is the page before; else the overview in place. */
@@ -136,7 +142,16 @@ export function ProjectPage({
       />
     );
   else if (view === "docs")
-    sub = <Workspace key="docs" project={project} initial="Knowledge" update={update} />;
+    sub = (
+      <DocsPage
+        key="docs"
+        project={project}
+        doc={page.doc}
+        note={page.note}
+        nav={nav}
+        update={update}
+      />
+    );
   else if (view === "history") sub = <History project={project} />;
   else if (view === "plan")
     sub = (
@@ -708,7 +723,7 @@ function ProjectLinks({
 }: {
   top?: boolean;
   current?: ProjectView;
-  counts: { docs: number; work: number };
+  counts: { docs: number; work: number; linked: boolean };
   show: (view?: ProjectView) => void;
 }) {
   const link = (view: ProjectView | undefined, label: string) => (
@@ -734,7 +749,7 @@ function ProjectLinks({
       {!top && <h2>More about this project</h2>}
       <ul>
         {top && link(undefined, "Overview")}
-        {link("docs", `Docs (${counts.docs})`)}
+        {link("docs", counts.linked ? "Docs" : `Docs (${counts.docs})`)}
         {link("work", `All work (${counts.work})`)}
         {link("history", "History")}
         {link("details", "Details and locations")}

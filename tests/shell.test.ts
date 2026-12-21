@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { openWork, paletteSearch } from "../packages/core/shell";
+import { noteSearch, openWork, paletteSearch } from "../packages/core/shell";
 import { applyWork } from "../packages/core/work";
 
 const now = new Date(2026, 2, 14, 12);
@@ -58,4 +58,23 @@ test("palette finds an exact item key first, then projects, then item titles (B3
   ]);
   expect(paletteSearch([lamp, p], "pocket").map((h) => h.kind)).toEqual(["project"]);
   expect(paletteSearch([lamp, p], "o", 2)).toHaveLength(2);
+});
+
+test("palette notes: Hub's own documents by title or kind, from three characters (B66)", () => {
+  let p = synth();
+  for (const [kind, title] of [
+    ["Decision", "Filter choice"],
+    ["Requirement", "Case size"],
+    ["Decision", "Knob filter colour"],
+  ] as const)
+    p = run(p, { type: "document", fields: { kind, title, body: "Synthetic", source: 1 } });
+  const lamp = fixture("lamp", "Desk lamp", active, "DL");
+  expect(noteSearch([lamp, p], "fi")).toEqual([]);
+  expect(noteSearch([lamp, p], "filter").map((h) => [h.title, h.project.title])).toEqual([
+    ["Knob filter colour", "Pocket Synth"],
+    ["Filter choice", "Pocket Synth"],
+  ]);
+  expect(noteSearch([p], "requirement").map((h) => h.title)).toEqual(["Case size"]);
+  expect(noteSearch([p], "decision", 1)).toHaveLength(1);
+  expect(noteSearch([p], "synthetic")).toEqual([]);
 });

@@ -1,9 +1,10 @@
-import { ArrowLeft, Command, FolderKanban } from "lucide-react";
+import { ArrowLeft, Command, FileText, FolderKanban, StickyNote } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { DocHit } from "../../packages/contracts/docs";
 import type { NeedFilter } from "../../packages/core/now";
 import { agentMark } from "../../packages/core/project";
-import { type PaletteHit, paletteSearch } from "../../packages/core/shell";
+import { noteSearch, type PaletteHit, paletteSearch } from "../../packages/core/shell";
 
 /** A project's sub-pages, under its one-page overview (B58). */
 export type ProjectView = "work" | "docs" | "history" | "details" | "plan" | "tools";
@@ -21,6 +22,10 @@ export type Page =
       item?: string;
       /** The chosen area on the overview. */
       area?: string;
+      /** On Docs: a linked-folder document open in the reader, by its opaque ID (B66). */
+      doc?: string;
+      /** On Docs: one of Hub's own notes to select (B66). */
+      note?: string;
     }
   | { kind: "issues" }
   | { kind: "agents"; projectId?: string; view?: "control" | "access" | "sessions" | "sources" }
@@ -200,9 +205,14 @@ export function AgentWorkSwitch({
 }
 
 export type PaletteCommand = { label: string; run: () => void };
+/** Doc and note rows the palette shows after projects and items (B66). */
+const docRowsShown = 4;
+/** The pause after typing before docs are searched. */
+const docSearchDelayMs = 150;
 /**
- * Ctrl+K palette over projects, items by key or title, and safe commands. A command does only
- * what its button does; delete, move, launch and grant actions are never offered here.
+ * Ctrl+K palette over projects, items by key or title, docs, notes and safe commands. A
+ * command does only what its button does; delete, move, launch and grant actions are never
+ * offered here.
  */
 export function Palette({
   projects,
@@ -211,6 +221,9 @@ export function Palette({
   close,
   openProject,
   openItem,
+  searchDocs,
+  openDoc,
+  openNote,
 }: {
   projects: Project[];
   commands: PaletteCommand[];
@@ -219,16 +232,52 @@ export function Palette({
   close: () => void;
   openProject: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
+  /**
+   * Docs from linked folders, desktop only: searches projects indexed this session
+   * and the open project, never every project (B66).
+   */
+  searchDocs?: (query: string) => Promise<DocHit[]>;
+  openDoc?: (p: Project, doc: string) => void;
+  /** Hub's own notes, the Knowledge documents, searched in memory. */
+  openNote?: (p: Project, note: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const [found, setFound] = useState<{ query: string; hits: DocHit[] }>();
+  const [searching, setSearching] = useState(false);
   useEffect(() => {
     ref.current?.setAttribute("closedby", "any");
     ref.current?.showModal();
   }, []);
-  type Row = { id: string; label: string; hint: string; run: () => void };
+  // After a pause, from three characters; an answer for an older query is dropped.
+  const asked = query.trim();
+  useEffect(() => {
+    setSearching(false);
+    if (!searchDocs || asked.length < 3) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      setSearching(true);
+      searchDocs(asked)
+        .then(
+          (hits) => live && setFound({ query: asked, hits }),
+          () => live && setFound({ query: asked, hits: [] }),
+        )
+        .finally(() => live && setSearching(false));
+    }, docSearchDelayMs);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [asked, searchDocs]);
+  type Row = {
+    id: string;
+    label: string;
+    hint: string;
+    kind: "project" | "doc" | "note" | "command";
+    run: () => void;
+  };
   const rows = useMemo<Row[]>(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = paletteSearch(projects, query, 8, { agentWork }).map((h: PaletteHit, i) =>
@@ -237,20 +286,54 @@ export function Palette({
             id: `p${i}`,
             label: h.project.title,
             hint: h.project.key ? `Project · ${h.project.key}` : "Project",
+            kind: "project" as const,
             run: () => openProject(h.project),
           }
         : {
             id: `i${i}`,
             label: `${h.key} ${h.item.title}`,
             hint: [h.project.title, agentMark(h.project, h.item)].filter(Boolean).join(" · "),
+            kind: "project" as const,
             run: () => openItem(h.project, h.item.id),
           },
     );
+    const byId = new Map(projects.map((p) => [p.id, p]));
+    const docs: Row[] = (openDoc && found?.query === query.trim() ? found.hits : []).flatMap(
+      (h, i) => {
+        const p = byId.get(h.projectId);
+        return p
+          ? [
+              {
+                id: `d${i}`,
+                label: h.title,
+                hint: ["Doc", p.title, h.heading].filter(Boolean).join(" · "),
+                kind: "doc" as const,
+                run: () => openDoc?.(p, h.id),
+              },
+            ]
+          : [];
+      },
+    );
+    const notes: Row[] = openNote
+      ? noteSearch(projects, query, docRowsShown).map((n, i) => ({
+          id: `n${i}`,
+          label: n.title,
+          hint: `Note · ${n.project.title}`,
+          kind: "note" as const,
+          run: () => openNote(n.project, n.id),
+        }))
+      : [];
     const matching = commands
       .filter((c) => words.every((w) => c.label.toLowerCase().includes(w)))
-      .map((c, i) => ({ id: `c${i}`, label: c.label, hint: "Command", run: c.run }));
-    return [...hits, ...matching];
-  }, [projects, commands, agentWork, query, openProject, openItem]);
+      .map((c, i) => ({
+        id: `c${i}`,
+        label: c.label,
+        hint: "Command",
+        kind: "command" as const,
+        run: c.run,
+      }));
+    return [...hits, ...[...docs, ...notes].slice(0, docRowsShown), ...matching];
+  }, [projects, commands, agentWork, query, openProject, openItem, found, openDoc, openNote]);
   const current = Math.min(active, rows.length - 1);
   // Close now: the dialog's close event arrives later, and a quick Ctrl+K can come first. The
   // browser may run that key press before the event, so a late close would leave nothing open.
@@ -280,8 +363,8 @@ export function Palette({
           aria-controls={`${id}-list`}
           aria-activedescendant={rows[current] ? `${id}-${rows[current].id}` : undefined}
           aria-autocomplete="list"
-          aria-label="Search projects, items and commands"
-          placeholder="Search projects, items by key, or commands…"
+          aria-label="Search projects, items, docs and commands"
+          placeholder="Search projects, items by key, docs or commands…"
           maxLength={240}
           value={query}
           onChange={(e) => {
@@ -313,12 +396,25 @@ export function Palette({
             onMouseMove={() => setActive(i)}
             onClick={() => choose(row)}
           >
-            {row.hint === "Command" ? <Command size={14} /> : <FolderKanban size={14} />}
+            {row.kind === "command" ? (
+              <Command size={14} />
+            ) : row.kind === "doc" ? (
+              <FileText size={14} />
+            ) : row.kind === "note" ? (
+              <StickyNote size={14} />
+            ) : (
+              <FolderKanban size={14} />
+            )}
             <span>{row.label}</span>
             <small>{row.hint}</small>
           </button>
         ))}
-        {!rows.length && <small className="empty-row">No matches</small>}
+        {!rows.length && !searching && <small className="empty-row">No matches</small>}
+        {searching && (
+          <small className="empty-row" role="status">
+            Searching docs…
+          </small>
+        )}
       </div>
     </dialog>
   );
