@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Concern, Raise, RequestKind, Resolution } from "../contracts/requests";
 import { requestLimits } from "../contracts/requests";
 import type { Item } from "../contracts/work";
-import { perProject } from "./tiers";
+import { agentTasks, ownerOf, perProject } from "./tiers";
 
 /**
  * Typed requests (ADR 0044, B60), derived from the work history: a `raise` on
@@ -92,6 +92,10 @@ export function openOn(p: Project, item: Item | string) {
 }
 /** A Verify or a Review: a check on work in Review, as against a question. */
 export const isCheck = (r: Request) => r.kind !== "decide";
+/** A request as rows name it: its ID, its kind and who it waits on, the owner or an agent. */
+export function requestRef(r: Request) {
+  return { id: r.id, kind: r.kind, for: r.for?.name ?? "owner" };
+}
 
 /** The grant in a claim holder, `<grant>/<session>`, or the whole holder (ADR 0043). */
 export function grantOf(client: string) {
@@ -157,14 +161,32 @@ export function mayReview(p: Project, r: Request, item: Item, agent: string, cli
   return !did.names.has(agent) && !did.grants.has(grant);
 }
 
-/** The agents that filed an item: its create entry's agent, and an agent it names as creator. */
-function filedBy(p: Project, id: string) {
-  const names = new Set<string>();
+/** The writes that count as working on an item, as against filing or moving it by hand. */
+const working = new Set(["claim", "progress", "review"]);
+/**
+ * The agents that filed an item, or started it by hand with an edit from To do
+ * to Doing or Review, while nobody else has worked on it since. An agent's
+ * create entry names it, and so does an item that names an agent as creator.
+ */
+function aloneOn(p: Project, id: string) {
+  const names = new Map<string, "filed" | "started">();
+  let stage: Item["stage"] | undefined;
   for (const entry of p.history) {
     const w = entry.work;
-    if (w?.type !== "create" || w.item.id !== id) continue;
-    if (entry.agent) names.add(entry.agent);
-    if (w.item.creator?.kind === "Agent") names.add(w.item.creator.name);
+    if (!w || !("item" in w) || w.item.id !== id) continue;
+    const before = stage;
+    stage = w.item.stage;
+    if (w.type === "create") {
+      if (entry.agent) names.set(entry.agent, "filed");
+      if (w.item.creator?.kind === "Agent") names.set(w.item.creator.name, "filed");
+    } else if (
+      w.type === "edit" &&
+      before === "To do" &&
+      (stage === "Doing" || stage === "Review")
+    ) {
+      if (entry.agent && !names.has(entry.agent)) names.set(entry.agent, "started");
+    } else if (working.has(w.type))
+      for (const name of names.keys()) if (name !== entry.agent) names.delete(name);
   }
   return names;
 }
@@ -191,13 +213,44 @@ export function deliveredNow(p: Project, id: string) {
     .at(-1);
 }
 
-/** What the latest review of an item reported. */
-export function concernsOf(p: Project, id: string): Concern[] {
-  for (let i = p.history.length - 1; i >= 0; i--) {
-    const w = p.history[i]?.work;
-    if (w && "item" in w && w.item.id === id && w.type === "review") return w.concerns ?? [];
+/** The concerns the latest review of an item reported, and those of agent tasks under it. */
+type Reported = { review: Concern[]; tasks: { id: string; concerns: Concern[] }[] };
+/**
+ * What the latest reviews reported, by item. An agent's task closes on its own
+ * review and nobody else looks at it, so its concerns count for the owner's
+ * work it sits under (B60).
+ */
+const reported = perProject((p): ReadonlyMap<string, Reported> => {
+  const items = new Map<string, Item>();
+  const latest = new Map<string, Concern[]>();
+  for (const { work: w } of p.history) {
+    if (!w || !("item" in w)) continue;
+    items.set(w.item.id, w.item);
+    if (w.type === "review") latest.set(w.item.id, w.concerns ?? []);
   }
-  return [];
+  const out = new Map<string, Reported>();
+  const of = (id: string) => {
+    const one = out.get(id) ?? { review: [], tasks: [] };
+    out.set(id, one);
+    return one;
+  };
+  const agent = agentTasks(p);
+  for (const [id, concerns] of latest) {
+    const item = items.get(id);
+    if (!item || !concerns.length) continue;
+    of(id).review = concerns;
+    const on = agent.has(id) ? ownerOf(item, items, agent) : item;
+    if (on.id !== id) of(on.id).tasks.push({ id, concerns });
+  }
+  return out;
+});
+export function reportedOn(p: Project, id: string): Reported {
+  return reported(p).get(id) ?? { review: [], tasks: [] };
+}
+/** Every concern on an item: its latest review's, and those of the agent tasks under it. */
+export function concernsOf(p: Project, id: string): Concern[] {
+  const { review, tasks } = reportedOn(p, id);
+  return [...new Set([...review, ...tasks.flatMap((t) => t.concerns)])];
 }
 const concernWords: Record<Concern, string> = {
   "failed-tests": "failed tests",
@@ -211,12 +264,24 @@ function listed(words: string[]) {
     ? (words[0] ?? "")
     : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
+/** Why reported concerns leave the check to the owner, naming where they came from. */
+function concernsWhy({ review, tasks }: Reported) {
+  const said = (concerns: Concern[]) =>
+    `reported ${listed([...new Set(concerns)].map((c) => concernWords[c]))}`;
+  const under = tasks.length > 1 ? "tasks under it" : "a task under it";
+  const parts = [
+    ...(review.length ? [`this review ${said(review)}`] : []),
+    ...(tasks.length ? [`${under} ${said(tasks.flatMap((t) => t.concerns))}`] : []),
+  ].join(", and ");
+  return `${parts.charAt(0).toUpperCase()}${parts.slice(1)}, so the owner checks it.`;
+}
 
 /**
  * Decision 2 of B60 (ADR 0044, "B60 notes"): may an agent close the owner's
  * work before the owner has checked it? On its own judgment, yes, unless the
- * owner marked the item to check it themselves, the agent did the work, or the
- * latest review reported a concern. The owner's mark is the only hard
+ * owner marked the item to check it themselves, the agent did the work or was
+ * alone on it, or the latest review of it or of an agent task under it reported
+ * a concern. The owner's mark is the only hard
  * guarantee: concerns are the agent's own report. Covers every agent write
  * that takes the owner's work to Done, whatever its stage. A close it allows
  * is recorded as not checked by the owner.
@@ -231,19 +296,15 @@ export function agentMayClose(
   const did = workedBy(p, item);
   if (did.names.has(agent) || did.grants.has(grantOf(client)))
     return { ok: false, why: "Work can't be closed by the agent that did it." };
-  // An agent can't file work and close it with nobody else having worked on it. Once
-  // another agent has done it, the agent that filed it may close it, as a coordinator does.
-  if (filedBy(p, item.id).has(agent) && !did.names.size && !did.grants.size)
+  // An agent can't file work, or start it by hand, and close it with nobody else having
+  // worked on it. Once another agent has, it may close it, as a coordinator does.
+  const alone = aloneOn(p, item.id).get(agent);
+  if (alone)
     return {
       ok: false,
-      why: "Work can't be closed by the agent that filed it until another agent has worked on it.",
+      why: `Work can't be closed by the agent that ${alone} it until another agent has worked on it.`,
     };
-  const concerns = concernsOf(p, item.id);
-  if (concerns.length)
-    return {
-      ok: false,
-      why: `This review reported ${listed(concerns.map((c) => concernWords[c]))}, so the owner checks it.`,
-    };
+  if (concernsOf(p, item.id).length) return { ok: false, why: concernsWhy(reportedOn(p, item.id)) };
   return { ok: true };
 }
 /** How a close that `agentMayClose` allowed reads to the owner. */
@@ -255,6 +316,10 @@ export function reviewsOpenWords(names: string[]) {
   return names.length === 1
     ? `A review by ${names[0]} is still open.`
     : `Reviews by ${listed(names)} are still open.`;
+}
+/** The same, for the agent the only open Review names: how to close by settling it (B60). */
+export function yourReviewWords(id: string) {
+  return `Your own review of this work is still open. Close it with close, passing that review's ID as request: ${id}.`;
 }
 
 /**

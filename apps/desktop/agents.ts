@@ -27,6 +27,7 @@ import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, Conflict, list } from "../../packages/core";
 import {
   dispatch,
+  hiddenIn,
   historySince,
   keyOf,
   namesImages,
@@ -290,8 +291,9 @@ export class Sessions {
       action: parsed.success ? parsed.data.operation : "Invalid request",
     };
     this.running.set(event, info.id);
+    // The issue tools and the work method give their own plain reasons. Any other
+    // reason stands alone: a provider's `limited` is not Hub's (B60).
     const fail = (reason: unknown, extra: Record<string, unknown> = {}) => {
-      const why = typeof reason === "string" ? whyNot(reason) : undefined;
       event.status =
         reason === "cancelled"
           ? "Cancelled"
@@ -302,7 +304,7 @@ export class Sessions {
               : reason === "paused"
                 ? "Paused"
                 : "Failed";
-      return { ok: false, reason, ...(why ? { why } : {}), ...extra };
+      return { ok: false, reason, ...extra };
     };
     const project = (id: unknown) => {
       if (typeof id === "string") event.project = this.db.get(id)?.title;
@@ -331,7 +333,13 @@ export class Sessions {
         project(projectId);
         const reply = dispatch(
           this.db,
-          { client: holder, projectId, write: info.scope?.write ?? true, name: info.name },
+          {
+            client: holder,
+            projectId,
+            write: info.scope?.write ?? true,
+            name: info.name,
+            full: !info.scope,
+          },
           { ...request, payload: args },
         );
         if (!reply.ok) fail(field(reply, "reason"));
@@ -456,7 +464,9 @@ export class Sessions {
             : undefined;
       return { ok: true, requestId, result: compact(result, touched, cmd?.requestId) };
     } catch (e) {
-      return fail(e instanceof z.ZodError ? "invalid" : "unavailable");
+      if (!(e instanceof z.ZodError)) return fail("unavailable");
+      const why = hiddenIn(e);
+      return fail("invalid", why ? { why } : {});
     } finally {
       if (!this.active.has(info.id)) event.status = "Revoked";
       if (event.status === "Running") event.status = "Completed";

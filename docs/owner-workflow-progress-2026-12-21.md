@@ -41,8 +41,8 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
 
 ## B60: what's left
 
-1. **An independent review of steps 2 and 3.** Neither has had one; step 1 has, and its fixes are in 82853a4. This can run alongside step 4 planning.
-2. **Step 4, the owner's screens.** This is the plan's section 3 and its "Step 4" list. It also has to cover:
+1. **The review of steps 2 and 3 is done** and its fixes are in. ADR 0044 lists them.
+2. **Step 4, the owner's screens.** The build plan is [b60-step4-plan-2026-12-21.md](b60-step4-plan-2026-12-21.md), in three pieces. It also has to cover:
    - `ownerRows()` in packages/core/attention.ts must ignore `ownerCheck`, `ask`, `answer` and `keep` entries when it decides an item's last word. Otherwise marking a handed-off item drops its handoff row, and a question on an item in Review replaces the review row.
    - `waiting()` in packages/core/focus.ts must read `item.check`. The owner's open Verify should put an item in Needs you even when an agent reviewer is named. An open agent Review stays out of the owner's views.
    - Landed shows "Closed by <agent>, not checked by you" once for each unchecked close (`unchecked: true` on the entry, `uncheckedWords()` in packages/core/requests.ts).
@@ -61,6 +61,8 @@ Known gaps to keep in mind (recorded in SECURITY and ADR 0044):
 - A second grant with a different name isn't the worker.
 - The filer of an item is matched by name only, because create entries don't record a grant.
 - Full-access sessions can still create issues directly until B63.
+- Work a full-access agent promotes from a plan is recorded as the owner's, so the rule about closing work it filed doesn't see it.
+- Moving an agent's task elsewhere takes its reported concern with it.
 
 ## After B60
 

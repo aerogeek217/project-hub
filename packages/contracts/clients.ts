@@ -87,7 +87,7 @@ export const operations = {
    * Ask the owner a question on an item (B60). `default` is what happens if the
    * owner does not answer, and `recommend` the index of the option the agent
    * would pick. `blocks` holds the work until the owner answers, and needs the
-   * caller's live claim on the item or under it.
+   * caller's live claim on the item, or a question asked from the task it holds.
    */
   decide: z.strictObject({
     ...write,
@@ -203,7 +203,14 @@ export const access = z.discriminatedUnion("type", [
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
-export type Grant = { projectId: string; write: boolean; client: string; name?: string };
+/** `full` marks full access, which a project grant never has (B60). */
+export type Grant = {
+  projectId: string;
+  write: boolean;
+  client: string;
+  name?: string;
+  full?: boolean;
+};
 export type SessionInfo = {
   id: string;
   name: string;

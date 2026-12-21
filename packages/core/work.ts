@@ -1,5 +1,5 @@
 import { type Project, project } from "../contracts";
-import { agentNamed, inert, type Raise, type Resolution } from "../contracts/requests";
+import { agentNamed, hiddenText, inert, type Raise, type Resolution } from "../contracts/requests";
 import {
   type DocumentEntry,
   folded,
@@ -9,7 +9,7 @@ import {
   type WorkInput,
   workFields,
 } from "../contracts/work";
-import { author, by, Conflict, details, holderSession } from "./index";
+import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
   agentMayClose,
@@ -21,11 +21,13 @@ import {
   isCheck,
   mayReview,
   openOn,
+  reportedOn,
   requests,
   reviewsOpenWords,
   workedBy,
+  yourReviewWords,
 } from "./requests";
-import { agentTasks, ownerOf } from "./tiers";
+import { agentTasks, ownerOf, tierMove } from "./tiers";
 
 export class WorkError extends Error {
   constructor(
@@ -176,8 +178,9 @@ function liveClaim(item: Item, now: number) {
   return item.lease && Date.parse(item.lease.until) > now ? item.lease.client : undefined;
 }
 /**
- * Whether two items are one piece of work: an agent task and the work above
- * it, up to the issue. They share a reservation unless a different session
+ * Whether two items are one piece of work: an agent task, or a bug a failed
+ * check filed (B60), and the work above it, up to the issue. They share a
+ * reservation unless a different session
  * holds a live claim on the other one. A lapsed or released claim, or none,
  * shares, so a new session can take up an issue and its tasks once the old
  * one has gone. Reads, which do not know who will claim, count an overlap
@@ -187,7 +190,8 @@ function liveClaim(item: Item, now: number) {
  */
 function oneWork(a: Item, b: Item, items: Map<string, Item>, share: Sharing) {
   const under = (task: Item, other: Item) =>
-    share.agent.has(task.id) && workAbove(task, items).some((i) => i.id === other.id);
+    (share.agent.has(task.id) || task.found !== undefined) &&
+    workAbove(task, items).some((i) => i.id === other.id);
   if (!under(a, b) && !under(b, a)) return false;
   if (share.owner) return true;
   const theirs = liveClaim(b, share.now);
@@ -346,10 +350,28 @@ export function returned(p: Project) {
   }
   return pending;
 }
-/** Why agent text that would become a request's content is refused (B60). */
-const hiddenWhy = "Text for the owner can't hold control, direction or other hidden characters.";
-/** Why only the owner lifts or replaces the hold a Decide put on the work (B60). */
-const decisionHoldWhy = "This work waits for the owner's decision. Only the owner lifts that hold.";
+/** Why an agent's write is refused, in plain words, beside the reason itself (B60). */
+const why = {
+  decisionHold: "This work waits for the owner's decision. Only the owner lifts that hold.",
+  fileDone:
+    "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
+  becomesTask:
+    "This move would make the owner's work an agent's task, which closes without the owner's check. Add your own step with task instead.",
+  finishedTask:
+    "This move would make an agent's task the owner's work already in Review or Done, which skips the owner's check. Move it only while it is To do or Doing.",
+  dismissMarked: "The owner wants to check this item themselves, so only the owner can dismiss it.",
+  reviewAsker: "Another agent than the one that did the work must ask for a review of it.",
+  reviewWorker: "Another agent than the one that did the work must review it.",
+  reviewSelf: "Name another agent than yourself to review it.",
+  reviewsLimited:
+    "There are too many open requests here to add a review. Wait until one is settled or ends first.",
+  reviewMoved: "This work is no longer in Review, so its review can't be approved.",
+  claimBug:
+    "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
+} as const;
+/** A refusal that says why. */
+const refused = (reason: "forbidden" | "limited" | "invalid" | "expired", words: string) =>
+  new WorkError(reason, undefined, undefined, undefined, words);
 /** The text a Decide carries. */
 function decideTexts(d: NonNullable<Raise["decide"]>) {
   return [
@@ -403,7 +425,7 @@ function update(
    */
   const plainText = (...texts: (string | undefined)[]) => {
     if (agent !== undefined && texts.some((t) => t !== undefined && !inert(t)))
-      throw new WorkError("invalid", undefined, undefined, undefined, hiddenWhy);
+      throw refused("invalid", hiddenText);
   };
   if (a.type === "snooze" || a.type === "scope") return [a];
   if (a.type === "order") {
@@ -424,14 +446,12 @@ function update(
       [...known.values()].some((r) => r.resolution?.decision === a.id)
     )
       throw new WorkError("forbidden");
-    // A new document never takes the ID of one that exists, which would replace it.
-    if (!a.id && (documents.has(requestId) || known.has(requestId))) throw new Conflict("replayed");
+    if (!a.id) fresh(requestId);
     return [{ type: a.type, document: { ...a.fields, id: a.id ?? requestId, revision } }];
   }
   if (a.type === "create") {
-    // A request ID that names an existing item is used up: creating under it would
-    // replace that item. A true retry never gets here; its first result is replayed.
-    if (items.has(requestId) || known.has(requestId)) throw new Conflict("replayed");
+    // A true retry never gets here; its first result is replayed.
+    fresh(requestId);
     const { resources: declared, ...fields } = a.fields;
     const item = {
       ...fields,
@@ -451,13 +471,7 @@ function update(
       !a.suggest &&
       (parent?.kind === "Issue" || parent?.kind === "Subtask");
     if (agent !== undefined && !task && (item.stage === "Review" || item.stage === "Done"))
-      throw new WorkError(
-        "forbidden",
-        undefined,
-        undefined,
-        undefined,
-        "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
-      );
+      throw refused("forbidden", why.fileDone);
     validate(item, items, required, share());
     return [{ type: a.type, item }];
   }
@@ -490,8 +504,7 @@ function update(
       // The owner's hold replaces a decision's hold, whose question stays open; an
       // agent's never does (B60).
       if (current.stage === "Done") throw new WorkError("invalid");
-      if (!owner && current.heldFor)
-        throw new WorkError("forbidden", undefined, undefined, undefined, decisionHoldWhy);
+      if (!owner && current.heldFor) throw refused("forbidden", why.decisionHold);
       const { heldFor: _replaced, ...rest } = item;
       return [{ type: a.type, item: { ...rest, hold: a.reason }, note: a.reason }];
     }
@@ -499,8 +512,7 @@ function update(
       // The owner lifting a decision's hold leaves its question open. Only the
       // owner lifts it, by this or by answering or dismissing the question (B60).
       if (!current.hold) throw new WorkError("invalid");
-      if (!owner && current.heldFor)
-        throw new WorkError("forbidden", undefined, undefined, undefined, decisionHoldWhy);
+      if (!owner && current.heldFor) throw refused("forbidden", why.decisionHold);
       const { hold: _lifted, heldFor: _for, ...free } = item;
       return [{ type: a.type, item: free, note: a.note }];
     }
@@ -558,11 +570,13 @@ function update(
       const name = a.for;
       if (current.stage !== "Review" || !name) throw new WorkError("invalid");
       const did = workedBy(p, current);
-      if (name === agent || did.names.has(agent) || did.grants.has(grant) || did.names.has(name))
-        throw new WorkError("forbidden");
+      if (did.names.has(agent) || did.grants.has(grant))
+        throw refused("forbidden", why.reviewAsker);
+      if (did.names.has(name)) throw refused("forbidden", why.reviewWorker);
+      if (name === agent) throw refused("forbidden", why.reviewSelf);
       if (checks.some((r) => r.kind === "verify" || r.for?.name === name))
         throw new WorkError("invalid");
-      if (crowded(p, "review", agent, current.id)) throw new WorkError("limited");
+      if (crowded(p, "review", agent, current.id)) throw refused("limited", why.reviewsLimited);
       const reviewers = [...checks.flatMap((r) => (r.for ? [r.for.name] : [])), name];
       return [
         {
@@ -589,13 +603,7 @@ function update(
       if (r.resolution) throw new WorkError("invalid");
       // A Review is approved only while it is open on work in Review (B60).
       if (r.kind === "review" && current.stage !== "Review")
-        throw new WorkError(
-          "invalid",
-          undefined,
-          undefined,
-          undefined,
-          "This work is no longer in Review, so its review can't be approved.",
-        );
+        throw refused("invalid", why.reviewMoved);
       plainText(a.note);
       if (r.kind === "decide") {
         const d = r.raise.decide;
@@ -612,7 +620,7 @@ function update(
             type: "document",
             document: {
               kind: "Decision",
-              title: a.decision.title ?? d.question.slice(0, 160).trim(),
+              title: a.decision.title ?? clip(d.question, 160).trim(),
               body: decisionBody(r, { key, title: current.title }, a.choice, a.note),
               source: r.revision,
               id: a.decision.id,
@@ -839,6 +847,14 @@ function update(
       )
         throw new WorkError("claimed");
       Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, fields);
+      // The owner's work never becomes an agent's task by an agent's own move, which
+      // would let its review close it, nor a finished task the owner's work, which
+      // would skip the owner's check, as filing it finished would. The owner may
+      // move either (B59, B60).
+      const moved = owner ? undefined : tierMove(p, current, item, items);
+      if (moved === "agent") throw refused("forbidden", why.becomesTask);
+      if (own && moved === "owner" && (item.stage === "Review" || item.stage === "Done"))
+        throw refused("forbidden", why.finishedTask);
       if (declared) item.resources = declared;
       else if (declared === null) delete item.resources;
       if (item.stage === "Done" || item.stage === "To do") item.lease = null;
@@ -857,7 +873,9 @@ function update(
       item.suggestion = "accepted";
       break;
     case "dismiss":
-      // Keep the item and its history, hidden from the project page and Plan.
+      // Keep the item and its history, hidden from the project page and Plan. Only the
+      // owner puts away work they marked to check themselves (B60).
+      if (!owner && current.ownerCheck) throw refused("forbidden", why.dismissMarked);
       if (current.stage !== "To do" || current.suggestion === "dismissed")
         throw new WorkError("invalid");
       item.suggestion = "dismissed";
@@ -894,7 +912,8 @@ function update(
       refuseReserved(item, items, share);
       break;
     }
-    default:
+    default: {
+      const above = current.parent ? items.get(current.parent) : undefined;
       // An agent's own task closes on review, from its own claim or, while nobody
       // holds the task, from the claim on the work above it (B59). This comes
       // before the rest of `review`: Done ends the claim, so `release` asks for
@@ -904,13 +923,17 @@ function update(
       // refuses every move to Done, and a hold above it refuses it unless the
       // claim in hand sits at or below the held item (B70). A bug a failed check
       // filed closes the same way, unless the owner marked it to check, its review
-      // reports a concern, or a check is already open on it: then it goes to a
-      // check like the owner's work, from its own claim (B60).
+      // or a task under it reports a concern, or a check is already open on it: then
+      // it goes to a check like the owner's work, from its own claim (B60).
       if (
         a.type === "review" &&
-        (own || (current.found && !current.ownerCheck && !a.concerns?.length && !checks.length))
+        (own ||
+          (current.found &&
+            !current.ownerCheck &&
+            !a.concerns?.length &&
+            !reportedOn(p, current.id).tasks.length &&
+            !checks.length))
       ) {
-        const above = current.parent ? items.get(current.parent) : undefined;
         const claim = active ?? (above ? coveringClaim(above, items, now) : null);
         if (!claim) throw new WorkError("expired");
         if (claim.client !== client) throw new WorkError("claimed");
@@ -927,7 +950,15 @@ function update(
         closesItself = true;
         break;
       }
-      if (!active) throw new WorkError("expired");
+      if (!active) {
+        // A bug that goes to a check needs its own claim, not the one above it (B60).
+        const covers =
+          a.type === "review" &&
+          current.found &&
+          above &&
+          coveringClaim(above, items, now)?.client === client;
+        throw covers ? refused("expired", why.claimBug) : new WorkError("expired");
+      }
       if (active.client !== client) throw new WorkError("claimed");
       if (a.type === "handoff") {
         item.worker = a.worker;
@@ -978,13 +1009,14 @@ function update(
           item.check = { kind: "verify" };
         }
       }
+    }
   }
   // Work that leaves Review without a verdict ends its open checks (B60).
   const settled = new Set(resolve.map((r) => r.id));
   const left = checks.filter((r) => !settled.has(r.id));
   if (current.stage === "Review" && item.stage !== "Review" && left.length) {
-    const why = item.stage === "Done" ? "closed" : a.type === "return" ? "returned" : "moved";
-    for (const r of left) resolve.push({ id: r.id, outcome: "ended", why });
+    const ended = item.stage === "Done" ? "closed" : a.type === "return" ? "returned" : "moved";
+    for (const r of left) resolve.push({ id: r.id, outcome: "ended", why: ended });
     delete item.check;
   }
   // An agent takes the owner's work to Done only under decision 2 of B60, and
@@ -998,16 +1030,19 @@ function update(
         (r) =>
           r.kind === "review" && !resolve.some((s) => s.id === r.id && s.outcome === "approved"),
       );
-      if (waiting.length)
-        throw new WorkError(
-          "forbidden",
-          undefined,
-          undefined,
-          undefined,
-          reviewsOpenWords(waiting.flatMap((r) => (r.for ? [r.for.name] : []))),
-        );
       const may = agentMayClose(p, current, agent, client);
-      if (!may.ok) throw new WorkError("forbidden", undefined, undefined, undefined, may.why);
+      const [first] = waiting;
+      if (first) {
+        // The agent the only open Review names closes by settling it, if it may close at all.
+        const yours = waiting.length === 1 && mayReview(p, first, current, agent, client);
+        if (!yours)
+          throw refused(
+            "forbidden",
+            reviewsOpenWords(waiting.flatMap((r) => (r.for ? [r.for.name] : []))),
+          );
+        throw refused("forbidden", may.ok ? yourReviewWords(first.id) : may.why);
+      }
+      if (!may.ok) throw refused("forbidden", may.why);
       unchecked = true;
     }
   }

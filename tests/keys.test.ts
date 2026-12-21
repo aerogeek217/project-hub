@@ -185,6 +185,70 @@ test("schema 15 snapshots first, assigns prefixes in creation order and restores
   }
 });
 
+test("a catalog from before project_key gets its keys, from every older schema (B60)", async () => {
+  // The tables each of these versions had not added yet; none had project_key.
+  const added = [
+    [4, "project_location"],
+    [7, "inference_usage"],
+    [8, "planning"],
+    [10, "operations"],
+    [13, "definitions"],
+  ] as const;
+  for (const version of [2, 3, 6, 7, 9, 12, 13, 14]) {
+    const dir = mkdtempSync(join(tmpdir(), "hub-keys-"));
+    const path = join(dir, "catalog.sqlite");
+    try {
+      const db = await openCatalog(path);
+      const synth = addIssue(db, create(db, "Pocket Synth"), "Filter");
+      create(db, "Pocket Speaker");
+      db.close();
+      const old = new DatabaseSync(path);
+      old.exec("DROP TABLE project_key");
+      for (const [since, table] of added) if (version < since) old.exec(`DROP TABLE ${table}`);
+      if (version < 3) old.exec("ALTER TABLE project DROP COLUMN cover");
+      old.exec(`PRAGMA user_version=${version}`);
+      old.close();
+
+      const upgraded = await openCatalog(path);
+      try {
+        const keys = list(upgraded).projects.map((p) => [p.title, p.key]);
+        expect({ version, keys }).toEqual({
+          version,
+          keys: [
+            ["Pocket Speaker", "PSO"],
+            ["Pocket Synth", "PS"],
+          ],
+        });
+        // The keys work: they name items, and a request can be raised by one.
+        expect(upgraded.keyOwner("PS")).toBe(synth.id);
+        const reply = dispatch(
+          upgraded,
+          { client: "agent", projectId: synth.id, write: true },
+          {
+            schemaVersion: 1,
+            requestId: crypto.randomUUID(),
+            operation: "decide",
+            payload: {
+              id: "PS-1",
+              expectedRevision: upgraded.get(synth.id)?.revision,
+              question: "Which filter?",
+              default: "Low pass",
+            },
+          },
+        );
+        expect(reply).toMatchObject({ ok: true, key: "PS-1" });
+      } finally {
+        upgraded.close();
+      }
+      const check = new DatabaseSync(path);
+      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(23);
+      check.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test("CLI and MCP keys resolve only inside the grant and look like unknown items outside", async () => {
   await withCatalog((db) => {
     let a = create(db, "Pocket Synth");

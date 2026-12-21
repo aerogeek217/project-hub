@@ -27,6 +27,9 @@ const hidden = /\r(?!\n)|(?![\t\n\r])\p{Cc}|\p{Cf}|[\u{E0000}-\u{E007F}]/u;
  * such as a review's note.
  */
 export const inert = (text: string) => !hidden.test(text);
+/** Why text that breaks the rule is refused, in words an agent reads back. */
+export const hiddenText =
+  "Text for the owner can't hold control, direction or other hidden characters.";
 /**
  * One line: no line break, control, direction or other format character, as
  * for `candidate` in work.ts, and no tag character.
@@ -38,10 +41,9 @@ export const line = (max: number) =>
     .min(1)
     .max(max)
     .regex(/^[^\p{Cc}\p{Cf}]+$/u)
-    .refine(inert, "Plain text only");
+    .refine(inert, hiddenText);
 /** Plain text with line breaks. */
-export const prose = (max: number) =>
-  z.string().trim().min(1).max(max).refine(inert, "Plain text only");
+export const prose = (max: number) => z.string().trim().min(1).max(max).refine(inert, hiddenText);
 /**
  * An agent's name: the rule of `agentName` in index.ts, which imports this
  * file through work.ts and so cannot be imported here.

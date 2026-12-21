@@ -312,14 +312,17 @@ test("queue shows an answered Decide to the asker until it writes again (B60)", 
       { request: dismissed, question: "Rename it?", outcome: "dismissed", note: "Not now" },
     ];
     expect(c.send(builder, "queue").items).toMatchObject([{ key: "DE-1", answered }]);
-    // Another session of the same grant sees it; another grant with the same name does not.
+    // By name, as a return is: a grant may expire and be renewed before the owner answers.
     expect(c.send(c.grant("g/two"), "queue").items).toMatchObject([{ key: "DE-1", answered }]);
-    expect(c.send(c.grant("h/one"), "queue").items).toEqual([]);
+    expect(c.send(c.grant("h/one"), "queue").items).toMatchObject([{ key: "DE-1", answered }]);
     expect(queueFor([c.store.get(c.p.id) as never], "Builder", "g")).toMatchObject([
       { key: "DE-1", answered },
     ]);
+    // Another name sees nothing, nor does a grant that can't ask or read requests.
+    expect(c.send(c.grant("g/one", "Other"), "queue").items).toEqual([]);
+    expect(c.send(c.grant("h/one", "Builder", false), "queue").items).toEqual([]);
 
-    // Its next write to the item takes the row away.
+    // Its next report on the item takes the row away.
     expect(
       c.write(builder, "progress", { id: "DE-1", note: "Going with the fastest" }),
     ).toMatchObject({ ok: true });
@@ -562,12 +565,21 @@ test("a scoped grant reads requests only in projects it lists (B60)", async () =
       ok: false,
       reason: "unavailable",
     });
-    // Like inspect, a read-only grant can't read requests.
-    expect(await call(reader.secret, "requests", {})).toMatchObject({
-      ok: false,
-      reason: "forbidden",
-      why: refusalWords.readOnly,
-    });
+    // Like inspect, a read-only grant can't read requests, and is told so as a read.
+    c.owner(issue("Garage selection"));
+    for (const [operation, payload] of [
+      ["requests", {}],
+      ["inspect", { id: "DE-1" }],
+    ] as const)
+      expect(await call(reader.secret, operation, payload)).toMatchObject({
+        ok: false,
+        reason: "forbidden",
+        why: refusalWords.readNeedsWrite,
+      });
+    expect(refusalWords.readNeedsWrite).not.toContain("not write");
+    expect(
+      await call(reader.secret, "claim", { id: "DE-1", expectedRevision: c.revision() }),
+    ).toMatchObject({ reason: "forbidden", why: refusalWords.readOnly });
     // Full access reads any project it names.
     expect(await call(full.secret, "requests", { projectId: other.id, id: ask })).toMatchObject({
       ok: true,
@@ -795,6 +807,366 @@ test("the forbidden and limited refusals reach the agent with their plain reason
     ).toMatchObject({ ok: false, reason: "limited", why: refusalWords.limited });
   } finally {
     sessions.close();
+    c.store.close();
+  }
+});
+
+const evidence = { note: "Ready", evidence: "8c1941c", verification: "Pass", remaining: "None" };
+
+test("an answered Decide leaves queue when the agent takes the work up, not on a comment (B60)", async () => {
+  type Bench = Awaited<ReturnType<typeof catalog>>;
+  /** Builder asks from the issue or its task, holding the issue if `held`; the owner answers. */
+  const run = async (
+    from: "issue" | "task",
+    write: (c: Bench, ids: { id: string; task: string }) => unknown,
+    held = true,
+  ) => {
+    const c = await catalog();
+    try {
+      const ids = { id: crypto.randomUUID(), task: crypto.randomUUID() };
+      c.owner(issue("Garage selection"), ids.id);
+      const asker = c.grant();
+      if (held) {
+        expect(c.write(asker, "claim", { id: ids.id })).toMatchObject({ ok: true });
+        c.write(asker, "task", { parent: ids.id, title: "Compare prices" }, ids.task);
+      }
+      const ask = crypto.randomUUID();
+      c.write(asker, "decide", { id: from === "task" ? ids.task : ids.id, ...question }, ask);
+      c.owner({ type: "answer", id: ids.id, request: ask, outcome: "dismissed", note: "Later" });
+      const answered = () =>
+        (c.send(asker, "queue").items ?? []).flatMap((r) => (r.answered as Row[]) ?? []).length;
+      expect(answered()).toBe(1);
+      write(c, ids);
+      return answered();
+    } finally {
+      c.store.close();
+    }
+  };
+  const ok = (c: Bench, operation: string, payload: object, client = "g/one") =>
+    expect(c.write(c.grant(client), operation, payload)).toMatchObject({ ok: true });
+  const progress = { note: "Going with the fastest" };
+
+  // Working on the item, stopping, or asking again there.
+  expect(await run("issue", (c, { id }) => ok(c, "progress", { id, ...progress }))).toBe(0);
+  expect(await run("issue", (c, { id }) => ok(c, "review", { id, ...evidence }))).toBe(0);
+  expect(await run("issue", (c, { id }) => ok(c, "release", { id }))).toBe(0);
+  expect(
+    await run("issue", (c, { id }) =>
+      ok(c, "handoff", { id, note: "Yours", kind: "Agent", recipient: "Zed" }),
+    ),
+  ).toBe(0);
+  expect(await run("issue", (c, { id }) => ok(c, "decide", { id, ...question }))).toBe(0);
+  // A claim by a renewed grant of that name.
+  expect(await run("issue", (c, { id }) => ok(c, "claim", { id }, "h/one"), false)).toBe(0);
+  // The task it was asked from counts too, also closed from the claim above it.
+  expect(await run("task", (c, { task }) => ok(c, "claim", { id: task }))).toBe(0);
+  expect(await run("task", (c, { task }) => ok(c, "review", { id: task, ...evidence }))).toBe(0);
+  expect(await run("task", (c, { task }) => ok(c, "decide", { id: task, ...question }))).toBe(0);
+
+  // A comment, another task or another agent's work clears nothing.
+  const as = (c: Bench, action: WorkInput, client = "g/one", name = "Builder") =>
+    c.store.work(
+      {
+        projectId: c.p.id,
+        requestId: crypto.randomUUID(),
+        expectedRevision: c.revision(),
+        action,
+      },
+      client,
+      name,
+    );
+  expect(await run("issue", (c, { id }) => as(c, { type: "comment", id, note: "Seen" }))).toBe(1);
+  expect(await run("issue", (c, { id }) => ok(c, "task", { parent: id, title: "More" }))).toBe(1);
+  expect(await run("issue", (c, { task }) => ok(c, "review", { id: task, ...evidence }))).toBe(1);
+  expect(
+    await run(
+      "issue",
+      (c, { id }) =>
+        as(c, { type: "claim", id, worker: { kind: "Agent", name: "Other" } }, "o/one", "Other"),
+      false,
+    ),
+  ).toBe(1);
+});
+
+test("queue shows a Review to the agent it names, until it is settled (B60)", async () => {
+  const c = await catalog();
+  const sessions = bridge(c.store);
+  try {
+    const reviewer = { reviewer: { kind: "Agent", name: "Auditor" } };
+    const id = crypto.randomUUID();
+    c.owner(issue("Garage selection", reviewer), id);
+    const auditor = await sessions.open({ type: "session", name: "Auditor" });
+    const builder = await sessions.open({ type: "session", name: "Builder" });
+    const scoped = await sessions.open({
+      type: "grant",
+      name: "Auditor",
+      projectId: c.p.id,
+      write: true,
+    });
+    const queue = async (secret: string, payload: object = {}) =>
+      (await call(secret, "queue", payload)).items;
+    const tool = (secret: string, operation: string, payload: object) =>
+      call(secret, operation, { projectId: c.p.id, expectedRevision: c.revision(), ...payload });
+    const work = (secret: string, action: object) =>
+      call(secret, "desktop", {
+        method: "work",
+        input: {
+          requestId: crypto.randomUUID(),
+          projectId: c.p.id,
+          expectedRevision: c.revision(),
+          action,
+        },
+      });
+    const deliver = async (key: string) => {
+      expect(await tool(builder.secret, "claim", { id: key })).toMatchObject({ ok: true });
+      const sent = await tool(builder.secret, "review", { id: key, ...evidence, release: true });
+      return sent.request?.id as string;
+    };
+    expect(await queue(auditor.secret)).toEqual([]);
+    const review = await deliver("DE-1");
+    const row = {
+      key: "DE-1",
+      stage: "Review",
+      review: { request: review, by: "Builder (agent)" },
+    };
+    expect(await queue(auditor.secret)).toMatchObject([row]);
+    expect(await queue(auditor.secret, { projectId: c.p.id })).toMatchObject([row]);
+    // Not to the agent that did the work, nor to a session that can't settle it.
+    expect(await queue(builder.secret)).toEqual([]);
+    expect(await queue(scoped.secret)).toEqual([]);
+    const project = c.store.get(c.p.id) as never;
+    const at = Date.now();
+    expect(queueFor([project], "Auditor", "a/one", at, { full: true })).toMatchObject([row]);
+    expect(queueFor([project], "Auditor", "a/one", at, { full: false })).toEqual([]);
+    const grants = sessions.status().grants.map((g) => g.id);
+    const text = JSON.stringify(await queue(auditor.secret));
+    for (const grant of grants) expect(text).not.toContain(grant);
+
+    // Without the ID a close is refused, and the reason says how; with it, it closes.
+    expect(await work(auditor.secret, { type: "close", id })).toMatchObject({
+      ok: false,
+      reason: "forbidden",
+      why: expect.stringContaining(`as request: ${review}.`),
+    });
+    expect(await work(auditor.secret, { type: "close", id, request: review })).toMatchObject({
+      ok: true,
+      result: { item: { stage: "Done" }, unchecked: true },
+    });
+    expect(await queue(auditor.secret)).toEqual([]);
+
+    // Approving it, and work taken back out of Review, end the row too.
+    c.owner(issue("Paint", reviewer));
+    const second = await deliver("DE-2");
+    expect(await queue(auditor.secret)).toMatchObject([{ key: "DE-2" }]);
+    const paint = [...workspace(c.store.get(c.p.id) as never).items.values()].find(
+      (i) => i.title === "Paint",
+    )?.id as string;
+    expect(
+      await work(auditor.secret, {
+        type: "answer",
+        id: paint,
+        request: second,
+        outcome: "approved",
+      }),
+    ).toMatchObject({ ok: true, result: { request: { kind: "verify" } } });
+    expect(await queue(auditor.secret)).toEqual([]);
+    c.owner(issue("Wiring", reviewer));
+    await deliver("DE-3");
+    expect(await queue(auditor.secret)).toMatchObject([{ key: "DE-3" }]);
+    expect(await tool(builder.secret, "claim", { id: "DE-3" })).toMatchObject({ ok: true });
+    expect(await queue(auditor.secret)).toEqual([]);
+
+    // A Review another agent asked for still names who delivered the work.
+    const lights = crypto.randomUUID();
+    const worker = { kind: "Agent", name: "Builder" };
+    c.owner(issue("Lights", { stage: "Review", worker }), lights);
+    const coordinator = await sessions.open({ type: "session", name: "Coordinator" });
+    expect(
+      await work(coordinator.secret, {
+        type: "ask",
+        id: lights,
+        kind: "review",
+        for: "Auditor",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(await queue(auditor.secret)).toMatchObject([{ key: "DE-4", review: { by: "Builder" } }]);
+    // Asking as the worker, or naming it, says another agent must.
+    expect(
+      await work(builder.secret, { type: "ask", id: lights, kind: "review", for: "Zed" }),
+    ).toMatchObject({
+      reason: "forbidden",
+      why: "Another agent than the one that did the work must ask for a review of it.",
+    });
+  } finally {
+    sessions.close();
+    c.store.close();
+  }
+});
+
+test("queue names the question holding work, and a fixed bug leaves its return (B60)", async () => {
+  const c = await catalog();
+  try {
+    const id = crypto.randomUUID();
+    c.owner(issue("Garage selection", { assignee: { kind: "Agent", name: "Builder" } }), id);
+    const builder = c.grant();
+    c.write(builder, "claim", { id });
+    const row = () => c.send(builder, "queue").items?.find((i) => i.key === "DE-1") as Row;
+    expect(row()).not.toHaveProperty("request");
+    const ask = crypto.randomUUID();
+    c.write(builder, "decide", { id, ...question, blocks: true }, ask);
+    const held = {
+      hold: "Waiting for your decision: Which provider first?",
+      request: { id: ask, kind: "decide", for: "owner" },
+    };
+    expect(row()).toMatchObject(held);
+    expect(c.send(builder, "list").items?.[0]).toMatchObject(held);
+    // An ordinary hold names none.
+    c.owner({ type: "hold", id, reason: "Wait for the merge" });
+    expect(row()).toMatchObject({ hold: "Wait for the merge" });
+    expect(row()).not.toHaveProperty("request");
+    c.owner({ type: "unhold", id });
+
+    const check = crypto.randomUUID();
+    c.write(builder, "review", { id, ...evidence, release: true }, check);
+    const bug = crypto.randomUUID();
+    c.owner({
+      type: "return",
+      id,
+      note: "The tick is missing",
+      request: check,
+      bug: { id: bug, title: "Show the tick" },
+    });
+    expect(row()).toMatchObject({ returned: { bug: { id: bug, key: "DE-2" } } });
+    c.write(builder, "claim", { id: bug });
+    expect(c.write(builder, "review", { id: bug, ...evidence })).toMatchObject({ stage: "Done" });
+    for (const back of [row(), c.send(builder, "list").items?.[0] as Row]) {
+      expect(back).toHaveProperty("returned");
+      expect(back.returned).not.toHaveProperty("bug");
+    }
+  } finally {
+    c.store.close();
+  }
+});
+
+test("hidden characters are refused with the same reason in every field for the owner (B60)", async () => {
+  const c = await catalog();
+  const sessions = bridge(c.store);
+  try {
+    const id = crypto.randomUUID();
+    c.owner(issue("Garage selection"), id);
+    const builder = c.grant();
+    c.write(builder, "claim", { id });
+    const before = c.revision();
+    const why = "Text for the owner can't hold control, direction or other hidden characters.";
+    const refused = { ok: false, reason: "invalid", why };
+    const family = "\u{1F468}\u200D\u{1F469}";
+    for (const field of [
+      { question: `Use ${family}?` },
+      { why: "\u001b[32mgreen" },
+      { default: "Zero\u200bwidth" },
+      { options: [{ title: "\u202eThis" }] },
+      { options: [{ title: "This", for: family }] },
+      { options: [{ title: "This", effort: family }] },
+    ])
+      expect(c.write(builder, "decide", { id, ...question, ...field })).toMatchObject(refused);
+    for (const field of [
+      { test: family },
+      { expected: "\u001b[32mgreen" },
+      { build: "branch\u200b ps-12" },
+      { note: family },
+      { verification: "\u001b[32m388 passed\u001b[0m" },
+    ])
+      expect(c.write(builder, "review", { id, ...evidence, ...field })).toMatchObject(refused);
+    // Two lines where one is wanted hides nothing, and says nothing of the kind.
+    expect(
+      c.write(builder, "decide", { id, ...question, question: "One\ntwo" }),
+    ).not.toHaveProperty("why");
+    expect(c.write(builder, "review", { id, ...evidence, build: "One\ntwo" })).not.toHaveProperty(
+      "why",
+    );
+    // Through the desktop work method too.
+    const agent = await sessions.open({ type: "session", name: "Builder" });
+    expect(
+      await call(agent.secret, "desktop", {
+        method: "work",
+        input: {
+          requestId: crypto.randomUUID(),
+          projectId: c.p.id,
+          expectedRevision: before,
+          action: { type: "ask", id, kind: "decide", decide: { question: family, fallback: "x" } },
+        },
+      }),
+    ).toMatchObject(refused);
+    expect(c.revision()).toBe(before);
+
+    // One of its own tasks opens no check: terminal colours in its note don't stop it.
+    const task = crypto.randomUUID();
+    c.write(builder, "task", { parent: id, title: "Tests" }, task);
+    expect(
+      c.write(builder, "review", {
+        id: task,
+        ...evidence,
+        verification: "\u001b[32m388 passed\u001b[0m",
+      }),
+    ).toMatchObject({ ok: true, stage: "Done" });
+  } finally {
+    sessions.close();
+    c.store.close();
+  }
+});
+
+test("a provider's rate limit is not explained as too many open requests (B60)", async () => {
+  const c = await catalog();
+  const sessions = new Sessions(c.store, async () => ({ kind: "error", reason: "limited" }));
+  try {
+    const agent = await sessions.open({ type: "session", name: "Builder" });
+    const reply = await call(agent.secret, "desktop", {
+      method: "discover",
+      input: { action: "poll" },
+    });
+    expect(reply).toMatchObject({ ok: false, reason: "limited" });
+    expect(reply).not.toHaveProperty("why");
+  } finally {
+    sessions.close();
+    c.store.close();
+  }
+});
+
+test("a bug that must go to its check is refused with what to claim first (B60)", async () => {
+  const c = await catalog();
+  try {
+    const id = crypto.randomUUID();
+    c.owner(issue("Garage selection", { resources: ["src"] }), id);
+    c.owner({ type: "scope", required: true });
+    const builder = c.grant();
+    c.write(builder, "claim", { id });
+    const check = crypto.randomUUID();
+    c.write(builder, "review", { id, ...evidence, release: true }, check);
+    const bug = crypto.randomUUID();
+    c.owner({
+      type: "return",
+      id,
+      note: "The tick is missing",
+      request: check,
+      bug: { id: bug, title: "Show the tick" },
+    });
+    expect(c.write(builder, "claim", { id })).toMatchObject({ ok: true });
+    const concerned = { id: "DE-2", ...evidence, concerns: ["skipped-tests"] };
+    expect(c.write(builder, "review", concerned)).toMatchObject({
+      reason: "expired",
+      why: expect.stringContaining("Claim this bug first."),
+    });
+    // The bug writes inside what the work above it reserves, and is claimed all the same.
+    expect(c.write(builder, "claim", { id: "DE-2", resources: ["src/tick.ts"] })).toMatchObject({
+      ok: true,
+      stage: "Doing",
+    });
+    expect(c.write(builder, "review", concerned)).toMatchObject({
+      ok: true,
+      stage: "Review",
+      request: { kind: "verify" },
+    });
+  } finally {
     c.store.close();
   }
 });

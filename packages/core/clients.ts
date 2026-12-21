@@ -1,12 +1,12 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, operations, release } from "../contracts/clients";
-import { prose, textLimits } from "../contracts/requests";
+import { hiddenText, inert } from "../contracts/requests";
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
 import { queueFor, returnedBug } from "./control";
 import { agentGuide } from "./guide";
-import { author, Conflict, list } from "./index";
+import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { isCheck, openOn, type Request, requests } from "./requests";
+import { isCheck, openOn, type Request, requestRef, requests } from "./requests";
 import { rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
 import {
@@ -50,6 +50,8 @@ export const refusalWords = {
     "Only the owner can do that. Agents never answer questions, check work or settle their own requests, and a Review is settled only by the agent it names.",
   limited: "There are too many open requests here. Wait for the owner to answer some first.",
   readOnly: "This grant can read but not write.",
+  readNeedsWrite:
+    "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
   otherProject: "This grant is for another project.",
   fullAccess: "This needs full access.",
   images: "Hub can't take images yet. Describe what to look at in words instead.",
@@ -58,6 +60,10 @@ export const refusalWords = {
 export function whyNot(reason: string, why?: string) {
   if (why) return why;
   return reason === "forbidden" || reason === "limited" ? refusalWords[reason] : undefined;
+}
+/** Why input was refused as invalid, when hidden characters in the owner's text are why (B60). */
+export function hiddenIn(error: { issues: { message: string }[] }) {
+  return error.issues.some((issue) => issue.message === hiddenText) ? hiddenText : undefined;
 }
 /**
  * Whether an agent's input names an image. Requests reserve image fields in
@@ -229,17 +235,6 @@ function prerequisite(
     ...(retested && dep?.stage === "Review" ? { delivered: dep.candidate ?? null } : {}),
   };
 }
-/** Notes in lists stay short. A cut one says so, with its full length (B71). */
-const noteLimit = 1500;
-function brief(note: string) {
-  return note.length > noteLimit
-    ? { note: note.slice(0, noteLimit), cut: true, length: note.length }
-    : { note };
-}
-/** Who a request waits on: the owner, or the agent a Review names (B60). */
-function requestRef(r: Request) {
-  return { id: r.id, kind: r.kind, for: r.for?.name ?? "owner" };
-}
 /**
  * How a request was settled. In lists the owner's note is cut like any note;
  * `whole` keeps it whole, with the Decision document, follow-ups and bugs
@@ -394,10 +389,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
   // Request images wait for B61: say so rather than a bare `invalid` (B60).
   if (namesImages(payload)) return fail("invalid", refusalWords.images);
   const params = operations[operation].safeParse(payload);
-  if (!params.success) return fail("invalid");
+  if (!params.success) return fail("invalid", hiddenIn(params.error));
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
+  const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
   let subject: string | undefined;
   /** Where a refused write's hold is looked for: the item, or a new task's parent (B60). */
@@ -414,7 +410,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           ? list({ all: () => db.all?.() ?? [] }).projects
           : [];
       if (projectId && !projects.length) return fail("unavailable");
-      return { ok: true, requestId, items: queueFor(projects, creator.name, client) };
+      const { write, full } = grant;
+      const items = queueFor(projects, creator.name, client, Date.now(), { write, full });
+      return { ok: true, requestId, items };
     }
     if (operation === "issue") {
       if (!grant.write) return readOnly();
@@ -522,7 +520,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       return { ok: true, requestId, ...written(updated, requestId), suggestion: "open" };
     }
     if (operation === "inspect") {
-      if (!grant.write) return readOnly();
+      if (!grant.write) return noRead();
       const { id: ref, before, revision: at } = operations.inspect.parse(payload);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
@@ -648,7 +646,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     }
     if (operation === "requests") {
       // Read like inspect: a work grant in its own project, or full access (B60).
-      if (!grant.write) return readOnly();
+      if (!grant.write) return noRead();
       const { id, offset = 0 } = operations.requests.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
@@ -689,8 +687,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     const { expectedRevision } = data;
     if (operation === "decide") {
       // A question for the owner. With `blocks` it holds the work, which needs the
-      // caller's live claim on it or under it: core checks that inside the write, so
-      // a retry is answered from its first attempt (B60).
+      // caller's live claim on the item, or on the task it asks from or the work above
+      // that: core checks it inside the write, so a retry is answered from its first
+      // attempt (B60).
       const {
         question,
         why,
@@ -758,10 +757,10 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         concerns,
       } = operations.review.parse(payload);
       // The same fields fill the check the review opens on the owner's work, beside
-      // the note. Text a check can't hold, such as a control character, stays in the
-      // note alone (B60).
-      const plain = (text: string) =>
-        prose(textLimits.field).safeParse(text).success ? text : undefined;
+      // the note. Core refuses that whole review when its note holds text a check
+      // can't. One of the agent's own tasks opens no check, so such text is left out
+      // here and the review closes the task, with the note as sent (B60).
+      const plain = (text: string) => (inert(text) ? text : undefined);
       const verify = Object.fromEntries(
         Object.entries({
           changed: plain(note),
