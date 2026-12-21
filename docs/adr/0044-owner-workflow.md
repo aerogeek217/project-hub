@@ -92,7 +92,7 @@ At every level the owner decides requirement changes and gated actions, and agen
 
 ## Migration, expected
 
-Requirements, typed requests, tiers and the merged ideas need a schema change. Take a snapshot first, restore v18 backups, and offer existing Requirement documents and Ideas conversations as drafts rather than converting them silently. Existing Later-lane ideas become parked ideas. The `_hub` folder and the review settings are device-local or catalog settings with no backup content. Each backlog row states its own rollback.
+Requirements, typed requests, tiers and the merged ideas need a schema change. Take a snapshot first, restore backups from v18 and from the coordination work's v19 and v20 (B70, B72, ADR 0046), and offer existing Requirement documents and Ideas conversations as drafts rather than converting them silently. Existing Later-lane ideas become parked ideas. The `_hub` folder and the review settings are device-local or catalog settings with no backup content. Each backlog row states its own rollback. Schema numbers 19 and 20 are reserved for the coordination work, which merges to main first, so this design's first schema step is 21 or later. B60 builds its blocked state with a reason on B70's hold rather than beside it.
 
 ## Open questions
 
