@@ -35,6 +35,11 @@ export function overlaps(a: string, b: string, platform: string) {
   return within(a, b, platform) || within(b, a, platform);
 }
 
+/** True when two paths name the same folder under the platform's rules for case and Unicode. */
+export function samePath(a: string, b: string, platform: string) {
+  return normalizeFolder(a, platform) === normalizeFolder(b, platform);
+}
+
 /** A whole volume: `C:\`, `/`, or a mounted macOS volume such as `/Volumes/Archive`. */
 export function isVolumeRoot(path: string, platform: string) {
   const p = normalizeFolder(path, platform);

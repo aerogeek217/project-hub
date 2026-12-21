@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -6,6 +6,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
@@ -32,7 +33,14 @@ import {
   removesAt,
   retentionOf,
 } from "../packages/core/evaluation";
-import { readEvaluationImage, sweepEvaluationImages } from "../packages/platform/evaluation";
+import { samePath } from "../packages/core/paths";
+import {
+  inPlace,
+  type LinkedFolder,
+  readEvaluationImage,
+  removeInside,
+  sweepEvaluationImages,
+} from "../packages/platform/evaluation";
 
 /* B61: images are built in memory or decoded from the small samples below. The reader's tests write
    them to synthetic folders under the system temp folder only. */
@@ -453,6 +461,13 @@ test("retention matches names per project, without letter case or Unicode form; 
   expect(removesAt(file("Shot.PNG"), [open("ps", "shot.png")], rule)).toBeNull();
   // macOS keeps names decomposed: é as e and a combining accent.
   expect(removesAt(file("Cafe\u0301.png"), [open("PS", "Caf\u00e9.png")], rule)).toBeNull();
+  // Letters with two lower-case forms, or two upper-case ones, fold alike.
+  for (const [disk, asked] of [
+    ["\u03c3.png", "\u03c2.png"],
+    ["I.png", "\u0131.png"],
+    ["s.png", "\u017f.png"],
+  ] as const)
+    expect(removesAt(file(disk), [open("PS", asked)], rule), disk).toBeNull();
   const unkeyed = file("a.png", start, "project-ab12cd34");
   expect(removesAt(unkeyed, [open("PROJECT-AB12CD34", "a.png")], rule)).toBeNull();
 
@@ -809,12 +824,18 @@ test("cleanup leaves links, hard links, FIFOs, subfolders, hidden files and odd 
   expect(lstatSync(join(root, "PS", "link.png")).isSymbolicLink()).toBe(true);
 });
 
+/** A linked project folder as a location records it: the path it was linked by and the folder's identity. */
+function linkedAs(path: string, folder = path): LinkedFolder {
+  const info = statSync(folder, { bigint: true });
+  return { path, device: String(info.dev), fileId: String(info.ino) };
+}
+
 test("cleanup does nothing when _hub lies inside a linked project folder, or a linked project folder inside _hub", async () => {
   const home = temp();
   const root = join(home, "Project Hub", "_hub");
   const old = put(root, "PS/old.png", png());
-  for (const avoid of [[home], [join(home, "Project Hub")], [root], [join(root, "PS")]])
-    expect(await sweepEvaluationImages(root, { avoid, now: later(30) })).toEqual({
+  for (const path of [home, join(home, "Project Hub"), root, join(root, "PS")])
+    expect(await sweepEvaluationImages(root, { avoid: [linkedAs(path)], now: later(30) })).toEqual({
       state: "inside-project",
       ...untouched,
     });
@@ -823,13 +844,63 @@ test("cleanup does nothing when _hub lies inside a linked project folder, or a l
   symlinkSync(home, alias, "dir");
   const through = join(alias, "Project Hub", "_hub");
   expect(
-    await sweepEvaluationImages(through, { avoid: [join(home, "Project Hub")], now: later(30) }),
+    await sweepEvaluationImages(through, {
+      avoid: [linkedAs(join(home, "Project Hub"))],
+      now: later(30),
+    }),
   ).toMatchObject({ state: "inside-project" });
   expect(existsSync(old)).toBe(true);
   // A linked folder elsewhere does not stop it.
-  expect((await sweepEvaluationImages(root, { avoid: [temp()], now: later(30) })).removed).toEqual([
-    "PS/old.png",
-  ]);
+  expect(
+    (await sweepEvaluationImages(root, { avoid: [linkedAs(temp())], now: later(30) })).removed,
+  ).toEqual(["PS/old.png"]);
+});
+
+// A bind mount, a subst drive, a firmlink or a short name gives a folder a second path. A location
+// linked by such a path matches nothing by text, so it is caught by its identity.
+test("cleanup does nothing when a linked project folder is _hub, a folder above it or a project's folder, by another path", async () => {
+  const home = temp();
+  const root = join(home, "Project Hub", "_hub");
+  const old = put(root, "PS/old.png", png());
+  const other = put(root, "OS/old.png", png());
+  const alias = join(temp(), "alias");
+  symlinkSync(home, alias, "dir");
+  for (const [path, folder] of [
+    [alias, home],
+    [join(alias, "Project Hub"), join(home, "Project Hub")],
+    [join(alias, "Project Hub", "_hub"), root],
+  ] as const)
+    expect(
+      await sweepEvaluationImages(root, { avoid: [linkedAs(path, folder)], now: later(30) }),
+      path,
+    ).toEqual({ state: "inside-project", ...untouched });
+  expect(existsSync(old)).toBe(true);
+  const project = linkedAs(join(alias, "Project Hub", "_hub", "PS"), join(root, "PS"));
+  const swept = await sweepEvaluationImages(root, { avoid: [project], now: later(30) });
+  expect(swept).toMatchObject({ state: "swept", removed: ["OS/old.png"] });
+  expect(swept.left).toEqual([{ path: "PS", reason: "linked" }]);
+  expect(existsSync(old)).toBe(true);
+  expect(existsSync(other)).toBe(false);
+});
+
+// On Windows lstat follows a junction to a volume named by GUID, so only the real path shows it.
+// A plain symlink stands in for it here, checked by the real-path test alone.
+test("_hub and a project's folder must resolve where their names say", async () => {
+  const outside = temp();
+  mkdirSync(join(outside, "PS"));
+  const root = hub();
+  expect(await inPlace(root)).toBe(true);
+  expect(await inPlace(root, "PS")).toBe(true);
+  symlinkSync(outside, join(root, "OS"), "dir");
+  expect(await inPlace(root, "OS")).toBe(false);
+  const linked = join(temp(), "_hub");
+  symlinkSync(outside, linked, "dir");
+  expect(await inPlace(linked)).toBe(false);
+  expect(await inPlace(linked, "PS")).toBe(false);
+  // Compared without letter case where the platform ignores it, and macOS also ignores Unicode form.
+  expect(samePath("C:\\Users\\Ann\\_hub", "c:\\users\\ann\\_HUB\\", "win32")).toBe(true);
+  expect(samePath("/Users/Ann/Caf\u00e9/_hub", "/users/ann/Cafe\u0301/_hub", "darwin")).toBe(true);
+  expect(samePath("/home/ann/_hub", "/home/Ann/_hub", "linux")).toBe(false);
 });
 
 test("an invalid root throws: a folder not named _hub is never swept", async () => {
@@ -931,3 +1002,102 @@ test.runIf(process.platform === "win32")(
     expect(existsSync(old)).toBe(true);
   },
 );
+
+/**
+ * Swaps a folder with a link to another folder, over and over, through a spare name, until the
+ * time is up. Fixed code; the paths arrive as arguments.
+ */
+const swapper = `
+const fs=require("node:fs")
+const [a,b,spare,ms]=process.argv.slice(1)
+const end=Date.now()+Number(ms)
+while(Date.now()<end){fs.renameSync(a,spare);fs.renameSync(b,a);fs.renameSync(a,b);fs.renameSync(spare,a)}
+`;
+
+// A process running as the owner can rename folders inside _hub while cleanup runs. Windows
+// cannot rename a folder another process works in, so this runs elsewhere only.
+test.runIf(process.platform !== "win32")(
+  "a project folder swapped for a link during cleanup never redirects a deletion outside _hub",
+  async () => {
+    const base = temp();
+    const root = join(base, "_hub");
+    mkdirSync(join(root, "PS"), { recursive: true });
+    writeFileSync(join(root, "PS", ".keep"), "");
+    const outside = join(base, "Pictures");
+    mkdirSync(outside);
+    for (let i = 0; i < 300; i++)
+      writeFileSync(join(outside, `photo${String(i).padStart(3, "0")}.png`), "an owner's photo");
+    symlinkSync(outside, join(root, ".swap"), "dir");
+    const args = [join(root, "PS"), join(root, ".swap"), join(root, ".spare"), "2000"];
+    const swapping = spawn(process.execPath, ["-e", swapper, ...args], { stdio: "ignore" });
+    try {
+      const stop = Date.now() + 1500;
+      while (Date.now() < stop)
+        await sweepEvaluationImages(root, { now: later(30) }).catch(() => undefined);
+    } finally {
+      await new Promise((done) =>
+        swapping.exitCode !== null ? done(undefined) : swapping.once("exit", done),
+      );
+    }
+    expect(readdirSync(outside)).toHaveLength(300);
+  },
+);
+
+const identity = (path: string) => {
+  const info = lstatSync(path, { bigint: true });
+  return { id: `${info.dev}:${info.ino}`, stamp: `${info.mtimeNs}:${info.ctimeNs}` };
+};
+const removal = (path: string, name = path.split(/[\\/]/).pop() ?? "") => ({
+  name,
+  kind: "file" as const,
+  ...identity(path),
+});
+
+test("the remover deletes only by name inside the folder it was given, after checking each name again", async () => {
+  const outside = temp();
+  const secret = put(outside, "old.png", png());
+  const root = hub();
+  const dir = join(root, "PS");
+  const pinned = { path: dir, folder: identity(dir).id, parent: identity(root).id };
+  const old = put(root, "PS/old.png", png());
+  // Another folder's identity, or a path that leads elsewhere: nothing is deleted.
+  for (const folder of [
+    { ...pinned, folder: identity(outside).id },
+    { ...pinned, parent: identity(outside).id },
+  ])
+    expect(await removeInside(folder, [removal(old)])).toEqual(["changed"]);
+  symlinkSync(outside, join(root, "OS"), "dir");
+  expect(await removeInside({ ...pinned, path: join(root, "OS") }, [removal(secret)])).toEqual([
+    "changed",
+  ]);
+  expect(existsSync(secret) && existsSync(old)).toBe(true);
+  // Replaced, changed, linked twice, or named with a separator: left as it is.
+  const replaced = removal(put(root, "PS/replaced.png", png()));
+  rmSync(join(dir, "replaced.png"));
+  put(root, "PS/replaced.png", png());
+  const changed = removal(put(root, "PS/changed.png", png()));
+  writeFileSync(join(dir, "changed.png"), png(3, 2));
+  const hard = put(root, "PS/hard.png", png());
+  const twice = removal(hard);
+  linkSync(hard, join(outside, "hard.png"));
+  const outward = {
+    ...removal(secret),
+    name: `..${process.platform === "win32" ? "\\" : "/"}x.png`,
+  };
+  const another = { ...removal(old), id: identity(secret).id };
+  expect(
+    await removeInside(pinned, [
+      replaced,
+      changed,
+      { ...twice, ...identity(hard) },
+      outward,
+      another,
+    ]),
+  ).toEqual(["changed", "changed", "changed", "changed", "changed"]);
+  for (const name of ["replaced.png", "changed.png", "hard.png"])
+    expect(existsSync(join(dir, name)), name).toBe(true);
+  // The file it was given goes, and a name already gone says so.
+  expect(await removeInside(pinned, [removal(old), removal(old)])).toEqual(["removed", "gone"]);
+  expect(existsSync(old)).toBe(false);
+  expect(existsSync(secret)).toBe(true);
+});

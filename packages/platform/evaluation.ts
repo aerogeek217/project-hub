@@ -1,12 +1,14 @@
+import { spawn } from "node:child_process";
 import type { BigIntStats } from "node:fs";
-import { lstat, realpath, rmdir, unlink } from "node:fs/promises";
-import { basename, isAbsolute, join } from "node:path";
+import { lstat, realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import {
   type EvaluationLimits,
   evaluationLimits,
   type ImageProblem,
   type ImageType,
 } from "../contracts/evaluation";
+import type { Location } from "../contracts/locations";
 import {
   evaluationSweep,
   type HubFile,
@@ -16,19 +18,20 @@ import {
   imageNameRule,
   retentionOf,
 } from "../core/evaluation";
-import { overlaps } from "../core/paths";
+import { overlaps, samePath } from "../core/paths";
 import { fileKey, listing, plainFile, Refused, readStart, same } from "./docs";
 import { validatePath } from "./locations";
 
 /**
  * Reads evaluation images from `_hub` (ADR 0044, B61), with the docs reader's
  * link-refusing checks, and cleans `_hub` up. The reader creates, writes,
- * renames and deletes nothing; the cleanup only deletes, only inside `_hub`.
- * `_hub`, the project's folder and the file are checked with lstat;
- * links, special files, hard links and other devices are refused; the file
- * opens without following links and must be the plain file that was checked;
- * and both folders are checked again after the read. The type and size come
- * from the bytes. A result carries bytes, never a path.
+ * renames and deletes nothing. The cleanup deletes only inside `_hub`, and
+ * only from a short-lived process pinned to the folder it deletes in.
+ * `_hub`, the project's folder and the file are checked with lstat and by
+ * their real paths; links, special files, hard links and other devices are
+ * refused; the file opens without following links and must be the plain file
+ * that was checked; and both folders are checked again after the read. The
+ * type and size come from the bytes. A result carries bytes, never a path.
  */
 export type ImageRead =
   | {
@@ -45,6 +48,27 @@ export type ImageRead =
 export function checkHubRoot(root: string) {
   if (!isAbsolute(root) || basename(root) !== "_hub") throw Error("Not a _hub folder");
   validatePath(root, process.platform);
+}
+
+/** `_hub`'s real path when it is where its name says, inside its parent's real path. */
+async function realHub(root: string) {
+  const real = await realpath(root);
+  const expected = join(await realpath(dirname(root)), "_hub");
+  return samePath(real, expected, process.platform) ? real : undefined;
+}
+const keyInPlace = async (root: string, real: string, key: string) =>
+  samePath(await realpath(join(root, key)), join(real, key), process.platform);
+
+/**
+ * Whether `_hub`, and a project's folder in it, resolve where their names say.
+ * On Windows lstat does not report every junction as a link (libuv follows one
+ * to a volume named by GUID), so the real paths are compared too, without
+ * letter case where the platform ignores it.
+ */
+export async function inPlace(root: string, key?: string) {
+  const real = await realHub(root);
+  if (real === undefined) return false;
+  return key === undefined || keyInPlace(root, real, key);
 }
 
 /**
@@ -71,6 +95,7 @@ export async function readEvaluationImage(
     if (project.isSymbolicLink() || !project.isDirectory() || project.dev !== top.dev)
       return { problem: "refused" };
     const chain = [fileKey(top), fileKey(project)];
+    if (!(await inPlace(root, key))) return { problem: "refused" };
     const info = await lstat(path, { bigint: true });
     plainFile(info, top.dev);
     const size = Number(info.size);
@@ -95,10 +120,13 @@ export async function readEvaluationImage(
   }
 }
 
+/** A linked project folder, by its stored path and identity. */
+export type LinkedFolder = Pick<Location, "path" | "device" | "fileId">;
+
 export type SweepLeft = {
   /** Inside `_hub`, `/`-separated, with control and direction characters made visible. */
   path: string;
-  reason: "link" | "not-plain" | "name" | "other-device" | "changed";
+  reason: "link" | "not-plain" | "name" | "other-device" | "changed" | "linked";
 };
 export type SweepResult = {
   state: "swept" | "missing" | "refused" | "inside-project";
@@ -114,6 +142,8 @@ export type SweepResult = {
 
 /** When a file last changed: its modification or status change, whichever is later. */
 const changedAt = (info: BigIntStats) => Math.max(Number(info.mtimeMs), Number(info.ctimeMs));
+/** Both times to the nanosecond, so the remover can tell a file changed since it was listed. */
+const stampOf = (info: BigIntStats) => `${info.mtimeNs}:${info.ctimeNs}`;
 const visible = (path: string) => path.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "\uFFFD");
 const look = (path: string) => lstat(path, { bigint: true }).catch(() => undefined);
 const absent = (error: unknown) => {
@@ -122,14 +152,120 @@ const absent = (error: unknown) => {
 };
 
 /**
+ * Whether `real` or a folder above it is a linked project folder, by identity,
+ * so a bind mount, `subst` drive, firmlink or short name cannot hide one. Every
+ * lstat is on `_hub`'s own path, so no other drive wakes. An error refuses.
+ */
+async function insideLinked(real: string, linked: ReadonlySet<string>) {
+  try {
+    for (let at = real; ; at = dirname(at)) {
+      if (linked.has(fileKey(await lstat(at, { bigint: true })))) return true;
+      if (dirname(at) === at) return false;
+    }
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Fixed code for the short-lived process that deletes. It changes into the
+ * folder it is given and stops unless that folder, and its parent when given,
+ * have the recorded identities. From then on no rename or link can move it
+ * elsewhere, and on Windows its working folder cannot be renamed at all. Each
+ * name is a plain name inside that folder: it is checked again by identity,
+ * kind, link count and change time, then deleted by that name only. Input
+ * arrives on stdin as base64url JSON and is never run; output is one line per
+ * entry, its index and what happened.
+ */
+const remover = `
+const fs=require("node:fs")
+const id=s=>String(s.dev)+":"+String(s.ino)
+let raw=""
+process.stdin.setEncoding("utf8")
+process.stdin.on("data",d=>{raw+=d})
+process.stdin.on("end",()=>{
+const {path,folder,parent,entries}=JSON.parse(Buffer.from(raw,"base64url").toString("utf8"))
+process.chdir(path)
+if(id(fs.lstatSync(".",{bigint:true}))!==folder)process.exit(2)
+if(parent&&id(fs.lstatSync("..",{bigint:true}))!==parent)process.exit(2)
+entries.forEach((e,i)=>{
+let status="changed"
+try{
+const name=e.name
+if(typeof name==="string"&&name&&name!=="."&&name!==".."&&!/[\\\\/]/.test(name)){
+const s=fs.lstatSync(name,{bigint:true})
+if(!s.isSymbolicLink()&&id(s)===e.id){
+if(e.kind==="file"&&s.isFile()&&s.nlink===1n&&String(s.mtimeNs)+":"+String(s.ctimeNs)===e.stamp){fs.unlinkSync(name);status="removed"}
+else if(e.kind==="folder"&&s.isDirectory()){fs.rmdirSync(name);status="removed"}
+}
+}
+}catch(error){status=error&&error.code==="ENOENT"?"gone":"failed"}
+process.stdout.write(i+" "+status+"\\n")
+})
+})
+`;
+/** A name to delete inside the pinned folder, with the identity and times it was listed with. */
+export type Removal = { name: string; kind: "file" | "folder"; id: string; stamp?: string };
+type Removed = "removed" | "gone" | "changed" | "failed";
+const removerMs = 10_000;
+
+/**
+ * Runs the remover under Hub's own runtime with no shell and a minimal
+ * environment, as launches do. `folder` and `parent` are `device:inode`
+ * identities. One status per entry: `changed` for all when the folder was not
+ * the recorded one, `failed` where no answer came back. Exported for tests.
+ */
+export function removeInside(
+  folder: { path: string; folder: string; parent?: string },
+  entries: readonly Removal[],
+): Promise<Removed[]> {
+  const input = Buffer.from(JSON.stringify({ ...folder, entries })).toString("base64url");
+  return new Promise((resolve) => {
+    const results: Removed[] = entries.map(() => "failed");
+    let out = "";
+    let done = false;
+    const finish = (code: number | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (code === 2) return resolve(entries.map(() => "changed"));
+      for (const line of out.split("\n")) {
+        const match = /^(\d+) (removed|gone|changed|failed)$/.exec(line);
+        const at = Number(match?.[1]);
+        if (match && at < results.length) results[at] = match[2] as Removed;
+      }
+      resolve(results);
+    };
+    const child = spawn(process.execPath, ["-e", remover], {
+      cwd: dirname(process.execPath),
+      shell: false,
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "ignore"],
+      env: { SystemRoot: process.env.SystemRoot, ELECTRON_RUN_AS_NODE: "1", ELECTRON_NO_ASAR: "1" },
+    });
+    const timer = setTimeout(() => child.kill("SIGKILL"), removerMs);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      if (out.length < 1024 * 1024) out += chunk;
+    });
+    child.once("error", () => finish(null));
+    child.once("close", finish);
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(input);
+  });
+}
+
+/**
  * Deletes evaluation images whose time is up (`evaluationSweep`), only inside
  * `_hub`, so S03 holds. It deletes plain, single-link files with an image name
  * directly inside a project's folder, and a project's folder once it has been
  * empty for `emptyFolderMs`. It never deletes `_hub`, a link or what it
  * points to, a hidden or oddly named entry, or anything below a project's
- * folder, and does nothing while `_hub` and a linked project folder (`avoid`)
- * lie inside one another. Each deletion checks both folders and the file
- * again just before it. Creates nothing, not even a missing `_hub`.
+ * folder. It does nothing while `_hub` lies inside a linked project folder or
+ * one lies inside it, by path or by identity, and leaves a project's folder
+ * that is itself linked. Deletions run in a process pinned to the folder,
+ * which checks every name again just before deleting it. Creates nothing, not
+ * even a missing `_hub`.
  */
 export async function sweepEvaluationImages(
   root: string,
@@ -137,7 +273,7 @@ export async function sweepEvaluationImages(
     /** Images requests name; none until B60. */
     references?: readonly ImageReference[];
     /** Linked project folders, which `_hub` must not overlap. */
-    avoid?: readonly string[];
+    avoid?: readonly LinkedFolder[];
     now?: () => number;
     limits?: Partial<EvaluationLimits>;
   } = {},
@@ -165,15 +301,20 @@ export async function sweepEvaluationImages(
     throw error;
   }
   if (top.isSymbolicLink() || !top.isDirectory()) return { ...result, state: "refused" };
-  const real = await realpath(root);
+  const hub = fileKey(top);
+  const real = await realHub(root);
+  if (real === undefined || fileKey(await lstat(real, { bigint: true })) !== hub)
+    return { ...result, state: "refused" };
   const platform = process.platform;
+  const avoid = options.avoid ?? [];
+  const linked = new Set(avoid.map((folder) => `${folder.device}:${folder.fileId}`));
   if (
-    (options.avoid ?? []).some(
-      (path) => overlaps(root, path, platform) || overlaps(real, path, platform),
-    )
+    avoid.some(({ path }) => overlaps(root, path, platform) || overlaps(real, path, platform)) ||
+    (await insideLinked(real, linked))
   )
     return { ...result, state: "inside-project" };
 
+  const emptied: Removal[] = [];
   const sweepFolder = async (folder: string) => {
     const dir = join(root, folder);
     const info = await look(dir);
@@ -181,7 +322,9 @@ export async function sweepEvaluationImages(
     if (info.isSymbolicLink()) return leave(folder, "link");
     if (!info.isDirectory()) return leave(folder, "not-plain");
     if (info.dev !== top.dev) return leave(folder, "other-device");
-    const chain = [fileKey(top), fileKey(info)];
+    const id = fileKey(info);
+    if (linked.has(id)) return leave(folder, "linked");
+    if (!(await keyInPlace(root, real, folder))) return leave(folder, "link");
     const { entries, more } = await listing(dir, limits.entries);
     if (more) result.limited = true;
     const files: (HubFile & { info: BigIntStats })[] = [];
@@ -200,42 +343,31 @@ export async function sweepEvaluationImages(
         else files.push({ key: folder, name, changedAt: changedAt(file), info: file });
       }
     }
+    const due = evaluationSweep(files, references, now, rule).remove;
     let removed = 0;
-    for (const file of evaluationSweep(files, references, now, rule).remove) {
-      const path = join(dir, file.name);
-      const again = await look(path);
-      if (!again) continue;
-      if (
-        !(await same(root, [folder], chain)) ||
-        again.isSymbolicLink() ||
-        !again.isFile() ||
-        again.nlink !== 1n ||
-        fileKey(again) !== fileKey(file.info) ||
-        changedAt(again) !== file.changedAt
-      ) {
-        leave(`${folder}/${file.name}`, "changed");
-        continue;
-      }
-      try {
-        await unlink(path);
-      } catch {
-        continue;
-      }
-      result.removed.push(`${folder}/${file.name}`);
-      removed++;
+    if (due.length) {
+      const removals = due.map(
+        (file): Removal => ({
+          name: file.name,
+          kind: "file",
+          id: fileKey(file.info),
+          stamp: stampOf(file.info),
+        }),
+      );
+      const statuses = await removeInside({ path: dir, folder: id, parent: hub }, removals);
+      due.forEach((file, i) => {
+        const path = `${folder}/${file.name}`;
+        if (statuses[i] === "removed") {
+          result.removed.push(path);
+          removed++;
+        } else if (statuses[i] === "changed") leave(path, "changed");
+      });
     }
     // Empty now, or since the listing: removing files changes the folder, so it goes an hour later.
     if (more || entries.length !== removed) return;
     const again = await look(dir);
-    if (!again || fileKey(again) !== chain[1] || now - changedAt(again) < limits.emptyFolderMs)
-      return;
-    if (!(await same(root, [folder], chain))) return;
-    try {
-      await rmdir(dir);
-      result.folders.push(folder);
-    } catch {
-      // Not empty after all, or already gone: left for the next cleanup.
-    }
+    if (again && fileKey(again) === id && now - changedAt(again) >= limits.emptyFolderMs)
+      emptied.push({ name: folder, kind: "folder", id });
   };
 
   const { entries, more } = await listing(root, limits.folders);
@@ -251,6 +383,12 @@ export async function sweepEvaluationImages(
       } catch {
         // A folder that cannot be listed is left for the next cleanup.
       }
+  }
+  if (emptied.length) {
+    const statuses = await removeInside({ path: root, folder: hub }, emptied);
+    emptied.forEach((folder, i) => {
+      if (statuses[i] === "removed") result.folders.push(folder.name);
+    });
   }
   return result;
 }

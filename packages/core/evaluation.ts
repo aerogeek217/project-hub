@@ -265,7 +265,8 @@ export function retentionOf(
 
 type Named = { open: boolean; resolvedAt: number };
 const keyOf = (key: string) => key.toUpperCase();
-const nameOf = (name: string) => name.normalize("NFC").toLowerCase();
+/** Upper then lower case, so σ and ς, I and ı, and s and ſ fold alike. */
+const nameOf = (name: string) => name.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
 
 /**
  * References by project and name, without letter case or Unicode form, so a
