@@ -35,17 +35,29 @@ export const operations = {
     title: z.string().trim().min(1).max(160),
     note: note.optional(),
   }),
-  /** `resources` declares what this claim will write, replacing the issue's list (B72). */
-  claim: z.strictObject({ ...write, resources: resources.optional() }),
+  /**
+   * `resources` declares what this claim will write, replacing the issue's list (B72).
+   * `note` is a kickoff note recorded with the claim (B73).
+   */
+  claim: z.strictObject({ ...write, resources: resources.optional(), note: note.optional() }),
   progress: z.strictObject({ ...write, note }),
-  review: z.strictObject({ ...write, note, evidence: note, verification: note, remaining: note }),
+  /** `release` ends the claim in the same write (B73). */
+  review: z.strictObject({
+    ...write,
+    note,
+    evidence: note,
+    verification: note,
+    remaining: note,
+    release: z.boolean().optional(),
+  }),
   handoff: z.strictObject({
     ...write,
     note,
     recipient: z.string().trim().min(1).max(80),
     kind: z.enum(["Agent", "Human"]),
   }),
-  release: z.strictObject(write),
+  /** `note` is a checkpoint recorded with the release (B73). */
+  release: z.strictObject({ ...write, note: note.optional() }),
   /** Open items the owner dispatched to this agent, oldest first (ADR 0033). Read-only. */
   queue: z.strictObject({}),
 };
@@ -110,7 +122,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 2;
+export const toolsLevel = 3;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

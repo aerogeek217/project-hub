@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v20
+## Implemented schema v21
+
+Schema 21 changes no tables. It adds two work events. `return` moves an item from Review to Doing, clears its lease and carries the reason as its note. `close` moves an item from Review to Done and clears its lease; its note is optional. Neither changes any other field. A `claim` or `release` entry may now carry a note. Whether a returned review is still waiting is read from history: the newest `return` of an item with no `claim` after it, while the item is in Doing. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–20 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0048](docs/adr/0048-one-write-transitions.md).
+
+## Schema v20
 
 Schema 20 changes no tables. A work item may carry `resources`, a list of up to 32 entries that each name something the work writes: a path or a name, one line of 1–200 characters, stored with single `/` separators and without `*`, `?` or a `..` segment. An empty list is read-only work, and no list means the scope is unknown. An edit that leaves `resources` out keeps the list, and `null` clears it. An item holds its resources while its stage is Doing or Review. An item may carry `unreserved: true`, which the `unreserve` work event sets to release that reservation by hand; the next claim, a start, or a move to To do or Done removes it. A `scope` work event records whether work in the project must declare its resources before it starts, and the newest one wins. Items from before declare nothing and hold nothing. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–19 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0047](docs/adr/0047-resource-reservations.md).
 

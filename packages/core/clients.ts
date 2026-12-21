@@ -8,8 +8,10 @@ import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import {
   blockedBy,
   type Reservation,
+  type Returned,
   reserved,
   reservedBy,
+  returned,
   scopeRequired,
   WorkError,
   workspace,
@@ -78,8 +80,15 @@ function holding(item: Item, client: string, last: Map<string, string>, now = Da
  * what it writes and whether it holds that now. Each is absent when it does
  * not apply, to keep rows short (B70, B72).
  */
-function readiness(p: Project, item: Item, items: Map<string, Item>, numbers: Map<string, number>) {
+function readiness(
+  p: Project,
+  item: Item,
+  items: Map<string, Item>,
+  numbers: Map<string, number>,
+  sentBack: Map<string, Returned>,
+) {
   const open = item.stage !== "Done";
+  const back = sentBack.get(item.id);
   const unmet = open ? blockedBy(item, items) : [];
   const taken = open ? reservedBy(item, items) : [];
   return {
@@ -88,6 +97,8 @@ function readiness(p: Project, item: Item, items: Map<string, Item>, numbers: Ma
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
     ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
+    // Sent back from review for corrections, and nobody has claimed it since (B73).
+    ...(back ? { returned: back } : {}),
   };
 }
 /** Who holds what, at most eight: the issue, its stage and worker, and the resource (B72). */
@@ -313,7 +324,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
               })),
             }
           : {}),
-        ...readiness(p, item, items, numbers),
+        ...readiness(p, item, items, numbers, returned(p)),
         ...holding(item, client, lastLeaseEvents(p)),
         activity,
         earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
@@ -325,6 +336,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       const { items } = workspace(p);
       const numbers = itemNumbers(p);
       const last = lastLeaseEvents(p);
+      const sentBack = returned(p);
       const offset = operations.list.parse(payload).offset ?? 0;
       const rows = [...items.values()].slice(offset, offset + 25).map((item) => ({
         kind: item.kind,
@@ -334,7 +346,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         stage: item.stage,
         lane: item.lane,
         dependencies: item.dependencies,
-        ...readiness(p, item, items, numbers),
+        ...readiness(p, item, items, numbers, sentBack),
         ...holding(item, client, last),
       }));
       return {
@@ -362,18 +374,28 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         worker: { kind: transfer.kind, name: transfer.recipient },
       };
     } else if (operation === "review") {
-      const { note, evidence, verification, remaining } = operations.review.parse(payload);
+      const { note, evidence, verification, remaining, release } = operations.review.parse(payload);
       action = {
         type: "review",
         id,
         note: `${note}\nEvidence · ${evidence}\nVerification · ${verification}\nRemaining · ${remaining}`,
+        ...(release ? { release } : {}),
       };
     } else if (operation === "progress")
       action = { type: operation, id, note: operations.progress.parse(payload).note };
     else if (operation === "claim") {
-      const { resources } = operations.claim.parse(payload);
-      action = { type: "claim", id, worker: creator, ...(resources ? { resources } : {}) };
-    } else action = { type: "release", id };
+      const { resources, note } = operations.claim.parse(payload);
+      action = {
+        type: "claim",
+        id,
+        worker: creator,
+        ...(resources ? { resources } : {}),
+        ...(note ? { note } : {}),
+      };
+    } else {
+      const { note } = operations.release.parse(payload);
+      action = { type: "release", id, ...(note ? { note } : {}) };
+    }
     const result = db.work(
       { projectId, requestId, expectedRevision, action },
       client,

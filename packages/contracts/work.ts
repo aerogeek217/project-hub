@@ -124,16 +124,27 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("edit"), id, fields: workFields }),
   /** `resources` declares what this claim will write, replacing the item's list (B72). */
+  /** `note` is a kickoff note: who is working, on which branch and where (B73). */
   z.strictObject({
     type: z.literal("claim"),
     id,
     worker: actor,
     resources: resources.optional(),
+    note: text.optional(),
   }),
   z.strictObject({ type: z.literal("progress"), id, note: text }),
-  z.strictObject({ type: z.literal("review"), id, note: text }),
+  /** `release` ends the claim in the same write (B73). */
+  z.strictObject({ type: z.literal("review"), id, note: text, release: z.boolean().optional() }),
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
-  z.strictObject({ type: z.literal("release"), id }),
+  /** `note` is a checkpoint recorded with the release. The stage does not move (B73). */
+  z.strictObject({ type: z.literal("release"), id, note: text.optional() }),
+  /** Send work in Review back to Doing for corrections, with the reason (B73). */
+  z.strictObject({ type: z.literal("return"), id, note: text }),
+  /**
+   * Accept work in Review as Done, keeping every field. Not `accept`, which
+   * takes an agent's idea into the plan (B73).
+   */
+  z.strictObject({ type: z.literal("close"), id, note: text.optional() }),
   z.strictObject({ type: z.literal("comment"), id, note: text }),
   z.strictObject({ type: z.literal("hold"), id, reason: hold }),
   z.strictObject({ type: z.literal("unhold"), id, note: text.optional() }),
@@ -167,6 +178,8 @@ export const workEvent = z.discriminatedUnion("type", [
       "review",
       "handoff",
       "release",
+      "return",
+      "close",
       "comment",
       "hold",
       "unhold",

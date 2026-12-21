@@ -321,6 +321,44 @@ test("an item reserves what it writes until the reservation is released (B72)", 
   await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
 });
 
+test("a review is returned for corrections or accepted in one step (B73)", async ({ page }) => {
+  await page.goto("/");
+  await openCard(page, "Pocket Synth");
+  const d = view(page);
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  const inspector = d.locator(".inspector");
+  const stage = d.getByLabel("Move to stage");
+  await press("Work");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Wire the jack");
+  await d.getByLabel("Writes", { exact: true }).fill("board/jack");
+  await press("Save item");
+  await press("Claim");
+  await d.getByLabel("Activity note").fill("Soldered and tested");
+  await press("Review");
+  await expect(stage).toHaveValue("Review");
+
+  // Sent back with a reason: Doing again, nobody holds it, and it says so.
+  await d.getByLabel("Activity note").fill("The left channel is silent");
+  await press("Return for corrections");
+  await expect(stage).toHaveValue("Doing");
+  await expect(inspector).toContainText("Returned for corrections · waiting for Owner to claim it");
+  await expect(inspector).toContainText("The left channel is silent");
+  await expect(inspector).toContainText("Writes · board/jack · reserved");
+  await page.screenshot({ path: "test-results/returned.png", fullPage: true });
+  await press("Claim");
+  await expect(inspector).not.toContainText("Returned for corrections");
+  await d.getByLabel("Activity note").fill("Fixed the left channel");
+  await press("Review");
+  await press("Release");
+
+  // Accepted without opening the edit form. What it writes is kept.
+  await press("Accept as Done");
+  await expect(stage).toHaveValue("Done");
+  await expect(inspector).toContainText("Writes · board/jack");
+  await expect(inspector).not.toContainText("reserved");
+});
+
 test("work views share selection and claims, notes and sources survive reload", async ({
   page,
 }) => {
@@ -2741,7 +2779,7 @@ test("inbox gathers held agent requests, reviews, handoffs and revisits with key
           }) => {
             calls.push(cmd.action);
             const p = projects.find((r) => r.id === cmd.projectId) as (typeof projects)[number];
-            if (cmd.action.type === "edit") return { ok: false, reason: "claimed" };
+            if (cmd.action.type === "close") return { ok: false, reason: "claimed" };
             const revision = p.revision + 1;
             const before = fields[p.id];
             const after =
@@ -2850,8 +2888,9 @@ test("inbox gathers held agent requests, reviews, handoffs and revisits with key
       .filter((c) => !("type" in (c as object)) || (c as { type: string }).type !== "list")
       .slice(3),
   ).toEqual([
-    expect.objectContaining({ type: "edit", fields: expect.objectContaining({ stage: "Done" }) }),
-    expect.objectContaining({ type: "comment", note: "Changes requested: Add a test" }),
+    // Accepting and sending back are one write each and resend none of the item (B73).
+    { type: "close", id: expect.any(String) },
+    { type: "return", id: expect.any(String), note: "Changes requested: Add a test" },
     { type: "snooze", date: "2026-03-21" },
   ]);
   // Enter opens the handoff's item in its project, and Back returns to the inbox.

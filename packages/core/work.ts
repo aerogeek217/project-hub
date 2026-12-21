@@ -6,7 +6,7 @@ import {
   type WorkCommand,
   type WorkEvent,
 } from "../contracts/work";
-import { by, Conflict, details, holderSession } from "./index";
+import { author, by, Conflict, details, holderSession } from "./index";
 
 export class WorkError extends Error {
   constructor(
@@ -161,6 +161,36 @@ function validate(item: Item, items: Map<string, Item>, required: boolean, previ
   if (holds(item) && holds(item) !== holds(previous)) refuseReserved(item, items);
 }
 export const leaseMs = 30 * 60 * 1000;
+const held = new Set(["claim", "progress", "review", "release", "handoff"]);
+/** A review sent back and not yet taken up: when, by whom and for whom. */
+export type Returned = {
+  revision: number;
+  by: string;
+  to: { worker: string | null; session: string | null };
+};
+/**
+ * Reviews returned for corrections that nobody has claimed since, by item.
+ * `to` is the worker and the last session that held the item, so the right
+ * session can pick it up, though any may (B73).
+ */
+export function returned(p: Project) {
+  const pending = new Map<string, Returned>();
+  const sessions = new Map<string, string>();
+  for (const entry of p.history) {
+    const work = entry.work;
+    if (!work || !("item" in work)) continue;
+    const { id, stage, worker } = work.item;
+    if (work.type === "return")
+      pending.set(id, {
+        revision: entry.revision,
+        by: author(entry),
+        to: { worker: worker?.name ?? null, session: sessions.get(id) ?? null },
+      });
+    else if (work.type === "claim" || stage !== "Doing") pending.delete(id);
+    if (entry.session && held.has(work.type)) sessions.set(id, entry.session);
+  }
+  return pending;
+}
 function update(
   p: Project,
   { action: a, requestId }: WorkCommand,
@@ -224,6 +254,25 @@ function update(
       return { type: a.type, item: { ...item, unreserved: true }, note: a.note };
     case "attach":
       return { type: a.type, item, attachment: a.attachment };
+    case "return":
+      // Corrections are wanted. The item goes back to Doing with nobody holding
+      // it, also when the reviewer's lease was live: the next claim is how the
+      // return is delivered (B73).
+      if (current.stage !== "Review") throw new WorkError("invalid");
+      item.stage = "Doing";
+      delete item.stageId;
+      item.lease = null;
+      break;
+    case "close":
+      // The review is accepted. Only the stage moves, so nothing has to be resent.
+      // As with an edit, not over another client's live claim.
+      if (current.stage !== "Review") throw new WorkError("invalid");
+      if (active && active.client !== client) throw new WorkError("claimed");
+      item.stage = "Done";
+      delete item.stageId;
+      delete item.unreserved;
+      item.lease = null;
+      break;
     case "edit": {
       // An edit replaces every field but the resources, which it keeps unless it
       // names them: `null` clears the list to unknown (B72).
@@ -288,6 +337,8 @@ function update(
         delete item.stageId;
         item.stage = a.type === "review" ? "Review" : "Doing";
       }
+      // Review and release in one write, so no second revision is needed (B73).
+      if (a.type === "review" && a.release) item.lease = null;
   }
   validate(item, items, required, current);
   return { type: a.type, item, note: "note" in a ? a.note : undefined };

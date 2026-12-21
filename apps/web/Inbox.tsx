@@ -14,7 +14,7 @@ import {
 import { display } from "../../packages/contracts/preferences";
 import type { WorkInput } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
-import { fieldsOf } from "../../packages/core/control";
+import { changesRequested } from "../../packages/core/control";
 import { localDay } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
@@ -239,11 +239,10 @@ export function Inbox({
       setBusy(false);
       say(result?.outcome ? said[result.outcome] : "Could not reach Hub. Try again.");
     } else if (row.kind === "review" && row.item) {
-      // Only the item's own fields: an edit rejects creator and other derived keys.
-      const { stageId: _id, ...fields } = fieldsOf(row.item);
+      // Only the stage moves, so nothing of the item has to be resent (B73).
       await work(
         row.project,
-        { type: "edit", id: row.item.id, fields: { ...fields, stage: "Done" } },
+        { type: "close", id: row.item.id },
         `Marked ${row.key ?? row.item.title} done.`,
       );
     }
@@ -273,7 +272,8 @@ export function Inbox({
       if (
         await work(
           row.project,
-          { type: "comment", id: row.item.id, note: `Changes requested: ${comment.trim()}` },
+          // Back to Doing with the reason, for its worker to claim (B73).
+          { type: "return", id: row.item.id, note: `${changesRequested} ${comment.trim()}` },
           `Asked for changes on ${row.key ?? row.item.title}.`,
         )
       )

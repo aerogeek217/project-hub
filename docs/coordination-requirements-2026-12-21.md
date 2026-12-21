@@ -88,6 +88,8 @@ The resource part of B54. Schema 20.
 
 The owner's "Changes requested:" comment (ADR 0032) stays as it is and uses the same transition.
 
+**As built** ([ADR 0048](adr/0048-one-write-transitions.md)). Schema 21. The acceptance action is named `close`, to keep it apart from `accept` for ideas. `return` and `close` are `work` actions for the owner and full-access agents; the scoped tools do not have them. `return` clears a live lease, so the holder's next report is refused and it reads the item again. `close` is refused over another client's live claim, as an edit is. `release` takes an optional checkpoint `note`, which Astra asked for on AI-14 at revision 299. A returned item shows `returned` in `list`, `inspect` and its worker's `queue` until someone claims it.
+
 ## B74 · Retest candidates
 
 1. `review` records the candidate it submits.

@@ -6,7 +6,7 @@ import { fieldsOf } from "../../packages/core/control";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
-import { blockedBy, reserved, reservedBy } from "../../packages/core/work";
+import { blockedBy, reserved, reservedBy, returned } from "../../packages/core/work";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
 import { Config, Mark, Options } from "./Settings";
@@ -56,6 +56,8 @@ export function Inspector({
   const blocked = blockedBy(item, items);
   // Other items in Doing or Review that write the same files (B72).
   const taken = item.stage === "Done" ? [] : reservedBy(item, items);
+  // Sent back from review, and nobody has claimed it since (B73).
+  const back = useMemo(() => returned(project).get(item.id), [project, item.id]);
   function link(id: string) {
     return (
       <button key={id} type="button" className="text-link" onClick={() => select(id)}>
@@ -63,7 +65,7 @@ export function Inspector({
       </button>
     );
   }
-  async function record(type: "comment" | "progress" | "review") {
+  async function record(type: "comment" | "progress" | "review" | "return") {
     if (await send({ type, id, note })) setNote("");
   }
   return (
@@ -237,6 +239,11 @@ export function Inspector({
         )
       )}
       {blocked.length > 0 && <p className="warning">Blocked by {blocked.map(link)}</p>}
+      {back && (
+        <p className="warning">
+          Returned for corrections · waiting for {back.to.worker ?? "a worker"} to claim it
+        </p>
+      )}
       {item.resources && (
         <p>
           Writes · {item.resources.length ? item.resources.join(", ") : "nothing"}
@@ -343,6 +350,23 @@ export function Inspector({
             </button>
             <button type="button" disabled={!note.trim()} onClick={() => record("review")}>
               Review
+            </button>
+          </>
+        )}
+        {item.stage === "Review" && (
+          <>
+            <button type="button" disabled={!note.trim()} onClick={() => record("return")}>
+              Return for corrections
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const reason = note.trim();
+                if (await send({ type: "close", id, ...(reason ? { note: reason } : {}) }))
+                  setNote("");
+              }}
+            >
+              Accept as Done
             </button>
           </>
         )}

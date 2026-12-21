@@ -199,10 +199,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 20)
+    if (typeof initial === "number" && initial >= 1 && initial < 21)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 20)
+    if (typeof initial !== "number" || initial < 13 || initial > 21)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -213,7 +213,16 @@ export async function openCatalog(path: string, platform: string = process.platf
           JSON.parse(String(db.prepare("SELECT record FROM definitions WHERE id=1").get()?.record)),
         );
         db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(prefs));
-      } else if (v !== 14 && v !== 15 && v !== 16 && v !== 17 && v !== 18 && v !== 19 && v !== 20)
+      } else if (
+        v !== 14 &&
+        v !== 15 &&
+        v !== 16 &&
+        v !== 17 &&
+        v !== 18 &&
+        v !== 19 &&
+        v !== 20 &&
+        v !== 21
+      )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
         // Schema 15: prefixes for existing projects in creation order (ADR 0029).
@@ -237,7 +246,9 @@ export async function openCatalog(path: string, platform: string = process.platf
       // Schema 20 adds resources on items, a reservation released by hand, and
       // the unreserve and scope events (B72, ADR 0047). No table changes, for
       // the same reason. Older items declare nothing and reserve nothing.
-      if (v !== 20) db.exec("PRAGMA user_version=20");
+      // Schema 21 adds the return and close events (B73). No table changes, for
+      // the same reason.
+      if (v !== 21) db.exec("PRAGMA user_version=21");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
