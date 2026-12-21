@@ -48,6 +48,8 @@ function save(file: string, value: unknown) {
 export type ContextOptions = {
   profile: string;
   home: string;
+  /** The default folder's name in the home folder; a named profile gets its own (ADR 0045). */
+  name?: string;
   projects(): Project[];
   /** Priority IDs, highest first, for the Next up order. */
   priorities?(): string[];
@@ -78,7 +80,7 @@ export function contextFolder(o: ContextOptions) {
   const manifestPath = join(o.profile, "context-manifest-v1.json");
   const fallback: ContextSettings = {
     enabled: false,
-    folder: join(o.home, "Project Hub"),
+    folder: join(o.home, o.name ?? "Project Hub"),
     excluded: [],
   };
   let settings = o.readOnly ? fallback : read(settingsFile, contextSettings, fallback);

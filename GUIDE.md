@@ -31,12 +31,14 @@ The checkout has its own lockfile and scripts. The separate onboarding fixture i
 |---|---|
 | pnpm dev | Browser mode with Vite hot reload |
 | pnpm build | Bundle web, preload, desktop main and Node reader into dist |
-| pnpm desktop | Build and launch Electron on a graphical host. Uses a real user profile with an initially empty catalog |
+| pnpm desktop | Build and launch Electron on a graphical host. Opens the same catalog as the installed app unless you name a profile, as below |
 | pnpm service | After build, print one in-memory v2 snapshot. For persistence use `node dist/service.cjs path/to/new.sqlite` under an existing writable directory |
 | pnpm test | Vitest with temporary SQLite files and synthetic inputs |
 | pnpm e2e | Playwright starts Vite and runs browser scenarios. Screenshot in test-results/portfolio.png |
 | pnpm check | Biome TypeScript checks, TypeScript compiler, Vitest, production build and Playwright |
 | pnpm exec biome check --write . | Apply formatting and safe fixes to configured TypeScript sources |
+
+**Try a branch without touching your catalog.** Add a profile name: `pnpm desktop --profile=preview`, or set `PROJECT_HUB_PROFILE=preview` first. Hub then keeps everything in a separate `Project Hub (preview)` folder and says so in the window title, and it can run beside the installed app. Connect agents to it separately. Leave Claude Code approvals and Named launches off unless you are testing them. Do not install a branch build: it replaces the installed app. Delete the preview folder to start over. See [ADR 0045](docs/adr/0045-named-profiles.md).
 
 If /usr/bin/chromium is absent install the browser with `pnpm exec playwright install chromium`. On a bare Linux runner use `pnpm exec playwright install --with-deps chromium` with appropriate system privileges. After building, run `pnpm exec electron . --smoke` or on headless Linux `pnpm exec electron . --ozone-platform=headless --smoke`. Exit 0 requires the local empty view via IPC with creation, editing and history through IPC and no renderer require. Smoke also checks the child runtime against a present and an absent temporary file. A nested sandbox may prevent Chromium startup. Use a sandbox-capable host, keep Chromium protections enabled.
 

@@ -28,6 +28,50 @@ Project Hub identifies the data source at the top of the page. Demo workspace st
 
 Use headings, labeled search, pressed states, text alongside status colors, visible focus and native modal behavior. Keep the title readable without artwork. Narrow layouts collapse to one column. Test at 360 CSS pixels and Windows high DPI. Check keyboard order and screen reader announcements manually before release.
 
+## Owner workflow screens
+
+Agreed with the owner on 20 December 2026 from a clickable mockup (B56, [ADR 0044](docs/adr/0044-owner-workflow.md)). Not built. B58 builds the shell on data that exists today; later backlog rows fill in requirements, requests and images. The test for every screen: after days away, one glance shows what needs the owner, what is moving and what landed.
+
+**Navigation.** The header holds Now, Projects, search (Ctrl K or Cmd K), a count of agents working that opens Moving, and Settings. There is no sidebar; the palette switches projects. Settings, editors and confirmations stay dialogs. Back, Escape and focus return work as in the shipped shell.
+
+**Now** is the home screen. A line under the title sums up the situation: how many things need the owner, how many agents are working and any lapsed claim, and how many requirements landed this week.
+
+- **Needs you** lists Decide, Verify, Approve and Triage items across projects, with a filter for each kind and a count on it. Each row shows the kind, the question or title, key, project, one line of context, who raised it and how long ago. Verify rows show small before and after thumbnails. A row opens its request page. The inbox keys stay: j and k move, Enter opens.
+- **Landed this week** lists requirements verified in the last seven days and who verified them.
+- **Agents** counts work by state (working, waiting on you, quiet, claim lapsed) and holds Pause all agents. Access, sessions and sources move to Settings.
+- **Moving** is a table of the owner's issues that agents hold: the work, project, agent and session, agent tasks done out of total, when the agent was last heard from, and a state in words. Amber marks only Waiting on you.
+- **Projects** is a table of open projects: name with key, category and status; requirements verified out of total; how many items need the owner; agents; and the next item, or the revisit date for a paused project. Filters for Open and Completed, and New project. The Projects link in the header goes here.
+
+**Project page** is one scrolling page instead of tabs.
+
+- A breadcrumb back to Now, then the title, key, status, the review setting as a button, and Report bug, Add idea and Add requirement. The brief sits under the title.
+- An amber strip lists what needs the owner in this project, each a link.
+- **Requirements** shows each capability as a row of requirement chips. A chip shows the key, the status in words and the title; a dropped one is struck through and a proposed one has a dashed border. A summary line counts each status. Choosing a chip fills the detail panel beside it: statement, acceptance criteria marked met or not, the work that delivers it with each stage, how it was verified, and Open Verify for a delivered requirement or Accept and Drop for a proposed one. Until B62, rows are areas and show their open work.
+- **In work** lists the owner's issues in progress with the requirement each delivers, the agent, last heard, agent tasks as a bar and a count, and a state. Show agent work reveals each issue's agent tasks with who made them and their stage. It is off by default.
+- **Up next**, **Triage** (Accept, Merge, Park and Drop for a bug; Accept, Edit and Drop for a proposed requirement) and **Ideas** sit side by side.
+- Links at the bottom open Docs, All work (today's board, roadmap, table and hierarchy), History, and Details and locations.
+
+**Verify request** shows the kind, title, key, the requirement it delivers, who raised it, when, and the owner's estimated time. The evidence panel compares before and after images with a slider or side by side, says where the images came from and when Hub removes them, and offers Keep images. Other evidence lists test results, pull request checks read from GitHub with their age, skipped checks and remaining risk. A side panel lists what changed, how to test, what to expect and where the build is. The answer is Pass, Pass with follow-ups (one follow-up per line) or Fail (what went wrong, plus a photo or screenshot). A confirmation names what happens next, and a banner reports it with Undo and a link back to Now.
+
+**Decide request** shows the question, key, project, who raised it, when, and what it blocks. It explains why the owner is needed, then lists the options as large choices, each with the case for and against and the effort. The agent's recommendation is labelled but not selected. A line says what happens if the owner does not answer. The answer panel takes an optional reason, saved with the decision, and offers Answer and unblock or Ask a question back. A banner names the decision's key, with Undo and a link back to Now. Earlier decisions and the related requirement are listed alongside.
+
+**Where today's screens go.**
+
+| Today | In the agreed design |
+|---|---|
+| Portfolio grid, card densities, status board, built-in and saved views, filter menus | The Projects table on Now, with search and Open or Completed |
+| Sidebar | Removed. The palette switches projects |
+| Inbox page | Needs you on Now |
+| Agents: Control room | Moving and Agents on Now |
+| Agents: Access, Sessions, Sources | Settings |
+| Issues across projects | All work, from Projects or the palette |
+| Project tabs: Focus, Plan, Work, Knowledge, Tools & runs, Details | One project page, with All work, Docs and Details as links |
+| Revisit queue | Revisit dates in the Projects table |
+| Discover, watched folders | Settings |
+| Ideas page, Workflows, Tools & runs, Evaluation, Team, Draft a brief | A More menu until the owner decides to keep or remove each |
+
+The rules of the shipped shell still hold: amber only for something waiting on a person, text alongside every colour, visible focus, native confirmations for gated actions, inert rendering of agent text, and a one-column layout at 360 pixels.
+
 ## Planned work
 
 | Surface | Primary action | Recovery |

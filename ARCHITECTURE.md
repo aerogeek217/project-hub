@@ -8,7 +8,7 @@ Electron renderer → isolated preload → main process → core list and save �
 Node service (one request per process) ────────────────↗
 ```
 
-The workspace has one root dependency graph and build. apps/web owns rendering and local filters. apps/desktop owns the window, sender checks and user data path. apps/service owns argument and stdout handling. packages/contracts defines strict Zod messages. packages/core owns queries and ports. packages/sqlite implements storage. The root build bundles the Node entry points and an inspection worker as CommonJS for sandboxed preload compatibility. The renderer is a relative-path Vite build. No dev server ships with desktop.
+The workspace has one root dependency graph and build. apps/web owns rendering and local filters. apps/desktop owns the window, sender checks and user data path, including named profiles for preview builds (ADR 0045). apps/service owns argument and stdout handling. packages/contracts defines strict Zod messages. packages/core owns queries and ports. packages/sqlite implements storage. The root build bundles the Node entry points and an inspection worker as CommonJS for sandboxed preload compatibility. The renderer is a relative-path Vite build. No dev server ships with desktop.
 
 Only composition roots import adapters. Core may depend on contracts, never on Electron, host paths or provider SDKs. The browser reads fixtures only in HTTP development without a bridge. The production file page fails closed if preload fails. No server listens for remote calls. See [API](API_SPEC.md) and [storage](DATA_MODEL.md).
 
