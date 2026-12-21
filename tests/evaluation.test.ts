@@ -1,13 +1,16 @@
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,7 +32,7 @@ import {
   removesAt,
   retentionOf,
 } from "../packages/core/evaluation";
-import { readEvaluationImage } from "../packages/platform/evaluation";
+import { readEvaluationImage, sweepEvaluationImages } from "../packages/platform/evaluation";
 
 /* B61: images are built in memory or decoded from the small samples below. The reader's tests write
    them to synthetic folders under the system temp folder only. */
@@ -682,3 +685,247 @@ test("a missing _hub, project folder or file is gone; a folder named like an ima
   writeFileSync(file, "not a folder");
   expect(await readEvaluationImage(file, "PS", "shot.png")).toEqual(refused);
 });
+
+/** A clock `days` ahead, to age files without touching their times. */
+const later = (days: number) => () => Date.now() + days * day;
+const untouched = { removed: [], folders: [], left: [], limited: false };
+const lefts = (swept: { left: { path: string; reason: string }[] }) =>
+  swept.left.map((l) => `${l.path} ${l.reason}`).sort();
+
+test("with no requests, cleanup removes images unchanged for 7 days and keeps newer ones", async () => {
+  const root = hub();
+  put(root, "PS/old.png", png());
+  const newer = put(root, "PS/newer.png", png());
+  const backdated = put(root, "PS/backdated.png", png());
+  // A modification time in the future keeps an image; one in the past cannot hurry a file that
+  // just arrived, since the time it changed status counts too.
+  const future = new Date(Date.now() + 5 * day);
+  utimesSync(newer, future, future);
+  const past = new Date(Date.now() - 30 * day);
+  utimesSync(backdated, past, past);
+  expect(await sweepEvaluationImages(root, { now: later(6) })).toEqual({
+    state: "swept",
+    ...untouched,
+  });
+  const swept = await sweepEvaluationImages(root, { now: later(8) });
+  expect(swept).toEqual({
+    state: "swept",
+    ...untouched,
+    removed: ["PS/backdated.png", "PS/old.png"],
+  });
+  expect(existsSync(newer)).toBe(true);
+  expect(existsSync(join(root, "PS", "old.png"))).toBe(false);
+});
+
+test("an open request keeps an image; a resolved one lets it go 7 days after the answer", async () => {
+  const root = hub();
+  put(root, "PS/asked.png", png());
+  put(root, "PS/answered.png", png());
+  const references = [
+    { key: "PS", name: "asked.png" },
+    { key: "PS", name: "answered.png", resolvedAt: Date.now() + 2 * day },
+  ];
+  expect((await sweepEvaluationImages(root, { references, now: later(8) })).removed).toEqual([]);
+  expect((await sweepEvaluationImages(root, { references, now: later(10) })).removed).toEqual([
+    "PS/answered.png",
+  ]);
+  expect((await sweepEvaluationImages(root, { references, now: later(365) })).removed).toEqual([]);
+  expect(existsSync(join(root, "PS", "asked.png"))).toBe(true);
+});
+
+test("cleanup never deletes through a project folder that is a link", async () => {
+  const outside = temp();
+  const old = put(outside, "old.png", png());
+  const root = join(temp(), "_hub");
+  mkdirSync(root);
+  symlinkSync(outside, join(root, "PS"), "dir");
+  const swept = await sweepEvaluationImages(root, { now: later(30) });
+  expect(swept).toEqual({ state: "swept", ...untouched, left: [{ path: "PS", reason: "link" }] });
+  expect(existsSync(old)).toBe(true);
+  expect(lstatSync(join(root, "PS")).isSymbolicLink()).toBe(true);
+});
+
+test("cleanup refuses a _hub that is a link and touches nothing", async () => {
+  const outside = temp();
+  const old = put(outside, "PS/old.png", png());
+  mkdirSync(join(outside, "OS"));
+  const root = join(temp(), "_hub");
+  symlinkSync(outside, root, "dir");
+  expect(await sweepEvaluationImages(root, { now: later(30) })).toEqual({
+    state: "refused",
+    ...untouched,
+  });
+  expect(existsSync(old)).toBe(true);
+  expect(existsSync(join(outside, "OS"))).toBe(true);
+  expect(lstatSync(root).isSymbolicLink()).toBe(true);
+});
+
+test("cleanup leaves links, hard links, FIFOs, subfolders, hidden files and odd names, and deletes only plain image files", async () => {
+  const outside = temp();
+  const secret = put(outside, "secret.png", png());
+  const root = hub();
+  put(root, "PS/old.png", png());
+  symlinkSync(secret, join(root, "PS", "link.png"), "file");
+  linkSync(secret, join(root, "PS", "hard.png"));
+  mkdirSync(join(root, "PS", "folder.png"));
+  const kept = [
+    put(root, "PS/sub/old.png", png()),
+    put(root, "PS/.hidden.png", png()),
+    put(root, "PS/notes.txt", "notes"),
+    put(root, "PS/evil\u202Egnp.png", png()),
+    put(root, "stray.png", png()),
+    put(root, "misc/old.png", png()),
+    put(root, ".cache/old.png", png()),
+  ];
+  const expected = [
+    "PS/evil\uFFFDgnp.png name",
+    "PS/folder.png not-plain",
+    "PS/hard.png not-plain",
+    "PS/link.png link",
+    "PS/notes.txt name",
+    "PS/sub name",
+    "misc name",
+    "stray.png name",
+  ];
+  // Windows cannot create these names or FIFOs, so they are made elsewhere only.
+  if (process.platform !== "win32") {
+    execFileSync("mkfifo", [join(root, "PS", "pipe.png")]);
+    kept.push(put(root, "PS/bell\u0007.png", png()), put(root, "PS/CON.png", png()));
+    expected.push("PS/bell\uFFFD.png name", "PS/CON.png name", "PS/pipe.png not-plain");
+  }
+  const swept = await sweepEvaluationImages(root, { now: later(30) });
+  expect(swept.removed).toEqual(["PS/old.png"]);
+  expect(lefts(swept)).toEqual(expected.sort());
+  expect(swept.left.filter((l) => /[\p{Cc}\p{Cf}]/u.test(l.path))).toEqual([]);
+  for (const path of [
+    ...kept,
+    secret,
+    join(root, "PS", "hard.png"),
+    join(root, "PS", "folder.png"),
+  ])
+    expect(existsSync(path), path).toBe(true);
+  expect(lstatSync(join(root, "PS", "link.png")).isSymbolicLink()).toBe(true);
+});
+
+test("cleanup does nothing when _hub lies inside a linked project folder, or a linked project folder inside _hub", async () => {
+  const home = temp();
+  const root = join(home, "Project Hub", "_hub");
+  const old = put(root, "PS/old.png", png());
+  for (const avoid of [[home], [join(home, "Project Hub")], [root], [join(root, "PS")]])
+    expect(await sweepEvaluationImages(root, { avoid, now: later(30) })).toEqual({
+      state: "inside-project",
+      ...untouched,
+    });
+  // By its real path too: the same _hub reached through a link above it.
+  const alias = join(temp(), "alias");
+  symlinkSync(home, alias, "dir");
+  const through = join(alias, "Project Hub", "_hub");
+  expect(
+    await sweepEvaluationImages(through, { avoid: [join(home, "Project Hub")], now: later(30) }),
+  ).toMatchObject({ state: "inside-project" });
+  expect(existsSync(old)).toBe(true);
+  // A linked folder elsewhere does not stop it.
+  expect((await sweepEvaluationImages(root, { avoid: [temp()], now: later(30) })).removed).toEqual([
+    "PS/old.png",
+  ]);
+});
+
+test("an invalid root throws: a folder not named _hub is never swept", async () => {
+  const base = temp();
+  const old = put(base, "hub/PS/old.png", png());
+  mkdirSync(join(base, "_hub"));
+  for (const bad of [
+    "_hub",
+    "relative/_hub",
+    join(base, "hub"),
+    join(base, "hub", "PS"),
+    `${base}/x/../_hub`,
+    `${join(base, "_hub")}/`,
+  ])
+    await expect(sweepEvaluationImages(bad, { now: later(30) }), bad).rejects.toThrow();
+  expect(existsSync(old)).toBe(true);
+});
+
+test("a missing _hub is reported and nothing is created", async () => {
+  const base = temp();
+  for (const root of [join(base, "_hub"), join(base, "Project Hub", "_hub")]) {
+    expect(await sweepEvaluationImages(root, { now: later(30) })).toEqual({
+      state: "missing",
+      ...untouched,
+    });
+    expect(existsSync(root)).toBe(false);
+  }
+  expect(existsSync(join(base, "Project Hub"))).toBe(false);
+});
+
+test("a project folder goes only after an hour empty, and _hub itself never goes", async () => {
+  const root = hub();
+  put(root, "OS/.DS_Store", "");
+  mkdirSync(join(root, "misc"));
+  const minutes = (n: number) => () => Date.now() + n * 60_000;
+  expect((await sweepEvaluationImages(root, { now: minutes(30) })).folders).toEqual([]);
+  expect(existsSync(join(root, "PS"))).toBe(true);
+  expect((await sweepEvaluationImages(root, { now: minutes(120) })).folders).toEqual(["PS"]);
+  expect(existsSync(join(root, "PS"))).toBe(false);
+  // A hidden file keeps its folder, and a folder not named for a project is never removed.
+  expect(existsSync(join(root, "OS"))).toBe(true);
+  expect(existsSync(join(root, "misc"))).toBe(true);
+  rmSync(join(root, "OS"), { recursive: true });
+  rmSync(join(root, "misc"), { recursive: true });
+  expect(await sweepEvaluationImages(root, { now: later(365) })).toEqual({
+    state: "swept",
+    ...untouched,
+  });
+  expect(existsSync(root)).toBe(true);
+});
+
+test("listings are capped and the result says so", async () => {
+  const files = hub();
+  for (let i = 0; i < 5; i++) put(files, `PS/old${i}.png`, png());
+  const capped = await sweepEvaluationImages(files, { now: later(8), limits: { entries: 3 } });
+  expect(capped.limited).toBe(true);
+  expect(capped.removed).toHaveLength(3);
+  expect(capped.folders).toEqual([]);
+  const folders = hub();
+  for (const key of ["AB", "CD"]) mkdirSync(join(folders, key));
+  const few = await sweepEvaluationImages(folders, { now: later(8), limits: { folders: 2 } });
+  expect(few.limited).toBe(true);
+  expect(few.folders).toHaveLength(2);
+  const odd = hub();
+  for (let i = 0; i < 5; i++) put(odd, `PS/note${i}.txt`, "note");
+  const left = await sweepEvaluationImages(odd, { now: later(8), limits: { left: 2 } });
+  expect(left.left).toHaveLength(2);
+  expect(left.limited).toBe(false);
+});
+
+test("one project's request does not protect another project's image", async () => {
+  const root = hub();
+  put(root, "PS/shot.png", png());
+  put(root, "OS/shot.png", png());
+  put(root, "project-ab12cd34/Shot.PNG", png());
+  const references = [
+    { key: "OS", name: "shot.png" },
+    { key: "PROJECT-AB12CD34", name: "shot.png" },
+  ];
+  const swept = await sweepEvaluationImages(root, { references, now: later(8) });
+  expect(swept.removed).toEqual(["PS/shot.png"]);
+  expect(existsSync(join(root, "OS", "shot.png"))).toBe(true);
+  expect(existsSync(join(root, "project-ab12cd34", "Shot.PNG"))).toBe(true);
+});
+
+// Junctions exist only on Windows. Elsewhere Node makes a plain symlink for
+// "junction", which the link test above already covers, so this runs on Windows only.
+test.runIf(process.platform === "win32")(
+  "a junction as a project folder is left alone (Windows only)",
+  async () => {
+    const outside = temp();
+    const old = put(outside, "old.png", png());
+    const root = join(temp(), "_hub");
+    mkdirSync(root);
+    symlinkSync(outside, join(root, "PS"), "junction");
+    const swept = await sweepEvaluationImages(root, { now: later(30) });
+    expect(swept.left).toEqual([{ path: "PS", reason: "link" }]);
+    expect(swept.removed).toEqual([]);
+    expect(existsSync(old)).toBe(true);
+  },
+);

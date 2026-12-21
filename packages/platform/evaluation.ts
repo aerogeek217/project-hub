@@ -1,4 +1,5 @@
-import { lstat } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { lstat, realpath, rmdir, unlink } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import {
   type EvaluationLimits,
@@ -6,14 +7,24 @@ import {
   type ImageProblem,
   type ImageType,
 } from "../contracts/evaluation";
-import { hubFolderRule, imageHeader, imageNameRule } from "../core/evaluation";
-import { fileKey, plainFile, Refused, readStart, same } from "./docs";
+import {
+  evaluationSweep,
+  type HubFile,
+  hubFolderRule,
+  type ImageReference,
+  imageHeader,
+  imageNameRule,
+  retentionOf,
+} from "../core/evaluation";
+import { overlaps } from "../core/paths";
+import { fileKey, listing, plainFile, Refused, readStart, same } from "./docs";
 import { validatePath } from "./locations";
 
 /**
  * Reads evaluation images from `_hub` (ADR 0044, B61), with the docs reader's
- * link-refusing checks. Read-only: nothing here creates, writes, renames or
- * deletes. `_hub`, the project's folder and the file are checked with lstat;
+ * link-refusing checks, and cleans `_hub` up. The reader creates, writes,
+ * renames and deletes nothing; the cleanup only deletes, only inside `_hub`.
+ * `_hub`, the project's folder and the file are checked with lstat;
  * links, special files, hard links and other devices are refused; the file
  * opens without following links and must be the plain file that was checked;
  * and both folders are checked again after the read. The type and size come
@@ -82,4 +93,164 @@ export async function readEvaluationImage(
     if (error instanceof Refused || code === "ELOOP") return { problem: "refused" };
     return { problem: code === "ENOENT" || code === "ENOTDIR" ? "gone" : "unreadable" };
   }
+}
+
+export type SweepLeft = {
+  /** Inside `_hub`, `/`-separated, with control and direction characters made visible. */
+  path: string;
+  reason: "link" | "not-plain" | "name" | "other-device" | "changed";
+};
+export type SweepResult = {
+  state: "swept" | "missing" | "refused" | "inside-project";
+  /** Images deleted, as `KEY/name`. */
+  removed: string[];
+  /** Empty project folders removed. */
+  folders: string[];
+  /** What cleanup left alone and why, at most `left` of them. Hidden names are left quietly. */
+  left: SweepLeft[];
+  /** A listing reached its cap, so some entries were not looked at. */
+  limited: boolean;
+};
+
+/** When a file last changed: its modification or status change, whichever is later. */
+const changedAt = (info: BigIntStats) => Math.max(Number(info.mtimeMs), Number(info.ctimeMs));
+const visible = (path: string) => path.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "\uFFFD");
+const look = (path: string) => lstat(path, { bigint: true }).catch(() => undefined);
+const absent = (error: unknown) => {
+  const code = (error as NodeJS.ErrnoException)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
+/**
+ * Deletes evaluation images whose time is up (`evaluationSweep`), only inside
+ * `_hub`, so S03 holds. It deletes plain, single-link files with an image name
+ * directly inside a project's folder, and a project's folder once it has been
+ * empty for `emptyFolderMs`. It never deletes `_hub`, a link or what it
+ * points to, a hidden or oddly named entry, or anything below a project's
+ * folder, and does nothing while `_hub` and a linked project folder (`avoid`)
+ * lie inside one another. Each deletion checks both folders and the file
+ * again just before it. Creates nothing, not even a missing `_hub`.
+ */
+export async function sweepEvaluationImages(
+  root: string,
+  options: {
+    /** Images requests name; none until B60. */
+    references?: readonly ImageReference[];
+    /** Linked project folders, which `_hub` must not overlap. */
+    avoid?: readonly string[];
+    now?: () => number;
+    limits?: Partial<EvaluationLimits>;
+  } = {},
+): Promise<SweepResult> {
+  const limits = { ...evaluationLimits, ...options.limits };
+  checkHubRoot(root);
+  const now = (options.now ?? Date.now)();
+  const rule = retentionOf(limits);
+  const references = options.references ?? [];
+  const result: SweepResult = {
+    state: "swept",
+    removed: [],
+    folders: [],
+    left: [],
+    limited: false,
+  };
+  const leave = (path: string, reason: SweepLeft["reason"]) => {
+    if (result.left.length < limits.left) result.left.push({ path: visible(path), reason });
+  };
+  let top: BigIntStats;
+  try {
+    top = await lstat(root, { bigint: true });
+  } catch (error) {
+    if (absent(error)) return { ...result, state: "missing" };
+    throw error;
+  }
+  if (top.isSymbolicLink() || !top.isDirectory()) return { ...result, state: "refused" };
+  const real = await realpath(root);
+  const platform = process.platform;
+  if (
+    (options.avoid ?? []).some(
+      (path) => overlaps(root, path, platform) || overlaps(real, path, platform),
+    )
+  )
+    return { ...result, state: "inside-project" };
+
+  const sweepFolder = async (folder: string) => {
+    const dir = join(root, folder);
+    const info = await look(dir);
+    if (!info) return;
+    if (info.isSymbolicLink()) return leave(folder, "link");
+    if (!info.isDirectory()) return leave(folder, "not-plain");
+    if (info.dev !== top.dev) return leave(folder, "other-device");
+    const chain = [fileKey(top), fileKey(info)];
+    const { entries, more } = await listing(dir, limits.entries);
+    if (more) result.limited = true;
+    const files: (HubFile & { info: BigIntStats })[] = [];
+    for (const { name, kind } of entries) {
+      const path = `${folder}/${name}`;
+      if (name.startsWith(".")) continue;
+      if (!imageNameRule(name, limits)) leave(path, "name");
+      else if (kind === "link") leave(path, "link");
+      else if (kind !== "file") leave(path, "not-plain");
+      else {
+        const file = await look(join(dir, name));
+        if (!file) continue;
+        if (file.isSymbolicLink()) leave(path, "link");
+        else if (!file.isFile() || file.nlink !== 1n) leave(path, "not-plain");
+        else if (file.dev !== top.dev) leave(path, "other-device");
+        else files.push({ key: folder, name, changedAt: changedAt(file), info: file });
+      }
+    }
+    let removed = 0;
+    for (const file of evaluationSweep(files, references, now, rule).remove) {
+      const path = join(dir, file.name);
+      const again = await look(path);
+      if (!again) continue;
+      if (
+        !(await same(root, [folder], chain)) ||
+        again.isSymbolicLink() ||
+        !again.isFile() ||
+        again.nlink !== 1n ||
+        fileKey(again) !== fileKey(file.info) ||
+        changedAt(again) !== file.changedAt
+      ) {
+        leave(`${folder}/${file.name}`, "changed");
+        continue;
+      }
+      try {
+        await unlink(path);
+      } catch {
+        continue;
+      }
+      result.removed.push(`${folder}/${file.name}`);
+      removed++;
+    }
+    // Empty now, or since the listing: removing files changes the folder, so it goes an hour later.
+    if (more || entries.length !== removed) return;
+    const again = await look(dir);
+    if (!again || fileKey(again) !== chain[1] || now - changedAt(again) < limits.emptyFolderMs)
+      return;
+    if (!(await same(root, [folder], chain))) return;
+    try {
+      await rmdir(dir);
+      result.folders.push(folder);
+    } catch {
+      // Not empty after all, or already gone: left for the next cleanup.
+    }
+  };
+
+  const { entries, more } = await listing(root, limits.folders);
+  result.limited = more;
+  for (const { name, kind } of entries) {
+    if (name.startsWith(".")) continue;
+    if (!hubFolderRule(name)) leave(name, "name");
+    else if (kind === "link") leave(name, "link");
+    else if (kind !== "folder") leave(name, "not-plain");
+    else
+      try {
+        await sweepFolder(name);
+      } catch {
+        // A folder that cannot be listed is left for the next cleanup.
+      }
+  }
+  return result;
 }
