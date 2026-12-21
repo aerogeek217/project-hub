@@ -9,6 +9,7 @@ import {
   pullNumber,
   type SavedPull,
   type SavedPulls,
+  unseen,
 } from "../contracts/pulls";
 import type { Item } from "../contracts/work";
 import { cached } from "./discovery";
@@ -30,21 +31,34 @@ export function linkedRepo(p: Project) {
 /** GitHub's names ignore case. `repoName` allows ASCII only, so no other letter folds into one. */
 export const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** Controls, format and tag characters, and every character that draws nothing. */
-const hidden = /[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]|[\u{E0000}-\u{E007F}]/gu;
-/** GitHub's text as one plain line with nothing hidden in it, at most `max` characters. */
+const hidden = new RegExp(unseen.source, "gu");
+const piled = new RegExp(`(\\p{M}{${pullLimits.marks}})\\p{M}+`, "gu");
+/**
+ * Someone else's text as one plain line, at most `max` characters: nothing
+ * hidden in it, few marks on any one character, and none at the start, where
+ * it would land on what stands before the text.
+ */
 export function plainLine(text: string, max: number) {
-  const line = text.replace(/\s/gu, " ").replace(hidden, "").replace(/ {2,}/g, " ").trim();
+  const line = text
+    .replace(/\s/gu, " ")
+    .replace(hidden, "")
+    .replace(/ {2,}/g, " ")
+    .replace(piled, "$1")
+    .replace(/^[\p{M} ]+/u, "")
+    .trimEnd();
   return line.length > max ? `${clip(line, max - 1)}…` : line;
 }
 
 /**
- * A full pull request address as text. The number must end there: 41x, 41%20
- * and 4.1 are malformed, while 41/files and 41#issuecomment-1 are not. Nothing
- * that could make it part of a longer address may come before it.
+ * A full pull request address as text. The number must end there: 41x, 41%20,
+ * 41,000 and 4.1 are malformed, while 41/files, 41#issuecomment-1 and 41:done
+ * are not, and a comma can join two addresses. It can't start in the middle of
+ * a word, a path or a query, though a label of its own may stand before it, as
+ * in PR=. After a colon, a comma or a bracket it counts even inside a longer
+ * address, which does no harm: the number is all that is taken.
  */
 const address =
-  /(?<![\p{L}\p{N}/=@.%&?#+-])https:\/\/github\.com\/([A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100})\/pull\/([1-9][0-9]{0,8})(?![\p{L}\p{N}\p{M}\p{Cf}%@=&+-])(?![._,:~][\p{L}\p{N}])/gu;
+  /(?:(?<![\p{L}\p{N}/=@.%&?#+-])|(?<=(?<![^\s([<"'`])[\p{L}\p{N}_-]{1,40}=))https:\/\/github\.com\/([A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100})\/pull\/([1-9][0-9]{0,8})(?![\p{L}\p{N}\p{M}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800%@=&+-])(?![._~]+[\p{L}\p{N}]|[,:]\p{N})/gu;
 /**
  * Pull requests a text links. Only the number of one in `repo` is taken, so
  * agent text never chooses where Hub connects. `elsewhere` says that it links
@@ -160,6 +174,7 @@ const runsAnswer = z.object({
 });
 const statusAnswer = z.object({
   sha: z.string(),
+  state: z.string(),
   total_count: total,
   statuses: z.object({ context: z.string(), state: z.string() }).array(),
 });
@@ -186,7 +201,8 @@ const ended = new Map<string, How>([
  * A commit's check runs and commit statuses, from GitHub's two answers. Leave
  * one out when it was not read: the summary is then partial, or undefined when
  * neither was. With no statuses GitHub calls a commit pending, so they are
- * counted here one by one instead.
+ * counted here one by one instead. When GitHub's own word for them all does not
+ * fit what it lists, something is missing, and the summary is partial.
  */
 export function readChecks(
   sha: string,
@@ -211,11 +227,18 @@ export function readChecks(
     ...(runs?.check_runs ?? []).map((run) => ({ name: run.name, said: saidBy(run) })),
     ...(status?.statuses ?? []).map((s) => ({ name: s.context, said: s.state })),
   ];
+  const states = status?.statuses.map((s) => s.state) ?? [];
+  const fits =
+    status?.state === "success" ||
+    (status?.state === "pending"
+      ? !states.length || states.includes("pending")
+      : status?.state === "failure" && states.some((state) => ended.has(state)));
   const sum = { passed: 0, skipped: 0, neutral: 0, running: 0, failed: 0 };
   const failing = new Map<string, PullChecks["failing"][number]>();
   let partial =
     !runs ||
     !status ||
+    !fits ||
     runs.total_count > runs.check_runs.length ||
     status.total_count > status.statuses.length;
   for (const { name, said } of each) {
@@ -249,20 +272,23 @@ export function checkVerdict(checks: PullChecks | undefined) {
   return checks.skipped || checks.neutral ? "idle" : "none";
 }
 /**
- * The checks in words. `failing` are GitHub's names, which the window shows one
- * by one, isolated, so none can run into Hub's own words.
+ * The checks in words. In `failing`, `name` is GitHub's and `how` is Hub's. The
+ * window sets them apart and isolates each name, so none passes for Hub's words.
  */
-export function checkWords(checks: PullChecks | undefined): { text: string; failing: string[] } {
+export function checkWords(checks: PullChecks | undefined): {
+  text: string;
+  failing: PullChecks["failing"];
+} {
   const verdict = checkVerdict(checks);
-  const say = (text: string, failing: string[] = []) => ({ text, failing });
+  const say = (text: string, failing: PullChecks["failing"] = []) => ({ text, failing });
   if (!checks || verdict === "unread") return say("Checks not read");
   if (verdict === "partial") return say("Some checks not read");
   if (verdict === "running") return say("Checks still running");
   if (verdict === "none") return say("No checks");
   if (verdict === "failed") {
     const some = checks.failing.some((f) => f.how === "failed");
-    const names = checks.failing.map((f) => (f.how === "failed" ? f.name : `${f.name}, ${f.how}`));
-    return say(`${some ? "Checks failed" : "Checks did not pass"} (${checks.failed})`, names);
+    const text = some ? "Checks failed" : "Checks did not pass";
+    return say(`${text} (${checks.failed})`, checks.failing);
   }
   const rest = [
     ...(checks.skipped ? [`${checks.skipped} skipped`] : []),
@@ -270,6 +296,19 @@ export function checkWords(checks: PullChecks | undefined): { text: string; fail
   ];
   const lead = verdict === "passed" ? `Checks passed (${checks.passed})` : "No check passed";
   return say([lead, ...rest].join(", "));
+}
+/**
+ * The same as one line of plain text, for a place that can't set names apart.
+ * Each name stands in quotation marks and holds none itself, so it can't end
+ * early and pass for Hub's words.
+ */
+export function checkLine(checks: PullChecks | undefined) {
+  const { text, failing } = checkWords(checks);
+  const names = failing.map(({ name, how }) => {
+    const quoted = `“${name.replace(/\p{Quotation_Mark}/gu, "'")}”`;
+    return how === "failed" ? quoted : `${quoted} ${how}`;
+  });
+  return names.length ? `${text}: ${names.join(", ")}` : text;
 }
 
 export const stateWords: Record<PullState, string> = {
@@ -369,9 +408,9 @@ export function pullRows(p: Project, itemIds: readonly string[], saved?: SavedPu
       : naming(new Set([id])).slice(0, 1);
     if (tied.some((pull) => pull.sha === candidate)) continue;
     // One closed before the review was sent can't have changed since: the review names another
-    // commit, such as the one merging made.
+    // commit, such as the one merging made. The two times come from two clocks.
     for (const pull of tied)
-      if (!(pull.closedAt && pull.closedAt <= d.at)) changed.add(pull.number);
+      if (!(pull.closedAt && pull.closedAt <= d.at + pullLimits.clockMs)) changed.add(pull.number);
   }
   for (const { number } of naming(asked)) if (!rows.has(number)) rows.set(number, { number });
   const missing = new Set(kept?.missing);

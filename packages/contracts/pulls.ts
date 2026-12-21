@@ -30,6 +30,8 @@ export const pullLimits = {
   author: 60,
   branch: 255,
   check: 100,
+  /** Marks kept on one character, so a pile of them can't cover other lines. */
+  marks: 4,
   /** Bytes read of one answer, once unpacked. */
   listBytes: 4 * 1024 * 1024,
   pullBytes: 1024 * 1024,
@@ -39,6 +41,10 @@ export const pullLimits = {
   readMs: 20_000,
   /** What was read this recently is not read again, except on Refresh. */
   freshMs: 2 * 60_000,
+  /** Later jobs can start after a merge. Checks read this long after it are taken as final. */
+  settleMs: 60 * 60_000,
+  /** How far this computer's clock may be from GitHub's. */
+  clockMs: 2 * 60_000,
   /** The shortest and longest wait after GitHub says its limit is reached. */
   minWaitMs: 60_000,
   maxWaitMs: 60 * 60_000,
@@ -52,13 +58,18 @@ export const pullNumber = z.int().min(1).max(999_999_999);
 const count = z.int().nonnegative();
 /** Milliseconds since 1970, by this computer's clock unless it says otherwise. */
 const time = z.int().nonnegative();
+/**
+ * What text from GitHub may not hold: controls and line breaks, format and tag
+ * characters, half of a surrogate pair, and every character that draws nothing.
+ */
+export const unseen = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 /** GitHub's text, already made plain: one line, nothing hidden in it. */
 const plain = (max: number) =>
   z
     .string()
     .min(1)
     .max(max)
-    .refine((s) => !/[\p{Cc}\p{Cf}]/u.test(s), "No control or format characters");
+    .refine((s) => !unseen.test(s), "No hidden characters or line breaks");
 
 /** How a check that did not pass ended. */
 export const failedHow = z.enum(["failed", "cancelled", "timed out", "needs action", "stale"]);

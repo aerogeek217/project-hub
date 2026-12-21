@@ -16,6 +16,7 @@ import {
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { recordRemote } from "../packages/core/discovery";
 import {
+  checkLine,
   checkVerdict,
   checkWords,
   itemNamer,
@@ -146,15 +147,24 @@ test("a link gives a number only when it names the linked repository in full", (
     `${link(41)}/files`,
     `${link(41)}#issuecomment-9`,
     `PR:${link(41)}`,
+    `PR=${link(41)}`,
+    `Built (pull-request=${link(41)})`,
+    `${link(41)}:done`,
+    `${link(41)}, then the notes`,
     // GitHub's names ignore case, and the number is all that is taken.
     link(41, "Demo/Sample"),
   ])
     expect(numbers(text), text).toEqual([41]);
+  expect(numbers(`${link(41)},${link(42)}`)).toEqual([41, 42]);
   for (const text of [
     "https://github.com.evil.invalid/demo/sample/pull/41",
     "https://github.com@evil.invalid/demo/sample/pull/41",
     "https://evil.invalid/https://github.com/demo/sample/pull/41",
     "https://evil.invalid/?to=https://github.com/demo/sample/pull/41",
+    "https://evil.invalid/?a=b&to=https://github.com/demo/sample/pull/41",
+    "https://evil.invalid/to=https://github.com/demo/sample/pull/41",
+    "?to=https://github.com/demo/sample/pull/41",
+    "=https://github.com/demo/sample/pull/41",
     "https://xn--gthub-n4a.com/demo/sample/pull/41",
     "https://gıthub.com/demo/sample/pull/41",
     "https://www.github.com/demo/sample/pull/41",
@@ -168,7 +178,12 @@ test("a link gives a number only when it names the linked repository in full", (
     "https://github.com/demo/sample/pull/41x",
     "https://github.com/demo/sample/pull/41%2F..%2F42",
     "https://github.com/demo/sample/pull/4.1",
+    "https://github.com/demo/sample/pull/41,000",
+    "https://github.com/demo/sample/pull/41:42",
+    "https://github.com/demo/sample/pull/41_2",
+    "https://github.com/demo/sample/pull/41__2",
     "https://github.com/demo/sample/pull/41\u200b2",
+    "https://github.com/demo/sample/pull/41\u28002",
     "https://github.com/demo/sample/pull/1234567890",
     "https://github.com/demo/sample/../other/pull/41",
     "https://github.com/demo/ſample/pull/41",
@@ -304,6 +319,37 @@ test("a pull request keeps only plain, short facts, and its description is dropp
   expect(plainLine("a\u200b \u2028 b", 9)).toBe("a b");
 });
 
+test("text that draws nothing, or piles marks on Hub's own, is cut down", () => {
+  // A blank braille cell looks like a space and is none.
+  expect(plainLine("a\u2800b \u2800", 99)).toBe("ab");
+  expect(plainLine("\u2800", 99)).toBe("");
+  const marks = "\u0301";
+  expect(plainLine(`e${marks.repeat(300)}f${marks}`, 200)).toBe(`e${marks.repeat(4)}f${marks}`);
+  // A hidden character does not start a new run, and no mark lands on what stands before the text.
+  expect(plainLine(`e${`${marks}\u200b`.repeat(9)}`, 200)).toBe(`e${marks.repeat(4)}`);
+  expect(plainLine(` ${marks} ${marks}ok`, 200)).toBe("ok");
+  // Words that need several marks on one letter are left alone.
+  for (const word of ["Tiê\u0301\u0323ng", "שָׁ֑לוֹם", "क्षि", "ที่"])
+    expect(plainLine(word, 99)).toBe(word);
+});
+
+test("a result holding hidden text is refused, whoever wrote it", () => {
+  const holds = (text: string) => savedPull.safeParse(pull(41, { title: text })).success;
+  expect(holds("Find 漢字 — “items” 😀")).toBe(true);
+  for (const bad of [
+    "a\nb",
+    "a\u202eb",
+    "a\u2028b",
+    "a\u2029b",
+    "\u3164",
+    "a\u2800b",
+    "a\u034fb",
+    "a\ud800b",
+    "a\u{E0002}b",
+  ])
+    expect(holds(bad), JSON.stringify(bad)).toBe(false);
+});
+
 test("a pull request of another or a private repository is refused, and an odd one is not read", () => {
   const names = itemNamer(bench().state.p);
   const read = (data: unknown) => readPull(data, repo, names, noon);
@@ -333,6 +379,11 @@ test("a fork naming a key matches nothing, nor does one whose repository is gone
 });
 
 const sha = shaOf(5);
+/** GitHub's overall state for these statuses, as documented. */
+const overall = (states: string[]) => {
+  if (states.some((state) => state === "failure" || state === "error")) return "failure";
+  return states.length && states.every((state) => state === "success") ? "success" : "pending";
+};
 const summary = (runs: ReturnType<typeof run>[], states: [string, string][] = [], more = {}) =>
   readChecks(
     sha,
@@ -340,7 +391,7 @@ const summary = (runs: ReturnType<typeof run>[], states: [string, string][] = []
       runs: { total_count: runs.length, check_runs: runs.map((r) => ({ ...r, head_sha: sha })) },
       status: {
         sha,
-        state: "pending",
+        state: overall(states.map(([, state]) => state)),
         total_count: states.length,
         statuses: states.map(([context, state]) => ({ context, state })),
       },
@@ -348,10 +399,7 @@ const summary = (runs: ReturnType<typeof run>[], states: [string, string][] = []
     },
     noon,
   );
-const told = (checks: PullChecks | undefined) => {
-  const { text, failing } = checkWords(checks);
-  return [text, ...failing].join(": ");
-};
+const told = checkLine;
 
 test("the checks read as passed only when every one is read, ended and passed", () => {
   expect(told(summary([run("a"), run("b")]))).toBe("Checks passed (2)");
@@ -376,16 +424,16 @@ test("the checks read as passed only when every one is read, ended and passed", 
     expect(checks).toMatchObject({ passed: 2, failed: 1, failing: [{ name: "verify", how }] });
   }
   expect(told(summary([...good, run("verify (windows-latest)", "failure")]))).toBe(
-    "Checks failed (1): verify (windows-latest)",
+    "Checks failed (1): “verify (windows-latest)”",
   );
   expect(told(summary([...good, run("verify", "timed_out")]))).toBe(
-    "Checks did not pass (1): verify, timed out",
+    "Checks did not pass (1): “verify” timed out",
   );
   for (const status of ["queued", "in_progress", "waiting", "requested", "pending", "expected"])
     expect(told(summary([...good, run("verify", null, status)]))).toBe("Checks still running");
   expect(told(summary(good, [["ci", "pending"]]))).toBe("Checks still running");
   for (const state of ["error", "failure"])
-    expect(told(summary(good, [["ci", state]]))).toBe("Checks failed (1): ci");
+    expect(told(summary(good, [["ci", state]]))).toBe("Checks failed (1): “ci”");
   // GitHub may add words of its own. One Hub does not know is not a pass.
   for (const odd of [
     run("verify", "splendid"),
@@ -399,21 +447,44 @@ test("the checks read as passed only when every one is read, ended and passed", 
 
 test("a list of checks that is cut off or half read never says passed", () => {
   const runs = { total_count: 101, check_runs: [{ ...run("a"), head_sha: sha }] };
-  const status = { sha, total_count: 0, statuses: [] };
+  const status = { sha, state: "pending", total_count: 0, statuses: [] };
   expect(told(readChecks(sha, { runs, status }, noon))).toBe("Some checks not read");
   const whole = { ...runs, total_count: 1 };
   expect(told(readChecks(sha, { runs: whole, status }, noon))).toBe("Checks passed (1)");
   expect(told(readChecks(sha, { runs: whole }, noon))).toBe("Some checks not read");
   expect(told(readChecks(sha, { status }, noon))).toBe("Some checks not read");
-  const over = { ...status, total_count: 150, statuses: [{ context: "ci", state: "success" }] };
+  const ci = { ...status, state: "success", statuses: [{ context: "ci", state: "success" }] };
+  const over = { ...ci, total_count: 150 };
   expect(told(readChecks(sha, { runs: whole, status: over }, noon))).toBe("Some checks not read");
+  // One still running doesn't hide that others were not read.
+  const going = { total_count: 101, check_runs: [{ ...run("a", null, "queued"), head_sha: sha }] };
+  expect(told(readChecks(sha, { runs: going, status }, noon))).toBe("Some checks not read");
   // Another commit's answer counts as none.
   expect(readChecks(shaOf(6), { runs: whole, status }, noon)).toBeUndefined();
   expect(readChecks(sha, {}, noon)).toBeUndefined();
   expect(readChecks(sha, { runs: "x", status: null }, noon)).toBeUndefined();
   // A failure is told even when the rest was not read.
   const bad = { total_count: 500, check_runs: [{ ...run("a", "failure"), head_sha: sha }] };
-  expect(told(readChecks(sha, { runs: bad }, noon))).toBe("Checks failed (1): a");
+  expect(told(readChecks(sha, { runs: bad }, noon))).toBe("Checks failed (1): “a”");
+});
+
+test("GitHub's overall state can take a pass away, and never gives one", () => {
+  const runs = { total_count: 1, check_runs: [{ ...run("a"), head_sha: sha }] };
+  const say = (state: string | undefined, ...states: string[]) => {
+    const statuses = states.map((one, i) => ({ context: `ci ${i}`, state: one }));
+    const status = { sha, state, total_count: statuses.length, statuses };
+    return told(readChecks(sha, { runs, status }, noon));
+  };
+  expect(say("pending")).toBe("Checks passed (1)");
+  expect(say("success", "success")).toBe("Checks passed (2)");
+  for (const state of ["failure", "error", "splendid", undefined]) {
+    expect(say(state), state).toBe("Some checks not read");
+    expect(say(state, "success"), state).toBe("Some checks not read");
+  }
+  expect(say("pending", "success")).toBe("Some checks not read");
+  // What is listed still counts, whatever the overall state says.
+  expect(say("success", "failure")).toBe("Checks failed (1): “ci 0”");
+  expect(say("success", "pending")).toBe("Checks still running");
 });
 
 test("failed checks are named, plain and few, and a check named to mislead stays a name", () => {
@@ -442,6 +513,19 @@ test("failed checks are named, plain and few, and a check named to mislead stays
     "No name",
   ]);
   expect(checkWords(odd).text).toBe("Checks failed (3)");
+  // The name and Hub's own word for how it ended stay apart, and one line quotes the name.
+  const pair = summary([run("verify, cancelled", "failure"), run("verify", "cancelled")]);
+  expect(checkWords(pair)).toEqual({
+    text: "Checks failed (2)",
+    failing: [
+      { name: "verify, cancelled", how: "failed" },
+      { name: "verify", how: "cancelled" },
+    ],
+  });
+  expect(checkLine(pair)).toBe("Checks failed (2): “verify, cancelled”, “verify” cancelled");
+  // So a name can't end its own quote, with any kind of quotation mark.
+  const quoted = summary([run('a”, “b" cancelled, «c', "failure")]);
+  expect(checkLine(quoted)).toBe("Checks failed (1): “a', 'b' cancelled, 'c”");
   // The same check failing twice, as on a push and a pull request, is named once.
   expect(summary([run("a", "failure"), run("a", "failure")])).toMatchObject({
     failed: 2,
@@ -566,6 +650,13 @@ test("the links are the latest review's, from its fields and its note", () => {
   act({ type: "return", id, note: `See ${link(2)}` });
   deliver(id, link(43), {}, { client: "h/one", agent: "Fixer" });
   expect(pullRows(state.p, [id]).rows).toEqual([{ number: 43, linked: { by: "Fixer" } }]);
+  // An agent's name may hold characters that draw nothing. Here it can't.
+  act({ type: "return", id, note: "Again" });
+  const sly = { client: "i/one", agent: `Buil\u3164der${"\u0301".repeat(9)}\u{E0002}` };
+  deliver(id, link(44), {}, sly);
+  const { rows } = pullRows(state.p, [id]);
+  expect(rows).toEqual([{ number: 44, linked: { by: `Builder${"\u0301".repeat(4)}` } }]);
+  expect(pullRow.safeParse(rows[0]).success).toBe(true);
 });
 
 test("a commit other than the delivered one is noted, and a candidate that is no commit is not", () => {
@@ -601,9 +692,10 @@ test("a commit other than the delivered one is noted, and a candidate that is no
   expect(changed(shaOf(41), named, "No link")).toEqual([]);
   // Merged before the review was sent, so nothing changed since: it names the merge commit.
   expect(changed(shaOf(7), kept([pull(41, { state: "merged", closedAt: noon - 1 })]))).toEqual([]);
-  expect(changed(shaOf(7), kept([pull(41, { state: "merged", closedAt: noon + 1 })]))).toEqual([
-    41,
-  ]);
+  // Its time is GitHub's, so two minutes either way say nothing.
+  const merged = (closedAt: number) => kept([pull(41, { state: "merged", closedAt })]);
+  expect(changed(shaOf(7), merged(noon + 2 * minute))).toEqual([]);
+  expect(changed(shaOf(7), merged(noon + 2 * minute + 1))).toEqual([41]);
 });
 
 test("work sent back says nothing about later commits until it is delivered again", () => {
@@ -645,7 +737,7 @@ test("a read asks for the list, then a linked one it leaves out, then their chec
     { number: 197, pull: { title: "PS-1: find items" } },
   ]);
   expect(told(got.rows[0]?.pull?.checks)).toBe("Checks passed (3), 1 skipped");
-  expect(told(got.rows[1]?.pull?.checks)).toBe("Checks failed (1): verify");
+  expect(told(got.rows[1]?.pull?.checks)).toBe("Checks failed (1): “verify”");
   expect(got.saved.problem).toBeUndefined();
   expect(got.quota).toEqual({ left: 54, resetsAt: noon + hour });
   // Only the facts are kept: no description, check output or address, and nothing of the person.
@@ -733,6 +825,51 @@ test("a linked number GitHub does not have is noted, and asked for again with th
   expect((await read([id])).rows).toMatchObject([{ number: 500, pull: { state: "open" } }]);
 });
 
+test("a missing number is asked for again when the list can't be read, and on Refresh", async () => {
+  const { state, file, deliver, hub, read } = reading();
+  const id = file();
+  deliver(id, link(500));
+  hub.trouble.set(listed, "malformed");
+  expect((await read([id])).rows).toMatchObject([{ number: 500, missing: true }]);
+  hub.pulls = [apiPull(500)];
+  state.now += hour;
+  hub.resetsAt = state.now + hour;
+  // The list still makes no sense. The read goes on, and finds it.
+  expect((await read([id])).rows).toMatchObject([{ number: 500, pull: { state: "open" } }]);
+  // A list that ends the read leaves what was known, except on Refresh.
+  const other = reading();
+  const item = other.file();
+  other.deliver(item, link(500));
+  expect((await other.read([item])).rows).toMatchObject([{ missing: true }]);
+  other.state.now += 3 * minute;
+  other.hub.trouble.set(listed, "offline");
+  expect((await other.read([item])).rows).toMatchObject([{ missing: true }]);
+  const fresh = await other.read([item], { refresh: true });
+  expect(fresh.rows).toEqual([{ number: 500, linked: { by: "Builder" } }]);
+});
+
+test("one GitHub no longer shows keeps its last result, and says why", async () => {
+  const { state, file, deliver, hub, read } = reading();
+  const id = file();
+  deliver(id, link(41));
+  const others = Array.from({ length: 30 }, (_, i) => apiPull(100 + i));
+  others[0] = apiPull(100, { title: "PS-1" });
+  hub.pulls = [...others, apiPull(41)];
+  hub.runs.set(shaOf(41), [run("verify")]);
+  hub.runs.set(shaOf(100), [run("lint")]);
+  const before = await read([id]);
+  expect(numbersOf(before)).toEqual([41, 100]);
+  state.now += hour;
+  hub.resetsAt = state.now + hour;
+  hub.trouble.set("/pulls/41", { status: 404 });
+  hub.trouble.set(shaOf(41), { status: 404 });
+  const got = await read([id]);
+  expect(got.rows[0]).toEqual(before.rows[0]);
+  expect(got.saved).toMatchObject({ missing: [], problem: { reason: "denied", at: state.now } });
+  // The others are still read.
+  expect(got.rows[1]).toMatchObject({ number: 100, pull: { checks: { at: state.now } } });
+});
+
 test("made-up numbers cost three requests at most, and another number's answer is not kept", async () => {
   const { act, file, deliver, hub, read } = reading();
   const id = file();
@@ -786,6 +923,77 @@ test("checks that ended on a merged pull request are read again only on Refresh"
   expect((await read([id], { refresh: true })).calls).toEqual(every);
 });
 
+test.each([
+  ["a pass", [run("lint")], [run("lint"), run("e2e", "failure")], "Checks failed (1): “e2e”"],
+  ["no checks yet", [], [run("lint", "failure")], "Checks failed (1): “lint”"],
+  [
+    "a failure with one still running",
+    [run("lint", "failure"), run("e2e", null, "in_progress")],
+    [run("lint"), run("e2e")],
+    "Checks passed (2)",
+  ],
+])("%s read just after merging is read again", async (_, first, then, words) => {
+  const { state, file, hub, read } = reading();
+  const id = file();
+  const endedAt = new Date(noon - minute).toISOString();
+  hub.pulls = [apiPull(41, { title: "PS-1", state: "merged", endedAt })];
+  hub.runs.set(shaOf(41), first);
+  await read([id]);
+  hub.runs.set(shaOf(41), then);
+  state.now += 24 * hour;
+  hub.resetsAt = state.now + hour;
+  expect(told((await read([id])).rows[0]?.pull?.checks)).toBe(words);
+});
+
+test("a merged pull request's checks settle only an hour after merging, whole and ended", async () => {
+  const again = async (
+    more: Parameters<typeof apiPull>[1],
+    runs: ReturnType<typeof run>[],
+    trouble?: string,
+  ) => {
+    const { state, file, hub, read } = reading();
+    const id = file();
+    hub.pulls = [apiPull(41, { title: "PS-1", state: "merged", ...more })];
+    hub.runs.set(shaOf(41), runs);
+    if (trouble) hub.trouble.set(trouble, "malformed");
+    await read([id]);
+    hub.trouble.clear();
+    state.now += 3 * minute;
+    return (await read([id])).calls.length > 1;
+  };
+  const since = (ms: number) => ({ endedAt: new Date(noon - ms).toISOString() });
+  expect(await again(since(hour), [run("verify")])).toBe(false);
+  expect(await again(since(hour), [run("verify", "failure")])).toBe(false);
+  expect(await again(since(hour), [run("verify", "skipped")])).toBe(false);
+  expect(await again(since(hour - 1), [run("verify")])).toBe(true);
+  expect(await again({ endedAt: "no time" }, [run("verify")])).toBe(true);
+  expect(await again(since(hour), [])).toBe(true);
+  expect(await again(since(hour), [run("a"), run("b", null, "queued")])).toBe(true);
+  expect(await again(since(hour), [run("a", "failure"), run("b", null, "queued")])).toBe(true);
+  expect(await again(since(hour), [run("a", "failure")], "/status")).toBe(true);
+  // A closed one can be opened again, so it never settles.
+  expect(await again({ ...since(hour), state: "closed" }, [run("verify")])).toBe(true);
+});
+
+test("a closed pull request opened again is noticed, even when the list leaves it out", async () => {
+  const { state, file, deliver, hub, read } = reading();
+  const id = file();
+  deliver(id, link(41));
+  hub.pulls = [apiPull(41, { state: "closed" })];
+  hub.runs.set(shaOf(41), [run("lint")]);
+  expect((await read([id])).rows).toMatchObject([{ pull: { state: "closed" } }]);
+  hub.pulls = [
+    ...Array.from({ length: 30 }, (_, i) => apiPull(100 + i)),
+    apiPull(41, { sha: shaOf(77) }),
+  ];
+  hub.runs.set(shaOf(77), [run("lint", "failure")]);
+  state.now += 24 * hour;
+  hub.resetsAt = state.now + hour;
+  const got = await read([id]);
+  expect(got.rows).toMatchObject([{ pull: { state: "open", sha: shaOf(77) } }]);
+  expect(told(got.rows[0]?.pull?.checks)).toBe("Checks failed (1): “lint”");
+});
+
 test("a new commit drops the old one's checks", async () => {
   const { state, file, hub, read } = reading();
   const id = file();
@@ -808,9 +1016,11 @@ test.each([
   ["slow body", "slow"],
   ["oversized", "unreadable"],
   ["malformed", "unreadable"],
+  ["broken gzip", "unreadable"],
   ["redirect", "denied"],
   [{ status: 404 }, "denied"],
   [{ status: 403 }, "denied"],
+  [{ status: 403, stalls: true }, "slow"],
   [{ status: 451 }, "denied"],
   [{ status: 503 }, "offline"],
   [{ status: 410 }, "unreadable"],
@@ -828,7 +1038,7 @@ test.each([
   hub.trouble.set("/commits", trouble);
   state.now += 3 * hour;
   hub.resetsAt = state.now + hour;
-  const slow = trouble === "slow" || trouble === "slow body";
+  const slow = reason === "slow";
   const got = await read([id], slow ? { options: { limits: { requestMs: 40 } } } : {});
   expect(got.saved.problem).toMatchObject({ reason, at: state.now });
   expect(problemWords[reason]).toMatch(/\.$/);
@@ -858,6 +1068,17 @@ test("an answer over its limit is given up early, and a linked one is still read
   // The first reader's own limit has not moved.
   await expect(metadata(new Response(`"${"x".repeat(131070)}"`))).resolves.toHaveLength(131070);
   await expect(metadata(new Response(`"${"x".repeat(131071)}"`))).rejects.toThrow("Oversized");
+});
+
+test("a list that can't be unpacked does not stop a linked one", async () => {
+  const { file, deliver, hub, read } = reading();
+  const id = file();
+  deliver(id, link(41));
+  hub.pulls = [apiPull(41)];
+  hub.trouble.set(listed, "broken gzip");
+  const got = await read([id]);
+  expect(got.rows).toMatchObject([{ number: 41, pull: { state: "open" } }]);
+  expect(got.saved.problem).toMatchObject({ reason: "unreadable" });
 });
 
 test("a check list that fails leaves the rest, and never reads as passed", async () => {
@@ -976,6 +1197,7 @@ test("what is kept stays small, with the ones on screen first to stay", async ()
       apiPull(from + i, { title: wide, branch: wide, author: wide }),
     );
   hub.pulls = [apiPull(5, { title: "PS-1", state: "merged" })];
+  hub.runs.set(shaOf(5), [run("verify")]);
   await read([id]);
   for (const from of [100, 200, 300]) {
     state.now += hour;
@@ -1055,25 +1277,50 @@ test("the window can name items and nothing else", () => {
   expect(pullAddress(repo, 41)).toBe(link(41));
 });
 
+/** A request within every rule. Each case below breaks one. */
+const lawful = {
+  method: "GET",
+  redirect: "error",
+  credentials: "omit",
+  cache: "no-store",
+  headers: {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "Project-Hub",
+    "X-GitHub-Api-Version": "2026-03-10",
+  },
+} as const;
+const { headers } = lawful;
+const { "X-GitHub-Api-Version": _version, ...unversioned } = headers;
+const one = "https://api.github.com/repos/demo/sample/pulls/1";
+const ask = async (url: string, more: object) => {
+  const init = { ...lawful, signal: AbortSignal.timeout(1000), ...more } as RequestInit;
+  const response = await fakeGitHub()
+    .request(url, init)
+    .catch(() => undefined);
+  return response;
+};
+test("the fake answers a request within the rules", async () => {
+  const response = await ask(one, {});
+  expect(response?.status).toBe(404);
+  await response?.body?.cancel();
+});
 test.fails.each([
-  ["another method", "https://api.github.com/repos/demo/sample/pulls/1", { method: "POST" }],
+  ["another method", one, { method: "POST" }],
+  ["a body", one, { body: "x" }],
   ["another host", "https://evil.invalid/repos/demo/sample/pulls/1", {}],
   ["another repository", "https://api.github.com/repos/demo/other/pulls/1", {}],
-  ["another path", "https://api.github.com/repos/demo/sample/pulls/1/merge", {}],
-  ["a redirect", "https://api.github.com/repos/demo/sample/pulls/1", { redirect: "follow" }],
-  ["a header", "https://api.github.com/repos/demo/sample/pulls/1", { headers: { Cookie: "a=b" } }],
-] as const)(
-  "the fake fails a test that sends %s, even one that ignores it",
-  async (_, url, more) => {
-    const init = {
-      method: "GET",
-      redirect: "error",
-      credentials: "omit",
-      signal: AbortSignal.timeout(1000),
-      ...more,
-    } as RequestInit;
-    await fakeGitHub()
-      .request(url, init)
-      .catch(() => {});
-  },
-);
+  ["another path", `${one}/merge`, {}],
+  ["a redirect", one, { redirect: "follow" }],
+  ["credentials", one, { credentials: "include" }],
+  ["a cached answer", one, { cache: undefined }],
+  ["no time limit", one, { signal: undefined }],
+  ["another header", one, { headers: { ...headers, Cookie: "a=b" } }],
+  ["no API version", one, { headers: unversioned }],
+  ["another API version", one, { headers: { ...headers, "X-GitHub-Api-Version": "2022-11-28" } }],
+  ["another program's name", one, { headers: { ...headers, "User-Agent": "Project-Hub (me)" } }],
+])("the fake fails a test that sends %s, even one that ignores it", async (_, url, more) => {
+  await (await ask(url, more))?.body?.cancel();
+});
+test.fails("the fake fails a test that leaves an answer open", async () => {
+  await ask(one, {});
+});

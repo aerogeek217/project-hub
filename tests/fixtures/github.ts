@@ -5,21 +5,25 @@ import { onTestFinished } from "vitest";
  * `fetch`. It answers from the synthetic pull requests, check runs and statuses
  * given to it, and keeps every call. A request outside the rules is refused
  * and fails the test when it ends, even if the code under test swallows the
- * error: another method, host, repository, path, header or redirect setting,
- * or credentials, a body or no time limit. Nothing reaches the network.
+ * error: another method, host, repository, path or redirect setting, a header
+ * missing, added or with another value, or credentials, a body, a cached answer
+ * or no time limit. So does an answer left open, neither read to its end nor
+ * given up. Nothing reaches the network.
  */
 export type Trouble =
   | "offline"
   /** The connection drops halfway through the answer. */
   | "cut"
+  /** The answer says it is compressed and can't be unpacked. */
+  | "broken gzip"
   /** No answer at all, or one that never ends, until the caller gives up. */
   | "slow"
   | "slow body"
   | "oversized"
   | "malformed"
   | "redirect"
-  /** Any other status, with its headers and body. */
-  | { status: number; headers?: Record<string, string>; body?: unknown };
+  /** Any other status, with its headers and body, which can stall halfway. */
+  | { status: number; headers?: Record<string, string>; body?: unknown; stalls?: true };
 
 type Run = { name: string; status: string; conclusion: string | null };
 type State = { context: string; state: string };
@@ -79,7 +83,12 @@ export const run = (name: string, conclusion: string | null = "success", status 
   conclusion,
 });
 
-const allowed = { "user-agent": 1, accept: 1, "x-github-api-version": 1 };
+/** Every request carries these, and no other header. */
+const headers = {
+  accept: "application/vnd.github+json",
+  "user-agent": "Project-Hub",
+  "x-github-api-version": "2026-03-10",
+};
 const forms = [
   /^\/pulls\?state=all&sort=updated&direction=desc&per_page=30$/,
   /^\/pulls\/([1-9][0-9]{0,8})$/,
@@ -93,6 +102,8 @@ export function fakeGitHub(repo = "demo/sample") {
     pulls: [] as Pull[],
     runs: new Map<string, Run[]>(),
     statuses: new Map<string, State[]>(),
+    /** GitHub's overall state of a commit, when it is not what its statuses come to. */
+    overall: new Map<string, string>(),
     /** What GitHub says it has beyond what it sends, by commit. */
     more: new Map<string, { runs?: number; statuses?: number }>(),
     /** Every path asked for, below the repository, in order. */
@@ -109,8 +120,11 @@ export function fakeGitHub(repo = "demo/sample") {
     request: undefined as unknown as typeof fetch,
   };
   const broken: string[] = [];
+  /** Answers handed out and not yet read to their end or given up. */
+  const open = new Set<{ path: string }>();
   onTestFinished(() => {
     if (broken.length) throw Error(`Requests outside the rules: ${broken.join("; ")}`);
+    if (open.size) throw Error(`Answers left open: ${[...open].map((o) => o.path).join("; ")}`);
   });
   const refuse = (why: string): never => {
     broken.push(why);
@@ -139,7 +153,7 @@ export function fakeGitHub(repo = "demo/sample") {
       200,
       {
         // As documented: pending while there are no statuses at all.
-        state: failed ? "failure" : passed ? "success" : "pending",
+        state: hub.overall.get(id) ?? (failed ? "failure" : passed ? "success" : "pending"),
         sha: id,
         total_count: states.length + (more.statuses ?? 0),
         statuses: states.slice(0, 100),
@@ -168,43 +182,61 @@ export function fakeGitHub(repo = "demo/sample") {
     if (trouble === "slow") return never(signal);
     if (hub.left > 0) hub.left--;
     else if (typeof trouble !== "object")
-      return Response.json(
-        { message: "API rate limit exceeded" },
-        { status: 403, headers: rate() },
-      );
-    const init = { status: 200, headers: rate() };
-    if (typeof trouble === "object")
-      return Response.json(trouble.body ?? { message: "No" }, {
-        status: trouble.status,
-        headers: { ...rate(), ...trouble.headers },
-      });
-    if (trouble === "malformed") return new Response("<html>Not JSON", init);
-    const start = new TextEncoder().encode("[");
+      return send(path, 403, [JSON.stringify({ message: "API rate limit exceeded" })]);
+    if (typeof trouble === "object") {
+      const { status, headers: more, body = { message: "No" }, stalls } = trouble;
+      const text = JSON.stringify(body);
+      return send(path, status, stalls ? [text.slice(0, 1), () => never(signal)] : [text], more);
+    }
+    if (trouble === "malformed") return send(path, 200, ["<html>Not JSON"]);
+    if (trouble === "slow body") return send(path, 200, ["[", () => never(signal)]);
+    // As Node's fetch rejects when the connection closes, and when unpacking fails.
     if (trouble === "cut")
-      return new Response(
-        new ReadableStream({
-          start: (c) => c.enqueue(start),
-          pull: () => Promise.reject(new TypeError("terminated")),
-        }),
-        init,
-      );
-    if (trouble === "slow body")
-      return new Response(
-        new ReadableStream({ start: (c) => c.enqueue(start), pull: () => never(signal) }),
-        init,
-      );
-    if (trouble === "oversized")
-      return new Response(
-        new ReadableStream({
-          pull: (c) => {
-            hub.chunks++;
-            c.enqueue(new Uint8Array(256 * 1024).fill(32));
-          },
-        }),
-        init,
-      );
+      return send(path, 200, ["[", () => terminated("other side closed", "UND_ERR_SOCKET")]);
+    if (trouble === "broken gzip")
+      return send(path, 200, [() => terminated("incorrect header check", "Z_DATA_ERROR")]);
+    if (trouble === "oversized") {
+      const chunk = () => {
+        hub.chunks++;
+        return " ".repeat(256 * 1024);
+      };
+      return send(path, 200, Array<typeof chunk>(1000).fill(chunk));
+    }
     const [status, body] = answer(path, form, id);
-    return Response.json(body, { ...init, status });
+    return send(path, status, [JSON.stringify(body)]);
+  }
+  const terminated = (why: string, code: string) =>
+    Promise.reject(new TypeError("terminated", { cause: Object.assign(Error(why), { code }) }));
+  /** An answer in pieces, each made when it is asked for. It stays open until its end. */
+  function send(
+    path: string,
+    status: number,
+    pieces: (string | (() => string | Promise<never>))[],
+    more: Record<string, string> = {},
+  ) {
+    const one = { path };
+    open.add(one);
+    let next = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const piece = pieces[next++];
+        if (piece === undefined) {
+          open.delete(one);
+          return controller.close();
+        }
+        try {
+          const text = typeof piece === "string" ? piece : await piece();
+          controller.enqueue(new TextEncoder().encode(text));
+        } catch (error) {
+          open.delete(one);
+          throw error;
+        }
+      },
+      cancel: () => {
+        open.delete(one);
+      },
+    });
+    return new Response(stream, { status, headers: { ...rate(), ...more } });
   }
   const rate = () => ({
     "x-ratelimit-limit": "60",
@@ -222,8 +254,9 @@ export function fakeGitHub(repo = "demo/sample") {
     if (init.body !== undefined) refuse("a body");
     if (init.redirect !== "error") refuse(`redirect ${init.redirect}`);
     if (init.credentials !== "omit") refuse(`credentials ${init.credentials}`);
-    for (const [name] of new Headers(init.headers))
-      if (!(name in allowed)) refuse(`header ${name}`);
+    if (init.cache !== "no-store") refuse(`cache ${init.cache}`);
+    const sent = JSON.stringify([...new Headers(init.headers)]);
+    if (sent !== JSON.stringify(Object.entries(headers))) refuse(`headers ${sent}`);
     if (!init.signal) return refuse("no time limit");
     hub.together = Math.max(hub.together, ++flying);
     try {

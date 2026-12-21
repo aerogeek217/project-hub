@@ -8,15 +8,7 @@ import {
   type SavedPulls,
   savedPulls,
 } from "../contracts/pulls";
-import {
-  checkVerdict,
-  itemNamer,
-  linkedRepo,
-  pullRows,
-  readChecks,
-  readPull,
-  sameRepo,
-} from "../core/pulls";
+import { itemNamer, linkedRepo, pullRows, readChecks, readPull, sameRepo } from "../core/pulls";
 import { metadata } from "./github";
 
 /**
@@ -56,6 +48,14 @@ function whole(response: Response, name: string) {
 const redirected = (error: unknown) =>
   error instanceof Error && error.cause instanceof Error && /redirect/i.test(error.cause.message);
 
+const timedOut = (error: unknown) => error instanceof Error && error.name === "TimeoutError";
+/** Whether an answer could not be unpacked. Fetch gives it as a lost connection, with the cause. */
+const garbled = (error: unknown) =>
+  error instanceof Error &&
+  error.cause instanceof Error &&
+  "code" in error.cause &&
+  /^(?:Z_|ZSTD_|ERR__)/.test(String(error.cause.code));
+
 function connection(repo: string, options: PullsOptions, limits: PullLimits) {
   const request = options.request ?? fetch;
   const now = options.now ?? Date.now;
@@ -74,8 +74,12 @@ function connection(repo: string, options: PullsOptions, limits: PullLimits) {
       const after = whole(response, "retry-after");
       if (after !== undefined) return { reason: "limited", until: until(now() + after * 1000) };
       if (quota?.left === 0) return { reason: "limited", until: until(quota.resetsAt) };
-      // A second limit can come with no header, only words in the answer.
-      const said = status === 403 ? await metadata(response, 65536).catch(() => {}) : undefined;
+      // A second limit can come with no header, only words in the answer. Words that never
+      // come are a slow answer. Any others that can't be read say nothing.
+      const words = (error: unknown) => {
+        if (timedOut(error)) throw error;
+      };
+      const said = status === 403 ? await metadata(response, 65536).catch(words) : undefined;
       if (status === 429 || /rate limit/i.test(String(said?.message)))
         return { reason: "limited", until: until() };
       return { reason: "denied" };
@@ -111,8 +115,9 @@ function connection(repo: string, options: PullsOptions, limits: PullLimits) {
       return { data: await metadata(response, bytes) };
     } catch (error) {
       options.signal?.throwIfAborted();
-      if (error instanceof Error && error.name === "TimeoutError") return { reason: "slow" };
+      if (timedOut(error)) return { reason: "slow" };
       if (redirected(error)) return { reason: "denied" };
+      if (garbled(error)) return { reason: "unreadable" };
       // A connection lost halfway is a TypeError. Anything else is the answer's own fault.
       return { reason: answered && !(error instanceof TypeError) ? "unreadable" : "offline" };
     }
@@ -120,11 +125,18 @@ function connection(repo: string, options: PullsOptions, limits: PullLimits) {
   return { get, quota: () => quota };
 }
 
-/** Merged or closed with every check read and ended: read again only on Refresh. */
-const settled = (pull: SavedPull) =>
-  (pull.state === "merged" || pull.state === "closed") &&
-  !!pull.checks &&
-  !["partial", "running"].includes(checkVerdict(pull.checks));
+/**
+ * Read again only on Refresh: merged, which is final, with checks read at least
+ * an hour later, when there was one and every one was read and had ended. A
+ * closed one can be opened again. A failure alone settles nothing, since others
+ * may still be running or unread.
+ */
+function settled({ state, closedAt, checks }: SavedPull, limits: PullLimits) {
+  if (state !== "merged" || closedAt === undefined || !checks) return false;
+  const { passed, skipped, neutral, failed, running, partial } = checks;
+  if (partial || running || !(passed + skipped + neutral + failed)) return false;
+  return checks.at >= closedAt + limits.settleMs;
+}
 
 /**
  * Reads what is not fresh for these items: the project's latest pull requests,
@@ -205,24 +217,21 @@ export async function readPulls(
       return false;
     }
     if (listed.includes(undefined)) fail({ reason: "unreadable" });
-    if (Array.isArray(got.data)) {
-      at = now();
-      missing = [];
-    }
+    if (Array.isArray(got.data)) at = now();
     for (const pull of listed) if (pull && pull !== "denied") keep(pull);
     return true;
   }
   /** One pull request the list leaves out. False as above. */
   async function one(number: number) {
     const got = await ask(`/pulls/${number}`, limits.pullBytes);
-    if ("reason" in got && got.reason === "missing") {
-      pulls.delete(number);
-      missing = [...missing.filter((n) => n !== number), number].slice(-limits.links);
+    if ("reason" in got && got.reason === "missing" && !pulls.has(number)) {
+      missing = [...missing, number].slice(-limits.links);
       return true;
     }
     if ("reason" in got) {
+      // One read before that GitHub no longer shows keeps its last result, and the rest go on.
       fail(got);
-      return got.reason === "unreadable";
+      return got.reason === "unreadable" || got.reason === "missing";
     }
     const pull = readPull(got.data, repo, names, now());
     if (pull && pull !== "denied" && pull.number === number) keep(pull);
@@ -258,19 +267,24 @@ export async function readPulls(
   }
 
   async function read() {
-    if ((refresh || stale(at)) && !(await list())) return;
+    if (refresh) missing = [];
+    if (refresh || stale(at)) {
+      if (!(await list())) return;
+      // Whatever the list said, the missing ones are asked for again.
+      missing = [];
+    }
     const asked = new Set<number>();
     while (asked.size < limits.shown) {
       const row = shown().find(({ number, pull, missing }) => {
         if (missing || asked.has(number) || done.has(number)) return false;
-        return !pull || refresh || (stale(pull.at) && !settled(pull));
+        return !pull || refresh || (stale(pull.at) && !settled(pull, limits));
       });
       if (!row) break;
       asked.add(row.number);
       if (!(await one(row.number))) return;
     }
     for (const { pull } of shown())
-      if (pull && (refresh || (stale(pull.checks?.at) && !settled(pull))))
+      if (pull && (refresh || (stale(pull.checks?.at) && !settled(pull, limits))))
         if (!(await checks(pull))) return;
   }
   await read();

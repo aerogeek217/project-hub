@@ -159,13 +159,13 @@ Permission:
 - The permission ends when the owner turns it off, unlinks the repository or links another. Turning it off deletes what was read.
 - GitHub learns the repository's name, the pull request numbers and commit IDs asked for, the owner's internet address, the time, and that the program is Project Hub.
 
-What GitHub sends is untrusted. Titles, branch names, authors and check names can be written by strangers. Hub removes control, direction and other hidden characters, cuts them to a set length and shows them as plain text, never as a link. A pull request's description is used to find the issues it names and is then dropped. Check output is never kept.
+What GitHub sends is untrusted. Titles, branch names, authors and check names can be written by strangers. Hub removes control, direction and other hidden or blank characters, keeps at most four marks on any character, cuts them to a set length and shows them as plain text, never as a link. It keeps the name of a check apart from its own words about it. A pull request's description is used to find the issues it names and is then dropped. Check output is never kept.
 
 What a match means:
 
 - A pull request shows on an item when a delivered review links it, or when its title, branch or description names the item's key or ID. Its author always shows.
 - Anyone can open a pull request from a fork and name any key in it. So one from a fork, or from a repository since deleted, never matches by name. It shows only when an agent links it, and is marked. Someone who can open one from a branch of the repository itself can make it match an item. The worst case is one misleading line with their name on it.
-- Passed means only that GitHub reported every check it listed as passed. Hub says it only when it has read all of them. A failed, cancelled, timed-out, unfinished or unread check never reads as passed, nor does a list that was cut off or a word Hub does not know. An agent that writes the code can also change its tests.
+- Passed means only that GitHub reported every check it listed as passed. Hub says it only when it has read all of them. A failed, cancelled, timed-out, unfinished or unread check never reads as passed, nor does a list that was cut off, a word Hub does not know, or an overall state that does not fit the list. Once a merged pull request's checks have all ended an hour or more after the merge, Hub stops reading them again, so a later change shows only on Refresh. An agent that writes the code can also change its tests.
 - A match or a result only shows a line. It never moves work, answers a request, allows a close or changes the catalog.
 
 What Hub keeps is one owner-only file in the profile: the permissions, and for each pull request its number, title, author, branch, state, latest commit, closing time, the items it names, its check counts and up to five names of checks that did not pass. It also holds linked numbers GitHub does not have, and why the last read fell short. At most 50 pull requests are kept per project. None of it enters the catalog, backups, exports, the context folder, logs or agent replies.
