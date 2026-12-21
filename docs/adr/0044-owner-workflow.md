@@ -105,13 +105,16 @@ Requirements, typed requests, tiers and the merged ideas need a schema change. T
 
 B58 built the header, Now and the one-page project view from data Hub already has. It changes no IPC, schema or storage, so rolling back means installing the previous build. Where it differs from the agreed screens:
 
+- **Requests.** Needs you on Now is the one list by that name, and the header counts it. A row opens the old inbox page, renamed Requests to suit the typed requests of B60, with its tabs and keys.
 - **More.** The header has a More menu for screens the owner rarely uses: the old Portfolio, the control room, Ideas, Workflows and the Revisit queue. The project page has its own More link for Plan and Tools & runs. Back up moved to Settings, and Agent access, Agent sessions, Session sources and Discover open from an Open group in Settings.
 - **Portfolio kept.** The Projects table on Now is the everyday list, but the grid, table, board, saved views and bulk changes stay as a Portfolio page under More until the owner decides. There, / focuses search; elsewhere it opens the palette.
 - **Areas until B62.** The project map is titled Areas and shows each top-level epic's open work. Until requirements exist, Landed this week lists top-level work closed in the last seven days, and the Projects table counts top-level work done.
 - **Agent tasks until B59.** An issue's "done of total" counts every item under it at any depth, because agent subtasks are not yet told apart.
+- **Live work always shows.** An agent's claim shows under its top-level work; if the owner closed that, under the nearest open work above it; else on its own. A linked session that needs you makes its work wait in Moving, In work and its chip alike, and a chip shows In work's words for held work. Work in Review waits on you even while an agent works on a task under it.
+- **Revisit dates first.** In the Projects table, a project that is not Active shows its revisit date ahead of planned work, amber only once due.
 - **Review stands in until B60.** Needs you lists every item in Review, whoever the reviewer is, so an agent's review with no reviewer reaches the owner. There are no Decide or Verify filters yet.
 - **Triage before B64.** Open ideas an agent suggested are Triage rows, with Accept and Dismiss. Dropped notes stay their own kind under the Handoff filter.
 - **No inert controls.** Report bug, Add requirement and the review setting button wait for B64, B62 and B63.
-- **One clock.** The header, Now and the project page read one clock that moves every 15 seconds, so their counts of what needs the owner, and of which agents are quiet, always agree.
+- **One clock, one count.** The header, Now and the project page read one clock that moves every 15 seconds, and Needs you, Moving and Landed are computed once for all three, so their counts always agree. Needs you changes only with its inputs, and each project caches its closures newest first, so Landed skips projects with nothing this week.
 - **Dropped notes count without the bridge.** Notes dropped in the context folder count in Needs you whenever the folder reports them, even when the desktop's channel for held approval requests is absent. Held requests count only where that channel exists.
 - **Blocked is red-brown.** Blocked work shows in red-brown with the word Blocked, so amber still means only something waiting on a person. "Agents paused" in the header is not amber either, because nothing waits on anyone.

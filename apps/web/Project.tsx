@@ -4,13 +4,13 @@ import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
-import type { OwnerRow } from "../../packages/core/attention";
 import { itemKeys } from "../../packages/core/keys";
 import { type NeedRow, needWords } from "../../packages/core/now";
 import {
   type AreaRow,
   areaRows,
   chipState,
+  type Held,
   type InWorkRow,
   inWork,
   madeBy,
@@ -26,12 +26,11 @@ import { CoverDesigner, Repository } from "./Discovery";
 import { Draft } from "./Draft";
 import { AreaPanel, Ideas, NextUp, PlanView, QuickAdd, Triage, useAct, useFocus } from "./Focus";
 import { SessionsPanel } from "./Harness";
-import type { useInbox } from "./Inbox";
 import { summary } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
-import { ago, useNeeds } from "./Now";
+import { ago } from "./Now";
 import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
 import { Config, Mark } from "./Settings";
@@ -57,8 +56,7 @@ export function ProjectPage({
   page,
   nav,
   path,
-  inbox,
-  owner,
+  needs,
   now,
   openNeed,
   agentWork,
@@ -73,9 +71,9 @@ export function ProjectPage({
   page: ProjectPageState;
   nav: Navigation;
   path: Crumb[];
-  inbox: ReturnType<typeof useInbox>;
-  owner: OwnerRow[];
-  /** The clock the header and Now share, so the strip counts the same needs. */
+  /** Needs you across projects, as the header and Now count them; the strip shows this project's. */
+  needs: NeedRow[];
+  /** The clock the header and Now share. */
   now: number;
   openNeed: (row: NeedRow) => void;
   /** Show agent work: off by default, kept for the session. */
@@ -171,8 +169,7 @@ export function ProjectPage({
           project={project}
           page={page}
           nav={nav}
-          inbox={inbox}
-          owner={owner}
+          needs={needs}
           now={now}
           openNeed={openNeed}
           openItem={openItem}
@@ -190,8 +187,7 @@ function Overview({
   project,
   page,
   nav,
-  inbox,
-  owner,
+  needs,
   now,
   openNeed,
   openItem,
@@ -203,8 +199,7 @@ function Overview({
   project: Project;
   page: ProjectPageState;
   nav: Navigation;
-  inbox: ReturnType<typeof useInbox>;
-  owner: OwnerRow[];
+  needs: NeedRow[];
   now: number;
   openNeed: (row: NeedRow) => void;
   openItem: (item: string) => void;
@@ -216,16 +211,19 @@ function Overview({
   const data = useFocus(project);
   const { items } = useMemo(() => workspace(project), [project]);
   const keys = useMemo(() => itemKeys(project), [project]);
-  const rows = useMemo(() => areaRows(data.areas, items), [data, items]);
   const work = useAct(project, update);
-  // The same rule and count as Needs you on Now, for this project alone.
-  const single = useMemo(() => [project], [project]);
-  const { needs } = useNeeds(single, inbox, owner, now);
-  const here = needs.filter((r) => r.projectId === project.id);
+  // The same rows and count as Needs you on Now, for this project alone.
+  const here = useMemo(() => needs.filter((r) => r.projectId === project.id), [needs, project]);
   const progress = useMemo(
     () => inWork(project, data.areas, now, data.sessions),
     [project, data, now],
   );
+  // A chip and its detail say what In work says of the same work.
+  const held = useMemo(
+    () => new Map(progress.map((r) => [r.item.id, { wait: r.wait, text: r.text }])),
+    [progress],
+  );
+  const rows = useMemo(() => areaRows(data.areas, items, held), [data, items, held]);
   // Sessions with no open item of this project to show them on.
   const loose = data.sessions.filter((h) => {
     const held = h.itemId ? items.get(h.itemId) : undefined;
@@ -304,14 +302,19 @@ function Overview({
           <ul>
             {here.slice(0, needsShown).map((row) => (
               <li key={row.id}>
+                <span className="need-kind">{needWords[row.kind]}</span>{" "}
                 <button
                   type="button"
                   className="text-link"
                   data-nav={`need:${row.id}`}
                   onClick={() => openHere(row)}
                 >
-                  <span className="need-kind">{needWords[row.kind]}</span>{" "}
-                  {row.key && <span className="key">{row.key}</span>} {row.title}
+                  {row.key && (
+                    <>
+                      <span className="key">{row.key}</span>{" "}
+                    </>
+                  )}
+                  {row.title}
                 </button>
               </li>
             ))}
@@ -362,6 +365,7 @@ function Overview({
                 items={items}
                 keys={keys}
                 area={areaTitle.get(chosenItem.id) ?? null}
+                held={held}
                 close={clear}
                 open={openItem}
               />
@@ -442,7 +446,7 @@ function AreaLine({
       </div>
       {chips.length ? (
         <ul className="chips" aria-label={`${a.title}: open work`}>
-          {chips.slice(0, chipsShown).map(({ item: work, state }) => {
+          {chips.slice(0, chipsShown).map(({ item: work, state, held }) => {
             const pressed = item === work.id;
             return (
               <li key={work.id}>
@@ -457,7 +461,7 @@ function AreaLine({
                   {keys.get(work.id) && <span className="key">{keys.get(work.id)}</span>}{" "}
                   <span className="chip-title">{work.title}</span>{" "}
                   <small data-tone={state === "waiting" ? "wait" : undefined}>
-                    {stageText(work, items)}
+                    {stageText(work, items, held)}
                   </small>
                 </button>
               </li>
@@ -485,6 +489,7 @@ function WorkDetail({
   items,
   keys,
   area,
+  held,
   close,
   open,
 }: {
@@ -493,6 +498,8 @@ function WorkDetail({
   items: Map<string, Item>;
   keys: Map<string, string>;
   area: string | null;
+  /** In work by item, so the detail says what In work says. */
+  held: Map<string, Held>;
   close: () => void;
   open: (id: string) => void;
 }) {
@@ -508,9 +515,13 @@ function WorkDetail({
         <span>{i.title}</span>
         <small
           className="tile-status"
-          data-tone={i.stage !== "Done" && chipState(i, items) === "waiting" ? "wait" : undefined}
+          data-tone={
+            i.stage !== "Done" && chipState(i, items, held.get(i.id)) === "waiting"
+              ? "wait"
+              : undefined
+          }
         >
-          {stageText(i, items)}
+          {stageText(i, items, held.get(i.id))}
         </small>
       </span>
     </li>
@@ -526,8 +537,10 @@ function WorkDetail({
         </button>
       </header>
       <p className="work-stage">
-        <span data-tone={chipState(item, items) === "waiting" ? "wait" : undefined}>
-          {stageText(item, items)}
+        <span
+          data-tone={chipState(item, items, held.get(item.id)) === "waiting" ? "wait" : undefined}
+        >
+          {stageText(item, items, held.get(item.id))}
         </span>
         {area && <span> · {area}</span>}
         {holder && (

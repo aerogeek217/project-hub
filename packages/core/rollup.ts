@@ -34,6 +34,8 @@ export type Facts = {
   ideas: Item[];
   /** Top-level work, not ideas: how much is done out of planned, in work and done. */
   top: { done: number; total: number };
+  /** Top-level work that is Done, with its latest close and its time, newest first: what Landed reads. */
+  landings: { item: Item; close: Closed; at: number }[];
 };
 
 /** A counted item whose parent is not counted work: it sits under an area or at the root. */
@@ -44,9 +46,23 @@ export function isTop(item: Item, items: Map<string, Item>) {
 }
 
 const cache = new WeakMap<Project, Facts>();
+/**
+ * A reload gives every project a new object, so facts are also kept by ID and
+ * a stamp of the history they came from. Revision alone could repeat after a
+ * restore followed by new writes; the last entry's time tells those apart.
+ */
+const byId = new Map<string, { stamp: string; value: Facts }>();
+const stampOf = (p: Project) =>
+  `${p.revision}:${p.history.length}:${p.history[p.history.length - 1]?.at ?? ""}`;
 export function facts(p: Project): Facts {
   const hit = cache.get(p);
   if (hit) return hit;
+  const stamp = stampOf(p);
+  const kept = byId.get(p.id);
+  if (kept?.stamp === stamp) {
+    cache.set(p, kept.value);
+    return kept.value;
+  }
   const { items } = workspace(p);
   const byAgent = new Map<string, Heard>();
   const byAnyone = new Map<string, Heard>();
@@ -98,6 +114,13 @@ export function facts(p: Project): Facts {
       if (item.stage === "Done") top.done++;
     }
   }
+  const landings: Facts["landings"] = [];
+  for (const [id, close] of closed) {
+    const item = items.get(id);
+    if (item?.stage === "Done" && isTop(item, items))
+      landings.push({ item, close, at: Date.parse(close.at) });
+  }
+  landings.sort((a, b) => b.at - a.at);
   const value: Facts = {
     items,
     keys: itemKeys(p),
@@ -108,8 +131,10 @@ export function facts(p: Project): Facts {
     held,
     ideas,
     top,
+    landings,
   };
   cache.set(p, value);
+  byId.set(p.id, { stamp, value });
   return value;
 }
 
@@ -140,4 +165,22 @@ export function topOf(item: Item, items: Map<string, Item>) {
     current = parent;
   }
   return current;
+}
+
+/**
+ * Where live work shows (B58): its top-level work while that is open; else its
+ * nearest open ancestor, as when the owner closed the issue while an agent still
+ * works on a task under it; else the item itself, as in a parent cycle.
+ */
+export function shownUnder(item: Item, items: Map<string, Item>) {
+  const top = topOf(item, items);
+  if (top.stage !== "Done" && isTop(top, items)) return top;
+  const seen = new Set([item.id]);
+  let parent = item.parent ? items.get(item.parent) : undefined;
+  while (parent && !seen.has(parent.id)) {
+    if (counted(parent) && parent.stage !== "Done") return parent;
+    seen.add(parent.id);
+    parent = parent.parent ? items.get(parent.parent) : undefined;
+  }
+  return item;
 }

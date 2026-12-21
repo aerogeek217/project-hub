@@ -3,7 +3,7 @@ import type { Item } from "../contracts/work";
 import { type Area, bucket, reviewerName, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { moving, stateWords } from "./now";
-import { facts, isTop, tasksOf, topOf } from "./rollup";
+import { facts, isTop, shownUnder, tasksOf } from "./rollup";
 import { blockedBy } from "./work";
 
 /**
@@ -15,36 +15,52 @@ import { blockedBy } from "./work";
 export type ChipState = "waiting" | "inWork" | "blocked" | "todo";
 const chipOrder: ChipState[] = ["waiting", "inWork", "blocked", "todo"];
 
-/** Waiting on someone first, then blocked, then the stage the work is in. */
-export function chipState(item: Item, items: Map<string, Item>): ChipState {
-  if (waiting(item)) return "waiting";
+/** What In work says of a piece of work, so its chip and detail say the same. */
+export type Held = Pick<InWorkRow, "wait" | "text">;
+
+/**
+ * Waiting on someone first, then blocked, then the stage the work is in. Work
+ * that In work lists, held by an agent, a harness session or a person, takes
+ * that row's state: amber when the row is, and in work even while still To do.
+ */
+export function chipState(item: Item, items: Map<string, Item>, held?: Held): ChipState {
+  if (waiting(item) || held?.wait) return "waiting";
   if (blockedBy(item, items).length) return "blocked";
-  return item.stage === "Doing" ? "inWork" : "todo";
+  return item.stage === "Doing" || held ? "inWork" : "todo";
 }
 
-/** Who a waiting item waits on, or the stage in words. Done work says Done. */
-export function stageText(item: Item, items: Map<string, Item>) {
+/** Who a waiting item waits on, or the stage in words; In work's words for held work. Done work says Done. */
+export function stageText(item: Item, items: Map<string, Item>, held?: Held) {
   if (item.stage === "Done") return "Done";
-  const state = chipState(item, items);
+  const state = chipState(item, items, held);
+  if (held && state !== "blocked") return held.text;
   return state === "waiting"
     ? `Waiting on ${reviewerName(item)}`
     : { inWork: "In work", blocked: "Blocked", todo: "To do" }[state];
 }
 
-export type Chip = { item: Item; state: ChipState };
+export type Chip = { item: Item; state: ChipState; held?: Held };
 export type AreaRow = { area: Area; chips: Chip[]; done: number };
 /**
  * One row per area (a top-level epic, then Other) until requirements replace
  * them in B62: the area's open top-level work as chips, waiting first, and how
  * much of its top-level work is done. Ideas and agent suggestions stay in
  * Ideas and Triage, so Other appears only when work besides ideas is there.
+ * `held` is In work by item, so a chip and its row agree.
  */
-export function areaRows(areas: Area[], items: Map<string, Item>): AreaRow[] {
+export function areaRows(
+  areas: Area[],
+  items: Map<string, Item>,
+  held: Map<string, Held> = new Map(),
+): AreaRow[] {
   const rows = areas.map((area) => {
     const top = area.items.filter((i) => isTop(i, items));
     const chips = top
       .filter((i) => i.stage !== "Done" && bucket(i) !== "ideas")
-      .map((item) => ({ item, state: chipState(item, items) }))
+      .map((item) => {
+        const h = held.get(item.id);
+        return { item, state: chipState(item, items, h), ...(h ? { held: h } : {}) };
+      })
       .map((chip, index) => ({ chip, index }))
       .sort(
         (a, b) =>
@@ -77,9 +93,9 @@ export type InWorkRow = {
 };
 
 /**
- * Top-level work in progress in one project: what agents hold (as Moving on
- * Now shows it), what a linked harness session holds, then the rest in Doing
- * or Review. Waiting on a person first.
+ * Top-level work in progress in one project: what agents hold and what linked
+ * sessions that need you wait on, as Moving on Now shows it; then what other
+ * linked sessions hold; then the rest in Doing or Review. Waiting on a person first.
  */
 export function inWork(
   p: Project,
@@ -102,28 +118,21 @@ export function inWork(
       done: tasks.filter((t) => t.stage === "Done").length,
     };
   };
-  for (const r of moving([p], now))
+  for (const r of moving([p], now, new Map([[p.id, holds]])))
     rows.set(r.item.id, {
       ...base(r.item),
       who: r.agent,
       agent: true,
       session: r.session,
-      text: stateWords[r.state],
+      text: r.text ?? stateWords[r.state],
       wait: r.state === "waiting",
       heard: r.heard,
     });
   for (const h of holds) {
     const held = h.itemId ? f.items.get(h.itemId) : undefined;
     if (!held || held.stage === "Done") continue;
-    const top = topOf(held, f.items);
-    if (top.stage === "Done") continue;
-    const row = rows.get(top.id);
-    // A session that reports it needs you outranks what the work's own state says.
-    if (row) {
-      if (h.needsYou && !row.wait)
-        Object.assign(row, { text: `${h.text} · ${h.name}`, wait: true });
-      continue;
-    }
+    const top = shownUnder(held, f.items);
+    if (rows.has(top.id)) continue;
     rows.set(top.id, {
       ...base(top),
       who: h.name,

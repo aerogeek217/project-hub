@@ -36,7 +36,7 @@ import { Help } from "./Help";
  * desktop shell for its in-memory snapshot; it never reads a harness's files
  * or contacts Agent Lookout itself.
  */
-type HarnessView = {
+export type HarnessView = {
   state: HarnessState | null;
   error: boolean;
   links: Map<string, SessionLink>;

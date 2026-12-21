@@ -1701,7 +1701,7 @@ test("header, breadcrumb, palette and Back move between pages (B30, B58)", async
   await projectLink(page, "Details and locations");
   await page.keyboard.press("Control+k");
   await expect(input).toBeFocused();
-  for (const command of ["Now", "Projects", "Needs you", "Portfolio", "Settings"])
+  for (const command of ["Now", "Projects", "Needs you", "Requests", "Portfolio", "Settings"])
     await expect(
       palette.getByRole("option", { name: new RegExp(`^${command}\\s*Command$`) }),
     ).toBeVisible();
@@ -1780,6 +1780,12 @@ test("header, breadcrumb, palette and Back move between pages (B30, B58)", async
   // Projects opens Now at its list.
   await header(page).getByRole("link", { name: "Projects" }).click();
   await expect(list.getByRole("heading", { name: "Projects" })).toBeFocused();
+  // Needs you in the palette is Now's list, the one the header counts.
+  await page.keyboard.press("Control+k");
+  await input.fill("needs you");
+  await input.press("Enter");
+  await expect(view(page)).toHaveAccessibleName("Now");
+  await expect(view(page).getByRole("heading", { name: /^Needs you/ })).toBeFocused();
 
   // Narrow windows keep one column, with the header on two rows.
   await page.setViewportSize({ width: 360, height: 740 });
@@ -2193,19 +2199,26 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await expect(header(page).getByRole("link", { name: /^Now/ })).toHaveAccessibleName(
     `Now, ${total} ${total === 1 ? "needs" : "need"} you`,
   );
+  // Moving takes the session's wait: the work it holds waits on you, in amber.
+  const moved = page
+    .getByRole("region", { name: "Moving" })
+    .locator("tbody tr", { hasText: "Filter sweep" });
+  await expect(moved).toContainText("Sweep agent");
+  await expect(moved.locator("[data-tone=wait]")).toHaveText("Needs you · permission");
   await waiting.click();
   await expect(board.getByRole("region", { name: /Needs you/ })).toBeVisible();
   await d.getByRole("button", { name: "Back" }).click();
 
   await openFromNow(page, "Pocket Synth");
   const p = page.getByRole("region", { name: "Pocket Synth" });
-  // The session that needs you is in the strip, and holds its work in In work: amber only there.
+  // The session that needs you is in the strip, and its work's chip and In work row agree, both amber.
   await expect(p.getByRole("region", { name: "1 needs you here" })).toContainText(
     "Session PS-2 Sweep agent",
   );
-  await expect(p.locator(".map-row", { hasText: "Audio" }).locator(".chip")).toHaveText([
-    /PS-2.*Filter sweep.*To do/,
-  ]);
+  const sweep = p.locator(".map-row", { hasText: "Audio" }).locator(".chip");
+  await expect(sweep).toHaveText([/PS-2.*Filter sweep.*Needs you · permission/]);
+  await expect(sweep).toHaveAttribute("data-state", "waiting");
+  await expect(sweep.locator("[data-tone=wait]")).toHaveText("Needs you · permission");
   const held = p.locator(".inwork-row", { hasText: "Filter sweep" });
   await expect(held).toContainText("Audio");
   await expect(held).toContainText("Sweep agent (agent)");
@@ -2655,7 +2668,7 @@ test("card densities, status board and bulk changes save each project with a rev
   await expect(bulk).toHaveCount(0);
 });
 
-test("Needs you gathers held agent requests, reviews, handoffs and revisits with keys (B34, B58)", async ({
+test("Needs you gathers held agent requests, reviews, handoffs and revisits, decided in Requests with keys (B34, B58)", async ({
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
@@ -2864,11 +2877,11 @@ test("Needs you gathers held agent requests, reviews, handoffs and revisits with
   const list = page.getByRole("list", { name: "Needs you" });
   await expect(list.getByRole("listitem")).toHaveCount(6);
   await expect(list).toContainText("Bulb socket");
-  // A row opens Needs you with that request focused, not the heading.
+  // A row opens Requests with that request focused, not the heading.
   await list.getByRole("button", { name: /Move this folder to Archive/ }).click();
-  const inbox = page.getByRole("region", { name: "Needs you" });
-  await expect(inbox.getByRole("heading", { level: 1 })).toHaveText("Needs you");
-  const tabs = inbox.getByRole("navigation", { name: "Needs you filters" });
+  const inbox = page.getByRole("region", { name: "Requests" });
+  await expect(inbox.getByRole("heading", { level: 1 })).toHaveText("Requests");
+  const tabs = inbox.getByRole("navigation", { name: "Request filters" });
   await expect(tabs.getByRole("button", { name: "All 6" })).toHaveAttribute("aria-pressed", "true");
   const rows = inbox.locator(".inbox-row");
   await expect(rows.filter({ hasText: "Move this folder to Archive" })).toBeFocused();
@@ -2945,7 +2958,7 @@ test("Needs you gathers held agent requests, reviews, handoffs and revisits with
     expect.objectContaining({ type: "comment", note: "Changes requested: Add a test" }),
     { type: "snooze", date: "2026-03-21" },
   ]);
-  // Enter opens the handoff's item in its project, and Back returns to Needs you.
+  // Enter opens the handoff's item in its project, and Back returns to Requests.
   await rows.nth(2).focus();
   await page.keyboard.press("Enter");
   await expect(view(page)).toHaveAccessibleName("Lamp");
@@ -3367,15 +3380,15 @@ test("notes dropped in the context folder wait on Now and in Needs you as unveri
   await expect(dropped).toContainText("Dropped note");
   await expect(dropped).toContainText("Author unverified");
   await expect(needs.getByRole("button", { name: /notes\.txt/ })).toBeVisible();
-  // The row opens Needs you with that note selected and focused.
+  // The row opens Requests with that note selected and focused.
   await dropped.click();
-  const inbox = page.getByRole("region", { name: "Needs you" });
+  const inbox = page.getByRole("region", { name: "Requests" });
   await expect(inbox.locator(".inbox-row").filter({ hasText: "ideas.md" })).toBeFocused();
   await expect(page.getByRole("complementary", { name: "Details" })).toContainText(
     "Unverified: anyone who can write to the folder",
   );
   await inbox
-    .getByRole("navigation", { name: "Needs you filters" })
+    .getByRole("navigation", { name: "Request filters" })
     .getByRole("button", { name: /Handoffs/ })
     .click();
   const list = page.getByRole("list", { name: "Handoffs" });
@@ -3706,9 +3719,9 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
   await page.keyboard.press("ArrowUp");
   await expect(rows.nth(1)).toBeFocused();
 
-  // Enter opens the request page with that row selected and focused; Back returns to it.
+  // Enter opens Requests with that row selected and focused; Back returns to it.
   await page.keyboard.press("Enter");
-  const inbox = page.getByRole("region", { name: "Needs you" });
+  const inbox = page.getByRole("region", { name: "Requests" });
   const review = inbox.locator(".inbox-row[data-kind=review]");
   await expect(review).toBeFocused();
   await expect(review).toHaveAttribute("aria-current", "true");
@@ -3863,15 +3876,19 @@ test("the project page shows what needs you here, its areas, what is in work and
 
   // What needs you here, by the same rule and count as Now.
   const strip = d.getByRole("region", { name: "3 need you here" });
-  await expect(strip.getByRole("button")).toHaveText([
+  await expect(strip.getByRole("listitem")).toHaveText([
     "Approve Run the tuner?",
     "Review SY-2 Filter sweep",
     "Triage SY-11 Ladder variant",
   ]);
+  // The kind sits outside the link, so the underline starts at the key or title.
+  expect(
+    await strip.getByRole("button").evaluateAll((links) => links.map((l) => l.textContent)),
+  ).toEqual(["Run the tuner?", "SY-2 Filter sweep", "SY-11 Ladder variant"]);
   await strip.getByRole("button", { name: /Ladder variant/ }).click();
   await expect(d.getByRole("button", { name: "Accept Ladder variant" })).toBeFocused();
   await strip.getByRole("button", { name: /Filter sweep/ }).click();
-  const inbox = page.getByRole("region", { name: "Needs you" });
+  const inbox = page.getByRole("region", { name: "Requests" });
   await expect(inbox.locator(".inbox-row[data-kind=review]")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(strip.getByRole("button", { name: /Filter sweep/ })).toBeFocused();
@@ -3880,7 +3897,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const map = d.getByRole("region", { name: "Areas" });
   await expect(map.locator(".section-head")).toContainText("1 of 6 done");
   await expect(map.locator(".map-row")).toHaveText([
-    /Sound.*1 done.*SY-2.*Filter sweep.*Waiting on you.*SY-5.*Wire jack.*Blocked.*SY-3.*Tune resonance.*To do/s,
+    /Sound.*1 done.*SY-2.*Filter sweep.*Waiting on you.*SY-3.*Tune resonance.*Working.*SY-5.*Wire jack.*Blocked/s,
     /Other.*0 done.*SY-7.*Paint case.*In work.*SY-6.*Pick knobs.*To do/s,
   ]);
   // Choosing a chip shows its detail beside the map; agent text is inert Markdown.
@@ -3897,9 +3914,18 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(detail).toContainText("No tasks.");
   await map.getByRole("button", { name: /Wire jack/ }).click();
   await expect(map.getByRole("region", { name: "SY-5 Wire jack" })).toContainText(
-    /Blocked by.*SY-3.*Tune resonance.*To do/s,
+    /Blocked by.*SY-3.*Tune resonance.*Working/s,
   );
   await map.getByRole("button", { name: /Filter sweep/ }).click();
+  // More hears Escape before the page: it closes and takes focus back, and the chip stays chosen.
+  const more = header(page).getByRole("button", { name: "More", exact: true });
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).toBeFocused();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(detail).toBeVisible();
   // Open in All work, then Back returns to the chosen chip's detail.
   await detail.getByRole("button", { name: "Open in All work" }).click();
   await expect(d.getByRole("link", { name: "All work (9)" })).toHaveAttribute(

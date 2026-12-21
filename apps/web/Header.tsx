@@ -1,11 +1,8 @@
 import { Boxes, ChevronDown, Database, Settings as Gear, Search } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { Project } from "../../packages/contracts";
-import type { OwnerRow } from "../../packages/core/attention";
-import { agentsWorking, moving } from "../../packages/core/now";
+import { useEffect, useId, useRef, useState } from "react";
+import { agentsWorking } from "../../packages/core/now";
 import type { useActivity } from "./ClientAccess";
-import type { useInbox } from "./Inbox";
-import { useNeeds } from "./Now";
+import type { NowData } from "./Now";
 import type { Navigation } from "./Shell";
 
 export type MoreItem = { label: string; run: () => void };
@@ -17,10 +14,8 @@ export type MoreItem = { label: string; run: () => void };
  * narrow screens.
  */
 export function Header({
-  projects,
-  inbox,
-  owner,
-  now,
+  loaded,
+  data,
   activity,
   agents,
   nav,
@@ -30,11 +25,10 @@ export function Header({
   settingsRef,
   more,
 }: {
-  /** The catalog, once loaded; until then only the brand and badge show. */
-  projects?: Project[];
-  inbox: ReturnType<typeof useInbox>;
-  owner: OwnerRow[];
-  now: number;
+  /** The catalog has loaded; until then only the brand and badge show. */
+  loaded: boolean;
+  /** Needs you and Moving as Now shows them, computed once for both. */
+  data: NowData;
   activity: ReturnType<typeof useActivity>;
   /** The desktop reports agent activity. */
   agents: boolean;
@@ -52,18 +46,9 @@ export function Header({
           <Boxes size={24} />
         </span>
         <span className="brand">Project Hub</span>
-        {projects && (
+        {loaded && (
           <>
-            <Links
-              projects={projects}
-              inbox={inbox}
-              owner={owner}
-              now={now}
-              activity={activity}
-              agents={agents}
-              nav={nav}
-              search={search}
-            />
+            <Links data={data} activity={activity} agents={agents} nav={nav} search={search} />
             <button className="soft" type="button" ref={settingsRef} onClick={settings}>
               <Gear size={16} />
               <span className="header-label">Settings</span>
@@ -82,27 +67,20 @@ export function Header({
 
 /** Now with the needs-you count, Projects, search and, on the desktop, agents at work. */
 function Links({
-  projects,
-  inbox,
-  owner,
-  now,
+  data,
   activity,
   agents,
   nav,
   search,
 }: {
-  projects: Project[];
-  inbox: ReturnType<typeof useInbox>;
-  owner: OwnerRow[];
-  now: number;
+  data: NowData;
   activity: ReturnType<typeof useActivity>;
   agents: boolean;
   nav: Navigation;
   search: () => void;
 }) {
-  // The same rule and clock as Needs you on Now and each project's strip.
-  const { needs, sessions } = useNeeds(projects, inbox, owner, now);
-  const moves = useMemo(() => moving(projects, now), [projects, now]);
+  // The same rows as Needs you and Moving on Now, and each project's strip.
+  const { needs, sessions, moves } = data;
   const working = agentsWorking(moves, sessions, agents ? activity.state.events : []);
   const waiting = needs.length;
   const paused = !!activity.state.paused;
@@ -165,6 +143,8 @@ function More({ items }: { items: MoreItem[] }) {
   const toggle = useRef<HTMLButtonElement>(null);
   const id = useId();
   // While open: a click or focus outside closes it, and Escape closes it without going Back.
+  // Escape listens in the capture phase, so More hears it before the page, which would
+  // otherwise clear a chosen chip or go Back with the menu still open.
   useEffect(() => {
     if (!open) return;
     const outside = (event: Event) => {
@@ -178,11 +158,11 @@ function More({ items }: { items: MoreItem[] }) {
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", outside);
-    document.addEventListener("keydown", dismiss);
+    document.addEventListener("keydown", dismiss, true);
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("focusin", outside);
-      document.removeEventListener("keydown", dismiss);
+      document.removeEventListener("keydown", dismiss, true);
     };
   }, [open]);
   return (

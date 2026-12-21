@@ -4,7 +4,7 @@ import type { Project } from "../../packages/contracts";
 import { harnessOn } from "../../packages/contracts/harness";
 import { display } from "../../packages/contracts/preferences";
 import type { OwnerRow } from "../../packages/core/attention";
-import { sessionRows } from "../../packages/core/harness";
+import { type SessionHold, sessionRows } from "../../packages/core/harness";
 import {
   type AgentState,
   agentCounts,
@@ -25,7 +25,7 @@ import {
 } from "../../packages/core/now";
 import type { useActivity } from "./ClientAccess";
 import { setPaused } from "./Control";
-import { Harness } from "./Harness";
+import type { HarnessView } from "./Harness";
 import { age, type useInbox } from "./Inbox";
 import { Markdown } from "./Markdown";
 import { Config, Mark } from "./Settings";
@@ -49,18 +49,32 @@ export function useNow() {
   return now;
 }
 
+const none: Project[] = [];
 /**
- * What needs the owner, by the one rule Now and each project page share: held
- * requests and dropped notes where the desktop has them, harness sessions where
- * a source is on, then the catalog's reviews, ideas, handoffs and revisits.
+ * What needs the owner, what is moving and what landed, computed once for the
+ * header, Now and every project page, so they count the same (B58). Needs use
+ * the one rule: held requests and dropped notes where the desktop has them,
+ * harness sessions where a source is on, then the catalog's reviews, ideas,
+ * handoffs and revisits. They change only with those inputs; Moving and Landed
+ * move with the clock.
  */
-export function useNeeds(
-  projects: Project[],
-  inbox: ReturnType<typeof useInbox>,
-  owner: OwnerRow[],
-  now: number,
-) {
-  const harness = useContext(Harness);
+export function useNowData({
+  projects,
+  inbox,
+  owner,
+  now,
+  harness,
+  holds,
+}: {
+  projects: Project[] | undefined;
+  inbox: ReturnType<typeof useInbox>;
+  owner: OwnerRow[];
+  now: number;
+  harness: HarnessView;
+  /** Linked sessions by project, so a session that needs you marks its work. */
+  holds: Map<string, SessionHold[]>;
+}) {
+  const list = projects ?? none;
   const sessions = useMemo(
     () =>
       harnessOn(harness.state) ? sessionRows(harness.state, harness.links, harness.now) : undefined,
@@ -69,18 +83,26 @@ export function useNeeds(
   const needs = useMemo(
     () =>
       needsYou({
-        projects,
-        now,
+        projects: list,
         owner,
         // Dropped notes come from the context folder, which works without the approvals bridge.
         ...(inbox.available ? { pending: inbox.pending } : {}),
         drops: inbox.drops,
         ...(sessions ? { sessions } : {}),
       }),
-    [projects, now, owner, inbox.available, inbox.pending, inbox.drops, sessions],
+    [list, owner, inbox.available, inbox.pending, inbox.drops, sessions],
   );
-  return { needs, sessions, bridge: { approvals: inbox.available, sessions: !!sessions } };
+  const moves = useMemo(() => moving(list, now, holds), [list, now, holds]);
+  const done = useMemo(() => landed(list, now), [list, now]);
+  return {
+    needs,
+    sessions,
+    moves,
+    done,
+    bridge: { approvals: inbox.available, sessions: !!sessions },
+  };
 }
+export type NowData = ReturnType<typeof useNowData>;
 
 /**
  * Now (B58, ADR 0044), Hub's home: what needs you, what is moving and what
@@ -90,8 +112,7 @@ export function useNeeds(
  */
 export function Now({
   projects,
-  inbox,
-  owner,
+  data,
   now,
   activity,
   agents,
@@ -106,9 +127,9 @@ export function Now({
   allWork,
 }: {
   projects: Project[];
-  inbox: ReturnType<typeof useInbox>;
-  owner: OwnerRow[];
-  /** The clock the header shares, so both count the same needs. */
+  /** Needs, Moving and Landed as the header counts them. */
+  data: NowData;
+  /** The clock the header shares. */
   now: number;
   activity: ReturnType<typeof useActivity>;
   /** The desktop reports agent activity and can pause agents. */
@@ -125,9 +146,7 @@ export function Now({
 }) {
   const prefs = useContext(Config);
   const rank = useRank(prefs);
-  const { needs, sessions, bridge } = useNeeds(projects, inbox, owner, now);
-  const moves = useMemo(() => moving(projects, now), [projects, now]);
-  const done = useMemo(() => landed(projects, now), [projects, now]);
+  const { needs, sessions, bridge, moves, done } = data;
   const completed = useMemo(
     () => new Set(prefs.statuses.filter((s) => s.completed).map((s) => s.id)),
     [prefs.statuses],
@@ -245,7 +264,7 @@ function Needs({
   return (
     <section className="now-needs" aria-labelledby="now-needs">
       <div className="now-needs-head">
-        <h2 id="now-needs">
+        <h2 id="now-needs" tabIndex={-1} data-section="needs">
           Needs you{" "}
           <span className="now-count" data-tone={total ? "wait" : undefined}>
             {total}
@@ -452,7 +471,7 @@ function Moving({
                       data-state={r.state}
                       data-tone={r.state === "waiting" ? "wait" : undefined}
                     >
-                      {stateWords[r.state]}
+                      {r.text ?? stateWords[r.state]}
                     </span>
                   </td>
                 </tr>

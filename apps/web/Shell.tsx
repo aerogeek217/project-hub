@@ -30,8 +30,8 @@ export type Page =
       id?: string;
     }
   | { kind: "now"; filter?: NeedFilter };
-/** A section of Now the header can open: its project list or what is moving. */
-export type NowSection = "projects" | "moving";
+/** A section of Now the header and palette can open: what needs you, its project list or what is moving. */
+export type NowSection = "needs" | "projects" | "moving";
 
 type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);

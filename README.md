@@ -4,7 +4,7 @@ A local-first Windows and macOS workspace for projects spread across folders, dr
 
 [Windows and macOS test builds](https://github.com/aerogeek217/project-hub/releases) · [User and developer guide](GUIDE.md) · [Agent setup](CLIENTS.md) · [Roadmap](ROADMAP.md)
 
-![Project Hub portfolio showing six sample projects with covers, status filters and search](docs/screenshots/portfolio.png)
+![Now: what needs you, agents at work, work that landed this week and the projects table](docs/screenshots/now.png)
 
 ## Bring in an existing collection
 
@@ -47,7 +47,7 @@ Open **Settings** to customize statuses, priorities, labels, issue types, stages
 
 Hub opens on **Now**, which shows what needs you, what agents are doing and what landed this week, across projects. Open a project to see what waits on you there, its areas, what is in work and who holds it. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
 
-![Project overview with close button and drafting controls](docs/screenshots/overview.png)
+![A project page: what needs you here, its areas, work in progress, Up next, Triage and Ideas](docs/screenshots/project.png)
 
 Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
 

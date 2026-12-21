@@ -20,7 +20,7 @@ import {
   workState,
 } from "../packages/core/now";
 import { areaRows, chipState, inWork, madeBy, stageText } from "../packages/core/project";
-import { facts, isTop, tasksOf } from "../packages/core/rollup";
+import { facts, isTop, shownUnder, tasksOf } from "../packages/core/rollup";
 import { applyWork, workspace } from "../packages/core/work";
 
 /* Synthetic projects, requests and sessions only (B58). */
@@ -333,6 +333,10 @@ test("landed lists top-level work closed this week, by you or an agent, then and
   b.edit(ids[8] as string, { stage: "Doing" }, { min: -1 });
   const result = landed([b.p], ms(0));
   expect(result.total).toBe(8);
+  // Each project caches its closures newest first, so Landed stops at the window's edge.
+  const landings = facts(b.p).landings.map((l) => l.at);
+  expect(landings).toEqual([...landings].sort((x, y) => y - x));
+  expect(landings).toHaveLength(9);
   expect(result.more).toBe(0);
   expect(result.rows[0]).toMatchObject({ key: "SY-1", by: "Closer (agent, abcdef12)" });
   expect(result.rows.slice(1).every((r) => r.by === "you")).toBe(true);
@@ -364,6 +368,12 @@ test("project lines give progress, needs, agents and the next item or revisit (B
     new Build("Due lamp", { status: "Paused", revisitDate: "2026-03-14" }).p,
     active.p,
   ];
+  // Planned work does not hide a paused project's revisit date.
+  const shelved = new Build("Shelved synth", { status: "Paused", revisitDate: "2026-05-01" });
+  shelved.add({ title: "Rewire", lane: "Next" });
+  const paused = new Build("Paused amp", { status: "Paused" });
+  const rewire = paused.add({ title: "Rewire", lane: "Next" });
+  projects.push(shelved.p, paused.p);
   const lines = projectLines(projects, {
     now: at(0),
     rank,
@@ -385,7 +395,9 @@ test("project lines give progress, needs, agents and the next item or revisit (B
     ["Blank", false, "0/0", 0, { kind: "none" }],
     ["Later lamp", false, "0/0", 0, { kind: "revisit", date: "2026-04-01", due: false }],
     ["Old shelf", true, "0/0", 0, { kind: "none" }],
+    ["Paused amp", false, "0/1", 0, { kind: "item", text: "Rewire", key: "PA-1", itemId: rewire }],
     ["Resume desk", false, "0/0", 0, { kind: "resume", text: "When the wood dries" }],
+    ["Shelved synth", false, "0/1", 0, { kind: "revisit", date: "2026-05-01", due: false }],
     ["Text only", false, "0/0", 0, { kind: "action", text: "Call the shop" }],
   ]);
   expect(lines[0]?.agents).toEqual({ working: 1, waiting: 0, quiet: 0, lapsed: 0 });
@@ -511,4 +523,118 @@ test("project page: in work lists agent, session and owner work with tasks, wait
     wait: true,
     who: "Builder",
   });
+});
+
+test("live agent work shows when its issue is closed or its parents loop (B58)", () => {
+  const b = new Build("Synth");
+  const sound = b.add({ kind: "Epic", title: "Sound" });
+  const issue = b.add({ title: "Tune resonance", parent: sound });
+  const step = b.add({ kind: "Subtask", title: "Measure", parent: issue });
+  const deeper = b.add({ kind: "Subtask", title: "Log", parent: step });
+  const builder = { client: "g1/s1", by: "Builder" };
+  b.run({ type: "claim", id: deeper, worker: agent("Builder") }, { ...builder, min: 0 });
+  // The owner closes the issue while the agent still works under it.
+  b.edit(issue, { stage: "Done" }, { min: 1 });
+  const rows = moving([b.p], ms(2));
+  // The nearest open work under the closed issue carries it.
+  expect(rows.map((r) => [r.key, r.item.title, r.agent, r.state, r.tasks])).toEqual([
+    ["SY-3", "Measure", "Builder", "working", { done: 0, total: 1 }],
+  ]);
+  expect(agentsWorking(rows)).toBe(1);
+  const data = focus(b.p, rank, at(2));
+  expect(inWork(b.p, data.areas, ms(2)).map((r) => [r.item.title, r.text])).toEqual([
+    ["Measure", "Working"],
+  ]);
+  // With nothing open above it, the held item itself shows.
+  b.edit(step, { stage: "Done" }, { min: 3 });
+  expect(moving([b.p], ms(4)).map((r) => [r.item.title, r.state])).toEqual([["Log", "working"]]);
+  // A parent loop falls back to open work in the loop rather than dropping it.
+  const items = new Map(facts(b.p).items);
+  const a = { ...b.item(step), stage: "Doing" as const, parent: deeper };
+  const c = { ...b.item(deeper), parent: step };
+  items.set(a.id, a);
+  items.set(c.id, c);
+  expect(shownUnder(c, items).id).toBe(a.id);
+  expect(shownUnder(b.item(issue), facts(b.p).items).id).toBe(issue);
+});
+
+test("a chip says what In work and Moving say of the same work (B58)", () => {
+  const b = new Build("Synth");
+  const sound = b.add({ kind: "Epic", title: "Sound" });
+  const tune = b.add({ title: "Tune resonance", parent: sound });
+  const measure = b.add({ kind: "Subtask", title: "Measure", parent: tune });
+  const sweep = b.add({ title: "Filter sweep", parent: sound });
+  const wire = b.add({ title: "Wire jack", parent: sound });
+  const knobs = b.add({ title: "Pick knobs", parent: sound, dependencies: [tune] });
+  const idle = b.add({ title: "Paint case", parent: sound });
+  const builder = { client: "g1/s1", by: "Builder" };
+  // An agent works on a task of a To do issue; a session waits on you over another;
+  // a quiet session is linked to a third; a fourth is blocked while a session holds it.
+  b.run({ type: "claim", id: measure, worker: agent("Builder") }, { ...builder, min: 0 });
+  const holds = [
+    {
+      id: "h1",
+      name: "Sweep agent",
+      itemId: sweep,
+      needsYou: true,
+      text: "Needs you · permission",
+    },
+    { id: "h2", name: "Wirer", itemId: wire, needsYou: false, text: "Working · 5 min" },
+    { id: "h3", name: "Knobber", itemId: knobs, needsYou: false, text: "Idle · 1 h" },
+  ];
+  const data = focus(b.p, rank, at(1));
+  const { items } = workspace(b.p);
+  const rows = inWork(b.p, data.areas, ms(1), holds);
+  const held = new Map(rows.map((r) => [r.item.id, { wait: r.wait, text: r.text }]));
+  const [area] = areaRows(data.areas, items, held);
+  expect(area?.chips.map((c) => [c.item.title, c.state, stageText(c.item, items, c.held)])).toEqual(
+    [
+      ["Filter sweep", "waiting", "Needs you · permission"],
+      ["Tune resonance", "inWork", "Working"],
+      ["Wire jack", "inWork", "Working · 5 min"],
+      ["Pick knobs", "blocked", "Blocked"],
+      ["Paint case", "todo", "To do"],
+    ],
+  );
+  expect(rows.map((r) => [r.item.title, r.text, r.wait])).toEqual([
+    ["Filter sweep", "Needs you · permission", true],
+    ["Tune resonance", "Working", false],
+    ["Wire jack", "Working · 5 min", false],
+    ["Pick knobs", "Idle · 1 h", false],
+  ]);
+  // Without In work a chip falls back to its own stage.
+  expect(chipState(b.item(tune), items)).toBe("todo");
+  expect(chipState(b.item(idle), items, { wait: false, text: "Working" })).toBe("inWork");
+  // Moving on Now takes the session's wait too, so Now and the project page agree.
+  const now = moving([b.p], ms(1), new Map([[b.p.id, holds]]));
+  expect(now.map((r) => [r.item.title, r.agent, r.state, r.text])).toEqual([
+    ["Filter sweep", "Sweep agent", "waiting", "Needs you · permission"],
+    ["Tune resonance", "Builder", "working", undefined],
+  ]);
+  expect(moving([b.p], ms(1)).map((r) => r.item.title)).toEqual(["Tune resonance"]);
+  // Work in Review waits on you even while an agent works on a task under it.
+  b.edit(tune, { stage: "Review" }, { min: 2 });
+  expect(moving([b.p], ms(3)).map((r) => [r.item.title, r.state])).toEqual([
+    ["Tune resonance", "waiting"],
+  ]);
+});
+
+test("facts survive a reload of the same project and are rebuilt when its history changes (B58)", () => {
+  const b = new Build("Synth");
+  b.add({ title: "Filter sweep" });
+  const first = facts(b.p);
+  // A reload parses the same catalog into new objects: the facts are reused.
+  const reloaded = project.parse(JSON.parse(JSON.stringify(b.p)));
+  expect(reloaded).not.toBe(b.p);
+  expect(facts(reloaded)).toBe(first);
+  // A new write changes the stamp, so the facts are rebuilt.
+  b.add({ title: "Wire jack" });
+  const next = facts(b.p);
+  expect(next).not.toBe(first);
+  expect([...next.items.values()].map((i) => i.title)).toContain("Wire jack");
+  // The same revision with a different last entry, as after a restore and new writes, is rebuilt.
+  const fork = project.parse(JSON.parse(JSON.stringify(b.p)));
+  const last = fork.history[fork.history.length - 1];
+  if (last) last.at = at(5).toISOString();
+  expect(facts(fork)).not.toBe(next);
 });

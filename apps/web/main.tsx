@@ -11,7 +11,7 @@ import { Header, type MoreItem } from "./Header";
 import { Inbox, useInbox, useOwnerRows } from "./Inbox";
 import { Issues } from "./Issues";
 import { MoveDialog } from "./Moves";
-import { Now, useNow } from "./Now";
+import { Now, useNow, useNowData } from "./Now";
 import { type Destination, Planning } from "./Planning";
 import { ProjectPage } from "./Project";
 import { Queue } from "./Queue";
@@ -171,6 +171,8 @@ function App() {
   // Rows, views and location health for the table and cards (ADR 0031, B32).
   const rank = useRank(prefs);
   const holds = useHoldsByProject(harness);
+  // Needs you, Moving and Landed once for the header, Now and project pages (B58).
+  const nowData = useNowData({ projects, inbox, owner: ownerRows, now: tick, harness, holds });
   const [health, setShown] = useHealth();
   // The clock moves with each catalog, view or harness change, so a new day shows up.
   const now = useMemo(() => new Date(), [projects, view, harness.now]);
@@ -249,7 +251,7 @@ function App() {
   }
   const openProject = useCallback((p: Project) => open(p), [nav.go]);
   const openItem = useCallback((p: Project, item: string) => open(p, "work", item), [nav.go]);
-  /** A Now row opens its request: sessions on Sessions, ideas in their project, the rest in the inbox. */
+  /** A Now row opens its request: sessions on Sessions, ideas in their project, the rest in Requests. */
   function openNeed(row: NeedRow) {
     if (row.kind === "session") nav.go({ kind: "agents", view: "sessions" });
     else if (row.kind === "triage") {
@@ -319,7 +321,9 @@ function App() {
         { label: "New project", run: () => setEditing("new") },
         { label: "Now", run: () => nav.home() },
         { label: "Projects", run: () => nav.home("projects") },
-        { label: "Needs you", run: () => nav.go({ kind: "inbox" }) },
+        { label: "Needs you", run: () => nav.home("needs") },
+        // Approvals, reviews, handoffs and revisits with their keys; Now's rows open it too.
+        { label: "Requests", run: () => nav.go({ kind: "inbox" }) },
         // The label keeps "issues" so the old name still finds it.
         { label: "All work (issues)", run: () => nav.go({ kind: "issues" }) },
         { label: "Portfolio", run: () => nav.go({ kind: "portfolio" }) },
@@ -546,10 +550,8 @@ function App() {
   return (
     <Providers prefs={prefs} harness={harness}>
       <Header
-        projects={projects}
-        inbox={inbox}
-        owner={ownerRows}
-        now={tick}
+        loaded={!!projects}
+        data={nowData}
         activity={activity}
         agents={bridge}
         nav={nav}
@@ -580,8 +582,7 @@ function App() {
               page={page}
               nav={nav}
               path={projectPath(current)}
-              inbox={inbox}
-              owner={ownerRows}
+              needs={nowData.needs}
               now={tick}
               openNeed={openNeed}
               agentWork={agentWork}
@@ -620,13 +621,12 @@ function App() {
             tab={page.tab ?? "all"}
             id={page.id}
             choose={(tab) => nav.replace({ kind: "inbox", tab })}
-            crumbs={<Crumbs path={[home]} current="Needs you" back={nav.back} />}
+            crumbs={<Crumbs path={[home]} current="Requests" back={nav.back} />}
           />
         ) : page.kind === "now" ? (
           <Now
             projects={projects}
-            inbox={inbox}
-            owner={ownerRows}
+            data={nowData}
             now={tick}
             activity={activity}
             agents={bridge}

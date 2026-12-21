@@ -5,9 +5,9 @@ import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
 import { waiting } from "./focus";
-import { quietAfterMs, type SessionRow } from "./harness";
+import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { author, holderSession } from "./index";
-import { facts, type Heard, isTop, tasksOf, topOf } from "./rollup";
+import { facts, type Heard, shownUnder, tasksOf } from "./rollup";
 import { portfolioRow } from "./table";
 import { localDay } from "./work";
 
@@ -46,9 +46,9 @@ export type NeedRow = {
 };
 export type NeedsInput = {
   projects: Project[];
-  now: number;
-  /** Reviews, handoffs and revisits; computed from the projects when not given. */
+  /** Reviews, handoffs and revisits; computed from the projects at `now` when not given. */
   owner?: OwnerRow[];
+  now?: number;
   /** Held agent requests and dropped notes: the desktop only. */
   pending?: PendingRequest[];
   drops?: DroppedNote[];
@@ -67,9 +67,9 @@ const oldest = (a: NeedRow, b: NeedRow) =>
  * first within each kind.
  */
 export function needsYou(input: NeedsInput): NeedRow[] {
-  const { projects, now } = input;
+  const { projects } = input;
   const byId = new Map(projects.map((p) => [p.id, p]));
-  const owner = input.owner ?? ownerRows(projects, new Date(now));
+  const owner = input.owner ?? ownerRows(projects, new Date(input.now ?? Date.now()));
   const approvals: NeedRow[] = (input.pending ?? []).map((r) => ({
     kind: "approve",
     id: r.id,
@@ -223,35 +223,56 @@ export function workState(item: Item, heard: Heard | undefined, now: number): Wo
 export type AgentState = Exclude<WorkState, "person">;
 export type MovingRow = {
   project: Project;
-  /** Top-level work: an area's issue, or work with no parent. */
+  /**
+   * Top-level work: an area's issue, or work with no parent. When that is closed
+   * while an agent still works under it, the nearest open work, else the held item.
+   */
   item: Item;
   key?: string;
   agent: string | null;
   session: string | null;
   state: AgentState;
+  /** A harness session's own words when its wait sets the state (ADR 0028). */
+  text?: string;
   /** When the agent was last heard from on this work. */
   heard: string | null;
   tasks: { done: number; total: number };
 };
 const statePriority: AgentState[] = ["waiting", "working", "quiet", "lapsed"];
 /**
- * Top-level work agents hold, the work itself or a task under it, with tasks
- * rolled up. The row takes the most active state among what agents hold:
- * waiting, then working, quiet and lapsed. Waiting first, then most recently heard.
+ * Work agents hold, the work itself or a task under it, with tasks rolled up.
+ * The row takes the most active state among what agents hold: waiting, then
+ * working, quiet and lapsed. Work in Review waits on you whoever holds its
+ * tasks. A linked harness session that needs you makes its work wait too, and
+ * a session that needs you on work no agent claims is a row of its own. Live
+ * work always shows: under its top-level work, else its nearest open work,
+ * else itself. Waiting first, then most recently heard.
  */
-export function moving(projects: Project[], now: number): MovingRow[] {
+export function moving(
+  projects: Project[],
+  now: number,
+  holds?: Map<string, SessionHold[]>,
+): MovingRow[] {
   const rows: MovingRow[] = [];
   for (const p of projects) {
     const f = facts(p);
-    if (!f.held.length) continue;
-    const groups = new Map<string, Item[]>();
-    for (const item of f.held) {
-      const top = topOf(item, f.items);
-      groups.set(top.id, [...(groups.get(top.id) ?? []), item]);
+    const linked = holds?.get(p.id) ?? [];
+    if (!f.held.length && !linked.some((h) => h.needsYou)) continue;
+    const groups = new Map<string, { held: Item[]; waits: SessionHold[] }>();
+    const group = (item: Item) => {
+      const id = shownUnder(item, f.items).id;
+      const found = groups.get(id) ?? { held: [], waits: [] };
+      groups.set(id, found);
+      return found;
+    };
+    for (const item of f.held) group(item).held.push(item);
+    for (const h of linked) {
+      const item = h.needsYou && h.itemId ? f.items.get(h.itemId) : undefined;
+      if (item && item.stage !== "Done") group(item).waits.push(h);
     }
-    for (const [id, held] of groups) {
-      const top = f.items.get(id);
-      if (!top || top.stage === "Done" || !isTop(top, f.items)) continue;
+    for (const [id, { held, waits }] of groups) {
+      const under = f.items.get(id);
+      if (!under) continue;
       const states = held.map((item) => ({
         item,
         state: workState(item, f.heard.get(item.id), now) as AgentState | null,
@@ -259,25 +280,29 @@ export function moving(projects: Project[], now: number): MovingRow[] {
       const lead = statePriority
         .map((s) => states.find((x) => x.state === s))
         .find((x) => x !== undefined);
-      if (!lead?.state) continue;
+      const wait = waits[0];
+      if (!lead?.state && !wait) continue;
       const heard = held
         .map((i) => f.heard.get(i.id)?.at)
         .filter((at): at is string => !!at)
         .sort()
         .at(-1);
-      const lease = lead.item.lease;
-      const tasks = tasksOf(p, top);
-      const key = f.keys.get(top.id);
+      const lease = lead?.item.lease;
+      const tasks = tasksOf(p, under);
+      const key = f.keys.get(under.id);
+      const agent = lead?.item.worker?.name ?? wait?.name ?? null;
       rows.push({
         project: p,
-        item: top,
+        item: under,
         ...(key ? { key } : {}),
-        agent: lead.item.worker?.name ?? null,
+        agent,
         session:
-          (lease && live(lead.item, now) ? holderSession(lease.client) : undefined) ??
-          f.heard.get(lead.item.id)?.session ??
+          (lead && lease && live(lead.item, now) ? holderSession(lease.client) : undefined) ??
+          (lead ? f.heard.get(lead.item.id)?.session : undefined) ??
           null,
-        state: lead.state,
+        state: wait || waiting(under) ? "waiting" : (lead?.state as AgentState),
+        // The session's words, naming it when the row names an agent's claim instead.
+        ...(wait ? { text: wait.name === agent ? wait.text : `${wait.text} · ${wait.name}` } : {}),
         heard: heard ?? null,
         tasks: { done: tasks.filter((t) => t.stage === "Done").length, total: tasks.length },
       });
@@ -325,17 +350,19 @@ export type LandedRow = {
   /** "you", or the agent that closed it. */
   by: string;
 };
-/** Top-level work moved to Done in the last seven days, newest first. */
+/**
+ * Top-level work moved to Done in the last seven days, newest first. Each
+ * project's closures are cached newest first, so a project with nothing in the
+ * window costs one comparison.
+ */
 export function landed(projects: Project[], now: number, shown = landedShown) {
   const all: LandedRow[] = [];
   for (const p of projects) {
     const f = facts(p);
-    for (const [id, close] of f.closed) {
-      const item = f.items.get(id);
-      const at = Date.parse(close.at);
-      if (item?.stage !== "Done" || !isTop(item, f.items)) continue;
-      if (at < now - weekMs || at > now) continue;
-      const key = f.keys.get(id);
+    for (const { item, close, at } of f.landings) {
+      if (at < now - weekMs) break;
+      if (at > now) continue;
+      const key = f.keys.get(item.id);
       all.push({
         project: p,
         item,
@@ -374,9 +401,10 @@ export type LineContext = {
   moving: MovingRow[];
 };
 /**
- * One line per project for the Projects table: Next up's first item; for a
- * project that is not Active, its revisit date or what it waits for; then its
- * next action text; else nothing. Needing you first, then agents at work, then title.
+ * One line per project for the Projects table: for a project that is not
+ * Active, its revisit date first; then Next up's first item; then, when not
+ * Active, what it waits for; then its next action text; else nothing. Needing
+ * you first, then agents at work, then title.
  */
 export function projectLines(projects: Project[], ctx: LineContext): ProjectLine[] {
   const today = localDay(ctx.now);
@@ -388,20 +416,21 @@ export function projectLines(projects: Project[], ctx: LineContext): ProjectLine
   const lines = projects.map((p): ProjectLine => {
     const { top } = facts(p);
     const first = portfolioRow(p, { now: ctx.now, rank: ctx.rank }).next;
-    const next: NextLine = first?.itemId
-      ? {
-          kind: "item",
-          text: first.text,
-          itemId: first.itemId,
-          ...(first.key ? { key: first.key } : {}),
-        }
-      : p.status !== "Active" && p.revisitDate
+    const next: NextLine =
+      p.status !== "Active" && p.revisitDate
         ? { kind: "revisit", date: p.revisitDate, due: p.revisitDate <= today }
-        : p.status !== "Active" && p.resumeConditions.trim()
-          ? { kind: "resume", text: firstLine(p.resumeConditions) }
-          : p.nextAction.trim()
-            ? { kind: "action", text: firstLine(p.nextAction) }
-            : { kind: "none" };
+        : first?.itemId
+          ? {
+              kind: "item",
+              text: first.text,
+              itemId: first.itemId,
+              ...(first.key ? { key: first.key } : {}),
+            }
+          : p.status !== "Active" && p.resumeConditions.trim()
+            ? { kind: "resume", text: firstLine(p.resumeConditions) }
+            : p.nextAction.trim()
+              ? { kind: "action", text: firstLine(p.nextAction) }
+              : { kind: "none" };
     return {
       project: p,
       completed: ctx.completed(p.status),
