@@ -108,9 +108,9 @@ export type NowData = ReturnType<typeof useNowData>;
 
 /**
  * Now (B58, ADR 0044), Hub's home: what needs you, what is moving and what
- * landed, across projects, from data Hub already has. The demo has no agents,
- * so it shows the catalog's own reviews, ideas and revisits and says where the
- * rest comes from.
+ * landed, across projects, from data Hub already has. The demo shows a sample
+ * question and a sample check beside the catalog's own reviews, ideas and
+ * revisits, and says where real ones come from (B60).
  */
 export function Now({
   projects,
@@ -319,7 +319,12 @@ function Needs({
                       .join(" · ")}
                   </small>
                   <span className="now-line">
-                    <Markdown inline text={row.line} />
+                    {/* Request text is plain, whatever it looks like (B60). */}
+                    {row.kind === "decide" || row.kind === "verify" ? (
+                      row.line
+                    ) : (
+                      <Markdown inline text={row.line} />
+                    )}
                   </span>
                 </span>
                 <span className="now-age">
@@ -336,8 +341,8 @@ function Needs({
       )}
       {!desktop && (
         <p className="now-note">
-          Requests from agents, notes they drop and harness sessions show up here in the desktop
-          app.
+          The question and the check in this demo are samples. In the desktop app, your agents' own
+          show up here, with notes they drop and harness sessions.
         </p>
       )}
     </section>
@@ -410,8 +415,8 @@ function Agents({
         </>
       ) : (
         <p className="now-note">
-          Agents connect to the desktop app. This demo has none, so there is nothing to count or
-          pause.
+          Builder is a sample. Real agents connect to the desktop app, where this counts and pauses
+          them.
         </p>
       )}
     </section>

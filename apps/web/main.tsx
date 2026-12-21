@@ -2,6 +2,7 @@ import type { HarnessSession } from "../../packages/contracts/harness";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { defaults, display } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
+import { AnswerBar, Answers, useAnswers } from "./Answers";
 import { Board, BulkBar, type CardActions, CardGrid, DensityPicker, useDensity } from "./Cards";
 import { ClientAccess, useActivity } from "./ClientAccess";
 import { ControlRoom, setPaused } from "./Control";
@@ -54,35 +55,51 @@ import "./now.css";
 import "./project.css";
 import "./docs.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
 import { type Facets, indexPortfolio } from "../../packages/core";
+import { freshest } from "../../packages/core/answers";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
+import { requestRowId } from "../../packages/core/checks";
 import type { NeedRow } from "../../packages/core/now";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
 
-/** Catalog definitions and harness sessions for every view. */
+/** Catalog definitions, harness sessions and the owner's answers for every view. */
 function Providers({
   prefs,
   harness,
+  answers,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
   harness: ReturnType<typeof useHarnessSource>;
+  answers: ReturnType<typeof useAnswers>;
   children: React.ReactNode;
 }) {
   return (
     <Config.Provider value={prefs}>
-      <Harness.Provider value={harness}>{children}</Harness.Provider>
+      <Harness.Provider value={harness}>
+        <Answers.Provider value={answers}>{children}</Answers.Provider>
+      </Harness.Provider>
     </Config.Provider>
   );
 }
 
 function App() {
   const [projects, setProjects] = useState<Project[]>();
+  /** The catalog as this window last saw it, there at once for an answer being sent (B60). */
+  const latest = useRef<Project[]>([]);
+  useLayoutEffect(() => {
+    latest.current = projects ?? [];
+  }, [projects]);
+  /** Show what a read of the catalog gave, except where this window has a newer copy. */
+  const adopt = useCallback((read: Project[]) => {
+    latest.current = freshest(read, latest.current);
+    setProjects((old) => freshest(read, old));
+  }, []);
   const [config, setConfig] = useState(defaults);
   const prefs = useMemo(() => withLabels(config, projects ?? []), [config, projects]);
   const nav = useNavigation();
@@ -157,7 +174,7 @@ function App() {
       .then(([rows, records, stored]) => {
         if (!live) return;
         setConfig(stored);
-        setProjects(rows);
+        adopt(rows);
         setEntries(records);
         synced.current = changes;
       })
@@ -167,7 +184,7 @@ function App() {
     return () => {
       live = false;
     };
-  }, [changes, blocked]);
+  }, [changes, blocked, adopt]);
   const input = useRef<HTMLInputElement>(null);
   const [facets, setFacets] = useState<Facets>({});
   const [limit, setLimit] = useState(24);
@@ -265,6 +282,33 @@ function App() {
     (p: Project, note: string) => nav.go({ kind: "project", id: p.id, view: "docs", note }),
     [nav.go],
   );
+  // The owner's answers, with five seconds to undo each, on every page (B60).
+  const answers = useAnswers({
+    project: (id) => latest.current.find((p) => p.id === id),
+    reload: async () => adopt(await load()),
+    saved: (p) => {
+      const put = (rows: Project[]) =>
+        freshest(
+          rows.map((had) => (had.id === p.id ? p : had)),
+          rows,
+        );
+      latest.current = put(latest.current);
+      setProjects((old) => old && put(old));
+    },
+    open: (projectId, target) => {
+      const p = latest.current.find((item) => item.id === projectId);
+      if (!p) return;
+      if ("doc" in target) openNote(p, target.doc);
+      else if ("item" in target) openItem(p, target.item);
+      else {
+        const id = requestRowId(p, target.request);
+        if (page.kind === "inbox")
+          nav.replace({ kind: "inbox", tab: "all", id, again: Date.now() });
+        else nav.go({ kind: "inbox", tab: "all", id });
+      }
+    },
+    restart: start,
+  });
   // Docs search covers the projects indexed this session and the open one, never every project.
   const openProjectId = page.kind === "project" ? page.id : undefined;
   const findDocs = useMemo(
@@ -572,7 +616,7 @@ function App() {
     </section>
   );
   return (
-    <Providers prefs={prefs} harness={harness}>
+    <Providers prefs={prefs} harness={harness} answers={answers}>
       <Header
         loaded={!!projects}
         data={nowData}
@@ -640,12 +684,13 @@ function App() {
             projects={projects}
             inbox={inbox}
             rows={ownerRows}
-            refresh={setProjects}
+            refresh={adopt}
             open={(p, item) => open(p, item ? "work" : undefined, item)}
             openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
             sessionsWaiting={demo ? 0 : needsYouCount(harness)}
             tab={page.tab ?? "all"}
             id={page.id}
+            again={page.again}
             choose={(tab) => nav.replace({ kind: "inbox", tab })}
             crumbs={<Crumbs path={[home]} current="Requests" back={nav.back} />}
           />
@@ -700,6 +745,7 @@ function App() {
           portfolio
         )}
       </main>
+      {projects && <AnswerBar projects={projects} />}
       {palette > 0 && projects && (
         <Palette
           key={palette}
@@ -807,5 +853,17 @@ function App() {
     </Providers>
   );
 }
-const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+const box = document.getElementById("root");
+let root: Root | undefined;
+/**
+ * Start the window's page, or start it afresh. After a reload that waited for an
+ * answer Hub starts over here: the page may not navigate itself, not even to
+ * where it is (B60).
+ */
+function start() {
+  if (!box) return;
+  root?.unmount();
+  root = createRoot(box);
+  root.render(<App />);
+}
+start();

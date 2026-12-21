@@ -33,7 +33,7 @@ import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, preparePlan, replayPlan } from "../../packages/core/planning";
 import { applyWork, WorkError } from "../../packages/core/work";
-import { samples } from "./fixtures";
+import { demoProjects, samples } from "./fixtures";
 
 declare global {
   interface Window {
@@ -58,11 +58,13 @@ const browserData = snapshot.extend({
   operations: operations.extend({ projectId: z.string() }).array().default([]),
   planning: planningEntry.array().default([]),
 });
+/** The demo before its first write, built once so its sample requests keep their times (B60). */
+let fresh: Project[] | undefined;
 function readDemo(): z.infer<typeof browserData> {
   const raw = localStorage.getItem(key);
-  return raw
-    ? browserData.parse(JSON.parse(raw))
-    : { version: 2 as const, projects: samples, planning: [], operations: [] };
+  if (raw) return browserData.parse(JSON.parse(raw));
+  fresh ??= demoProjects(new Date());
+  return { version: 2 as const, projects: fresh, planning: [], operations: [] };
 }
 export function demoSettings(input?: Preferences) {
   const data = readDemo();
@@ -207,12 +209,17 @@ export async function changeLaunch(action: LaunchAction): Promise<LaunchResult> 
   }
 }
 
-export async function submitWork(p: Project, action: WorkInput): Promise<WorkResult> {
+/** `requestId` names the write, so one that is sent again stays the same write (B60). */
+export async function submitWork(
+  p: Project,
+  action: WorkInput,
+  requestId: string = crypto.randomUUID(),
+): Promise<WorkResult> {
   const parsed = workCommand.safeParse({
     action,
     projectId: p.id,
     expectedRevision: p.revision,
-    requestId: crypto.randomUUID(),
+    requestId,
   });
   if (!parsed.success) return { ok: false, reason: "invalid" };
   try {
@@ -232,6 +239,7 @@ export async function submitWork(p: Project, action: WorkInput): Promise<WorkRes
           : error instanceof WorkError
             ? error.reason
             : "storage",
+      ...(error instanceof WorkError && error.why ? { why: error.why } : {}),
     };
   }
 }

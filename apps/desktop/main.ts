@@ -1088,6 +1088,101 @@ app
       } finally {
         rmSync(fixture, { recursive: true, force: true });
       }
+      // An answer waits five seconds in the window before anything is written (B60). Reloading or
+      // closing the window meanwhile must save it, once, and then go on. Last, as it ends with
+      // the window closed. That must not quit Hub with a pass, so the smoke alone ends the run.
+      app.on("will-quit", (event) => event.preventDefault());
+      const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      const put = (question: string) => {
+        const requestId = crypto.randomUUID();
+        const options = [{ title: "Red" }, { title: "Blue" }];
+        store.work(
+          {
+            requestId,
+            projectId,
+            expectedRevision: revisionNow(),
+            action: {
+              type: "ask",
+              id: issueId,
+              kind: "decide",
+              decide: { question, options, fallback: "Red" },
+            },
+          },
+          "smoke/one",
+          "Smoke",
+        );
+        return requestId;
+      };
+      /** How often the catalog holds the owner's "Blue" to a question, and its Decision document. */
+      const stands = (request: string) => {
+        const works = (store.get(projectId)?.history ?? []).flatMap((h) => h.work ?? []);
+        const answers = works.flatMap((w) =>
+          "resolve" in w ? (w.resolve ?? []).filter((r) => r.id === request) : [],
+        );
+        const docs = works.filter(
+          (w) => w.type === "document" && w.document.id === answers[0]?.decision,
+        );
+        const blue = answers.every((r) => r.outcome === "answered" && r.choice === 1);
+        return `${answers.length} ${blue ? "right" : "wrong"}, ${docs.length} in Docs`;
+      };
+      const [none, once] = ["0 right, 0 in Docs", "1 right, 1 in Docs"];
+      /** Answers a question in the window, by its own buttons, and leaves the answer waiting. */
+      const give = async (question: string) => {
+        const loaded = new Promise<void>((resolve) =>
+          win.webContents.once("did-finish-load", () => resolve()),
+        );
+        win.webContents.reload();
+        await loaded;
+        // As a click would: a page nobody has touched may not hold its window.
+        return win.webContents.executeJavaScript(
+          `(async()=>{
+          const find=async(pick)=>{for(let i=0;i<100;i++){const el=pick();if(el)return el
+          await new Promise(resolve=>setTimeout(resolve,50))}return null}
+          const all=(css)=>[...document.querySelectorAll(css)]
+          const row=await find(()=>all('.now-row[data-kind="decide"]').find(b=>b.textContent.includes(${JSON.stringify(question)})))
+          if(!row)return "Now doesn't show the question"
+          row.click()
+          const blue=await find(()=>all('.req-option input')[1])
+          if(!blue)return "the question shows no choices"
+          blue.click()
+          const answer=await find(()=>all('.req-form button[type=submit]').find(b=>!b.disabled))
+          if(!answer)return "Answer stays off"
+          answer.click()
+          return await find(()=>all('.answer[data-state="waiting"]')[0])?"waiting":"no answer waits"})()`,
+          true,
+        ) as Promise<string>;
+      };
+      const broke = (why: string) => Error(`Answers smoke failed: ${why}`);
+      const [reloaded, closing] = [put("Reload which?"), put("Close which?")];
+      let step = await give("Reload which?");
+      if (step !== "waiting") throw broke(step);
+      if (stands(reloaded) !== none) throw broke("an answer was written without waiting");
+      // What the reload key does: the page sees the key, then the window reloads.
+      await win.webContents.executeJavaScript(
+        `window.dispatchEvent(new KeyboardEvent("keydown",{key:"F5"}))`,
+        true,
+      );
+      win.webContents.reload();
+      for (let i = 0; i < 100 && !win.isDestroyed() && stands(reloaded) === none; i++)
+        await wait(100);
+      if (win.isDestroyed()) throw broke("reloading closed the window");
+      if (stands(reloaded) !== once) throw broke(`reloading left ${stands(reloaded)}`);
+      const again = await win.webContents.executeJavaScript(
+        `(async()=>{for(let i=0;i<100;i++){if(document.querySelector(".now-summary")&&!document.querySelector(".answer"))return true
+        await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
+      );
+      if (!again) throw broke("the window didn't come back after reloading");
+      step = await give("Close which?");
+      if (step !== "waiting") throw broke(step);
+      if (stands(closing) !== none) throw broke("an answer was written without waiting");
+      // Read as the window goes: Hub closes the catalog right after its last window.
+      const closed = new Promise<string[]>((resolve) =>
+        win.once("closed", () => resolve([closing, reloaded].map(stands))),
+      );
+      win.close();
+      const left = await Promise.race([closed, wait(15000).then(() => ["the window open"])]);
+      if (left[0] !== once) throw broke(`closing left ${left[0]}`);
+      if (left[1] !== once) throw broke(`closing changed the first answer to ${left[1]}`);
       app.exit(ok && documented && formats && checked ? 0 : 1);
     }
   })

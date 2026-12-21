@@ -3,7 +3,15 @@ import { type Concern, requestLimits } from "../contracts/requests";
 import type { Item, WorkEvent } from "../contracts/work";
 import { inAgentReview, reviewersOf } from "./focus";
 import { itemKeys } from "./keys";
-import { concernsOf, deliveredNow, type Request, requests, uncheckedWords } from "./requests";
+import {
+  concernsOf,
+  concernText,
+  deliveredNow,
+  type Request,
+  reportedOn,
+  requests,
+  uncheckedWords,
+} from "./requests";
 import { agentTasks } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
@@ -63,6 +71,21 @@ export function checkText(p: Project, r: Request): CheckText {
         }
       : {}),
   };
+}
+
+/**
+ * The concerns that sent this work to the owner, in one sentence that says where
+ * they came from: the review that delivered it, or agent tasks under it, which
+ * nobody else has looked at. Undefined when nobody reported any.
+ */
+export function concernSentence(p: Project, r: Request) {
+  const { review, tasks } = reportedOn(p, r.on);
+  const under = concernText(tasks.flatMap((t) => t.concerns));
+  const from = tasks.length > 1 ? "agent tasks under it" : "an agent task under it";
+  const who = sentBy(p, r) ?? "The agent";
+  if (review.length)
+    return `${who} reported ${concernText(review)}${under ? `, and ${from} reported ${under}` : ""}.`;
+  return under ? `${from.charAt(0).toUpperCase()}${from.slice(1)} reported ${under}.` : undefined;
 }
 
 /**

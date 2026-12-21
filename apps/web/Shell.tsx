@@ -34,9 +34,19 @@ export type Page =
   | { kind: "agents"; projectId?: string; view?: "control" | "access" | "sessions" | "sources" }
   | {
       kind: "inbox";
-      tab?: "approvals" | "reviews" | "handoffs" | "revisits" | "all";
+      tab?:
+        | "decide"
+        | "verify"
+        | "approvals"
+        | "reviews"
+        | "handoffs"
+        | "revisits"
+        | "all"
+        | "agents";
       /** A row to open selected and focused, as Now opens a request (B58). */
       id?: string;
+      /** Set anew to open the same page on a row again, as the answer bar does (B60). */
+      again?: number;
     }
   | { kind: "now"; filter?: NeedFilter };
 /** A section of Now the header and palette can open: what needs you, its project list or what is moving. */

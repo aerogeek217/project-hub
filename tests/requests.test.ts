@@ -17,7 +17,7 @@ import { ZodError } from "zod";
 import { event, type Project, project } from "../packages/contracts";
 import { inert, prose, raise } from "../packages/contracts/requests";
 import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
-import { entryWords, foundBugs, settledWords } from "../packages/core/checks";
+import { concernSentence, entryWords, foundBugs, settledWords } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { brief, Conflict, clip } from "../packages/core/index";
 import { itemNumbers } from "../packages/core/keys";
@@ -2871,4 +2871,32 @@ test("a request and its entries read in the owner's words (B60)", () => {
   act({ type: "close", id: small, request: own }, asCoordinator);
   expect(words(own)).toBe("Closed by Coordinator, not checked by you");
   expect(state.p.history.at(-1)?.agent).toBe("Coordinator");
+});
+
+test("a check says which concerns were reported, and by whom (B60)", () => {
+  const { state, act, request, deliver } = bench();
+  const said = (id: string) => {
+    const r = request(id);
+    if (!r) throw Error("missing");
+    return concernSentence(state.p, r);
+  };
+  const id = act(issue("Garage selection"));
+  expect(said(deliver(id))).toBeUndefined();
+  expect(said(deliver(id, { concerns: ["failed-tests", "security"] }))).toBe(
+    "Builder reported failed tests and a security-sensitive change.",
+  );
+  // Agent tasks under the work close on their own review, so theirs count and are told apart.
+  act({ type: "claim", id, worker: builder }, asBuilder);
+  const step = (title: string, concerns: string[]) => {
+    const task = act({ type: "create", fields: { kind: "Subtask", title, parent: id } }, asBuilder);
+    act({ type: "review", id: task, note: "Done", concerns } as WorkInput, asBuilder);
+  };
+  step("Migrate", ["skipped-tests"]);
+  const review = (more: object = {}) =>
+    act({ type: "review", id, note: "Ready", ...more }, asBuilder);
+  expect(said(review())).toBe("An agent task under it reported skipped tests.");
+  step("Measure", ["overrun"]);
+  expect(said(review({ concerns: ["security"] }))).toBe(
+    "Builder reported a security-sensitive change, and agent tasks under it reported skipped tests and a large overrun.",
+  );
 });

@@ -974,7 +974,8 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
   await expect(issues.locator("tbody tr")).toHaveCount(1);
   await click("Blocked");
   await click("Awaiting review");
-  await expect(issues.locator("tbody tr")).toHaveCount(2);
+  // Two of these, and the demo's sample check on Macro Pad.
+  await expect(issues.locator("tbody tr")).toHaveCount(3);
   await click("Overdue");
   await expect(issues.locator("tbody tr")).toHaveCount(1);
   await click("Align knobs");
@@ -1843,11 +1844,11 @@ test("header, breadcrumb, palette and Back move between pages (B30, B58)", async
   const now = header(page).getByRole("link", { name: /^Now/ });
   const list = page.getByRole("region", { name: "Projects" });
   const synth = list.getByRole("button", { name: "Pocket Synth", exact: true });
-  // Hub opens on Now and leaves focus alone. Nothing waits in the demo, so the count is not amber.
+  // Hub opens on Now and leaves focus alone. The demo's sample question and check are counted in amber.
   await expect(view(page)).toHaveAccessibleName("Now");
   await expect(now).toHaveAttribute("aria-current", "page");
-  await expect(now).toHaveAccessibleName("Now, 0 need you");
-  await expect(now.locator("[data-tone=wait]")).toHaveCount(0);
+  await expect(now).toHaveAccessibleName("Now, 2 need you");
+  await expect(now.locator("[data-tone=wait]")).toHaveText("2");
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
   await synth.click();
   await expect(view(page)).toHaveAccessibleName("Pocket Synth");
@@ -1923,7 +1924,7 @@ test("header, breadcrumb, palette and Back move between pages (B30, B58)", async
   const moreButton = header(page).getByRole("button", { name: "More", exact: true });
   await moreButton.click();
   await expect(moreButton).toHaveAttribute("aria-expanded", "true");
-  // The demo has no agents, so More offers no control room.
+  // The demo has no agents of its own, so More offers no control room.
   await expect(header(page).getByRole("button", { name: "Control room" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(moreButton).toHaveAttribute("aria-expanded", "false");
@@ -3063,7 +3064,7 @@ test("Needs you gathers held agent requests, reviews, handoffs and revisits, dec
   await expect(tabs.getByRole("button", { name: "All 6" })).toHaveAttribute("aria-pressed", "true");
   const rows = inbox.locator(".inbox-row");
   await expect(rows.filter({ hasText: "Move this folder to Archive" })).toBeFocused();
-  await tabs.getByRole("button", { name: "Approvals 2" }).click();
+  await tabs.getByRole("button", { name: "Approve 2" }).click();
   const status = inbox.getByRole("status");
   await expect(rows).toHaveCount(2);
   await rows.first().focus();
