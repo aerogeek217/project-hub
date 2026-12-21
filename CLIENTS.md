@@ -1,8 +1,8 @@
 # Connecting local agents
 
-In the desktop app choose **Agents**. Enter a unique agent name. Choose **Full access while Hub is open** to let a trusted agent manage all current and future projects. Alternatively, choose **Read issues** or **Update issues** for one project for one hour. Click **Review access** and approve the native prompt to copy a private grant. Use separate grants to identify agents in **Live activity**. Revoke individually or all at once. All grants expire on exit.
+In the desktop app open **Settings** and choose **Agent access**. Enter a unique agent name. Choose **Full access while Hub is open** to let a trusted agent manage all current and future projects. Alternatively, choose **Read issues** or **Update issues** for one project for one hour. Click **Review access** and approve the native prompt to copy a private grant. Use separate grants to identify agents in **Live activity**. Revoke individually or all at once. All grants expire on exit.
 
-The Windows installer and the macOS app include the client. Find the exact path in **Agents → Client setup**. Run it with Node 24. For development build the checkout with the pinned pnpm, `pnpm install --frozen-lockfile` and `pnpm build`. The script in a checkout is `dist/client.cjs`.
+The Windows installer and the macOS app include the client. Find the exact path in **Agent access → Client setup**. Run it with Node 24. For development build the checkout with the pinned pnpm, `pnpm install --frozen-lockfile` and `pnpm build`. The script in a checkout is `dist/client.cjs`.
 
 ## CLI
 
@@ -35,7 +35,7 @@ Both transports use the same tools. The following commands require full access. 
 | schema | method | JSON schema for the method's input, or null for no input |
 | desktop | method, input when required, optional jpeg for save | Desktop command result or a failure code. A result that changed a project carries only its ID, title, key and revision, and a `work` result also carries the touched item. Use `project` for the rest. |
 
-A desktop command that needs a native confirmation, such as a folder move or a file check, waits in the owner's **Inbox** instead of prompting at once. Keep the call open for up to ten minutes. If the owner approves and confirms, it returns the command result. Otherwise it fails with `denied`, which may carry the owner's `comment`, `cancelled`, or `expired` when nobody decided in time. If the grant is revoked or Hub exits while it waits, the connection closes and the client reports `unavailable`. The CLI exits with code 5 for `denied`, `cancelled` and `expired`. See [ADR 0032](docs/adr/0032-owner-inbox.md).
+A desktop command that needs a native confirmation, such as a folder move or a file check, waits in **Needs you** on the owner's **Now** page instead of prompting at once. Keep the call open for up to ten minutes. If the owner approves and confirms, it returns the command result. Otherwise it fails with `denied`, which may carry the owner's `comment`, `cancelled`, or `expired` when nobody decided in time. If the grant is revoked or Hub exits while it waits, the connection closes and the client reports `unavailable`. The CLI exits with code 5 for `denied`, `cancelled` and `expired`. See [ADR 0032](docs/adr/0032-owner-inbox.md).
 
 For example, read settings before preparing a project edit.
 

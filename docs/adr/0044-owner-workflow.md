@@ -1,6 +1,6 @@
 # 0044 · Owner workflow: requirements, two tiers and review settings
 
-Proposed. Not implemented. Covers H33–H43, with W01, W02, W04, H01, H17, H18, H26, H27, H31 and D03. Tracked as B56–B69. The screens are agreed and described in UX_SPEC under "Owner workflow screens". Builds on ADRs 0027, 0032, 0033 and 0037, and on the owner decisions in ADR 0043.
+Proposed. B58 implements the simpler interface on today's data; the rest is not implemented. Covers H33–H43, with W01, W02, W04, H01, H17, H18, H26, H27, H31 and D03. Tracked as B56–B69. The screens are agreed and described in UX_SPEC under "Owner workflow screens". Builds on ADRs 0027, 0032, 0033 and 0037, and on the owner decisions in ADR 0043.
 
 Agents now do most of the implementation, so work is cheap and the owner's attention is what runs out. The owner moves in and out of development over weeks and between agents, and wants to see where things stand without reading the details. Hub treats every item alike:
 
@@ -100,3 +100,18 @@ Requirements, typed requests, tiers and the merged ideas need a schema change. T
 - How long Hub keeps evaluation images after a request is resolved. The mockup shows 7 days.
 - Requirement keys: the mockup uses a separate series such as `PS-R3`, and `OS-D3` for decisions. Confirm in B62.
 - Which moved screens are removed for good. B58 keeps each one reachable from Settings or More until the owner decides.
+
+## Implementation notes (B58)
+
+B58 built the header, Now and the one-page project view from data Hub already has. It changes no IPC, schema or storage, so rolling back means installing the previous build. Where it differs from the agreed screens:
+
+- **More.** The header has a More menu for screens the owner rarely uses: the old Portfolio, the control room, Ideas, Workflows and the Revisit queue. The project page has its own More link for Plan and Tools & runs. Back up moved to Settings, and Agent access, Agent sessions, Session sources and Discover open from an Open group in Settings.
+- **Portfolio kept.** The Projects table on Now is the everyday list, but the grid, table, board, saved views and bulk changes stay as a Portfolio page under More until the owner decides. There, / focuses search; elsewhere it opens the palette.
+- **Areas until B62.** The project map is titled Areas and shows each top-level epic's open work. Until requirements exist, Landed this week lists top-level work closed in the last seven days, and the Projects table counts top-level work done.
+- **Agent tasks until B59.** An issue's "done of total" counts every item under it at any depth, because agent subtasks are not yet told apart.
+- **Review stands in until B60.** Needs you lists every item in Review, whoever the reviewer is, so an agent's review with no reviewer reaches the owner. There are no Decide or Verify filters yet.
+- **Triage before B64.** Open ideas an agent suggested are Triage rows, with Accept and Dismiss. Dropped notes stay their own kind under the Handoff filter.
+- **No inert controls.** Report bug, Add requirement and the review setting button wait for B64, B62 and B63.
+- **One clock.** The header, Now and the project page read one clock that moves every 15 seconds, so their counts of what needs the owner, and of which agents are quiet, always agree.
+- **Dropped notes count without the bridge.** Notes dropped in the context folder count in Needs you whenever the folder reports them, even when the desktop's channel for held approval requests is absent. Held requests count only where that channel exists.
+- **Blocked is red-brown.** Blocked work shows in red-brown with the word Blocked, so amber still means only something waiting on a person. "Agents paused" in the header is not amber either, because nothing waits on anyone.
