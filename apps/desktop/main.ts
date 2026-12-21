@@ -47,12 +47,27 @@ import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
+import { chooseProfile, profileTitle } from "./profile";
 import { rememberedApps } from "./remembered";
 
 const smoke = process.argv.includes("--smoke");
+// A named profile keeps its data in its own folder (ADR 0045). This must run
+// before the app is ready, and a bad name stops Hub rather than falling back.
+const chosen = chooseProfile(process.argv, process.env);
+const named = "name" in chosen ? chosen.name : undefined;
+const title = profileTitle(named);
+if ("error" in chosen) {
+  dialog.showErrorBox("Project Hub did not start", chosen.error);
+  app.exit(1);
+} else if (named) {
+  const folder = join(app.getPath("appData"), title);
+  app.setPath("userData", folder);
+  app.setPath("sessionData", folder);
+}
 app
   .whenReady()
   .then(async () => {
+    if ("error" in chosen) return;
     if (!smoke && !app.requestSingleInstanceLock()) {
       app.quit();
       return;
@@ -78,6 +93,7 @@ app
     session.defaultSession.setPermissionCheckHandler(() => false);
     const page = join(__dirname, "web", "index.html");
     const win = new BrowserWindow({
+      title,
       width: 1240,
       height: 840,
       show: !smoke,
@@ -89,6 +105,8 @@ app
         nodeIntegration: false,
       },
     });
+    // The page's own title would hide which profile this window shows.
+    win.on("page-title-updated", (event) => event.preventDefault());
     app.on("second-instance", () => {
       if (win.isMinimized()) win.restore();
       win.focus();
@@ -140,7 +158,7 @@ app
     const gate = new Gate(Date.now, (request) => {
       if (smoke || !Notification.isSupported()) return;
       new Notification({
-        title: "Project Hub",
+        title,
         body: `${request.agent} is waiting for you: ${request.message}`.slice(0, 200),
       }).show();
     });
@@ -194,6 +212,7 @@ app
     const context = contextFolder({
       profile,
       home: app.getPath("home"),
+      name: title,
       readOnly: smoke,
       projects: () => list(store).projects,
       priorities: () => store.preferences().priorities.map((r) => r.id),
