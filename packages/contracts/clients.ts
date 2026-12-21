@@ -41,7 +41,10 @@ export const operations = {
    */
   claim: z.strictObject({ ...write, resources: resources.optional(), note: note.optional() }),
   progress: z.strictObject({ ...write, note }),
-  /** `release` ends the claim in the same write (B73). */
+  /**
+   * `release` ends the claim in the same write (B73). `candidate` is the exact
+   * commit or digest delivered, which retests of this issue are tied to (B74).
+   */
   review: z.strictObject({
     ...write,
     note,
@@ -49,6 +52,7 @@ export const operations = {
     verification: note,
     remaining: note,
     release: z.boolean().optional(),
+    candidate: candidate.optional(),
   }),
   handoff: z.strictObject({
     ...write,
@@ -122,7 +126,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 3;
+export const toolsLevel = 4;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

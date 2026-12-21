@@ -96,6 +96,8 @@ The owner's "Changes requested:" comment (ADR 0032) stays as it is and uses the 
 2. A retest is met only while the prerequisite's recorded candidate equals the retest's candidate.
 3. When they differ, the retest is flagged in reads and a new claim is refused. Earlier verdicts and evidence stay.
 
+**As built** ([ADR 0049](adr/0049-retest-candidates.md)). Schema 22. `review` takes an optional `candidate`, and a review without one clears the record. In Review a missing candidate blocks the retest like a different one, and the refusal gives `delivered`. The flag is `recheck` in `list` and `inspect`, and it stays on a retest that is Done. Two limits on the agreed text. A prerequisite that is Done meets its dependents whatever the candidates, because accepted work is often tested from the merged result; the retest is flagged, not refused. Work accepted with no candidate flags nothing, because everything accepted before this version has none and cannot be reviewed again. At upgrade, a prerequisite in Review unlocks no retest until it is reviewed again with a candidate.
+
 ## Compatibility and rollback
 
 - Old clients keep working: every new field is optional and every new reply field is additive.

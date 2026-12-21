@@ -9,6 +9,7 @@ import {
   blockedBy,
   type Reservation,
   type Returned,
+  recheck,
   reserved,
   reservedBy,
   returned,
@@ -91,8 +92,22 @@ function readiness(
   const back = sentBack.get(item.id);
   const unmet = open ? blockedBy(item, items) : [];
   const taken = open ? reservedBy(item, items) : [];
+  // Also on a finished retest: it passed, but on another candidate (B74).
+  const again = recheck(item, items);
   return {
-    ...(unmet.length ? { blockedBy: unmet.map((id) => prerequisite(p, id, items, numbers)) } : {}),
+    ...(unmet.length
+      ? { blockedBy: unmet.map((id) => prerequisite(p, id, items, numbers, item)) }
+      : {}),
+    // What this item's last review delivered.
+    ...(item.candidate ? { candidate: item.candidate } : {}),
+    ...(again.length
+      ? {
+          recheck: again.map((r) => ({
+            ...r,
+            dependency: formatKey(p.key, numbers.get(r.dependency), r.dependency),
+          })),
+        }
+      : {}),
     ...(item.hold ? { hold: item.hold } : {}),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
@@ -125,13 +140,17 @@ function prerequisite(
   id: string,
   items: Map<string, Item>,
   numbers: Map<string, number>,
+  dependent?: Item,
 ) {
   const dep = items.get(id);
+  const retested = dependent?.retests.some((r) => r.dependency === id);
   return {
     key: formatKey(p.key, numbers.get(id), id),
     stage: dep?.stage ?? null,
     // In Review but on hold: its retest waits for the hold to be lifted.
     ...(dep?.hold ? { held: true } : {}),
+    // In Review on another candidate than the retest names, or on none (B74).
+    ...(retested && dep?.stage === "Review" ? { delivered: dep.candidate ?? null } : {}),
   };
 }
 /** Notes in lists stay short. A cut one says so, with its full length (B71). */
@@ -180,6 +199,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
   if (!params.success) return fail("invalid");
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
+  /** The item a write is about, for saying why it was refused. */
+  let subject: string | undefined;
   try {
     const data = params.data;
     if (operation === "standard")
@@ -363,6 +384,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     if (!grant.write) return fail("forbidden");
     if (!("id" in data) || !("expectedRevision" in data)) return fail("invalid");
     const id = resolveItem(db, projectId, data.id);
+    subject = id;
     const { expectedRevision } = data;
     let action: WorkInput;
     if (operation === "handoff") {
@@ -374,12 +396,14 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         worker: { kind: transfer.kind, name: transfer.recipient },
       };
     } else if (operation === "review") {
-      const { note, evidence, verification, remaining, release } = operations.review.parse(payload);
+      const { note, evidence, verification, remaining, release, candidate } =
+        operations.review.parse(payload);
       action = {
         type: "review",
         id,
         note: `${note}\nEvidence · ${evidence}\nVerification · ${verification}\nRemaining · ${remaining}`,
         ...(release ? { release } : {}),
+        ...(candidate ? { candidate } : {}),
       };
     } else if (operation === "progress")
       action = { type: operation, id, note: operations.progress.parse(payload).note };
@@ -429,7 +453,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     return {
       ...fail(error.reason),
       ...(error.unmet && p && items && numbers
-        ? { blockedBy: error.unmet.map((id) => prerequisite(p, id, items, numbers)) }
+        ? {
+            blockedBy: error.unmet.map((id) =>
+              prerequisite(p, id, items, numbers, subject ? items.get(subject) : undefined),
+            ),
+          }
         : {}),
       ...(error.hold ? { hold: error.hold } : {}),
       ...(error.conflicts && p && items && numbers

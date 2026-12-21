@@ -52,8 +52,8 @@ test("a dependency waits for Done, and a named retest may start at Review (B70)"
   expect(() => act({ type: "claim", id: dependent, worker }, "b")).toThrow("blocked");
   expect(() => act({ type: "claim", id: retest, worker }, "c")).toThrow("blocked");
 
-  // In Review the retest starts. The ordinary dependent still waits.
-  act({ type: "review", id: fix, note: "Fixed" });
+  // In Review on the named candidate the retest starts. The ordinary dependent still waits.
+  act({ type: "review", id: fix, note: "Fixed", candidate: "8c1941c" });
   act({ type: "release", id: fix });
   expect(() => act({ type: "claim", id: dependent, worker }, "b")).toThrow("blocked");
   act({ type: "claim", id: retest, worker }, "c");
@@ -121,7 +121,7 @@ test("removing a retest from work under way is checked like a new prerequisite (
     fields: { ...fields, retests: [{ dependency: fix, candidate: "8c1941c" }] },
   });
   act({ type: "claim", id: fix, worker });
-  act({ type: "review", id: fix, note: "Fixed" });
+  act({ type: "review", id: fix, note: "Fixed", candidate: "8c1941c" });
   act({ type: "claim", id: retest, worker }, "b");
   expect(() =>
     act({ type: "edit", id: retest, fields: { ...fields, stage: "Doing", worker } }, "b"),
@@ -152,7 +152,7 @@ test("work started under the old rule is flagged, kept, and rechecked on a new c
     }),
   );
   act({ type: "claim", id: fix, worker });
-  act({ type: "review", id: fix, note: "Fixed" });
+  act({ type: "review", id: fix, note: "Fixed", candidate: "old" });
   act({ type: "claim", id: dependent, worker }, "b");
   act({ type: "progress", id: dependent, note: "Half way" }, "b");
   const before = state.p.history.length;
@@ -244,7 +244,7 @@ test("a held provider can reach Review but is not accepted and unlocks no retest
   act({ type: "hold", id: fix, reason: "Do not merge yet" });
 
   // The holder submits its evidence and releases. The hold stays.
-  act({ type: "review", id: fix, note: "Fixed in 8c1941c" }, "b");
+  act({ type: "review", id: fix, note: "Fixed in 8c1941c", candidate: "8c1941c" }, "b");
   act({ type: "release", id: fix }, "b");
   expect(item(fix)).toMatchObject({ stage: "Review", hold: "Do not merge yet", lease: null });
 
@@ -324,6 +324,7 @@ test("issue tools say what blocks, show holds, and accept retests (B70)", async 
     evidence: "8c1941c",
     verification: "Tests pass",
     remaining: "None",
+    candidate: "8c1941c",
   });
 
   // The refusal names the unmet prerequisite and its stage.

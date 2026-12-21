@@ -359,6 +359,65 @@ test("a review is returned for corrections or accepted in one step (B73)", async
   await expect(inspector).not.toContainText("reserved");
 });
 
+test("a retest is tied to the candidate its prerequisite's review delivered (B74)", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openCard(page, "Pocket Synth");
+  const d = view(page);
+  const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
+  const inspector = d.locator(".inspector");
+  const ticket = (title: string) => d.locator(".ticket").filter({ hasText: title });
+  await press("Work");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Shared core");
+  await press("Save item");
+  await press("New item");
+  await d.getByLabel("Item title").fill("Retest the pads");
+  await d.getByRole("checkbox", { name: "Shared core" }).check();
+  await press("Save item");
+  // An agent records the retest with its candidate. The form only edits one.
+  await page.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem("hub.demo.v2") as string);
+    type Entry = { work?: { item?: { id: string; title: string; retests: unknown[] } } };
+    const entries = (data.projects as { history: Entry[] }[]).flatMap((p) => p.history);
+    const core = entries.find((h) => h.work?.item?.title === "Shared core")?.work?.item?.id;
+    for (const h of entries)
+      if (h.work?.item?.title === "Retest the pads")
+        h.work.item.retests = [{ dependency: core, candidate: "8c1941c" }];
+    localStorage.setItem("hub.demo.v2", JSON.stringify(data));
+  });
+  await page.reload();
+  await openCard(page, "Pocket Synth");
+  await press("Work");
+
+  // The provider's review says what it delivers.
+  await ticket("Shared core").click();
+  await press("Claim");
+  await d.getByLabel("Activity note").fill("Ready for the retest");
+  await d.getByLabel("Candidate for review (optional)").fill("9d2f04a");
+  await press("Review");
+  await expect(inspector).toContainText("Delivered · 9d2f04a");
+  await press("Release");
+
+  // The retest names another candidate: flagged, and it cannot start.
+  await ticket("Retest the pads").click();
+  await expect(inspector).toContainText(
+    "Retest of Shared core names 8c1941c, but 9d2f04a was delivered. Check again on what was delivered.",
+  );
+  await expect(inspector).toContainText("Blocked by Shared core");
+  await page.screenshot({ path: "test-results/recheck.png", fullPage: true });
+
+  // Named again on what was delivered, it may start.
+  await press("Edit item");
+  await d.getByLabel("Retest candidate · Shared core").fill("9d2f04a");
+  await press("Save item");
+  await expect(inspector).not.toContainText("Check again");
+  await expect(inspector).not.toContainText("Blocked by");
+  await press("Claim");
+  await expect(d.getByLabel("Move to stage")).toHaveValue("Doing");
+});
+
 test("work views share selection and claims, notes and sources survive reload", async ({
   page,
 }) => {

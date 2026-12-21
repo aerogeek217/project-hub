@@ -46,9 +46,9 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=22");
+      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=23");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(22);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(23);
     } finally {
       db.close();
     }
@@ -160,7 +160,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 21 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 22 : 1);
         if (valid)
           expect(
             check
@@ -470,8 +470,22 @@ test("v12 migrates with rollback snapshot, preserves mapped work and definitions
     const item = create("Review");
     const work = item.history.at(-1)?.work;
     if (!work || !("item" in work)) throw Error();
-    // A prerequisite in a stage that behaves like Review blocks, except for a retest (B70).
+    // A prerequisite in a stage that behaves like Review blocks, except for a
+    // retest (B70) of the candidate its review delivered (B74).
     expect(() => create("Review", [work.item.id])).toThrow("blocked");
+    expect(() => create("Review", [work.item.id], true)).toThrow("blocked");
+    const act = (action: object) =>
+      store.work(
+        {
+          requestId: crypto.randomUUID(),
+          projectId: p.id,
+          expectedRevision: store.get(p.id)?.revision,
+          action,
+        },
+        "desktop",
+      );
+    act({ type: "claim", id: work.item.id, worker: { kind: "Human", name: "Owner" } });
+    act({ type: "review", id: work.item.id, note: "Ready", candidate: "c1", release: true });
     const latest = create("Review", [work.item.id], true);
     expect(() => store.configure({ ...saved, stages: prefs.stages.slice(0, -1) })).toThrow();
     stage.name = "QA";

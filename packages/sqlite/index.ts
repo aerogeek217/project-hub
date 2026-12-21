@@ -199,10 +199,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 21)
+    if (typeof initial === "number" && initial >= 1 && initial < 22)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 21)
+    if (typeof initial !== "number" || initial < 13 || initial > 22)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -221,7 +221,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 18 &&
         v !== 19 &&
         v !== 20 &&
-        v !== 21
+        v !== 21 &&
+        v !== 22
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -248,7 +249,9 @@ export async function openCatalog(path: string, platform: string = process.platf
       // the same reason. Older items declare nothing and reserve nothing.
       // Schema 21 adds the return and close events (B73). No table changes, for
       // the same reason.
-      if (v !== 21) db.exec("PRAGMA user_version=21");
+      // Schema 22 adds the candidate a review delivers (B74). No table changes,
+      // for the same reason.
+      if (v !== 22) db.exec("PRAGMA user_version=22");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {

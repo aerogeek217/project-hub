@@ -6,7 +6,7 @@ import { fieldsOf } from "../../packages/core/control";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
-import { blockedBy, reserved, reservedBy, returned } from "../../packages/core/work";
+import { blockedBy, recheck, reserved, reservedBy, returned } from "../../packages/core/work";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
 import { Config, Mark, Options } from "./Settings";
@@ -39,6 +39,7 @@ export function Inspector({
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [transfer, setTransfer] = useState(false);
+  const [candidate, setCandidate] = useState("");
   const [copied, setCopied] = useState(false);
   const key = useMemo(
     () => itemKeys(project).get(item.id) ?? item.id.slice(0, 8),
@@ -58,6 +59,8 @@ export function Inspector({
   const taken = item.stage === "Done" ? [] : reservedBy(item, items);
   // Sent back from review, and nobody has claimed it since (B73).
   const back = useMemo(() => returned(project).get(item.id), [project, item.id]);
+  // Retests that name another candidate than their prerequisite delivered (B74).
+  const again = recheck(item, items);
   function link(id: string) {
     return (
       <button key={id} type="button" className="text-link" onClick={() => select(id)}>
@@ -66,7 +69,12 @@ export function Inspector({
     );
   }
   async function record(type: "comment" | "progress" | "review" | "return") {
-    if (await send({ type, id, note })) setNote("");
+    // A review says what it delivers, so retests can be tied to it (B74).
+    const delivered = type === "review" && candidate.trim() ? { candidate: candidate.trim() } : {};
+    if (await send({ type, id, note, ...delivered })) {
+      setNote("");
+      setCandidate("");
+    }
   }
   return (
     <aside className="inspector">
@@ -239,6 +247,14 @@ export function Inspector({
         )
       )}
       {blocked.length > 0 && <p className="warning">Blocked by {blocked.map(link)}</p>}
+      {again.map((r) => (
+        <p className="warning" key={r.dependency}>
+          Retest of {link(r.dependency)} names {r.candidate}, but{" "}
+          {r.delivered ? `${r.delivered} was delivered` : "its review named no candidate"}. Check
+          again on what was delivered.
+        </p>
+      ))}
+      {item.candidate && <p>Delivered · {item.candidate}</p>}
       {back && (
         <p className="warning">
           Returned for corrections · waiting for {back.to.worker ?? "a worker"} to claim it
@@ -339,6 +355,17 @@ export function Inspector({
           placeholder="Add context or record progress…"
         />
       </label>
+      {live && (
+        <label>
+          Candidate for review (optional)
+          <input
+            maxLength={200}
+            value={candidate}
+            onChange={(e) => setCandidate(e.target.value)}
+            placeholder="Commit or digest delivered"
+          />
+        </label>
+      )}
       <div className="actions">
         <button type="button" disabled={!note.trim()} onClick={() => record("comment")}>
           Comment

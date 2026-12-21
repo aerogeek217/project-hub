@@ -43,13 +43,35 @@ export function workspace(p: Project) {
  * Prerequisites still open. A prerequisite is met when it is Done. One the item
  * lists as a retest is also met in Review, so its candidate can be checked
  * before the owner closes it, unless that prerequisite is on hold (B70,
- * ADR 0046, which amends B52).
+ * ADR 0046, which amends B52), and only while the candidate its review
+ * delivered is the one the retest names (B74).
  */
 export function blockedBy(item: Item, items: Map<string, Item>) {
-  const retested = new Set(item.retests.map((r) => r.dependency));
+  const tested = new Map(item.retests.map((r) => [r.dependency, r.candidate]));
   return item.dependencies.filter((id) => {
     const dep = items.get(id);
-    return dep?.stage !== "Done" && !(dep?.stage === "Review" && retested.has(id) && !dep.hold);
+    if (dep?.stage === "Done") return false;
+    const named = tested.get(id);
+    return !(
+      dep?.stage === "Review" &&
+      !dep.hold &&
+      named !== undefined &&
+      named === dep.candidate
+    );
+  });
+}
+/**
+ * Retests that name another candidate than their prerequisite delivered, so
+ * they need a fresh check: in Review, where none recorded counts too, and
+ * after Done when one was recorded. The retest's own stage does not matter: a
+ * finished one that passed on something else is flagged as well (B74).
+ */
+export function recheck(item: Item, items: Map<string, Item>) {
+  return item.retests.flatMap(({ dependency, candidate }) => {
+    const dep = items.get(dependency);
+    const delivered = dep?.candidate ?? null;
+    const compared = dep?.stage === "Review" || (dep?.stage === "Done" && delivered !== null);
+    return compared && delivered !== candidate ? [{ dependency, candidate, delivered }] : [];
   });
 }
 function refuseBlocked(item: Item, items: Map<string, Item>) {
@@ -291,6 +313,9 @@ function update(
       // A release by hand lasts until the work is closed, shelved or started again.
       if (item.stage === "Done" || item.stage === "To do" || current.stage === "To do")
         delete item.unreserved;
+      // Moved into Review by hand: nothing says what is delivered now, and what
+      // an earlier review delivered may have changed since (B74).
+      if (item.stage === "Review" && current.stage !== "Review") delete item.candidate;
       break;
     }
     case "accept":
@@ -339,6 +364,12 @@ function update(
       }
       // Review and release in one write, so no second revision is needed (B73).
       if (a.type === "review" && a.release) item.lease = null;
+      // A review says what it delivers. One that names nothing clears the
+      // record: what an earlier review delivered is not what is in review now (B74).
+      if (a.type === "review") {
+        if (a.candidate) item.candidate = a.candidate;
+        else delete item.candidate;
+      }
   }
   validate(item, items, required, current);
   return { type: a.type, item, note: "note" in a ? a.note : undefined };

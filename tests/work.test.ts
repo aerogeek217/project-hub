@@ -452,8 +452,8 @@ test("a retest starts once its prerequisite is in Review, and the prerequisite c
   act({ type: "claim", id: fix, worker });
   expect(() => act({ type: "claim", id: retest, worker }, "b")).toThrow("blocked");
 
-  // Allowed once the provider asks for review, without the owner marking it Done.
-  act({ type: "review", id: fix, note: "Fixed" });
+  // Allowed once the provider asks for review of that candidate, without the owner marking it Done.
+  act({ type: "review", id: fix, note: "Fixed", candidate: "abc1234" });
   act({ type: "release", id: fix });
   act({ type: "claim", id: retest, worker }, "b");
 

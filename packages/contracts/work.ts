@@ -92,6 +92,11 @@ const item = workFields.extend({
   hold: hold.optional(),
   /** Its reservation was released by hand. The next claim or start takes it again (B72). */
   unreserved: z.literal(true).optional(),
+  /**
+   * What its last review delivered: a commit or digest. Only a review sets it,
+   * and a review that names none clears it (B74).
+   */
+  candidate: candidate.optional(),
 });
 /** Explicit Next up order, newest event wins. Reordering changes no priority. */
 const order = id
@@ -133,8 +138,17 @@ const action = z.discriminatedUnion("type", [
     note: text.optional(),
   }),
   z.strictObject({ type: z.literal("progress"), id, note: text }),
-  /** `release` ends the claim in the same write (B73). */
-  z.strictObject({ type: z.literal("review"), id, note: text, release: z.boolean().optional() }),
+  /**
+   * `release` ends the claim in the same write (B73). `candidate` is the commit
+   * or digest this review delivers, which its retests are tied to (B74).
+   */
+  z.strictObject({
+    type: z.literal("review"),
+    id,
+    note: text,
+    release: z.boolean().optional(),
+    candidate: candidate.optional(),
+  }),
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
   /** `note` is a checkpoint recorded with the release. The stage does not move (B73). */
   z.strictObject({ type: z.literal("release"), id, note: text.optional() }),

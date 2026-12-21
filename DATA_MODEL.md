@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v21
+## Implemented schema v22
+
+Schema 22 changes no tables. A work item gains an optional `candidate`: what its last review delivered, one line of up to 200 characters. Only a `review` sets it. A review that names none removes it, and so does an edit that moves the item into Review from another stage. Each review's history entry holds the item as it then was, so earlier candidates stay readable. Whether a retest needs a fresh check is derived by comparing its `retests` entry with the prerequisite's `candidate`; nothing is stored for it. The version bump makes older binaries refuse the new field instead of rejecting it mid-read. Upgrade backs up schemas 1–21 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0049](docs/adr/0049-retest-candidates.md).
+
+## Schema v21
 
 Schema 21 changes no tables. It adds two work events. `return` moves an item from Review to Doing, clears its lease and carries the reason as its note. `close` moves an item from Review to Done and clears its lease; its note is optional. Neither changes any other field. A `claim` or `release` entry may now carry a note. Whether a returned review is still waiting is read from history: the newest `return` of an item with no `claim` after it, while the item is in Doing. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–20 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0048](docs/adr/0048-one-write-transitions.md).
 

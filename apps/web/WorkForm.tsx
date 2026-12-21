@@ -67,10 +67,16 @@ export function WorkForm({
           parent: data.get("parent") || null,
           milestone: data.get("milestone") || null,
           dependencies: data.getAll("dependencies"),
-          // The form has no retest fields yet: keep those of prerequisites that remain (B70).
-          retests: (item?.retests ?? []).filter((r) =>
-            data.getAll("dependencies").includes(r.dependency),
-          ),
+          // Retests of prerequisites that remain, each on the candidate entered.
+          // Clearing one makes it an ordinary prerequisite. New ones come from
+          // agents, which name the candidate when they record the issue (B70, B74).
+          retests: (item?.retests ?? [])
+            .filter((r) => data.getAll("dependencies").includes(r.dependency))
+            .map((r) => ({
+              dependency: r.dependency,
+              candidate: String(data.get(`retest:${r.dependency}`) ?? r.candidate).trim(),
+            }))
+            .filter((r) => r.candidate),
           // Read-only work is an empty list. Nothing entered means the scope is not
           // known, which an edit has to say outright to clear a list (B72).
           ...(data.get("readOnly")
@@ -196,6 +202,12 @@ export function WorkForm({
           ))}
         </fieldset>
       )}
+      {item?.retests.map((r) => (
+        <label key={r.dependency}>
+          Retest candidate · {items.find((i) => i.id === r.dependency)?.title}
+          <input name={`retest:${r.dependency}`} maxLength={200} defaultValue={r.candidate} />
+        </label>
+      ))}
       <label>
         Writes
         <textarea

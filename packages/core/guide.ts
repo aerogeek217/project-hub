@@ -18,7 +18,7 @@ export const organization = `## How work is organized
 export const tools = `- \`queue\` lists items the owner dispatched to you. Prefer those. \`list\` and \`inspect\` read the project's items; with full access, \`projects\` and \`project\` read across projects.
 - \`claim\` takes an item for 30 minutes and moves it to Doing. Renew with \`progress\` and a short note before the time runs out. It is refused as \`blocked\` until every prerequisite is Done, as \`held\` while the owner has the item on hold, and as \`reserved\` while another item in Doing or Review writes the same files.
 - \`issue\` records new work you find, with scope, acceptance criteria and dependencies. Add \`retests\` only for an issue that retests a prerequisite's candidate. List what the work writes under \`resources\`, or pass them with \`claim\`. \`idea\` suggests something for later.
-- Finish with \`review\` (summary, evidence, verification and what remains), or \`handoff\` to a person or agent, or \`release\`. \`review\` with \`release: true\` ends your claim in the same write, and \`release\` takes a checkpoint note.
+- Finish with \`review\` (summary, evidence, verification and what remains), or \`handoff\` to a person or agent, or \`release\`. \`review\` with \`release: true\` ends your claim in the same write, and \`release\` takes a checkpoint note. Give \`review\` the \`candidate\` you deliver, the exact commit or digest. A retest starts while its prerequisite is in Review only when both name the same candidate, and \`recheck\` marks a retest that named another.
 - A row marked \`returned\` was sent back from review for corrections. Read why with \`inspect\`, then \`claim\` it.`;
 
 export const rules = `The issue standard:
