@@ -5,6 +5,7 @@ import type { PendingRequest } from "../packages/contracts/inbox";
 import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
 import { ownerRows } from "../packages/core/attention";
 import { fieldsOf } from "../packages/core/control";
+import { focus } from "../packages/core/focus";
 import type { SessionRow } from "../packages/core/harness";
 import {
   agentCounts,
@@ -18,6 +19,7 @@ import {
   summary,
   workState,
 } from "../packages/core/now";
+import { areaRows, chipState, inWork, madeBy, stageText } from "../packages/core/project";
 import { facts, isTop, tasksOf } from "../packages/core/rollup";
 import { applyWork, workspace } from "../packages/core/work";
 
@@ -399,4 +401,114 @@ test("the summary is one plain sentence (B58)", () => {
   expect(summary({ needs: 0, working: 0, lapsed: 2, landed: 0 })).toBe(
     "Nothing needs you, no agents are working, 2 claims have lapsed and nothing landed this week.",
   );
+});
+
+test("project page: areas show open top-level work as chips, waiting first, with done counts (B58)", () => {
+  const b = new Build("Synth");
+  const sound = b.add({ kind: "Epic", title: "Sound" });
+  const todo = b.add({ title: "Pick knobs", parent: sound });
+  const doing = b.add({ title: "Tune resonance", parent: sound });
+  const task = b.add({ kind: "Subtask", title: "Measure", parent: doing });
+  const review = b.add({ title: "Filter sweep", parent: sound });
+  const named = b.add({ title: "Wire jack", parent: sound });
+  const blocked = b.add({ title: "Case", parent: sound, dependencies: [todo] });
+  b.add({ title: "Old idea", parent: sound, lane: "Later" });
+  b.add({ title: "Shipped", parent: sound, stage: "Done" });
+  const loose = b.add({ title: "Write docs" });
+  b.edit(doing, { stage: "Doing" });
+  b.edit(review, { stage: "Review" });
+  b.edit(named, { stage: "Review", reviewer: person("Alex") });
+  const data = focus(b.p, rank, at(0));
+  const { items } = workspace(b.p);
+  const rows = areaRows(data.areas, items);
+  expect(
+    rows.map((r) => [r.area.title, r.chips.map((c) => [c.item.title, c.state]), r.done]),
+  ).toEqual([
+    [
+      "Sound",
+      [
+        ["Filter sweep", "waiting"],
+        ["Wire jack", "waiting"],
+        ["Tune resonance", "inWork"],
+        ["Case", "blocked"],
+        ["Pick knobs", "todo"],
+      ],
+      1,
+    ],
+    ["Other", [["Write docs", "todo"]], 0],
+  ]);
+  // Tasks stay under their issue; ideas stay in Ideas, and Other shows only with work in it.
+  expect(rows[0]?.chips.some((c) => c.item.id === task)).toBe(false);
+  b.edit(loose, { lane: "Later" });
+  expect(areaRows(focus(b.p, rank, at(0)).areas, workspace(b.p).items)).toHaveLength(1);
+  expect(stageText(b.item(review), items)).toBe("Waiting on you");
+  expect(stageText(b.item(named), items)).toBe("Waiting on Alex");
+  expect(stageText(b.item(blocked), items)).toBe("Blocked");
+  expect(stageText(b.item(doing), items)).toBe("In work");
+  expect(stageText(b.item(loose), items)).toBe("To do");
+  // Waiting outranks blocked, and Done is said as Done.
+  expect(chipState({ ...b.item(blocked), stage: "Review" }, items)).toBe("waiting");
+  b.edit(todo, { stage: "Done" });
+  expect(stageText(b.item(todo), workspace(b.p).items)).toBe("Done");
+});
+
+test("project page: in work lists agent, session and owner work with tasks, waiting first (B58)", () => {
+  const b = new Build("Synth");
+  const sound = b.add({ kind: "Epic", title: "Sound" });
+  const tune = b.add({ title: "Tune resonance", parent: sound });
+  const measure = b.add({ kind: "Subtask", title: "Measure", parent: tune });
+  b.run(
+    {
+      type: "create",
+      fields: { kind: "Subtask", title: "Log readings", parent: tune },
+      creator: agent("Builder"),
+    },
+    { min: -5, client: "g1/s1", by: "Builder" },
+  );
+  const mine = b.add({ title: "Paint case", parent: sound });
+  const review = b.add({ title: "Filter sweep" });
+  const linked = b.add({ title: "Wire jack" });
+  const idle = b.add({ title: "Pick knobs" });
+  const builder = { client: "g1/s1", by: "Builder" };
+  b.run({ type: "claim", id: measure, worker: agent("Builder") }, { ...builder, min: 0 });
+  b.edit(mine, { stage: "Doing", worker: person("Sam") });
+  b.edit(review, { stage: "Review" });
+  const data = focus(b.p, rank, at(0));
+  const holds = [
+    {
+      id: "h1",
+      name: "Sweep agent",
+      itemId: linked,
+      needsYou: true,
+      text: "Needs you · permission",
+    },
+    { id: "h2", name: "Loose", needsYou: false, text: "Working" },
+  ];
+  const rows = inWork(b.p, data.areas, ms(2), holds);
+  expect(rows.map((r) => [r.key, r.item.title, r.area, r.who, r.agent, r.text, r.wait])).toEqual([
+    ["SY-7", "Wire jack", "Other", "Sweep agent", true, "Needs you · permission", true],
+    ["SY-6", "Filter sweep", "Other", null, false, "Waiting on you", true],
+    ["SY-2", "Tune resonance", "Sound", "Builder", true, "Working", false],
+    ["SY-5", "Paint case", "Sound", "Sam", false, "In work", false],
+  ]);
+  const tuneRow = rows.find((r) => r.item.id === tune);
+  expect(tuneRow?.session).toBe("s1");
+  expect(tuneRow?.heard).toBe(at(0).toISOString());
+  expect(tuneRow?.tasks.map((t) => [t.title, madeBy(b.p, t)])).toEqual(
+    expect.arrayContaining([
+      ["Measure", "you"],
+      ["Log readings", "Builder"],
+    ]),
+  );
+  expect(tuneRow?.done).toBe(0);
+  // Work nobody has started is not in work.
+  expect(rows.some((r) => r.item.id === idle)).toBe(false);
+  // A session that needs you on work an agent already holds turns that row amber.
+  const asking = [{ id: "h3", name: "Tuner", itemId: measure, needsYou: true, text: "Needs you" }];
+  const again = inWork(b.p, data.areas, ms(2), asking);
+  expect(again.find((r) => r.item.id === tune)).toMatchObject({
+    text: "Needs you · Tuner",
+    wait: true,
+    who: "Builder",
+  });
 });

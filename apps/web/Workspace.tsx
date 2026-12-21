@@ -51,9 +51,9 @@ export function Workspace({
 }: {
   project: Project;
   update: (p: Project) => void;
-  /** The project view's tab bar owns the title and switches between Work and Knowledge. */
+  /** The project page's links own the title and switch between All work and Docs (B58). */
   initial: "Work" | "Knowledge";
-  /** Item to select on open, from Focus or Plan. */
+  /** Item to select on open, from the project page or Plan. */
   selected?: string;
 }) {
   const prefs = useContext(Config);

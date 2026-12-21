@@ -34,10 +34,51 @@ import { touchedLabel, useRank } from "./Table";
 const tickMs = 15_000;
 const projectsShown = 24;
 const agentStates: AgentState[] = ["working", "waiting", "quiet", "lapsed"];
-const ago = (at: number, now: number) => {
+export const ago = (at: number, now: number) => {
   const text = age(at, now);
   return text === "just now" ? text : `${text} ago`;
 };
+
+/** The clock for ages and quiet agents, moved on every 15 seconds. */
+export function useNow() {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), tickMs);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/**
+ * What needs the owner, by the one rule Now and each project page share: held
+ * requests and dropped notes where the desktop has them, harness sessions where
+ * a source is on, then the catalog's reviews, ideas, handoffs and revisits.
+ */
+export function useNeeds(
+  projects: Project[],
+  inbox: ReturnType<typeof useInbox>,
+  owner: OwnerRow[],
+  now: number,
+) {
+  const harness = useContext(Harness);
+  const sessions = useMemo(
+    () =>
+      harnessOn(harness.state) ? sessionRows(harness.state, harness.links, harness.now) : undefined,
+    [harness.state, harness.links, harness.now],
+  );
+  const needs = useMemo(
+    () =>
+      needsYou({
+        projects,
+        now,
+        owner,
+        ...(inbox.available ? { pending: inbox.pending, drops: inbox.drops } : {}),
+        ...(sessions ? { sessions } : {}),
+      }),
+    [projects, now, owner, inbox.available, inbox.pending, inbox.drops, sessions],
+  );
+  return { needs, sessions, bridge: { approvals: inbox.available, sessions: !!sessions } };
+}
 
 /**
  * Now (B58, ADR 0044): what needs you, what is moving and what landed, across
@@ -78,29 +119,8 @@ export function Now({
 }) {
   const prefs = useContext(Config);
   const rank = useRank(prefs);
-  const harness = useContext(Harness);
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), tickMs);
-    return () => clearInterval(timer);
-  }, []);
-  const sessions = useMemo(
-    () =>
-      harnessOn(harness.state) ? sessionRows(harness.state, harness.links, harness.now) : undefined,
-    [harness.state, harness.links, harness.now],
-  );
-  const bridge = { approvals: inbox.available, sessions: !!sessions };
-  const needs = useMemo(
-    () =>
-      needsYou({
-        projects,
-        now,
-        owner,
-        ...(inbox.available ? { pending: inbox.pending, drops: inbox.drops } : {}),
-        ...(sessions ? { sessions } : {}),
-      }),
-    [projects, now, owner, inbox.available, inbox.pending, inbox.drops, sessions],
-  );
+  const now = useNow();
+  const { needs, sessions, bridge } = useNeeds(projects, inbox, owner, now);
   const moves = useMemo(() => moving(projects, now), [projects, now]);
   const done = useMemo(() => landed(projects, now), [projects, now]);
   const completed = useMemo(

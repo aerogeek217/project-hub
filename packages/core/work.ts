@@ -129,7 +129,7 @@ function update(
       item.suggestion = "accepted";
       break;
     case "dismiss":
-      // Keep the item and its history, hidden from Focus and Plan.
+      // Keep the item and its history, hidden from the project page and Plan.
       if (current.stage !== "To do" || current.suggestion === "dismissed")
         throw new WorkError("invalid");
       item.suggestion = "dismissed";

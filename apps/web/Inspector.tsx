@@ -97,7 +97,7 @@ export function Inspector({
           <span>
             {item.suggestion === "open"
               ? `Suggested by ${item.creator?.name ?? "an agent"} · waiting for you`
-              : "Dismissed · hidden from Focus and Plan"}
+              : "Dismissed · hidden from the project page and Plan"}
           </span>
           <button
             type="button"

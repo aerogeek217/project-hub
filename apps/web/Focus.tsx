@@ -18,9 +18,8 @@ import {
 import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
-import { SessionsPanel, useHolds } from "./Harness";
-import { Markdown } from "./Markdown";
-import { Config, Mark } from "./Settings";
+import { useHolds } from "./Harness";
+import { Config } from "./Settings";
 import { messages } from "./Workspace";
 
 export function useFocus(project: Project): FocusData {
@@ -83,61 +82,8 @@ export function status(area: Area) {
   return { text: parts.join(" · ") || "Empty", tone: area.blocked ? ("blocked" as const) : "" };
 }
 
-function Tile({ area, open }: { area: Area; open?: (id: string) => void }) {
-  const s = status(area);
-  const total = area.counts.done + area.counts.inWork + area.counts.planned;
-  const body = (
-    <>
-      <span className="tile-head">
-        <b>{area.title}</b>
-        <Avatar who={area.current?.who ?? null} />
-      </span>
-      <StageBar area={area} />
-      <span className={area.current ? "now" : "now quiet"}>
-        {area.current ? area.current.item.title : "Nothing in work"}
-      </span>
-      <small className={`tile-status ${s.tone}`}>
-        {s.text}
-        <span className="sr-only">
-          {` · ${area.counts.done} of ${total} done, ${area.counts.inWork} in work, ${area.counts.planned} planned`}
-        </span>
-      </small>
-    </>
-  );
-  const className = `tile${area.current?.waiting ? " waiting" : ""}`;
-  return open ? (
-    <button type="button" className={className} data-area={area.id} onClick={() => open(area.id)}>
-      {body}
-    </button>
-  ) : (
-    <div className={className}>{body}</div>
-  );
-}
-
-export function Legend({ data }: { data: FocusData }) {
-  return (
-    <div className="legend">
-      <span>
-        <i className="done" />
-        Done
-      </span>
-      <span>
-        <i className="doing" />
-        In work
-      </span>
-      <span>
-        <i className="planned" />
-        Planned
-      </span>
-      <span className="tally">
-        {data.done} of {data.total} done
-      </span>
-    </div>
-  );
-}
-
-/** Send one work action from Focus; a failure shows Reload work like the Work tab. */
-function useAct(project: Project, update: (p: Project) => void) {
+/** Send one work action from the project page; a failure shows Reload work like All work. */
+export function useAct(project: Project, update: (p: Project) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function act(action: WorkInput) {
@@ -175,7 +121,7 @@ function useAct(project: Project, update: (p: Project) => void) {
   ) : null;
   return { act, busy, alert };
 }
-type Act = ReturnType<typeof useAct>;
+export type Act = ReturnType<typeof useAct>;
 
 export function NextUp({
   data,
@@ -195,8 +141,8 @@ export function NextUp({
     if (work && order.join() !== ids.join()) void work.act({ type: "order", ids: order });
   };
   return (
-    <section aria-labelledby="next-up">
-      <h3 id="next-up">Next up</h3>
+    <section className="next-up-section" aria-labelledby="next-up">
+      <h2 id="next-up">Up next</h2>
       {data.nextUp.length ? (
         <ol className="next-up">
           {data.nextUp.map((item, index) => (
@@ -255,7 +201,8 @@ export function NextUp({
   );
 }
 
-export function Ideas({
+/** Agent ideas waiting for the owner to accept or dismiss (ADR 0027), split out of Ideas (B58). */
+export function Triage({
   data,
   keys,
   work,
@@ -266,15 +213,19 @@ export function Ideas({
 }) {
   const open = data.suggestions;
   return (
-    <section aria-labelledby="focus-ideas">
-      <h3 id="focus-ideas">
-        Ideas
-        {open.length > 0 && <span className="review-count">{open.length} to review</span>}
-      </h3>
-      {open.length > 0 && (
+    <section aria-labelledby="project-triage">
+      <h2 id="project-triage">
+        Triage
+        {open.length > 0 && (
+          <span className="review-count" data-tone="wait">
+            {open.length} to review
+          </span>
+        )}
+      </h2>
+      {open.length ? (
         <ul className="suggestions" aria-label="Suggested by agents">
           {open.map((item) => (
-            <li key={item.id}>
+            <li key={item.id} data-nav={`triage:${item.id}`}>
               <Avatar who={item.creator ?? null} />
               <span className="next-main">
                 <span>{item.title}</span>
@@ -308,7 +259,21 @@ export function Ideas({
             </li>
           ))}
         </ul>
+      ) : (
+        <p className="quiet">No agent ideas to review.</p>
       )}
+      {data.dismissed > 0 && (
+        <p className="quiet dismissed-note">{data.dismissed} dismissed · find them in All work</p>
+      )}
+    </section>
+  );
+}
+
+/** Uncommitted ideas in the Later lane, as chips (ADR 0027). */
+export function Ideas({ data }: { data: FocusData }) {
+  return (
+    <section aria-labelledby="project-ideas">
+      <h2 id="project-ideas">Ideas</h2>
       {data.ideas.length ? (
         <ul className="idea-chips">
           {data.ideas.map((item) => (
@@ -316,10 +281,7 @@ export function Ideas({
           ))}
         </ul>
       ) : (
-        !open.length && <p className="quiet">Items in the Later lane appear here.</p>
-      )}
-      {data.dismissed > 0 && (
-        <p className="quiet dismissed-note">{data.dismissed} dismissed · find them in Work</p>
+        <p className="quiet">Items in the Later lane appear here.</p>
       )}
     </section>
   );
@@ -343,7 +305,11 @@ function ItemRow({
     <>
       <small className="key">{keys.get(item.id)}</small>
       <span>{item.title}</span>
-      {wait && <small className="tile-status wait">Waiting on {reviewerName(item)}</small>}
+      {wait && (
+        <small className="tile-status wait" data-tone="wait">
+          Waiting on {reviewerName(item)}
+        </small>
+      )}
       {blocked && <small className="tile-status blocked">Blocked</small>}
       <Avatar
         who={
@@ -369,7 +335,7 @@ function ItemRow({
   );
 }
 
-function AreaPanel({
+export function AreaPanel({
   area,
   items,
   keys,
@@ -388,12 +354,17 @@ function AreaPanel({
   return (
     <section className="area-panel" aria-labelledby="open-area">
       <header>
-        <h3 id="open-area" tabIndex={-1} ref={heading}>
+        <h3 id="open-area" tabIndex={-1} ref={heading} data-initial-focus>
           {area.title}
         </h3>
-        <small className={`tile-status ${s.tone}`}>{s.text}</small>
+        <small
+          className={`tile-status ${s.tone}`}
+          data-tone={s.tone === "wait" ? "wait" : undefined}
+        >
+          {s.text}
+        </small>
         <button type="button" className="soft" onClick={close}>
-          All areas
+          Close
         </button>
       </header>
       <StageBar area={area} />
@@ -428,7 +399,7 @@ function AreaPanel({
   );
 }
 
-/** Add an idea or planned issue without leaving Focus (ADR 0027). */
+/** Add an idea or planned issue without leaving the project page (ADR 0027). */
 export function QuickAdd({
   project,
   area,
@@ -519,119 +490,6 @@ export function QuickAdd({
   );
 }
 
-export function FocusView({
-  project,
-  area: openId,
-  setArea,
-  update,
-  openItem,
-}: {
-  project: Project;
-  area: string | null;
-  setArea: (id: string | null) => void;
-  update: (p: Project) => void;
-  openItem?: (id: string) => void;
-}) {
-  const data = useFocus(project);
-  const prefs = useContext(Config);
-  const { items } = useMemo(() => workspace(project), [project]);
-  const keys = useMemo(() => itemKeys(project), [project]);
-  const work = useAct(project, update);
-  const area = data.areas.find((a) => a.id === openId) ?? null;
-  const tiles = useRef<HTMLDivElement>(null);
-  const [restore, setRestore] = useState<string | null>(null);
-  useEffect(() => {
-    if (!restore || area) return;
-    tiles.current?.querySelector<HTMLElement>(`[data-area="${CSS.escape(restore)}"]`)?.focus();
-    setRestore(null);
-  }, [restore, area]);
-  const close = () => {
-    setRestore(openId);
-    setArea(null);
-  };
-  // Escape closes an open area before going Back, like focused help (UX_SPEC).
-  const closeRef = useRef(close);
-  closeRef.current = close;
-  useEffect(() => {
-    if (!area) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      closeRef.current();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [area]);
-  return (
-    <div className="focus">
-      <div className="focus-main">
-        <div className="resume">
-          <small className="classification">
-            <span>
-              <Mark rows={prefs.statuses} id={project.status} />
-            </span>
-          </small>
-          {project.brief ? (
-            <Markdown className="brief" text={project.brief} />
-          ) : (
-            <p>No status brief yet.</p>
-          )}
-          {project.nextAction && (
-            <p>
-              <b>Next action</b> <Markdown inline text={project.nextAction} />
-            </p>
-          )}
-        </div>
-        {data.areas.length ? (
-          <>
-            <Legend data={data} />
-            {area ? (
-              <>
-                <nav className="area-strip" aria-label="Other areas">
-                  {data.areas
-                    .filter((a) => a.id !== area.id)
-                    .map((a) => (
-                      <button key={a.id} type="button" onClick={() => setArea(a.id)}>
-                        <b>{a.title}</b>
-                        <StageBar area={a} />
-                      </button>
-                    ))}
-                </nav>
-                <AreaPanel
-                  area={area}
-                  items={items}
-                  keys={keys}
-                  close={close}
-                  openItem={openItem}
-                />
-              </>
-            ) : (
-              <div className="tiles" ref={tiles}>
-                {data.areas.map((a) => (
-                  <Tile key={a.id} area={a} open={setArea} />
-                ))}
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="empty">
-            <h3>No work yet</h3>
-            Group work into areas by creating epics in Work. Issues under an epic appear in its
-            area. Add ideas here.
-          </div>
-        )}
-      </div>
-      <aside className="focus-side" aria-label="Add, next up and ideas">
-        <SessionsPanel holds={data.sessions} keys={keys} openItem={openItem} />
-        <QuickAdd project={project} area={area} update={update} />
-        {work.alert}
-        <NextUp data={data} keys={keys} work={work} />
-        <Ideas data={data} keys={keys} work={work} />
-      </aside>
-    </div>
-  );
-}
-
 /** Areas against Ideas, Planned, In work and Done (ADR 0027). */
 export function PlanView({
   project,
@@ -651,7 +509,8 @@ export function PlanView({
       <div className="focus-main">
         <div className="empty">
           <h3>No work yet</h3>
-          Plan compares areas once work exists. Create epics in Work or add ideas in Focus.
+          Plan compares areas once work exists. Create epics in All work or add ideas on the project
+          page.
         </div>
       </div>
     );

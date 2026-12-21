@@ -6,20 +6,22 @@ import type { NeedFilter } from "../../packages/core/now";
 import { type PaletteHit, paletteSearch, sidebarGroups } from "../../packages/core/shell";
 import { Config } from "./Settings";
 
-export const projectTabs = [
-  "Focus",
-  "Plan",
-  "Work",
-  "Knowledge",
-  "Tools & runs",
-  "Details",
-] as const;
-export type ProjectTab = (typeof projectTabs)[number];
+/** A project's sub-pages, under its one-page overview (B58). */
+export type ProjectView = "work" | "docs" | "history" | "details" | "plan" | "tools";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
   | { kind: "portfolio" }
-  | { kind: "project"; id: string; tab?: ProjectTab; item?: string }
+  | {
+      kind: "project";
+      id: string;
+      /** A sub-page; none is the overview. */
+      view?: ProjectView;
+      /** The chosen work: a chip on the overview, or the item All work selects. */
+      item?: string;
+      /** The chosen area on the overview. */
+      area?: string;
+    }
   | { kind: "issues" }
   | { kind: "agents"; projectId?: string; view?: "control" | "access" | "sessions" | "sources" }
   | {
@@ -103,7 +105,9 @@ export function useNavigation() {
     if (first) first.focus();
     else document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
   }, [page]);
-  return { page, go, replace, back, home, canGoBack: depth > 0 };
+  /** The page Back would return to. */
+  const previous = () => trail.current.at(-1)?.page;
+  return { page, go, replace, back, home, previous, canGoBack: depth > 0 };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
 

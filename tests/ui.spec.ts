@@ -2,6 +2,18 @@ import { expect, type Page, test } from "@playwright/test";
 
 /** The project, Issues or Agents page in the main pane (ADR 0031). */
 const view = (page: Page) => page.locator("main > .page");
+/** A link under "More about this project"; Plan and Tools & runs are under More (B58). */
+type ProjectLink =
+  "Overview" | "Docs" | "All work" | "History" | "Details and locations" | "Plan" | "Tools & runs";
+async function projectLink(page: Page, name: ProjectLink) {
+  const links = view(page).getByRole("navigation", { name: "More about this project" });
+  if (name === "Plan" || name === "Tools & runs") {
+    const more = links.locator("details.project-more");
+    if (!(await more.evaluate((d) => (d as HTMLDetailsElement).open)))
+      await more.locator("summary").click();
+  }
+  await links.getByRole("link", { name: new RegExp(`^${name}( \\(\\d+\\))?$`) }).click();
+}
 /** Open a project from its portfolio card, not its sidebar link. */
 const openCard = (page: Page, title: string) =>
   page.locator("main .card").filter({ hasText: title }).first().click();
@@ -55,7 +67,7 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await page.getByLabel("Title").fill("Studio clock");
   await page.getByRole("button", { name: "Create project" }).click();
   await page.getByRole("button", { name: /Studio clock/ }).click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await page.getByRole("button", { name: "Edit project" }).click();
   await page.getByLabel("Title").fill("Workshop clock");
   await page.getByLabel("Categories", { exact: true }).fill("Electronics, Art");
@@ -69,8 +81,7 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await page.reload();
   await page.getByRole("button", { name: /Workshop clock/ }).click();
   await expect(view(page)).toContainText("Buy parts");
-  await page.getByRole("button", { name: "Details", exact: true }).click();
-  await page.getByText("Change history", { exact: false }).click();
+  await projectLink(page, "History");
   await expect(view(page)).toContainText("Studio clock");
 });
 
@@ -120,7 +131,7 @@ test("reject non-images and preview, persist, replace and remove a cover", async
   const original = await card.locator("img").getAttribute("src");
   const replacement = await page.locator(".art").last().screenshot();
   await card.click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await expect(view(page).locator("img")).toHaveAttribute("src", original ?? "");
   await page.getByText("Edit project").click();
   await file.setInputFiles({ name: "new.png", mimeType: "image/png", buffer: replacement });
@@ -129,6 +140,7 @@ test("reject non-images and preview, persist, replace and remove a cover", async
   await page.getByText("Edit project").click();
   await page.getByText("Remove cover").click();
   await page.getByText("Save changes").click();
+  await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(card.locator(".monogram")).toHaveText("MR");
   await page.reload();
@@ -165,7 +177,7 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await page.goto("/");
   await openCard(page, "Pocket Synth");
   const dialog = view(page);
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   for (const [button, option] of [
     ["Add folder", "Design"],
     ["Add folder", "Photos"],
@@ -179,7 +191,7 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await expect(dialog.locator(".location-row")).toHaveCount(4);
   await page.reload();
   await openCard(page, "Pocket Synth");
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await dialog.getByLabel("Demo drive E: connected").uncheck();
   const row = dialog.locator(".location-row").filter({ hasText: "Firmware" });
   await expect(row).toContainText("Drive offline");
@@ -196,6 +208,8 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await row.getByText("Detach").click();
   await dialog.getByText("Confirm detach").click();
   await expect(dialog.locator(".location-row")).toHaveCount(3);
+  // Details is one step past the overview, so Escape twice returns to the portfolio.
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.getByRole("searchbox").fill("Controller");
   await expect(page.locator(".card")).toHaveCount(1);
@@ -207,7 +221,7 @@ test("named checks distinguish local and manifest entries and never execute in d
   await page.goto("/");
   await openCard(page, "Pocket Synth");
   const d = view(page);
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await d.getByText("Add folder").click();
   await d.getByLabel("Sample location").selectOption({ label: "Design" });
   await d.getByText("Confirm attachment").click();
@@ -233,7 +247,7 @@ test("named checks distinguish local and manifest entries and never execute in d
   await expect(d.locator(".launches article")).toHaveCount(2);
   await page.reload();
   await openCard(page, "Pocket Synth");
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await expect(d.locator(".launches article").last()).toContainText("manifest");
   await expect(d.getByText("Review and run")).toHaveCount(0);
   await d.getByText("Remove launch").first().click();
@@ -247,7 +261,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await openCard(page, "Pocket Synth");
   const d = view(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await press("Work");
+  await projectLink(page, "All work");
   await press("New item");
   await d.getByLabel("Item title").fill("Prototype");
   await d.getByLabel("Item kind").selectOption("Epic");
@@ -274,7 +288,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await press("Progress");
   await expect(d.locator(".inspector")).toContainText("Tested on fixture");
   await press("Release");
-  await press("Knowledge");
+  await projectLink(page, "Docs");
   await press("New document");
   await d.getByLabel("Document title").fill("Test plan");
   await d.getByLabel("Document body").fill("Measure clearance");
@@ -286,11 +300,11 @@ test("work views share selection and claims, notes and sources survive reload", 
   await press("Save document");
   await page.reload();
   await openCard(page, "Pocket Synth");
-  await press("Work");
+  await projectLink(page, "All work");
   await d.getByText("Assemble kit", { exact: true }).first().click();
   await expect(d.locator(".inspector")).toContainText("Builder");
   await expect(d.getByLabel("Move to lane")).toHaveValue("Later");
-  await press("Knowledge");
+  await projectLink(page, "Docs");
   await d.getByLabel("Search knowledge").fill("depth");
   await d.getByText("Test plan", { exact: true }).first().click();
   await expect(d.locator(".inspector")).toContainText("Measure depth");
@@ -303,7 +317,7 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await openCard(page, "Pocket Synth");
   const d = view(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await press("Work");
+  await projectLink(page, "All work");
   await press("New item");
   await d.getByLabel("Item title").fill("First release");
   await d.getByLabel("Item kind").selectOption("Milestone");
@@ -353,6 +367,8 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await expect(d.getByRole("button", { name: "Claim", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 360, height: 720 });
   await expect.poll(() => d.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  // All work is one step past the overview.
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(d).toHaveCount(0);
   await page.getByText("Revisit queue").click();
@@ -375,12 +391,12 @@ test("offline context is opt-in and rejecting a cited draft preserves the brief"
   await context.setOffline(true);
   const dialog = view(page);
   const click = (name: string) => dialog.getByRole("button", { name, exact: true }).click();
-  await click("Knowledge");
+  await projectLink(page, "Docs");
   await click("New document");
   await dialog.getByLabel("Document title").fill("Private decision");
   await dialog.getByLabel("Document body").fill("Do not share this");
   await click("Save document");
-  await click("Details");
+  await projectLink(page, "Details and locations");
   await dialog.getByText("Draft a brief or next action").click();
   const help = dialog.getByRole("button", { name: "How drafting works" });
   await help.focus();
@@ -396,7 +412,6 @@ test("offline context is opt-in and rejecting a cited draft preserves the brief"
   await expect(dialog.getByLabel("Proposed text")).toHaveValue(/\[Brief v2\]/);
   await click("Reject draft");
   await expect(dialog.getByText(brief, { exact: true }).first()).toBeVisible();
-  await expect(dialog.getByText("Change history (2)")).toBeVisible();
   await dialog.getByLabel("Draft task").selectOption("nextAction");
   await expect(dialog.getByLabel("Draft model")).toHaveValue("fake");
   await click("Generate draft");
@@ -406,6 +421,9 @@ test("offline context is opt-in and rejecting a cited draft preserves the brief"
   await page.reload();
   await openCard(page, "Pocket Synth");
   await expect(dialog).toContainText("Follow up on Tune the oscillator");
+  // Rejecting wrote nothing: the document and the saved next action are the only changes.
+  await projectLink(page, "History");
+  await expect(dialog.getByText("Change history (3)")).toBeVisible();
 });
 test("independent conversation, editable promotion and linked project survive reload", async ({
   page,
@@ -456,17 +474,17 @@ test("independent conversation, editable promotion and linked project survive re
   await click("Promote once");
   const project = view(page);
   await expect(project).toHaveAccessibleName("Window garden");
-  await click("Work");
+  await projectLink(page, "All work");
   await expect(project.locator(".ticket")).toHaveCount(4);
-  await click("Knowledge");
+  await projectLink(page, "Docs");
   await expect(project).toContainText("Check moisture");
-  await click("Details");
+  await projectLink(page, "Details and locations");
   await click("Source idea");
   await expect(dialog).toContainText("Field notes");
   await expect(dialog.getByText("Preview promotion")).toHaveCount(0);
   await click("Open project");
   await expect(dialog).toHaveCount(0);
-  await click("Details");
+  await projectLink(page, "Details and locations");
   await click("Project workflow");
   await expect(dialog).toContainText("Approved acceptance criteria");
   await page.reload();
@@ -547,7 +565,7 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   const original = await card.locator("img").getAttribute("src");
   await card.click();
   const project = view(page);
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await project.getByText("Git and GitHub").click();
   await click("Check local status");
   await expect(project).toContainText("main · Changes");
@@ -559,6 +577,7 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
     .locator('input[type="file"]')
     .setInputFiles({ name: "manual.png", mimeType: "image/png", buffer: replacement });
   await click("Save changes");
+  await click("Back");
   await click("Back");
   await expect(card.locator("img")).not.toHaveAttribute("src", original ?? "");
   await click("Discover");
@@ -572,7 +591,7 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await expect(card.locator("img")).not.toHaveAttribute("src", original ?? "");
   await expect(page.getByText("Desk Lamp", { exact: true })).toHaveCount(0);
   await card.click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await project.getByText("Git and GitHub").click();
   await expect(project.getByText(/Cached ·/)).toBeVisible();
   await click("Unlink GitHub");
@@ -583,7 +602,7 @@ test("quarantine and advance one approved operation at a time", async ({ page })
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await page.goto("/");
   await openCard(page, "Pocket Synth");
-  await click("Tools & runs");
+  await projectLink(page, "Tools & runs");
   await click("Propose words counter");
   await click("Add to quarantine");
   await expect(page.getByText("Quarantined", { exact: true })).toBeVisible();
@@ -595,7 +614,7 @@ test("quarantine and advance one approved operation at a time", async ({ page })
   await click("Approve draft");
   await page.reload();
   await openCard(page, "Pocket Synth");
-  await click("Tools & runs");
+  await projectLink(page, "Tools & runs");
   await click("Runs");
   for (const name of ["proposal", "context", "review", "measure", "check"])
     await click(`Approve ${name}`);
@@ -609,7 +628,7 @@ test("automated graph stops for owner approval and compares two tool versions", 
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await page.goto("/");
   await openCard(page, "Pocket Synth");
-  await click("Tools & runs");
+  await projectLink(page, "Tools & runs");
   await click("Propose words counter");
   const field = page.getByLabel("Manifest JSON");
   const spec = JSON.parse(await field.inputValue());
@@ -636,7 +655,7 @@ test("owner gates two scoped agents and publishes exactly one reviewed issue", a
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await page.goto("/");
   await openCard(page, "Pocket Synth");
-  await click("Tools & runs");
+  await projectLink(page, "Tools & runs");
   await click("Team");
   await page.getByLabel("Goal", { exact: true }).fill("Inspect panel");
   await page.getByLabel("Expected evidence", { exact: true }).fill("Log three readings");
@@ -654,7 +673,7 @@ test("owner gates two scoped agents and publishes exactly one reviewed issue", a
   await expect(page.getByText("Issue created. Find it in Work.")).toBeVisible();
   await page.reload();
   await openCard(page, "Pocket Synth");
-  await click("Work");
+  await projectLink(page, "All work");
   await expect(page.locator(".ticket").filter({ hasText: "Inspect the new panel" })).toHaveCount(1);
 });
 
@@ -739,7 +758,7 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
   await issues.getByLabel("Move to stage").selectOption("Done");
   await expect(issues.getByLabel("Move to stage")).toHaveValue("Done");
   await click("Open Pocket Synth");
-  await click("Work");
+  await projectLink(page, "All work");
   await issues.getByRole("button", { name: /Align knobs/ }).click();
   await expect(issues.locator(".inspector")).toContainText("Sam");
   await expect(issues.locator(".inspector")).toContainText("Inspection");
@@ -926,7 +945,7 @@ test("single cover review keeps tree edits and renamed classification colors", a
     .getByRole("combobox", { name: "Category", exact: true })
     .selectOption({ label: "Programs" });
   await page.getByRole("button", { name: /Orbit Planner/ }).click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await expect(view(page)).toContainText("#Imported");
   await expect(view(page).locator(".classification .dot").first()).toHaveCSS(
     "background-color",
@@ -1252,7 +1271,7 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await page.getByRole("dialog").screenshot({ path: "test-results/places.png" });
   await click("Close settings");
   await page.locator(".card").click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await click("Edit project");
   await page.locator('select[name="status"]').selectOption("Completed");
   await click("Save changes");
@@ -1262,9 +1281,10 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await click("Keep here");
   await expect(view(page)).toHaveAccessibleName("Desk Lamp");
   await click("Back");
+  await click("Back");
   await expect(page.locator(".card")).toContainText("Completed");
   await page.locator(".card").click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await expect(page.locator(".location-row")).toContainText("D:\\Work\\Desk Lamp");
   await click("Move");
   await d.getByLabel("Destination").selectOption({ index: 1 });
@@ -1285,7 +1305,7 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await page.getByLabel("Title").fill("Markdown clock");
   await page.getByRole("button", { name: "Create project" }).click();
   await page.getByRole("button", { name: /Markdown clock/ }).click();
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await page.getByRole("button", { name: "Edit project" }).click();
   const dialog = page.getByRole("dialog");
   await dialog
@@ -1307,8 +1327,8 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await dialog.getByLabel("Next action").fill("Order the **escapement**");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(dialog).toHaveCount(0);
-  await page.getByRole("button", { name: "Focus", exact: true }).click();
-  const brief = view(page).locator(".resume .md.brief");
+  await projectLink(page, "Overview");
+  const brief = view(page).locator(".project-summary .md.brief");
   await expect(brief.getByRole("heading", { name: "Markdown clock" })).toBeVisible();
   await expect(brief.locator("b", { hasText: "brass" })).toBeVisible();
   await expect(brief.locator("code")).toHaveText("pnpm check");
@@ -1320,21 +1340,20 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await expect(brief).toContainText("[image: pixel]");
   await brief.getByText("the notes").click();
   expect(await page.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
-  await expect(view(page).locator(".resume b", { hasText: "escapement" })).toBeVisible();
+  await expect(view(page).locator(".project-summary b", { hasText: "escapement" })).toBeVisible();
 });
 
-test("focus summarizes areas, next up and ideas, and closes back to the card", async ({ page }) => {
+test("the project page maps areas, next up and ideas, and closes back to the card (B58)", async ({
+  page,
+}) => {
   await page.goto("/");
   const card = page.getByRole("button", { name: /Pocket Synth/ });
   await card.click();
   const d = view(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await expect(d.getByRole("button", { name: "Focus", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(d.getByRole("heading", { name: "No work yet" })).toBeVisible();
-  await press("Work");
+  await expect(d.getByRole("heading", { level: 2, name: "Areas" })).toBeVisible();
+  await expect(d.locator(".map-empty")).toContainText("No work yet");
+  await projectLink(page, "All work");
   const add = async (title: string, parent?: string) => {
     await press("New item");
     await d.getByLabel("Item title").fill(title);
@@ -1350,15 +1369,21 @@ test("focus summarizes areas, next up and ideas, and closes back to the card", a
   await d.getByLabel("Item title").fill("Case sketch");
   await press("Save item");
   await d.getByLabel("Move to lane").selectOption("Later");
-  await press("Focus");
-  const tile = d.locator(".tile").filter({ hasText: "Filter" });
-  await expect(tile).toContainText("Cutoff knob");
-  await expect(tile).toContainText("0 of 2 done, 1 in work, 1 planned");
-  await expect(d.locator(".tile")).toHaveCount(2);
-  await expect(d.locator(".legend")).toContainText("0 of 3 done");
+  await projectLink(page, "Overview");
+  const filter = d.locator(".map-row").filter({ hasText: "Filter" });
+  await expect(filter.locator(".chip")).toHaveText([
+    /PS-2.*Cutoff knob.*In work/,
+    /PS-3.*Resonance.*To do/,
+  ]);
+  await expect(filter).toContainText("0 done");
+  await expect(d.locator(".map-row")).toHaveCount(1);
+  await expect(d.locator(".project-map .section-head")).toContainText("0 of 2 done");
+  // Owner-held work is in work too; an idea is not a chip.
+  await expect(d.getByRole("region", { name: "In work" })).toContainText("Cutoff knob");
   await expect(d.locator(".next-up")).toContainText("Resonance");
   await expect(d.locator(".next-up")).not.toContainText("Case sketch");
   await expect(d.locator(".idea-chips")).toContainText("Case sketch");
+  await expect(d.getByRole("link", { name: "All work (3)" })).toBeVisible();
   await page.setViewportSize({ width: 360, height: 740 });
   const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -1366,10 +1391,10 @@ test("focus summarizes areas, next up and ideas, and closes back to the card", a
   await expect(d).toHaveCount(0);
   await expect(card).toBeFocused();
   await card.click();
-  await expect(d.locator(".tile")).toHaveCount(2);
+  await expect(d.locator(".map-row")).toHaveCount(1);
 });
 
-test("areas open in place, quick add survives a conflict and Plan opens items", async ({
+test("areas open beside the map, quick add survives a conflict and Plan opens items", async ({
   page,
   context,
 }) => {
@@ -1378,7 +1403,7 @@ test("areas open in place, quick add survives a conflict and Plan opens items", 
   await card.click();
   const d = view(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await press("Work");
+  await projectLink(page, "All work");
   await press("New item");
   await d.getByLabel("Item title").fill("Filter");
   await d.getByLabel("Item kind").selectOption("Epic");
@@ -1387,8 +1412,10 @@ test("areas open in place, quick add survives a conflict and Plan opens items", 
   await d.getByLabel("Item title").fill("Cutoff knob");
   await d.getByLabel("Parent item").selectOption({ label: "Filter" });
   await press("Save item");
-  await press("Focus");
-  await d.locator(".tile").filter({ hasText: "Filter" }).click();
+  await projectLink(page, "Overview");
+  const area = d.getByRole("button", { name: "Filter", exact: true });
+  await area.click();
+  await expect(area).toHaveAttribute("aria-pressed", "true");
   await expect(d.getByRole("heading", { name: "Filter" })).toBeFocused();
   await expect(d.getByRole("region", { name: "Filter · Planned" })).toContainText("Cutoff knob");
   await d.getByLabel("Add to Filter").fill("Notch mode");
@@ -1400,9 +1427,12 @@ test("areas open in place, quick add survives a conflict and Plan opens items", 
   await press("Add");
   await expect(d.getByRole("region", { name: "Filter · Planned" })).toContainText("Wire jack");
   await expect(d.locator(".next-up")).toContainText("Wire jack");
+  // Escape clears the area and returns to it; the next Escape goes Back.
+  await d.getByRole("button", { name: "Close", exact: true }).focus();
   await page.keyboard.press("Escape");
   await expect(d).toBeVisible();
-  await expect(d.locator(".tile").filter({ hasText: "Filter" })).toBeFocused();
+  await expect(area).toBeFocused();
+  await expect(area).toHaveAttribute("aria-pressed", "false");
   const other = await context.newPage();
   await other.goto("/");
   await other.getByRole("button", { name: /Pocket Synth/ }).click();
@@ -1418,18 +1448,15 @@ test("areas open in place, quick add survives a conflict and Plan opens items", 
   await expect(d.locator(".idea-chips")).toContainText("From elsewhere");
   await press("Add");
   await expect(d.locator(".next-up")).toContainText("Write manual");
-  await press("Plan");
+  await projectLink(page, "Plan");
   const row = d.getByRole("row").filter({ hasText: "Filter" });
   await expect(row.getByRole("cell").nth(0)).toContainText("Notch mode");
   await expect(row.getByRole("cell").nth(1)).toContainText("Wire jack");
   await expect(d.getByRole("row").filter({ hasText: "Other" })).toContainText("Write manual");
   await row.getByRole("button", { name: "Wire jack" }).click();
-  await expect(d.getByRole("button", { name: "Work", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(d.getByRole("link", { name: /^All work/ })).toHaveAttribute("aria-current", "page");
   await expect(d.locator(".inspector")).toContainText("Wire jack");
-  await press("Plan");
+  await d.getByRole("button", { name: "Back", exact: true }).click();
   await row.getByRole("button", { name: "Filter" }).click();
   await expect(d.getByRole("heading", { name: "Filter" })).toBeFocused();
   await page.setViewportSize({ width: 360, height: 740 });
@@ -1449,7 +1476,7 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await page.getByRole("button", { name: /Studio clock/ }).click();
   const d = view(page);
   await expect(d.locator(".project-bar .prefix")).toHaveText("SC");
-  await click("Work");
+  await projectLink(page, "All work");
   await click("New item");
   await d.getByLabel("Item title").fill("Gear train");
   await click("Save item");
@@ -1458,16 +1485,18 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await click("Copy branch name");
   await expect(d.locator(".inspector")).toContainText("Copied sc-1-gear-train");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("sc-1-gear-train");
-  await click("Details");
+  await projectLink(page, "Details and locations");
   await click("Edit project");
   await page.getByLabel("Key prefix").fill("clk");
   await click("Save changes");
   await expect(d.locator(".project-bar .prefix")).toHaveText("CLK");
-  await click("Details");
-  await d.getByText("Change history", { exact: false }).click();
+  await projectLink(page, "History");
   await expect(d).toContainText("Key prefix · SC → CLK");
-  await click("Work");
+  await projectLink(page, "All work");
   await expect(d.locator(".ticket").first()).toContainText("CLK-1");
+  // Sub-pages replace each other, so Escape returns to the overview, then the portfolio.
+  await page.keyboard.press("Escape");
+  await expect(d.getByRole("heading", { level: 1, name: "Studio clock" })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("searchbox").fill("sc-1");
   await expect(page.locator(".card")).toHaveCount(1);
@@ -1530,8 +1559,8 @@ test("owner accepts or dismisses agent ideas and reorders Next up without changi
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks", "Notch mode"]);
   await press("Dismiss Wavefolder");
   await expect(d.locator(".suggestions")).toHaveCount(0);
-  await expect(d.locator(".dismissed-note")).toHaveText("1 dismissed · find them in Work");
-  await press("Work");
+  await expect(d.locator(".dismissed-note")).toHaveText("1 dismissed · find them in All work");
+  await projectLink(page, "All work");
   const ticket = d.locator(".ticket").filter({ hasText: "Wavefolder" });
   await expect(ticket).toContainText("Dismissed");
   await ticket.click();
@@ -1540,7 +1569,7 @@ test("owner accepts or dismisses agent ideas and reorders Next up without changi
   await expect(ticket).not.toContainText("Dismissed");
   await d.locator(".ticket").filter({ hasText: "Drill jacks" }).click();
   await expect(d.locator(".inspector")).toContainText("Normal");
-  await press("Focus");
+  await projectLink(page, "Overview");
   await expect(d.locator(".idea-chips")).toContainText("Wavefolder");
   await expect(d.locator(".dismissed-note")).toHaveCount(0);
 });
@@ -1560,9 +1589,12 @@ test("project Back stays in reach while scrolling and returns to the card (B30)"
   await expect(d).toHaveCount(0);
   await expect(card).toBeFocused();
   await card.click();
-  await d.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await page.mouse.wheel(0, 4000);
   await expect(back).toBeInViewport();
+  // Details is a step past the overview: Escape returns to its link, then to the card.
+  await page.keyboard.press("Escape");
+  await expect(d.getByRole("link", { name: "Details and locations" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(d).toHaveCount(0);
   await expect(card).toBeFocused();
@@ -1591,12 +1623,12 @@ test("sidebar, breadcrumb, palette and Back move between pages (B30)", async ({ 
 
   // Items are found by key, and the palette offers no destructive command.
   await synth.click();
-  await view(page).getByRole("button", { name: "Work", exact: true }).click();
+  await projectLink(page, "All work");
   await view(page).getByRole("button", { name: "New item" }).click();
   await view(page).getByLabel("Item title").fill("Gear train");
   await view(page).getByRole("button", { name: "Save item" }).click();
   await expect(view(page).locator(".ticket").first()).toContainText("PS-1");
-  await page.getByRole("button", { name: "Details", exact: true }).click();
+  await projectLink(page, "Details and locations");
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   const input = palette.getByRole("combobox");
@@ -1609,9 +1641,9 @@ test("sidebar, breadcrumb, palette and Back move between pages (B30)", async ({ 
   await page.screenshot({ path: "test-results/palette.png" });
   await input.press("Enter");
   await expect(palette).toHaveCount(0);
-  await expect(view(page).getByRole("button", { name: "Work", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+  await expect(view(page).getByRole("link", { name: /^All work/ })).toHaveAttribute(
+    "aria-current",
+    "page",
   );
   await expect(view(page).locator(".inspector .key")).toHaveText("PS-1");
   await page.keyboard.press("Control+k");
@@ -1758,7 +1790,7 @@ test("Agents shows live session requests and supports individual and total revoc
   await expect(d).toHaveCount(0);
 });
 
-test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, and shown in Focus (B31)", async ({
+test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, and shown on the project page (B31)", async ({
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
@@ -2061,19 +2093,22 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
 
   await page.getByRole("button", { name: /Pocket Synth/ }).click();
   const p = page.getByRole("region", { name: "Pocket Synth" });
-  await expect(p.locator(".project-bar")).toContainText("1 session needs you");
-  const tile = p.locator(".tile", { hasText: "Audio" });
-  await expect(tile).toHaveClass(/waiting/);
-  await expect(tile).toContainText("Filter sweep");
-  await expect(tile).toContainText("Needs you · permission · Sweep agent");
-  const sessions = p.getByRole("region", { name: "Sessions" });
-  await expect(sessions).toContainText("Sweep agent");
-  await page.screenshot({ path: "test-results/harness-focus.png" });
-  await sessions.getByRole("button", { name: "PS-2" }).click();
-  await expect(p.getByRole("button", { name: "Work", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+  // The session that needs you is in the strip, and holds its work in In work: amber only there.
+  await expect(p.getByRole("region", { name: "1 needs you here" })).toContainText(
+    "Session PS-2 Sweep agent",
   );
+  await expect(p.locator(".map-row", { hasText: "Audio" }).locator(".chip")).toHaveText([
+    /PS-2.*Filter sweep.*To do/,
+  ]);
+  const held = p.locator(".inwork-row", { hasText: "Filter sweep" });
+  await expect(held).toContainText("Audio");
+  await expect(held).toContainText("Sweep agent (agent)");
+  await expect(held.locator("[data-tone=wait]")).toHaveText("Needs you · permission");
+  // A linked session is shown on its work, not again as a loose session.
+  await expect(p.getByRole("region", { name: "Sessions" })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/harness-project.png" });
+  await held.getByRole("button", { name: /Filter sweep/ }).click();
+  await expect(p.getByRole("link", { name: /^All work/ })).toHaveAttribute("aria-current", "page");
   // B29: the linked session shows on its card and, read-only, in the inspector.
   const card = p.locator(".ticket", { hasText: "Filter sweep" });
   await expect(card.locator(".session-chip.wait")).toHaveText(
@@ -3279,17 +3314,17 @@ test("a remembered desktop app shows its setup, which holds no secret, and revok
   ]);
 });
 
-test("Now shows what needs you, what is moving and what landed (B58)", async ({ page }) => {
-  const { defaults } = await import("../packages/contracts/preferences");
-  const at = new Date(2026, 2, 14, 12);
+/** A synthetic project as the desktop bridge lists it, with its fields kept for new entries. */
+type Raw = {
+  id: string;
+  revision: number;
+  fields: Record<string, unknown>;
+  history: Record<string, unknown>[];
+  [k: string]: unknown;
+};
+/** Synthetic projects for the B58 pages, recorded as work entries minutes before or after `at`. */
+function b58Kit(at: Date) {
   const iso = (minutes: number) => new Date(at.getTime() + minutes * 60_000).toISOString();
-  type Raw = {
-    id: string;
-    revision: number;
-    fields: Record<string, unknown>;
-    history: Record<string, unknown>[];
-    [k: string]: unknown;
-  };
   const make = (title: string, over: Record<string, unknown> = {}): Raw => {
     const fields = { title, status: "Active", key: title.slice(0, 2).toUpperCase(), ...over };
     return {
@@ -3333,6 +3368,47 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
     const entry = { revision, at: iso(minutes), ...actor, before: p.fields, after: p.fields };
     return { ...p, revision, history: [...p.history, { ...entry, work: w }] };
   };
+  return { iso, make, item, add };
+}
+
+/** The desktop bridge with a synthetic catalog, held requests and one running agent request. */
+async function stubDesktop(page: Page, at: Date, projects: Raw[], pending: unknown[] = []) {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const list = projects.map(({ fields: _f, ...p }) => p);
+  await page.clock.install({ time: at });
+  await page.addInitScript(
+    ({ projects, prefs, pending, now }) => {
+      const calls: unknown[] = [];
+      let paused = false;
+      const events = [
+        { id: "e1", name: "Builder", action: "work · claim", started: now, status: "Running" },
+      ];
+      const state = () => ({ grants: [], events, changes: 0, paused });
+      Object.assign(window, {
+        calls,
+        portfolio: {
+          list: async () => ({ version: 2, projects }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          checkLocations: async () => ({}),
+          usage: async () => 0,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          inbox: async () => ({ state: { pending } }),
+          access: async (req: { type: string; paused?: boolean }) => {
+            if (req.type !== "status") calls.push(req);
+            if (req.type === "pause") paused = !!req.paused;
+            return state();
+          },
+        },
+      });
+    },
+    { projects: list, prefs: defaults(), pending, now: at.getTime() },
+  );
+}
+
+test("Now shows what needs you, what is moving and what landed (B58)", async ({ page }) => {
+  const at = new Date(2026, 2, 14, 12);
+  const { iso, make, item, add } = b58Kit(at);
   const builder = { kind: "Agent", name: "Builder" };
   const planner = { kind: "Agent", name: "Planner" };
   const asBuilder = { agent: "Builder", session: "s1" };
@@ -3408,7 +3484,6 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
     -30,
     { agent: "Planner" },
   );
-  const projects = [synth, lamp].map(({ fields: _f, ...p }) => p);
   const pending = [
     {
       id: crypto.randomUUID(),
@@ -3423,35 +3498,7 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
       confirming: false,
     },
   ];
-  await page.clock.install({ time: at });
-  await page.addInitScript(
-    ({ projects, prefs, pending, now }) => {
-      const calls: unknown[] = [];
-      let paused = false;
-      const events = [
-        { id: "e1", name: "Builder", action: "work · claim", started: now, status: "Running" },
-      ];
-      const state = () => ({ grants: [], events, changes: 0, paused });
-      Object.assign(window, {
-        calls,
-        portfolio: {
-          list: async () => ({ version: 2, projects }),
-          planning: async () => [],
-          preferences: async () => prefs,
-          checkLocations: async () => ({}),
-          usage: async () => 0,
-          discover: async () => ({ kind: "watches", roots: [] }),
-          inbox: async () => ({ state: { pending } }),
-          access: async (req: { type: string; paused?: boolean }) => {
-            if (req.type !== "status") calls.push(req);
-            if (req.type === "pause") paused = !!req.paused;
-            return state();
-          },
-        },
-      });
-    },
-    { projects, prefs: defaults(), pending, now: at.getTime() },
-  );
+  await stubDesktop(page, at, [synth, lamp], pending);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
   await page.getByRole("button", { name: "Now", exact: true }).click();
@@ -3566,4 +3613,209 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
   await expect(moving.locator("thead")).toBeHidden();
   await expect(moving.locator("tbody td").first()).toHaveCSS("display", "block");
   await page.screenshot({ path: "test-results/now-narrow.png", fullPage: true });
+});
+
+test("the project page shows what needs you here, its areas, what is in work and more (B58)", async ({
+  page,
+}) => {
+  const at = new Date(2026, 2, 14, 12);
+  const { iso, make, item, add } = b58Kit(at);
+  const builder = { kind: "Agent", name: "Builder" };
+  const asBuilder = { agent: "Builder", session: "s1" };
+  // Synth: an agent review, an issue whose task an agent works on, blocked and planned work,
+  // a person's work, an agent idea, an idea of the owner's and finished work.
+  const sound = item("Sound", { kind: "Epic" });
+  const filter = item("Filter sweep", {
+    parent: sound.id,
+    description: "Sweeps the **cutoff**.\n\n- Slow\n- Fast",
+  });
+  const tune = item("Tune resonance", { parent: sound.id });
+  const log = item("Log readings", { kind: "Subtask", parent: tune.id });
+  const wire = item("Wire jack", { parent: sound.id, dependencies: [tune.id] });
+  const knobs = item("Pick knobs");
+  const paint = item("Paint case", { stage: "Doing", worker: { kind: "Human", name: "Sam" } });
+  const sketch = item("Case sketch", { lane: "Later" });
+  const old = item("Old knob", { parent: sound.id, stage: "Done" });
+  let synth = make("Synth");
+  for (const i of [sound, filter, tune, log, wire, knobs, paint, sketch, old])
+    synth = add(synth, { type: "create", item: i }, -300);
+  const measure = item("Measure", { kind: "Subtask", parent: tune.id, creator: builder });
+  synth = add(synth, { type: "create", item: measure }, -50, asBuilder);
+  const idea = item("Ladder variant", {
+    lane: "Later",
+    suggestion: "open",
+    creator: { kind: "Agent", name: "Planner" },
+  });
+  synth = add(synth, { type: "create", item: idea }, -30, { agent: "Planner" });
+  const lease = (minutes: number) => ({ client: "g1/s1", until: iso(minutes) });
+  synth = add(
+    synth,
+    { type: "claim", item: { ...filter, stage: "Doing", worker: builder, lease: lease(-30) } },
+    -60,
+    asBuilder,
+  );
+  synth = add(
+    synth,
+    { type: "review", item: { ...filter, stage: "Review", worker: builder, lease: lease(20) } },
+    -10,
+    asBuilder,
+  );
+  synth = add(
+    synth,
+    { type: "claim", item: { ...measure, stage: "Doing", worker: builder, lease: lease(27) } },
+    -3,
+    asBuilder,
+  );
+  const pending = [
+    {
+      id: crypto.randomUUID(),
+      agent: "Builder",
+      action: "launch · run",
+      message: "Run the tuner?",
+      detail: "",
+      projectId: synth.id,
+      project: "Synth",
+      created: at.getTime() - 2 * 60_000,
+      expires: at.getTime() + 8 * 60_000,
+      confirming: false,
+    },
+  ];
+  await stubDesktop(page, at, [synth, make("Lamp")], pending);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  await openCard(page, "Synth");
+  const d = view(page);
+  await expect(d.getByRole("heading", { level: 1, name: "Synth" })).toBeFocused();
+  await expect(d.locator(".project-bar")).toContainText("SY");
+  await expect(d.locator(".project-bar")).toContainText("Active");
+
+  // What needs you here, by the same rule and count as Now.
+  const strip = d.getByRole("region", { name: "3 need you here" });
+  await expect(strip.getByRole("button")).toHaveText([
+    "Approve Run the tuner?",
+    "Review SY-2 Filter sweep",
+    "Triage SY-11 Ladder variant",
+  ]);
+  await strip.getByRole("button", { name: /Ladder variant/ }).click();
+  await expect(d.getByRole("button", { name: "Accept Ladder variant" })).toBeFocused();
+  await strip.getByRole("button", { name: /Filter sweep/ }).click();
+  const inbox = page.getByRole("region", { name: "Inbox" });
+  await expect(inbox.locator(".inbox-row[data-kind=review]")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(strip.getByRole("button", { name: /Filter sweep/ })).toBeFocused();
+
+  // Areas: open top-level work as chips, waiting first, with the stage in words.
+  const map = d.getByRole("region", { name: "Areas" });
+  await expect(map.locator(".section-head")).toContainText("1 of 6 done");
+  await expect(map.locator(".map-row")).toHaveText([
+    /Sound.*1 done.*SY-2.*Filter sweep.*Waiting on you.*SY-5.*Wire jack.*Blocked.*SY-3.*Tune resonance.*To do/s,
+    /Other.*0 done.*SY-7.*Paint case.*In work.*SY-6.*Pick knobs.*To do/s,
+  ]);
+  // Choosing a chip shows its detail beside the map; agent text is inert Markdown.
+  const chip = map.getByRole("button", { name: /Filter sweep/ });
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  const detail = map.getByRole("region", { name: "SY-2 Filter sweep" });
+  await expect(detail.getByRole("heading", { name: "SY-2 Filter sweep" })).toBeFocused();
+  await expect(detail.locator(".work-stage")).toHaveText(
+    "Waiting on you · Sound · Builder (agent)",
+  );
+  await expect(detail.locator(".description b")).toHaveText("cutoff");
+  await expect(detail.getByRole("listitem")).toHaveText(["Slow", "Fast"]);
+  await expect(detail).toContainText("No tasks.");
+  await map.getByRole("button", { name: /Wire jack/ }).click();
+  await expect(map.getByRole("region", { name: "SY-5 Wire jack" })).toContainText(
+    /Blocked by.*SY-3.*Tune resonance.*To do/s,
+  );
+  await map.getByRole("button", { name: /Filter sweep/ }).click();
+  // Open in All work, then Back returns to the chosen chip's detail.
+  await detail.getByRole("button", { name: "Open in All work" }).click();
+  await expect(d.getByRole("link", { name: "All work (9)" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(d.locator(".inspector")).toContainText("Filter sweep");
+  await page.keyboard.press("Escape");
+  await expect(detail.getByRole("button", { name: "Open in All work" })).toBeFocused();
+  // Escape clears the chip and returns to it; the next Escape goes Back.
+  await page.keyboard.press("Escape");
+  await expect(chip).toBeFocused();
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await expect(detail).toHaveCount(0);
+  await expect(map.getByLabel("Add to project")).toBeVisible();
+
+  // In work: agent and owner work with who holds it, tasks, last heard and state.
+  const work = d.getByRole("region", { name: "In work" });
+  await expect(work.locator(".inwork-row")).toHaveText([
+    /SY-2 Filter sweep.*Sound.*Builder \(agent\).*session s1.*No tasks.*Heard 10 min ago.*Waiting on you/s,
+    /SY-3 Tune resonance.*Sound.*Builder \(agent\).*session s1.*0 of 2 tasks done.*Heard 3 min ago.*Working/s,
+    /SY-7 Paint case.*Other.*Sam.*No tasks.*In work/s,
+  ]);
+  // Show agent work is off by default and stays as set for the session.
+  const toggle = work.getByRole("checkbox", { name: "Show agent work" });
+  await expect(toggle).not.toBeChecked();
+  await expect(work.locator(".agent-tasks")).toHaveCount(0);
+  await toggle.check();
+  await expect(
+    work.getByRole("list", { name: "Tasks under Tune resonance" }).locator("li"),
+  ).toHaveText([
+    /SY-10.*Measure.*made by Builder.*In work/,
+    /SY-4.*Log readings.*made by you.*To do/,
+  ]);
+  await d.getByRole("button", { name: "Back", exact: true }).click();
+  await openCard(page, "Synth");
+  await expect(work.getByRole("checkbox", { name: "Show agent work" })).toBeChecked();
+
+  // Up next, Triage and Ideas; then links to the rest of the project.
+  await expect(d.getByRole("region", { name: "Up next" })).toContainText("Pick knobs");
+  await expect(d.getByRole("region", { name: /Triage/ })).toContainText("Ladder variant");
+  await expect(d.getByRole("region", { name: "Ideas" })).toContainText("Case sketch");
+  const links = d.getByRole("navigation", { name: "More about this project" });
+  await expect(links.getByRole("link")).toHaveText([
+    "Docs (0)",
+    "All work (9)",
+    "History",
+    "Details and locations",
+  ]);
+  await expect(links.locator(".project-more summary")).toHaveText("More");
+  await page.screenshot({ path: "test-results/project.png", fullPage: true });
+
+  // Amber only marks what waits on you.
+  const strays = await d.evaluate((root) =>
+    [...root.querySelectorAll("*")]
+      .filter((e) => {
+        const s = getComputedStyle(e);
+        const tinted = [s.color, s.backgroundColor].some(
+          (c) => c === "rgb(122, 70, 0)" || c === "rgb(253, 241, 223)",
+        );
+        return tinted && !e.closest("[data-tone=wait]");
+      })
+      .map((e) => e.outerHTML.slice(0, 80)),
+  );
+  expect(strays).toEqual([]);
+  await expect(chip.locator("[data-tone=wait]")).toHaveText("Waiting on you");
+  await expect(
+    map.getByRole("button", { name: /Wire jack/ }).locator("[data-tone=wait]"),
+  ).toHaveCount(0);
+
+  // The overview and Now agree on what needs you.
+  await page.getByRole("button", { name: "Now", exact: true }).click();
+  const projects = page.getByRole("region", { name: "Projects" });
+  await expect(projects.locator("tbody tr", { hasText: "Synth" })).toContainText(
+    "3 waiting on you",
+  );
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+
+  // One column at 360 pixels.
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  const rows = await map.locator(".map-rows").boundingBox();
+  const side = await map.locator(".map-detail").boundingBox();
+  expect(side?.x).toBe(rows?.x);
+  const next = await d.getByRole("region", { name: "Up next" }).boundingBox();
+  const ideas = await d.getByRole("region", { name: "Ideas" }).boundingBox();
+  expect(ideas?.x).toBe(next?.x);
+  await page.screenshot({ path: "test-results/project-narrow.png", fullPage: true });
+  await page.keyboard.press("Escape");
+  await expect(d).toHaveCount(0);
 });

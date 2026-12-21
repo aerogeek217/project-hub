@@ -120,7 +120,7 @@ function holder(list: Item[], now: Date, holds: SessionHold[]): Holder | null {
 }
 
 /**
- * Read projection for the Focus view. Pure: derives everything from the
+ * Read projection behind the project page and Plan. Pure: derives everything from the
  * project's work events, adds no fields and writes nothing.
  * `rank` orders priority IDs, lower first, and receives the project's
  * priority for items that inherit it.
@@ -224,7 +224,7 @@ export function reorder(ids: string[], id: string, step: number) {
 
 export type AddAs = "idea" | "planned";
 /**
- * Quick add from Focus (ADR 0027): an Issue under the open area's epic, or
+ * Quick add from the project page (ADR 0027): an Issue under the open area's epic, or
  * with no parent from Other or no open area. An idea goes to the Later lane
  * and planned work to Next. Sent through the normal create command, so the
  * revision check and agent grants are unchanged.

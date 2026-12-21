@@ -205,7 +205,7 @@ export function presence(
   };
 }
 
-/** A linked session as Focus shows it. */
+/** A linked session as the project page shows it. */
 export type SessionHold = {
   id: string;
   name: string;

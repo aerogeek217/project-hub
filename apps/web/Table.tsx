@@ -369,7 +369,7 @@ export function PortfolioTable({
   now: Date;
   sort: Sort;
   setSort: (sort: Sort) => void;
-  open: (p: Project, tab?: "Focus") => void;
+  open: (p: Project) => void;
   peek: PeekState;
 }) {
   const prefs = useContext(Config);
@@ -448,7 +448,7 @@ function Row({
   row: PortfolioRow;
   now: Date;
   peeked: boolean;
-  open: (p: Project, tab?: "Focus") => void;
+  open: (p: Project) => void;
   peek: (button: HTMLButtonElement) => void;
 }) {
   const prefs = useContext(Config);
@@ -495,7 +495,7 @@ function Row({
         ) : (
           <span className="none">
             No next action{" "}
-            <button type="button" className="link" onClick={() => open(p, "Focus")}>
+            <button type="button" className="link" onClick={() => open(p)}>
               Add
             </button>
           </span>

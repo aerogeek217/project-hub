@@ -1,16 +1,12 @@
 import { Activity, Settings as Gear, Inbox as InboxIcon, ListChecks } from "lucide-react";
-import { useContext } from "react";
 import type { HarnessSession } from "../../packages/contracts/harness";
 import type { PlanningEntry } from "../../packages/contracts/planning";
-import { defaults, display, historical } from "../../packages/contracts/preferences";
+import { defaults, display } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
-import { issueStandard } from "../../packages/core/standard";
 import { Board, BulkBar, type CardActions, CardGrid, DensityPicker, useDensity } from "./Cards";
 import { AgentButton, ClientAccess, useActivity } from "./ClientAccess";
 import { ControlRoom, setPaused } from "./Control";
-import { CoverDesigner, DiscoveryView, Repository } from "./Discovery";
-import { Draft } from "./Draft";
-import { FocusView, PlanView, useFocus } from "./Focus";
+import { DiscoveryView } from "./Discovery";
 import {
   Harness,
   needsYouCount,
@@ -20,29 +16,24 @@ import {
 } from "./Harness";
 import { Inbox, useInbox, useOwnerRows } from "./Inbox";
 import { Issues } from "./Issues";
-import { summary } from "./Knowledge";
-import { describeLaunch, Launches } from "./Launches";
 import { MoveDialog } from "./Moves";
 import { Now } from "./Now";
-import { OperationsView } from "./Operations";
 import { type Destination, Planning } from "./Planning";
+import { ProjectPage } from "./Project";
 import { Queue } from "./Queue";
-import { Config, Mark, Options, Settings, settings } from "./Settings";
+import { Config, Options, Settings, settings } from "./Settings";
 import {
   Counts,
   type Crumb,
   Crumbs,
-  type Page,
   Palette,
   type PaletteCommand,
-  type ProjectTab,
-  projectTabs,
+  type ProjectView,
   Sidebar,
   SidebarToggle,
   useNavigation,
   useWide,
 } from "./Shell";
-import { Shortcuts } from "./Shortcuts";
 import {
   type Filters,
   PeekArea,
@@ -56,7 +47,6 @@ import {
   ViewBar,
 } from "./Table";
 import { Watch } from "./Watches";
-import { Workspace } from "./Workspace";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import "./work.css";
@@ -69,252 +59,18 @@ import "./cards.css";
 import "./inbox.css";
 import "./control.css";
 import "./now.css";
+import "./project.css";
 import { Boxes, Columns3, Database, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
-import { author, type Facets, indexPortfolio } from "../../packages/core";
+import { type Facets, indexPortfolio } from "../../packages/core";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import type { NeedRow } from "../../packages/core/now";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
-import { Artwork } from "./Artwork";
 import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
-import { Locations } from "./Locations";
-import { Markdown } from "./Markdown";
 
-function Detail({
-  project,
-  start,
-  back,
-  path,
-  edit,
-  update,
-  promotion,
-  agents,
-  showPlanning,
-}: {
-  project: Project;
-  start: Extract<Page, { kind: "project" }>;
-  back: () => void;
-  path: Crumb[];
-  agents: () => void;
-  promotion?: PlanningEntry;
-  showPlanning: (dest: Destination) => void;
-  edit: () => void;
-  update: (item: Project) => void;
-}) {
-  const prefs = useContext(Config);
-  const [tab, setTab] = useState<ProjectTab>(start.tab ?? "Focus");
-  const [area, setArea] = useState<string | null>(null);
-  const [item, setItem] = useState<string | undefined>(start.item);
-  const openItem = (id: string) => {
-    setItem(id);
-    setTab("Work");
-  };
-  const { waiting, sessionsWaiting } = useFocus(project);
-  return (
-    <section className="project-view page" aria-label={project.title}>
-      <div className="project-bar">
-        <Crumbs path={path} current={project.title} back={back}>
-          {project.key && <small className="prefix">{project.key}</small>}
-        </Crumbs>
-        <nav aria-label="Project views">
-          {projectTabs.map((t) => (
-            <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
-              {t}
-            </button>
-          ))}
-        </nav>
-        {waiting > 0 && (
-          <span className="needs">
-            {waiting} waiting on {waiting === 1 ? "a person" : "people"}
-          </span>
-        )}
-        {sessionsWaiting > 0 && (
-          <span className="needs">
-            {sessionsWaiting} {sessionsWaiting === 1 ? "session needs" : "sessions need"} you
-          </span>
-        )}
-      </div>
-      {tab === "Focus" ? (
-        <FocusView
-          project={project}
-          area={area}
-          setArea={setArea}
-          update={update}
-          openItem={openItem}
-        />
-      ) : tab === "Plan" ? (
-        <PlanView
-          project={project}
-          openItem={openItem}
-          openArea={(id) => {
-            setArea(id);
-            setTab("Focus");
-          }}
-        />
-      ) : tab === "Tools & runs" ? (
-        <OperationsView update={update} project={project} back={() => setTab("Details")} />
-      ) : tab === "Work" || tab === "Knowledge" ? (
-        <Workspace
-          key={`${tab}-${item ?? ""}`}
-          project={project}
-          initial={tab}
-          selected={tab === "Work" ? item : undefined}
-          update={update}
-        />
-      ) : (
-        <>
-          <Artwork id={project.id} title={project.title} cover={project.cover} />
-          <section>
-            <small className="classification">
-              {project.categories.length
-                ? project.categories.map((id) => (
-                    <span key={id}>
-                      <Mark rows={prefs.categories} id={id} />
-                    </span>
-                  ))
-                : "Uncategorized"}
-              <span>
-                <Mark rows={prefs.statuses} id={project.status} />
-              </span>
-              <span>
-                <Mark rows={prefs.priorities} id={project.priority} /> priority
-              </span>
-            </small>
-            <h2>{project.title}</h2>
-            {project.brief ? (
-              <Markdown className="brief" text={project.brief} />
-            ) : (
-              <p>No status brief yet.</p>
-            )}
-            {project.tags.length > 0 && (
-              <p className="classification">
-                {project.tags.map((id) => (
-                  <span key={id}>
-                    <Mark rows={prefs.tags} id={id} prefix="#" />
-                  </span>
-                ))}
-              </p>
-            )}
-            {project.nextAction && (
-              <p>
-                <b>Next action</b> <Markdown inline text={project.nextAction} />
-              </p>
-            )}
-            {project.resumeConditions && (
-              <p>
-                <b>Resume when</b> {project.resumeConditions}
-              </p>
-            )}
-            {project.revisitDate && (
-              <p>
-                <b>Revisit</b> {project.revisitDate}
-              </p>
-            )}
-            {promotion && promotion.action.type === "promote" && (
-              <div className="actions origin">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (promotion.action.type === "promote")
-                      showPlanning({ tab: "Ideas", id: promotion.action.ideaId });
-                  }}
-                >
-                  Source idea
-                </button>
-                <button
-                  type="button"
-                  onClick={() => showPlanning({ tab: "Workflows", id: promotion.requestId })}
-                >
-                  Project workflow
-                </button>
-              </div>
-            )}
-            <Draft key={project.revision} project={project} update={update} />
-            {!demo && <Shortcuts project={project} />}
-            {!demo && <CoverDesigner project={project} update={update} />}
-            <Locations project={project} update={update} />
-            <Launches project={project} update={update} />
-            <Repository key={JSON.stringify(project.locations)} project={project} update={update} />
-            <details className="locations">
-              <summary>Agent issue standard</summary>
-              <ol>
-                {issueStandard.split("\n").map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ol>
-            </details>
-            {!demo && (
-              <button type="button" className="text-link" onClick={agents}>
-                CLI and MCP access
-              </button>
-            )}
-            {!!project.history.length && (
-              <details>
-                <summary>Change history ({project.history.length})</summary>
-                {project.history
-                  .slice()
-                  .reverse()
-                  .map((item) => (
-                    <article key={item.revision}>
-                      <small>
-                        {author(item)} · {new Date(item.at).toLocaleString()} · v{item.revision}
-                      </small>
-                      {item.github !== undefined && (
-                        <p>{item.github ? `GitHub · ${item.github.repo}` : "GitHub unlinked"}</p>
-                      )}
-                      {item.work && <p>{summary(item)}</p>}
-                      {item.after.key && item.before?.key !== item.after.key && (
-                        <p>
-                          Key prefix ·{" "}
-                          {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}
-                        </p>
-                      )}
-                      {item.launch && <p>{describeLaunch(item.launch)}</p>}
-                      {item.location && (
-                        <p>
-                          {item.location.before
-                            ? item.location.after
-                              ? "Relinked"
-                              : "Detached"
-                            : "Attached"}{" "}
-                          ·{" "}
-                          {[item.location.before?.path, item.location.after?.path]
-                            .filter(Boolean)
-                            .join(" → ")}
-                        </p>
-                      )}
-                      <p>
-                        {item.after.title} · {historical(prefs, "statuses", item.after.status)} ·{" "}
-                        {historical(prefs, "priorities", item.after.priority)}
-                      </p>
-                      <p>
-                        {[
-                          item.after.brief,
-                          item.after.nextAction,
-                          item.after.resumeConditions,
-                          item.after.revisitDate,
-                          ...item.after.categories.map((x) => display(prefs.categories, x)),
-                          ...item.after.tags.map((x) => display(prefs.tags, x)),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    </article>
-                  ))}
-              </details>
-            )}
-            <button className="primary" type="button" onClick={edit}>
-              Edit project
-            </button>
-          </section>
-        </>
-      )}
-    </section>
-  );
-}
 /** Catalog definitions and harness sessions for every view. */
 function Providers({
   prefs,
@@ -365,6 +121,8 @@ function App() {
   const [sort, setSort] = useState<Sort>(null);
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
+  /** Show agent work on project pages: off by default, kept for the session (B58). */
+  const [agentWork, showAgentWork] = useState(false);
   /** Create project… from an unlinked harness session: its name, then a manual link. */
   const [fromSession, setFromSession] = useState<HarnessSession>();
   const activity = useActivity(page.kind === "agents");
@@ -390,7 +148,8 @@ function App() {
     editing ||
     preferences ||
     page.kind === "issues" ||
-    page.kind === "project" ||
+    // A project's overview refreshes like Now; its sub-pages hold their own edits.
+    (page.kind === "project" && !!page.view) ||
     discovering ||
     planning ||
     queue ||
@@ -495,12 +254,12 @@ function App() {
     setFacets({ category: next.category, tag: next.tag, priority: next.priority });
     setLimit(24);
   }
-  function open(p: Project, tab?: ProjectTab, item?: string) {
+  function open(p: Project, view?: ProjectView, item?: string) {
     setDrawer(false);
-    nav.go({ kind: "project", id: p.id, tab, item });
+    nav.go({ kind: "project", id: p.id, view, item });
   }
   const openProject = useCallback((p: Project) => open(p), [nav.go]);
-  const openItem = useCallback((p: Project, item: string) => open(p, "Work", item), [nav.go]);
+  const openItem = useCallback((p: Project, item: string) => open(p, "work", item), [nav.go]);
   /** A Now row opens its request: sessions on Sessions, ideas in their project, the rest in the inbox. */
   function openNeed(row: NeedRow) {
     if (row.kind === "session") nav.go({ kind: "agents", view: "sessions" });
@@ -762,7 +521,7 @@ function App() {
               now={now}
               sort={sort}
               setSort={setSort}
-              open={(p, tab) => open(p, tab)}
+              open={(p) => open(p)}
               peek={peek}
             />
           ) : layout === "board" ? (
@@ -888,11 +647,16 @@ function App() {
           )}
           {page.kind === "project" ? (
             current ? (
-              <Detail
-                key={JSON.stringify(page)}
-                start={page}
-                back={nav.back}
+              <ProjectPage
+                key={page.id}
+                page={page}
+                nav={nav}
                 path={projectPath(current)}
+                inbox={inbox}
+                owner={ownerRows}
+                openNeed={openNeed}
+                agentWork={agentWork}
+                showAgentWork={showAgentWork}
                 agents={() => nav.go({ kind: "agents", projectId: current.id })}
                 promotion={entries?.find((e) => e.projectId === current.id)}
                 showPlanning={showPlanning}
@@ -921,7 +685,7 @@ function App() {
               inbox={inbox}
               rows={ownerRows}
               refresh={setProjects}
-              open={(p, item) => open(p, item ? "Work" : undefined, item)}
+              open={(p, item) => open(p, item ? "work" : undefined, item)}
               openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
               sessionsWaiting={demo ? 0 : needsYouCount(harness)}
               tab={page.tab ?? "all"}
@@ -956,7 +720,7 @@ function App() {
               choose={(view) => nav.replace({ ...page, view })}
               openLinked={(link) => {
                 const p = projects.find((item) => item.id === link.projectId);
-                if (p) open(p, link.itemId ? "Work" : undefined, link.itemId);
+                if (p) open(p, link.itemId ? "work" : undefined, link.itemId);
               }}
               createProject={(session) => {
                 setFromSession(session);
@@ -970,7 +734,7 @@ function App() {
                   update={activity.update}
                   pending={inbox.pending}
                   holds={holds}
-                  open={(p, item) => open(p, item ? "Work" : undefined, item)}
+                  open={(p, item) => open(p, item ? "work" : undefined, item)}
                 />
               }
             />
