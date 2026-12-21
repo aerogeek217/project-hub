@@ -7,11 +7,15 @@ import { author, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
-import { coveringClaim, WorkError, workspace } from "./work";
+import { claimsAbove, WorkError, workspace } from "./work";
 export interface Owner {
   get(id: string): Project | undefined;
-  /** `agent` names the agent the history entry is attributed to (B47). */
-  work(input: unknown, client: string, agent?: string): Project;
+  /**
+   * `agent` names the agent the history entry is attributed to (B47). `check`
+   * runs on the current project inside the write, after a retry has been
+   * answered from its first attempt, and refuses a new request by throwing.
+   */
+  work(input: unknown, client: string, agent?: string, check?: (p: Project) => void): Project;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
@@ -177,17 +181,21 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       const parentId = resolveItem(db, projectId, refs.parent);
       const dependencies = (refs.dependencies ?? []).map((ref) => resolveItem(db, projectId, ref));
       const p = db.get(projectId);
-      const items = p ? workspace(p).items : undefined;
-      const parent = items?.get(parentId);
-      if (!items || !parent) return fail("unavailable");
-      // A retry of a task already made returns it, even after the claim has ended.
-      if (!items.has(requestId)) {
-        if (!takesTasks(parent)) return fail("invalid");
-        // Only under work the caller holds: the parent, or the subtasks and issue above it.
-        const claim = coveringClaim(parent, items, new Date());
-        if (!claim) return fail("expired");
-        if (claim.client !== client) return fail("claimed");
-      }
+      const parent = p ? workspace(p).items.get(parentId) : undefined;
+      if (!parent) return fail("unavailable");
+      // Checked inside the write, so a retry of a task already made returns it even
+      // after the claim has ended, and every new request is checked (B59).
+      const check = (current: Project) => {
+        const items = workspace(current).items;
+        const above = items.get(parentId);
+        if (!above) throw new Unresolved();
+        if (!takesTasks(above)) throw new WorkError("invalid");
+        // Only under work the caller holds, the parent or the subtasks and issue above
+        // it, and nobody else holds: once the owner takes the issue, no more go under it.
+        const claims = claimsAbove(above, items, new Date());
+        if (!claims.length) throw new WorkError("expired");
+        if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
+      };
       const action: WorkInput = {
         type: "create",
         fields: {
@@ -204,6 +212,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         { projectId, requestId, expectedRevision, action },
         client,
         creator.name,
+        check,
       );
       return {
         ok: true,

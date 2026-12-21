@@ -59,6 +59,17 @@ export type NeedsInput = {
 
 const firstLine = (text: string | undefined) =>
   (text ?? "").split(/\r?\n/, 1)[0]?.trim().slice(0, 200) ?? "";
+/** A heading or section label, such as the Scope a finding opens with (B59). */
+const label = /^(#.*|[^.!?]{1,40}:|scope|summary|description|acceptance criteria)$/i;
+/** The first line that says something: past blank lines, headings and labels. */
+export function gist(text: string | undefined) {
+  const lines = (text ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const line = lines.find((l) => !label.test(l)) ?? lines[0] ?? "";
+  return line.replace(/^#+\s*/, "").slice(0, 200);
+}
 const oldest = (a: NeedRow, b: NeedRow) =>
   (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY);
 
@@ -130,7 +141,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
         projectId: p.id,
         project: p.title,
         itemId: item.id,
-        line: firstLine(item.description) || "An idea to accept or dismiss",
+        line: gist(item.description) || "An idea to accept or dismiss",
         who: item.creator?.name ?? made?.by ?? null,
         since: made ? Date.parse(made.at) : null,
       });

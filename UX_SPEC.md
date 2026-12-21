@@ -57,7 +57,7 @@ The header also has a More menu, which the mockup did not, so that the screens b
 - A breadcrumb back to Now, then the title, key, status, the review setting as a button, and Report bug, Add idea and Add requirement. The brief sits under the title.
 - An amber strip lists what needs the owner in this project, each a link.
 - **Requirements** shows each capability as a row of requirement chips. A chip shows the key, the status in words and the title; a dropped one is struck through and a proposed one has a dashed border. A summary line counts each status. Choosing a chip fills the detail panel beside it: statement, acceptance criteria marked met or not, the work that delivers it with each stage, how it was verified, and Open Verify for a delivered requirement or Accept and Drop for a proposed one. Until B62, rows are areas and show their open work.
-- **In work** lists the owner's issues in progress with the requirement each delivers, the agent, last heard, agent tasks as a bar and a count, and a state. Show agent work reveals each issue's agent tasks, marked "Agent task · name", with their stage. It is off by default.
+- **In work** lists the owner's issues in progress with the requirement each delivers, the agent, last heard, agent tasks as a bar and a count, and a state. Show agent work reveals each issue's agent tasks, marked "Agent task · name", with their stage; a task in Review reads In review, not amber, since it waits on nobody. It is off by default.
 - **Up next**, **Triage** (Accept, Merge, Park and Drop for a bug; Accept, Edit and Drop for a proposed requirement) and **Ideas** sit side by side.
 - Links at the bottom open Docs, All work (today's board, roadmap, table and hierarchy), History, and Details and locations.
 

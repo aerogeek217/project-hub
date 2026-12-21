@@ -6,10 +6,11 @@ import { buildSync } from "esbuild";
 import { expect, test } from "vitest";
 import { inputs, Sessions } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
+import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
 import { dispatchAction } from "../packages/core/control";
 import { isAgentTask } from "../packages/core/tiers";
-import { workspace } from "../packages/core/work";
+import { applyWork, workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 
@@ -470,6 +471,127 @@ test("an agent splits the issue it holds into tasks and closes them with review 
       reason: "conflict",
       cause: "replayed",
     });
+  } finally {
+    db.close();
+  }
+});
+
+test("an agent cannot overwrite the owner's work or add tasks under work the owner took back (B59)", async () => {
+  const db = await openCatalog(":memory:");
+  try {
+    const p = db.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Pocket Synth", key: "PS" },
+    });
+    const revision = () => db.get(p.id)?.revision ?? 0;
+    // Saved as team publish and plan promotion save work: an entry with no request row.
+    const publish = (action: WorkInput) => {
+      const current = db.get(p.id) as Project;
+      const requestId = crypto.randomUUID();
+      const cmd = workCommand.parse({
+        projectId: p.id,
+        requestId,
+        expectedRevision: current.revision,
+        action,
+      });
+      const ops = db.readOperations(p.id);
+      db.writeOperations(
+        p.id,
+        { ...ops, revision: ops.revision + 1 },
+        ops.revision,
+        applyWork(current, cmd, "desktop-owner", new Date()),
+      );
+      return requestId;
+    };
+    const tune = publish({ type: "create", fields: { kind: "Issue", title: "Tune" } });
+    const doc = publish({
+      type: "document",
+      fields: { kind: "Design", title: "Panel", body: "Two knobs", source: 1 },
+    });
+    const owner = (action: Record<string, unknown>, requestId = crypto.randomUUID()) => {
+      db.work({ projectId: p.id, requestId, expectedRevision: revision(), action }, "owner");
+      return requestId;
+    };
+    const wire = owner({ type: "create", fields: { kind: "Issue", title: "Wire" } });
+    const call = (
+      session: string,
+      operation: string,
+      payload: Record<string, unknown>,
+      requestId: string = crypto.randomUUID(),
+    ) =>
+      dispatch(
+        db,
+        { client: `g1/${session}`, projectId: p.id, write: true, name: "Builder" },
+        { schemaVersion: 1, requestId, operation, payload },
+      ) as Record<string, unknown>;
+    const task = (parent: string, title: string, requestId?: string, session = "s1") =>
+      call(session, "task", { expectedRevision: revision(), parent, title }, requestId);
+    expect(call("s1", "claim", { id: wire, expectedRevision: revision() })).toMatchObject({
+      ok: true,
+    });
+
+    // The exploit: a write grant names the owner's issue as its request ID, which list gives it.
+    const listed = call("s1", "list", {}).items as Record<string, unknown>[];
+    expect(listed.map((r) => r.id)).toContain(tune);
+    const before = JSON.stringify(db.get(p.id)?.history);
+    const replayed = { ok: false, reason: "conflict", cause: "replayed" };
+    // Under work it does not hold, the claim check refuses a new request.
+    expect(task(tune, "pwned", tune)).toMatchObject({ ok: false, reason: "expired" });
+    // Under work it holds, the item's ID is already used.
+    expect(task(wire, "pwned", tune)).toMatchObject(replayed);
+    const scope = { scope: "x", acceptance: "y", dependencies: [] };
+    expect(
+      call("s1", "issue", { expectedRevision: revision(), title: "pwned", ...scope }, tune),
+    ).toMatchObject(replayed);
+    expect(
+      call("s1", "idea", { expectedRevision: revision(), title: "pwned" }, tune),
+    ).toMatchObject(replayed);
+    expect(JSON.stringify(db.get(p.id)?.history)).toBe(before);
+    expect(workspace(db.get(p.id) as Project).items.get(tune)).toMatchObject({
+      kind: "Issue",
+      title: "Tune",
+      stage: "To do",
+    });
+    // The owner's own writes refuse an existing item or document ID too.
+    const create = { type: "create", fields: { kind: "Issue", title: "Again" } };
+    expect(() => owner(create, tune)).toThrow("Conflict");
+    const draft = { kind: "Design", title: "Other", body: "Three knobs", source: 1 };
+    expect(() => owner({ type: "document", fields: draft }, doc)).toThrow("Conflict");
+    expect(JSON.stringify(db.get(p.id)?.history)).toBe(before);
+
+    // Take over: Builder makes a task, holds it and lets the issue go; the owner takes the issue.
+    const step = crypto.randomUUID();
+    const made = task(wire, "Solder", step);
+    expect(made).toMatchObject({ ok: true, key: "PS-3", parent: "PS-2" });
+    const under = task(step, "Trim").id as string;
+    expect(call("s1", "claim", { id: step, expectedRevision: revision() })).toMatchObject({
+      ok: true,
+    });
+    expect(call("s1", "release", { id: wire, expectedRevision: revision() })).toMatchObject({
+      ok: true,
+    });
+    owner({ type: "claim", id: wire, worker: { kind: "Human", name: "Owner" } });
+    // No more tasks go anywhere under the owner's issue, even under the task Builder holds.
+    expect(task(step, "Polish")).toMatchObject({ ok: false, reason: "claimed" });
+    expect(task(wire, "Polish")).toMatchObject({ ok: false, reason: "claimed" });
+    // Another session, holding nothing, is refused as well.
+    expect(task(step, "Polish", undefined, "s2")).toMatchObject({ ok: false, reason: "claimed" });
+    // A retry of a task already made still returns its first result.
+    expect(task(wire, "Solder", step)).toEqual({ ...made, revision: made.revision });
+    // The tasks Builder holds stay its own to finish.
+    const review = (id: string) =>
+      call("s1", "review", {
+        id,
+        expectedRevision: revision(),
+        note: "Done",
+        evidence: "Photo",
+        verification: "Continuity",
+        remaining: "None",
+      });
+    expect(review(under)).toMatchObject({ ok: true, stage: "Done" });
+    expect(review(step)).toMatchObject({ ok: true, stage: "Done" });
   } finally {
     db.close();
   }

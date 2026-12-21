@@ -475,7 +475,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         });
       },
       ledger: budget(db),
-      work(input: unknown, client: string, agent?: string) {
+      /** `check` refuses a new request by throwing; a replayed one skips it (B59). */
+      work(input: unknown, client: string, agent?: string, check?: (p: Project) => void) {
         const cmd = workCommand.parse(input);
         const payload = JSON.stringify([client, cmd]);
         return transaction(db, () => {
@@ -483,6 +484,7 @@ export async function openCatalog(path: string, platform: string = process.platf
           if (previous) return previous;
           const current = get(cmd.projectId);
           if (!current) throw new Conflict("unknown");
+          check?.(current);
           if (cmd.action.type === "create" || cmd.action.type === "edit")
             checkItem(readPreferences(), cmd.action.fields);
           const next = applyWork(current, cmd, client, new Date(), agent);

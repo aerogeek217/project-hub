@@ -147,7 +147,7 @@ export function ControlRoom({
       p,
       { type: "claim", id: item.id, worker: { kind: "Human", name: "Owner" } },
       tasks
-        ? `You hold ${key} now. ${lane.name} can add no more tasks under it; tasks it holds stay its own until their claims end.`
+        ? `You hold ${key} now. ${lane.name} can add no more tasks under it. Tasks it has claimed stay its own to finish.`
         : `You hold ${key} now. ${lane.name} can no longer change it.`,
     );
     if (!result.ok && result.reason === "claimed" && item.lease)

@@ -9,6 +9,7 @@ import { Conflict } from "../packages/core";
 import { dispatch } from "../packages/core/clients";
 import { readyToDispatch } from "../packages/core/control";
 import { bucket, focus, nextUpOrder, reorder } from "../packages/core/focus";
+import { gist, needsYou } from "../packages/core/now";
 import { WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup } from "../packages/sqlite/recovery";
@@ -146,6 +147,11 @@ test("an agent's issue waits in triage with its scope, criteria and prerequisite
     expect(filed.description).toBe(
       "Scope\nOutput stage\n\nAcceptance criteria\nHeadphones mute the speaker",
     );
+    // Triage reads the scope, not its label.
+    const triage = needsYou({ projects: [current()], now: Date.now() });
+    expect(triage.map((r) => [r.kind, r.title, r.line])).toEqual([
+      ["triage", "Jack detect", "Output stage"],
+    ]);
     let f = focus(current(), rank);
     expect(f.suggestions.map((i) => i.title)).toEqual(["Jack detect"]);
     expect(f.nextUp.map((i) => i.title)).toEqual(["Clock"]);
@@ -161,6 +167,17 @@ test("an agent's issue waits in triage with its scope, criteria and prerequisite
     expect(f.nextUp.map((i) => i.title)).toEqual(["Jack detect"]);
     expect(readyToDispatch([current()], rank).map((r) => r.item.title)).toEqual(["Jack detect"]);
   });
+});
+
+test("a triage line skips a leading heading or label (B59)", () => {
+  expect(gist("Scope\nOutput stage\n\nAcceptance criteria\nMutes")).toBe("Output stage");
+  expect(gist("## Problem\n\n  Clicks at power on")).toBe("Clicks at power on");
+  expect(gist("Steps to reproduce:\n1. Plug in")).toBe("1. Plug in");
+  expect(gist("Warmer sound\nScope\nFilter")).toBe("Warmer sound");
+  expect(gist("Fix: the jack sticks")).toBe("Fix: the jack sticks");
+  expect(gist("# Only a heading")).toBe("Only a heading");
+  expect(gist("Scope")).toBe("Scope");
+  expect(gist(undefined)).toBe("");
 });
 
 test("dismiss hides an item but keeps it and its history, and accept restores it", async () => {

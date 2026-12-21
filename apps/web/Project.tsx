@@ -528,25 +528,30 @@ function WorkDetail({
   const tasks = agentWork ? [...own, ...agents] : own;
   const blockers = blockedBy(item, items).flatMap((id) => items.get(id) ?? []);
   const holder = item.worker ?? item.assignee;
-  const line = (i: Item) => (
-    <li key={i.id}>
-      <span className="item-row">
-        <small className="key">{keys.get(i.id)}</small>
-        <span>{i.title}</span>
-        {agentMark(project, i) && <small className="agent-mark">{agentMark(project, i)}</small>}
-        <small
-          className="tile-status"
-          data-tone={
-            i.stage !== "Done" && chipState(i, items, held.get(i.id)) === "waiting"
-              ? "wait"
-              : undefined
-          }
-        >
-          {stageText(i, items, held.get(i.id))}
-        </small>
-      </span>
-    </li>
-  );
+  const line = (i: Item) => {
+    // An agent task in Review is still the agent's: In review, not amber (B59).
+    const mark = agentMark(project, i);
+    const task = mark !== null;
+    return (
+      <li key={i.id}>
+        <span className="item-row">
+          <small className="key">{keys.get(i.id)}</small>
+          <span>{i.title}</span>
+          {mark && <small className="agent-mark">{mark}</small>}
+          <small
+            className="tile-status"
+            data-tone={
+              i.stage !== "Done" && chipState(i, items, held.get(i.id), task) === "waiting"
+                ? "wait"
+                : undefined
+            }
+          >
+            {stageText(i, items, held.get(i.id), task)}
+          </small>
+        </span>
+      </li>
+    );
+  };
   return (
     <section className="work-detail" aria-labelledby="work-detail">
       <header>
@@ -676,15 +681,8 @@ function InWork({
                         <span className="key">{keys.get(t.id)}</span>{" "}
                         <span className="agent-task">{t.title}</span>{" "}
                         <small className="agent-mark">{agentMark(project, t)}</small>{" "}
-                        <small
-                          data-tone={
-                            t.stage !== "Done" && chipState(t, items) === "waiting"
-                              ? "wait"
-                              : undefined
-                          }
-                        >
-                          {stageText(t, items)}
-                        </small>
+                        {/* An agent task waits on nobody, so it is never amber (B59). */}
+                        <small>{stageText(t, items, undefined, true)}</small>
                       </li>
                     ))}
                   </ul>

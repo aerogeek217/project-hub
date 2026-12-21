@@ -29,20 +29,26 @@ export function blockedBy(item: Item, items: Map<string, Item>) {
   });
 }
 /**
- * The live claim that covers work under an item (B59): the nearest live lease
- * on the item or on the subtasks above it, up to and including their issue.
+ * The live claims on an item and on the subtasks above it, up to and including
+ * their issue, nearest first (B59).
  */
-export function coveringClaim(item: Item, items: Map<string, Item>, now: Date) {
+export function claimsAbove(item: Item, items: Map<string, Item>, now: Date) {
+  const claims: NonNullable<Item["lease"]>[] = [];
   const seen = new Set<string>();
   let current: Item | undefined = item;
   while (current && !seen.has(current.id)) {
     if (current.kind !== "Issue" && current.kind !== "Subtask") break;
     seen.add(current.id);
-    if (current.lease && Date.parse(current.lease.until) > now.getTime()) return current.lease;
+    if (current.lease && Date.parse(current.lease.until) > now.getTime())
+      claims.push(current.lease);
     if (current.kind === "Issue") break;
     current = current.parent ? items.get(current.parent) : undefined;
   }
-  return null;
+  return claims;
+}
+/** The live claim that covers work under an item: the nearest of `claimsAbove` (B59). */
+export function coveringClaim(item: Item, items: Map<string, Item>, now: Date) {
+  return claimsAbove(item, items, now)[0] ?? null;
 }
 /** `previous` is the item before this write; a new item has none. */
 function validate(item: Item, items: Map<string, Item>, previous?: Item) {
@@ -102,9 +108,14 @@ function update(
       (a.id && !documents.has(a.id))
     )
       throw new WorkError("invalid");
+    // A new document never takes the ID of one that exists, which would replace it.
+    if (!a.id && documents.has(requestId)) throw new Conflict("replayed");
     return { type: a.type, document: { ...a.fields, id: a.id ?? requestId, revision } };
   }
   if (a.type === "create") {
+    // A request ID that names an existing item is used up: creating under it would
+    // replace that item. A true retry never gets here; its first result is replayed.
+    if (items.has(requestId)) throw new Conflict("replayed");
     const item = {
       ...a.fields,
       id: requestId,

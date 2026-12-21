@@ -50,5 +50,7 @@
 /* Show agent work (B59): the switch beside Agents, and how a row's agent tasks read. */
 .lanes-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-bottom:8px}
 .lanes-head h3{margin:0}
-.lane-item>small.lane-tier,.lane-item[data-stalled] small.lane-tier{margin-left:0;color:#36577a;white-space:nowrap}
+/* A long roll-up wraps, and the row with it, so a narrow window never scrolls sideways. */
+.lane-item:has(>.lane-tier){flex-wrap:wrap}
+.lane-item>small.lane-tier,.lane-item[data-stalled] small.lane-tier{margin-left:0;color:#36577a;min-width:0}
 .lane-events small.agent-mark{color:#36577a}

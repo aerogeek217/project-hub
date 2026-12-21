@@ -110,7 +110,7 @@ test("an agent's subtask under work is an agent task; everything else is the own
     { kind: "Subtask", title: "Ladder variant", parent: issue },
     { ...asBuilder, suggest: true },
   );
-  // Tier passes down: the owner's step under an agent task is agent work too.
+  // Tier does not pass down: the owner's step under an agent task stays the owner's.
   const nested = b.add({ kind: "Subtask", title: "Log readings", parent: task }, asBuilder);
   const below = b.add({ kind: "Subtask", title: "Calibrate", parent: task });
   const tier = (id: string) => (isAgentTask(b.p, id) ? "agent" : "owner");
@@ -145,7 +145,7 @@ test("an agent's subtask under work is an agent task; everything else is the own
     stray: "owner",
     idea: "owner",
     nested: "agent",
-    below: "agent",
+    below: "owner",
   });
   expect(facts(b.p).ideas.map((i) => i.id)).toEqual([idea]);
   // Cached per project, and across a reload of the same history.
@@ -304,6 +304,46 @@ test("the owner's views count and list the owner's work and roll agent tasks up 
   expect(openWork(p)).toBe(4);
 });
 
+test("an agent's review closes only the tasks an agent made (B59)", () => {
+  const { b, ids } = synth();
+  // The owner adds a step under Builder's task, and a step of its own under the owner's subtask.
+  const under = b.add({ kind: "Subtask", title: "Under a task", parent: ids.measure });
+  const graph = b.add({ kind: "Subtask", title: "Graph", parent: ids.log });
+  const plot = b.add({ kind: "Subtask", title: "Plot", parent: graph }, asBuilder);
+  expect([under, graph, plot].map((id) => isAgentTask(b.p, id))).toEqual([false, false, true]);
+  const review = (id: string) => b.run({ type: "review", id, note: "Done" }, builder);
+  // Builder's review of the owner's step needs a claim on it, and then waits on the owner.
+  expect(() => review(under)).toThrow("expired");
+  expect(b.item(under).stage).toBe("To do");
+  b.run({ type: "claim", id: under, worker: agent("Builder") }, builder);
+  review(under);
+  expect(b.item(under).stage).toBe("Review");
+  expect(ownerRows([b.p], at(0)).map((r) => [r.kind, r.item?.title])).toContainEqual([
+    "review",
+    "Under a task",
+  ]);
+  // Its own step closes at once under the claim on the issue.
+  review(plot);
+  expect(b.item(plot).stage).toBe("Done");
+});
+
+test("an agent task in Review says In review, never amber (B59)", () => {
+  const { b, ids } = synth();
+  const f = facts(b.p);
+  const check = b.item(ids.check);
+  expect(check.stage).toBe("Review");
+  expect(chipState(check, f.items, undefined, true)).toBe("inWork");
+  expect(stageText(check, f.items, undefined, true)).toBe("In review");
+  // The owner's own work in Review still waits on the owner.
+  expect(chipState(check, f.items)).toBe("waiting");
+  expect(stageText(check, f.items)).toBe("Waiting on you");
+  // A blocked task says so, and a task in work or done says what any work says.
+  const waits = { ...check, dependencies: [ids.knobs] };
+  expect(stageText(waits, f.items, undefined, true)).toBe("Blocked");
+  expect(stageText(b.item(ids.measure), f.items, undefined, true)).toBe("In work");
+  expect(stageText(b.item(ids.sketch), f.items, undefined, true)).toBe("Done");
+});
+
 test("a session or claim on an agent task shows on the owner's work (B59)", () => {
   const { b, ids } = synth();
   const { p } = b;
@@ -431,14 +471,22 @@ test("views mark agent tasks, word roll-ups and list the owner's own subtasks (B
   expect(ownerTasksOf(b.p, tune).map((i) => i.title)).toEqual(["Log readings"]);
   const nested = b.add({ kind: "Subtask", title: "Graph", parent: ids.log });
   b.add({ kind: "Subtask", title: "Plot", parent: nested }, asBuilder);
+  // The owner's step under an agent task is still the owner's, so it lists too.
   b.add({ kind: "Subtask", title: "Under a task", parent: ids.measure });
   expect(ownerTasksOf(b.p, b.item(ids.tune)).map((i) => i.title)).toEqual([
+    "Under a task",
     "Log readings",
     "Graph",
   ]);
   expect(agentMark(b.p, b.item(ids.measure))).toBe("Agent task · Builder");
   expect(agentMark(b.p, b.item(ids.log))).toBeNull();
   expect(agentMark(b.p, b.item(ids.tune))).toBeNull();
+  // The mark names the agent Hub recorded, not the creator a task names for itself.
+  const forged = b.add(
+    { kind: "Subtask", title: "Forged", parent: ids.tune },
+    { ...builder, creator: agent("Owner's helper") },
+  );
+  expect(agentMark(b.p, b.item(forged))).toBe("Agent task · Builder");
   expect(rollupWords(rollupOf(b.p, b.item(ids.tune)))).toBe("1 of 7 agent tasks done");
   expect(rollupWords({ done: 2, inWork: 1, blocked: 1, toDo: 1, total: 5 })).toBe(
     "2 of 5 agent tasks done, 1 blocked",

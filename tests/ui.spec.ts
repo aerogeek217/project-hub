@@ -4222,3 +4222,67 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.screenshot({ path: "test-results/agent-work-narrow.png", fullPage: true });
 });
+
+test("an agent task in review waits on nobody, and a long roll-up wraps at 360 pixels (B59)", async ({
+  page,
+}) => {
+  const at = new Date(2026, 2, 14, 12);
+  const { synth: base, pending, make } = projectSynth(at);
+  const { item, add } = b58Kit(at);
+  const named = (title: string) =>
+    base.history
+      .map((e) => (e.work as { item?: { id: string; title: string } } | undefined)?.item)
+      .find((i) => i?.title === title)?.id;
+  const tune = named("Tune resonance");
+  const knobs = named("Pick knobs");
+  // Eleven more of Builder's tasks under Tune resonance: two done, three waiting on Pick knobs,
+  // one in review and five to do, beside Measure in work.
+  const builder = { kind: "Agent", name: "Builder" };
+  let synth = base;
+  for (let n = 1; n <= 11; n++) {
+    const task = item(n === 6 ? "Calibrate" : `Step ${n}`, {
+      kind: "Subtask",
+      parent: tune,
+      creator: builder,
+      stage: n <= 2 ? "Done" : n === 6 ? "Review" : "To do",
+      dependencies: n >= 3 && n <= 5 ? [knobs] : [],
+    });
+    synth = add(synth, { type: "create", item: task }, -40 + n, { agent: "Builder" });
+  }
+  await stubDesktop(page, at, [synth, make("Lamp")], pending);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  // Builder's task in review is not the owner's to review.
+  const home = header(page).getByRole("link", { name: /^Now/ });
+  await expect(home).toHaveAccessibleName("Now, 3 need you");
+  await openFromNow(page, "Synth");
+  const d = view(page);
+  const work = d.getByRole("region", { name: "In work" });
+  await expect(work).toContainText("2 of 12 agent tasks done, 3 blocked");
+  await work.getByRole("checkbox", { name: "Show agent work" }).check();
+  const tasks = work.getByRole("list", { name: "Tasks under Tune resonance" });
+  await expect(tasks.getByRole("listitem").filter({ hasText: "Calibrate" })).toContainText(
+    "In review",
+  );
+  await expect(tasks.locator("[data-tone=wait]")).toHaveCount(0);
+  const map = d.getByRole("region", { name: "Areas" });
+  await map.getByRole("button", { name: /Tune resonance/ }).click();
+  const detail = map.getByRole("region", { name: "SY-3 Tune resonance" });
+  await expect(
+    detail.getByRole("listitem").filter({ hasText: "Calibrate" }).locator(".tile-status"),
+  ).toHaveText("In review");
+  await expect(detail.locator("ul [data-tone=wait]")).toHaveCount(0);
+  await work.getByRole("checkbox", { name: "Show agent work" }).uncheck();
+
+  // The control room at 360 pixels: the roll-up on Builder's row wraps inside the page.
+  await more(page, "Control room");
+  const room = page.getByRole("region", { name: "Control room" });
+  const lane = room.getByRole("region", { name: "Agent Builder" });
+  await page.setViewportSize({ width: 360, height: 740 });
+  const tier = lane.locator(".lane-tier");
+  await expect(tier).toHaveText("2 of 12 agent tasks done, 3 blocked");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  const box = await tier.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
+  await page.screenshot({ path: "test-results/control-narrow.png", fullPage: true });
+});

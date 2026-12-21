@@ -23,17 +23,27 @@ export type Held = Pick<InWorkRow, "wait" | "text">;
  * that In work lists, held by an agent, a harness session or a person, takes
  * that row's state: amber when the row is, and in work even while still To do.
  */
-export function chipState(item: Item, items: Map<string, Item>, held?: Held): ChipState {
-  if (waiting(item) || held?.wait) return "waiting";
+export function chipState(
+  item: Item,
+  items: Map<string, Item>,
+  held?: Held,
+  task = false,
+): ChipState {
+  // An agent's own task in Review waits on nobody: it is still the agent's work (B59).
+  if ((waiting(item) && !task) || held?.wait) return "waiting";
   if (blockedBy(item, items).length) return "blocked";
-  return item.stage === "Doing" || held ? "inWork" : "todo";
+  return item.stage === "Doing" || waiting(item) || held ? "inWork" : "todo";
 }
 
-/** Who a waiting item waits on, or the stage in words; In work's words for held work. Done work says Done. */
-export function stageText(item: Item, items: Map<string, Item>, held?: Held) {
+/**
+ * Who a waiting item waits on, or the stage in words; In work's words for held
+ * work. Done work says Done; an agent task (`task`) in Review says In review.
+ */
+export function stageText(item: Item, items: Map<string, Item>, held?: Held, task = false) {
   if (item.stage === "Done") return "Done";
-  const state = chipState(item, items, held);
+  const state = chipState(item, items, held, task);
   if (held && state !== "blocked") return held.text;
+  if (state === "inWork" && task && waiting(item)) return "In review";
   return state === "waiting"
     ? `Waiting on ${reviewerName(item)}`
     : { inWork: "In work", blocked: "Blocked", todo: "To do" }[state];
@@ -170,17 +180,21 @@ export function inWork(
     .map(({ row }) => row);
 }
 
-/** How an agent task is marked wherever it shows: "Agent task · Builder". Null for the owner's work (B59). */
+/**
+ * How an agent task is marked wherever it shows: "Agent task · Builder", by the
+ * agent Hub recorded, not the creator the item names. Null for the owner's work (B59).
+ */
 export function agentMark(p: Project, item: Item) {
   const f = facts(p);
   if (!f.agent.has(item.id)) return null;
-  const by = f.created.get(item.id)?.by;
+  const made = f.created.get(item.id);
+  const by = made?.agent ?? made?.by;
   return by ? `Agent task · ${by}` : "Agent task";
 }
 
 /**
  * The owner's own work under an item at any depth, in the order it was made:
- * what its detail always lists. Agent tasks, and anything under them, are left
+ * what its detail always lists, even under an agent task. Agent tasks are left
  * to the roll-up and to Show agent work (B59).
  */
 export function ownerTasksOf(p: Project, item: Item) {
@@ -190,9 +204,9 @@ export function ownerTasksOf(p: Project, item: Item) {
   const stack = [...(children.get(item.id) ?? [])].reverse();
   while (stack.length) {
     const next = stack.pop();
-    if (!next || seen.has(next.id) || agent.has(next.id)) continue;
+    if (!next || seen.has(next.id)) continue;
     seen.add(next.id);
-    if (counted(next) && next.suggestion !== "open") out.push(next);
+    if (counted(next) && !agent.has(next.id) && next.suggestion !== "open") out.push(next);
     stack.push(...[...(children.get(next.id) ?? [])].reverse());
   }
   return out;

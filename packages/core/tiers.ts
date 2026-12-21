@@ -38,9 +38,10 @@ const work = (i: Item | undefined) => i?.kind === "Issue" || i?.kind === "Subtas
 
 /**
  * Agent tasks by item ID. An item is an agent task when it is a subtask an
- * agent made, under an issue or subtask, and not a suggestion; anything under
- * an agent task is agent work too, except suggestions, which always go to
- * triage. An agent made it when Hub recorded its create entry as an agent's,
+ * agent made, directly under an issue or subtask, and not a suggestion, which
+ * always goes to triage. Tier does not pass down: work the owner adds under an
+ * agent task stays the owner's, shown, counted and never closed by an agent's
+ * review. An agent made it when Hub recorded its create entry as an agent's,
  * or the item names an agent as its creator, as items filed before schema 17
  * do. A named person never outweighs an agent's entry, so an agent cannot lift
  * its own step into the owner's tier. Everything else is the owner's,
@@ -56,31 +57,16 @@ export const agentTasks = perProject((p): ReadonlySet<string> => {
     if (w.type === "create" && (entry.actor === "Agent" || w.item.creator?.kind === "Agent"))
       made.add(w.item.id);
   }
-  const tier = new Map<string, boolean>();
   const agent = new Set<string>();
-  for (const start of items.values()) {
-    // Walk up to an item whose tier is known, then settle the path on the way back.
-    const path: Item[] = [];
-    const onPath = new Set<string>();
-    let current: Item | undefined = start;
-    while (current && !tier.has(current.id) && !onPath.has(current.id)) {
-      if (current.suggestion !== undefined) {
-        tier.set(current.id, false);
-        break;
-      }
-      const parent: Item | undefined = current.parent ? items.get(current.parent) : undefined;
-      if (current.kind === "Subtask" && made.has(current.id) && work(parent)) {
-        tier.set(current.id, true);
-        break;
-      }
-      path.push(current);
-      onPath.add(current.id);
-      current = parent;
-    }
-    // A parent loop, which validation refuses, settles as the owner's.
-    const known = current ? (tier.get(current.id) ?? false) : false;
-    for (const item of path) tier.set(item.id, known);
-    if (tier.get(start.id)) agent.add(start.id);
+  for (const item of items.values()) {
+    const parent = item.parent ? items.get(item.parent) : undefined;
+    if (
+      item.kind === "Subtask" &&
+      item.suggestion === undefined &&
+      made.has(item.id) &&
+      work(parent)
+    )
+      agent.add(item.id);
   }
   return agent;
 });

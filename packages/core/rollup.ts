@@ -30,8 +30,11 @@ export type Facts = {
   children: Map<string, Item[]>;
   heard: Map<string, Heard>;
   closed: Map<string, Closed>;
-  /** When each item was created and by whom: the creator it names, or the agent that wrote it. */
-  created: Map<string, { at: string; by: string | null }>;
+  /**
+   * When each item was created and by whom: the creator it names, or the agent
+   * that wrote it; and the agent Hub recorded for the create, if any.
+   */
+  created: Map<string, { at: string; by: string | null; agent?: string }>;
   /** Open work an agent holds as its worker in Doing or Review, its own tasks included. */
   held: Item[];
   /** Open agent ideas waiting for the owner to accept or dismiss (ADR 0027). */
@@ -60,7 +63,7 @@ export const facts = perProject((p): Facts => {
   const byAgent = new Map<string, Heard>();
   const byAnyone = new Map<string, Heard>();
   const closed = new Map<string, Closed>();
-  const created = new Map<string, { at: string; by: string | null }>();
+  const created: Facts["created"] = new Map();
   const stage = new Map<string, Item["stage"]>();
   for (const entry of p.history) {
     const w = entry.work;
@@ -74,7 +77,11 @@ export const facts = perProject((p): Facts => {
     byAnyone.set(id, heard);
     if (entry.actor === "Agent") byAgent.set(id, heard);
     if (w.type === "create" && !created.has(id))
-      created.set(id, { at: entry.at, by: w.item.creator?.name ?? entry.agent ?? null });
+      created.set(id, {
+        at: entry.at,
+        by: w.item.creator?.name ?? entry.agent ?? null,
+        ...(entry.agent ? { agent: entry.agent } : {}),
+      });
     if (w.item.stage === "Done" && stage.get(id) !== "Done")
       closed.set(id, {
         at: entry.at,
