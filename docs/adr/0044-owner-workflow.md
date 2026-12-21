@@ -53,7 +53,7 @@ At every level the owner decides requirement changes and gated actions, and agen
 
 **Docs from the repository.** A Docs view lists Markdown from a project's linked folders, such as README, ARCHITECTURE and docs/, read-only and rendered inert per ADR 0040, and searchable from the command palette. Hub never writes these files. Knowledge keeps decisions and notes for projects without a repository. Docs stay out of the way by default.
 
-**Evaluation images in `_hub`.** Screenshots for the owner's evaluation are temporary, so they do not belong in projects or in backups. Hub owns a `_hub` folder outside every project, with one subfolder per project key. Agents save PNG, JPEG or WebP files there and name them in a request, optionally as before and after pairs. Hub reads only that folder, checks the type from the file's bytes and its size, and shows pairs side by side. It deletes the files a set time after the request is resolved. **Keep** copies an image into managed storage, where it becomes an artifact and enters backups. Connected agents get the folder's path from the client and need no context folder.
+**Evaluation images in `_hub`.** Screenshots for the owner's evaluation are temporary, so they do not belong in projects or in backups. Hub owns a `_hub` folder outside every project, beside the context folder, with one subfolder per project key: `~/Project Hub/_hub/<KEY>/`, or `~/Project Hub (<name>)/_hub/<KEY>/` for a named profile, whether the context folder is on, off or moved. Agents save PNG, JPEG or WebP files there and name them in a request, optionally as before and after pairs. Hub reads only that folder, checks the type from the file's bytes and its size, and shows pairs side by side. It deletes the files 7 days after the request is resolved. **Keep** copies an image into managed storage, where it becomes an artifact and enters backups. Connected agents get the folder's path from the client and need no context folder.
 
 **Pull request evidence.** A linked pull request's state and checks show on the issues it names, read-only and after consent, beside the agent's own evidence, under D03's rules for offline use, denied access, rate limits and dated cache.
 
@@ -96,8 +96,8 @@ Requirements, typed requests, tiers and the merged ideas need a schema change. T
 
 ## Open questions
 
-- Where `_hub` lives by default: beside the context folder or under Hub's data folder. It must stay outside projects.
-- How long Hub keeps evaluation images after a request is resolved. The mockup shows 7 days.
+- Settled (21 December 2026): `_hub` lives beside the context folder, at `~/Project Hub/_hub/`, or `~/Project Hub (<name>)/_hub/` for a named profile, and stays there whether the context folder is on, off or moved. It is outside projects and Hub's data folder, so images stay out of repositories and backups.
+- Settled (21 December 2026): Hub keeps an evaluation image 7 days after the last request naming it is resolved, or 7 days after the image last changed if that is later. An image no request names goes 7 days after it last changed, and an open request keeps its images.
 - Requirement keys: the mockup uses a separate series such as `PS-R3`, and `OS-D3` for decisions. Confirm in B62.
 - Which moved screens are removed for good. B58 keeps each one reachable from Settings or More until the owner decides.
 
