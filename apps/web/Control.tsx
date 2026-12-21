@@ -15,7 +15,7 @@ import {
   refusalText,
   windows,
 } from "../../packages/core/control";
-import { holdWords, onHold, returnedWords } from "../../packages/core/focus";
+import { holdWords, returnedWords } from "../../packages/core/focus";
 import type { SessionHold } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
@@ -398,8 +398,9 @@ function AgentLane({
         const stalled = lane.stalled.includes(item);
         // Sent back for corrections: it waits for the agent to claim it again (B73).
         const back = lane.returned.includes(item);
-        // The owner's hold refuses every claim, Take over included, until it is lifted (B70).
-        const held = onHold(item);
+        // A hold, a question's too, refuses every claim, Take over included, until it is
+        // lifted (B60, B70).
+        const held = !!item.hold;
         const p = byItem(item.id);
         const label = keyOf(item.id) ?? item.title;
         const mark = markOf(item);

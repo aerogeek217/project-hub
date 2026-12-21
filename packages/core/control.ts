@@ -1,10 +1,10 @@
 import type { Project } from "../contracts";
 import { type Item, type WorkInput, workFields } from "../contracts/work";
-import { counted, nextUpCompare, waiting } from "./focus";
+import { awaitingDecision, counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
-import { deliveredNow, mayReview, requestRef, requests } from "./requests";
+import { deliveredNow, heldQuestion, mayReview, requestRef, requests } from "./requests";
 import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 
@@ -67,9 +67,10 @@ export function readyToDispatch(
 
 /**
  * The owner's words for a refused claim or start, naming the items involved:
- * the held work above an agent task, or the item whose reservation is in the
- * way, as the owner's own write sees it. Undefined for an item's own hold and
- * other reasons, which keep their usual message (B70, B72).
+ * the question that holds the work, its own or the work above an agent task,
+ * the owner's hold above one, or the item whose reservation is in the way, as
+ * the owner's own write sees it. Undefined for an item's own ordinary hold and
+ * other reasons, which keep their usual message (B60, B70, B72).
  */
 export function refusalText(p: Project, id: string, reason: string, now = Date.now()) {
   const { items } = workspace(p);
@@ -81,8 +82,15 @@ export function refusalText(p: Project, id: string, reason: string, now = Date.n
     const held = item.hold
       ? item
       : workAbove(item, items).find((i) => i.hold && i.stage !== "Done");
+    if (!held?.hold) return undefined;
+    const question = heldQuestion(p, held);
+    if (question !== undefined) {
+      const which = held === item ? name(item) : `${name(held)}, above ${name(item)},`;
+      const end = /[.?!]$/.test(question) ? "" : ".";
+      return `${which} waits for your decision: ${question}${end} Answer it, or lift the hold.`;
+    }
     // The item's own hold keeps the usual words; its panel shows the reason.
-    if (!held?.hold || held === item) return undefined;
+    if (held === item) return undefined;
     return `${name(held)}, above ${name(item)}, is on hold: ${held.hold}. Lift the hold first.`;
   }
   if (reason === "reserved") {
@@ -342,7 +350,7 @@ export type Lane = {
   returned: Item[];
   /** Assigned To do items nobody has claimed. */
   queued: number;
-  /** Reviews it sent that wait on a person. */
+  /** Work it sent that waits on a person to check, and its open questions for you (B60). */
   waiting: number;
   /** Open items sent back with changes requested. */
   failed: number;
@@ -439,11 +447,14 @@ export function controlRoom(
       else if (name && item.stage === "Doing")
         add(back.has(item.id) ? lane(name).returned : lane(name).stalled);
       if (task) continue;
-      if (name && waiting(item)) lane(name).waiting++;
+      // Work a question holds is counted once, by its question below.
+      if (name && waiting(item) && !awaitingDecision(item)) lane(name).waiting++;
       if (name && sentBack.has(item.id)) lane(name).failed++;
       if (item.assignee?.kind === "Agent" && item.stage === "To do" && !live(item, now))
         lane(item.assignee.name).queued++;
     }
+    for (const r of requests(p).values())
+      if (r.kind === "decide" && !r.resolution && r.by.agent) lane(r.by.agent).waiting++;
   }
   for (const list of holds.values())
     for (const hold of list) {

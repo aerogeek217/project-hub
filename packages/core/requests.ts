@@ -106,6 +106,11 @@ export function grantOf(client: string) {
 export function heldWords(question: string) {
   return `Waiting for your decision: ${question}`;
 }
+/** The question that holds an item, or undefined when none does: the owner's own hold is not one (B60). */
+export function heldQuestion(p: Project, item: Item) {
+  if (!item.hold || !item.heldFor) return undefined;
+  return requests(p).get(item.heldFor)?.raise.decide?.question ?? item.hold;
+}
 
 /**
  * Whether one more open request of this kind would pass a limit: the
@@ -259,15 +264,19 @@ const concernWords: Record<Concern, string> = {
   overrun: "a large overrun",
   requirement: "a requirement change",
 };
-function listed(words: string[]) {
+/** Names or reasons as a sentence says them: "A, B and C". */
+export function listed(words: string[]) {
   return words.length < 2
     ? (words[0] ?? "")
     : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
+/** Concerns in words: "failed tests and a security-sensitive change". */
+export function concernText(concerns: Concern[]) {
+  return listed([...new Set(concerns)].map((c) => concernWords[c]));
+}
 /** Why reported concerns leave the check to the owner, naming where they came from. */
 function concernsWhy({ review, tasks }: Reported) {
-  const said = (concerns: Concern[]) =>
-    `reported ${listed([...new Set(concerns)].map((c) => concernWords[c]))}`;
+  const said = (concerns: Concern[]) => `reported ${concernText(concerns)}`;
   const under = tasks.length > 1 ? "tasks under it" : "a task under it";
   const parts = [
     ...(review.length ? [`this review ${said(review)}`] : []),
@@ -309,7 +318,7 @@ export function agentMayClose(
 }
 /** How a close that `agentMayClose` allowed reads to the owner. */
 export function uncheckedWords(agent: string) {
-  return `Closed by ${agent}, not checked by the owner`;
+  return `Closed by ${agent}, not checked by you`;
 }
 /** Why an agent can't close work while a Review is open on it (B60). */
 export function reviewsOpenWords(names: string[]) {
@@ -347,6 +356,17 @@ function plain(text: string) {
     .replace(/[\\`*_~[\]<>]/g, "\\$&");
 }
 
+/**
+ * What a Decision document an answer wrote says the owner decided, on one line:
+ * the option chosen or the start of their own answer. Read from the document,
+ * which the owner may have edited since, by the headings `decisionBody` writes;
+ * agent text is quoted, so it can't pass for one (B60).
+ */
+export function decidedIn(body: string) {
+  const lines = body.split(/\r?\n/);
+  const at = lines.findIndex((l) => l === "Decision" || l === "The owner's answer");
+  return at < 0 ? undefined : lines[at + 1]?.replace(/^> ?/, "").trim() || undefined;
+}
 /**
  * The body of the Decision document an answer writes: the question, what the
  * owner chose with its case for and against, the owner's reason, what the

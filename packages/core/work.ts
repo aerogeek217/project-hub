@@ -355,6 +355,7 @@ const why = {
   decisionHold: "This work waits for the owner's decision. Only the owner lifts that hold.",
   fileDone:
     "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
+  fileMarked: "Only the owner marks work to check themselves. File it without ownerCheck.",
   becomesTask:
     "This move would make the owner's work an agent's task, which closes without the owner's check. Add your own step with task instead.",
   finishedTask:
@@ -452,6 +453,9 @@ function update(
   if (a.type === "create") {
     // A true retry never gets here; its first result is replayed.
     fresh(requestId);
+    // Only the owner marks work, and never what an agent makes or could make its own task (B60).
+    if (a.ownerCheck && !owner) throw refused("forbidden", why.fileMarked);
+    if (a.ownerCheck && (a.suggest || a.creator?.kind === "Agent")) throw new WorkError("invalid");
     const { resources: declared, ...fields } = a.fields;
     const item = {
       ...fields,
@@ -460,6 +464,7 @@ function update(
       revision,
       lease: null,
       ...(a.creator ? { creator: a.creator } : {}),
+      ...(a.ownerCheck ? { ownerCheck: true as const } : {}),
       // An agent idea starts in Later and counts only once the owner accepts it.
       ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
     };

@@ -99,6 +99,9 @@ type Row =
 const tabOf: Record<Row["kind"], InboxTab> = {
   approval: "approvals",
   drop: "handoffs",
+  // Questions show under All until the page has tabs for them; checks sit with reviews (B60).
+  decide: "all",
+  verify: "reviews",
   review: "reviews",
   handoff: "handoffs",
   revisit: "revisits",
@@ -106,6 +109,8 @@ const tabOf: Record<Row["kind"], InboxTab> = {
 const kindLabel: Record<Row["kind"], string> = {
   approval: "Approval",
   drop: "Dropped note",
+  decide: "Decide",
+  verify: "Verify",
   review: "Review",
   handoff: "Handoff",
   revisit: "Revisit",
@@ -295,7 +300,7 @@ export function Inbox({
     const p = projectOf(row);
     if (!p) return;
     if (row.kind === "drop") open(p, row.note.itemId);
-    else open(p, row.kind === "review" || row.kind === "handoff" ? row.item?.id : undefined);
+    else open(p, row.kind === "approval" || row.kind === "revisit" ? undefined : row.item?.id);
   }
   function move(from: HTMLElement, step: number) {
     const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>(".inbox-row") ?? [])];
@@ -384,7 +389,7 @@ export function Inbox({
                           ? row.request.message
                           : row.kind === "drop"
                             ? row.note.file
-                            : (row.item?.title ?? row.project.title)}
+                            : row.title}
                       </strong>
                       <small>
                         {[
@@ -487,13 +492,18 @@ export function Inbox({
               ) : (
                 <>
                   <h2>
-                    {current.key && <span className="key">{current.key}</span>}{" "}
-                    {current.item?.title}
+                    {current.key && <span className="key">{current.key}</span>} {current.title}
                   </h2>
                   <dl>
                     <dt>Project</dt>
                     <dd>{current.project.title}</dd>
-                    <dt>{current.kind === "review" ? "Sent by" : "Handed over by"}</dt>
+                    <dt>
+                      {current.kind === "decide"
+                        ? "Asked by"
+                        : current.kind === "handoff"
+                          ? "Handed over by"
+                          : "Sent by"}
+                    </dt>
                     <dd>{current.requester ?? "Unknown"}</dd>
                     {current.kind === "handoff" && (
                       <>

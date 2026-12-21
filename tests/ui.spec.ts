@@ -3875,6 +3875,8 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
   const filters = now.getByRole("navigation", { name: "Needs you filters" });
   await expect(filters.getByRole("button")).toHaveText([
     "All 5",
+    "Decide 0",
+    "Verify 0",
     "Approve 1",
     "Review 1",
     "Triage 1",

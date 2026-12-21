@@ -139,11 +139,13 @@ const attachment = z.strictObject({
     .refine((s) => !s.includes("\0") && new TextEncoder().encode(s).length <= 32768),
 });
 const action = z.discriminatedUnion("type", [
+  /** `ownerCheck` files it with the owner's mark, in one write. Only the owner sends it (B60). */
   z.strictObject({
     type: z.literal("create"),
     fields: workFields,
     creator: actor.optional(),
     suggest: z.literal(true).optional(),
+    ownerCheck: z.literal(true).optional(),
   }),
   z.strictObject({ type: z.literal("accept"), id }),
   z.strictObject({ type: z.literal("dismiss"), id }),

@@ -4,6 +4,8 @@ import { ownerRows } from "./attention";
 import { focus } from "./focus";
 import { organization, ownerSees, rules, tools } from "./guide";
 import { itemByNumber, itemKeys, prefixesOf } from "./keys";
+import { needWords } from "./now";
+import { decidedIn, heldQuestion, requests } from "./requests";
 import { rollupOf } from "./rollup";
 import { agentTasks } from "./tiers";
 import { localDay, workspace } from "./work";
@@ -52,9 +54,18 @@ function itemLine(p: Project, i: Item, key: string | undefined, project?: string
   const parts = [`${key ? `**${key}** ` : ""}${line(i.title)}`];
   if (project) parts.push(project);
   const who = holder(i);
-  if (who) parts.push(`held by ${who}`);
-  // The owner's "not yet": no claim or start until it is lifted (B70).
-  if (i.hold && i.stage !== "Done") parts.push(`on hold: ${line(i.hold)}`);
+  const held = i.hold && i.stage !== "Done" ? i.hold : undefined;
+  // "Held by" beside "on hold" would read as one thing, so held work is with someone (B60).
+  if (who) parts.push(`${held ? "with" : "held by"} ${who}`);
+  // No claim or start until it is lifted: a question waits for its answer (B60), and
+  // the owner's own hold is their "not yet" (B70).
+  const question = heldQuestion(p, i);
+  if (held)
+    parts.push(
+      question
+        ? `waits for the owner's decision: ${line(question, 300)}`
+        : `on hold: ${line(held)}`,
+    );
   if (i.due) parts.push(`due ${i.due}`);
   // Work rolls its agent tasks up into a count (B59); areas leave that to their issues.
   const tasks = i.kind === "Issue" || i.kind === "Subtask" ? rollupOf(p, i) : null;
@@ -141,10 +152,9 @@ export function contextPages(
     }
   }
   const waits = ownerRows(shown, o.now).map((r) => {
-    const what = r.kind === "revisit" ? "Revisit" : r.kind === "review" ? "Review" : "Handoff";
     const key = r.key ? `**${r.key}** ` : "";
     const from = r.requester ? ` · from ${line(r.requester, 80)}` : "";
-    return `- ${what}: ${key}${line(r.item?.title ?? r.project.title)} · ${line(r.project.title, 80)}${from} — ${line(r.line)}`;
+    return `- ${needWords[r.kind]}: ${key}${line(r.title, r.kind === "decide" ? 300 : 200)} · ${line(r.project.title, 80)}${from} — ${line(r.line)}`;
   });
   const section = (title: string, rows: string[], empty: string) =>
     `## ${title}\n\n${rows.length ? rows.join("\n") : `_${empty}_`}\n`;
@@ -174,9 +184,14 @@ export function contextPages(
       [...items.values()]
         .filter((i) => open(i) && !agent.has(i.id) && i.stage === stage)
         .map((i) => itemLine(p, i, keys?.get(i.id)));
+    // A decision an answer wrote opens with its question: say what the owner decided (B60).
+    const answers = new Set([...requests(p).values()].map((r) => r.resolution?.decision));
     const decisions = [...documents.values()]
       .filter((d) => d.kind === "Decision")
-      .map((d) => `- ${line(d.title)}: ${line(d.body.split(/\r?\n/, 1)[0] ?? "")}`);
+      .map((d) => {
+        const said = answers.has(d.id) ? decidedIn(d.body) : undefined;
+        return `- ${line(d.title)}: ${line(said ?? d.body.split(/\r?\n/, 1)[0] ?? "")}`;
+      });
     // An agent task handed to a person still asks a human, so it stays.
     const handoffs = p.history
       .flatMap(({ at, work: w }) =>

@@ -19,6 +19,8 @@ export type Closed = {
   actor: "Owner" | "Migration" | "Agent";
   agent?: string;
   session?: string;
+  /** Closed by that agent before the owner checked it (B60). */
+  unchecked?: true;
 };
 export type Facts = {
   /** Every item, both tiers, so dependencies on hidden agent tasks still resolve. */
@@ -44,7 +46,11 @@ export type Facts = {
   ideas: Item[];
   /** Top-level work, not ideas: how much is done out of planned, in work and done. */
   top: { done: number; total: number };
-  /** Top-level work that is Done, with its latest close and its time, newest first: what Landed reads. */
+  /**
+   * What Landed reads, newest first: top-level work that is Done, with its latest
+   * close and its time, and any other work whose latest close the owner did not
+   * check, such as a subtask or an epic (B60).
+   */
   landings: { item: Item; close: Closed; at: number }[];
   /** Reviews sent back for corrections that nobody has claimed since (B73). */
   returned: Map<string, Returned>;
@@ -93,6 +99,7 @@ export const facts = perProject((p): Facts => {
         actor: entry.actor,
         ...(entry.agent ? { agent: entry.agent } : {}),
         ...(entry.session ? { session: entry.session } : {}),
+        ...(w.unchecked ? { unchecked: true as const } : {}),
       });
     stage.set(id, w.item.stage);
   }
@@ -122,7 +129,7 @@ export const facts = perProject((p): Facts => {
   const landings: Facts["landings"] = [];
   for (const [id, close] of closed) {
     const item = items.get(id);
-    if (item?.stage === "Done" && isTop(item, items, agent))
+    if (item?.stage === "Done" && (isTop(item, items, agent) || close.unchecked))
       landings.push({ item, close, at: Date.parse(close.at) });
   }
   landings.sort((a, b) => b.at - a.at);

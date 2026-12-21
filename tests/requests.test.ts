@@ -17,6 +17,7 @@ import { ZodError } from "zod";
 import { event, type Project, project } from "../packages/contracts";
 import { inert, prose, raise } from "../packages/contracts/requests";
 import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
+import { entryWords, foundBugs, settledWords } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { brief, Conflict, clip } from "../packages/core/index";
 import { itemNumbers } from "../packages/core/keys";
@@ -749,7 +750,7 @@ test("a coordinator closes a small item on its judgment, recorded as not checked
     unchecked: true,
     by: { agent: "Coordinator" },
   });
-  expect(uncheckedWords("Coordinator")).toBe("Closed by Coordinator, not checked by the owner");
+  expect(uncheckedWords("Coordinator")).toBe("Closed by Coordinator, not checked by you");
 
   // Naming the Verify changes nothing, and an edit to Done counts the same.
   const named = act(issue("Fix the label"));
@@ -938,6 +939,68 @@ test("only the owner sets or clears the mark (B60)", () => {
   expect(refusal(() => act({ type: "ownerCheck", id: task, on: true }))).toEqual({
     reason: "invalid",
   });
+});
+
+test("the owner files an item already marked; an agent can't (B60)", () => {
+  const { state, act, item, last, deliver } = bench();
+  const fields = { kind: "Issue", title: "New provider screen" } as const;
+  const before = state.p.history.length;
+  const id = act({ type: "create", fields, ownerCheck: true });
+  // One write and one entry, so no new item is left unmarked.
+  expect(state.p.history).toHaveLength(before + 1);
+  expect(last()?.work).toMatchObject({ type: "create", item: { id, ownerCheck: true } });
+  // The mark holds from the start, and only the owner clears it.
+  deliver(id);
+  expect(refusal(() => act({ type: "close", id }, asCoordinator))).toEqual({
+    reason: "forbidden",
+    why: "The owner wants to check this item themselves.",
+  });
+  act({ type: "ownerCheck", id, on: false });
+  expect(item(id)?.ownerCheck).toBeUndefined();
+
+  // An agent's create can't carry it, whatever it files and whoever it names.
+  const forbidden = {
+    reason: "forbidden",
+    why: "Only the owner marks work to check themselves. File it without ownerCheck.",
+  };
+  const written = state.p;
+  const step = { kind: "Subtask", title: "Step", parent: id } as const;
+  for (const action of [
+    { type: "create", fields, ownerCheck: true },
+    { type: "create", fields, ownerCheck: true, suggest: true },
+    { type: "create", fields: step, ownerCheck: true },
+    { type: "create", fields, ownerCheck: true, creator: { kind: "Human", name: "Owner" } },
+  ] as WorkInput[])
+    expect(refusal(() => act(action, asCoordinator))).toEqual(forbidden);
+  // Nor can the owner mark a suggestion, or work that names an agent as its creator.
+  for (const more of [{ suggest: true }, { creator: builder }] as const)
+    expect(refusal(() => act({ type: "create", fields, ownerCheck: true, ...more }))).toEqual({
+      reason: "invalid",
+    });
+  expect(state.p).toBe(written);
+  // Only `true` is a mark, and an item filed without one has none.
+  expect(() => act({ type: "create", fields, ownerCheck: false } as never)).toThrow(ZodError);
+  expect(item(act({ type: "create", fields }))).not.toHaveProperty("ownerCheck");
+});
+
+test("a full session's create with the mark is refused with the reason, through the catalog (B60)", async () => {
+  const { store, p, revision, write } = await catalog();
+  try {
+    const fields = { kind: "Issue", title: "New provider screen" } as const;
+    const before = revision();
+    expect(
+      refusal(() => write({ type: "create", fields, ownerCheck: true }, asCoordinator)),
+    ).toMatchObject({ reason: "forbidden" });
+    expect(revision()).toBe(before);
+    const id = crypto.randomUUID();
+    write({ type: "create", fields, ownerCheck: true }, owner, id);
+    // A lost reply is answered from the first attempt.
+    write({ type: "create", fields, ownerCheck: true }, owner, id, before);
+    expect(revision()).toBe(before + 1);
+    expect(workspace(store.get(p.id) as Project).items.get(id)?.ownerCheck).toBe(true);
+  } finally {
+    store.close();
+  }
 });
 
 test("no agent answers a Decide, or passes or fails a Verify, even with full access (B60)", () => {
@@ -2685,4 +2748,127 @@ test("a create whose reply was lost is replayed, though its ID now names the ite
   } finally {
     c.store.close();
   }
+});
+
+test("the bugs a check shows are those fixed since it last failed and those a Pass can close (B60)", () => {
+  const { state, act, item, request, deliver } = bench();
+  const id = act(issue("Garage selection"));
+  const bugs = () => {
+    const open = openOn(state.p, id)[0];
+    if (!open) throw Error("No open check");
+    const { fixed, open: left } = foundBugs(state.p, open);
+    return { fixed: fixed.map((i) => i.title), open: left.map((i) => i.title) };
+  };
+  const fail = (title: string) => {
+    const bug = { id: crypto.randomUUID(), title };
+    const check = deliver(id);
+    act({ type: "return", id, note: title, request: check, bug });
+    return bug.id;
+  };
+  const list = fail("Empty list");
+  // The owner's own subtask is no bug a check found.
+  act({ type: "create", fields: { kind: "Subtask", title: "Mine", parent: id } });
+  act({ type: "claim", id: list, worker: builder }, asBuilder);
+  act({ type: "review", id: list, note: "Fixed", release: true }, asBuilder);
+  expect(item(list)?.stage).toBe("Done");
+  deliver(id);
+  expect(bugs()).toEqual({ fixed: ["Empty list"], open: [] });
+
+  // After the next Fail the first bug is old news, and the open ones are offered.
+  act({ type: "return", id, note: "Again", request: openOn(state.p, id)[0]?.id });
+  const [label, slow, crash] = ["Wrong label", "Slow start", "Crash"].map(fail) as [
+    string,
+    string,
+    string,
+  ];
+  deliver(id);
+  expect(bugs()).toEqual({ fixed: [], open: ["Wrong label", "Slow start", "Crash"] });
+  // One on hold or blocked would refuse the whole Pass, so it is not offered.
+  act({ type: "hold", id: slow, reason: "Later" });
+  act({
+    type: "edit",
+    id: crash,
+    fields: { kind: "Subtask", title: "Crash", parent: id, dependencies: [slow] },
+  });
+  expect(bugs()).toEqual({ fixed: [], open: ["Wrong label"] });
+  const check = openOn(state.p, id)[0]?.id as string;
+  act({ type: "close", id, request: check, closes: [label] });
+  expect(request(check)?.resolution?.outcome).toBe("passed");
+});
+
+test("a request and its entries read in the owner's words (B60)", () => {
+  const { state, act, request, last, deliver } = bench();
+  const words = (id: string) => {
+    const r = request(id);
+    if (!r) throw Error("missing");
+    return settledWords(r);
+  };
+  const entry = () => {
+    const work = last()?.work;
+    if (!work) throw Error("missing");
+    return entryWords(work);
+  };
+  const id = act(issue("Garage selection"));
+  const ask = (more: object = {}) =>
+    act({ type: "ask", id, kind: "decide", decide: question("Which first?", more) }, asBuilder);
+  const picked = ask();
+  expect([words(picked), entry()]).toEqual(["waiting on you", "Question"]);
+  const answer = { type: "answer", id, outcome: "answered" } as const;
+  act({ ...answer, request: picked, choice: 1, decision: { id: crypto.randomUUID() } });
+  expect([words(picked), entry()]).toEqual(["you chose Fastest", "Answer"]);
+  const open = ask({ options: [], recommend: undefined });
+  act({ ...answer, request: open, note: "Neither", decision: { id: crypto.randomUUID() } });
+  expect(words(open)).toBe("you answered it");
+  const dropped = ask();
+  act({ type: "answer", id, request: dropped, outcome: "dismissed" });
+  expect([words(dropped), entry()]).toEqual(["you dismissed it", "Question dismissed"]);
+  act({ type: "ownerCheck", id, on: true });
+  expect(entry()).toBe("You'll check this yourself");
+  act({ type: "ownerCheck", id, on: false });
+  expect(entry()).toBe("Your check mark was cleared");
+  act({ type: "comment", id, note: "Hello" });
+  expect(entry()).toBe("comment");
+
+  // Checks: failed, replaced, passed on, sent back, taken back and closed.
+  const failed = deliver(id);
+  act({ type: "return", id, request: failed, note: "Empty" });
+  const replaced = deliver(id);
+  act({ type: "claim", id, worker: builder }, asBuilder);
+  expect(words(failed)).toBe("you failed it");
+  expect(words(replaced)).toBe("the work left Review");
+  const one = act({ type: "review", id, note: "Ready" }, asBuilder);
+  const two = act({ type: "review", id, note: "Ready, really", release: true }, asBuilder);
+  expect(words(one)).toBe("replaced by a newer check");
+  act({ type: "return", id, note: "Not yet" });
+  expect(words(two)).toBe("the work was sent back");
+  const three = deliver(id);
+  act({ type: "close", id, request: three });
+  expect(words(three)).toBe("you passed it");
+
+  const reviewed = act(
+    issue("Provider list", { reviewer: { kind: "Agent", name: "Coordinator" } }),
+  );
+  const first = deliver(reviewed);
+  expect(words(first)).toBe("with Coordinator");
+  act({ type: "return", id: reviewed, request: first, note: "Slow" }, asCoordinator);
+  expect(words(first)).toBe("sent back by Coordinator");
+  const second = deliver(reviewed);
+  const verify = act(
+    { type: "answer", id: reviewed, request: second, outcome: "approved" },
+    asCoordinator,
+  );
+  expect([words(second), entry()]).toEqual(["approved by Coordinator", "Review approved"]);
+  act(
+    { type: "ask", id: act(issue("Moved", { stage: "Review" })), kind: "review", for: "Tester" },
+    asCoordinator,
+  );
+  expect(entry()).toBe("Review request");
+  act({ type: "close", id: reviewed });
+  expect(words(verify)).toBe("you closed the work");
+  // An agent's close says it was not checked, also when it settled that agent's own Review.
+  const small = act(issue("Label", { reviewer: { kind: "Agent", name: "Coordinator" } }));
+  const own = deliver(small);
+  act({ type: "close", id: small, request: own }, asCoordinator);
+  expect(words(own)).toBe("Closed by Coordinator, not checked by you");
+  expect(state.p.history.at(-1)?.agent).toBe("Coordinator");
 });

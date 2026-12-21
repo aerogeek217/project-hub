@@ -1,17 +1,25 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
-import { waiting } from "./focus";
+import { checkText, requestRowId, sentBy } from "./checks";
+import { holdWords, waiting } from "./focus";
 import { itemKeys } from "./keys";
+import { type Request, requests } from "./requests";
+import { isTop } from "./rollup";
 import { agentTasks } from "./tiers";
 import { revisit, workspace } from "./work";
 
 /** What the owner inbox lists besides held agent requests (ADR 0032). */
 export type OwnerRow = {
-  kind: "review" | "handoff" | "revisit";
+  kind: "decide" | "verify" | "review" | "handoff" | "revisit";
+  /** A request's row is the request's own; every other row is its item's or project's. */
   id: string;
   project: Project;
+  /** The question, else the item's title or the project's. */
+  title: string;
   item?: Item;
   key?: string;
+  /** The open request a Decide or Verify row stands for (B60). */
+  request?: Request;
   /** Who asked: the worker who sent a review or handed work over. */
   requester: string | null;
   since: string | null;
@@ -20,15 +28,42 @@ export type OwnerRow = {
 };
 
 /**
- * Reviews waiting on a person, open work handed to a person, and projects whose
- * revisit is due or overdue, oldest first within each kind. A review with no
- * reviewer waits on the owner; one an agent reviews, such as a coordinator, waits
- * on nobody and is left out, as is one the owner holds (B70). A review sent back
- * with `return` is in Doing and closed with `close` is Done, so neither waits (B73).
- * An agent task never waits for the owner's review, but one handed to a person
- * still asks a human (B59).
+ * History entries that change nobody's turn: notes, files, a hold, a released
+ * reservation, a question and its answer, and the owner's mark. A handoff or
+ * review stays the last word on who an item waits on (B60, B70, B72).
+ */
+const aside: ReadonlySet<string> = new Set([
+  "comment",
+  "attach",
+  "hold",
+  "unhold",
+  "unreserve",
+  "ownerCheck",
+  "ask",
+  "answer",
+  "keep",
+]);
+
+/**
+ * What waits on the owner, oldest first within each kind. Every open question
+ * comes first, those that stop work before the rest, whatever became of the
+ * item it is on: nothing else can settle it (B60). Then the open Verifies, then
+ * reviews with no request, as from before B60, open work handed to a person, and
+ * projects whose revisit is due or overdue.
+ *
+ * An agent's open Review waits on nobody and is left out. A Verify leaves while
+ * its work is held, since a held item can't be accepted, but only when the hold
+ * shows elsewhere: as its question's own row, or On hold on the project page,
+ * which lists top-level work. Otherwise it stays and says it is on hold, so no
+ * hold, an agent's included, hides a check (B60). A review without a request
+ * waits on the owner when its reviewer is a person or nobody, and not while held
+ * (B58, B70). A review sent back with `return` is in Doing and closed with
+ * `close` is Done, so neither waits (B73). An agent task never waits for the
+ * owner's review, but one handed to a person still asks a human (B59).
  */
 export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
+  const decides: (OwnerRow & { blocks: boolean })[] = [];
+  const verifies: OwnerRow[] = [];
   const reviews: OwnerRow[] = [];
   const handoffs: OwnerRow[] = [];
   for (const p of projects) {
@@ -43,16 +78,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
       if (!w || !("item" in w)) continue;
       const before = workers.get(w.item.id) ?? null;
       workers.set(w.item.id, w.item.worker?.name ?? null);
-      // Notes, files, the owner's hold and a released reservation change nobody's turn:
-      // a handoff or review stays the last word on who an item waits on (B70, B72).
-      if (
-        w.type === "comment" ||
-        w.type === "attach" ||
-        w.type === "hold" ||
-        w.type === "unhold" ||
-        w.type === "unreserve"
-      )
-        continue;
+      if (aside.has(w.type)) continue;
       last.set(w.item.id, {
         type: w.type,
         at: h.at,
@@ -62,13 +88,56 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
     }
     const { items } = workspace(p);
     const agent = agentTasks(p);
+    const open = [...requests(p).values()].filter((r) => !r.resolution);
+    const asked = new Set(open.filter((r) => r.kind === "decide").map((r) => r.id));
+    const checked = new Set<string>();
+    for (const request of open) {
+      const item = items.get(request.on);
+      if (!item) continue;
+      const base = {
+        id: requestRowId(p, request.id),
+        project: p,
+        item,
+        key: keys.get(item.id),
+        request,
+        since: request.at,
+      };
+      const question = request.raise.decide?.question;
+      if (question !== undefined) {
+        const blocks = item.heldFor === request.id;
+        decides.push({
+          ...base,
+          kind: "decide",
+          title: question,
+          requester: request.by.agent ?? null,
+          line: `${blocks ? "Blocks" : "About"} ${item.title}`,
+          blocks,
+        });
+      } else if (request.kind === "verify" && item.stage !== "Done") {
+        checked.add(item.id);
+        // Held, and said so elsewhere: by its question's row above, or on the project page.
+        if (item.hold && (item.heldFor ? asked.has(item.heldFor) : isTop(item, items, agent)))
+          continue;
+        verifies.push({
+          ...base,
+          kind: "verify",
+          title: item.title,
+          requester: sentBy(p, request),
+          line: item.hold
+            ? `${holdWords}: ${firstLine(item.hold)}`
+            : firstLine(checkText(p, request).changed) || `Check ${item.title}`,
+        });
+      }
+    }
     for (const item of items.values()) {
-      // Held work waits on nobody until the owner lifts the hold (B70).
+      // Held work waits on nobody until the hold is lifted (B70). Its Verify is above.
       if (item.suggestion === "dismissed" || item.stage === "Done" || item.hold) continue;
+      if (checked.has(item.id)) continue;
       const event = last.get(item.id);
       const base = {
         id: `${p.id}:${item.id}`,
         project: p,
+        title: item.title,
         item,
         key: keys.get(item.id),
         since: event?.at ?? null,
@@ -95,6 +164,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
       kind: "revisit",
       id: r.project.id,
       project: r.project,
+      title: r.project.title,
       requester: null,
       since: r.project.revisitDate,
       line:
@@ -103,7 +173,15 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
         `${r.reason === "Today" ? "Due today" : "Overdue"}`,
     }));
   const oldest = (a: OwnerRow, b: OwnerRow) => (a.since ?? "").localeCompare(b.since ?? "");
-  return [...reviews.sort(oldest), ...handoffs.sort(oldest), ...revisits];
+  return [
+    ...decides
+      .sort((a, b) => Number(b.blocks) - Number(a.blocks) || oldest(a, b))
+      .map(({ blocks: _order, ...row }) => row),
+    ...verifies.sort(oldest),
+    ...reviews.sort(oldest),
+    ...handoffs.sort(oldest),
+    ...revisits,
+  ];
 }
 
 function firstLine(text?: string) {
