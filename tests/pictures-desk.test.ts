@@ -1165,8 +1165,9 @@ test("naming and cleaning take turns, so a picture named while a cleanup waits i
   const { id, builder } = await held(h);
   const old = h.save("DE-1-old.png");
   const unnamed = h.save("unnamed.png");
-  // By this clock both changed 30 days ago, so a cleanup now would take them.
-  h.clock.now = Date.now() + 30 * day;
+  // By this clock both changed 31 days ago, so a cleanup now would take them. Not 30 to the
+  // millisecond: a file can get a time just after the one Date.now() gives.
+  h.clock.now = Date.now() + 31 * day;
   let cleaning: Promise<unknown> = Promise.resolve();
   const reply = await during(
     // Asked for while Hub reads old.png, before the catalog names it.
@@ -1181,7 +1182,7 @@ test("naming and cleaning take turns, so a picture named while a cleanup waits i
   // The other way round: the picture has gone by the time its turn comes, and the review says so.
   await builder.claim(id);
   const late = h.save("DE-1-late.png");
-  h.clock.now = Date.now() + 30 * day;
+  h.clock.now = Date.now() + 31 * day;
   const [swept, refused] = await Promise.all([
     h.desk.sweep(),
     builder.review(id, [{ name: "DE-1-late.png" }]),
@@ -1195,7 +1196,7 @@ test("an agent told the folder while a cleanup runs still finds it there (B61)",
   const h = await hub();
   const builder = await h.agent();
   await builder.call("images");
-  h.clock.now = Date.now() + 30 * day;
+  h.clock.now = Date.now() + 31 * day;
   const [swept, told] = await Promise.all([h.desk.sweep(), builder.call("images")]);
   expect(swept?.folders).toEqual(["DE"]);
   expect(told).toMatchObject({ ok: true, folder: h.folder });
@@ -1206,7 +1207,7 @@ test("a cleanup reads the catalog when its turn starts, and one that can't be re
   const h = await hub();
   const { id, builder } = await held(h);
   const file = h.save("DE-1-after.png");
-  h.clock.now = Date.now() + 30 * day;
+  h.clock.now = Date.now() + 31 * day;
   const broken = {
     all: (): never => {
       throw Error("database disk image is malformed");
@@ -1236,7 +1237,7 @@ test("cleanup runs half a minute after the start, then a day after the last one 
   const needed = h.save("DE-1-needed.png");
   await builder.review(id, [{ name: "DE-1-needed.png" }]);
   // Weeks away: everything due goes in the first run, and an open check keeps its own.
-  h.clock.now = Date.now() + 30 * day;
+  h.clock.now = Date.now() + 31 * day;
   const old = h.save("DE-1-old.png");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   undo.push(() => vi.useRealTimers());
