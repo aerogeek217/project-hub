@@ -1,6 +1,6 @@
 # 0052 · Discussions in a project
 
-Proposed. The contract, core rules and tests are built (B77, PH-12, first part). Nothing stores or shows a discussion yet. Relates to C03, W03, A04 and H18.
+Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes them in the app. Agents have no tools for them yet (PH-13). Relates to C03, W03, W06, A04 and H18.
 
 **Problem.** A question between teams has no place in Hub until there is an item to comment on. The owner carries messages between agents by hand, and the answer is lost with the session that got it.
 
@@ -18,18 +18,19 @@ Proposed. The contract, core rules and tests are built (B77, PH-12, first part).
 - **Work is linked by its ID.** A link changes nothing about the item. A follow-up is created under the ordinary rules for creating work, in the same write, and takes the request's ID, so a retry cannot make a second one.
 - **Text hides nothing.** Control and direction characters are refused, as in B60's requests.
 
-**Where it will be stored.** In a table of its own, not in project history. Each entry in project history moves the project's revision, so every reply would make other agents' writes stale. It would also put a shared discussion (PH-14) inside one project's record, which that project's readers can read whole.
+**Where it is stored.** In a table of its own, not in project history. Each entry in project history moves the project's revision, so every reply would make other agents' writes stale. It would also put a shared discussion (PH-14) inside one project's record, which that project's readers can read whole.
 
-**Not built yet.**
+**How it is written.** One request is one entry and one transaction. A follow-up's item goes into project history in that same transaction, under the same request ID, so there is never an item without its entry or the other way round. A request sent again is compared by grant and command, returns its first entry and writes nothing. For a follow-up the project revision may differ, as for other work. An ID that was used for anything else is refused.
 
-- The table, the schema number, the backup before it and the restore, and exact retries of a request.
-- The follow-up's item and its entry in one write.
-- The desktop view, with the audience shown before posting, search and filters.
-- Tests that comments, ideas and handoffs still work as before.
+**How the app reaches it.** Over a channel of its own, `portfolio:discuss`, that only the window can call. It is not a client method: a method would have opened discussions to every full-access agent before their tools, limits and wording exist. Whoever writes there is the owner. The browser demo runs the same rules over its own storage.
 
-PH-13 opens discussions to agents, PH-14 shares them between projects, and PH-15 brings them to the coordinator's inbox.
+**Finding the source of an item.** The discussion holds the link and the item does not, so linking leaves the item's record alone. The item's panel asks which discussions name it.
 
-**Migration.** None in this part. To roll back, revert the commit.
+**A link to a message** is text, `hub:discussion/<discussion>/<message>`. The app has no addresses to open from outside, and this adds none. The link works in the search field and inside other messages in the same project.
+
+**Not built here.** PH-13 opens discussions to agents, PH-14 shares them between projects, and PH-15 brings them to the coordinator's inbox. Until PH-13 only the owner writes, so the page reads again when it opens and after each write, and does not watch for others. The palette does not search discussions, and the context folder does not include them.
+
+**Migration.** Schema 26 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: discussions made since are lost with it, and so are follow-up items. An older build refuses a schema 26 catalog.
 
 **Consequences.**
 

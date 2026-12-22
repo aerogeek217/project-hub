@@ -441,6 +441,9 @@ export async function openCatalog(path: string, platform: string = process.platf
             ),
         });
       }
+      // A discussion took this ID for an entry of its own (PH-12).
+      if (db.prepare("SELECT 1 FROM discussion WHERE requestId=?").get(requestId))
+        throw new Conflict("replayed");
     }
     function planning() {
       return db

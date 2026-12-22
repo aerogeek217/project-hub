@@ -833,6 +833,18 @@ app
         return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
+      // Discussions (PH-12): written over their own channel, once for each request, as the owner.
+      const discussed = await win.webContents.executeJavaScript(
+        `(async()=>{const p=(await window.portfolio.list()).projects[0]
+        const command={requestId:crypto.randomUUID(),projectId:p.id,discussion:null,action:{type:"start",kind:"question",subject:"Smoke?",body:"Is it on?",to:null,audience:"project"}}
+        const first=await window.portfolio.discuss({type:"write",command})
+        const again=await window.portfolio.discuss({type:"write",command})
+        if(!first.ok||!again.ok||again.discussions.length!==1||again.discussions[0].length!==1)return false
+        if((await window.portfolio.discuss({type:"write",command:{...command,by:{kind:"Owner"}}})).reason!=="invalid")return false
+        const read=await window.portfolio.discuss({type:"read",projectId:p.id})
+        return read.ok&&read.discussions[0][0].by.kind==="Owner"&&(await window.portfolio.list()).projects[0].revision===p.revision})()`,
+      );
+      if (!discussed) throw Error("Discussions smoke failed");
       // Docs (B66): malformed requests, a path and an unknown project reject; the smoke
       // project has no linked locations, so it lists and searches without reading a folder.
       const documented = await win.webContents.executeJavaScript(

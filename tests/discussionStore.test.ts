@@ -175,6 +175,30 @@ test("a request sent again writes nothing more, and one ID means one thing (PH-1
   );
   expect(() => send({ requestId: used, discussion: null, action: question })).toThrow(conflict);
   work(p, { type: "comment", id: used, note: "Still works" });
+  // And the other way round: other writes can't take an ID a discussion used.
+  const taken = (requestId: string) =>
+    store.work(
+      {
+        projectId: p,
+        requestId,
+        expectedRevision: get(p).revision,
+        action: { type: "create", fields: { kind: "Issue", title: "Second" } },
+      },
+      "owner",
+    );
+  const made = uuid();
+  const item = { expectedRevision: get(p).revision, fields: { kind: "Issue", title: "Sweep" } };
+  send({ requestId: made, discussion: id, action: { type: "followUp" }, item });
+  for (const requestId of [id, reply.requestId, made])
+    expect(() => taken(requestId)).toThrow(conflict);
+  expect(() =>
+    store.save({
+      version: 2,
+      requestId: reply.requestId,
+      expectedRevision: 0,
+      fields: { title: "Third" },
+    }),
+  ).toThrow(conflict);
   expect(store.discussions(p)).toHaveLength(1);
   store.close();
 });
