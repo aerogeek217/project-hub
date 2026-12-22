@@ -118,7 +118,9 @@ async function meanwhile(page: Page, write: () => void) {
 
 test("the owner drafts, edits and copies the notes (B68)", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  // Windows keeps clipboard text with its own line ends, whatever the page wrote.
+  const clipboard = async () =>
+    (await page.evaluate(() => navigator.clipboard.readText())).replaceAll("\r\n", "\n");
   const d = await desk();
   released(d);
   await open(page, d);
