@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useContext, useId, useRef } from "react";
+import { type ReactNode, useContext, useId, useRef } from "react";
 import type { Project } from "../../packages/contracts";
 import { textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
@@ -6,7 +6,7 @@ import { cleaned, goAction, noAction } from "../../packages/core/answers";
 import { itemKeys } from "../../packages/core/keys";
 import { planPane, startLine } from "../../packages/core/planPage";
 import { servedBy } from "../../packages/core/project";
-import { drawsNothing } from "../../packages/core/requests";
+import { drawsNothing, quoted } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
@@ -17,6 +17,7 @@ import {
   Open,
   OwnText,
   once,
+  onePress,
   type PaneProps,
   PlainText,
   PlanText,
@@ -59,10 +60,6 @@ export function PlanPane({ project, request: r, item, when, open }: PaneProps) {
   const serves = servedBy(project, item);
   const note = cleaned(draft.why ?? "");
   const said = !drawsNothing(note);
-  /** The form opens and closes under the pointer, so the second click of a double-click does neither. */
-  const turn = (e: MouseEvent, form: "no" | undefined) => {
-    if (e.detail <= 1) update({ form });
-  };
   const to = (label: ReactNode, target: { item: string } | { requirement: string }) => (
     <button
       type="button"
@@ -110,7 +107,13 @@ export function PlanPane({ project, request: r, item, when, open }: PaneProps) {
       {(plan.wrote || plan.under || above || serves.length > 0) && (
         <Section title={<Said text={plan.wrote?.said ?? `About ${plan.work}`} />}>
           {plan.wrote &&
-            (plan.wrote.own ? (
+            (drawsNothing(item.description) ? (
+              <p className="req-part-of">
+                <Said
+                  text={`It has no description, only the title ${quoted(item.title, item.title.length)}.`}
+                />
+              </p>
+            ) : plan.wrote.own ? (
               <OwnText text={item.description} />
             ) : (
               <PlainText text={item.description} />
@@ -185,7 +188,7 @@ export function PlanPane({ project, request: r, item, when, open }: PaneProps) {
                       Send to <bdi>{plan.who}</bdi>
                     </span>
                   </button>
-                  <button type="button" onClick={(e) => turn(e, undefined)}>
+                  <button type="button" onClick={onePress(() => update({ form: undefined }))}>
                     Cancel
                   </button>
                 </>
@@ -205,7 +208,7 @@ export function PlanPane({ project, request: r, item, when, open }: PaneProps) {
                     className="soft"
                     data-refuse
                     ref={opener}
-                    onClick={(e) => turn(e, "no")}
+                    onClick={onePress(() => update({ form: "no" }))}
                   >
                     Not like this…
                   </button>

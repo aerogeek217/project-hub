@@ -811,12 +811,14 @@ export function answerAbout(e: Entry, p: Project | undefined): { key?: string; s
 export const nextLabel = (r: Request) => (isPlan(r) ? "Open the new plan" : "Open the new check");
 /** Why an answer had nothing left to answer, and where to go from there. */
 function endedWords(e: Entry, p: Project, r: Request): Words {
-  const { text, next } = wentWords(p, r, true);
+  const { text, next: newer } = wentWords(p, r, true);
   const a = e.action;
   const kept =
     r.kind === "verify"
       ? a.type === "return" || !!followUpsOf(a)
       : isPlan(r) && a.type === "answer" && !!a.note;
+  // Where their note is, when it doesn't go along: that pane leads on to the new one.
+  const next = kept && !goesAlong(r) ? undefined : newer;
   return {
     text: `${text.replace(/\.$/, "")}, so your answer wasn't saved.${kept ? " Your note is kept." : ""}`,
     open: next
@@ -829,6 +831,11 @@ function endedWords(e: Entry, p: Project, r: Request): Words {
 const followUpsOf = (a: AnswerInput) =>
   a.type === "close" || a.type === "verify" ? (a.followUps?.length ?? 0) : 0;
 
+/**
+ * Whether what the owner had typed for a check or a plan goes along to the next one: only when
+ * nobody answered it. After an answer, also one from another window, it stays where it is.
+ */
+export const goesAlong = (r: Request) => r.resolution?.outcome === "ended";
 /**
  * The earlier check on the same work whose unsent text belongs in this one:
  * the latest that ended with no verdict and has a draft, so what the owner had
@@ -843,7 +850,7 @@ export function carriedFrom(p: Project, r: Request, drafted: (request: string) =
         one.kind === r.kind &&
         one.on === r.on &&
         one.revision < r.revision &&
-        one.resolution?.outcome === "ended" &&
+        goesAlong(one) &&
         drafted(one.id),
     )
     .at(-1)?.id;

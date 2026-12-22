@@ -42,7 +42,8 @@ export function planCovers(p: Project, r: Request): Item[] {
   const then = ifYes(p, r);
   return [...items.values()].filter((item) => {
     if (item.id === r.on || item.stage !== "To do" || !takesPlans(item)) return false;
-    // Neither an agent's own step, which needs no plan, nor what the owner hasn't taken in.
+    // Neither an agent's own step, which goes by the work it is for, also one that comes later,
+    // nor what the owner hasn't taken in.
     if (isAgentTask(p, item)) return false;
     if (item.suggestion === "open" || item.suggestion === "dismissed") return false;
     const { state, on } = goAheadIn(then, item, items);
@@ -82,19 +83,31 @@ const reworded = (was: Item | undefined, is: Item) =>
   was?.title !== is.title || was.description !== is.description;
 const isOver = (item: Item | undefined) =>
   item?.stage === "Done" || item?.suggestion === "dismissed";
-/** What a write that leaves a plan or a go-ahead behind did, after who did it: "changed SY-12". */
+/**
+ * What a write that leaves a plan or a go-ahead behind did, after who did it: "changed SY-12".
+ * When it did none of the rest, an agent took away something the work was waiting for.
+ */
 function deed(was: Item | undefined, is: Item, key: string) {
   if (isOver(is) && !isOver(was))
     return is.suggestion === "dismissed" ? `put ${key} away` : `finished ${key}`;
-  return reworded(was, is) ? `changed ${key}` : `moved ${key}`;
+  if (reworded(was, is)) return `changed ${key}`;
+  return was?.parent !== is.parent ? `moved ${key}` : `changed what ${key} waits for`;
 }
 /** What has ended a go-ahead since its plan was sent: "Builder has changed SY-12". */
 function endedSince(p: Project, r: Request) {
+  const answered = r.resolution?.revision ?? r.revision;
+  // Only what the work was waiting for when they answered: they knew of nothing else.
+  const freed = new Set(
+    (marks(p).freed.get(r.on) ?? []).flatMap(({ since, at }) =>
+      since <= answered && at > answered ? [at] : [],
+    ),
+  );
   let said: string | undefined;
   for (const { revision, by, was, is } of writesTo(p, r.on)) {
     const byAgent = by.actor === "Agent";
     const over = isOver(is) && !isOver(was);
-    if (revision <= r.revision || !(over || (byAgent && changed(was, is)))) continue;
+    const ends = over || (byAgent && changed(was, is)) || freed.has(revision);
+    if (revision <= r.revision || !ends) continue;
     said = `${byAgent ? `${by.agent ?? "an agent"} has` : "you've"} ${deed(was, is, nameOf(p, r.on))}`;
   }
   return said;
@@ -118,7 +131,10 @@ export type PlanPane = {
   /** The plan in one line, and in full. Both are the agent's text. */
   brief: string;
   plan: string;
-  /** Whose words the work's description is in, when it has one, and whether they are the owner's. */
+  /**
+   * Whose words the work is in, and whether the description is the owner's. Left out when it has
+   * none and the title is theirs too.
+   */
   wrote?: { said: string; own: boolean };
   /** What else a go-ahead lets agents start, by name, when there is anything. */
   under?: string;
@@ -141,13 +157,14 @@ export function planPane(
   const more = covers.length - namedMost;
   const bars = stillBars(p, r);
   const asks = levelFor(p, item, items, standard) === "hands-on";
+  const wrote = wroteWords(p, item);
   return {
     who: sender(r),
     work,
     before: plansBefore(p, r),
     brief: d.question,
     plan: d.why ?? "",
-    ...(drawsNothing(item.description) ? {} : { wrote: wroteWords(p, item) }),
+    ...(wrote ? { wrote } : {}),
     ...(covers.length
       ? {
           under: `Under it: ${listed([
@@ -203,20 +220,35 @@ function plansBefore(p: Project, r: Request): PlanPane["before"] {
     out.push({ said: `${whyEnded(p, last)} after the last plan, so this one takes its place.` });
   return out;
 }
-/** Whose words an item is in: "SY-12, as Builder changed it". */
-function wroteWords(p: Project, item: Item): NonNullable<PlanPane["wrote"]> {
-  let first: string | undefined;
+/**
+ * Whose words an item is in: "SY-12, as you wrote it", or "as Builder changed it" when an agent
+ * was the last. When the owner was, but some of what shows is an agent's, it names them both.
+ */
+function wroteWords(p: Project, item: Item): PlanPane["wrote"] {
+  /** Everyone who had a hand in the words, by name. The owner has none here. */
+  const all = new Set<string | undefined>();
   let last: string | undefined;
-  let own = true;
+  let title: string | undefined;
+  let description: string | undefined;
   for (const { by, was, is } of writesTo(p, item.id)) {
     if (!reworded(was, is)) continue;
-    const yours = by.actor !== "Agent";
-    if (was?.description !== is.description) own = yours;
-    last = yours ? "you" : (by.agent ?? "an agent");
-    first ??= last;
+    last = by.actor === "Agent" ? (by.agent ?? "an agent") : undefined;
+    all.add(last);
+    if (was?.title !== is.title) title = last;
+    if (was?.description !== is.description) description = last;
   }
-  const how = first === last ? "wrote" : "changed";
-  return { said: `${nameOf(p, item.id)}, as ${last ?? "you"} ${how} it`, own };
+  const bare = drawsNothing(item.description);
+  // Whoever took the description away was the last to change what shows.
+  const shows = new Set([bare ? last : description, title]);
+  if (bare && shows.size === 1 && shows.has(undefined)) return undefined;
+  const both = shows.size > 1 && (last === undefined || !shows.has(undefined));
+  const who = both
+    ? listed([...(shows.has(undefined) ? ["you"] : []), ...[...shows].flatMap((one) => one ?? [])])
+    : (last ?? "you");
+  return {
+    said: `${nameOf(p, item.id)}, as ${who} ${both || all.size < 2 ? "wrote" : "changed"} it`,
+    own: description === undefined,
+  };
 }
 
 /** What the owner said about a plan, while it can still be undone. */

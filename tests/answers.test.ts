@@ -355,6 +355,13 @@ test("another window's answer to a plan is taken for this one's only when it say
       expect(d.words(plan)?.text).toBe(
         `You had answered this plan already, so your answer wasn't saved.${kept}`,
       );
+    if (kept === undefined || d.request(plan).resolution?.choice !== 1) continue;
+    // A note of theirs isn't in the next plan, so the line leads to where it is.
+    const next = d.plan(r.on, "Trim it by hand");
+    d.look();
+    expect(d.words(plan)?.open).toEqual(
+      kept ? { request: plan, label: "Open" } : { request: next, label: "Open the new plan" },
+    );
   }
 });
 

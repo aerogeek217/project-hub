@@ -77,11 +77,11 @@ export class LevelsDesk extends WholeCheckDesk {
       "Builder",
     );
   }
-  /** Coordinator gives some work another title. */
-  reword(id: string, title: string, minutes = 1) {
+  /** An agent gives some work another title. */
+  reword(id: string, title: string, minutes = 1, agent = "Coordinator") {
     const found = workspace(this.p).items.get(id);
     if (!found) throw Error("No such work");
-    this.act({ type: "edit", id, fields: { ...fieldsOf(found), title } }, minutes, "Coordinator");
+    this.act({ type: "edit", id, fields: { ...fieldsOf(found), title } }, minutes, agent);
   }
   /** Sound with three pieces that wait for the owner and one an agent closed, and Power with none. */
   levels() {

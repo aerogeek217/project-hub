@@ -550,33 +550,6 @@ test("only the owner opening a check makes Hub ask GitHub, never an agent sendin
   await expect.poll(read).toEqual([first, second, third]);
 });
 
-test("a check that agents' writes push aside and bring back is not opened again (B67)", async ({
-  page,
-}) => {
-  const { one, id: first, projects } = await check("First");
-  // One that has waited longer turns up above it, and then goes.
-  one.state.now -= 60 * minute;
-  const older = one.file("Older");
-  one.deliver(older, "Tested");
-  const stages = [...projects, one.state.p];
-  one.pass(older);
-  stages.push(one.state.p);
-  await openDesktop(page, stages, { status: on([row(41)]) });
-  // Opened from the palette nothing is picked, and the first row shows.
-  await openRequests(page);
-  await page.clock.runFor(500);
-  const read = async () => (await reads(page)).map((r) => r.itemIds?.[0]);
-  await expect.poll(read).toEqual([first]);
-  const title = details(page).getByRole("heading", { level: 2 });
-  for (const shown of ["Older", "First"]) {
-    await page.evaluate(() => (window as unknown as Stub).write());
-    await page.clock.runFor(10_000);
-    await expect(title).toContainText(shown);
-    await page.clock.runFor(1000);
-  }
-  expect(await read()).toEqual([first]);
-});
-
 /** An empty Requests page, to which an agent then sends a check. */
 async function agentSends(page: Page, more: Partial<Github> = {}) {
   const { one, id, projects } = await check("First");
@@ -690,44 +663,35 @@ test("the keys for a row, and a tab pressed to move on, are the owner's doing (B
   expect(await read()).toEqual([first, second]);
 });
 
-/** Scrolls, and waits until the page has seen it: the browser says it's done a frame or more before. */
-async function wheel(page: Page) {
-  const seen = await page.evaluateHandle(() => {
-    const state = { wheel: false };
-    window.addEventListener("wheel", () => (state.wheel = true), { once: true, passive: true });
-    return state;
-  });
-  await page.mouse.wheel(0, 40);
-  await expect.poll(() => seen.evaluate((state) => state.wheel)).toBe(true);
-}
-
 test("what the owner is looking at stays, though they picked nothing (B67)", async ({ page }) => {
-  const { one, projects } = await check("First");
+  const { one, id: first, projects } = await check("First");
+  // One that has waited longer turns up above it, and then goes.
   one.state.now -= 60 * minute;
-  one.deliver(one.file("Older"), "Tested");
-  const title = details(page).getByRole("heading", { level: 2 });
+  const older = one.file("Older");
+  one.deliver(older, "Tested");
+  const stages = [...projects, one.state.p];
+  one.pass(older);
+  stages.push(one.state.p);
+  const rows = inbox(page).locator(".inbox-row");
   const more = details(page).getByRole("button", { name: "More about pull request 41" });
-  for (const [how, look] of [
-    ["focus", () => more.focus()],
-    ["open", () => more.click()],
-    // On text, which takes no focus.
-    ["click", () => details(page).getByText("Where to get it").click()],
-    ["wheel", () => wheel(page)],
-    ["key", () => page.keyboard.press("PageDown")],
-  ] as const) {
-    await openDesktop(page, [...projects, one.state.p], { status: on([row(41)]) });
+  for (const opened of ["false", "true"]) {
+    await openDesktop(page, stages, { status: on([row(41)]) });
+    // Opened from the palette nothing is picked, and the first row shows.
     await openRequests(page);
     await page.clock.runFor(1000);
-    await expect(title).toContainText("First");
-    await look();
-    // One that has waited longer turns up above it.
-    await page.evaluate(() => (window as unknown as Stub).write());
-    await page.clock.runFor(10_000);
-    await expect(inbox(page).locator(".inbox-row").first()).toContainText("Older");
-    await expect(title, how).toContainText("First");
-    // The very same pane: what was open in it, such as a picture, is open still.
-    await expect(more).toHaveAttribute("aria-expanded", how === "open" ? "true" : "false");
-    expect((await reads(page)).length, how).toBe(1);
+    if (opened === "true") await more.click();
+    for (const top of ["Older", "First"]) {
+      await page.evaluate(() => (window as unknown as Stub).write());
+      await page.clock.runFor(10_000);
+      await expect(rows.first()).toContainText(top);
+      await expect(details(page).getByRole("heading", { level: 2 })).toContainText("First");
+      await expect(rows.filter({ hasText: "First" })).toHaveAttribute("aria-current", "true");
+      // The very same pane: what was open in it, such as a picture, is open still.
+      await expect(more).toHaveAttribute("aria-expanded", opened);
+      await page.clock.runFor(1000);
+    }
+    // It was opened once, so GitHub was asked once.
+    expect((await reads(page)).map((r) => r.itemIds?.[0])).toEqual([first]);
   }
 });
 

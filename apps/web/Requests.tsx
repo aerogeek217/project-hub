@@ -20,6 +20,7 @@ import {
   dismissAction,
   failAction,
   followUpLines,
+  goesAlong,
   nextLabel,
   passAction,
   titleMax,
@@ -218,6 +219,19 @@ export function useGive(p: Project, check: Check) {
 export const once = (e: MouseEvent) => {
   if (e.detail > 1) e.preventDefault();
 };
+/**
+ * A form opens and closes under the pointer, so the second click of a double-click does neither.
+ * Its press lands on whatever the first one brought there, in the form or below it, and would
+ * take the focus from the field that opened. So it moves the focus only within that field.
+ */
+export const onePress = (act: () => void) => (e: MouseEvent) => {
+  if (e.detail > 1) return;
+  const second = (next: globalThis.MouseEvent) => {
+    if (next.detail > 1 && next.target !== document.activeElement) next.preventDefault();
+  };
+  addEventListener("mousedown", second, { capture: true, once: true });
+  act();
+};
 export const saving = <p className="req-saving">Your answer is being saved.</p>;
 /** Focus follows a form: its first field as it opens, and the button that opened it on Cancel. */
 export function useOpened(open: boolean) {
@@ -356,7 +370,7 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
                 <button type="submit" className="primary" onClick={once}>
                   Dismiss question
                 </button>
-                <button type="button" onClick={() => update({ form: undefined })}>
+                <button type="button" onClick={onePress(() => update({ form: undefined }))}>
                   Cancel
                 </button>
               </div>
@@ -381,7 +395,7 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
                   className="soft"
                   data-refuse
                   ref={dismissal.opener}
-                  onClick={() => update({ form: "dismiss" })}
+                  onClick={onePress(() => update({ form: "dismiss" }))}
                 >
                   Dismiss…
                 </button>
@@ -839,7 +853,7 @@ export function VerifyAnswer({
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
   const worker = item.worker?.name;
   const cancel = (
-    <button type="button" onClick={() => update({ form: undefined })}>
+    <button type="button" onClick={onePress(() => update({ form: undefined }))}>
       Cancel
     </button>
   );
@@ -960,9 +974,9 @@ export function VerifyAnswer({
             disabled={!!item.hold}
             {...wait}
             ref={ups.opener}
-            onClick={() => {
+            onClick={onePress(() => {
               if (!news) update({ form: "followUps" });
-            }}
+            })}
           >
             Pass with follow-ups…
           </button>
@@ -971,7 +985,7 @@ export function VerifyAnswer({
             className="soft"
             data-refuse
             ref={wrong.opener}
-            onClick={() => update({ form: "fail" })}
+            onClick={onePress(() => update({ form: "fail" }))}
           >
             Fail…
           </button>
@@ -1053,6 +1067,8 @@ export function EndedPane({
   const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r, false, now);
   const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
   const kept = keptWords(draft ?? {});
+  // It is in the new one too, or it stands here to read and copy.
+  const along = !!next && (!!whole || goesAlong(r));
   const state = answers.of(r.id)?.state;
   // Settled by the owner's own answer, perhaps: the window finds out in a moment.
   const under = state === "waiting" || state === "sending";
@@ -1079,10 +1095,10 @@ export function EndedPane({
       ) : (
         <p className="req-stopped">
           <Said text={text} />
-          {kept && next ? " Your note is kept." : ""}
+          {kept && along ? " Your note is kept." : ""}
         </p>
       )}
-      {under ? null : next ? (
+      {!under && next && (
         <div className="actions">
           <button
             type="button"
@@ -1092,12 +1108,11 @@ export function EndedPane({
             {nextLabel(r)}
           </button>
         </div>
-      ) : (
-        kept && (
-          <Section title="Your note">
-            <CopyText text={kept} label="your note" />
-          </Section>
-        )
+      )}
+      {!under && kept && !along && (
+        <Section title="Your note">
+          <CopyText text={kept} label="your note" />
+        </Section>
       )}
       <Open label={key ?? item?.title ?? "the work"} open={open} />
     </div>

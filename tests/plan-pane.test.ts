@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
-import { carriedFrom, wentWords } from "../packages/core/answers";
+import { carriedFrom, goesAlong, wentWords } from "../packages/core/answers";
 import { ownerRows } from "../packages/core/attention";
 import { entryWords, settledWords, wholeText } from "../packages/core/checks";
 import { Drafts, keptWords } from "../packages/core/drafts";
@@ -86,7 +86,7 @@ test("a plan's pane says who wants to start on what, and what a go-ahead also co
   const { b, id, read, send, part, go, starts, pane } = planning();
   const early = part("Cut it");
   part("Started", { stage: "Doing" });
-  // An agent's own step needs no plan, and nobody starts on what the owner hasn't taken in.
+  // An agent's own step goes by the work it is for, and nobody starts on what the owner hasn't taken in.
   part("Measure it", {}, asBuilder);
   const idea = { kind: "Subtask", title: "Polish it", parent: id };
   b.act({ type: "create", fields: idea, suggest: true } as WorkInput, asBuilder);
@@ -209,7 +209,7 @@ test("a plan says what else keeps the work from starting, and so does the line o
   expect(other.starts(sub)).toBe(false);
 });
 
-test("the work is said to be in the words of whoever wrote it last (B63)", () => {
+test("the work is said to be in the words of everyone who wrote what shows (B63)", () => {
   const { b, id, send, part, pane } = planning();
   const wrote = (request: string) => pane(request).wrote;
   // An agent's title leaves the description the owner's.
@@ -222,8 +222,11 @@ test("the work is said to be in the words of whoever wrote it last (B63)", () =>
   expect(wrote(request)).toEqual({ said: "PS-1, as Coordinator changed it", own: false });
   b.move(id, { priority: "High" });
   expect(wrote(request)?.own).toBe(false);
+  // The title is the agent's still, and once that is the owner's too they have changed it all.
   b.move(id, { description: "It drifts." });
-  expect(wrote(request)).toEqual({ said: "PS-1, as you wrote it", own: true });
+  expect(wrote(request)).toEqual({ said: "PS-1, as you and Coordinator wrote it", own: true });
+  b.move(id, { title: "Trim the oscillator" });
+  expect(wrote(request)).toEqual({ said: "PS-1, as you changed it", own: true });
   b.move(id, { description: " " });
   expect(wrote(request)).toBeUndefined();
   const theirs = b.act(
@@ -231,7 +234,27 @@ test("the work is said to be in the words of whoever wrote it last (B63)", () =>
     asBuilder,
   );
   b.act({ type: "accept", id: theirs });
-  expect(wrote(send(theirs))).toEqual({ said: "PS-2, as Builder wrote it", own: false });
+  const filed = send(theirs);
+  expect(wrote(filed)).toEqual({ said: "PS-2, as Builder wrote it", own: false });
+  // The owner puts right a title over an agent's description, which isn't theirs for that.
+  b.move(theirs, { title: "Fit a jack" });
+  expect(wrote(filed)).toEqual({ said: "PS-2, as you and Builder wrote it", own: false });
+  b.move(theirs, { title: "Fit the jack." }, asCoordinator);
+  expect(wrote(send(theirs))?.said).toBe("PS-2, as Builder and Coordinator wrote it");
+  // Without a description the title is all there is to go by, and an agent's doesn't pass unsaid.
+  const plain = b.act(issue("Paint it"));
+  expect(wrote(send(plain))).toBeUndefined();
+  b.move(plain, { title: "Paint it and drop the filter" }, asBuilder);
+  expect(wrote(send(plain))?.said).toBe("PS-3, as Builder changed it");
+  // So does one that took the description away.
+  const cleared = b.act(issue("Sand it", { description: "By hand." }));
+  b.move(cleared, { description: "" }, asBuilder);
+  expect(wrote(send(cleared))?.said).toBe("PS-4, as Builder changed it");
+  // Nothing shows of one that only filed it, once the title is the owner's.
+  const short = b.act(issue("Bend it", {}, { suggest: true }), asBuilder);
+  b.act({ type: "accept", id: short });
+  b.move(short, { title: "Bend the plate" });
+  expect(wrote(send(short))).toBeUndefined();
   // In a project with no keys the work goes by its title.
   const bare = planning("");
   expect(bare.pane(bare.send())).toMatchObject({ work: apart("Trim the oscillator") });
@@ -270,7 +293,7 @@ test("a plan says what became of the ones before it (B63)", () => {
 test("a settled plan says what became of it, on the work and in the activity (B63)", () => {
   type Play = (x: ReturnType<typeof planning>, request: string) => unknown;
   const go: Play = (x, request) => x.go(request);
-  const cases: [Play, string, string | undefined][] = [
+  const cases: [Play, string, string | undefined, waits?: true][] = [
     [go, "You said go ahead.", "Go ahead"],
     [(x, request) => x.no(request), "You turned this plan down.", "Not like this"],
     [
@@ -338,6 +361,36 @@ test("a settled plan says what became of it, on the work and in the activity (B6
       "You said go ahead, but Coordinator has changed PS-1 since.",
       undefined,
     ],
+    // What the work was waiting for is part of what they read, if an agent takes that away.
+    [
+      ({ b, id }) => b.move(id, { dependencies: [] }, asCoordinator),
+      "Coordinator changed what PS-1 waits for after this plan was sent, so it no longer counts.",
+      undefined,
+      true,
+    ],
+    [
+      (x, request) => {
+        go(x, request);
+        x.b.move(x.id, { dependencies: [] }, asCoordinator);
+      },
+      "You said go ahead, but Coordinator has changed what PS-1 waits for since.",
+      undefined,
+      true,
+    ],
+    // Something an agent added after the answer was never part of it, and the owner knows what they do.
+    [
+      (x, request) => {
+        go(x, request);
+        const { dependencies } = x.b.item(x.id);
+        const more = x.b.act(issue("Print the case"));
+        x.b.move(x.id, { dependencies: [...dependencies, more] }, asCoordinator);
+        x.b.move(x.id, { dependencies }, asCoordinator);
+        x.b.move(x.id, { dependencies: [] });
+      },
+      "You said go ahead.",
+      undefined,
+      true,
+    ],
     // The owner's own changes don't end it, and a start makes good on it.
     [
       (x, request) => {
@@ -358,10 +411,11 @@ test("a settled plan says what became of it, on the work and in the activity (B6
       undefined,
     ],
   ];
-  for (const [play, words, entry] of cases) {
+  for (const [play, words, entry, waits] of cases) {
     const x = planning();
     // An agent's change before the plan was sent is part of what they read.
     x.b.move(x.id, { description: "It drifts by two cents." }, asCoordinator);
+    if (waits) x.b.move(x.id, { dependencies: [x.b.act(issue("Order parts"))] });
     const request = x.send();
     const { p: before } = x.b.state;
     expect(planSettled(before, x.read(request))).toBeUndefined();
@@ -465,8 +519,10 @@ test("a note that was started on for one plan goes along to the next, and says s
   const other = b.act({ type: "ask", id, kind: "decide", decide: ask } as WorkInput, asBuilder);
   expect(drafts.of(b.state.p, check(other))).toEqual({});
   expect(carriedFrom(b.state.p, read(other), () => true)).toBeUndefined();
-  // What was sent with an answer isn't there for the next one.
+  // What they had written on one that was answered, here or in another window, stays with that.
+  expect([first, second].map((one) => goesAlong(read(one)))).toEqual([true, false]);
   no(second);
+  expect(goesAlong(read(second))).toBe(false);
   const third = send();
   expect(carriedFrom(b.state.p, read(third), () => true)).toBe(first);
   expect(carriedFrom(b.state.p, read(third), (one) => one === second)).toBeUndefined();

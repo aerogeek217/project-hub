@@ -464,6 +464,29 @@ test("a piece the owner is on stays when the last ones arrive, with a way to the
   await expect(pane(page).getByLabel(what)).toHaveValue("It hums");
 });
 
+for (const [width, height] of [
+  [1280, 900],
+  [360, 740],
+] as const)
+  test(`a double-click on Fail opens the note, with the focus in it, at ${width} pixels (B63)`, async ({
+    page,
+  }) => {
+    const d = await desk();
+    const quiet = d.need("Quiet when idle", { criteria: [{ text: "No hum at full gain" }] });
+    d.send(d.piece("Shield it", [quiet]), "Builder", -20, { changed: "The case is lined." });
+    await open(page, d, width, height);
+    await need(page, "Quiet when idle").click();
+    await button(pane(page), "Fail…").dblclick();
+    const note = pane(page).getByLabel(what);
+    await expect(note).toBeFocused();
+    await page.keyboard.type("It hums.");
+    await expect(note).toHaveValue("It hums.");
+    await button(pane(page), "Cancel").dblclick();
+    await expect(note).toHaveCount(0);
+    await expect(button(pane(page), "Pass")).toBeVisible();
+    expect(d.sent).toEqual([]);
+  });
+
 test("a new round while the owner is on the last one is said, and only their note is kept (B62)", async ({
   page,
 }) => {

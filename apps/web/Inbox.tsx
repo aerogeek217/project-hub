@@ -158,8 +158,6 @@ const checkOf = (row: Row | undefined) =>
 /** What a row is called. A plan is among the questions to decide, and says what it is (B63). */
 const labelOf = (row: Row) =>
   row.kind === "decide" && row.request && isPlan(row.request) ? "Plan" : kindLabel[row.kind];
-/** Keys that scroll the page. */
-const scrollKeys = new Set([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"]);
 /** One column, where the pane is below the list. */
 const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const kindLabel: Record<Row["kind"], string> = {
@@ -278,9 +276,8 @@ export function Inbox({
   ];
   // What came up in the pane last. It says whether what comes up next is the owner's doing.
   const up = useRef<{ row?: string | undefined; requests?: (string | undefined)[] }>({});
-  // One the owner has in front of them stays past its two weeks, for as long as it is: also the
-  // first one, which shows with none picked.
-  const onSpot = tab === "spots" ? (selected ?? up.current.row) : undefined;
+  // One the owner has in front of them stays past its two weeks, for as long as it is.
+  const onSpot = tab === "spots" ? selected : undefined;
   const picked = useMemo<SpotRow[]>(
     () =>
       spotChecks(projects, now, onSpot).map((r) => ({
@@ -370,32 +367,10 @@ export function Inbox({
   renew.current = false;
   // When the picked row has gone, the next one comes up with its own check and not with what was held.
   const pane = here && held.current?.id === here ? held.current : undefined;
+  // What shows is picked, also the first row when the owner picked none. They may be reading it
+  // without touching anything, and an agent's write must not put another under their hands.
   useEffect(() => {
-    if (selected && here && here !== selected) select(here);
-  }, [selected, here]);
-  // With nothing picked the first row shows, and a write could put another there. Once the owner
-  // is on what shows, by focus, a click or scrolling, it is picked, and stays.
-  useEffect(() => {
-    if (selected || !here) return;
-    const hold = () => select(here);
-    const inPane = (e: Event) => {
-      if (detail.current?.contains(e.target as Node)) hold();
-    };
-    const byKey = (e: KeyboardEvent) => {
-      const typing = (e.target as Element).closest?.("input,textarea,select,button,dialog");
-      if (scrollKeys.has(e.key) && !typing) hold();
-    };
-    const listen = [
-      ["focusin", inPane],
-      ["pointerdown", inPane],
-      ["wheel", hold],
-      ["touchmove", hold],
-      ["keydown", byKey],
-    ] as [string, EventListener][];
-    for (const [type, act] of listen) window.addEventListener(type, act, { passive: true });
-    return () => {
-      for (const [type, act] of listen) window.removeEventListener(type, act);
-    };
+    if (here && here !== selected) select(here);
   }, [selected, here]);
   // What comes up because of the owner is theirs. What was up before says whether it was, also
   // while its pane still says that it ended, until the reply to the owner's answer is here.
@@ -673,10 +648,7 @@ export function Inbox({
                     onFocus={() => {
                       // Focus on the row that shows already can be Hub's, or the window's when it
                       // comes back to the front. A click or a key on it says that the owner is there.
-                      if (row === current) {
-                        if (!selected) select(row.id);
-                        return;
-                      }
+                      if (row === current) return;
                       select(row.id);
                       setMine(row.id);
                     }}

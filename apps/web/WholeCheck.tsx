@@ -58,6 +58,7 @@ import {
   Meta,
   Open,
   once,
+  onePress,
   onlySpace,
   PartOfLines,
   PlainText,
@@ -545,7 +546,7 @@ export function WholeCheck({
                   >
                     {goes.size ? "Fail and send back" : "Fail and file a bug"}
                   </button>
-                  <button type="button" onClick={cancel}>
+                  <button type="button" onClick={onePress(cancel)}>
                     Cancel
                   </button>
                 </>
@@ -561,7 +562,7 @@ export function WholeCheck({
                   >
                     Pass and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
                   </button>
-                  <button type="button" onClick={cancel}>
+                  <button type="button" onClick={onePress(cancel)}>
                     Cancel
                   </button>
                 </>
@@ -583,11 +584,11 @@ export function WholeCheck({
                     data-place="add"
                     aria-disabled={!!stop}
                     aria-describedby={why(!!stop)}
-                    onClick={() => {
+                    onClick={onePress(() => {
                       if (stop) return;
                       update({ form: "followUps" });
                       goTo("ups");
-                    }}
+                    })}
                   >
                     Pass with follow-ups…
                   </button>
@@ -598,7 +599,7 @@ export function WholeCheck({
                     data-place="fail"
                     aria-disabled={stop === "any"}
                     aria-describedby={why(stop === "any")}
-                    onClick={openFail}
+                    onClick={onePress(openFail)}
                   >
                     Fail…
                   </button>
