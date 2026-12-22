@@ -167,6 +167,7 @@ export function Workspace({
         {tier(item) && <small className="agent-mark">{tier(item)}</small>}
         {item.suggestion === "open" && <em>Suggested · {item.creator?.name}</em>}
         {item.suggestion === "dismissed" && <em>Dismissed</em>}
+        {item.suggestion === "parked" && <em>Parked</em>}
         {sessionsOf(item.id).map((v) => (
           <small key={v.session.id} className={`session-chip${v.presence.needsYou ? " wait" : ""}`}>
             {v.harness} · {v.presence.text}

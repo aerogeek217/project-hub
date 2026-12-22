@@ -3,7 +3,7 @@ import type { decide, Resolution } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
 import { listed, type Request } from "./requests";
-import { perProject } from "./tiers";
+import { perProject, takenIn } from "./tiers";
 
 /**
  * Plans where the owner checks everything (B63, ADR 0044, "B63 notes"): how an agent means to
@@ -116,7 +116,7 @@ export const marks = perProject(marksIn);
 const isOver = (item: Item | undefined) =>
   item?.stage === "Done" || item?.suggestion === "dismissed";
 /** Whether a go-ahead for the work above would leave an item out. */
-const aside = (item: Item | undefined) => isOver(item) || item?.suggestion === "open";
+const aside = (item: Item | undefined) => !!item && (item.stage === "Done" || !takenIn(item));
 /**
  * What an item no longer waits for after a write though it isn't Done: taken off the list, or
  * named as something the item only retests, which lets it start sooner. `items` is before it.

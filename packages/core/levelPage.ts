@@ -29,7 +29,7 @@ import {
 } from "./requests";
 import { lastPieceOf, requirementKey, requirements } from "./requirements";
 import type { Sends } from "./sends";
-import { agentTasks } from "./tiers";
+import { agentTasks, takenIn } from "./tiers";
 import { workspace } from "./work";
 
 /**
@@ -91,10 +91,7 @@ export const applying = ({ own }: Chosen, standard: ReviewSetting | undefined): 
   own ?? standard?.level ?? "checkpoints";
 
 /** What an area can have its own level for: a top-level epic the owner has taken in, as in `levelWrong`. */
-const isArea = (item: Item | undefined) =>
-  item?.kind === "Epic" &&
-  !item.parent &&
-  (item.suggestion === undefined || item.suggestion === "accepted");
+const isArea = (item: Item | undefined) => item?.kind === "Epic" && !item.parent && takenIn(item);
 /**
  * Someone else's text for inside a sentence, such as an area's title. Two characters set it apart,
  * as `bdi` does on a page, so one written from right to left never turns the words around it. Any
@@ -404,8 +401,7 @@ export function itemLine(
   items: Map<string, Item>,
   standard: ReviewSetting | undefined,
 ) {
-  const planned = item.suggestion === undefined || item.suggestion === "accepted";
-  if ((item.kind !== "Issue" && item.kind !== "Subtask") || !planned) return undefined;
+  if ((item.kind !== "Issue" && item.kind !== "Subtask") || !takenIn(item)) return undefined;
   if (item.stage === "Done" || item.ownerCheck || agentTasks(p).has(item.id)) return undefined;
   if (item.hold) return "Nobody can finish this while it's on hold.";
   const last = lastPieceOf(p, item.id).map((view) => requirementKey(p, view));

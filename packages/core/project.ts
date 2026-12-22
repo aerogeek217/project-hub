@@ -14,6 +14,7 @@ import type { SessionHold } from "./harness";
 import { moving, stateWords } from "./now";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts, isTop, type Rollup, rollUp, shownUnder, tasksOf } from "./rollup";
+import { takenIn } from "./tiers";
 import { blockedBy } from "./work";
 
 /**
@@ -240,7 +241,7 @@ export function ownerTasksOf(p: Project, item: Item) {
     const next = stack.pop();
     if (!next || seen.has(next.id)) continue;
     seen.add(next.id);
-    if (counted(next) && !agent.has(next.id) && next.suggestion !== "open") out.push(next);
+    if (counted(next) && !agent.has(next.id) && takenIn(next)) out.push(next);
     stack.push(...[...(children.get(next.id) ?? [])].reverse());
   }
   return out;

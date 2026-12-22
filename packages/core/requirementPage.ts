@@ -24,7 +24,7 @@ import {
 } from "./requirements";
 import { facts, isTop } from "./rollup";
 import type { Write } from "./sends";
-import { perProject } from "./tiers";
+import { perProject, takenIn } from "./tiers";
 import { workspace } from "./work";
 
 /**
@@ -312,7 +312,9 @@ export function linkedRows(
         ? "In Triage"
         : item.suggestion === "dismissed"
           ? "Dismissed"
-          : stageText(item, items, held.get(id), task);
+          : item.suggestion === "parked"
+            ? "Parked"
+            : stageText(item, items, held.get(id), task);
     return [
       {
         item,
@@ -346,7 +348,7 @@ export function linkFinds(p: Project, view: RequirementView, query: string): Ite
   const had = new Set([...view.work, ...view.others]);
   const fits = [...items.values()].filter((item) => {
     if (item.kind !== "Issue" && item.kind !== "Subtask") return false;
-    if (item.suggestion === "open" || item.suggestion === "dismissed") return false;
+    if (!takenIn(item)) return false;
     if (agent.has(item.id) || had.has(item.id)) return false;
     const text = `${keys.get(item.id) ?? ""} ${item.title}`.toLowerCase();
     return words.every((word) => text.includes(word));

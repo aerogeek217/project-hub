@@ -41,7 +41,16 @@ import {
   sessionsCount,
   unanswered,
 } from "./requests";
-import { agentMade, agentTasks, madeIn, ownerOf, perProject, taskAmong } from "./tiers";
+import {
+  agentMade,
+  agentTasks,
+  madeIn,
+  ownerOf,
+  perProject,
+  takenIn,
+  taskAmong,
+  waitsInTriage,
+} from "./tiers";
 
 /**
  * How much the owner checks (H36, ADR 0044, "B63 notes"). A level is judged at
@@ -170,8 +179,7 @@ export function levelWrong(
   const had = capability === undefined ? own : areas.get(capability);
   if (capability !== undefined && level !== null) {
     const epic = items.get(capability);
-    const planned = epic?.suggestion === undefined || epic.suggestion === "accepted";
-    if (epic?.kind !== "Epic" || epic.parent || !planned) return levelWords.area;
+    if (epic?.kind !== "Epic" || epic.parent || !takenIn(epic)) return levelWords.area;
   }
   return (had?.level ?? null) === level ? levelWords.same : undefined;
 }
@@ -268,8 +276,6 @@ export function byHandWords(
 
 /** Work somebody has begun and nobody has finished. */
 const begun = ({ stage }: Item) => stage === "Doing" || stage === "Review";
-/** Neither waiting in the owner's triage nor put away. */
-const takenIn = ({ suggestion }: Item) => suggestion === undefined || suggestion === "accepted";
 /**
  * How it stands with the plan for an item, as agents read it: only for the owner's issues and
  * subtasks that are still To do where they check everything, and not for a bug a check found,
@@ -373,7 +379,7 @@ export function planWrong(
   if (!d.why || drawsNothing(d.why)) return planWords.empty;
   if (!takesPlans(on)) return planWords.kinds;
   if (levelFor(p, on, items, standard) !== "hands-on") return planWords.unasked;
-  if (!takenIn(on)) return levelWords[on.suggestion === "open" ? "triage" : "restore"];
+  if (!takenIn(on)) return levelWords[waitsInTriage(on) ? "triage" : "restore"];
   const key = itemKeys(p).get(on.id) ?? on.id;
   if (on.stage === "Done") return planWords.finished(key);
   const then = claimAfter(p, on, items, now);
@@ -470,9 +476,9 @@ function startWords(
   const key = itemKeys(p).get(item.id) ?? item.id.slice(0, 8);
   if (levelOf(p, item, items, standard).level !== "hands-on") {
     if (takenIn(item)) return planWords.movedIn(key);
-    return planWords[item.suggestion === "open" ? "findingIn" : "putAwayIn"](key);
+    return planWords[waitsInTriage(item) ? "findingIn" : "putAwayIn"](key);
   }
-  if (!takenIn(item)) return levelWords[item.suggestion === "open" ? "triage" : "restore"];
+  if (!takenIn(item)) return levelWords[waitsInTriage(item) ? "triage" : "restore"];
   // Approved as it is, it is what the same write changes that ends that.
   const why =
     item.stage === "Done"

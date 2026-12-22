@@ -51,7 +51,7 @@ import {
   wholeRequirement,
 } from "./requirementTools";
 import { facts, rollupOf, tasksOf } from "./rollup";
-import { agentTasks } from "./tiers";
+import { agentTasks, takenIn } from "./tiers";
 import {
   blockedBy,
   claimInHand,
@@ -351,12 +351,10 @@ function placing(p: Project, item: Item, numbers: Map<string, number>) {
     parent: item.parent ? formatKey(p.key, numbers.get(item.parent), item.parent) : null,
   };
 }
-/** Work a task may go under: an open issue or subtask the owner has not left in triage. */
+/** Work a task may go under: an open issue or subtask the owner has taken in. */
 function takesTasks(item: Item) {
   return (
-    (item.kind === "Issue" || item.kind === "Subtask") &&
-    item.stage !== "Done" &&
-    (item.suggestion === undefined || item.suggestion === "accepted")
+    (item.kind === "Issue" || item.kind === "Subtask") && item.stage !== "Done" && takenIn(item)
   );
 }
 /** What every write reply says of the item it touched: its key, the revision and its stage (B59). */
@@ -436,8 +434,9 @@ function readiness(
 }
 /**
  * Whether an agent could claim some work now and start on it, given its `readiness`. In Review
- * it can't be started: a claim would only take it back from its check. A claim can say itself
- * what it writes, so a list that is missing is nothing in its way (B72).
+ * it can't be started: a claim would only take it back from its check. Nor can what waits in
+ * triage, is parked or was put away (B64). A claim can say itself what it writes, so a list
+ * that is missing is nothing in its way (B72).
  */
 function canStart(
   p: Project,
@@ -448,7 +447,7 @@ function canStart(
 ) {
   if (item.stage !== "To do" && item.stage !== "Doing") return false;
   const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
-  if (held || unmet || hold || taken || closed || item.suggestion === "dismissed") return false;
+  if (held || unmet || hold || taken || closed || !takenIn(item)) return false;
   return !claimWaits(p, item, items, standard);
 }
 /** The time that keeps work on an item from starting or going on, or nothing (PH-4). */

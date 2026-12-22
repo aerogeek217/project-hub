@@ -4,7 +4,7 @@ import { itemKeys } from "./keys";
 import { levelFor, planOn } from "./levels";
 import { changed, goAheadIn, isPlan, marks, planAsk, planChoice, takesPlans } from "./plans";
 import { type Author, drawsNothing, listed, quoted, type Request, requests } from "./requests";
-import { isAgentTask } from "./tiers";
+import { isAgentTask, takenIn } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -45,7 +45,7 @@ export function planCovers(p: Project, r: Request): Item[] {
     // Neither an agent's own step, which goes by the work it is for, also one that comes later,
     // nor what the owner hasn't taken in.
     if (isAgentTask(p, item)) return false;
-    if (item.suggestion === "open" || item.suggestion === "dismissed") return false;
+    if (!takenIn(item)) return false;
     const { state, on } = goAheadIn(then, item, items);
     return state === "approved" && on === r.on;
   });

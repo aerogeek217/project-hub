@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
 import { listed, waitsForCoordinator } from "./requests";
-import { agentTasks, ownerOf } from "./tiers";
+import { agentTasks, ownerOf, takenIn, waitsInTriage } from "./tiers";
 import { blockedBy, returned, workspace } from "./work";
 
 /** Area key for items with no epic ancestor. */
@@ -59,8 +59,8 @@ export function counted(item: Item) {
 
 /** Ideas are uncommitted To do items in the Later lane (ADR 0027). */
 export function bucket(item: Item): Bucket {
-  // An agent idea is not planned until the owner accepts it, whatever its lane.
-  if (item.suggestion === "open") return "ideas";
+  // What nobody has taken in is not planned, whatever its lane: it waits in triage or is parked.
+  if (!takenIn(item)) return "ideas";
   if (item.stage === "Done") return "done";
   if (item.stage === "Doing" || item.stage === "Review") return "inWork";
   return item.lane === "Later" ? "ideas" : "planned";
@@ -258,7 +258,8 @@ export function focus(
     }
     area.items.push(item);
     area.counts[bucket(item)]++;
-    if (blocked(item, items)) area.blocked++;
+    // Nobody may start what isn't taken in, so nothing holds it up. Portfolio counts it the same.
+    if (takenIn(item) && blocked(item, items)) area.blocked++;
   }
   const tasks = new Map<string, Item[]>();
   for (const task of all) {
@@ -283,8 +284,8 @@ export function focus(
   return {
     areas: list,
     nextUp,
-    ideas: work.filter((i) => bucket(i) === "ideas" && i.suggestion !== "open"),
-    suggestions: work.filter((i) => i.suggestion === "open"),
+    ideas: work.filter((i) => bucket(i) === "ideas" && !waitsInTriage(i)),
+    suggestions: work.filter(waitsInTriage),
     dismissed: [...items.values()].filter((i) => i.suggestion === "dismissed").length,
     done: work.filter((i) => i.stage === "Done").length,
     total: work.length,

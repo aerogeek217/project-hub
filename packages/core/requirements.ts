@@ -3,7 +3,7 @@ import { drawsNothing } from "../contracts/requests";
 import type { Requirement, RequirementEvent } from "../contracts/requirements";
 import type { Item } from "../contracts/work";
 import { prefixesOf } from "./keys";
-import { agentMade, madeIn, perProject, taskAmong } from "./tiers";
+import { agentMade, madeIn, perProject, takenIn, taskAmong } from "./tiers";
 
 /**
  * Requirements (ADR 0044, B62), read from the work history: the records, the
@@ -48,7 +48,7 @@ export type RequirementView = {
   status: RequirementStatus;
   /** Linked work that counts, by item ID, oldest first. */
   work: string[];
-  /** Linked work that doesn't: open or dismissed suggestions, and agents' tasks. */
+  /** Linked work that doesn't: what is in triage, parked or put away, and agents' tasks. */
   others: string[];
   /** The work among both that is in play only through an agent, which linked, restored or reopened it. */
   byAgent: string[];
@@ -76,11 +76,7 @@ export type RequirementView = {
 
 /** Whether linked work counts: the owner's issues and subtasks, once they are planned. `task` is an agent's. */
 function counts(item: Item, task: boolean) {
-  return (
-    (item.kind === "Issue" || item.kind === "Subtask") &&
-    !task &&
-    (item.suggestion === undefined || item.suggestion === "accepted")
-  );
+  return (item.kind === "Issue" || item.kind === "Subtask") && !task && takenIn(item);
 }
 /** A requirement's text, to tell a change of it from any other. The order of its criteria is none of it. */
 const textOf = ({ title, statement, criteria }: Requirement) =>

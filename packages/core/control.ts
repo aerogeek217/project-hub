@@ -15,7 +15,7 @@ import { levelFor, levelOf, partDelegated, planOn } from "./levels";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
-import { agentTasks, ownerOf } from "./tiers";
+import { agentTasks, ownerOf, takenIn } from "./tiers";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { localTime, projectSessions } from "./workSession";
 
@@ -60,7 +60,7 @@ export function readyToDispatch(
         (i) =>
           counted(i) &&
           !agent.has(i.id) &&
-          i.suggestion !== "open" &&
+          takenIn(i) &&
           i.stage === "To do" &&
           (i.lane === "Now" || i.lane === "Next") &&
           !i.worker &&

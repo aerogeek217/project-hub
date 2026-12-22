@@ -374,7 +374,7 @@ What agents report and suggest waits in triage until it is accepted (H37, H18, B
 This part describes the whole of B64. What is live, and what isn't yet:
 
 - **Live, step 1:** only the room in storage. The history, the backups and a restore can hold a parked item, where a merged one went, what an agent advised, and which pictures came with a bug. Nothing writes any of it yet, so nothing behaves differently.
-- **Not built yet, step 2a:** a parked item counts as planned nowhere, and what waits in triage stops counting as open work.
+- **Live, step 2a:** a parked item counts as planned nowhere, and stays where it can be seen and found. What waits in triage no longer counts as open work, and a closing handoff doesn't offer it as something to go on with.
 - **Not built yet, step 2b:** all the rules below. Until then the old ones hold, and so does what other parts of this document say about accepting a finding. In Hands-on only the owner accepts or dismisses an entry. Elsewhere an agent with full access can accept or dismiss any entry, its own included, and doesn't have to say why. It can also bring back what the owner dismissed, as planned work. It can't accept or bring back anything that is linked to a requirement, though it can dismiss a linked entry. Any agent that can write can start work on an entry that nobody has accepted.
 - **Not built yet, step 3:** the owner's pictures (see Evaluation images).
 - **Not built yet, step 4:** the `triage` tool, and what agents are told about all this.

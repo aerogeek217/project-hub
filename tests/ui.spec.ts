@@ -4134,7 +4134,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(detail).toBeVisible();
   // Open in All work, then Back returns to the chosen chip's detail.
   await detail.getByRole("button", { name: "Open in All work" }).click();
-  await expect(d.getByRole("link", { name: "All work (8 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4176,7 +4176,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const links = d.getByRole("navigation", { name: "More about this project" });
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
-    "All work (8 open)",
+    "All work (7 open)",
     "Discussions",
     "History",
     "Details and locations",
@@ -4267,7 +4267,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
 
   // All work on the project: the issue carries the roll-up and its owner subtask shows; the task does not.
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (8 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4362,7 +4362,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   expect(await d.getByRole("region", { name: "Up next" }).textContent()).toBe(upNext);
   expect(await map.locator(".section-head").textContent()).toBe(areas);
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (8 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
