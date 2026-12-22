@@ -153,13 +153,15 @@ export const workResult = z.discriminatedUnion("ok", [
       // Another work session is open; this one has ended (PH-2).
       "open",
       "over",
+      // The work session this item is timed in is paused (PH-4).
+      "sessionPaused",
       "conflict",
       "cycle",
       // Not yours to answer or close; too many open requests (B60).
       "forbidden",
       "limited",
     ]),
-    /** Why, in plain words, for `forbidden`, `limited` and a work session (B60, PH-2). */
+    /** Why, in plain words, for `forbidden`, `limited`, a work session and its time (B60, PH-2, PH-4). */
     why: z.string().min(1).max(500).optional(),
   }),
 ]);

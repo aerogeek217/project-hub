@@ -14,14 +14,14 @@ Accepted for B76 (PH-2). Sessions are stored, and agents can read them. The app 
 - **An extension names both deadlines.** `extension` gives the effect to show before the owner confirms: the old and new deadline, the time added, and what is left before and after. The write carries the deadline the owner saw as `was`. If it has changed since, the write is refused as `mismatch`. An extension only adds time.
 - **The deadline writes nothing.** Whether a session is over is worked out from the clock, so it is over even if Hub was closed or the session was paused. At the deadline itself it is over. After that it cannot be paused, resumed, extended or finished: the owner starts a new one.
 - **The first window is kept.** `original` holds the deadline first set and whether it came from a duration or a finish time. Each history entry holds the whole session as it then stood.
-- **Only the owner changes a session.** Every action from an agent is refused as `owner`, with full access or without. Time is the owner's to give. Letting the named coordinator pause or finish is left to PH-4.
+- **Only the owner changes a session.** Every action from an agent is refused as `owner`, with full access or without. Time is the owner's to give. ADR 0055 keeps it so for the named coordinator too.
 - **A session grants nothing else.** It gives no right to merge, close, push, publish or wake a client.
 
 - **Sessions are entries in the project's history.** They are written through the same path as other work, by the action `session`. So a stale revision is refused, a request sent twice writes once, and a repeated start does not begin a later window. The entry holds the whole session, and items are untouched.
 - **Agents read it as `workSession`.** `list` and `inspect` give the latest session, and the history read gives each change. Once a session has ended only its window and state are left, so an agent that reads late can tell time that is over from work nobody timed. The tools level goes from 6 to 7. `workSession` is a name of its own because `session` already means an agent's own session in those replies.
 - **Refusals say why.** `open`, `over`, `mismatch`, `forbidden` and `invalid` each carry a plain reason.
 
-**Not built here.** PH-3 gives items timed assignments in a session (ADR 0054). PH-4 refuses work outside it: for now a claim is taken as before, also while a session is paused or over. PH-5 shows it in the app, with the effect of an extension before the owner confirms it (`extension` works that out) and turning a finish time the owner types into an instant. The context folder does not mention sessions, because it is written on a change and nothing changes when a deadline passes.
+**Not built here.** PH-3 gives items timed assignments in a session (ADR 0054). PH-4 refuses timed work outside it (ADR 0055). PH-5 shows it in the app, with the effect of an extension before the owner confirms it (`extension` works that out) and turning a finish time the owner types into an instant. The context folder does not mention sessions, because it is written on a change and nothing changes when a deadline passes.
 
 **Migration.** Schema 25, with no table change. The event is new, so the bump makes an older build refuse the catalog. A backup is taken first. To roll back, restore it with the matching build: sessions made since are lost with it.
 

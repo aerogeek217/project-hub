@@ -15,6 +15,7 @@ import {
   blockedBy,
   claimInHand,
   claimsAbove,
+  gateOf,
   heldAbove,
   holdBarring,
   type Reservation,
@@ -201,6 +202,7 @@ function readiness(
         }
       : {}),
     ...(hold ? { hold } : {}),
+    ...closedGate(p, item, items),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
     ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
@@ -211,6 +213,11 @@ function readiness(
     // The owner checks it themselves: no agent may close it (B60).
     ...(item.ownerCheck ? { ownerCheck: true } : {}),
   };
+}
+/** The time that keeps work on an item from starting or going on, or nothing (PH-4). */
+function closedGate(p: Project, item: Item | undefined, items = workspace(p).items) {
+  const gate = item && item.stage !== "Done" ? gateOf(p, item, items, new Date()) : null;
+  return gate ? { timeGate: gate } : {};
 }
 /** Who holds what, at most eight: the issue, its stage and worker, and the resource (B72). */
 function reservations(
@@ -427,6 +434,7 @@ function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
     blockedBy: unmet,
     hold,
     reservedBy: taken,
+    timeGate: closed,
   } = next ? readiness(p, next, items, itemNumbers(p), new Map()) : {};
   return {
     assignment: {
@@ -445,7 +453,7 @@ function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
               title: next.title,
               stage: next.stage,
               // Whether a claim on it could start now.
-              ready: next.stage === "To do" && !unmet && !hold && !taken,
+              ready: next.stage === "To do" && !unmet && !hold && !taken && !closed,
             },
           }
         : {}),
@@ -600,7 +608,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       const rows = queueFor(projects, creator.name, client, Date.now(), { write, full });
       const items = rows.map((row) => {
         const p = projects.find((one) => one.id === row.projectId);
-        return p ? { ...row, ...timing(p, workspace(p).items.get(row.id)) } : row;
+        const item = p && workspace(p).items.get(row.id);
+        return p ? { ...row, ...closedGate(p, item), ...timing(p, item) } : row;
       });
       return { ok: true, requestId, items };
     }
@@ -1068,6 +1077,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       requestId,
       ...written(result, id),
       claimedUntil: lease?.until ?? null,
+      // Why this write renewed nothing, when its time is over or paused (PH-4).
+      ...closedGate(result, workspace(result).items.get(id)),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
       ...(operation === "claim"
         ? wholeAssignment(result, workspace(result).items.get(id))
@@ -1102,6 +1113,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           }
         : {}),
       ...(error.hold ? { hold: error.hold } : {}),
+      ...(error.gate ? { timeGate: error.gate } : {}),
       ...(heldFor ? { request: { id: heldFor, kind: "decide", for: "owner" } } : {}),
       ...(error.conflicts && p && items && numbers
         ? { reservedBy: reservations(p, error.conflicts, items, numbers) }

@@ -9,7 +9,16 @@ import {
   type WorkInput,
   workFields,
 } from "../contracts/work";
-import { AssignmentError, assignmentWords, nextAssignment, startAssignment } from "./assignments";
+import {
+  AssignmentError,
+  assignmentWords,
+  gateWords,
+  lastHolder,
+  nextAssignment,
+  startAssignment,
+  type TimeGate,
+  timeGate,
+} from "./assignments";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
@@ -44,6 +53,8 @@ export class WorkError extends Error {
       // Another work session is open; this one has ended (PH-2).
       | "open"
       | "over"
+      // The owner paused the work session this item is timed in (PH-4).
+      | "sessionPaused"
       | "claimed"
       | "expired"
       | "invalid"
@@ -58,6 +69,8 @@ export class WorkError extends Error {
     public conflicts?: Reservation[],
     /** Why, in plain words, for `forbidden`, some `invalid` and every session refusal (B60, PH-2). */
     public why?: string,
+    /** When the item's time ends or ended, for `over` and `sessionPaused` on timed work (PH-4). */
+    public gate?: TimeGate,
   ) {
     super(reason);
   }
@@ -128,6 +141,17 @@ export function recheck(item: Item, items: Map<string, Item>) {
     const compared = dep?.stage === "Review" || (dep?.stage === "Done" && delivered !== null);
     return compared && delivered !== candidate ? [{ dependency, candidate, delivered }] : [];
   });
+}
+/**
+ * Whether time lets work on an item start or go on (PH-4). An agent's task goes
+ * by the owner's work it is a step of, as it has no assignment of its own.
+ */
+export function gateOf(p: Project, item: Item, items: Map<string, Item>, now: Date) {
+  return timeGate(p, ownerOf(item, items, agentTasks(p)), now);
+}
+function refuseTime(gate: TimeGate | null) {
+  if (gate)
+    throw new WorkError(gate.reason, undefined, undefined, undefined, gateWords(gate), gate);
 }
 function refuseBlocked(item: Item, items: Map<string, Item>) {
   const unmet = blockedBy(item, items);
@@ -518,6 +542,14 @@ function update(
       (parent?.kind === "Issue" || parent?.kind === "Subtask");
     if (agent !== undefined && !task && (item.stage === "Review" || item.stage === "Done"))
       throw refused("forbidden", why.fileDone);
+    // An agent's step filed as already under way is a start of the work above it (PH-4).
+    if (
+      agent !== undefined &&
+      task &&
+      parent &&
+      (item.stage === "Doing" || item.stage === "Review")
+    )
+      refuseTime(gateOf(p, parent, items, now));
     validate(item, items, required, share());
     return [{ type: a.type, item }];
   }
@@ -967,6 +999,9 @@ function update(
       // A release by hand lasts until the work is closed, shelved or started again.
       if (item.stage === "Done" || item.stage === "To do" || current.stage === "To do")
         delete item.unreserved;
+      // A start by hand meets the same gate as a claim. Marking it Done is no start (PH-4).
+      if (current.stage === "To do" && (item.stage === "Doing" || item.stage === "Review"))
+        refuseTime(gateOf(p, current, items, now));
       keepLiveScope(current, item, active, client);
       // Moved into Review by hand: nothing says what is delivered now, and what
       // an earlier review delivered may have changed since (B74).
@@ -991,6 +1026,7 @@ function update(
     case "claim": {
       if (active) throw new WorkError("claimed");
       if (item.stage === "Done") throw new WorkError("blocked");
+      refuseTime(gateOf(p, current, items, now));
       // Every claim is a start for whoever makes it, also on work already in
       // Doing whose lease lapsed or was released (B70).
       if (item.hold) throw new WorkError("held", undefined, item.hold);
@@ -1018,11 +1054,18 @@ function update(
       if (required && item.resources === undefined) throw new WorkError("unscoped");
       refuseReserved(item, items, share);
       // The first claim starts an assignment's time (PH-3).
-      if (item.assignment) item.assignment = startAssignment(p, item, now);
+      if (item.assignment) item.assignment = startAssignment(item.assignment, now);
       break;
     }
     default: {
       const above = current.parent ? items.get(current.parent) : undefined;
+      // With its time over or paused, work can be reported and let go of, and no
+      // claim is renewed. A worker whose claim ran out can't claim again, so while
+      // nobody else has the work it may still do the same without one (PH-4).
+      const gate = gateOf(p, current, items, now);
+      const late = !!gate && !active && lastHolder(p, current) === client;
+      if (late && own && above && claimsAbove(above, items, now).some((c) => c.client !== client))
+        throw new WorkError("claimed");
       // An agent's own task closes on review, from its own claim or, while nobody
       // holds the task, from the claim on the work above it (B59). This comes
       // before the rest of `review`: Done ends the claim, so `release` asks for
@@ -1043,7 +1086,8 @@ function update(
             !reportedOn(p, current.id).tasks.length &&
             !checks.length))
       ) {
-        const claim = active ?? (above ? coveringClaim(above, items, now) : null);
+        const claim =
+          active ?? (above ? coveringClaim(above, items, now) : null) ?? (late ? { client } : null);
         if (!claim) throw new WorkError("expired");
         if (claim.client !== client) throw new WorkError("claimed");
         // The claim in hand closes the task unless a hold sits below it (B70).
@@ -1059,7 +1103,7 @@ function update(
         closesItself = true;
         break;
       }
-      if (!active) {
+      if (!active && !late) {
         // A bug that goes to a check needs its own claim, not the one above it (B60).
         const covers =
           a.type === "review" &&
@@ -1068,14 +1112,15 @@ function update(
           coveringClaim(above, items, now)?.client === client;
         throw covers ? refused("expired", why.claimBug) : new WorkError("expired");
       }
-      if (active.client !== client) throw new WorkError("claimed");
+      if (active && active.client !== client) throw new WorkError("claimed");
       if (a.type === "handoff") {
         item.worker = a.worker;
         item.lease = null;
       }
       if (a.type === "release") item.lease = null;
-      if (a.type === "progress" || a.type === "review") {
-        item.lease = lease;
+      // After the cutoff, or in a pause, progress is a note and moves nothing (PH-4).
+      if (a.type === "review" || (a.type === "progress" && !gate)) {
+        if (!gate) item.lease = lease;
         delete item.stageId;
         item.stage = a.type === "review" ? "Review" : "Doing";
       }

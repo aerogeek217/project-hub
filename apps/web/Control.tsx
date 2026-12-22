@@ -50,6 +50,8 @@ const errors: Record<string, string> = {
   reserved: "Another item holds the files this one writes. Open it to see which.",
   unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
   expired: "The claim has expired. Try again.",
+  over: "This item's time has ended. Give it more time before starting it.",
+  sessionPaused: "This item belongs to a paused work session. Resume the session first.",
   forbidden: "Hub wouldn't accept this change. Nothing was saved.",
   limited: "Too many requests are open in this project. Nothing was saved.",
 };

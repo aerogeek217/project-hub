@@ -6,7 +6,8 @@ import { author, brief } from "./index";
 import { itemKeys } from "./keys";
 import { deliveredNow, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { agentTasks, ownerOf } from "./tiers";
-import { blockedBy, reservedBy, returned, sharing, workAbove, workspace } from "./work";
+import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
+import { localTime, projectSessions } from "./workSession";
 
 /** An edit replaces every field, so start from the item's own (ADR 0033). */
 export function fieldsOf(item: Item) {
@@ -25,10 +26,10 @@ const agentAssigned = (item: Item) => item.assignee?.kind === "Agent";
 export type Ready = { project: Project; item: Item; key?: string };
 /**
  * Items an agent could start now: the owner's work, To do in the Now or Next
- * lane, accepted, unblocked, not on hold, writing nothing another item
- * reserves, with no worker, no live claim and no agent assignee. Agent tasks
- * are never dispatched (B59). Projects follow their priority; items keep Next
- * up order within each project.
+ * lane, accepted, unblocked, not on hold, with time left if it is timed
+ * (PH-4), writing nothing another item reserves, with no worker, no live claim
+ * and no agent assignee. Agent tasks are never dispatched (B59). Projects
+ * follow their priority; items keep Next up order within each project.
  */
 export function readyToDispatch(
   projects: Project[],
@@ -56,6 +57,7 @@ export function readyToDispatch(
           !agentAssigned(i) &&
           !live(i, now) &&
           !i.hold &&
+          !gateOf(p, i, items, new Date(now)) &&
           !blockedBy(i, items).length &&
           !reservedBy(i, items, sharing(p, now)).length,
       )
@@ -101,6 +103,18 @@ export function refusalText(p: Project, id: string, reason: string, now = Date.n
     const other = first && items.get(first.id);
     if (!first || !other) return undefined;
     return `Another item in Doing or Review writes the same files: ${name(other)} (${other.stage}) holds ${quoted(first.resource)}, which ${name(item)} writes. Finish ${name(other)}, move it back to To do or release its reservation first.`;
+  }
+  if (reason === "over" || reason === "sessionPaused") {
+    // Read when the refusal is shown, so a session changed meanwhile has no words here.
+    const gate = gateOf(p, item, items, new Date(now));
+    const session = projectSessions(p).get(
+      ownerOf(item, items, agentTasks(p)).assignment?.session ?? "",
+    );
+    if (!gate || !session) return undefined;
+    if (gate.reason === "sessionPaused")
+      return `${name(item)} belongs to a work session you paused. Resume it before starting this work.`;
+    const { date, time, zone } = localTime(gate.cutoff, session.timeZone);
+    return `${name(item)} ran out of time on ${date} at ${time} (${zone}). Give it more time, or take its assignment away, before starting it.`;
   }
   return undefined;
 }

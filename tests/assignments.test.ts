@@ -2,110 +2,17 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { summary } from "../apps/web/Knowledge";
 import type { Project } from "../packages/contracts";
-import { dispatch, historySince } from "../packages/core/clients";
-import { WorkError, workspace } from "../packages/core/work";
+import { historySince } from "../packages/core/clients";
+import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup } from "../packages/sqlite/recovery";
+import { at, bench, iso, type Reply, refusal, setClock, uuid } from "./timed";
 
-/* Timed assignments in a synthetic catalog, on a clock the test sets (PH-3). */
-const nine = Date.parse("2026-12-21T14:00:00.000Z");
-const minute = 60_000;
-const iso = (minutes: number) => new Date(nine + minutes * minute).toISOString();
-const at = (minutes: number) => vi.setSystemTime(nine + minutes * minute);
-beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  at(0);
-});
-afterEach(() => vi.useRealTimers());
-
-// biome-ignore lint/suspicious/noExplicitAny: replies are read as an agent reads them
-type Reply = Record<string, any>;
-const uuid = () => crypto.randomUUID();
-async function bench(path = ":memory:") {
-  const store = await openCatalog(path);
-  const get = (id: string) => store.get(id) as Project;
-  /** The owner, or a full-access agent's session such as `Lead/one`, through the work method. */
-  const write = (projectId: string, action: object, who = "", requestId = uuid()) => {
-    const [name] = who.split("/");
-    store.work(
-      { projectId, requestId, expectedRevision: get(projectId).revision, action },
-      who ? `g-${who}` : "owner",
-      name || undefined,
-    );
-    return requestId;
-  };
-  /** One of the agent tools, called by a session such as `Builder/one`. */
-  const ask = (projectId: string, who: string, operation: string, payload: object = {}) => {
-    const reads = ["list", "inspect", "queue", "feed"].includes(operation);
-    return dispatch(
-      store,
-      { client: `g-${who}`, projectId, write: true, name: who.split("/")[0], full: true },
-      {
-        schemaVersion: 1,
-        requestId: uuid(),
-        operation,
-        payload: { ...(reads ? {} : { expectedRevision: get(projectId).revision }), ...payload },
-      },
-    ) as Reply;
-  };
-  const p = store.save({
-    version: 2,
-    requestId: uuid(),
-    expectedRevision: 0,
-    fields: { title: "Demo", key: "DE" },
-  }).id;
-  const issue = (title: string, fields: object = {}) =>
-    write(p, { type: "create", fields: { kind: "Issue", title, ...fields } });
-  const start = (minutes: number) =>
-    write(p, {
-      type: "session",
-      action: {
-        type: "start",
-        objectives: ["Ship the importer"],
-        coordinator: null,
-        timeZone: "UTC",
-        length: { type: "minutes", minutes },
-      },
-    });
-  const assign = (id: string, session: string, terms: object = {}, more: Reply = {}) => {
-    const { who = "Lead/one", to = "Builder", was = null, ...rest } = more;
-    return write(
-      p,
-      {
-        type: "assign",
-        id,
-        to: to && { kind: "Agent", name: to },
-        was,
-        terms: {
-          session,
-          objective: "Check the parser",
-          verification: "The parser tests pass",
-          minutes: 120,
-          ...terms,
-        },
-        ...rest,
-      },
-      who,
-    );
-  };
-  const seen = (id: string) => ask(p, "Lead/one", "inspect", { id }).assignment as Reply;
-  const row = (id: string) =>
-    ask(p, "Lead/one", "list").items.find((i: Reply) => i.id === id) as Reply;
-  const item = (id: string) => workspace(get(p)).items.get(id);
-  return { store, p, get, write, ask, issue, start, assign, seen, row, item };
-}
-const refusal = (run: () => unknown) => {
-  try {
-    run();
-  } catch (e) {
-    if (e instanceof WorkError) return { reason: e.reason, why: e.why };
-    throw e;
-  }
-  return null;
-};
+/* Timed assignments (PH-3). */
+setClock();
 
 test("an assignment waits unclaimed, apart from who claims it (PH-3)", async () => {
   const { store, p, ask, issue, start, assign, seen, row, item } = await bench();
@@ -498,14 +405,14 @@ test("only open work in the open session can be assigned, and by whom (PH-3)", a
   at(60);
   expect(no(() => assign(id, session, {}, { was: 30 }))).toBe("over");
   expect(seen(id)).toMatchObject({ cutoff: iso(35), minutesLeft: { session: 0, assignment: 0 } });
-  // A claim made after the end has no time to start: it is over as it begins.
+  // Never claimed, it has no limit of its own and ends with its session.
   const missed = issue("Missed");
   const later = start(60);
   assign(missed, later, { minutes: 45 });
   at(125);
-  ask(p, "Other/one", "claim", { id: missed });
+  expect(ask(p, "Other/one", "claim", { id: missed })).toMatchObject({ reason: "over" });
   expect(seen(missed)).toMatchObject({
-    state: "working",
+    state: "scheduled",
     started: null,
     cutoff: iso(120),
     cutoffBy: "session",

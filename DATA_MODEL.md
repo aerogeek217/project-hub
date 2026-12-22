@@ -2,7 +2,7 @@
 
 ## Implemented schema v28
 
-Schema 28 changes no tables. An item can hold an `assignment` (PH-3, ADR 0054): `id`, `session` (the work session), `objective`, `verification`, `minutes` allowed, `checkpoint` and `reassess` in minutes or null, `followUp` (an item ID or null), `assigned` (when it was last made) and `started` (when its time began, or null). The work event `assign` writes it, with `assigned: {from, to}`, the minutes allowed before and after, and the first claim sets `started`. The cutoff, what is overdue, how a claim ended and who has held the item are worked out from the session and the history and are not stored. An older build refuses the catalog. Schemas 1 to 27 are backed up first and nothing is converted.
+Schema 28 changes no tables. An item can hold an `assignment` (PH-3, ADR 0054): `id`, `session` (the work session), `objective`, `verification`, `minutes` allowed, `checkpoint` and `reassess` in minutes or null, `followUp` (an item ID or null), `assigned` (when it was last made) and `started` (when its time began, or null). The work event `assign` writes it, with `assigned: {from, to}`, the minutes allowed before and after, and the first claim sets `started`. The cutoff, what is overdue, how a claim ended and who has held the item are worked out from the session and the history and are not stored. An older build refuses the catalog. Schemas 1 to 27 are backed up first and nothing is converted. Whether an item's time lets work go on (PH-4, ADR 0055) is worked out at each write and not stored. A `progress`, `review`, `release` or `handoff` entry can now follow a claim that had run out. It holds no lease.
 
 ## Schema v27
 

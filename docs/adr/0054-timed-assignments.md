@@ -1,6 +1,6 @@
 # 0054 · Timed assignments in a work session
 
-Accepted for B79 (PH-3). Agents read assignments and their times. The app shows only the history entry (PH-5 adds the panel), and nothing is refused for time yet (PH-4). Relates to W03, W08 and A04.
+Accepted for B79 (PH-3). Agents read assignments and their times. The app shows only the history entry (PH-5 adds the panel), and ADR 0055 refuses work outside its time (PH-4). Relates to W03, W08 and A04.
 
 **Problem.** A work session (ADR 0051) says when the project's time ends. It does not say what each worker is to do with it, for how long, or when to report. A claim's 30-minute lease can be renewed for ever, so it is no limit. An item whose claim ended does not say whether its worker stopped on purpose or vanished.
 
@@ -12,7 +12,7 @@ Accepted for B79 (PH-3). Agents read assignments and their times. The app shows 
 - **The cutoff is the earlier of two times:** `started` plus the allowance, and the session's deadline, or the moment the owner finished the session. It is worked out and never stored, so an extension of the session counts at once, up to the allowance.
 - **Three times are shown apart:** what is left of the session, of the assignment and of the claim. A renewed claim changes only the last.
 - **More time is a write of its own.** `assign` carries the allowance the caller read as `was`, and is refused as `mismatch` if it has changed. The entry keeps the old and the new number. An agent session that has held the item since the time started cannot raise it. The owner or another session can. This goes by session and not by name, because several workers can share a name.
-- **An assignment that has started cannot be removed,** as removing and assigning again would start the time afresh.
+- **An assignment that has started cannot be removed,** as removing and assigning again would start the time afresh. ADR 0055 allows it once the session is over.
 - **A checkpoint is a report by whoever holds the item:** its claim, a progress note, or a write on one of its agent tasks. The next one is due `checkpoint` minutes later, or at the cutoff if that is sooner. It is overdue once that has passed. Nothing is due on work that was released, handed over, is in Review or is Done.
 - **`reassess` is for the coordinator.** It is due that many minutes after the assignment was last made. Assigning again, with the same terms if they still hold, is the answer to it.
 - **How a claim ended is told apart.** `released`, `handedOff` and `returned` are deliberate. `lapsed` means that the claim ran out and nobody said why. It is worked out from history, because a later write clears a lapsed lease from the item. `inspect` lists who has held the item, one after the other, and how each of them ended.
