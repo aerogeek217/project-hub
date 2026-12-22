@@ -21,7 +21,7 @@ Accepted for B76 (PH-2). Sessions are stored, and agents can read them. The app 
 - **Agents read it as `workSession`.** `list` and `inspect` give the latest session, and the history read gives each change. Once a session has ended only its window and state are left, so an agent that reads late can tell time that is over from work nobody timed. The tools level goes from 6 to 7. `workSession` is a name of its own because `session` already means an agent's own session in those replies.
 - **Refusals say why.** `open`, `over`, `mismatch`, `forbidden` and `invalid` each carry a plain reason.
 
-**Not built here.** PH-3 gives items timed assignments in a session (ADR 0054). PH-4 refuses timed work outside it (ADR 0055). PH-5 shows it in the app, with the effect of an extension before the owner confirms it (`extension` works that out) and turning a finish time the owner types into an instant. The context folder does not mention sessions, because it is written on a change and nothing changes when a deadline passes.
+**Not built here.** ADR 0057 says what a session left once it has ended. PH-3 gives items timed assignments in a session (ADR 0054). PH-4 refuses timed work outside it (ADR 0055). PH-5 shows it in the app, with the effect of an extension before the owner confirms it (`extension` works that out) and turning a finish time the owner types into an instant. The context folder does not mention sessions, because it is written on a change and nothing changes when a deadline passes.
 
 **Migration.** Schema 25, with no table change. The event is new, so the bump makes an older build refuse the catalog. A backup is taken first. To roll back, restore it with the matching build: sessions made since are lost with it.
 

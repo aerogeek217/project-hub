@@ -4,6 +4,7 @@ import { hiddenText, inert } from "../contracts/requests";
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
 import { type Alert, alertsOf } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
+import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
 import { cursorAt, type FeedEvent, feedEvents, placeOf } from "./feed";
 import { agentGuide } from "./guide";
@@ -80,6 +81,9 @@ export const refusalWords = {
   fullAccess: "This needs full access.",
   rewound:
     "This place is not in the project's history. Its catalog was probably restored from a backup. Read again from the start, without after.",
+  sessionOpen:
+    "This work session is still open. Its closing handoff can be read once it is finished or its deadline has passed.",
+  noneEnded: "No work session has ended in this project yet.",
   images: "Hub can't take images yet. Describe what to look at in words instead.",
 } as const;
 /** The plain reason for a `forbidden` or `limited` refusal, or nothing for the others (B60). */
@@ -557,6 +561,70 @@ function alertRow(
   };
 }
 const alertPage = 25;
+const closingPage = 25;
+/** One item of a closing handoff (PH-9). Text only from the fields it names, and never a grant. */
+function closingRow(p: Project, { item, assignment: a, worker, note, waits, ...row }: Closing) {
+  const { delivered, accepted, owed, late, movedOn } = row;
+  const over = worker?.ended;
+  return {
+    id: item.id,
+    key: keyOf(p, item.id),
+    title: item.title,
+    stage: item.stage,
+    outcome: row.outcome,
+    ...(a
+      ? {
+          assignment: {
+            for: item.assignee?.name ?? null,
+            objective: masked(a.objective),
+            verification: masked(a.verification),
+            minutes: a.minutes,
+            started: a.started,
+          },
+        }
+      : {}),
+    ...(worker
+      ? {
+          worker: {
+            name: worker.worker?.name ?? null,
+            session: worker.session,
+            last: worker.last,
+            // A claim that ran out says nothing about the program that held it.
+            confirmed: !!over && over.how !== "lapsed",
+            ended: over
+              ? { how: over.how, at: over.at, ...(over.to ? { to: over.to } : {}) }
+              : null,
+          },
+        }
+      : {}),
+    ...(owed ? { owed } : {}),
+    ...(delivered ? { delivered } : {}),
+    ...(accepted ? { accepted } : {}),
+    ...(note ? brief(note) : {}),
+    ...(item.hold ? { hold: masked(item.hold) } : {}),
+    ...(item.retests.length
+      ? {
+          retests: item.retests.map(({ dependency, candidate }) => ({
+            dependency: keyOf(p, dependency),
+            candidate,
+          })),
+        }
+      : {}),
+    ...(row.recheck.length
+      ? { recheck: row.recheck.map((r) => ({ ...r, dependency: keyOf(p, r.dependency) })) }
+      : {}),
+    ...(waits.length
+      ? {
+          waits: waits.map((r) => ({
+            ...requestRef(r),
+            ...(r.raise.decide ? { question: masked(r.raise.decide.question) } : {}),
+          })),
+        }
+      : {}),
+    ...(late.length ? { late } : {}),
+    ...(movedOn ? { movedOn } : {}),
+  };
+}
 const feedPage = 25;
 const requestPage = 25;
 /** History after a revision, one line per change, for the full-access `project` read (B51). */
@@ -977,6 +1045,70 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
         // Everything up to here is read: the last event of a full page, else now.
         cursor: cursorAt(p, more ? (page.at(-1)?.event ?? from) : p.revision),
         more,
+      };
+    }
+    if (operation === "closing") {
+      // Read like inspect: a work grant in its own project, or full access (PH-9).
+      if (!grant.write) return noRead();
+      const { session, offset = 0 } = operations.closing.parse(payload);
+      const p = db.get(projectId);
+      if (!p) return fail("unavailable");
+      const now = new Date();
+      const id = session ?? endedSessions(p, now)[0]?.id;
+      const h = id ? closingHandoff(p, id, now) : null;
+      if (!h) {
+        const open = !!id && projectSessions(p).has(id);
+        return fail(
+          open ? "open" : "unavailable",
+          open ? refusalWords.sessionOpen : id ? undefined : refusalWords.noneEnded,
+        );
+      }
+      const { items } = workspace(p);
+      const numbers = itemNumbers(p);
+      const sentBack = returned(p);
+      const last = lastLeaseEvents(p);
+      const rows = h.rows.slice(offset, offset + closingPage);
+      const named = (item: Item) => ({
+        id: item.id,
+        key: keyOf(p, item.id),
+        title: item.title,
+        stage: item.stage,
+      });
+      return {
+        ok: true,
+        requestId,
+        revision: p.revision,
+        title: p.title,
+        workSession: {
+          id: h.session.id,
+          state: h.phase,
+          start: h.session.start,
+          end: h.session.end,
+          ended: h.ended,
+          timeZone: h.session.timeZone,
+          objectives: h.session.objectives.map(masked),
+          coordinator: h.session.coordinator,
+        },
+        counts: h.counts,
+        updated: h.updated,
+        // No entry says that work was merged, released or installed.
+        publication: "notRecorded",
+        items: rows.map((r) => closingRow(p, r)),
+        triage: h.triage.slice(0, closingPage).map(named),
+        // As they are now. The session is over, so timed work needs a new assignment.
+        next: h.next.slice(0, closingPage).map((item) => {
+          const state = readiness(p, item, items, numbers, sentBack);
+          const { holder } = holding(item, client, last);
+          return {
+            ...named(item),
+            ready:
+              !holder && !state.blockedBy && !state.hold && !state.reservedBy && !state.timeGate,
+            holder,
+            ...state,
+            ...(state.hold ? { hold: masked(state.hold) } : {}),
+          };
+        }),
+        nextOffset: offset + rows.length < h.rows.length ? offset + rows.length : null,
       };
     }
     if (operation === "acknowledge") {

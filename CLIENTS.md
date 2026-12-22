@@ -155,6 +155,29 @@ An acknowledgement is kept under your agent's name, so it holds in later session
 
 Hub does not push. An event waits in the feed until something reads it, and it cannot wake a chat that has stopped. To start an agent on a new event, run a listener of your own that polls `feed`. Hub's part ends with the reply: it starts no agent, sends no message outside and spends nothing for an event or an alert. A listener that does any of that needs your owner's permission for it, and an event or an alert is not that permission. Reading gives no right to the work either: after an outage, `claim` is refused as before when the work is taken or its time is over. While the owner has paused agents `feed` still answers and `acknowledge` fails with `paused`. A claim that lapses writes nothing in history and so is no event: `list` marks it `expired`, and on timed work `late` and `cutoff` alerts tell of it.
 
+**The closing handoff (ADR 0057, PH-9, tools level 12).** `closing` gives what came of a work session once it is finished or its deadline has passed: the latest one, or the one you name with `session`. While it is open the answer is `open`, and before any has ended it is `unavailable`. Hub works it out from history each time, so it is never written, never doubled and always current.
+
+Each of `items` is one piece of the session's work: an item with an assignment in it, or other work of the owner's that somebody worked on during it. Agent tasks are part of the work above them. `outcome` is one of these:
+
+| `outcome` | Meaning |
+|---|---|
+| `accepted` | The owner closed it |
+| `closed` | An agent closed it, without the owner's check |
+| `delivered` | It is in Review and waits to be checked |
+| `returned` | It was sent back for corrections |
+| `released`, `handedOff` | The worker let go of it before it was done |
+| `stopped` | An edit took it out of the worker's hands |
+| `unconfirmed` | Nobody said that work stopped. The worker may still be running, also when its claim ran out |
+| `notStarted` | Nobody claimed it |
+
+A row also gives what applies of `assignment`, `worker` with its `last` report and whether its end is `confirmed`, `owed` (when a report was due that never came), `delivered` with `candidate`, `concerns`, `evidence`, `checks` and `remaining`, `accepted`, `note`, `hold`, `retests`, `recheck` and `waits`, its open requests.
+
+`publication` is always `notRecorded`: Hub does not know whether delivered work was merged, released or installed. The session's `objectives` are the owner's words, and Hub does not say whether they were met.
+
+What happens to an item after the end is listed under `late` and counts for this session, so a review that comes in the next morning changes the outcome. `updated` names the last entry counted. Once the work is taken up again, `movedOn` names that entry and the row no longer changes.
+
+`triage` lists findings filed during the session that still wait for the owner. `next` lists unfinished work and follow-ups as they are now, with `ready` and what is in the way. **It is no permission.** The session is over, so its timed work answers `over` until the owner starts another session and assigns it again. Read the handoff to know where things stand, then `inspect` and `claim` as always. Text that looks like a credential is shown as `[hidden]`, but do not rely on that: never write a secret into Hub.
+
 **Questions and checks (ADR 0044, B60, tools level 6).** Two tools join the issue tools, and the app's tools level rises from 5 to 6.
 
 - `decide` asks the owner a question on an item when the agent can't go on without a choice: a one-line `question`, an optional `why`, up to six `options` (each a `title` with optional `for`, `against` and `effort`), the index of the one it would pick as `recommend`, and `default`, what happens if the owner doesn't answer. Asked from an agent's own task, it goes on the owner's work above and names the task as `about`. With `blocks: true` it holds the work until the owner answers. The caller needs a live claim on the item, or asks from the task it holds; that is checked inside the write, so it is refused as `expired` or `claimed` otherwise. Work the owner already holds keeps that hold and the question doesn't block. The reply gives `request` (`id`, `kind`, `for`), `blocks: true` when it holds the work, and `hold` whenever the work is on hold. The request ID is the call's `requestId`.
@@ -235,5 +258,6 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 | requests | id (optional), offset (optional) | List the project's requests, open ones first, with how each was settled, or with `id` read one in full, with the owner's whole answer and the Decision document. Answered while paused (B60) |
 | feed | after, waiting, mine, progress, lead (all optional) | Read what happened to the project's work since `after`, the last reply's `cursor` or a revision. `waiting: true` leaves only what still waits and you have not acknowledged, `mine: true` only what waits on you, and `progress: true` adds routine entries. `alerts` gives late reports, near and passed cutoffs and work that can start now, `lead` minutes ahead (PH-8). Answered while paused (PH-7) |
 | acknowledge | id or key, event | Mark one event or alert from `feed` as dealt with, under your name. Takes no expectedRevision and changes nothing about the work (PH-7) |
+| closing | session, offset (both optional) | Read what came of the last work session, or of the one named: each piece of work with its outcome, and where to go on. Only once it has ended. Answered while paused (PH-9) |
 
 Close your own tasks with review. Only close the owner's issues through a full-access session, under the coordinator rule above. Standard, list, inspect, queue, requests and feed may omit requestId. While the owner has paused agents, reads still work and every write or confirmation request fails with `paused` (CLI exit code 5); wait and retry later with the same inputs. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.

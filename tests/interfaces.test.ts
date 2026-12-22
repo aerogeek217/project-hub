@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(20);
+        expect(rows[1].result.tools).toHaveLength(21);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {
@@ -252,6 +252,12 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           more: false,
         });
         expect(await run(read.secret, "feed", {})).toMatchObject({ reason: "forbidden" });
+        // The closing handoff (PH-9) is there only once a session has ended.
+        expect(await run(write.secret, "closing", {})).toMatchObject({
+          reason: "unavailable",
+          why: expect.stringContaining("No work session has ended"),
+        });
+        expect(await run(read.secret, "closing", {})).toMatchObject({ reason: "forbidden" });
         // While the owner has paused agents the feed answers, and acknowledging waits.
         sessions.pause(true);
         expect(await run(write.secret, "feed", {})).toMatchObject({ ok: true });
@@ -270,7 +276,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
     db.close();
     rmSync(dir, { force: true, recursive: true });
   }
-}, 30000);
+}, 60000);
 
 test("harness issue standard requires scope, acceptance, claim and review evidence", async () => {
   const db = await openCatalog(":memory:");

@@ -51,6 +51,7 @@ import { ago } from "./Now";
 import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
 import { DecisionHold } from "./Requests";
+import { SessionPanel } from "./Session";
 import { Config, Mark } from "./Settings";
 import {
   AgentWorkSwitch,
@@ -349,6 +350,7 @@ function Overview({
           </p>
         )}
       </div>
+      <SessionPanel project={project} keys={keys} now={now} openItem={openItem} />
       {here.length > 0 && (
         <section className="project-needs" data-tone="wait" aria-labelledby="project-needs">
           <h2 id="project-needs">

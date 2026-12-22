@@ -138,9 +138,25 @@ export const operations = {
    * nothing about the work.
    */
   acknowledge: z.strictObject({ id: ref, event: z.union([z.int().positive(), alertName]) }),
+  /**
+   * The closing handoff of a work session that has ended (PH-9, ADR 0057): the
+   * latest, or the one named. Read-only.
+   */
+  closing: z.strictObject({
+    session: id.optional(),
+    offset: z.int().nonnegative().optional(),
+  }),
 };
 /** Operations that change nothing; they stay answered while agents are paused. */
-export const reads = new Set<string>(["list", "standard", "inspect", "queue", "requests", "feed"]);
+export const reads = new Set<string>([
+  "list",
+  "standard",
+  "inspect",
+  "queue",
+  "requests",
+  "feed",
+  "closing",
+]);
 export const envelope = z.strictObject({
   schemaVersion: z.literal(1),
   requestId: id,
@@ -200,7 +216,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 11;
+export const toolsLevel = 12;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
