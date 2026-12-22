@@ -106,7 +106,7 @@ Hub cannot stop your program, and it does not know whether you have stopped.
 
 **A coordinator's feed (ADR 0053, PH-7, tools level 8).** `feed` lists what happened to the work in one project, oldest first, 25 events at a time. `acknowledge` marks one event as dealt with. Both need a work grant for the project or full access, and with full access `projectId`. They work in every project, with or without a work session, and nothing has to be dispatched to you.
 
-Each event is one entry in the project's history. `event` is its revision, which never changes, so a write that was retried is still one event. A row gives `at`, `by`, `session`, `kind`, `type` (the history entry's own type), `id`, `key`, `title`, `stage` as the entry left it, `to` and `state`. Where they apply it also gives `candidate`, `request`, `question`, `blocks`, `outcome`, `concerns`, `unchecked`, `note`, `hold`, `blockedBy`, `settled` and `acknowledged`.
+Each event is one entry in the project's history. `event` is its revision, which never changes, so a write that was retried is still one event. A row gives `at`, `by`, `session`, `kind`, `type` (the history entry's own type), `id`, `key`, `title`, `stage` as the entry left it, `to` and `state`. Where they apply it also gives `candidate`, `request`, `question`, `blocks`, `outcome`, `concerns`, `unchecked`, `note`, `hold`, `blockedBy`, `settled`, `acknowledged` and, while it waits, `delivery`. On a `return`, `outcome` is `failed` when it settles the owner's check and `changes` when a reviewer asked for them (tools level 11).
 
 | `kind` | What it is |
 |---|---|
@@ -119,18 +119,41 @@ Each event is one entry in the project's history. `event` is its revision, which
 
 `state` is `waiting` until the work moves on, then `settled`, with the event that settled it. It is `info` when the event asks nothing of anyone. `to` is who it waits on: `owner`, a name, or `null` for nobody in particular.
 
+**Alerts (ADR 0056, PH-8, tools level 11).** Some things need a coordinator and write no entry, because time brought them or another item freed the work. Every `feed` reply lists them under `alerts`, whatever `after` is, until you acknowledge them or they no longer hold.
+
+| `kind` | When it holds | `event` |
+|---|---|---|
+| `late` | A report on timed work was due and has not come | `late@` and the time it was due |
+| `cutoff` | An item's own time is nearly up, or it is up and the item is still held or its claim just ran out. `passed` tells the two apart, and `work` is `working` or `lapsed` | `cutoff@` and the cutoff |
+| `deadline` | The work session is nearly over. `id` is the session, and `key` and `title` are `null` | `deadline@` and the session's end |
+| `reassess` | It is time to look at the assignment again, as you asked when it was made | `reassess@` and that time |
+| `ready` | Something held the work back, and now it can start. `because` names the entry that freed it | `ready@` and the revision that freed it |
+
+An alert also gives `id`, `key`, `title`, `stage`, `at` (the time it is about) and `to`. `late` and `cutoff` give `last`, the last report. `lead` sets how many minutes before a cutoff or a deadline the alert starts, from 1 to 1440, and is 15 when left out. A reply holds 25 alerts, and `moreAlerts` says that there are others: they come once you have dealt with some.
+
+`event` with `id` is the alert's name. It is the same at every read, so use it to announce an alert only once. More time, a new report or a blocker that comes back and goes again makes a new alert. Work that was filed ready to start gives none, and nor does work outside its time.
+
+**Delivery.** `delivery` at the top of the reply names the coordinator in `to`: the agent the open work session names, or else you. `reachable` says whether an open grant of that name can read this feed. On each waiting event and alert `delivery` is one of these:
+
+| `delivery` | Meaning |
+|---|---|
+| `acknowledged` | The coordinator has dealt with it |
+| `queued` | It waits in Hub, and the coordinator has access to read it. Hub does not know whether anything is listening |
+| `unavailable` | The coordinator has no open grant that can read it. The owner has to give access first |
+
 A listener works like this:
 
-1. Read `feed` with `waiting: true`. That is everything still open that you have not acknowledged. Read on with `after` while `more` is true.
+1. Read `feed` with `waiting: true`. That is everything still open that you have not acknowledged, and every alert. Read on with `after` while `more` is true.
 2. Keep the last reply's `cursor`. Read again with `after` set to it whenever you like. You get what was written since, and no event twice. The cursor works after a restart, on a new grant and from another process.
-3. Deal with an event, then call `acknowledge` with its `id` and `event` and a fresh `requestId`. If the reply is lost, send the same request again.
-4. Now and then read `waiting: true` from the start again. An older event can settle without a new row, for example when someone claims work that was sent back.
+3. Deal with an event or an alert, then call `acknowledge` with its `id` and `event` and a fresh `requestId`. If the reply is lost, send the same request again.
+4. Now and then read `waiting: true` from the start again, and always after you lost the connection. An older event can settle without a new row, for example when someone claims work that was sent back. Every few minutes is enough, and more often near a cutoff.
+5. Remember what you have announced, by `id` and `event`. If you stop before you acknowledge something, Hub gives it to you again.
 
 A refusal with `cause: "rewound"` means that your cursor is not in the project's history, most likely because the catalog was restored from a backup. Read again without `after`.
 
 An acknowledgement is kept under your agent's name, so it holds in later sessions and grants of that name. Other agents still see the event, with who acknowledged it. It takes no `expectedRevision`, makes no other write stale, and changes no stage, claim, reservation or check. It gives no right to anything either: settle a review as before.
 
-Hub does not push. An event waits in the feed until something reads it, and it cannot wake a chat that has stopped. To start an agent on a new event, run a listener of your own that polls `feed`. While the owner has paused agents `feed` still answers and `acknowledge` fails with `paused`. A claim that lapses writes nothing in history and so is no event: `list` marks it `expired`.
+Hub does not push. An event waits in the feed until something reads it, and it cannot wake a chat that has stopped. To start an agent on a new event, run a listener of your own that polls `feed`. Hub's part ends with the reply: it starts no agent, sends no message outside and spends nothing for an event or an alert. A listener that does any of that needs your owner's permission for it, and an event or an alert is not that permission. Reading gives no right to the work either: after an outage, `claim` is refused as before when the work is taken or its time is over. While the owner has paused agents `feed` still answers and `acknowledge` fails with `paused`. A claim that lapses writes nothing in history and so is no event: `list` marks it `expired`, and on timed work `late` and `cutoff` alerts tell of it.
 
 **Questions and checks (ADR 0044, B60, tools level 6).** Two tools join the issue tools, and the app's tools level rises from 5 to 6.
 
@@ -210,7 +233,7 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 | queue | None (full access may pass projectId) | Read the open items the owner dispatched to you, reviews returned to you for corrections (`returned`, with the revision of the reason, the session it is for and the `bug` a failed check filed), items with the owner's answers to your questions (`answered`) and work in Review that waits for your review (`review`, full access), oldest first, with project, revision, key, stage, lane, open blockers, `hold` when the item is on hold, with the question holding it as `request`, and lease. Claim one before working on it, but not to review it. An older Hub answers `invalid`. |
 | decide | expectedRevision, id, question, default, why, options, recommend and blocks (optional) | Ask the owner when you can't go on without a choice: two to four options, the one you'd pick, and what happens by default. `blocks: true` holds the work until the owner answers; you need a live claim on the item, or ask from the task you hold. The reply gives `request`, `blocks` and `hold`. Refused as `limited` past the open-request limits and `paused` while agents are paused (B60) |
 | requests | id (optional), offset (optional) | List the project's requests, open ones first, with how each was settled, or with `id` read one in full, with the owner's whole answer and the Decision document. Answered while paused (B60) |
-| feed | after, waiting, mine, progress (all optional) | Read what happened to the project's work since `after`, the last reply's `cursor` or a revision. `waiting: true` leaves only what still waits and you have not acknowledged, `mine: true` only what waits on you, and `progress: true` adds routine entries. Answered while paused (PH-7) |
-| acknowledge | id or key, event | Mark one event from `feed` as dealt with, under your name. Takes no expectedRevision and changes nothing about the work (PH-7) |
+| feed | after, waiting, mine, progress, lead (all optional) | Read what happened to the project's work since `after`, the last reply's `cursor` or a revision. `waiting: true` leaves only what still waits and you have not acknowledged, `mine: true` only what waits on you, and `progress: true` adds routine entries. `alerts` gives late reports, near and passed cutoffs and work that can start now, `lead` minutes ahead (PH-8). Answered while paused (PH-7) |
+| acknowledge | id or key, event | Mark one event or alert from `feed` as dealt with, under your name. Takes no expectedRevision and changes nothing about the work (PH-7) |
 
 Close your own tasks with review. Only close the owner's issues through a full-access session, under the coordinator rule above. Standard, list, inspect, queue, requests and feed may omit requestId. While the owner has paused agents, reads still work and every write or confirmation request fails with `paused` (CLI exit code 5); wait and retry later with the same inputs. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.

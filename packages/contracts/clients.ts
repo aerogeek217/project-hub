@@ -7,6 +7,12 @@ const id = z.uuid();
 const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)]);
 const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
+/** The name of an alert: its kind, and the time it is about or the revision that freed the work (PH-8). */
+const alertName = z
+  .string()
+  .regex(
+    /^(?:(?:late|cutoff|deadline|reassess)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|ready@\d{1,15})$/,
+  );
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
   standard: z.strictObject({}),
@@ -115,19 +121,23 @@ export const operations = {
    * coordinates others (PH-7, ADR 0053). `after` is the last reply's cursor, or
    * a revision. `waiting` leaves only what still waits and the caller has not
    * acknowledged, `mine` only what waits on the caller, and `progress` adds
-   * claims, notes and other routine entries. Read-only.
+   * claims, notes and other routine entries. Every reply also gives the alerts
+   * the caller has not dealt with (PH-8, ADR 0056); `lead` is how many minutes
+   * before a cutoff or a deadline they start. Read-only.
    */
   feed: z.strictObject({
     after: z.union([z.int().nonnegative(), z.string().regex(/^\d{1,15}:\d{1,15}$/)]).optional(),
     waiting: z.boolean().optional(),
     mine: z.boolean().optional(),
     progress: z.boolean().optional(),
+    lead: z.int().min(1).max(1440).optional(),
   }),
   /**
-   * Record that the caller has dealt with one event on an item (PH-7). It takes
-   * no project revision and changes nothing about the work.
+   * Record that the caller has dealt with one event on an item (PH-7), or with
+   * one alert, by its name (PH-8). It takes no project revision and changes
+   * nothing about the work.
    */
-  acknowledge: z.strictObject({ id: ref, event: z.int().positive() }),
+  acknowledge: z.strictObject({ id: ref, event: z.union([z.int().positive(), alertName]) }),
 };
 /** Operations that change nothing; they stay answered while agents are paused. */
 export const reads = new Set<string>(["list", "standard", "inspect", "queue", "requests", "feed"]);
@@ -190,7 +200,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 10;
+export const toolsLevel = 11;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

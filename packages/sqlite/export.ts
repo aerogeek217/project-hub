@@ -113,9 +113,12 @@ export async function exportCatalog(profile: string, destination: string) {
       const acknowledgements = data.projects.flatMap((p) =>
         store.acknowledgements(p.id).map((a) => ({ projectId: p.id, ...a })),
       );
+      const alerts = data.projects.flatMap((p) =>
+        store.alertAcknowledgements(p.id).map((a) => ({ projectId: p.id, ...a })),
+      );
       writeFileSync(
         join(dir, "acknowledgements.json"),
-        JSON.stringify({ version: 1, acknowledgements }, null, 2),
+        JSON.stringify({ version: 1, acknowledgements, alerts }, null, 2),
       );
       const lines = ["# Project Hub", ""];
       for (const [i, p] of data.projects.entries()) {

@@ -337,7 +337,8 @@ export function assignmentClock(p: Project, item: Item, now: Date) {
     state,
     started: a.started,
     cutoff: iso(cutoff),
-    cutoffBy: cutoff === null ? null : cutoff === limit ? "assignment" : "session",
+    cutoffBy:
+      cutoff === null ? null : cutoff === limit ? ("assignment" as const) : ("session" as const),
     /** Three times that run apart. A renewed claim moves only its own. */
     minutesLeft: {
       session: Math.floor(sessionClock(s, now).left / minute),

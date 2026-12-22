@@ -225,6 +225,14 @@ export class Sessions {
     this.paused = on;
     if (on) this.gate.close(undefined, "paused");
   }
+  /** Whether an agent of this name has an open grant that can read a project's feed (PH-8). */
+  private reaches(name: string, projectId: string) {
+    return [...this.active.values()].some(
+      ({ info: { name: held, scope } }) =>
+        held === name &&
+        (!scope || (scope.projectId === projectId && scope.write && scope.expires > this.now())),
+    );
+  }
   close(id?: string) {
     for (const [key, channel] of this.active) {
       if (id && key !== id) continue;
@@ -341,6 +349,7 @@ export class Sessions {
             full: !info.scope,
           },
           { ...request, payload: args },
+          (name, id) => this.reaches(name, id),
         );
         if (!reply.ok) fail(field(reply, "reason"));
         else if (!reads.has(operation)) this.changes++;

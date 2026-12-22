@@ -89,6 +89,14 @@ const acknowledgementTable = `CREATE TABLE IF NOT EXISTS acknowledgement(
  requestId TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),event INTEGER NOT NULL CHECK(event>0),
  agent TEXT NOT NULL,client TEXT NOT NULL,at TEXT NOT NULL,UNIQUE(projectId,event,agent)
 ) STRICT;`;
+/**
+ * The same for alerts, which are not entries (PH-8, ADR 0056). `item` is the
+ * item or the work session, and `event` the alert's name.
+ */
+const alertTable = `CREATE TABLE IF NOT EXISTS alert_acknowledgement(
+ requestId TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),item TEXT NOT NULL,event TEXT NOT NULL,
+ agent TEXT NOT NULL,client TEXT NOT NULL,at TEXT NOT NULL,UNIQUE(projectId,item,event,agent)
+) STRICT;`;
 /** Make `p.key` current, or keep the current prefix, or suggest one for a project without. */
 function syncKey(db: DatabaseSync, p: Pick<Project, "id" | "title" | "key">) {
   const current = db
@@ -255,16 +263,17 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 28)
+    if (typeof initial === "number" && initial >= 1 && initial < 29)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 28)
+    if (typeof initial !== "number" || initial < 13 || initial > 29)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
       if (typeof v === "number" && v < 15) db.exec(keyTable);
       if (typeof v === "number" && v < 26) db.exec(discussionTable);
       if (typeof v === "number" && v < 27) db.exec(acknowledgementTable);
+      if (typeof v === "number" && v < 29) db.exec(alertTable);
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
       else if (v === 13 && v === initial) {
         const prefs = upgradePreferences(
@@ -286,7 +295,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 25 &&
         v !== 26 &&
         v !== 27 &&
-        v !== 28
+        v !== 28 &&
+        v !== 29
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -325,7 +335,8 @@ export async function openCatalog(path: string, platform: string = process.platf
       // Schema 27 adds the acknowledgement table (PH-7, ADR 0053). Nothing is converted.
       // Schema 28 adds assignments on items and their assign event (PH-3, ADR 0054).
       // No table changes: the bump keeps older binaries from rejecting those entries.
-      if (v !== 28) db.exec("PRAGMA user_version=28");
+      // Schema 29 adds the table of alerts dealt with (PH-8, ADR 0056). Nothing is converted.
+      if (v !== 29) db.exec("PRAGMA user_version=29");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -456,12 +467,12 @@ export async function openCatalog(path: string, platform: string = process.platf
             ),
         });
       }
-      refuseUsed(requestId, "discussion", "acknowledgement");
+      refuseUsed(requestId, "discussion", "acknowledgement", "alert_acknowledgement");
     }
-    /** A request ID names one write, whichever of the tables below holds it (PH-12, PH-7). */
+    /** A request ID names one write, whichever of the tables below holds it (PH-12, PH-7, PH-8). */
     function refuseUsed(
       requestId: string,
-      ...tables: ("history" | "discussion" | "acknowledgement")[]
+      ...tables: ("history" | "discussion" | "acknowledgement" | "alert_acknowledgement")[]
     ) {
       for (const table of tables)
         if (db.prepare(`SELECT 1 FROM ${table} WHERE requestId=?`).get(requestId))
@@ -639,7 +650,7 @@ export async function openCatalog(path: string, platform: string = process.platf
             return { entry, ...(cmd.item && current ? { project: current } : {}) };
           }
           if (!current) throw new Conflict("unknown");
-          refuseUsed(cmd.requestId, "history", "acknowledgement");
+          refuseUsed(cmd.requestId, "history", "acknowledgement", "alert_acknowledgement");
           const entries = db
             .prepare(
               "SELECT record FROM discussion WHERE discussionId=? AND projectId=? ORDER BY revision",
@@ -700,7 +711,7 @@ export async function openCatalog(path: string, platform: string = process.platf
             .prepare("SELECT at FROM acknowledgement WHERE projectId=? AND event=? AND agent=?")
             .get(projectId, event, agent);
           if (kept) return { event, agent, at: String(kept.at) };
-          refuseUsed(requestId, "history", "discussion");
+          refuseUsed(requestId, "history", "discussion", "alert_acknowledgement");
           if (
             !db
               .prepare("SELECT 1 FROM history WHERE projectId=? AND revision=?")
@@ -717,6 +728,65 @@ export async function openCatalog(path: string, platform: string = process.platf
             at,
           );
           return { event, agent, at };
+        });
+      },
+      /** Who has dealt with which alerts in a project (PH-8). */
+      alertAcknowledgements(projectId: string) {
+        return db
+          .prepare(
+            "SELECT item,event,agent,at FROM alert_acknowledgement WHERE projectId=? ORDER BY at,item,event,agent",
+          )
+          .all(projectId)
+          .map((row) => ({
+            id: String(row.item),
+            event: String(row.event),
+            agent: String(row.agent),
+            at: String(row.at),
+          }));
+      },
+      /**
+       * Records that an agent has dealt with an alert, as `acknowledge` does for
+       * an event. The caller has checked that the alert holds, or was recorded
+       * before (PH-8).
+       */
+      acknowledgeAlert(
+        input: { requestId: string; projectId: string; id: string; event: string },
+        client: string,
+        agent: string,
+      ) {
+        const { requestId, projectId, id, event } = input;
+        return transaction(db, () => {
+          const sent = db
+            .prepare(
+              "SELECT projectId,item,event,agent FROM alert_acknowledgement WHERE requestId=?",
+            )
+            .get(requestId);
+          if (
+            sent &&
+            (sent.projectId !== projectId ||
+              sent.item !== id ||
+              sent.event !== event ||
+              sent.agent !== agent)
+          )
+            throw new Conflict("replayed");
+          const kept = db
+            .prepare(
+              "SELECT at FROM alert_acknowledgement WHERE projectId=? AND item=? AND event=? AND agent=?",
+            )
+            .get(projectId, id, event, agent);
+          if (kept) return { id, event, agent, at: String(kept.at) };
+          refuseUsed(requestId, "history", "discussion", "acknowledgement");
+          const at = new Date().toISOString();
+          db.prepare("INSERT INTO alert_acknowledgement VALUES(?,?,?,?,?,?,?)").run(
+            requestId,
+            projectId,
+            id,
+            event,
+            agent,
+            client,
+            at,
+          );
+          return { id, event, agent, at };
         });
       },
       recordLaunch(id: string, revision: number, input: unknown) {

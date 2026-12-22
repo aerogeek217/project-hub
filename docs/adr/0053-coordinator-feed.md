@@ -19,7 +19,7 @@ Accepted for B78 (PH-7). Agents read the feed and acknowledge events in it. The 
 
 **What it cannot do.** Hub does not push. An event waits in the feed until something reads it, and it cannot wake a chat that has stopped. A listener outside Hub can poll `feed` and start an agent by its own means. CLIENTS.md describes that contract.
 
-**Not built here.** The app shows no feed and no acknowledgements. PH-15 adds discussions to the feed.
+**Not built here.** The app shows no feed and no acknowledgements. ADR 0056 adds what no entry says, such as a late report. PH-15 adds discussions to the feed.
 
 **Migration.** Schema 27 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: acknowledgements made since are lost, and those events wait again. Tools level 8.
 

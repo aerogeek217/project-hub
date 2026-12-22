@@ -46,6 +46,7 @@ const manifest = z.strictObject({
     z.literal(26),
     z.literal(27),
     z.literal(28),
+    z.literal(29),
   ]),
   database: digest,
   artifacts: digest.array().max(10000),
@@ -94,12 +95,17 @@ function inspect(file: string, keys: string[]) {
         version !== 25 &&
         version !== 26 &&
         version !== 27 &&
-        version !== 28) ||
+        version !== 28 &&
+        version !== 29) ||
       db.prepare("PRAGMA integrity_check").get()?.integrity_check !== "ok" ||
       db.prepare("PRAGMA foreign_key_check").get()
     )
       throw Error("Invalid catalog");
     db.prepare("SELECT id,title,status,brief FROM project").get();
+    if (version >= 29)
+      db.prepare(
+        "SELECT requestId,projectId,item,event,agent,client,at FROM alert_acknowledgement",
+      ).get();
     if (version >= 27)
       db.prepare("SELECT requestId,projectId,event,agent,client,at FROM acknowledgement").get();
     if (version >= 26)

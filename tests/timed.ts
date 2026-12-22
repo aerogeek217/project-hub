@@ -35,25 +35,35 @@ export async function bench(path = ":memory:") {
     return requestId;
   };
   /** One of the agent tools, called by a session such as `Builder/one`. */
-  const ask = (projectId: string, who: string, operation: string, payload: object = {}) => {
-    const reads = ["list", "inspect", "queue", "feed"].includes(operation);
+  const ask = (
+    projectId: string,
+    who: string,
+    operation: string,
+    payload: object = {},
+    more: Reply = {},
+  ) => {
+    const { requestId = uuid(), ...grant } = more;
+    const reads = ["list", "inspect", "queue", "feed", "acknowledge"].includes(operation);
     return dispatch(
       store,
-      { client: `g-${who}`, projectId, write: true, name: who.split("/")[0], full: true },
+      { client: `g-${who}`, projectId, write: true, name: who.split("/")[0], full: true, ...grant },
       {
         schemaVersion: 1,
-        requestId: uuid(),
+        requestId,
         operation,
         payload: { ...(reads ? {} : { expectedRevision: get(projectId).revision }), ...payload },
       },
     ) as Reply;
   };
-  const p = store.save({
-    version: 2,
-    requestId: uuid(),
-    expectedRevision: 0,
-    fields: { title: "Demo", key: "DE" },
-  }).id;
+  // The project of a catalog that is opened again, or a new one.
+  const p =
+    (store.all() as Project[])[0]?.id ??
+    store.save({
+      version: 2,
+      requestId: uuid(),
+      expectedRevision: 0,
+      fields: { title: "Demo", key: "DE" },
+    }).id;
   const issue = (title: string, fields: object = {}) =>
     write(p, { type: "create", fields: { kind: "Issue", title, ...fields } });
   const start = (minutes: number) =>

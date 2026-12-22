@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import { envelope, type Grant, operations, release } from "../contracts/clients";
 import { hiddenText, inert } from "../contracts/requests";
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
+import { type Alert, alertsOf } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { queueFor, returnedBug } from "./control";
 import { cursorAt, type FeedEvent, feedEvents, placeOf } from "./feed";
@@ -30,7 +31,7 @@ import {
   workAbove,
   workspace,
 } from "./work";
-import { projectSessions, sessionClock } from "./workSession";
+import { openSession, projectSessions, sessionClock } from "./workSession";
 export interface Owner {
   get(id: string): Project | undefined;
   /**
@@ -51,8 +52,18 @@ export interface Owner {
     client: string,
     agent: string,
   ): Acknowledgement;
+  /** The same for alerts, which are named and not numbered (PH-8). */
+  alertAcknowledgements?(projectId: string): AlertAcknowledgement[];
+  acknowledgeAlert?(
+    input: { requestId: string; projectId: string; id: string; event: string },
+    client: string,
+    agent: string,
+  ): AlertAcknowledgement;
 }
 export type Acknowledgement = { event: number; agent: string; at: string };
+export type AlertAcknowledgement = { id: string; event: string; agent: string; at: string };
+/** Whether an agent of this name has a grant now that can read a project's feed (PH-8). */
+export type Reach = (name: string, projectId: string) => boolean;
 class Unresolved extends Error {}
 /**
  * Plain words for refusals an agent can't act on from the reason alone (B60).
@@ -479,12 +490,16 @@ function feedRow(
   items: Map<string, Item>,
   numbers: Map<string, number>,
   acknowledged: Acknowledgement[],
+  delivery: Delivery,
 ) {
   const { work } = e;
   const { id } = work.item;
   const item = items.get(id);
   const request = e.request ? requests(p).get(e.request) : undefined;
-  const outcome = e.type === "answer" ? request?.resolution?.outcome : undefined;
+  // A return that settles a check says whether it failed it or asked for changes (PH-8).
+  const verdict =
+    e.type === "return" ? work.resolve?.find((r) => r.outcome !== "ended")?.outcome : undefined;
+  const outcome = e.type === "answer" ? request?.resolution?.outcome : verdict;
   const { hold, blockedBy: unmet } =
     e.kind === "blocker" && e.state === "waiting" && item
       ? readiness(p, item, items, numbers, new Map())
@@ -514,11 +529,34 @@ function feedRow(
     ...(unmet ? { blockedBy: unmet } : {}),
     state: e.state,
     ...(e.settled ? { settled: e.settled } : {}),
-    ...(acknowledged.length
-      ? { acknowledged: acknowledged.map(({ agent, at }) => ({ by: agent, at })) }
-      : {}),
+    ...(e.state === "waiting" ? { delivery: delivery(acknowledged) } : {}),
+    ...dealtWith(acknowledged),
   };
 }
+const dealtWith = (all: { agent: string; at: string }[]) =>
+  all.length ? { acknowledged: all.map(({ agent, at }) => ({ by: agent, at })) } : {};
+/** How far something got with the coordinator, by who has dealt with it (PH-8). */
+type Delivery = (all: { agent: string }[]) => "acknowledged" | "queued" | "unavailable";
+/** One alert, with the item it is about as it is now (PH-8). */
+function alertRow(
+  p: Project,
+  a: Alert,
+  items: Map<string, Item>,
+  acknowledged: AlertAcknowledgement[],
+  delivery: Delivery,
+) {
+  const item = items.get(a.id);
+  return {
+    ...a,
+    key: item ? keyOf(p, a.id) : null,
+    title: item?.title ?? null,
+    ...(item ? { stage: item.stage } : {}),
+    ...(a.kind === "ready" ? { because: { ...a.because, key: keyOf(p, a.because.id) } } : {}),
+    delivery: delivery(acknowledged),
+    ...dealtWith(acknowledged),
+  };
+}
+const alertPage = 25;
 const feedPage = 25;
 const requestPage = 25;
 /** History after a revision, one line per change, for the full-access `project` read (B51). */
@@ -570,7 +608,7 @@ export function historySince(p: Project, since: number, limit = 50) {
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
   };
 }
-export function dispatch(db: Owner, grant: Grant, input: unknown) {
+export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach = () => false) {
   const parsed = envelope.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
   const { requestId, operation, payload } = parsed.data;
@@ -885,7 +923,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     if (operation === "feed") {
       // Read like inspect: a work grant in its own project, or full access (PH-7).
       if (!grant.write) return noRead();
-      const { after = 0, waiting, mine, progress } = operations.feed.parse(payload);
+      const { after = 0, waiting, mine, progress, lead } = operations.feed.parse(payload);
       const p = db.get(projectId);
       if (!p) return fail("unavailable");
       const from = placeOf(p, after);
@@ -910,13 +948,32 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       const more = found.length > page.length;
       const { items } = workspace(p);
       const numbers = itemNumbers(p);
+      const now = new Date();
+      // About the agent the open work session names, or else about whoever reads (PH-8).
+      const named = openSession(projectSessions(p), now)?.coordinator;
+      const to = named?.kind === "Agent" ? named.name : creator.name;
+      const reachable = to === creator.name || reach(to, projectId);
+      const delivery: Delivery = (all) =>
+        all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
+      const kept = db.alertAcknowledgements?.(projectId) ?? [];
+      const alerts = alertsOf(p, now, lead)
+        .filter((a) => !mine || a.to === creator.name)
+        .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
+        .filter(({ all }) => !all.some((k) => k.agent === creator.name));
       return {
         ok: true,
         requestId,
         revision: p.revision,
         title: p.title,
-        ...sessionNow(p),
-        events: page.map((e) => feedRow(p, e, items, numbers, by(e))),
+        ...sessionNow(p, now),
+        delivery: { to, reachable },
+        // Not entries, so `after` has no say in them: each is here until it is
+        // dealt with or no longer holds.
+        alerts: alerts
+          .slice(0, alertPage)
+          .map(({ a, all }) => alertRow(p, a, items, all, delivery)),
+        moreAlerts: alerts.length > alertPage,
+        events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery)),
         // Everything up to here is read: the last event of a full page, else now.
         cursor: cursorAt(p, more ? (page.at(-1)?.event ?? from) : p.revision),
         more,
@@ -927,6 +984,32 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       const { id: ref, event } = operations.acknowledge.parse(payload);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
+      if (typeof event === "string") {
+        const item = p && workspace(p).items.get(id);
+        if (!p || !db.acknowledgeAlert || !(item || projectSessions(p).has(id)))
+          return fail("unavailable");
+        const holds = alertsOf(p, new Date(), Number.POSITIVE_INFINITY).some(
+          (a) => a.id === id && a.event === event,
+        );
+        const before = db
+          .alertAcknowledgements?.(projectId)
+          .some((k) => k.id === id && k.event === event && k.agent === creator.name);
+        // One that is over needs no record, and one dealt with keeps its first.
+        const done =
+          holds || before
+            ? db.acknowledgeAlert({ requestId, projectId, id, event }, client, creator.name)
+            : undefined;
+        return {
+          ok: true,
+          requestId,
+          id,
+          key: item ? keyOf(p, id) : null,
+          event,
+          ...(done ? { acknowledged: { by: done.agent, at: done.at } } : {}),
+          state: holds ? "waiting" : "settled",
+          revision: p.revision,
+        };
+      }
       const e = p && feedEvents(p).find((one) => one.event === event && one.work.item.id === id);
       if (!p || !e || !db.acknowledge) return fail("unavailable");
       const { agent, at } = db.acknowledge({ requestId, projectId, event }, client, creator.name);
