@@ -382,7 +382,7 @@ test("the owner reports a bug on the project's page, and can take it back (B64)"
   await button(bar(page), "Close this message").click();
   await expect(bar(page)).toHaveCount(0);
   // The next bug starts empty.
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await start(page);
   await expect(what(page)).toHaveValue("");
 });
