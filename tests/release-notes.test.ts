@@ -1,6 +1,7 @@
 import { Lexer, type Token, type Tokens } from "marked";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Project, project } from "../packages/contracts";
+import type { Item } from "../packages/contracts/work";
 import { focus } from "../packages/core/focus";
 import {
   besideWords,
@@ -10,6 +11,7 @@ import {
   replaceWords,
   typedOver,
 } from "../packages/core/releaseNotes";
+import { standing } from "../packages/core/requirementPage";
 import { requirements } from "../packages/core/requirements";
 import { workspace } from "../packages/core/work";
 import { RequirementDesk } from "./fixtures/requirements-desk";
@@ -220,6 +222,27 @@ test("one checked twice shows once, and says that it was checked before (B68)", 
   expect(draft(late)).toMatchObject({ count: 1, before: [] });
 });
 
+test("one that was reopened after an earlier check and is done again is named (B68)", () => {
+  const d = desk();
+  const need = (title: string, more: object = {}) => d.need(title, more, on(11, 2));
+  const [tune, apart] = [need("Stay in tune"), need("Keep it apart", { for: "technical" })];
+  const work = [tune, apart].map((id) => d.piece("Tune it", [id], { stage: "Done" }));
+  d.check([tune, apart], on(11, 12));
+  expect(draft(d).unchecked).toEqual([]);
+  for (const id of work) d.move(id, "Doing");
+  // Work that is still open says so on the map, and has nothing to check.
+  expect(draft(d).unchecked).toEqual([]);
+  for (const id of work) d.move(id, "Done");
+  const says = [...requirements(d.p).values()].map((view) => standing(d.p, view).text);
+  expect(says).toEqual(["Reopened, done again", "Reopened, done again"]);
+  expect(draft(d).unchecked).toEqual(["SY-R1"]);
+  expect(draft(d, "2026-12-01", true).unchecked).toEqual(["SY-R1", "SY-R2"]);
+  // Checked in the range, it no longer counts, and is named once.
+  expect(draft(d, "2026-11-10")).toMatchObject({ unchecked: [], leftOut: [{ name: "SY-R1" }] });
+  d.set(tune, "deferred");
+  expect(draft(d).unchecked).toEqual([]);
+});
+
 test("one that moved is under the area it has now (B68)", () => {
   const d = desk();
   const [sound, power] = [epic(d, "Sound"), epic(d, "Power")];
@@ -398,7 +421,7 @@ test("the lines beside the draft name what isn't in it, five at most (B68)", () 
   expect(page(late, 1).beside).toEqual([]);
   late.check([late.need("Fold flat", {}, on(12, 4))], on(12, 6));
   expect(page(late, 1).beside).toEqual([
-    "The first requirement in this project was written on day 4. What was finished before that is only in the draft if it has a requirement.",
+    "The first requirement in this project was written on day 4. What was finished before that is only in a draft if it has a requirement.",
   ]);
   expect(page(late, 7).beside).toEqual([]);
 });
@@ -440,6 +463,37 @@ test("what the owner typed stays until they ask for a new draft (B68)", () => {
   expect(typedOver(none.text, "", mine)).toEqual({ text: "", from: "- Stay in tune" });
 });
 
+test("the lines beside a text of the owner's own say what a new draft would do (B68)", () => {
+  const d = desk();
+  const [tune, fold, rain, glow] = ["Stay in tune", "Fold flat", "Play in the rain", "Glow"].map(
+    (title) => d.need(title, {}, on(12, 2)),
+  ) as [string, string, string, string];
+  d.check([tune, fold, rain], on(12, 3));
+  const mine = typedOver(page(d, 1).notes.text, "- Stays in tune, folds flat");
+  const beside = (own = mine) => besideWords(page(d, 1).notes, "2026-12-01", day, own);
+  // It holds for whatever they typed.
+  const first =
+    "The first requirement in this project was written on day 2. What was finished before that is only in a draft if it has a requirement.";
+  expect(beside()).toEqual([first]);
+  d.set(fold, "dropped");
+  const gone = "SY-R2 no longer counts as verified, so a new draft would leave it out.";
+  expect(beside()).toEqual([`${gone} Your text may still have it.`, first]);
+  // An emptied box has none of it, and neither has a text begun from a draft without it.
+  expect(beside(typedOver("", " ", mine))).toEqual([gone, first]);
+  expect(beside(typedOver(page(d, 1).notes.text, "- In tune"))).toEqual([gone, first]);
+  d.set(rain, "dropped");
+  d.piece("Paint the case", [glow], { stage: "Done" });
+  expect(beside()).toEqual([
+    "SY-R2 and SY-R3 no longer count as verified, so a new draft would leave them out. Your text may still have them.",
+    "All the work on SY-R4 is done, but you haven't checked it as it is now, so a new draft would leave it out.",
+    first,
+  ]);
+  d.piece("Turn off the light", [d.need("Sleep when it's dark")], { stage: "Done" });
+  expect(beside()[1]).toBe(
+    "All the work on SY-R4 and SY-R5 is done, but you haven't checked them as they are now, so a new draft would leave them out.",
+  );
+});
+
 test("whatever became of the requirements, the page says nothing untrue (B68)", () => {
   let seed = 7;
   const upTo = (n: number) => {
@@ -453,11 +507,14 @@ test("whatever became of the requirements, the page says nothing untrue (B68)", 
     const ids = Array.from({ length: 1 + upTo(4) }, (_, i) =>
       d.need(`Promise ${i}`, { criteria, for: upTo(3) ? "user" : "technical" }, on(11, 2)),
     );
+    d.piece("Measure it", ids.slice(0, 1), { stage: "Done" });
     for (let date = 2; date < 14; date += 2) {
       const id = ids[upTo(ids.length)] ?? "";
       const accepted = () => requirements(d.p).get(id)?.record.state === "accepted";
-      const open = [...workspace(d.p).items.values()].filter((i) => i.stage !== "Done");
-      const step = upTo(8);
+      const [open, closed] = [false, true].map((done) =>
+        [...workspace(d.p).items.values()].filter((i) => (i.stage === "Done") === done),
+      ) as [Item[], Item[]];
+      const step = upTo(9);
       if (step < 4 && accepted()) {
         // What a failed check filed is done by then, or it could not be checked again.
         for (const { id: bug } of open) d.move(bug, "Done", on(12, date, 8));
@@ -465,6 +522,7 @@ test("whatever became of the requirements, the page says nothing untrue (B68)", 
       } else if (step === 4 && accepted()) d.piece(`Work ${date}`, [id], { stage: "Done" });
       else if (step === 5) d.rewrite(id, { title: `Promise ${round} ${date}` }, on(12, date));
       else if (step === 6) d.set(id, accepted() ? "dropped" : "accepted", on(12, date));
+      else if (step === 7 && closed[0]) d.move(closed[0].id, "Doing", on(12, date));
       else if (open[0]) d.move(open[0].id, "Done", on(12, date));
     }
     const views = [...requirements(d.p).values()];
@@ -503,9 +561,17 @@ test("whatever became of the requirements, the page says nothing untrue (B68)", 
         );
         expect(inside).toEqual(expect.arrayContaining(twice ?? []));
         if (left?.length) seen.add("left");
+        // What the map says is done and not checked is named too.
+        for (const v of views) {
+          const { text } = standing(d.p, v);
+          if (!/^Not checked|done again$/.test(text)) continue;
+          if (!technical && v.record.for === "technical") continue;
+          expect(left).toContain(`SY-R${v.number}`);
+          seen.add(text);
+        }
       }
   }
-  expect(seen.size).toBe(5);
+  expect(seen.size).toBe(7);
 });
 
 /** A project with checked requirements, its history made at once: writing them one by one takes seconds. */
@@ -549,21 +615,39 @@ const draftOf = (p: Project) => releaseNotes(p, focus(p, () => 0, at()).areas, "
 
 test("a title keeps its words, with a backslash before what Markdown would read (B68)", () => {
   for (const [title, text] of [
-    ["Stay in tune (for 1.5 hours) - or two!", "Stay in tune (for 1.5 hours) - or two!"],
     ["# *Loud* _and_ `clear`", "\\# \\*Loud\\* \\_and\\_ \\`clear\\`"],
-    [
-      "[x] See [this](a.b) | <b> & ~that~ \\",
-      "\\[x\\] See \\[this\\](a.b) \\| \\<b\\> \\& \\~that\\~ \\\\",
-    ],
-    ["Open https://a_b.io and WWW.a.io", "Open https\\://a\\_b.io and WWW\\.a.io"],
+    ["[x] <b> & ~that~ \\_", "\\[x] \\<b> & \\~that\\~ \\\\_"],
+    ["See [this](a.b) &amp; that", "See \\[this](a.b) \\&amp; that"],
+    ["Open https://a_b.io and WWW.a.io", "Open https\\://a_b.io and WWW\\.a.io"],
     ["Write to a@b.co", "Write to a\\@b.co"],
     ["1. Fold", "1\\. Fold"],
     ["12) Fold", "12\\) Fold"],
     ["- Fold", "\\- Fold"],
+    ["* 2 * 3 * 4", "\\* 2 * 3 * 4"],
     ["+ Fold", "\\+ Fold"],
-    ["=== Fold", "\\=== Fold"],
+    ["> Fold", "\\> Fold"],
+    ["[Fold]: flat", "\\[Fold]: flat"],
+    ["<!-- Fold", "\\<!-- Fold"],
+    ["---", "\\---"],
+    ["Fold #", "Fold \\#"],
   ] as const)
     expect(markdownText(title)).toBe(text);
+  // The owner edits the text, so what Markdown reads as it stands has none.
+  for (const title of [
+    "Stay in tune (for 1.5 hours) - or two!",
+    "Save & load in C#, on issue #12 [beta] | 5 * 3 = 15",
+    "#12 is fixed, for c > d and a<b",
+    "[Audio] Save presets",
+    "=== Fold",
+    "Keep snake_case_names and _one",
+    "Copy C:\\Users to ~/home at 5 @ 3",
+    "-5 to +5 degrees",
+    "1.5 volts <3",
+    "2 * 3 * 4, or 5 ~ 6 ~ 7",
+    "Say what `, ~ and * do",
+    "Send @someone the R&D notes",
+  ])
+    expect(markdownText(title)).toBe(title);
 });
 
 test("no title or area name changes the shape of the draft (B68)", () => {

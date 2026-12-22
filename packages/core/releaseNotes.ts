@@ -28,7 +28,11 @@ export type ReleaseNotes = {
   /** How many technical ones are in the range, asked for or not. */
   technical: number;
   leftOut: LeftOut[];
-  /** User requirements whose work is done but which the owner hasn't checked, by name, beside those left out. */
+  /**
+   * By name, beside those left out: user requirements whose work is done but which the owner
+   * hasn't checked, and any they checked before the start day whose work was reopened and is
+   * done again.
+   */
   unchecked: string[];
   /** Those in the draft that were checked before the start day too, named as above. */
   before: string[];
@@ -41,11 +45,27 @@ export type ReleaseNotes = {
 };
 
 /**
- * A title with a backslash before whatever Markdown would read in it. The ones after `www`
- * and before `//` keep an address from becoming a link, where the others would show.
+ * These mark up what is between two of them, so one alone is only itself. `*` and `~` do nothing
+ * between spaces, and `_` nothing within a word.
  */
+const paired = /`|(?<=[^ ])[*~]|[*~](?=[^ ])|(?<![\p{L}\p{N}]_*)_|_(?!_*[\p{L}\p{N}])/gu;
+/**
+ * These are read wherever they stand: a backslash before a mark, a tag, `&amp;`, a link, an
+ * address, which a site would turn into a link by itself, and `#` at the end of a heading.
+ */
+const anywhere =
+  /\\(?=[!-/:-@[-`{-~])|<(?=[a-z/!?].*>)|&(?=#?\w+;)|\[(?=.*\]\()|(?<=[\w.+-])@(?=[^\s@]+\.)|(?<=https?|ftp):(?=\/\/)|(?<=www)\.(?=[^ ])|(?<=\s)#(?=#*$)/gis;
+/** These begin a list, a line across, a heading, a quote, HTML, a box to tick or the address for a link. */
+const first =
+  /^(?:[-+*](?=[\s[]|$)|-(?=[-\s]*$)|#(?=#*(?:\s|$))|>|<(?=[a-z/!?])|\[(?=[\sx]\]|[^\]]*\]:))|(?<=^\d+)[.)](?=\s|$)/i;
+/** A title with a backslash before what Markdown would read in it, and nowhere else: the owner edits this. */
 export function markdownText(title: string) {
-  return title.replace(/[\\`*_[\]<>&~#|@]|:(?=\/\/)|(?<=www)\.|^[-+=]|(?<=^\d+)[.)]/gi, "\\$&");
+  const marks: string[] = title.match(paired) ?? [];
+  const alone = (mark: string) => marks.indexOf(mark) === marks.lastIndexOf(mark);
+  return title
+    .replace(anywhere, "\\$&")
+    .replace(paired, (mark) => (alone(mark) ? mark : `\\${mark}`))
+    .replace(first, "\\$&");
 }
 /** An area's title may hold line breaks and characters that don't show, or nothing else. */
 function heading(title: string) {
@@ -93,7 +113,10 @@ export function releaseNotes(
   technical: boolean,
 ): ReleaseNotes {
   const wanted = (view: RequirementView) => technical || view.record.for === "user";
-  const { verified } = facts(p);
+  const { verified, items } = facts(p);
+  /** Whether its work was reopened after a check and is all done again. */
+  const doneAgain = ({ reopened, work }: RequirementView) =>
+    reopened.length > 0 && work.length > 0 && work.every((id) => items.get(id)?.stage === "Done");
   const range = verified.filter(({ at }) => dayOf(at) >= since).map(({ view }) => view);
   const chosen = new Set(range.filter(wanted).map((view) => view.record.id));
   const groups = requirementRows(p, areas).flatMap(({ id, title, open, folded }) => {
@@ -118,7 +141,8 @@ export function releaseNotes(
       if (passed.some(({ day }) => day < since)) before.push(nameOf(p, view));
     } else if (last && last.day >= since && wanted(view))
       leftOut.push({ name: nameOf(p, view), why: became(view, last.revision) });
-    else if (view.unchecked && state === "accepted") unchecked.push(nameOf(p, view));
+    else if (state === "accepted" && (view.unchecked || (wanted(view) && doneAgain(view))))
+      unchecked.push(nameOf(p, view));
   }
 
   const first = p.history.find(({ work }) => work?.type === "requirement");
@@ -193,29 +217,38 @@ function named(names: string[]) {
   const more = names.length - namedMost;
   return listed(more > 0 ? [...names.slice(0, namedMost), `${more} more`] : names);
 }
-/** What isn't in the draft and why, and what the last notes may have had already. */
-export function besideWords(notes: ReleaseNotes, since: string, day: Day): string[] {
+/**
+ * What isn't in the draft and why, and what the last notes may have had already. Once the text
+ * is the owner's own, these say what a new draft would do: theirs may have anything in it.
+ */
+export function besideWords(notes: ReleaseNotes, since: string, day: Day, mine?: Typed): string[] {
   const { leftOut, unchecked, before, firstWritten } = notes;
   const line = (names: string[], one: string, several: string) =>
     names.length ? [names.length === 1 ? one : several] : [];
   const left = named(leftOut.map(({ name }) => name));
   const open = named(unchecked);
+  const had = mine?.text.trim() && mine.from !== notes.text;
+  const still = (them: string) => (had ? ` Your text may still have ${them}.` : "");
   const again = `also checked before ${day(since)}, so your last notes may have`;
   return [
     ...line(
       leftOut.map(({ name }) => name),
-      `${left} is left out, because it no longer counts as verified.`,
-      `${left} are left out, because they no longer count as verified.`,
+      mine
+        ? `${left} no longer counts as verified, so a new draft would leave it out.${still("it")}`
+        : `${left} is left out, because it no longer counts as verified.`,
+      mine
+        ? `${left} no longer count as verified, so a new draft would leave them out.${still("them")}`
+        : `${left} are left out, because they no longer count as verified.`,
     ),
     ...line(
       unchecked,
-      `All the work on ${open} is done, but you haven't checked it as it is now, so it's left out.`,
-      `All the work on ${open} is done, but you haven't checked them as they are now, so they're left out.`,
+      `All the work on ${open} is done, but you haven't checked it as it is now, so ${mine ? "a new draft would leave it out" : "it's left out"}.`,
+      `All the work on ${open} is done, but you haven't checked them as they are now, so ${mine ? "a new draft would leave them out" : "they're left out"}.`,
     ),
     ...line(before, `${named(before)} was ${again} it.`, `${named(before)} were ${again} them.`),
     ...(firstWritten && notes.count
       ? [
-          `The first requirement in this project was written on ${day(firstWritten)}. What was finished before that is only in the draft if it has a requirement.`,
+          `The first requirement in this project was written on ${day(firstWritten)}. What was finished before that is only in a draft if it has a requirement.`,
         ]
       : []),
   ];

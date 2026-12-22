@@ -191,7 +191,7 @@ function App() {
     preferences ||
     page.kind === "issues" ||
     // A project's overview refreshes like Now; its sub-pages hold their own edits.
-    (page.kind === "project" && !!page.view) ||
+    (page.kind === "project" && !!page.view && page.view !== "release") ||
     discovering ||
     planning ||
     queue ||

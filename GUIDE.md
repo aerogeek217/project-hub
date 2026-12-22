@@ -236,7 +236,7 @@ Work can also be finished before you accept a user requirement, or while it's pu
 
 Hub doesn't know when you released, so it starts 30 days back. If you mark releases with a Git tag, this shows the day of one: `git log -1 --format=%cs v0.19.0`. The day you pick counts too, so choose the day after if you checked things that day that were already in the last release. Do the same if you checked a lot of older requirements in one go, such as after importing them, or they'll all be listed as new.
 
-Hub keeps what you typed while it's open, even if you go to another page. Choosing another day doesn't change it either, until you choose **Replace my text with a new draft**. Hub doesn't save or publish the notes, so copy them before you close it.
+Hub keeps what you typed while it's open, even if you go to another page. Choosing another day doesn't change it either, until you choose **Replace my text with a new draft**. If a requirement in your text stops counting as verified, a line below says so, and your text stays as it is. Hub doesn't save or publish the notes, so copy them before you close it.
 
 ## Ideas and workflows
 

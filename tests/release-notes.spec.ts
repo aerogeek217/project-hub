@@ -21,6 +21,8 @@ const technical = (page: Page) => notes(page).getByRole("checkbox");
 /** What the page says of the range, and what came of Copy. */
 const range = (page: Page) => notes(page).getByRole("status").first();
 const copied = (page: Page) => notes(page).getByRole("status").last();
+const cursor = (page: Page) =>
+  text(page).evaluate((box) => (box as HTMLTextAreaElement).selectionStart);
 const button = (page: Page, name: string) => notes(page).getByRole("button", { name, exact: true });
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/release-notes-${name}.png`, fullPage: true });
@@ -228,10 +230,14 @@ test("what the owner typed is still there after another page, and a new day does
   await expect(text(page)).toHaveValue(mine);
   await expect(range(page)).toContainText("A new draft would have 1 requirement");
   await expect(notes(page)).toContainText(
-    "SY-R2 is left out, because it no longer counts as verified.",
+    "SY-R2 no longer counts as verified, so a new draft would leave it out. Your text may still have it.",
   );
 
   await button(page, "Replace my text with a new draft").click();
+  // The text is theirs no more, so it says what became of this one.
+  await expect(notes(page)).toContainText(
+    "SY-R2 is left out, because it no longer counts as verified.",
+  );
   await expect(text(page)).toHaveValue("## Sound\n\n- Stay in tune for an hour");
   await expect(text(page)).toBeFocused();
   await expect(range(page)).toContainText("This draft was made from 1 requirement");
@@ -241,10 +247,41 @@ test("what the owner typed is still there after another page, and a new day does
   await button(page, "Fill in the draft").click();
   await expect(text(page)).toHaveValue("## Sound\n\n- Stay in tune for an hour");
   await expect(text(page)).toBeFocused();
+  // They read it from the top.
+  expect(await cursor(page)).toBe(0);
   await text(page).fill("");
   await overview(page);
   await openNotes(page);
   await expect(text(page)).toHaveValue("## Sound\n\n- Stay in tune for an hour");
+});
+
+test("a change from elsewhere shows while the notes are open, and typing goes on where it was (B68)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { glow, charge, tune } = released(d);
+  await open(page, d);
+  await expect(text(page)).toHaveValue(draft);
+  await meanwhile(page, () => d.check([glow], on(12, 7)));
+  await expect(text(page)).toHaveValue(`${draft}\n\n## Other\n\n- Glow in the dark`);
+
+  await text(page).fill("It stays in tune now.");
+  await text(page).evaluate((box) => (box as HTMLTextAreaElement).setSelectionRange(3, 3));
+  await meanwhile(page, () => d.set(charge, "dropped"));
+  await expect(range(page)).toHaveText(
+    "A new draft would have 2 requirements you've checked since November 22, 2026. Your text is still from an earlier draft.",
+  );
+  await expect(text(page)).toBeFocused();
+  expect(await cursor(page)).toBe(3);
+  await page.keyboard.type("really ");
+  await expect(text(page)).toHaveValue("It really stays in tune now.");
+
+  // Half a date is left alone as well.
+  await day(page).fill("");
+  await meanwhile(page, () => d.set(tune, "deferred"));
+  await expect(range(page)).toContainText("A new draft would have 1 requirement");
+  await expect(day(page)).toHaveValue("");
+  await expect(day(page)).toBeFocused();
 });
 
 test("an answer saved while the notes are open changes the draft, never what was typed (B68)", async ({
@@ -301,6 +338,9 @@ test("an empty range offers the last day, and half a date changes nothing (B68)"
   await expect(day(page)).toHaveValue("");
   await expect(range(page)).toContainText("since December 5, 2026");
   await expect(text(page)).toHaveValue("## Power\n\n- Charge over USB-C");
+  // Another window has the focus now, where they look the day up. The field is still theirs here.
+  await day(page).dispatchEvent("focusout");
+  await expect(day(page)).toHaveValue("");
   await text(page).focus();
   await expect(day(page)).toHaveValue("2026-12-05");
   // A year on its way to 2025 is no day to draft from.
@@ -314,6 +354,19 @@ test("an empty range offers the last day, and half a date changes nothing (B68)"
   await expect(range(page)).toContainText(
     "You haven't checked any requirements since January 5, 2027.",
   );
+});
+
+test.describe("west of Greenwich", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+  test("a day is the owner's own, not the one in Greenwich (B68)", async ({ page }) => {
+    const d = await desk();
+    released(d);
+    await open(page, d);
+    await day(page).fill("2026-12-01");
+    await expect(range(page)).toHaveText(
+      "This draft was made from 2 requirements you've checked since December 1, 2026.",
+    );
+  });
 });
 
 test("typing a day key by key never loses it (B68)", async ({ page }) => {

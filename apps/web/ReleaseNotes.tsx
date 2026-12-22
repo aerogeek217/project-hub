@@ -36,7 +36,8 @@ const whole = (day: string) => /^[1-9]\d{3}-\d\d-\d\d$/.test(day);
 /**
  * Release notes (B68): a draft of what the owner has checked since a day, for them to edit and
  * copy. The draft follows what they choose until they type in it. From then on only the button
- * that says so replaces their text. Nothing here is stored or sent.
+ * that says so replaces their text. Nothing here is stored or sent, and what they typed is kept
+ * apart from the project, so unlike the other pages of a project this one is read anew while open.
  */
 export function ReleaseNotes({ project }: { project: Project }) {
   const id = useId();
@@ -185,7 +186,7 @@ export function ReleaseNotes({ project }: { project: Project }) {
           <p>Hub doesn't publish this or save it. Copy it before you close Hub.</p>
         </>
       )}
-      {besideWords(notes, since, dayText).map((line) => (
+      {besideWords(notes, since, dayText, mine).map((line) => (
         <p key={line}>{line}</p>
       ))}
     </section>
