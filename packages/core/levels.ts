@@ -101,6 +101,7 @@ export const levelWords = {
     "It is on hold. Once the hold is lifted, close it with a note that says what you checked and how. It may be all the owner sees.",
   spot: "Only the owner answers a spot check.",
   putAway: "Hub picked this work for the owner to look at, so only they put it away.",
+  putAwayOwed: "This is with the owner, who hasn't answered yet, so only they put it away.",
 } as const;
 
 /**

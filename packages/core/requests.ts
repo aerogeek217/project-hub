@@ -459,6 +459,12 @@ export function leftToOwner(p: Project, item: Item) {
   }
   return undefined;
 }
+/**
+ * Whether the owner still has to answer on some work, so that no agent puts it away where they
+ * wouldn't see it again (B63). A person named to check it counts once it was sent to them.
+ */
+export const answerOwed = (p: Project, item: Item) =>
+  item.reviewer?.kind === "Human" ? unanswered(p, item.id).length > 0 : !!leftToOwner(p, item);
 
 /** The concerns the latest review of an item reported, and those of agent tasks under it. */
 type Reported = { review: Concern[]; tasks: { id: string; concerns: Concern[] }[] };

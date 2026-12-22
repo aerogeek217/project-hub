@@ -1537,6 +1537,47 @@ test("finished work that was put away before is still in every coordinator's que
   expect(rowsOf(b, sent)).toEqual([false, false]);
 });
 
+test("what is with the owner isn't put away by an agent, and what nobody started is", () => {
+  const b = delegated();
+  const away = (id: string, as: As = other) => b.act({ type: "dismiss", id }, as);
+  const start = (id: string, as?: As) => b.move(id, { stage: "To do" }, as);
+  const said = "This is with the owner, who hasn't answered yet, so only they put it away.";
+  const refuse = (id: string) =>
+    expect(refusal(() => away(id))).toEqual({ reason: "forbidden", why: said });
+
+  // Handed to them, then moved back to where work can be put away.
+  const handed = b.act(issue("Trim the oscillator"));
+  hand(b, handed, b.deliver(handed, worker), other);
+  start(handed, other);
+  refuse(handed);
+  // A concern they haven't answered, though it was sent again without one.
+  const hum = b.act(issue("Tune the filter"));
+  claim(b, hum);
+  b.act({ type: "review", id: hum, note: "Ready", concerns: ["security"] } as WorkInput, worker);
+  b.act({ type: "review", id: hum, note: "Ready", release: true } as WorkInput, worker);
+  start(hum, worker);
+  refuse(hum);
+  // Sent to a person it names.
+  const person = b.act(issue("Fit the jack", { reviewer: { kind: "Human", name: "Alex" } }));
+  b.deliver(person, worker);
+  start(person, worker);
+  refuse(person);
+
+  // Their own move answers it, and they put away what they like.
+  for (const id of [person, hum]) {
+    b.move(id, { stage: "Doing" });
+    start(id);
+    away(id);
+    expect(b.item(id).suggestion).toBe("dismissed");
+  }
+  b.act({ type: "dismiss", id: handed });
+  expect(b.item(handed).suggestion).toBe("dismissed");
+  // Nobody started this, so nobody waits for an answer, whoever it names.
+  const fresh = b.act(issue("Print the label", { reviewer: { kind: "Human", name: "Alex" } }));
+  away(fresh);
+  expect(b.item(fresh).suggestion).toBe("dismissed");
+});
+
 /* What the owner sees of it */
 
 test("the owner reads of finished work nobody came for, and why, in one quiet row", () => {

@@ -59,6 +59,7 @@ import {
 import { isPlan, planChoice, planOver, planWords } from "./plans";
 import {
   agentMayClose,
+  answerOwed,
   concernLost,
   concernText,
   coordinatorWords,
@@ -1812,6 +1813,9 @@ function update(
         );
       // Reopened under a spot check, it could else be put away where the owner never sees it (B63).
       if (!owner && owed(p, current.id) === "look") throw refused("forbidden", levelWords.putAway);
+      // Nor is what is with them until they answer.
+      if (!owner && shared && answerOwed(p, current))
+        throw refused("forbidden", levelWords.putAwayOwed);
       item.suggestion = "dismissed";
       item.lease = null;
       break;
