@@ -22,7 +22,7 @@ Accepted for B79 (PH-3). Agents read assignments and their times. ADR 0061 shows
 
 **Who may assign.** The owner, and an agent with full access, which can already dispatch work. A project grant cannot.
 
-**Migration.** Schema 28, with no table change. The field and the event are new, so the bump makes an older build refuse the catalog instead of failing to read the project. A backup is taken first. To roll back, restore it with the matching build. Tools level 9, because replies carry `assignment`.
+**Migration.** Schema 28, with no table change. The field and the event are new, so the bump makes an older build refuse the catalog instead of failing to read the project. A backup is taken first. To roll back, restore it with the matching build. Tools level 10, because replies carry `assignment`.
 
 **Consequences.**
 

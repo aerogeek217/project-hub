@@ -24,7 +24,7 @@ Accepted for B80 (PH-4). Hub refuses timed work outside its time. The app says w
 
 **Who can pause.** ADR 0051 left open whether the coordinator may pause or finish a session. It may not. It can already lower an assignment's allowance, which closes that item's gate, and the session stays the owner's.
 
-**Migration.** None. Nothing new is stored, and schema 28 has not been released. Tools level 10, because replies and rules changed. To roll back, run the earlier build on the same catalog. It stops refusing and reads everything.
+**Migration.** None. Nothing new is stored, and schema 28 has not been released. Tools level 11, because replies and rules changed. To roll back, run the earlier build on the same catalog. It stops refusing and reads everything.
 
 **Consequences.**
 

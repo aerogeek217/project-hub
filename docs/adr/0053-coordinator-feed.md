@@ -21,7 +21,7 @@ Accepted for B78 (PH-7). Agents read the feed and acknowledge events in it. The 
 
 **Not built here.** The app shows no feed and no acknowledgements. ADR 0056 adds what no entry says, such as a late report. ADR 0059 adds discussions to the feed (PH-15).
 
-**Migration.** Schema 27 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: acknowledgements made since are lost, and those events wait again. Tools level 8.
+**Migration.** Schema 27 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: acknowledgements made since are lost, and those events wait again. Tools level 9.
 
 **Consequences.**
 

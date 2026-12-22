@@ -16,7 +16,7 @@ Accepted for B82 (PH-9). Agents read it with `closing`, and the project page sho
 - **`next` is read afresh.** It names unfinished work and follow-ups, each as it is now, with what stands in its way. It is no permission: the session is over, so its assignments answer `over` until the owner starts another session and the work is assigned again, and a claim checks everything once more.
 - **Text is taken from fields, not from everything.** It gives the evidence, checks and remainder of a review and the note of a release. It never gives a grant, a document, a discussion, a picture or the options of a question. Text that looks like a credential is replaced by `[hidden]`. That is a net and not a promise: agents are told not to write secrets into Hub at all.
 
-**Migration.** None: nothing new is stored. Tools level 12.
+**Migration.** None: nothing new is stored. Tools level 13.
 
 **Consequences.**
 

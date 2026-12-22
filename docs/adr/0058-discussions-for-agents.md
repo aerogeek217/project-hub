@@ -20,7 +20,7 @@ Accepted for B83 (PH-13). Agents read a project's discussions with `discussions`
 
 **In the app.** The Discussions page reads again when an agent has written, as the rest of the project does. A form that is being filled in keeps its text.
 
-**Migration.** Schema 30 adds one column and one index to the discussion table and numbers the entries that are there. A backup is taken first. To roll back, restore it with the matching build: what was written since is lost with it. Tools level 13.
+**Migration.** Schema 30 adds one column and one index to the discussion table and numbers the entries that are there. A backup is taken first. To roll back, restore it with the matching build: what was written since is lost with it. Tools level 14.
 
 **Not built here.** ADR 0059 tells people and agents that a discussion needs them (PH-15). ADR 0060 shares one between projects (PH-14). A follow-up item is not made by `discuss`: an agent files one with `issue` and links it, so it goes to triage like any finding.
 

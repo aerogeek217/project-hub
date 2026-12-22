@@ -22,7 +22,7 @@ Accepted for B85 (PH-14). The owner can share one discussion with another projec
 
 **A team is a project here,** and the owner is the only person who uses Hub. There is no sharing with a person outside it.
 
-**Migration.** Schema 32 adds an index on what is shared with a project. The number rises because an older build cannot read the new entries. Nothing is converted, and nothing is shared by upgrading. A backup is taken first. To roll back, restore it with the matching build: what was shared and written since is lost with it. Tools level 15.
+**Migration.** Schema 32 adds an index on what is shared with a project. The number rises because an older build cannot read the new entries. Nothing is converted, and nothing is shared by upgrading. A backup is taken first. To roll back, restore it with the matching build: what was shared and written since is lost with it. Tools level 16.
 
 **Consequences.**
 
