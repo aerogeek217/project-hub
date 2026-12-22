@@ -303,6 +303,50 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
         expect(await run(read.secret, "discuss", { ...reply, projectId: undefined })).toMatchObject(
           { reason: "forbidden" },
         );
+        // One discussion shared with another project, whose grant gets that and no more (PH-14).
+        const other = db.save({
+          version: 2,
+          requestId: crypto.randomUUID(),
+          expectedRevision: 0,
+          fields: { title: `${mode} guest` },
+        });
+        const guest = await sessions.open({
+          type: "grant",
+          name: "Guest",
+          projectId: other.id,
+          write: true,
+        });
+        const one = { id: asked.discussion };
+        expect(await run(guest.secret, "discussions", one)).toMatchObject({
+          reason: "unavailable",
+        });
+        const sharing = {
+          projectId: p.id,
+          requestId: crypto.randomUUID(),
+          discussion: asked.discussion,
+          action: { type: "share", guest: { project: other.id, name: null }, from: null },
+        };
+        expect(
+          await run(write.secret, "discuss", { ...sharing, projectId: undefined }),
+        ).toMatchObject({ reason: "forbidden" });
+        expect(await run(full.secret, "discuss", sharing)).toMatchObject({ ok: true });
+        const thanks = { type: "reply", to: null, body: "Noted", audience: "shared" };
+        const noted = { requestId: crypto.randomUUID(), discussion: asked.discussion };
+        expect(await run(guest.secret, "discuss", { ...noted, action: thanks })).toMatchObject({
+          ok: true,
+          message: { number: 3 },
+        });
+        expect((await run(guest.secret, "discussions", one)).discussion).toMatchObject({
+          messages: [{ number: 3, body: "Noted" }],
+          shared: { from: { title: mode }, hidden: 2 },
+        });
+        expect(
+          (await run(write.secret, "discussions", { ...one, from: 3 })).discussion.messages,
+        ).toMatchObject([{ by: { name: "Guest", project: { title: `${mode} guest` } } }]);
+        sessions.close(guest.id);
+        expect(await run(guest.secret, "discussions", one)).toMatchObject({
+          reason: "unavailable",
+        });
         expect(db.get(p.id)?.revision).toBe(5);
         // While the owner has paused agents the feed answers, and acknowledging waits.
         sessions.pause(true);

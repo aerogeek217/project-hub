@@ -1,6 +1,6 @@
 import type { Voice } from "../contracts/discussions";
 import type { Item } from "../contracts/work";
-import { type Discussion, fold, type Message, type Resolution } from "./discussions";
+import { type Discussion, fold, type Message, type Resolution, sharedWith } from "./discussions";
 
 /**
  * What in a project's discussions is for one reader (PH-15, ADR 0059): what
@@ -8,13 +8,17 @@ import { type Discussion, fold, type Message, type Resolution } from "./discussi
  * when it is read. Only what was given out, dealt with, followed and muted is kept.
  */
 
-/** The owner, or an agent by its name and the grant it reads with. */
-export type Reader = { kind: "Owner" } | { kind: "Agent"; name: string; grant?: string };
+/**
+ * The owner, or an agent by its name and the grant it reads with. `project` is
+ * where it reads from when the discussion is shared with that project (PH-14).
+ */
+export type Reader =
+  { kind: "Owner" } | { kind: "Agent"; name: string; grant?: string; project?: string | null };
 /** An entry that Hub gave to a reader: when, and how far the discussion was then. */
 export type Receipt = { entry: string; reader: string; revision: number; at: string };
 export type Watch = { discussion: string; how: "follow" | "mute"; from: number };
-/** What the reader's name has dealt with, by the event's name. */
-export type Dealt = { event: string; agent: string; at: string };
+/** What an agent's name has dealt with, by the event's name, and from which other project. */
+export type Dealt = { event: string; agent: string; at: string; project?: string | undefined };
 
 type Kind =
   /** Put to someone, or to anyone, and not answered. */
@@ -28,7 +32,9 @@ type Kind =
   | "reply"
   | "outcome"
   | "reopened"
-  | "message";
+  | "message"
+  /** News: it is shared with the reader's project. */
+  | "shared";
 export type Notice = {
   /** Its name. It stays the same, and what asks again has another. */
   event: string;
@@ -46,9 +52,15 @@ export type Notice = {
   mine: boolean;
 };
 
-/** How a reader is kept: the owner, or an agent's name without regard to case. */
-export const readerKey = (r: { kind: string; name?: string }) =>
-  r.kind === "Owner" ? "owner" : `agent/${fold(r.name ?? "")}`;
+type Named = { kind: string; name?: string; project?: string | null | undefined };
+/**
+ * How a reader is kept: the owner, or an agent's name without regard to case. An
+ * agent of that name in another project is someone else.
+ */
+export const readerKey = (r: Named) =>
+  r.kind === "Owner" ? "owner" : `agent${r.project ? `:${r.project}` : ""}/${fold(r.name ?? "")}`;
+/** The name in an agent's key, whatever its project. */
+const nameIn = (key: string) => key.slice(key.indexOf("/") + 1);
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
  * Who a text mentions: `@` and a name, up to where the name ends. Of two names
@@ -98,17 +110,19 @@ function noticesIn(
   kept: { receipts: readonly Receipt[]; dealt: readonly Dealt[]; watch?: Watch | undefined },
 ): Notice[] {
   const me = readerKey(reader);
-  const isMe = (v: { kind: string; name?: string } | null) => !!v && readerKey(v) === me;
-  // Written through this grant, in any of its sessions, or by the owner.
+  // Written through this grant, in any of its sessions and projects, or by the owner.
   const wrote = (v: Voice) =>
-    isMe(v) && (v.kind === "Owner" || reader.kind === "Owner" || v.grant === reader.grant);
+    v.kind === "Owner" || reader.kind === "Owner"
+      ? v.kind === reader.kind
+      : v.grant === reader.grant;
+  const isMe = (v: Voice | null) => !!v && (readerKey(v) === me || wrote(v));
+  // Whoever a question is put to is known by name only, in each project that has it.
+  const isTo = (to: Discussion["to"]) => !!to && readerKey(to) === readerKey(meAs(reader));
   const known = [...names, reader.kind === "Owner" ? ownerName : reader.name];
   const myName = fold(reader.kind === "Owner" ? ownerName : reader.name);
   // The owner marks messages as seen instead. An agent may be called Owner.
   const dealt = new Set(
-    reader.kind === "Owner"
-      ? []
-      : kept.dealt.filter((k) => fold(k.agent) === myName).map((k) => k.event),
+    reader.kind === "Owner" ? [] : kept.dealt.filter((k) => dealtBy(k) === me).map((k) => k.event),
   );
   const given = new Map(kept.receipts.map((r) => [r.entry, r.revision]));
   const muted = kept.watch?.how === "mute";
@@ -117,9 +131,10 @@ function noticesIn(
   const wroteLast = Math.max(0, ...d.messages.filter((m) => isMe(m.by)).map((m) => m.revision));
   /** The reader has written since Hub gave it this, so it knew. */
   const knew = (entry: string) => (given.get(entry) ?? Number.POSITIVE_INFINITY) < wroteLast;
-  const [opening] = d.messages;
+  // Not there when it was shared from a later message on.
+  const opening = d.messages.find((m) => m.id === d.id);
   const asked = isMe(d.by);
-  const tookPart = isMe(d.to) || wroteLast > 0 || kept.watch?.how === "follow";
+  const tookPart = isTo(d.to) || wroteLast > 0 || kept.watch?.how === "follow";
   const out: Notice[] = [];
   const add = (kind: Kind, entry: string, more: Partial<Notice> & Pick<Notice, "by" | "at">) => {
     const event = `${kind}@${entry}`;
@@ -131,18 +146,18 @@ function noticesIn(
     m.acknowledged.some(isMe) || d.messages.some((x) => x.to === m.id && isMe(x.by));
 
   let questioned = false;
-  if (d.kind !== "update" && d.state === "open" && !d.answered && opening) {
-    const forMe = isMe(d.to);
+  if (d.kind !== "update" && d.state === "open" && !d.answered) {
+    const forMe = isTo(d.to);
     // To a namesake is still to this name. To anyone, it is not for whoever asked.
     const mine = forMe ? !wrote(d.by) : !d.to && !asked && reader.kind !== "Owner";
     const others = !!d.to && !forMe && !asked && reader.kind !== "Owner";
     // What was put to the owner stays until it is answered or settled, also when seen.
     const acknowledged =
-      round(d) === d.id && reader.kind !== "Owner" && opening.acknowledged.some(isMe);
+      round(d) === d.id && reader.kind !== "Owner" && !!opening?.acknowledged.some(isMe);
     if ((mine || others) && !acknowledged && (forMe || !muted)) {
       questioned = mine;
-      const { by, at } = opening;
-      add(d.kind, round(d), { state: "waiting", message: opening, by, at, to: d.to, mine });
+      const { by, at, to } = d;
+      add(d.kind, round(d), { state: "waiting", message: opening ?? null, by, at, to, mine });
     }
   }
   for (const m of d.messages) {
@@ -174,10 +189,28 @@ function noticesIn(
     } else if (!questioned && !isMe(ended.by) && wroteLast < ended.revision)
       add("reopened", last.id, { resolution: last, by: ended.by, at: ended.at });
   }
+  // Said until Hub has given the reader something of it, or the reader writes.
+  const project = reader.kind === "Agent" && reader.project;
+  const invited = project
+    ? sharedWith(d)
+        .filter((s) => s.project === project)
+        .at(-1)
+    : undefined;
+  if (invited && !muted && !questioned && wroteLast < invited.revision) {
+    const read = [...d.messages, ...d.resolutions].some(
+      ({ id }) => (given.get(id) ?? 0) >= invited.revision,
+    );
+    if (!read) add("shared", invited.id, { by: invited.by, at: invited.at });
+  }
   return out;
 }
-const meAs = (r: Reader): Discussion["to"] =>
+const meAs = (r: Reader): NonNullable<Discussion["to"]> =>
   r.kind === "Owner" ? { kind: r.kind } : { kind: r.kind, name: r.name };
+const dealtBy = (k: Dealt) => readerKey({ kind: "Agent", name: k.agent, project: k.project });
+/** What waits on the reader, then news, then what waits on others. Oldest first in each. */
+const rank = (n: Notice) => (!n.mine ? 2 : n.state === "waiting" ? 0 : 1);
+export const inOrder = (a: Notice, b: Notice) =>
+  rank(a) - rank(b) || a.at.localeCompare(b.at) || a.event.localeCompare(b.event);
 
 /**
  * What is for a reader in all of a project's discussions: first what waits on
@@ -199,7 +232,6 @@ export function notices(
   const dealt = new Map<string, Dealt[]>();
   for (const k of kept.dealt) dealt.set(k.id, [...(dealt.get(k.id) ?? []), k]);
   const watch = new Map(kept.watches.map((w) => [w.discussion, w]));
-  const rank = (n: Notice) => (!n.mine ? 2 : n.state === "waiting" ? 0 : 1);
   return discussions
     .flatMap((d) =>
       noticesIn(d, reader, known, {
@@ -208,9 +240,7 @@ export function notices(
         watch: watch.get(d.id),
       }),
     )
-    .sort(
-      (a, b) => rank(a) - rank(b) || a.at.localeCompare(b.at) || a.event.localeCompare(b.event),
-    );
+    .sort(inOrder);
 }
 /** Messages Hub has not given to a reader yet, leaving out what the reader's name wrote. */
 export function unread(d: Discussion, reader: Reader, given: ReadonlySet<string>) {
@@ -220,49 +250,80 @@ export function unread(d: Discussion, reader: Reader, given: ReadonlySet<string>
 
 export type DeliveryState = "acknowledged" | "delivered" | "queued" | "unavailable";
 export type MessageDelivery = {
-  to: { kind: "Owner" } | { kind: "Agent"; name: string };
+  /** `project` when it is for an agent of another project that the discussion is shared with. */
+  to: { kind: "Owner" } | { kind: "Agent"; name: string; project?: string };
   state: DeliveryState;
   at?: string;
 };
 /**
  * How far a message got with each one it is for: whoever it was put to, whoever
  * it replies to and whoever it mentions. `reach` says whether an open grant has
- * the name now. That something was given out says nothing about who is there.
+ * the name now, in the discussion's own project (null) or in one it is shared
+ * with. That something was given out says nothing about who is there.
  */
 export function deliveries(
   d: Discussion,
   m: Message,
   names: Iterable<string>,
   kept: { receipts: readonly Receipt[]; dealt: readonly Dealt[] },
-  reach: (name: string) => boolean,
+  reach: (name: string, project: string | null) => boolean,
 ): MessageDelivery[] {
   const known = [...names];
-  const targets = new Map<string, MessageDelivery["to"]>();
-  const add = (v: { kind: string; name?: string } | null | undefined) => {
-    if (!v || readerKey(v) === readerKey(m.by)) return;
-    if (v.kind === "Owner") targets.set(readerKey(v), { kind: "Owner" });
-    else if (v.kind === "Agent" && v.name && !targets.has(readerKey(v)))
-      targets.set(readerKey(v), { kind: "Agent", name: v.name });
+  type Target = { to: MessageDelivery["to"]; is: (key: string) => boolean; open: () => boolean };
+  const targets: Target[] = [];
+  /** Whether that agent can read it now, from that project. */
+  const reads = (name: string, project: string | null) =>
+    (project === null ||
+      sharedWith(d).some(
+        (s) => s.project === project && (s.name === null || fold(s.name) === fold(name)),
+      )) &&
+    reach(name, project);
+  const add = (to: MessageDelivery["to"], is: Target["is"], open: Target["open"]) => {
+    if (!is(readerKey(m.by)) && !targets.some((t) => is(readerKey(t.to))))
+      targets.push({ to, is, open });
   };
-  if (m.id === d.id) add(d.to);
-  add(d.messages.find((x) => x.id === m.to)?.by);
-  for (const name of mentions(m.body, known))
+  const owner = () =>
     add(
-      name === fold(ownerName)
-        ? { kind: "Owner" }
-        : { kind: "Agent", name: known.find((k) => fold(k) === name) ?? name },
+      { kind: "Owner" },
+      (key) => key === "owner",
+      () => true,
     );
-  return [...targets].map(([key, to]) => {
-    const is = (v: Voice) => readerKey(v) === key;
+  /** One who wrote in it, who is in one project. */
+  const parent = d.messages.find((x) => x.id === m.to)?.by;
+  if (parent?.kind === "Owner") owner();
+  else if (parent) {
+    const { name, project } = parent;
+    const key = readerKey(parent);
+    const to = { kind: parent.kind, name, ...(project ? { project } : {}) };
+    add(
+      to,
+      (k) => k === key,
+      () => reads(name, project ?? null),
+    );
+  }
+  /** One who is only named, and may be in any project that has it. */
+  const called = (name: string) => {
+    const projects = [null, ...sharedWith(d).map((s) => s.project)];
+    add(
+      { kind: "Agent", name },
+      (key) => key !== "owner" && nameIn(key) === fold(name),
+      () => projects.some((project) => reads(name, project)),
+    );
+  };
+  if (m.id === d.id && d.to?.kind === "Owner") owner();
+  if (m.id === d.id && d.to?.kind === "Agent") called(d.to.name);
+  for (const name of mentions(m.body, known))
+    if (name === fold(ownerName)) owner();
+    else called(known.find((k) => fold(k) === name) ?? name);
+  return targets.map(({ to, is, open }) => {
+    const by = (v: Voice) => is(readerKey(v));
     const kinds = ["mention", "answer", "reply", "message", "question", "decision"];
     const events = new Set(kinds.map((kind) => `${kind}@${m.id}`));
-    const done = kept.dealt.find(
-      (k) => to.kind === "Agent" && events.has(k.event) && fold(k.agent) === fold(to.name),
-    );
-    const seen = m.acknowledged.some(is) || d.messages.some((x) => x.to === m.id && is(x.by));
+    const done = kept.dealt.find((k) => events.has(k.event) && is(dealtBy(k)));
+    const seen = m.acknowledged.some(by) || d.messages.some((x) => x.to === m.id && by(x.by));
     if (done || seen) return { to, state: "acknowledged", ...(done ? { at: done.at } : {}) };
-    const given = kept.receipts.find((r) => r.entry === m.id && r.reader === key);
+    const given = kept.receipts.find((r) => r.entry === m.id && is(r.reader));
     if (given) return { to, state: "delivered", at: given.at };
-    return { to, state: to.kind === "Owner" || reach(to.name) ? "queued" : "unavailable" };
+    return { to, state: open() ? "queued" : "unavailable" };
   });
 }

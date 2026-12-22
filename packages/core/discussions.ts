@@ -23,7 +23,9 @@ type Refusal =
   | "changed"
   /** It is resolved. A new resolution has to name the one it replaces. */
   | "resolved"
-  | "full";
+  | "full"
+  /** Others can read it now, and the writer did not say so. */
+  | "audience";
 export class DiscussionError extends Error {
   constructor(public reason: Refusal) {
     super(reason);
@@ -38,6 +40,8 @@ export const discussionWords: Record<Refusal, string> = {
   changed: "Someone has written since you read it. Read the new messages first.",
   resolved: "This is already resolved. Reopen it, or say which outcome yours replaces.",
   full: "This discussion is full. Start a new one and link the same work.",
+  audience:
+    "This discussion is shared with another project, which will read what you write. Look at who can read it, then send it with audience: shared.",
 };
 type Opening = Extract<DiscussionEntry, { type: "start" }>;
 type Mark = { by: Voice; at: string };
@@ -62,6 +66,16 @@ export type Resolution = Mark & {
   /** How it stopped standing: reopened, with the reason, or replaced by a later one. */
   ended: (Mark & { revision: number; how: "reopened" | "replaced"; reason: string | null }) | null;
 };
+/** Another project that may read and answer it, all of it or one agent there (PH-14). */
+export type Share = Mark & {
+  id: string;
+  revision: number;
+  project: string;
+  name: string | null;
+  /** It gives everything from this revision on. */
+  since: number;
+  ended: (Mark & { revision: number; how: "stopped" | "replaced" }) | null;
+};
 export type Discussion = Mark &
   Pick<Opening, "kind" | "subject" | "to" | "audience"> & {
     id: string;
@@ -77,9 +91,17 @@ export type Discussion = Mark &
     resolution: Resolution | null;
     /** Every one, oldest first. */
     resolutions: Resolution[];
-    /** Items linked to it, and those created from it. */
-    items: (Mark & { id: string; created: boolean })[];
+    /** Items linked to it, and those created from it. `project` is null for the discussion's own. */
+    items: (Mark & { id: string; created: boolean; project: string | null })[];
+    shares: Share[];
+    /** The project it is read from, when it is shared with that one, and how much came before. */
+    guest: { project: string; hidden: number } | null;
   };
+/**
+ * Where a reader sits: null for the discussion's own project, or the project it is
+ * shared with. `name` is the agent's, or null for the owner (PH-14, ADR 0060).
+ */
+export type Seat = { project: string | null; name: string | null };
 /** The same participant: the owner, or an agent on the same grant in any session. */
 function same(a: Voice, b: Voice) {
   return a.kind === "Agent" && b.kind === "Agent" ? a.grant === b.grant : a.kind === b.kind;
@@ -92,6 +114,11 @@ export function voiceName(v: Voice) {
   return v.kind === "Owner"
     ? author({ actor: "Owner" })
     : author({ ...v, actor: v.kind, agent: v.name });
+}
+/** The same, with the project of an agent that wrote from another one (PH-14). */
+export function whoFrom(v: Voice, title: (project: string) => string | undefined) {
+  const project = v.kind === "Agent" && v.project;
+  return `${voiceName(v)}${project ? ` from ${title(project) ?? "another project"}` : ""}`;
 }
 /**
  * A message as text to paste. It names IDs that never change, so it finds the
@@ -133,6 +160,8 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
     resolution: null,
     resolutions: [],
     items: [],
+    shares: [],
+    guest: null,
   };
   for (const e of rest) {
     const mark = { by: e.by, at: e.at, revision: e.revision };
@@ -170,11 +199,96 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
         break;
       case "link":
       case "followUp":
-        d.items.push({ by: e.by, at: e.at, id: e.item, created: e.type === "followUp" });
+        d.items.push({
+          by: e.by,
+          at: e.at,
+          id: e.item,
+          created: e.type === "followUp",
+          project: e.project ?? null,
+        });
         break;
+      case "share": {
+        const { project, name } = e.guest;
+        // Sharing again with the same ones sets anew what they can read.
+        for (const s of d.shares)
+          if (!s.ended && s.project === project && fold(s.name ?? "") === fold(name ?? ""))
+            s.ended = { ...mark, how: "replaced" };
+        const since = d.messages.find((m) => m.id === e.from)?.revision ?? e.revision;
+        d.shares.push({ ...mark, id: e.id, project, name, since, ended: null });
+        break;
+      }
+      case "unshare": {
+        const share = d.shares.find((s) => s.id === e.share);
+        if (share) share.ended = { ...mark, how: "stopped" };
+        break;
+      }
     }
   }
   return d;
+}
+/** The projects and agents it is shared with now. */
+export const sharedWith = (d: Discussion) => d.shares.filter((s) => !s.ended);
+/**
+ * A discussion as it may be read from a seat, or null when it may not be. This is
+ * the one place that decides it, for the app, the tools and every write (PH-14).
+ * A guest gets what was written from the message the sharing names, and no word of
+ * what came before. Numbers stay as they are. Each project sees its own items only.
+ */
+export function seenFrom(d: Discussion, { project, name }: Seat): Discussion | null {
+  const open = sharedWith(d).filter(
+    (s) =>
+      s.project === project && (s.name === null || name === null || fold(s.name) === fold(name)),
+  );
+  if (project !== null && !open.length) return null;
+  const since = project === null ? 1 : Math.min(...open.map((s) => s.since));
+  const shown = (x: { revision: number }) => x.revision >= since;
+  const messages = d.messages.filter(shown);
+  const ids = new Set(messages.map((m) => m.id));
+  const here = (id: string | null) => (id !== null && ids.has(id) ? id : null);
+  const outcome = (r: Resolution) => ({ ...r, answer: here(r.answer) });
+  return {
+    ...d,
+    messages: messages.map((m) => ({ ...m, to: here(m.to) })),
+    resolution: d.resolution && shown(d.resolution) ? outcome(d.resolution) : null,
+    resolutions: d.resolutions.filter(shown).map(outcome),
+    items: d.items.filter((i) => i.project === project),
+    shares: d.shares.filter((s) => !s.ended || shown(s.ended)),
+    guest: project === null ? null : { project, hidden: d.messages.length - messages.length },
+  };
+}
+/**
+ * Whether a seat can read an entry, or could before a sharing ended. Only then may
+ * it know the entry's ID, and go on from there (PH-14).
+ */
+export function onceShown(d: Discussion, e: DiscussionEntry, seat: Seat) {
+  const now = seenFrom(d, seat);
+  if (now && entryShown(now, e)) return true;
+  return d.shares.some((share) => {
+    if (!share.ended || e.revision >= share.ended.revision) return false;
+    const shares = d.shares.map((s) => (s === share ? { ...s, ended: null } : s));
+    const then = seenFrom({ ...d, shares }, seat);
+    return !!then && entryShown(then, e);
+  });
+}
+/** Whether an entry is part of a discussion as `seenFrom` gave it. */
+export function entryShown(d: Discussion, e: DiscussionEntry) {
+  switch (e.type) {
+    case "start":
+    case "reply":
+      return d.messages.some((m) => m.id === e.id);
+    case "acknowledge":
+      return d.messages.some((m) => m.id === e.message);
+    case "resolve":
+      return d.resolutions.some((r) => r.id === e.id);
+    case "reopen":
+      return d.resolutions.some((r) => r.id === e.resolution);
+    case "link":
+    case "followUp":
+      return d.items.some((i) => i.id === e.item);
+    case "share":
+    case "unshare":
+      return d.shares.some((s) => s.id === (e.type === "share" ? e.id : e.share));
+  }
 }
 /**
  * Refuses a caller who may not settle or reopen a discussion. What was put to
@@ -190,29 +304,45 @@ function authorize(d: Discussion, by: Voice) {
 }
 /**
  * The entry an action writes, or why it is refused. `id` is the request's, `by`
- * comes from the connection, and `items` are the project's.
+ * comes from the connection, and `items` are those of the project it is written
+ * from. `guest` is that project when the discussion is shared with it, and
+ * `others` says which projects it can be shared with.
  */
 export function nextEntry(
   entries: readonly DiscussionEntry[],
   a: DiscussionAction,
-  write: { id: string; at: Date; by: Voice; items: ReadonlySet<string> },
+  write: {
+    id: string;
+    at: Date;
+    by: Voice;
+    items: ReadonlySet<string>;
+    guest?: string | null;
+    others?: (project: string) => boolean;
+  },
 ): DiscussionEntry {
-  const { id, by } = write;
+  const { id, guest = null } = write;
+  const by = write.by.kind === "Agent" && guest ? { ...write.by, project: guest } : write.by;
   const entry = { id, revision: entries.length + 1, at: write.at.toISOString(), by };
   if (entries.some((e) => e.id === id)) throw new Conflict("replayed");
   if (a.type === "start") {
     if (entries.length) throw new DiscussionError("invalid");
     return { ...entry, ...a };
   }
-  const d = readDiscussion(entries);
+  const whole = readDiscussion(entries);
+  // A write can name only what its writer can read.
+  const d = seenFrom(whole, { project: guest, name: by.kind === "Agent" ? by.name : null });
+  if (!d) throw new Conflict("unknown");
   const asks = d.kind !== "update";
+  // Whoever wrote this for one project should not find it read in another (PH-14).
+  if ((a.type === "reply" || a.type === "reopen") && a.audience !== "shared")
+    if (sharedWith(d).length) throw new DiscussionError("audience");
   switch (a.type) {
     case "reply": {
-      const to = a.to ?? d.id;
-      if (!d.messages.some((m) => m.id === to)) throw new DiscussionError("invalid");
+      const { audience: _, ...said } = a;
+      if (a.to && !d.messages.some((m) => m.id === a.to)) throw new DiscussionError("invalid");
       if (a.answer && !asks) throw new DiscussionError("invalid");
-      if (d.messages.length >= discussionLimits.messages) throw new DiscussionError("full");
-      return { ...entry, ...a, to };
+      if (whole.messages.length >= discussionLimits.messages) throw new DiscussionError("full");
+      return { ...entry, ...said, to: a.to ?? d.id };
     }
     case "acknowledge": {
       const message = d.messages.find((m) => m.id === a.message);
@@ -223,28 +353,42 @@ export function nextEntry(
     case "resolve": {
       const { seen, ...outcome } = a;
       if (!asks) throw new DiscussionError("invalid");
-      authorize(d, by);
+      authorize(whole, by);
       if (a.answer && !d.messages.some((m) => m.id === a.answer && m.id !== d.id))
         throw new DiscussionError("invalid");
-      if (d.resolution && a.replaces !== d.resolution.id) throw new DiscussionError("resolved");
-      if (!d.resolution && a.replaces) throw new DiscussionError("invalid");
+      const standing = whole.resolution;
+      if (standing && a.replaces !== standing.id) throw new DiscussionError("resolved");
+      if (!standing && a.replaces) throw new DiscussionError("invalid");
       if (seen !== d.revision) throw new DiscussionError("changed");
-      if (d.resolutions.length >= discussionLimits.resolutions) throw new DiscussionError("full");
+      if (whole.resolutions.length >= discussionLimits.resolutions)
+        throw new DiscussionError("full");
       return { ...entry, ...outcome };
     }
-    case "reopen":
+    case "reopen": {
+      const { audience: _, ...said } = a;
       if (!d.resolutions.some((r) => r.id === a.resolution)) throw new DiscussionError("invalid");
       if (d.resolution?.id !== a.resolution) throw new DiscussionError("changed");
-      authorize(d, by);
-      return { ...entry, ...a };
+      authorize(whole, by);
+      return { ...entry, ...said };
+    }
     case "link":
       if (!write.items.has(a.item) || d.items.some((i) => i.id === a.item))
         throw new DiscussionError("invalid");
-      if (d.items.length >= discussionLimits.items) throw new DiscussionError("full");
-      return { ...entry, ...a };
+      if (whole.items.length >= discussionLimits.items) throw new DiscussionError("full");
+      return { ...entry, ...a, ...(guest ? { project: guest } : {}) };
     case "followUp":
-      if (d.items.length >= discussionLimits.items) throw new DiscussionError("full");
-      return { ...entry, type: "followUp", item: id };
+      if (whole.items.length >= discussionLimits.items) throw new DiscussionError("full");
+      return { ...entry, type: "followUp", item: id, ...(guest ? { project: guest } : {}) };
+    case "share":
+      // Only its own project shares it. A guest cannot pass it on.
+      if (guest || !write.others?.(a.guest.project)) throw new DiscussionError("invalid");
+      if (a.from && !d.messages.some((m) => m.id === a.from)) throw new DiscussionError("invalid");
+      if (d.shares.length >= discussionLimits.shares) throw new DiscussionError("full");
+      return { ...entry, ...a };
+    case "unshare":
+      if (guest || !sharedWith(d).some((s) => s.id === a.share))
+        throw new DiscussionError("invalid");
+      return { ...entry, ...a };
   }
 }
 /**
@@ -257,12 +401,25 @@ export function applyDiscussion(
   p: Project,
   entries: readonly DiscussionEntry[],
   cmd: DiscussionCommand,
-  write: { client: string; by: Voice; now: Date },
+  write: {
+    client: string;
+    by: Voice;
+    now: Date;
+    /** Whether the discussion is another project's, which shares it with this one. */
+    guest?: boolean;
+    known?: (project: string) => boolean;
+  },
 ): { entry: DiscussionEntry; project?: Project } {
   const { requestId, projectId, item } = cmd;
   const { client, by, now } = write;
-  const items = new Set(workspace(p).items.keys());
-  const entry = nextEntry(entries, cmd.action, { id: requestId, at: now, by, items });
+  const entry = nextEntry(entries, cmd.action, {
+    id: requestId,
+    at: now,
+    by,
+    items: new Set(workspace(p).items.keys()),
+    guest: write.guest ? p.id : null,
+    others: (project) => project !== p.id && !!write.known?.(project),
+  });
   if (!item) return { entry };
   const { expectedRevision, fields } = item;
   const creator = by.kind === "Agent" ? { kind: by.kind, name: by.name } : undefined;

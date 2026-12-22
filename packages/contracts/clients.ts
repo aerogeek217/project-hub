@@ -20,7 +20,7 @@ const alertName = z
 export const noticeName = z
   .string()
   .regex(
-    /^(?:question|decision|mention|answer|reply|outcome|reopened|message)@[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
+    /^(?:question|decision|mention|answer|reply|outcome|reopened|message|shared)@[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
   );
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
@@ -260,7 +260,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 14;
+export const toolsLevel = 15;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

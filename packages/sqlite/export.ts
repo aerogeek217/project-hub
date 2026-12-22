@@ -1,10 +1,10 @@
 import { lstatSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Project } from "../contracts";
-import type { DiscussionEntry } from "../contracts/discussions";
+import type { DiscussionEntry, Voice } from "../contracts/discussions";
 import type { Outcome } from "../contracts/requests";
 import { author, list } from "../core";
-import { readDiscussion, voiceName } from "../core/discussions";
+import { readDiscussion, whoFrom } from "../core/discussions";
 import { itemKeys } from "../core/keys";
 import { launches } from "../core/launches";
 import { type Request, requests } from "../core/requests";
@@ -67,23 +67,35 @@ function requestLines(p: Project) {
 }
 
 /** One discussion in plain words, every line indented as literal Markdown (PH-12). */
-function discussionLines(entries: DiscussionEntry[], key: (id: string) => string) {
+function discussionLines(
+  entries: DiscussionEntry[],
+  key: (id: string) => string,
+  title: (project: string) => string | undefined,
+) {
+  const by = (v: Voice) => whoFrom(v, title);
   const d = readDiscussion(entries);
   const state = d.state === "none" ? "" : ` · ${d.state}`;
   const lines = [`${d.kind} · ${d.subject}${state}`];
   for (const m of d.messages) {
     const to = m.to === null ? "" : ` · to #${d.messages.find((x) => x.id === m.to)?.number}`;
-    lines.push(
-      `  #${m.number} · ${voiceName(m.by)} · ${m.at}${to}${m.answer ? " · answer" : ""}`,
-      m.body,
-    );
+    lines.push(`  #${m.number} · ${by(m.by)} · ${m.at}${to}${m.answer ? " · answer" : ""}`, m.body);
   }
   for (const r of d.resolutions) {
-    const ended = r.ended ? ` · ${r.ended.how} by ${voiceName(r.ended.by)}` : "";
-    lines.push(`  outcome · ${voiceName(r.by)} · ${r.at}${ended}`, r.text, `why · ${r.rationale}`);
+    const ended = r.ended ? ` · ${r.ended.how} by ${by(r.ended.by)}` : "";
+    lines.push(`  outcome · ${by(r.by)} · ${r.at}${ended}`, r.text, `why · ${r.rationale}`);
     if (r.ended?.reason) lines.push(`${r.ended.how} · ${r.ended.reason}`);
   }
-  for (const i of d.items) lines.push(`  ${i.created ? "follow-up" : "linked"} · ${key(i.id)}`);
+  for (const i of d.items) {
+    const of = i.project ? ` · of ${title(i.project) ?? "another project"}` : "";
+    lines.push(`  ${i.created ? "follow-up" : "linked"} · ${key(i.id)}${of}`);
+  }
+  for (const s of d.shares) {
+    const first = d.messages.find((m) => m.revision >= s.since)?.number;
+    const what = first ? `from #${first}` : "from then on";
+    const until = s.ended ? ` · until ${s.ended.at}` : "";
+    const who = `${title(s.project) ?? "another project"}${s.name ? `, ${s.name} only` : ""}`;
+    lines.push(`  shared with ${who}, ${what} · ${by(s.by)} · ${s.at}${until}`);
+  }
   return lines.flatMap((text) => text.split(/\r\n?|\n/)).map((text) => `    ${text}`);
 }
 export async function exportCatalog(profile: string, destination: string) {
@@ -121,6 +133,8 @@ export async function exportCatalog(profile: string, destination: string) {
         join(dir, "acknowledgements.json"),
         JSON.stringify({ version: 1, acknowledgements, alerts }, null, 2),
       );
+      const titles = new Map(data.projects.map((p) => [p.id, p.title]));
+      const titleOf = (id: string) => titles.get(id);
       const lines = ["# Project Hub", ""];
       for (const [i, p] of data.projects.entries()) {
         // Indent every user line as literal Markdown, including embedded newlines.
@@ -151,7 +165,9 @@ export async function exportCatalog(profile: string, destination: string) {
         const keys = itemKeys(p);
         for (const d of discussions)
           if (d.projectId === p.id)
-            lines.push(...discussionLines(d.entries, (id) => keys.get(id) ?? id.slice(0, 8)));
+            lines.push(
+              ...discussionLines(d.entries, (id) => keys.get(id) ?? id.slice(0, 8), titleOf),
+            );
         for (const s of projectSessions(p).values())
           lines.push(`    work session · ${JSON.stringify(s)}`);
         for (const { revision, work } of p.history)

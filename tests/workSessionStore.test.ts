@@ -309,7 +309,7 @@ test("a v24 catalog upgrades after a backup, with nothing converted (PH-2)", asy
       db.close();
       return v;
     };
-    expect(version(path)).toBe(31);
+    expect(version(path)).toBe(32);
     // Rolling back: the copy made before the upgrade is the old catalog, whole.
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
@@ -337,7 +337,7 @@ test("a backup and an export keep the session (PH-2)", async () => {
     made.store.close();
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
-    expect(manifest).toMatchObject({ schema: 31 });
+    expect(manifest).toMatchObject({ schema: 32 });
     restoreBackup(saved, join(folder, "restored"));
     const restored = await bench(join(folder, "restored", "catalog.sqlite"));
     expect(restored.get(p)).toEqual(original);

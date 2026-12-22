@@ -86,6 +86,7 @@ export function ProjectPage({
   needs,
   now,
   openNeed,
+  projects,
   agentWork,
   showAgentWork,
   agents,
@@ -104,6 +105,8 @@ export function ProjectPage({
   /** The clock the header and Now share. */
   now: number;
   openNeed: (row: NeedRow) => void;
+  /** All of them, for a discussion shared between two (PH-14). */
+  projects: readonly Project[];
   /** Show agent work: off by default, kept for the session. */
   agentWork: boolean;
   showAgentWork: (shown: boolean) => void;
@@ -170,6 +173,7 @@ export function ProjectPage({
       <DiscussionsPage
         key="discussions"
         project={project}
+        projects={projects}
         discussion={page.discussion}
         message={page.message}
         nav={nav}

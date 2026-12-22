@@ -14,7 +14,7 @@ Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes
 - **Who may resolve or reopen.** The owner, whoever asked, and the agent who was asked. Anyone else with access can reply and mark an answer.
 - **What is the owner's stays the owner's.** Only the owner settles what was put to them, or reopens or replaces what they decided. An agent cannot turn a discussion into approval. An agent that needs the owner's choice before it can go on uses `decide` (ADR 0044, B60), which can also hold the work.
 - **Who wrote it comes from the connection.** An entry has the agent's name, session and grant, never a name from the message. Whoever asked is matched by grant, so a later session on that grant can go on and another agent of the same name cannot. The addressee is matched by name, which is all the asker knows. The grant is not shown to agents.
-- **The audience is stated in the write.** For now it is always the project. PH-14 adds shared discussions.
+- **The audience is stated in the write.** For now it is always the project. ADR 0060 lets the owner share one with another project (PH-14).
 - **Work is linked by its ID.** A link changes nothing about the item. A follow-up is created under the ordinary rules for creating work, in the same write, and takes the request's ID, so a retry cannot make a second one.
 - **Text hides nothing.** Control and direction characters are refused, as in B60's requests.
 
@@ -28,7 +28,7 @@ Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes
 
 **A link to a message** is text, `hub:discussion/<discussion>/<message>`. The app has no addresses to open from outside, and this adds none. The link works in the search field and inside other messages in the same project.
 
-**Not built here.** ADR 0058 opens discussions to agents (PH-13). PH-14 shares them between projects, and ADR 0059 brings them to the feed and to Now (PH-15). The palette does not search discussions, and the context folder does not include them.
+**Not built here.** ADR 0058 opens discussions to agents (PH-13). ADR 0060 shares one between projects (PH-14), and ADR 0059 brings them to the feed and to Now (PH-15). The palette does not search discussions, and the context folder does not include them.
 
 **Migration.** Schema 26 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: discussions made since are lost with it, and so are follow-up items. An older build refuses a schema 26 catalog.
 

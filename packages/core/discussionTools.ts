@@ -9,7 +9,7 @@ import {
   messageLink,
   messageLinks,
   type Resolution,
-  readDiscussion,
+  sharedWith,
 } from "./discussions";
 import { brief, clip } from "./index";
 import { formatKey, itemNumbers } from "./keys";
@@ -41,6 +41,19 @@ export type DiscussionQuery = {
   waiting?: boolean | undefined;
   offset?: number | undefined;
 };
+/**
+ * One discussion as a seat has it: its own project, all its entries, and what the
+ * seat can read of it. `project` is the reader's when the discussion is shared with
+ * that one (PH-14). Only `d` may be shown: `entries` hold more.
+ */
+export type Thread = {
+  home: string;
+  entries: readonly DiscussionEntry[];
+  d: Discussion;
+  project: string | null;
+};
+/** How a project is named to someone who shares a discussion with it. */
+export type Place = (projectId: string) => { key: string | null; title: string };
 /** Who reads: the grant's name and ID. Its other sessions count as the same reader. */
 export type Reader = { name: string; grant: string };
 /** What is kept for the reader beside the discussions (PH-15). */
@@ -53,9 +66,10 @@ export type ReaderView = {
 
 /**
  * Names the writers of one discussion. Agents get a number in the order in which
- * each grant and session first wrote there, which tells two of one name apart.
+ * each grant and session first wrote there, which tells two of one name apart. Who
+ * writes from another project than the reader's is given with that project.
  */
-function writers(entries: readonly DiscussionEntry[], reader: Reader) {
+function writers({ entries, home, project }: Thread, reader: Reader, place: Place) {
   const numbers = new Map<string, number>();
   const key = (v: Voice) => (v.kind === "Owner" ? "" : JSON.stringify([v.grant, v.session]));
   for (const { by } of entries)
@@ -68,6 +82,7 @@ function writers(entries: readonly DiscussionEntry[], reader: Reader) {
           name: v.name,
           session: v.session ?? null,
           participant: numbers.get(key(v)),
+          ...((v.project ?? null) !== project ? { project: place(v.project ?? home) } : {}),
           ...(v.grant === reader.grant ? { you: true as const } : {}),
         };
 }
@@ -98,8 +113,30 @@ function outcome(r: Resolution, named: Named, max = 1500) {
     },
   };
 }
+/**
+ * Who else can read it (PH-14). Its own project also gets the ID to stop each
+ * sharing with, and the number of the first message it gives.
+ */
+function audience({ d, home }: Thread, place: Place) {
+  const open = sharedWith(d);
+  if (!open.length) return {};
+  const first = (since: number) => d.messages.find((m) => m.revision >= since)?.number ?? null;
+  return {
+    shared: {
+      ...(d.guest ? { from: place(home) } : {}),
+      with: open.map((s) => ({
+        project: place(s.project),
+        name: s.name,
+        ...(d.guest ? {} : { id: s.id, first: first(s.since) }),
+      })),
+      // Messages before the first that is shared with the reader.
+      ...(d.guest?.hidden ? { hidden: d.guest.hidden } : {}),
+    },
+  };
+}
 /** A discussion as a row in a list. */
-function row(p: Project, d: Discussion, named: Named, view: ReaderView) {
+function row(p: Project, t: Thread, named: Named, view: ReaderView, place: Place) {
+  const { d } = t;
   return {
     id: d.id,
     kind: d.kind,
@@ -116,6 +153,7 @@ function row(p: Project, d: Discussion, named: Named, view: ReaderView) {
     ...(view.watch(d.id) ? { watch: view.watch(d.id) } : {}),
     items: d.items.map((i) => itemKey(p, i.id)),
     resolution: d.resolution && outcome(d.resolution, named),
+    ...audience(t, place),
   };
 }
 const isTo = (d: Discussion, name: string) =>
@@ -129,18 +167,23 @@ function waitsFor(d: Discussion, reader: Reader) {
 /** The discussions that match a query, the last written to first. */
 export function listDiscussions(
   p: Project,
-  all: readonly DiscussionEntry[][],
+  all: readonly Thread[],
   query: DiscussionQuery,
   reader: Reader,
   view: ReaderView,
+  place: Place,
 ) {
   const { text, show, kind, item, to, waiting, offset = 0 } = query;
-  const read = new Map(all.map((entries) => [String(entries[0]?.id), entries]));
-  const found = findDiscussions(all.map(readDiscussion), {
-    ...(text ? { text } : {}),
-    ...(show ? { show } : {}),
-    ...(kind ? { kind } : {}),
-  }).filter(
+  const read = new Map(all.map((t) => [t.d.id, t]));
+  // Only what the reader can read is searched and counted.
+  const found = findDiscussions(
+    all.map((t) => t.d),
+    {
+      ...(text ? { text } : {}),
+      ...(show ? { show } : {}),
+      ...(kind ? { kind } : {}),
+    },
+  ).filter(
     ({ discussion: d }) =>
       (!item || d.items.some((i) => i.id === item)) &&
       (!to || isTo(d, to)) &&
@@ -148,37 +191,52 @@ export function listDiscussions(
   );
   const page = found.slice(offset, offset + listPage);
   return {
-    discussions: page.map(({ discussion: d, message }) => {
+    discussions: page.flatMap(({ discussion: d, message }) => {
       const match = d.messages.find((m) => m.id === message);
-      return {
-        ...row(p, d, writers(read.get(d.id) ?? [], reader), view),
-        ...(match ? { match: { id: match.id, number: match.number } } : {}),
-      };
+      const t = read.get(d.id);
+      if (!t) return [];
+      return [
+        {
+          ...row(p, t, writers(t, reader, place), view, place),
+          ...(match ? { match: { id: match.id, number: match.number } } : {}),
+        },
+      ];
     }),
     next: offset + page.length < found.length ? offset + page.length : null,
   };
 }
-const delivered = (all: MessageDelivery[]) => (all.length ? { delivery: all } : {});
+/** How far a message got, with each other project by its name. */
+const delivered = (all: MessageDelivery[], place: Place) =>
+  all.length
+    ? {
+        delivery: all.map(({ to, ...rest }) => ({
+          to: to.kind === "Agent" && to.project ? { ...to, project: place(to.project) } : to,
+          ...rest,
+        })),
+      }
+    : {};
 /** The text around what a notice is about, short. */
 const around = 300;
 /**
  * One thing in a discussion that waits on someone, or news for the reader
- * (PH-15). `entries` are the discussion's. `delivery` is told of what waits on
- * another agent, and `given` is when the reader's name first got this.
+ * (PH-15). `delivery` is told of what waits on another agent, and `given` is when
+ * the reader's name first got this.
  */
 export function noticeRow(
   p: Project,
   n: Notice,
-  entries: readonly DiscussionEntry[],
+  t: Thread,
   reader: Reader,
+  place: Place,
   more: { delivery?: DeliveryState | undefined; given: string | null },
 ) {
   const { discussion: d, message: m, resolution: r } = n;
-  const by = writers(entries, reader);
+  const by = writers(t, reader, place);
   const parent = m && m.number > 1 ? d.messages.find((x) => x.id === m.to) : undefined;
   const ended = d.resolutions.at(-1)?.ended;
   const again = ended?.how === "reopened" ? ended : null;
-  const link = m?.id ?? (n.kind === "outcome" ? r?.answer : null) ?? d.id;
+  const first = d.messages.some((x) => x.id === d.id) ? d.id : (d.messages[0]?.id ?? d.id);
+  const link = m?.id ?? (n.kind === "outcome" ? r?.answer : null) ?? first;
   return {
     event: n.event,
     kind: n.kind,
@@ -199,6 +257,7 @@ export function noticeRow(
       : {}),
     ...(d.items.length ? { items: d.items.map((i) => itemKey(p, i.id)) } : {}),
     ...(more.delivery ? { delivery: more.delivery } : {}),
+    ...audience(t, place),
     given: more.given,
   };
 }
@@ -210,25 +269,30 @@ export function named(id: string) {
 /** One discussion, with a page of its messages whole. Undefined when it has no such message. */
 export function wholeDiscussion(
   p: Project,
-  entries: readonly DiscussionEntry[],
+  t: Thread,
   from: number | string | undefined,
   reader: Reader,
   view: ReaderView,
+  place: Place,
 ) {
-  const d = readDiscussion(entries);
-  const by = writers(entries, reader);
-  const first =
-    typeof from === "string" ? d.messages.findIndex((m) => m.id === from) : (from ?? 1) - 1;
-  if (!d.messages[first]) return undefined;
+  const { d } = t;
+  const by = writers(t, reader, place);
+  // Numbers are the discussion's, so a guest's first message may not be 1.
+  const first = d.messages.findIndex((m) =>
+    typeof from === "string" ? m.id === from : m.number >= (from ?? 1),
+  );
+  // Shared from now on, and nothing has been written since.
+  if (first < 0 && (d.messages.length || from !== undefined)) return undefined;
   const number = (id: string | null) => d.messages.find((m) => m.id === id)?.number ?? null;
   const page: Message[] = [];
   let length = 0;
-  for (const m of d.messages.slice(first, first + messagePage)) {
+  for (const m of d.messages.slice(Math.max(first, 0)).slice(0, messagePage)) {
     length += m.body.length;
     if (page.length && length > pageText) break;
     page.push(m);
   }
-  const next = first + page.length;
+  const next = d.messages[Math.max(first, 0) + page.length];
+  const ended = d.shares.filter((s) => s.ended).slice(-outcomes);
   const { items } = workspace(p);
   const told = d.resolutions.slice(-outcomes);
   const given = [...page, ...told].map((m) => ({
@@ -238,8 +302,19 @@ export function wholeDiscussion(
     revision: d.revision,
   }));
   const discussion = {
-    ...row(p, d, by, view),
-    audience: d.audience,
+    ...row(p, t, by, view, place),
+    audience: sharedWith(d).length ? ("shared" as const) : d.audience,
+    // Who could read it before, and until when.
+    ...(ended.length
+      ? {
+          formerly: ended.map((s) => ({
+            project: place(s.project),
+            name: s.name,
+            at: s.at,
+            until: s.ended?.at,
+          })),
+        }
+      : {}),
     messages: page.map((m) => ({
       id: m.id,
       number: m.number,
@@ -250,9 +325,9 @@ export function wholeDiscussion(
       body: m.body,
       ...(m.answer ? { answer: true as const } : {}),
       ...(m.acknowledged.length ? { acknowledged: m.acknowledged.map(by) } : {}),
-      ...delivered(view.delivery(d, m)),
+      ...delivered(view.delivery(d, m), place),
     })),
-    nextFrom: next < d.messages.length ? next + 1 : null,
+    nextFrom: next?.number ?? null,
     items: d.items.map((i) => ({
       ...itemKey(p, i.id),
       title: items.get(i.id)?.title ?? null,
@@ -274,14 +349,15 @@ export function wholeDiscussion(
 export function changedDiscussions(
   p: Project,
   log: readonly { discussion: string; entry: DiscussionEntry }[],
-  entriesOf: (discussion: string) => readonly DiscussionEntry[],
+  thread: (discussion: string) => Thread | undefined,
   reader: Reader,
+  place: Place,
 ) {
   const page = log.slice(0, changePage);
   const read = new Map(
-    [...new Set(page.map((l) => l.discussion))].map((id) => {
-      const entries = entriesOf(id);
-      return [id, { d: readDiscussion(entries), by: writers(entries, reader) }];
+    [...new Set(page.map((l) => l.discussion))].flatMap((id) => {
+      const t = thread(id);
+      return t ? [[id, { t, d: t.d, by: writers(t, reader, place) }]] : [];
     }),
   );
   const changes = page.flatMap(({ discussion, entry: e }) => {
@@ -307,13 +383,19 @@ export function changedDiscussions(
             ...short(e.text),
             rationale: clip(e.rationale, 1500),
             answer: number(e.answer),
-            replaces: e.replaces ?? null,
+            // Not when what it replaces is not for this reader.
+            replaces: d.resolutions.some((r) => r.id === e.replaces) ? e.replaces : null,
           };
         case "reopen":
           return { resolution: e.resolution, ...short(e.reason) };
         case "link":
         case "followUp":
           return { item: itemKey(p, e.item) };
+        case "share":
+        case "unshare": {
+          const s = d.shares.find((x) => x.id === (e.type === "share" ? e.id : e.share));
+          return s ? { with: { project: place(s.project), name: s.name } } : {};
+        }
       }
     };
     return [
@@ -333,7 +415,9 @@ export function changedDiscussions(
   const given = page.flatMap(({ discussion, entry: e }) => {
     const about = read.get(discussion);
     const told = e.type === "start" || e.type === "reply" || e.type === "resolve";
-    return about && told ? [{ discussion, entry: e.id, by: e.by, revision: about.d.revision }] : [];
+    if (!about || !told) return [];
+    const entry = { discussion, entry: e.id, by: e.by, revision: about.d.revision };
+    return [{ t: about.t, entry }];
   });
   return { changes, given, more: log.length > page.length, last: page.at(-1)?.entry.id };
 }
@@ -341,8 +425,8 @@ export function changedDiscussions(
  * What a write leaves, without the discussion's revision or a cursor: someone
  * else may have written just before, and the writer has not read that.
  */
-export function afterWrite(entries: readonly DiscussionEntry[], entry: DiscussionEntry) {
-  const d = readDiscussion(entries);
+export function afterWrite(t: Thread, entry: DiscussionEntry, place: Place) {
+  const { d } = t;
   const message = d.messages.find((m) => m.id === entry.id);
   return {
     discussion: d.id,
@@ -353,5 +437,6 @@ export function afterWrite(entries: readonly DiscussionEntry[], entry: Discussio
       : {}),
     state: d.state,
     answered: d.answered,
+    ...audience(t, place),
   };
 }

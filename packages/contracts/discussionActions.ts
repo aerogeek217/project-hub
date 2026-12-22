@@ -18,6 +18,8 @@ export const discussionLimits = {
   items: 50,
   /** Times one discussion is resolved. */
   resolutions: 50,
+  /** Times one discussion is shared, those that ended included. */
+  shares: 50,
 } as const;
 export const discussionKinds = ["update", "question", "decision"] as const;
 export type DiscussionKind = (typeof discussionKinds)[number];
@@ -29,9 +31,11 @@ const addressee = z.discriminatedUnion("kind", [
 ]);
 /**
  * Who can read it: everyone with access to the project. The writer states it,
- * so a form has to show it before posting. PH-14 adds shared ones.
+ * so a form has to show it before posting. It is shared later, if at all (PH-14).
  */
 const audience = z.literal("project");
+/** Who the writer thinks can read it. `shared` once others can too, or it is refused. */
+const known = z.enum(["project", "shared"]).optional();
 
 export const open = {
   type: z.literal("start"),
@@ -65,6 +69,15 @@ export const reopen = {
   reason: prose(discussionLimits.outcome),
 };
 export const link = { type: z.literal("link"), item: id };
+/** Lets another project read and answer this one discussion (PH-14, ADR 0060). */
+export const share = {
+  type: z.literal("share"),
+  /** The project, and one agent there by name, or null for everyone with access to it. */
+  guest: z.strictObject({ project: z.string().min(1).max(128), name: agentNamed.nullable() }),
+  /** The first message they can read, or null for only what is written from now on. */
+  from: id.nullable(),
+};
+export const unshare = { type: z.literal("unshare"), share: id };
 /** What a reader is told of one discussion: everything, only what names them, or null for the usual. */
 export const watching = z.enum(["follow", "mute"]);
 
@@ -72,9 +85,11 @@ export const watching = z.enum(["follow", "mute"]);
 export const discussionWrites = [
   z.strictObject(open),
   /** `to` is the message being answered, or null for the opening one. */
-  z.strictObject({ ...reply, to: id.nullable() }),
+  z.strictObject({ ...reply, to: id.nullable(), audience: known }),
   z.strictObject(acknowledge),
   /** `seen` is the discussion's revision the writer read, so no resolution misses a reply. */
   z.strictObject({ ...resolve, seen: z.int().positive() }),
-  z.strictObject(reopen),
+  z.strictObject({ ...reopen, audience: known }),
+  z.strictObject(share),
+  z.strictObject(unshare),
 ] as const;

@@ -768,8 +768,8 @@ app
                 : [
                     JSON.stringify(p?.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
                     action.write
-                      ? "Share work descriptions, recent activity and discussions. Allow issue creation, claims, progress, review, handoff and release, and writing in discussions."
-                      : "Share the project title, the work list, including titles and dependency IDs, and the project's discussions, which it can read and not write in.",
+                      ? "Share work descriptions, recent activity and discussions, including those another project shares with this one. Allow issue creation, claims, progress, review, handoff and release, and writing in discussions."
+                      : "Share the project title, the work list, including titles and dependency IDs, and discussions, including those another project shares with this one, which it can read and not write in.",
                   ].join("\n"),
             action.type === "remember"
               ? "Use only with an app you trust. A connected model may receive returned data."

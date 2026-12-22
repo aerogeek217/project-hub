@@ -266,6 +266,23 @@ function sameWork(payload: string) {
   const { expectedRevision: _, ...rest } = value[1] as Record<string, unknown>;
   return JSON.stringify([value[0].split("/")[0], rest]);
 }
+/** Discussions shared with project `?1` at some time. The expressions are the index's. */
+const sharedIds =
+  "SELECT discussionId FROM discussion WHERE json_extract(record,'$.type')='share' AND json_extract(record,'$.guest.project')=?1";
+const shareIndex =
+  "CREATE INDEX IF NOT EXISTS discussion_share ON discussion(json_extract(record,'$.guest.project'),discussionId) WHERE json_extract(record,'$.type')='share'";
+/** Rows in the order of discussion and revision, as each discussion's entries. */
+function threads(rows: Record<string, unknown>[]) {
+  const all = new Map<string, { home: string; entries: DiscussionEntry[] }>();
+  for (const row of rows) {
+    const id = String(row.discussionId);
+    const entry = discussionEntry.parse(JSON.parse(String(row.record)));
+    const thread = all.get(id);
+    if (thread) thread.entries.push(entry);
+    else all.set(id, { home: String(row.projectId), entries: [entry] });
+  }
+  return [...all.values()];
+}
 /**
  * A retried discussion write matches its first attempt by grant and command.
  * As for work, a follow-up's project revision and the session may differ.
@@ -281,10 +298,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 31)
+    if (typeof initial === "number" && initial >= 1 && initial < 32)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 31)
+    if (typeof initial !== "number" || initial < 13 || initial > 32)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -316,7 +333,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 28 &&
         v !== 29 &&
         v !== 30 &&
-        v !== 31
+        v !== 31 &&
+        v !== 32
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -364,7 +382,11 @@ export async function openCatalog(path: string, platform: string = process.platf
       // Schema 31 adds what was given to whom, and who follows or mutes what in
       // discussions (PH-15, ADR 0059). Nothing is converted.
       if (typeof v === "number" && v < 31) db.exec(readerTables);
-      if (v !== 31) db.exec("PRAGMA user_version=31");
+      // Schema 32 adds the entries that share a discussion with another project, and
+      // the project of an agent or item from there (PH-14, ADR 0060). Nothing is
+      // converted. The index finds what is shared with a project.
+      if (typeof v === "number" && v < 32) db.exec(shareIndex);
+      if (v !== 32) db.exec("PRAGMA user_version=32");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -647,17 +669,26 @@ export async function openCatalog(path: string, platform: string = process.platf
       },
       /** A project's discussions, each as its entries in order (PH-12), or `only` one of them. */
       discussions(projectId: string, only: string | null = null) {
-        const all = new Map<string, DiscussionEntry[]>();
-        for (const row of db
-          .prepare(
-            "SELECT discussionId,record FROM discussion WHERE projectId=?1 AND (?2 IS NULL OR discussionId=?2) ORDER BY discussionId,revision",
-          )
-          .all(projectId, only)) {
-          const id = String(row.discussionId);
-          const entry = discussionEntry.parse(JSON.parse(String(row.record)));
-          all.set(id, [...(all.get(id) ?? []), entry]);
-        }
-        return [...all.values()];
+        return threads(
+          db
+            .prepare(
+              "SELECT projectId,discussionId,record FROM discussion WHERE projectId=?1 AND (?2 IS NULL OR discussionId=?2) ORDER BY discussionId,revision",
+            )
+            .all(projectId, only),
+        ).map(({ entries }) => entries);
+      },
+      /**
+       * Other projects' discussions that were ever shared with a project, whole and
+       * each with its own project. What may be read of them is for `seenFrom` (PH-14).
+       */
+      shared(projectId: string, only: string | null = null) {
+        return threads(
+          db
+            .prepare(
+              `SELECT projectId,discussionId,record FROM discussion WHERE projectId<>?1 AND discussionId IN (${sharedIds}) AND (?2 IS NULL OR discussionId=?2) ORDER BY discussionId,revision`,
+            )
+            .all(projectId, only),
+        );
       },
       /** The projects that have discussions (PH-15). */
       discussedProjects: () =>
@@ -665,18 +696,29 @@ export async function openCatalog(path: string, platform: string = process.platf
           .prepare("SELECT DISTINCT projectId FROM discussion ORDER BY projectId")
           .all()
           .map((row) => String(row.projectId)),
-      /** The ID of the last entry in a project's discussions, or null before the first (PH-13). */
-      lastDiscussed(projectId: string) {
+      /**
+       * The ID of the last entry in a project's discussions, or of `others` if one of
+       * those is later. Null before the first (PH-13). Another project's items are left
+       * out: a follow-up's ID is its item's (PH-14).
+       */
+      lastDiscussed(projectId: string, others: readonly string[] = []) {
         const row = db
-          .prepare("SELECT requestId FROM discussion WHERE projectId=? ORDER BY place DESC LIMIT 1")
-          .get(projectId);
+          .prepare(
+            "SELECT requestId FROM discussion WHERE (projectId=?1 AND json_extract(record,'$.project') IS NULL) OR requestId IN (SELECT value FROM json_each(?2)) ORDER BY place DESC LIMIT 1",
+          )
+          .get(projectId, JSON.stringify(others));
         return row ? String(row.requestId) : null;
       },
+      /** The discussion that an entry is in, in any project (PH-14). */
+      discussionWith(entry: string) {
+        const row = db.prepare("SELECT discussionId FROM discussion WHERE requestId=?").get(entry);
+        return row ? String(row.discussionId) : null;
+      },
       /**
-       * The first `limit` entries of a project's discussions stored after one of
-       * them, or from the start for null, in that order. `only` leaves out other
-       * discussions. Undefined when this project has no such entry, as after a
-       * restore (PH-13).
+       * The first `limit` entries stored after one of them, or from the start for
+       * null, in that order: of a project's discussions, and of others' that were ever
+       * shared with it. `only` leaves out other discussions. Undefined when there is
+       * no such entry, as after a restore (PH-13).
        */
       discussedSince(
         projectId: string,
@@ -688,12 +730,14 @@ export async function openCatalog(path: string, platform: string = process.platf
           after === null
             ? 0
             : db
-                .prepare("SELECT place FROM discussion WHERE projectId=? AND requestId=?")
+                .prepare(
+                  `SELECT place FROM discussion WHERE requestId=?2 AND (projectId=?1 OR discussionId IN (${sharedIds}))`,
+                )
                 .get(projectId, after)?.place;
         if (from === undefined) return undefined;
         return db
           .prepare(
-            "SELECT discussionId,record FROM discussion WHERE projectId=?1 AND place>?2 AND (?4 IS NULL OR discussionId=?4) ORDER BY place LIMIT ?3",
+            `SELECT discussionId,record FROM discussion WHERE (projectId=?1 OR discussionId IN (${sharedIds})) AND place>?2 AND (?4 IS NULL OR discussionId=?4) ORDER BY place LIMIT ?3`,
           )
           .all(projectId, from, limit, only)
           .map((row) => ({
@@ -721,21 +765,30 @@ export async function openCatalog(path: string, platform: string = process.platf
           }
           if (!current) throw new Conflict("unknown");
           refuseUsed(cmd.requestId, "history", "acknowledgement", "alert_acknowledgement");
-          const entries = db
-            .prepare(
-              "SELECT record FROM discussion WHERE discussionId=? AND projectId=? ORDER BY revision",
-            )
-            .all(cmd.discussion, cmd.projectId)
-            .map((row) => discussionEntry.parse(JSON.parse(String(row.record))));
+          const [thread] = threads(
+            db
+              .prepare(
+                "SELECT projectId,discussionId,record FROM discussion WHERE discussionId=? ORDER BY revision",
+              )
+              .all(cmd.discussion),
+          );
+          const home = thread?.home ?? cmd.projectId;
           if (cmd.item) checkItem(readPreferences(), cmd.item.fields);
-          const written = applyDiscussion(current, entries, cmd, { client, by, now: new Date() });
+          // From another project it is written only where that one may read it (PH-14).
+          const written = applyDiscussion(current, thread?.entries ?? [], cmd, {
+            client,
+            by,
+            now: new Date(),
+            guest: home !== cmd.projectId,
+            known: (id) => !!get(id),
+          });
           const { entry, project: next } = written;
           db.prepare(
             "INSERT INTO discussion VALUES(?,?,?,?,?,?,(SELECT COALESCE(MAX(place),0)+1 FROM discussion))",
           ).run(
             cmd.requestId,
             cmd.discussion ?? cmd.requestId,
-            cmd.projectId,
+            home,
             entry.revision,
             JSON.stringify(entry),
             payload,
@@ -894,6 +947,21 @@ export async function openCatalog(path: string, platform: string = process.platf
           .all(projectId)
           .map((row) => ({
             id: String(row.item),
+            event: String(row.event),
+            agent: String(row.agent),
+            at: String(row.at),
+          }));
+      },
+      /** Who has dealt with what in one discussion, from any project (PH-14). */
+      dealtIn(discussion: string) {
+        return db
+          .prepare(
+            "SELECT projectId,event,agent,at FROM alert_acknowledgement WHERE item=? ORDER BY at,event,agent",
+          )
+          .all(discussion)
+          .map((row) => ({
+            projectId: String(row.projectId),
+            id: discussion,
             event: String(row.event),
             agent: String(row.agent),
             at: String(row.at),

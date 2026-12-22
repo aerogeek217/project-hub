@@ -209,7 +209,7 @@ test.each([18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30])(
       old.close();
       (await openCatalog(path)).close();
       const check = new DatabaseSync(path);
-      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(31);
+      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(32);
       check.close();
       const [backup] = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
       const restored = join(dir, "restored");

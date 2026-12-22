@@ -28,6 +28,9 @@
 .discussion-thread .discussion-watch{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#324942;margin-left:auto}
 .discussion-watch select{width:auto}
 .discussion-said{display:block;font-size:12.5px;color:#324942}
+.discussion-thread section{padding:0;margin:14px 0;border:0}
+.discussion-shared{margin:8px 0;padding:8px 10px;border-radius:8px;background:#eef3f6;color:#2b4053;font-size:12.5px}
+.discussion-shared .text-link{display:inline}
 .discussion-items{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:6px}
 .discussion-items li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
 .work .discussion-form{margin:10px 0 0;max-width:none;display:grid;gap:12px;padding:0}

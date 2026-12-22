@@ -8,43 +8,39 @@ import {
   type Voice,
 } from "../contracts/discussions";
 import { hiddenIn } from "./clients";
-import {
-  type Dealt,
-  namesIn,
-  notices,
-  type Receipt,
-  readerKey,
-  type Watch,
-} from "./discussionInbox";
-import { DiscussionError, discussionWords, readDiscussion, voiceName } from "./discussions";
+import { namesIn, notices, readerKey } from "./discussionInbox";
+import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
+import { DiscussionError, discussionWords, whoFrom } from "./discussions";
+import type { Thread } from "./discussionTools";
 import { Conflict, clip } from "./index";
 import { WorkError } from "./work";
 
-/** What keeps discussions: the catalog, or the browser demo's own storage. */
-export interface DiscussionStore {
+/**
+ * What keeps discussions: the catalog, or the browser demo's own storage, which
+ * keeps nothing beside them for the owner (PH-15).
+ */
+export interface DiscussionStore extends DiscussionShelf {
   get(projectId: string): Project | undefined;
-  discussions(projectId: string): DiscussionEntry[][];
+  discussions(projectId: string, only?: string): DiscussionEntry[][];
   discuss(command: DiscussionCommand, client: string, by: Voice): { project?: Project };
-  /** What is kept for the owner beside them (PH-15). The demo keeps none of it. */
-  receipts?(projectId: string): Receipt[];
-  receive?(
-    projectId: string,
-    reader: string,
-    given: { discussion: string; entry: string; revision: number }[],
-  ): void;
-  watches?(projectId: string, reader: string): Watch[];
-  watch?(projectId: string, reader: string, discussion: string, how: Watch["how"] | null): void;
-  alertAcknowledgements?(projectId: string): (Dealt & { id: string })[];
 }
 const owner = { kind: "Owner" } as const satisfies Voice;
 const me = readerKey(owner);
-function keptFor(store: DiscussionStore, projectId: string, all: readonly DiscussionEntry[][]) {
-  if (!store.receipts || !store.watches || !store.alertAcknowledgements) return undefined;
-  const ids = new Set(all.map(([first]) => first?.id));
+/** What is kept beside a project's discussions, and beside each one shared with it. */
+function keptFor(store: DiscussionStore, projectId: string, all: readonly Thread[]) {
+  const { receipts, watches } = store;
+  if (!receipts || !watches || !store.alertAcknowledgements) return undefined;
+  const guests = all.filter((t) => t.project);
+  const ids = new Set(guests.map((t) => t.d.id));
   return {
-    receipts: store.receipts(projectId),
-    dealt: store.alertAcknowledgements(projectId).filter((k) => ids.has(k.id)),
-    watches: store.watches(projectId, me),
+    receipts: [...receipts(projectId), ...guests.flatMap((t) => receipts(t.home, t.d.id))],
+    dealt: dealtWith(store, projectId, all),
+    watches: [
+      ...watches(projectId, me),
+      ...[...new Set(guests.map((t) => t.home))]
+        .flatMap((home) => watches(home, me))
+        .filter((w) => ids.has(w.discussion)),
+    ],
   };
 }
 /**
@@ -53,6 +49,17 @@ function keptFor(store: DiscussionStore, projectId: string, all: readonly Discus
  * reaches it.
  */
 export function discussionDesk(store: DiscussionStore) {
+  /** The owner has what they can see of it open, up to a revision (PH-15). */
+  const markSeen = ({ d, home }: Thread, revision: number) => {
+    const told = [...d.messages, ...d.resolutions].filter(
+      (e) => e.revision <= revision && e.by.kind !== "Owner",
+    );
+    store.receive?.(
+      home,
+      me,
+      told.map((e) => ({ discussion: d.id, entry: e.id, revision })),
+    );
+  };
   return (input: unknown): DiscussionResult => {
     const parsed = discussionRequest.safeParse(input);
     if (!parsed.success) {
@@ -63,31 +70,25 @@ export function discussionDesk(store: DiscussionStore) {
     try {
       const { projectId } = request.type === "write" ? request.command : request;
       if (!store.get(projectId)) return { ok: false, reason: "conflict" };
-      if (request.type === "watch") store.watch?.(projectId, me, request.discussion, request.how);
-      if (request.type === "seen") {
-        const { discussion, revision } = request;
-        const [entries = []] = store.discussions(projectId).filter(([d]) => d?.id === discussion);
-        const told = entries.filter(
-          ({ type, by, ...e }) =>
-            e.revision <= revision &&
-            by.kind !== "Owner" &&
-            (type === "start" || type === "reply" || type === "resolve"),
-        );
-        store.receive?.(
-          projectId,
-          me,
-          told.map((e) => ({ discussion, entry: e.id, revision })),
-        );
+      if (request.type === "watch" || request.type === "seen") {
+        const [t] = readable(store, projectId, null, request.discussion);
+        if (!t) return { ok: false, reason: "conflict" };
+        if (request.type === "watch") store.watch?.(t.home, me, request.discussion, request.how);
+        else markSeen(t, request.revision);
       }
       const project =
         request.type === "write"
           ? store.discuss(request.command, "desktop-owner", owner).project
           : undefined;
-      const discussions = store.discussions(projectId);
-      const kept = keptFor(store, projectId, discussions);
+      const all = readable(store, projectId, null);
+      const kept = keptFor(store, projectId, all);
+      const shared = all.flatMap(({ project, home, entries }) =>
+        project ? [{ projectId: home, entries: [...entries] }] : [],
+      );
       return {
         ok: true,
-        discussions,
+        discussions: all.flatMap((t) => (t.project ? [] : [[...t.entries]])),
+        ...(shared.length ? { shared } : {}),
         ...(project ? { project } : {}),
         ...(kept ? { kept } : {}),
       };
@@ -112,10 +113,11 @@ export function waitingForOwner(
 ): DiscussionsWaiting {
   return [...projects]
     .flatMap((projectId) => {
-      const entries = store.discussions(projectId);
-      const kept = keptFor(store, projectId, entries);
+      // One that is shared is on Now once, in its own project.
+      const threads = readable({ discussions: store.discussions }, projectId, null);
+      const kept = keptFor(store, projectId, threads);
       if (!kept) return [];
-      const all = entries.map(readDiscussion);
+      const all = threads.map((t) => t.d);
       return notices(all, owner, namesIn(all), kept)
         .filter((n) => n.state === "waiting")
         .map((n) => ({
@@ -125,7 +127,7 @@ export function waitingForOwner(
           message: n.message?.id ?? n.discussion.id,
           subject: n.discussion.subject,
           line: clip((n.message?.body ?? "").replace(/\s+/g, " "), 200),
-          who: voiceName(n.by),
+          who: whoFrom(n.by, (id) => store.get(id)?.title),
           since: n.at,
         }));
     })

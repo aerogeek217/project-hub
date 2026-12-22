@@ -7,6 +7,8 @@ import {
   reopen,
   reply,
   resolve,
+  share,
+  unshare,
   watching,
 } from "./discussionActions";
 import { project } from "./index";
@@ -24,11 +26,14 @@ import { workFields } from "./work";
 export { type DiscussionKind, discussionKinds, discussionLimits } from "./discussionActions";
 
 const id = z.uuid();
+/** A project that the discussion is shared with. Left out for the discussion's own. */
+const guest = z.string().min(1).max(128);
 
 /**
  * Who wrote an entry, from the connection it came over and never from the
  * message. `grant` tells two agents of one name apart and is not shown to
- * agents. `session` is the agent session, when it had one (ADR 0043).
+ * agents. `session` is the agent session, when it had one (ADR 0043). `project`
+ * is where an agent wrote from, when the discussion is another project's (PH-14).
  */
 export const voice = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("Owner") }),
@@ -40,6 +45,7 @@ export const voice = z.discriminatedUnion("kind", [
       .string()
       .regex(/^[A-Za-z0-9._:-]{1,64}$/)
       .optional(),
+    project: guest.optional(),
   }),
 ]);
 export const discussionAction = z.discriminatedUnion("type", [
@@ -61,13 +67,22 @@ export const discussionEntry = z.discriminatedUnion("type", [
   z.strictObject({ ...written, ...acknowledge }),
   z.strictObject({ ...written, ...resolve }),
   z.strictObject({ ...written, ...reopen }),
-  z.strictObject({ ...written, ...link }),
-  z.strictObject({ ...written, type: z.literal("followUp"), item: id }),
+  /** `project` is the item's, when it is not the discussion's own. */
+  z.strictObject({ ...written, ...link, project: guest.optional() }),
+  z.strictObject({
+    ...written,
+    type: z.literal("followUp"),
+    item: id,
+    project: guest.optional(),
+  }),
+  z.strictObject({ ...written, ...share }),
+  z.strictObject({ ...written, ...unshare }),
 ]);
 /** One write. The request's ID names it, so one that is sent again stays the same write. */
 export const discussionCommand = z
   .strictObject({
     requestId: id,
+    /** The project it is written from: the discussion's own, or one it is shared with. */
     projectId: z.string().min(1),
     /** The discussion it writes to, or null to start one. */
     discussion: id.nullable(),
@@ -106,7 +121,15 @@ const kept = z.strictObject({
     })
     .array(),
   /** What agents have dealt with. `id` is the discussion's. */
-  dealt: z.strictObject({ id, event: z.string(), agent: z.string(), at: z.iso.datetime() }).array(),
+  dealt: z
+    .strictObject({
+      id,
+      event: z.string(),
+      agent: z.string(),
+      at: z.iso.datetime(),
+      project: guest.optional(),
+    })
+    .array(),
   /** What the owner follows and mutes. */
   watches: z.strictObject({ discussion: id, how: watching, from: z.int().nonnegative() }).array(),
 });
@@ -129,6 +152,11 @@ export const discussionResult = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     /** Every discussion in the project, each as its entries in order. */
     discussions: discussionEntry.array().min(1).array(),
+    /** Those that other projects share with it, each with its own project (PH-14). */
+    shared: z
+      .strictObject({ projectId: z.string(), entries: discussionEntry.array().min(1) })
+      .array()
+      .optional(),
     /** The project as a follow-up left it. */
     project: project.optional(),
     /** Not in the browser demo, which no agent reads. */
@@ -145,6 +173,7 @@ export const discussionResult = z.discriminatedUnion("ok", [
       "changed",
       "resolved",
       "full",
+      "audience",
     ]),
     /** Why, in plain words. */
     why: z.string().min(1).max(500).optional(),

@@ -7,25 +7,23 @@ import { type Alert, alertsOf } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
+import { readerKey } from "./discussionInbox";
 import {
-  deliveries,
-  type Notice,
-  namesIn,
-  notices,
-  type Receipt,
-  readerKey,
-  unread,
-  type Watch,
-} from "./discussionInbox";
-import { DiscussionError, discussionWords, readDiscussion } from "./discussions";
+  cursorOf,
+  type DiscussionShelf,
+  entriesSince,
+  handOver,
+  readable,
+  talk,
+} from "./discussionReading";
+import { DiscussionError, discussionWords } from "./discussions";
 import {
   afterWrite,
   changedDiscussions,
-  changePage,
   listDiscussions,
   named as namedMessage,
-  noticeRow,
-  type ReaderView,
+  type Place,
+  type Thread,
   wholeDiscussion,
 } from "./discussionTools";
 import { cursorAt, type FeedEvent, feedEvents, placeOf } from "./feed";
@@ -55,7 +53,7 @@ import {
   workspace,
 } from "./work";
 import { openSession, projectSessions, sessionClock } from "./workSession";
-export interface Owner {
+export interface Owner extends DiscussionShelf {
   get(id: string): Project | undefined;
   /**
    * `agent` names the agent the history entry is attributed to (B47). `check`
@@ -82,26 +80,8 @@ export interface Owner {
     client: string,
     agent: string,
   ): AlertAcknowledgement;
-  /** A project's discussions, or one of them, each as its entries in order (PH-12). */
-  discussions?(projectId: string, only?: string): DiscussionEntry[][];
-  /** The ID of the last entry in them, or null before the first (PH-13). */
-  lastDiscussed?(projectId: string): string | null;
-  /** The next entries stored after one of them, or undefined when this project has no such entry. */
-  discussedSince?(
-    projectId: string,
-    after: string | null,
-    limit: number,
-    only?: string,
-  ): { discussion: string; entry: DiscussionEntry }[] | undefined;
   discuss?(command: DiscussionCommand, client: string, by: Voice): { entry: DiscussionEntry };
-  /** What Hub gave out of them, and to whom (PH-15). */
-  receipts?(projectId: string, only?: string): Receipt[];
-  receive?(projectId: string, reader: string, given: Given[]): void;
-  /** What a reader follows and mutes, and how to change it. */
-  watches?(projectId: string, reader: string): Watch[];
-  watch?(projectId: string, reader: string, discussion: string, how: Watch["how"] | null): void;
 }
-type Given = { discussion: string; entry: string; revision: number };
 export type Acknowledgement = { event: number; agent: string; at: string };
 export type AlertAcknowledgement = { id: string; event: string; agent: string; at: string };
 /**
@@ -123,6 +103,8 @@ export const refusalWords = {
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
   otherProject: "This grant is for another project.",
   fullAccess: "This needs full access.",
+  sharing:
+    "Only the owner, or an agent with full access, shares a discussion with another project. Ask the owner.",
   rewound:
     "This place is not in the project's history. Its catalog was probably restored from a backup. Read again from the start, without after.",
   sessionOpen:
@@ -608,70 +590,6 @@ function alertRow(
     ...dealtWith(acknowledged),
   };
 }
-/** An agent as a reader of discussions: its name, and the grant it reads with. */
-type Agent = { kind: "Agent"; name: string; grant: string };
-/** A project's discussions as one reader has them, with what is kept beside them (PH-15). */
-function talk(db: Owner, p: Project, reader: Agent, reach: Reach) {
-  const entries = new Map((db.discussions?.(p.id) ?? []).map((all) => [String(all[0]?.id), all]));
-  const all = [...entries.values()].map(readDiscussion);
-  const names = namesIn(all, workspace(p).items.values());
-  const receipts = db.receipts?.(p.id) ?? [];
-  const dealt = db.alertAcknowledgements?.(p.id) ?? [];
-  const watches = db.watches?.(p.id, readerKey(reader)) ?? [];
-  const mine = new Map(
-    receipts.filter((r) => r.reader === readerKey(reader)).map((r) => [r.entry, r.at]),
-  );
-  const given = new Set(mine.keys());
-  const view: ReaderView = {
-    unread: (d) => unread(d, reader, given),
-    watch: (id) => watches.find((w) => w.discussion === id)?.how ?? null,
-    delivery: (d, m) =>
-      deliveries(d, m, names, { receipts, dealt: dealt.filter((k) => k.id === d.id) }, (name) =>
-        reach(name, p.id, true),
-      ),
-  };
-  return {
-    all,
-    view,
-    entries: (id: string) => entries.get(id) ?? [],
-    notices: () => notices(all, reader, names, { receipts, dealt, watches }),
-    /** Rows for the feed and the queue, which hand over what they are about. */
-    rows(list: Notice[]) {
-      const rows = list.map((n) => {
-        const { discussion: d, message: m, resolution: r } = n;
-        const entry = m?.id ?? r?.id ?? d.id;
-        const on = m && !n.mine && n.to ? readerKey(n.to) : null;
-        const delivery = on
-          ? view.delivery(d, m as NonNullable<typeof m>).find((x) => readerKey(x.to) === on)
-          : undefined;
-        const row = noticeRow(p, n, entries.get(d.id) ?? [], reader, {
-          delivery: delivery?.state,
-          given: mine.get(entry) ?? null,
-        });
-        return { row, given: { discussion: d.id, entry, revision: d.revision, by: n.by } };
-      });
-      handOver(
-        db,
-        p.id,
-        reader,
-        rows.map((r) => r.given),
-      );
-      return rows.map((r) => r.row);
-    },
-  };
-}
-/** Keeps that Hub gave these to a reader. A read answers also when that fails (PH-15). */
-function handOver(db: Owner, projectId: string, reader: Agent, rows: (Given & { by: Voice })[]) {
-  const key = readerKey(reader);
-  const others = rows
-    .filter((r) => readerKey(r.by) !== key)
-    .map(({ discussion, entry, revision }) => ({ discussion, entry, revision }));
-  try {
-    if (others.length) db.receive?.(projectId, key, others);
-  } catch {
-    // It counts as not given out, and comes again.
-  }
-}
 /** What waits in discussions on the caller by name, in one reply of `queue`. */
 const askedPage = 10;
 const noticePage = 25;
@@ -808,6 +726,19 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
   const reader = { ...creator, grant: grantOf(client) };
+  const open = (name: string, project: string) => reach(name, project, true);
+  const place: Place = (id) => {
+    const p = db.get(id);
+    return { key: p?.key ?? null, title: p?.title ?? "A project that is gone" };
+  };
+  /** Finds a discussion as the caller has it in a project, each once. */
+  const seat = (project: string) => {
+    const found = new Map<string, Thread | undefined>();
+    return (id: string) => {
+      if (!found.has(id)) found.set(id, readable(db, project, reader.name, id)[0]);
+      return found.get(id);
+    };
+  };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
@@ -835,12 +766,14 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
       });
       // What waits on the caller by name, so that an empty queue is not all there is (PH-15).
       const asked = projects.flatMap((p) => {
-        const about = talk(db, p, reader, reach);
+        const about = talk(db, p, reader, open, place);
         return (
           about
             .notices()
             // Only what waits names whom it waits on.
             .filter((n) => n.mine && n.to)
+            // Whoever reads every project has a shared one in its own project already.
+            .filter((n) => projectId || !n.discussion.guest)
             .map((n) => ({ p, about, n }))
         );
       });
@@ -1165,7 +1098,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
-      const about = talk(db, p, reader, reach);
+      const about = talk(db, p, reader, open, place);
       const said = about
         .notices()
         .filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting"));
@@ -1261,36 +1194,33 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
       const { id, from, after, item, ...query } = operations.discussions.parse(payload);
       const p = db.get(projectId);
       if (!p || !db.discussions || !db.discussedSince) return fail("unavailable");
-      const cursor = db.lastDiscussed?.(projectId) ?? "start";
+      const thread = seat(projectId);
       const one = id ? namedMessage(id) : undefined;
-      const entries = one && db.discussions(projectId, one.discussion)[0];
-      if (one && !entries) return fail("unavailable");
+      // One that is not for this reader is answered as one that does not exist (PH-14).
+      if (one && !thread(one.discussion)) return fail("unavailable");
+      const cursor = cursorOf(db, projectId, reader.name);
       if (after) {
-        const place = after === "start" ? null : after;
-        // One more than a page, to know whether there is another.
-        const log = db.discussedSince(projectId, place, changePage + 1, one?.discussion);
+        const from = after === "start" ? null : after;
+        const log = entriesSince(db, projectId, reader.name, from, one?.discussion, thread);
         if (!log) return { ...fail("conflict", refusalWords.rewoundTalk), cause: "rewound" };
-        const { last, more, given, changes } = changedDiscussions(
-          p,
-          log,
-          (discussion) => db.discussions?.(projectId, discussion)[0] ?? [],
-          reader,
-        );
-        handOver(db, projectId, reader, given);
+        const news = changedDiscussions(p, log, thread, reader, place);
+        for (const { t, entry } of news.given) handOver(db, t, reader, [entry]);
+        const { changes, last, more } = news;
         // Everything up to `cursor` was looked at, also what another discussion got.
         return { ok: true, requestId, changes, cursor: more && last ? last : cursor, more };
       }
-      const about = talk(db, p, reader, reach);
-      if (entries) {
+      const about = talk(db, p, reader, open, place);
+      const t = one && about.thread(one.discussion);
+      if (t) {
         const { view } = about;
-        const whole = wholeDiscussion(p, entries, from ?? one?.message, reader, view);
+        const whole = wholeDiscussion(p, t, from ?? one.message, reader, view, place);
         if (!whole) return fail("unavailable");
-        handOver(db, projectId, reader, whole.given);
+        handOver(db, t, reader, whole.given);
         return { ok: true, requestId, cursor, discussion: whole.discussion };
       }
       const work = item ? resolveItem(db, projectId, item) : undefined;
-      const all = about.all.map((d) => about.entries(d.id));
-      const rows = listDiscussions(p, all, { ...query, item: work }, reader, about.view);
+      const filter = { ...query, item: work };
+      const rows = listDiscussions(p, about.threads, filter, reader, about.view, place);
       return { ok: true, requestId, cursor, ...rows };
     }
     if (operation === "discuss") {
@@ -1298,11 +1228,15 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
       const { discussion = null, action } = operations.discuss.parse(payload);
       if (!db.get(projectId) || !db.discuss || !db.discussions) return fail("unavailable");
       if ((action.type === "start") !== (discussion === null)) return fail("invalid");
+      // Whoever shares has to be allowed in both projects (PH-14).
+      if ((action.type === "share" || action.type === "unshare") && !grant.full)
+        return fail("forbidden", refusalWords.sharing);
       if (action.type === "watch") {
         // A setting of the caller's name, not an entry: nobody else sees it (PH-15).
-        if (!discussion || !db.watch || !db.discussions(projectId, discussion).length)
-          return fail("unavailable");
-        db.watch(projectId, readerKey(reader), discussion, action.how);
+        const about = discussion ? seat(projectId)(discussion) : undefined;
+        if (!about || !db.watch) return fail("unavailable");
+        const key = readerKey({ ...reader, project: about.project });
+        db.watch(about.home, key, about.d.id, action.how);
         return { ok: true, requestId, discussion, watch: action.how };
       }
       const [, session] = client.split("/");
@@ -1322,8 +1256,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
           client,
           by,
         );
-        const now = db.discussions(projectId, discussion ?? entry.id)[0] ?? [entry];
-        return { ok: true, requestId, ...afterWrite(now, entry) };
+        const now = seat(projectId)(discussion ?? entry.id);
+        if (!now) return fail("unavailable");
+        return { ok: true, requestId, ...afterWrite(now, entry, place) };
       } catch (e) {
         // One that is not in this project, whether or not it is in another.
         if (e instanceof Conflict && e.why === "unknown") return fail("unavailable");
@@ -1337,8 +1272,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
       const p = db.get(projectId);
       const noticed = noticeName.safeParse(event).data;
       if (noticed) {
-        const about = p && talk(db, p, reader, reach);
-        if (!p || !about?.all.some((d) => d.id === id)) return fail("unavailable");
+        const about = p && talk(db, p, reader, open, place);
+        if (!p || !about?.thread(id)) return fail("unavailable");
         // Something in a discussion (PH-15). As with an alert, one that is over
         // needs no record, and one dealt with keeps its first.
         const holds = about.notices().some((n) => n.event === noticed);

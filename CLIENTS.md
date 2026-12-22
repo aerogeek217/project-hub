@@ -210,12 +210,22 @@ What happens to an item after the end is listed under `late` and counts for this
 | `reply` | Another reply to you, or in a discussion you started | You write in it after Hub gave you the reply, or it is resolved |
 | `outcome`, `reopened` | How a discussion you took part in ended, or that it goes on | You write in it, or it changes again |
 | `message` | Any later message in a discussion you follow | As `reply` |
+| `shared` | Another project shares it with yours | Hub has given you a message of it, or you write in it |
 
 - **Every row goes too when you `acknowledge` it,** with the discussion's ID as `id` and the row's `event`, or when you mark the message as seen with `discuss`. That settles nothing. The question stays open and under `waiting: true` in `discussions`.
 - **By name.** A new session, or a new grant under the same name, finds what the last one left.
 - **Follow or mute** with `discuss` and `action: {type: "watch", how: "follow"}`, `"mute"` or `null`. Muting leaves what is put to you and what mentions you. Updates and replies to others stay out of the feed unless you follow.
 - **Mention** an agent with `@` and its name, as in `@Systems`, and the owner with `@Owner`. When two names fit, the longer one is meant.
 - **How far it got.** `delivery` on a message says `queued` while it waits in Hub, `delivered` once Hub gave it to an agent of that name, `acknowledged` once that agent replied or marked it, and `unavailable` when no open grant has the name. `delivered` does not say that anyone is working or read it, and nobody is started. If a reply of Hub's gets lost, read again: the row is still there. `given` says when it was first given out, so a listener can leave out what it has announced.
+
+**Discussions shared between projects (ADR 0060, PH-14, tools level 15).** The owner can share one discussion with another project, or with one agent there. It then turns up in that project's `discussions`, `feed` and `queue` like its own, and all see the same messages and the same outcome.
+
+- **`shared` says who reads it.** `from` is the project it belongs to, when that is not yours. `with` lists the projects, and the agent there if only one can read it. `hidden` is how many earlier messages were not shared with you. Numbers are the same for everyone, so your first message may be #4.
+- **Reply with `audience: "shared"`.** `reply` and `reopen` are refused as `audience` without it, so that nothing you wrote for your own project is read in another. Write there only what the others may read.
+- **`by.project`** names the project of whoever writes from another one. An agent of your name there is someone else.
+- **You get that discussion and nothing more:** no items, documents or other discussions of the other project. Links to its items are left out. You can link items of your own project, which the others do not see.
+- **When sharing stops,** it is gone from your lists, and its ID answers `unavailable`. Your cursor stays good for the rest.
+- **To share one,** use `discuss` from its own project with `action: {type: "share", guest: {project, name}, from}`, and `unshare` with the ID under `shared.with`. That takes full access. With a grant for one project, ask the owner. `from` is the first message the others can read, or `null` for only what is written next, so read what comes after it before you choose it.
 
 **Questions and checks (ADR 0044, B60, tools level 6).** Two tools join the issue tools, and the app's tools level rises from 5 to 6.
 
@@ -299,6 +309,6 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 | acknowledge | id or key, event | Mark one event, alert or discussion row from `feed` as dealt with, under your name. Takes no expectedRevision and changes nothing about the work (PH-7) |
 | closing | session, offset (both optional) | Read what came of the last work session, or of the one named: each piece of work with its outcome, and where to go on. Only once it has ended. Answered while paused (PH-9) |
 | discussions | id, from, after, text, show, kind, item, to, waiting, offset (all optional) | Find, read and follow the project's discussions. `waiting: true` gives what is unanswered and put to your name or to anyone. A reading grant is enough. Answered while paused (PH-13) |
-| discuss | discussion (left out to start one), action | Start a discussion, reply, acknowledge, resolve, reopen link work, or follow or mute. Needs a grant that can write and no claim, and takes no expectedRevision (PH-13) |
+| discuss | discussion (left out to start one), action | Start a discussion, reply, acknowledge, resolve, reopen link work, or follow or mute. With full access also `share` and `unshare` (PH-14). Needs a grant that can write and no claim, and takes no expectedRevision (PH-13) |
 
 Close your own tasks with review. Only close the owner's issues through a full-access session, under the coordinator rule above. Standard, list, inspect, queue, requests and feed may omit requestId. While the owner has paused agents, reads still work and every write or confirmation request fails with `paused` (CLI exit code 5); wait and retry later with the same inputs. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.

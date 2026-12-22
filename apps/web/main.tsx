@@ -670,6 +670,7 @@ function App() {
               needs={nowData.needs}
               now={tick}
               openNeed={openNeed}
+              projects={projects}
               agentWork={agentWork}
               showAgentWork={showAgentWork}
               agents={() => nav.go({ kind: "agents", projectId: current.id })}

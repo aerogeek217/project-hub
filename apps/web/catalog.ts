@@ -116,20 +116,34 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
     const rows = () => readDemo().discussions;
     return discussionDesk({
       get,
-      discussions: (id) => rows().flatMap((d) => (d.projectId === id ? [d.entries] : [])),
+      discussions: (id, only) =>
+        rows().flatMap((d) =>
+          d.projectId === id && (!only || d.entries[0]?.id === only) ? [d.entries] : [],
+        ),
+      shared: (id, only) =>
+        rows().flatMap(({ projectId: home, entries }) =>
+          home !== id &&
+          (!only || entries[0]?.id === only) &&
+          entries.some((e) => e.type === "share" && e.guest.project === id)
+            ? [{ home, entries }]
+            : [],
+        ),
       discuss(cmd, client, by) {
         const all = rows();
         const p = get(cmd.projectId);
         if (!p) throw new Conflict("unknown");
         // One window and no agents: an ID already there is this write, sent again.
         if (all.some((d) => d.entries.some((e) => e.id === cmd.requestId))) return { project: p };
-        const row = all.find(
-          (d) => d.projectId === p.id && d.entries[0]?.id === cmd.discussion,
-        ) ?? { projectId: p.id, entries: [] };
+        const row = all.find((d) => d.entries[0]?.id === cmd.discussion) ?? {
+          projectId: p.id,
+          entries: [],
+        };
         const { entry, project } = applyDiscussion(p, row.entries, cmd, {
           client,
           by,
           now: new Date(),
+          guest: row.projectId !== p.id,
+          known: (id) => !!get(id),
         });
         const next = { ...row, entries: [...row.entries, entry] };
         const discussions = [...all.filter((d) => d !== row), next];

@@ -1,4 +1,13 @@
-import { type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import type { AccessState } from "../../packages/contracts/clients";
 import {
@@ -29,12 +38,16 @@ import {
   messageLinks,
   type Resolution,
   readDiscussion,
-  voiceName,
+  seenFrom,
+  sharedWith,
+  whoFrom,
 } from "../../packages/core/discussions";
 import { itemKeys } from "../../packages/core/keys";
 import { workspace } from "../../packages/core/work";
 import { demo, discuss, load } from "./catalog";
 import { copyText } from "./copy";
+import { refusals, text, WriteForm } from "./DiscussionForm";
+import { ShareForm, Sharing } from "./DiscussionSharing";
 import { Config, Mark, Options } from "./Settings";
 import type { Navigation } from "./Shell";
 
@@ -45,13 +58,15 @@ const kindWords: Record<DiscussionKind, string> = {
   question: "Question",
   decision: "Decision",
 };
-const refusals: Partial<Record<string, string>> = {
-  conflict:
-    "The project changed, or this was already saved with other text. It has been read again: check it before you send.",
-  storage: "Could not confirm this was saved. Send it again as it is: it is saved only once.",
-  invalid: "Check the text and try again.",
-};
 const audience = "Who can read it: you, and any agent with access to this project.";
+/** Who reads what is written next, by the projects' titles (PH-14). */
+function audienceWords(d: Discussion, home: string, title: Title) {
+  const with_ = sharedWith(d);
+  if (!with_.length) return audience;
+  const who = with_.map((s) => (s.name ? `${s.name} in ${title(s.project)}` : title(s.project)));
+  const other = d.guest ? ` You are writing from ${title(d.guest.project)}.` : "";
+  return `Who can read it: you, any agent with access to ${title(home)}, and those of ${who.join(", ")}.${other}`;
+}
 const when = (at: string) => new Date(at).toLocaleString();
 function stateWords(d: Discussion) {
   if (d.state === "none") return "For information";
@@ -65,6 +80,7 @@ function addressee(to: Discussion["to"]) {
   return ` · to ${to.name}${to.kind === "Agent" ? " (agent)" : ""}`;
 }
 
+type Title = (project: string) => string;
 type Command = Extract<DiscussionRequest, { type: "write" }>["command"];
 type Kept = Extract<DiscussionResult, { ok: true }>["kept"];
 type Tell =
@@ -72,27 +88,45 @@ type Tell =
   | { type: "watch"; discussion: string; how: Watch["how"] | null };
 const owner = { kind: "Owner" } as const;
 /** How far a message got. Given out does not mean that anyone is there (PH-15). */
-function deliveryWords({ to, state, at }: MessageDelivery) {
+function deliveryWords({ to, state, at }: MessageDelivery, title: Title) {
   if (to.kind === "Owner") return "";
-  if (state === "acknowledged") return `Acknowledged by ${to.name}`;
-  if (state === "delivered") return `Given to ${to.name}${at ? `, ${when(at)}` : ""}`;
-  return state === "queued" ? `Waits in Hub for ${to.name}` : `${to.name} has no open access`;
+  const who = `${to.name}${to.project ? ` in ${title(to.project)}` : ""}`;
+  if (state === "acknowledged") return `Acknowledged by ${who}`;
+  if (state === "delivered") return `Given to ${who}${at ? `, ${when(at)}` : ""}`;
+  return state === "queued" ? `Waits in Hub for ${who}` : `${who} has no open access`;
 }
 type Write = (command: Omit<Command, "projectId">) => Promise<string | undefined>;
+/**
+ * What a project's page shows of a reply: its own discussions whole, and of those
+ * shared with it only what its agents can be given (PH-14). `homes` are theirs.
+ */
+function shownOf(result: Extract<DiscussionResult, { ok: true }>, project: string) {
+  const { discussions, shared = [] } = result;
+  const from = (entries: (typeof discussions)[number], project: string | null) =>
+    seenFrom(readDiscussion(entries), { project, name: null }) ?? [];
+  return {
+    all: [
+      ...discussions.flatMap((entries) => from(entries, null)),
+      ...shared.flatMap(({ entries }) => from(entries, project)),
+    ],
+    homes: new Map(shared.map(({ projectId, entries }) => [entries[0]?.id, projectId])),
+  };
+}
+type Shown = ReturnType<typeof shownOf>;
 /** A project's discussions: undefined while they are read, null when they can't be. */
 function useDiscussions(project: Project, update?: (p: Project) => void, changes = 0) {
   const { id, revision } = project;
-  const [all, setAll] = useState<Discussion[] | null>();
+  const [shownNow, setAll] = useState<Shown | null>();
   const [kept, setKept] = useState<Kept>();
   /** Counts what was shown, so a slow read never puts back what a write has replaced. */
   const shown = useRef(0);
   const read = useCallback(async () => {
     const before = shown.current;
-    let next: Discussion[] | null = null;
+    let next: Shown | null = null;
     try {
       const result = await discuss({ type: "read", projectId: id });
       if (result.ok) {
-        next = result.discussions.map(readDiscussion);
+        next = shownOf(result, id);
         if (shown.current === before) setKept(result.kept);
       }
     } catch {
@@ -108,7 +142,7 @@ function useDiscussions(project: Project, update?: (p: Project) => void, changes
       const result = await discuss({ projectId: id, ...what });
       if (!result.ok) throw Error(result.reason);
       shown.current++;
-      setAll(result.discussions.map(readDiscussion));
+      setAll(shownOf(result, id));
       setKept(result.kept);
     },
     [id],
@@ -121,7 +155,7 @@ function useDiscussions(project: Project, update?: (p: Project) => void, changes
     const result = await discuss({ type: "write", command: { projectId: id, ...command } });
     if (result.ok) {
       shown.current++;
-      setAll(result.discussions.map(readDiscussion));
+      setAll(shownOf(result, id));
       setKept(result.kept);
       if (result.project) update?.(result.project);
       return;
@@ -134,60 +168,9 @@ function useDiscussions(project: Project, update?: (p: Project) => void, changes
     }
     return result.why ?? refusals[result.reason] ?? refusals.storage;
   };
-  return { all, kept, read, write, tell };
+  const all = shownNow === null ? null : shownNow?.all;
+  return { all, homes: shownNow?.homes, kept, read, write, tell };
 }
-
-/** A form for one write. Its request keeps one ID until it is saved, so sending it again adds nothing. */
-function WriteForm({
-  label,
-  button,
-  save,
-  cancel,
-  children,
-}: {
-  label: string;
-  button: string;
-  save: (data: FormData, requestId: string) => Promise<string | undefined>;
-  cancel?: () => void;
-  children: ReactNode;
-}) {
-  const [requestId, setRequestId] = useState<string>(() => crypto.randomUUID());
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
-  return (
-    <form
-      ref={form}
-      className="work-form discussion-form"
-      aria-label={label}
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (busy) return;
-        setBusy(true);
-        const refused = await save(new FormData(e.currentTarget), requestId);
-        setBusy(false);
-        setError(refused ?? "");
-        // What was refused as a conflict has to be looked at again, so it is a new request.
-        if (!refused || refused === refusals.conflict) setRequestId(crypto.randomUUID());
-        if (!refused) form.current?.reset();
-      }}
-    >
-      {children}
-      {error && <p role="alert">{error}</p>}
-      <footer>
-        {cancel && (
-          <button type="button" onClick={cancel}>
-            Cancel
-          </button>
-        )}
-        <button type="submit" className="primary" disabled={busy}>
-          {button}
-        </button>
-      </footer>
-    </form>
-  );
-}
-const text = (data: FormData, name: string) => String(data.get(name) ?? "");
 
 function NewDiscussion({
   write,
@@ -262,6 +245,7 @@ function NewDiscussion({
 }
 
 type Open = (discussion: string, message?: string) => void;
+type Who = (v: Discussion["by"]) => string;
 /** A message as written. A link to another message in this project opens it; nothing else is live. */
 function Body({ text, all, open }: { text: string; all: Discussion[]; open: Open }) {
   const parts: ReactNode[] = [];
@@ -291,12 +275,14 @@ function Outcome({
   outcome,
   all,
   open,
+  who,
   children,
 }: {
   d: Discussion;
   outcome: Resolution;
   all: Discussion[];
   open: Open;
+  who: Who;
   children?: ReactNode;
 }) {
   const adopted = d.messages.find((m) => m.id === outcome.answer);
@@ -304,7 +290,7 @@ function Outcome({
   return (
     <article className="discussion-outcome" data-ended={ended ? true : undefined}>
       <small>
-        {outcomeName(d)} by {voiceName(outcome.by)} · {when(outcome.at)}
+        {outcomeName(d)} by {who(outcome.by)} · {when(outcome.at)}
         {adopted && ` · adopts #${adopted.number}`}
       </small>
       <Body text={outcome.text} all={all} open={open} />
@@ -313,7 +299,7 @@ function Outcome({
       {ended && (
         <>
           <small>
-            {ended.how === "reopened" ? "Reopened" : "Replaced"} by {voiceName(ended.by)} ·{" "}
+            {ended.how === "reopened" ? "Reopened" : "Replaced"} by {who(ended.by)} ·{" "}
             {when(ended.at)}
           </small>
           {ended.reason && <Body text={ended.reason} all={all} open={open} />}
@@ -324,7 +310,7 @@ function Outcome({
   );
 }
 
-type Panel = "resolve" | "reopen" | "link" | "followUp";
+type Panel = "resolve" | "reopen" | "link" | "followUp" | "share";
 const watchWords = {
   follow: "Following: every new message counts as news for you.",
   mute: "Muted: only what is put to you or names you still counts.",
@@ -339,6 +325,9 @@ type ThreadReader = {
 function Thread({
   d,
   all,
+  home,
+  projects,
+  openHome,
   project,
   target,
   picked,
@@ -349,6 +338,10 @@ function Thread({
 }: {
   d: Discussion;
   all: Discussion[];
+  /** Its own project, which is another one when it is shared with this one. */
+  home: string;
+  projects: readonly Project[];
+  openHome: () => void;
   project: Project;
   /** A message to show first. */
   target?: string;
@@ -391,6 +384,10 @@ function Thread({
   const { items } = workspace(project);
   const keys = itemKeys(project);
   const asks = d.kind !== "update";
+  const title: Title = (id) => projects.find((p) => p.id === id)?.title ?? "another project";
+  const who: Who = (v) => whoHere(v, d, home, title);
+  // Said with each write, so what was meant for one project is not read in another.
+  const known = sharedWith(d).length ? { audience: "shared" as const } : {};
   const standing = d.resolution;
   const earlier = d.resolutions.filter((r) => r.ended).reverse();
   const at = (message: string) => `${base}-${message}`;
@@ -434,12 +431,12 @@ function Thread({
       >
         {d.subject}
       </h2>
-      {standing && <Outcome d={d} outcome={standing} all={all} open={open} />}
+      {standing && <Outcome d={d} outcome={standing} all={all} open={open} who={who} />}
       {earlier.length > 0 && (
         <details>
           <summary>Earlier outcomes ({earlier.length})</summary>
           {earlier.map((r) => (
-            <Outcome key={r.id} d={d} outcome={r} all={all} open={open} />
+            <Outcome key={r.id} d={d} outcome={r} all={all} open={open} who={who} />
           ))}
         </details>
       )}
@@ -456,6 +453,7 @@ function Thread({
         {standing && toggle("reopen", "Reopen")}
         {others.length > 0 && toggle("link", "Link an item")}
         {toggle("followUp", "Create a follow-up")}
+        {!d.guest && projects.length > 1 && toggle("share", "Share")}
         {reader && (
           <label className="discussion-watch">
             For you
@@ -476,6 +474,14 @@ function Thread({
           </label>
         )}
       </div>
+      {panel === "share" && (
+        <ShareForm
+          d={d}
+          projects={projects.filter((p) => p.id !== project.id)}
+          cancel={cancel}
+          save={send}
+        />
+      )}
       {panel === "resolve" && (
         <WriteForm
           key="resolve"
@@ -512,11 +518,13 @@ function Thread({
                 defaultValue={d.messages.filter((m) => m.answer).at(-1)?.id ?? ""}
               >
                 <option value="">None</option>
-                {d.messages.slice(1).map((m) => (
-                  <option key={m.id} value={m.id}>
-                    #{m.number} · {voiceName(m.by)} · {clip(m.body.replace(/\s+/g, " "), 60)}
-                  </option>
-                ))}
+                {d.messages
+                  .filter((m) => m.id !== d.id)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      #{m.number} · {who(m.by)} · {clip(m.body.replace(/\s+/g, " "), 60)}
+                    </option>
+                  ))}
               </select>
             </label>
           )}
@@ -534,7 +542,12 @@ function Thread({
           cancel={cancel}
           save={(data, requestId) =>
             send(
-              { type: "reopen", resolution: standing.id, reason: text(data, "reason") },
+              {
+                type: "reopen",
+                resolution: standing.id,
+                reason: text(data, "reason"),
+                ...known,
+              },
               requestId,
             )
           }
@@ -644,7 +657,7 @@ function Thread({
                   </button>
                   <small>
                     {item && <Mark rows={prefs.stages} id={item.stageId ?? item.stage} />} ·{" "}
-                    {link.created ? "follow-up created" : "linked"} by {voiceName(link.by)}
+                    {link.created ? "follow-up created" : "linked"} by {who(link.by)}
                   </small>
                 </li>
               );
@@ -652,6 +665,20 @@ function Thread({
           </ul>
         </section>
       )}
+      <Sharing
+        d={d}
+        home={home}
+        title={title}
+        openHome={openHome}
+        stop={async (share) => {
+          const refused = await send({ type: "unshare", share: share.id });
+          setSaid(
+            refused
+              ? { text: refused, alert: true }
+              : { text: `No longer shared with ${title(share.project)}` },
+          );
+        }}
+      />
       <h3>{d.messages.length === 1 ? "1 message" : `${d.messages.length} messages`}</h3>
       <span role={said.alert ? "alert" : "status"} className="discussion-said">
         {said.text}
@@ -665,7 +692,7 @@ function Thread({
           const far = (reader?.delivery(m) ?? [])
             // Once it is settled, who it did not reach no longer matters.
             .filter(({ state }) => !standing || state === "acknowledged" || state === "delivered")
-            .map(deliveryWords)
+            .map((to) => deliveryWords(to, title))
             .filter(Boolean);
           return (
             <li key={m.id}>
@@ -677,12 +704,12 @@ function Thread({
                 data-target={m.id === target ? true : undefined}
               >
                 <small>
-                  <b>#{m.number}</b> · {voiceName(m.by)} · <time dateTime={m.at}>{when(m.at)}</time>
+                  <b>#{m.number}</b> · {who(m.by)} · <time dateTime={m.at}>{when(m.at)}</time>
                   {answered && (
                     <>
                       {" · "}
                       <button type="button" className="text-link" onClick={() => show(answered.id)}>
-                        replying to #{answered.number}, {voiceName(answered.by)}
+                        replying to #{answered.number}, {who(answered.by)}
                       </button>
                     </>
                   )}
@@ -690,7 +717,7 @@ function Thread({
                 {m.answer && <span className="discussion-answer">Answer</span>}
                 {fresh.current.has(m.id) && <span className="discussion-new">New</span>}
                 <Body text={m.body} all={all} open={open} />
-                {seen.length > 0 && <small>Seen by {seen.map(voiceName).join(", ")}</small>}
+                {seen.length > 0 && <small>Seen by {seen.map(who).join(", ")}</small>}
                 {far.length > 0 && <small className="discussion-far">{far.join(" · ")}</small>}
                 <div className="actions">
                   <button
@@ -751,6 +778,7 @@ function Thread({
               body: text(data, "body"),
               to: to?.id ?? null,
               ...(data.get("answer") ? { answer: true } : {}),
+              ...known,
             },
           });
           if (!refused) setTo(null);
@@ -758,7 +786,7 @@ function Thread({
         }}
       >
         <label>
-          {to ? `Reply to #${to.number}, ${voiceName(to.by)}` : "Reply"}
+          {to ? `Reply to #${to.number}, ${who(to.by)}` : "Reply"}
           <textarea
             id={`${base}-reply`}
             name="body"
@@ -778,14 +806,24 @@ function Thread({
             This answers it
           </label>
         )}
-        <p className="discussion-audience">{audience}</p>
+        <p className="discussion-audience">{audienceWords(d, home, title)}</p>
       </WriteForm>
     </section>
+  );
+}
+/** Who wrote something, with the project when it is not the one on the page. */
+function whoHere(v: Discussion["by"], d: Discussion, home: string, title: Title) {
+  const project = v.kind === "Agent" ? (v.project ?? home) : undefined;
+  const here = d.guest?.project ?? home;
+  return whoFrom(
+    v.kind === "Agent" ? { ...v, project: project === here ? undefined : project } : v,
+    title,
   );
 }
 
 export function DiscussionsPage({
   project,
+  projects,
   discussion,
   message,
   nav,
@@ -793,6 +831,8 @@ export function DiscussionsPage({
   access,
 }: {
   project: Project;
+  /** All of them, to share with and to name those that take part. */
+  projects: readonly Project[];
   /** The one that is open. */
   discussion?: string;
   message?: string;
@@ -801,7 +841,9 @@ export function DiscussionsPage({
   /** Open grants, and a count that rises with each write by an agent. */
   access?: AccessState;
 }) {
-  const { all, kept, read, write, tell } = useDiscussions(project, update, access?.changes);
+  const { all, homes, kept, read, write, tell } = useDiscussions(project, update, access?.changes);
+  const titles = useMemo(() => new Map(projects.map((p) => [p.id, p.title])), [projects]);
+  const title: Title = (id) => titles.get(id) ?? "another project";
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<"" | "open" | "resolved" | "mine">("");
   const [kind, setKind] = useState<"" | DiscussionKind>("");
@@ -844,11 +886,12 @@ export function DiscussionsPage({
     ...(show && show !== "mine" ? { show } : {}),
     ...(kind ? { kind } : {}),
   }).filter(({ discussion: d }) => show !== "mine" || mine.has(d.id));
-  const reach = (name: string) =>
+  const homeOf = (id: string) => homes?.get(id) ?? project.id;
+  const reach = (name: string, projectId: string) =>
     !!access?.grants.some(
       (g) =>
         fold(g.name) === fold(name) &&
-        (!g.scope || (g.scope.projectId === project.id && g.scope.expires > Date.now())),
+        (!g.scope || (g.scope.projectId === projectId && g.scope.expires > Date.now())),
     );
   const current = all.find((d) => d.id === discussion);
   return (
@@ -909,6 +952,13 @@ export function DiscussionsPage({
                         {kindWords[d.kind]} · {stateWords(d)} · {d.messages.length}{" "}
                         {d.messages.length === 1 ? "message" : "messages"} · {when(d.last)}
                       </small>
+                      {sharedWith(d).length > 0 && (
+                        <small>
+                          {d.guest
+                            ? `Shared by ${title(homeOf(d.id))}`
+                            : `Shared with ${[...new Set(sharedWith(d).map((s) => title(s.project)))].join(", ")}`}
+                        </small>
+                      )}
                       {(mine.has(d.id) || news(d) > 0) && (
                         <small className="discussion-mine">
                           {mine.get(d.id) === "waiting" && <b data-tone="wait">Waits on you</b>}
@@ -918,7 +968,7 @@ export function DiscussionsPage({
                       )}
                       {hit && (
                         <small>
-                          #{hit.number} {voiceName(hit.by)}:{" "}
+                          #{hit.number} {whoHere(hit.by, d, homeOf(d.id), title)}:{" "}
                           {clip(hit.body.replace(/\s+/g, " "), 120)}
                         </small>
                       )}
@@ -946,6 +996,11 @@ export function DiscussionsPage({
             key={current.id}
             d={current}
             all={all}
+            home={homeOf(current.id)}
+            projects={projects}
+            openHome={() =>
+              nav.go({ ...page, id: homeOf(current.id), discussion: current.id, message })
+            }
             project={project}
             target={message}
             picked={picked}
@@ -960,7 +1015,7 @@ export function DiscussionsPage({
                     m,
                     names,
                     { ...kept, dealt: kept.dealt.filter((k) => k.id === current.id) },
-                    reach,
+                    (name, project) => reach(name, project ?? homeOf(current.id)),
                   ),
                 tell,
               }
