@@ -1331,6 +1331,10 @@ app
           !!vault &&
           (await vault.decrypt(await vault.encrypt("synthetic smoke"))) === "synthetic smoke";
         const protectedStorage = process.platform === "win32" || vault ? await roundTrip() : true;
+        // Passing means something else on a computer without one, so the log says which it was.
+        console.log(
+          `Smoke: keys are ${vault ? "sealed by this computer" : "refused, with no vault here"}`,
+        );
         // A made-up GitHub key (B67) goes through this computer's own vault into the smoke's folder
         // and out again. No file or reply holds it, saving sends nothing, and removing it leaves
         // nothing. Where there is no vault, saving is refused and the clipboard left alone.
