@@ -8,7 +8,8 @@ import { awaitingDecision } from "../../packages/core/focus";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
-import { agentMark } from "../../packages/core/project";
+import { agentMark, servedBy } from "../../packages/core/project";
+import { requirementKey } from "../../packages/core/requirements";
 import {
   blockedBy,
   recheck,
@@ -17,6 +18,7 @@ import {
   returned,
   sharing,
 } from "../../packages/core/work";
+import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
@@ -44,6 +46,7 @@ export function Inspector({
   sessions?: SessionView[];
 }) {
   const prefs = useContext(Config);
+  const answers = useAnswerDesk();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -167,6 +170,20 @@ export function Inspector({
           lift={() => void send({ type: "unhold", id })}
         />
       )}
+      {servedBy(project, item).map((view) => (
+        <p className="work-serves" key={view.record.id}>
+          For{" "}
+          <button
+            type="button"
+            className="text-link"
+            data-nav={`serves:${view.record.id}`}
+            onClick={() => answers.open(project.id, { requirement: view.record.id, label: "Open" })}
+          >
+            <span className="key">{requirementKey(project, view)}</span>{" "}
+            <bdi>{view.record.title}</bdi>
+          </button>
+        </p>
+      ))}
       <ItemRequests project={project} item={item} now={now} />
       <Pulls project={project} items={[id]} now={now} />
       {item.description && <Markdown text={item.description} />}

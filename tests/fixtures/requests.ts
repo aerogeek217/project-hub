@@ -23,8 +23,7 @@ export class RequestDesk {
     return new Date(this.at.getTime() + minutes * 60_000).toISOString();
   }
   /** Write as the owner, or as an agent by name, some minutes before or after `at`. */
-  act(action: WorkInput, minutes: number, agent?: string) {
-    const requestId = crypto.randomUUID();
+  act(action: WorkInput, minutes: number, agent?: string, requestId: string = crypto.randomUUID()) {
     const cmd = workCommand.parse({
       projectId: this.p.id,
       requestId,

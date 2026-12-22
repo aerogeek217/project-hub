@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { concernList, line, option, prose, requestLimits, textLimits } from "./requests";
+import { requirementFor } from "./requirements";
 import { candidate, resources } from "./work";
 
 const id = z.uuid();
@@ -7,6 +8,12 @@ const id = z.uuid();
 const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)]);
 const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
+/**
+ * A requirement by its key, such as PS-R3, or by the owner's own ID for it, such as
+ * H33 (B62). Loose, like all an agent sends about requirements: core says that a
+ * name isn't found, and which limit some text breaks, instead of a bare `invalid`.
+ */
+const requirement = z.string();
 /**
  * Pictures an agent names, by file name in the folder `images` gives, with a side
  * and a label (B61). Loose on purpose: core says what is wrong with a name or a
@@ -43,6 +50,8 @@ export const operations = {
     retests: z.strictObject({ dependency: ref, candidate }).array().max(64).optional(),
     /** What the work writes: paths or names. Empty for read-only work (B72). */
     resources: resources.optional(),
+    /** The requirements the work serves (B62). */
+    requirements: requirement.array().max(100).optional(),
   }),
   /**
    * Add a task, a step of the caller's own work, under an issue it holds or a
@@ -72,7 +81,8 @@ export const operations = {
    * commit or digest delivered, which retests of this issue are tied to (B74).
    * On the owner's work the review opens a check: `test`, `expected` and
    * `build` tell the owner how to check it, and `concerns` send it to the
-   * owner whoever reviews (B60). `images` show it (B61).
+   * owner whoever reviews (B60). `images` show it (B61). `criteria` says of each
+   * criterion of the requirements the work serves whether it is met (B62).
    */
   review: z.strictObject({
     ...write,
@@ -86,6 +96,15 @@ export const operations = {
     expected: prose(textLimits.expected).optional(),
     build: line(textLimits.build).optional(),
     concerns: concernList.optional(),
+    criteria: z
+      .strictObject({
+        requirement,
+        criterion: z.int().positive(),
+        met: z.enum(["yes", "no", "untested"]),
+        evidence: z.string().optional(),
+      })
+      .array()
+      .optional(),
     images,
   }),
   handoff: z.strictObject({
@@ -132,6 +151,34 @@ export const operations = {
    * folder, and changes nothing in the catalog.
    */
   images: z.strictObject({}),
+  /**
+   * A project's requirements, or with `id` one in full, by key or the owner's own ID
+   * (B62). Read-only. A grant that can only read gets the list.
+   */
+  requirements: z.strictObject({
+    id: requirement.optional(),
+    offset: z.int().nonnegative().optional(),
+  }),
+  /**
+   * Propose a requirement to the owner, or with `of` a change to one (B62). Nothing
+   * changes until the owner accepts it. What is left out stays, except that a list of
+   * criteria replaces the list: one that stays is named by its number `n`, and only
+   * new and rewritten ones have text. Null takes a statement or a capability away.
+   */
+  propose: z.strictObject({
+    expectedRevision: write.expectedRevision,
+    of: requirement.optional(),
+    title: z.string().optional(),
+    statement: z.string().nullable().optional(),
+    criteria: z
+      .strictObject({ n: z.int().positive().optional(), text: z.string().optional() })
+      .array()
+      .optional(),
+    for: z.enum(requirementFor).optional(),
+    /** A top-level epic. */
+    capability: ref.nullable().optional(),
+    why: z.string(),
+  }),
 };
 /** Operations that change nothing in the catalog; they stay answered while agents are paused. */
 export const reads = new Set<string>([
@@ -141,6 +188,7 @@ export const reads = new Set<string>([
   "queue",
   "requests",
   "images",
+  "requirements",
 ]);
 export const envelope = z.strictObject({
   schemaVersion: z.literal(1),
@@ -201,7 +249,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 7;
+export const toolsLevel = 8;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

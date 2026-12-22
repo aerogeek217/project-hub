@@ -382,7 +382,7 @@ test("landed lists top-level work closed this week, by you or an agent, then and
   expect(result.more).toBe(0);
   expect(result.rows[0]).toMatchObject({ key: "SY-1", by: "Closer (agent, abcdef12)" });
   expect(result.rows.slice(1).every((r) => r.by === "you")).toBe(true);
-  expect(result.rows.map((r) => r.item.id)).not.toContain(sub);
+  expect(result.rows.map((r) => r.item?.id)).not.toContain(sub);
   const short = landed([b.p], ms(0), 3);
   expect(short.rows.map((r) => r.key)).toEqual(["SY-1", "SY-2", "SY-3"]);
   expect(short.more).toBe(5);
@@ -942,9 +942,7 @@ test("held work reads On hold, never waiting or moving, and a returned review is
   b.run({ type: "claim", id: jack, worker: agent("Builder") }, { ...builder, min: 3 });
   expect(moving([b.p], ms(3)).find((r) => r.item.id === jack)?.state).toBe("working");
   b.run({ type: "close", id: knobs }, { min: 4 });
-  expect(landed([b.p], ms(5)).rows.map((r) => [r.item.title, r.by])).toEqual([
-    ["Pick knobs", "you"],
-  ]);
+  expect(landed([b.p], ms(5)).rows.map((r) => [r.title, r.by])).toEqual([["Pick knobs", "you"]]);
 });
 
 const builder = { client: "g1/s1", by: "Builder" };
@@ -1339,7 +1337,7 @@ test("every unchecked close shows once under Landed, first, subtasks included (B
   });
   const { rows, more, total } = landed([b.p], ms(0));
   expect([rows.length, more, total]).toEqual([8, 4, 12]);
-  expect(rows.map((r) => [r.item.title, r.unchecked])).toEqual([
+  expect(rows.map((r) => [r.title, r.unchecked])).toEqual([
     ["Sound", "Coordinator"],
     ["Fix the typo", "Coordinator"],
     ["Fix the label", "Coordinator"],
@@ -1355,7 +1353,7 @@ test("every unchecked close shows once under Landed, first, subtasks included (B
   // Reopened and closed by the owner, it has been checked: a subtask leaves the list.
   b.edit(sub, { stage: "Doing" }, { min: -5 });
   b.edit(sub, { stage: "Done" }, { min: -4 });
-  expect(landed([b.p], ms(0)).rows.map((r) => r.item.title)).not.toContain("Fix the label");
+  expect(landed([b.p], ms(0)).rows.map((r) => r.title)).not.toContain("Fix the label");
   // Like everything under Landed, an unchecked close leaves after seven days.
   expect(landed([b.p], ms(7 * 24 * 60)).rows.some((r) => r.unchecked)).toBe(false);
 });

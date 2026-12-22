@@ -3,6 +3,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from
 import type { Project } from "../../packages/contracts";
 import { harnessOn } from "../../packages/contracts/harness";
 import { display } from "../../packages/contracts/preferences";
+import type { Item } from "../../packages/contracts/work";
 import type { OwnerRow } from "../../packages/core/attention";
 import { nextHold } from "../../packages/core/focus";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
@@ -26,7 +27,9 @@ import {
   stateWords,
   summary,
 } from "../../packages/core/now";
+import { servedBy } from "../../packages/core/project";
 import { uncheckedWords } from "../../packages/core/requests";
+import { requirementKey } from "../../packages/core/requirements";
 import { rollupWords } from "../../packages/core/rollup";
 import type { useActivity } from "./ClientAccess";
 import { setPaused } from "./Control";
@@ -131,6 +134,7 @@ export function Now({
   openNeed,
   openProject,
   openItem,
+  openRequirement,
   openControl,
   newProject,
   allWork,
@@ -149,6 +153,7 @@ export function Now({
   openNeed: (row: NeedRow) => void;
   openProject: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
+  openRequirement: (p: Project, requirement: string) => void;
   openControl: () => void;
   newProject: () => void;
   allWork: () => void;
@@ -185,7 +190,8 @@ export function Now({
             needs: needs.length,
             working,
             lapsed: counts.lapsed,
-            landed: done.total,
+            landed: done.work,
+            verified: done.verified,
           })}
         </p>
       </div>
@@ -200,7 +206,7 @@ export function Now({
           now={now}
           desktop={bridge.approvals}
         />
-        <Landed rows={done.rows} now={now} open={openItem} />
+        <Landed rows={done.rows} now={now} open={openItem} openRequirement={openRequirement} />
         <Agents
           counts={counts}
           working={working}
@@ -224,16 +230,19 @@ export function Now({
 
 /**
  * What was finished this week. Work an agent closed before the owner checked it
- * comes first and says so, once; its item keeps the record (B60).
+ * comes first and says so, once; its item keeps the record (B60). A requirement
+ * the owner checked has one row, for the work that answer closed as well (B62).
  */
 function Landed({
   rows,
   now,
   open,
+  openRequirement,
 }: {
   rows: LandedRow[];
   now: number;
   open: (p: Project, item: string) => void;
+  openRequirement: (p: Project, requirement: string) => void;
 }) {
   const [all, setAll] = useState(false);
   return (
@@ -241,27 +250,34 @@ function Landed({
       <h2 id="now-landed">Landed this week</h2>
       {rows.length ? (
         <ul>
-          {(all ? rows : rows.slice(0, landedShown)).map((r) => (
-            <li key={`${r.project.id}:${r.item.id}`}>
-              <button
-                type="button"
-                className="text-link"
-                data-nav={`landed:${r.item.id}`}
-                onClick={() => open(r.project, r.item.id)}
-              >
-                {r.key && <span className="key">{r.key}</span>} <bdi>{r.item.title}</bdi>
-              </button>
-              <small>
-                <Parts
-                  parts={[
-                    r.project.title,
-                    r.unchecked ? uncheckedWords(r.unchecked) : `Closed by ${r.by}`,
-                    touchedLabel(r.at, new Date(now)),
-                  ]}
-                />
-              </small>
-            </li>
-          ))}
+          {(all ? rows : rows.slice(0, landedShown)).map((r) => {
+            const { requirement, item, pieces = 0 } = r;
+            const id = requirement?.record.id ?? item?.id ?? "";
+            return (
+              <li key={`${r.project.id}:${id}`}>
+                <button
+                  type="button"
+                  className="text-link"
+                  data-nav={`landed:${id}`}
+                  onClick={() => (item ? open(r.project, id) : openRequirement(r.project, id))}
+                >
+                  {r.key && <span className="key">{r.key}</span>} <bdi>{r.title}</bdi>
+                </button>
+                <small>
+                  <Parts
+                    parts={[
+                      r.project.title,
+                      r.unchecked
+                        ? uncheckedWords(r.unchecked)
+                        : `${requirement ? "Verified" : "Closed"} by ${r.by}`,
+                      pieces > 0 && `${pieces} ${pieces === 1 ? "piece" : "pieces"} of work`,
+                      touchedLabel(r.at, new Date(now)),
+                    ]}
+                  />
+                </small>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="quiet">Nothing was finished in the last seven days.</p>
@@ -361,12 +377,13 @@ function Needs({
                   </small>
                   <span className="now-line">
                     {/* Request text is plain, whatever it looks like (B60). */}
-                    {row.kind === "decide" || row.kind === "verify" ? (
+                    {row.kind === "decide" || row.kind === "verify" || row.requirement ? (
                       row.line
                     ) : (
                       <Markdown inline text={row.line} />
                     )}
                   </span>
+                  {row.part && <span className="now-part">{row.part}</span>}
                 </span>
                 <span className="now-age">
                   {row.date ? `Due ${row.date}` : row.since !== null ? age(row.since, now) : ""}
@@ -464,6 +481,12 @@ function Agents({
   );
 }
 
+/** The requirements work is for, by their keys (B62). */
+function Serves({ project, item }: { project: Project; item: Item }) {
+  const keys = servedBy(project, item).map((view) => requirementKey(project, view));
+  return keys.length ? <small>For {keys.join(", ")}</small> : null;
+}
+
 function Moving({
   rows,
   now,
@@ -503,6 +526,7 @@ function Moving({
                     >
                       {r.key && <span className="key">{r.key}</span>} {r.item.title}
                     </button>
+                    <Serves project={r.project} item={r.item} />
                   </td>
                   <td data-label="Project">{r.project.title}</td>
                   <td data-label="Agent">
@@ -671,7 +695,11 @@ function Projects({
                       </small>
                     </td>
                     <td data-label="Progress">
-                      {l.total ? `${l.done} of ${l.total} done` : "No planned work"}
+                      {l.requirements
+                        ? `${l.requirements.verified} of ${l.requirements.total} verified`
+                        : l.total
+                          ? `${l.done} of ${l.total} done`
+                          : "No planned work"}
                     </td>
                     <td data-label="Needs you">
                       {l.needs ? <span data-tone="wait">{l.needs} waiting on you</span> : "None"}

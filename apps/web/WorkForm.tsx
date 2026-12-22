@@ -1,7 +1,15 @@
 import { useContext, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import { requirementLimits } from "../../packages/contracts/requirements";
 import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
 import { workFields } from "../../packages/contracts/work";
 import { stageFields } from "../../packages/core/preferences";
+import {
+  hubKey,
+  type RequirementView,
+  requirementKey,
+  requirements,
+} from "../../packages/core/requirements";
 import { Config, Options } from "./Settings";
 
 export function roleValue(data: FormData, name: string): Participant | null {
@@ -27,6 +35,58 @@ export function Role({ name, value }: { name: string; value?: Participant | null
     </div>
   );
 }
+/** Requirements a list shows before it gets a box to find one. */
+const needsListed = 10;
+/** The requirements a new item can be for (B62). One that is ticked stays in sight, whatever is typed. */
+function Needs({ project, needs }: { project: Project; needs: RequirementView[] }) {
+  const [find, setFind] = useState("");
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const rows = needs.map((view) => {
+    const { id, title } = view.record;
+    const name = `${requirementKey(project, view)} ${title}`;
+    // Hub's key finds one that goes by the owner's own ID as well.
+    const said = `${hubKey(project, view)} ${name}`.toLowerCase();
+    const found = find
+      .toLowerCase()
+      .split(/\s+/)
+      .every((word) => said.includes(word));
+    return { id, name, found };
+  });
+  return (
+    <fieldset className="checks">
+      <legend>Requirements it is for</legend>
+      {needs.length > needsListed && (
+        <input
+          type="search"
+          aria-label="Find a requirement"
+          placeholder="Find a requirement"
+          value={find}
+          onChange={(event) => setFind(event.target.value)}
+          onKeyDown={(event) => {
+            // Here it would save the item.
+            if (event.key === "Enter") event.preventDefault();
+          }}
+        />
+      )}
+      {rows.map(({ id, name, found }) => (
+        <label key={id} hidden={!found && !ticked.has(id)}>
+          <input
+            type="checkbox"
+            name="cites"
+            value={id}
+            onChange={({ target }) =>
+              setTicked(
+                (all) => new Set([...all, id].filter((one) => one !== id || target.checked)),
+              )
+            }
+          />
+          {name}
+        </label>
+      ))}
+      {!rows.some(({ found }) => found) && <small>No requirement says that.</small>}
+    </fieldset>
+  );
+}
 /**
  * Send one work action, and say whether it was saved. A form that sends back
  * every field names the project revision it opened on: the project can change
@@ -35,12 +95,15 @@ export function Role({ name, value }: { name: string; value?: Participant | null
  */
 export type Send = (action: WorkInput, opened?: number) => Promise<boolean>;
 export function WorkForm({
+  project,
   item: current,
   revision,
   items,
   send,
   cancel,
 }: {
+  /** Whose requirements a new item can be for (B62). */
+  project: Project;
   item?: Item;
   /** The project's revision as the form opens. */
   revision: number;
@@ -54,6 +117,13 @@ export function WorkForm({
   const [kind, setKind] = useState<string>(item?.kindId ?? item?.kind ?? "Issue");
   const [error, setError] = useState("");
   const others = items.filter((x) => x.id !== item?.id);
+  // Only work counts for a requirement, and only one that is wanted. A link to other work is made
+  // from the requirement, or from the item once it is there.
+  const { semantic } = prefs.kinds.find((r) => r.id === kind) ?? {};
+  const needs =
+    !item && (semantic === "Issue" || semantic === "Subtask")
+      ? [...requirements(project).values()].filter((view) => view.record.state === "accepted")
+      : [];
   const options = others.map((x) => (
     <option key={x.id} value={x.id}>
       {x.title}
@@ -114,6 +184,11 @@ export function WorkForm({
           );
           return;
         }
+        const cites = data.getAll("cites").map(String);
+        if (cites.length > requirementLimits.cites) {
+          setError(`An item can be for up to ${requirementLimits.cites} requirements.`);
+          return;
+        }
         setError("");
         void (item
           ? send({ type: "edit", id: item.id, fields: parsed.data }, opened)
@@ -123,6 +198,7 @@ export function WorkForm({
               fields: parsed.data,
               // In the same write, so no item is left unmarked by a second one (B60).
               ...(data.get("ownerCheck") ? { ownerCheck: true as const } : {}),
+              ...(cites.length ? { cites } : {}),
             }));
       }}
     >
@@ -210,6 +286,7 @@ export function WorkForm({
           <small id="new-owner-check">Agents can't close it.</small>
         </div>
       )}
+      {needs.length > 0 && <Needs project={project} needs={needs} />}
       {!!others.length && (
         <fieldset className="checks">
           <legend>Depends on</legend>

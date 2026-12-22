@@ -519,12 +519,14 @@ function deliveries(p: Project, ids: ReadonlySet<string>) {
     if (!w || !("item" in w) || !ids.has(w.item.id)) continue;
     if (w.type === "review") {
       const by = plainLine(agent ?? "", 80);
-      const { candidate: _named, ...said } = w.raise?.verify ?? {};
+      const { candidate: _named, criteria = [], ...said } = w.raise?.verify ?? {};
       out.set(w.item.id, {
         ...(by ? { by } : {}),
         at: Date.parse(at),
         // Its evidence first, so its links are taken before any the summary mentions.
-        text: [said.evidence, ...Object.values(said), w.note].filter(Boolean).join("\n"),
+        text: [said.evidence, ...criteria.map((c) => c.evidence), ...Object.values(said), w.note]
+          .filter(Boolean)
+          .join("\n"),
         candidate: w.item.candidate,
         stands: true,
       });

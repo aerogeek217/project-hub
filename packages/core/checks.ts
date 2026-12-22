@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
-import { type Concern, requestLimits } from "../contracts/requests";
+import { type Concern, type CriterionReport, requestLimits } from "../contracts/requests";
+import { requirementLimits } from "../contracts/requirements";
 import type { Item, WorkEvent } from "../contracts/work";
 import { inAgentReview, reviewersOf } from "./focus";
 import { clip } from "./index";
@@ -9,6 +10,7 @@ import {
   concernText,
   deliveredNow,
   drawsNothing,
+  openOn,
   optionTitle,
   quoted,
   type Request,
@@ -16,7 +18,13 @@ import {
   requests,
   uncheckedWords,
 } from "./requests";
-import { agentTasks } from "./tiers";
+import {
+  type RequirementView,
+  requirementKey,
+  requirements,
+  requirementWords,
+} from "./requirements";
+import { agentTasks, perProject } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -28,6 +36,22 @@ import { blockedBy, workspace } from "./work";
 /** A request's row ID on Now and on the Requests page. */
 export const requestRowId = (p: Project, id: string) => `${p.id}:${id}`;
 
+/** How many pictures came with several requests together, such as "2 pictures". */
+export function picturesIn(list: readonly Request[]) {
+  const images = list.flatMap((r) => r.raise.images ?? []);
+  return images.length === 1
+    ? "1 picture"
+    : images.length
+      ? `${images.length} pictures`
+      : undefined;
+}
+/** The row that asks a request: the check it is gathered in has one row for them all (B62). */
+export const rowOf = (p: Project, id: string) =>
+  requestRowId(
+    p,
+    checksOf(p).find((one) => one.requests.some((r) => r.id === id))?.requests[0]?.id ?? id,
+  );
+
 /**
  * The round of work a check belongs to: the revision that raised it, once it has
  * ended or when it has pictures, since the work goes on and another agent may
@@ -35,7 +59,7 @@ export const requestRowId = (p: Project, id: string) => `${p.id}:${id}`;
  */
 const roundOf = (r: Request) => (r.resolution || r.raise.images ? r.revision : undefined);
 /** The review that delivered the work a check is about. */
-const deliveryOf = (p: Project, r: Request) =>
+export const deliveryOf = (p: Project, r: Request) =>
   r.via === "review" ? r : deliveredNow(p, r.on, roundOf(r));
 /**
  * Who sent the work a check is about. An approval, or another agent's ask, opens
@@ -60,6 +84,8 @@ export type CheckText = {
   checks?: string;
   remaining?: string;
   candidate?: string;
+  /** What the agent says of the criteria of requirements, each once: its own report (B62). */
+  criteria?: CriterionReport[];
   /** What the latest review, or a task under the work, reported. */
   concerns: Concern[];
   /** The review that passed the work on, by an agent or by you, with its note. */
@@ -114,19 +140,18 @@ export type FoundBugs = {
   /** How many more a Pass could close than one Pass takes. */
   more: number;
 };
-/**
- * The bugs earlier checks of this work filed, oldest first. A bug is known by
- * the check that found it, so one moved under other work still shows. A Pass is
- * one write, and a bug on hold, blocked or moved would refuse the whole of it,
- * so those are named as staying open instead of offered.
- */
-export function foundBugs(p: Project, r: Request): FoundBugs {
+/** Every bug a check filed by the work that check was on, when each was last closed and that work last failed. */
+const allFound = perProject((p) => {
   const { items } = workspace(p);
+  const found = new Map<string, Item[]>();
+  const failed = new Map<string, number>();
   const asked = requests(p);
-  const found = [...items.values()].filter((i) => i.found && asked.get(i.found)?.on === r.on);
-  const failed = [...asked.values()]
-    .filter((q) => q.on === r.on && q.resolution?.outcome === "failed")
-    .at(-1)?.resolution?.revision;
+  for (const item of items.values()) {
+    const on = item.found && asked.get(item.found)?.on;
+    if (on) found.set(on, [...(found.get(on) ?? []), item]);
+  }
+  for (const { on, resolution } of asked.values())
+    if (resolution?.outcome === "failed") failed.set(on, resolution.revision);
   const closed = new Map<string, number>();
   const stage = new Map<string, Item["stage"]>();
   for (const { work, revision } of p.history) {
@@ -135,6 +160,18 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
     if (now === "Done" && stage.get(id) !== "Done") closed.set(id, revision);
     stage.set(id, now);
   }
+  return { items, found, failed, closed };
+});
+/**
+ * The bugs earlier checks of this work filed, oldest first. A bug is known by
+ * the check that found it, so one moved under other work still shows. A Pass is
+ * one write, and a bug on hold, blocked or moved would refuse the whole of it,
+ * so those are named as staying open instead of offered.
+ */
+export function foundBugs(p: Project, r: Request): FoundBugs {
+  const { items, closed, ...all } = allFound(p);
+  const found = all.found.get(r.on) ?? [];
+  const failed = all.failed.get(r.on);
   const open: Item[] = [];
   const stays: FoundBugs["stays"] = [];
   for (const item of found) {
@@ -158,6 +195,94 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
     more: Math.max(0, open.length - requestLimits.closes),
   };
 }
+
+/** What the owner checks at once: the open checks on some work, and the requirements they answer. */
+export type Check = {
+  /** The Verifies, oldest first. Each keeps its own text, pictures and sender. */
+  requests: Request[];
+  /** Requirements this check can answer whole, at most four. None when it is about one piece only. */
+  requirements: RequirementView[];
+  /**
+   * Bugs those requirements wait for that have no check here: they are met only if the
+   * answer closes these as well, in its `closes`. Never the work of one of `requests`.
+   */
+  closes: string[];
+};
+/**
+ * The owner's open checks, gathered by requirement (B62): every open Verify once,
+ * oldest first. A requirement is ready when the owner could say now that it is met:
+ * each piece of work that counts is Done, has its Verify open and no hold, or is a
+ * bug the same answer closes, and at least one Verify is open. The pieces of a ready
+ * one are one check, joined with those of any other it shares a piece with. One that
+ * would make a check too large for a single answer is left out, so its other pieces
+ * show on their own, and so does every piece of one that isn't ready: an agent's
+ * late link can hold the whole back, but never a piece's own check. So does every
+ * piece of new work on one the owner has verified, which they don't check again.
+ */
+const gathered = perProject((p): { checks: readonly Check[]; over: ReadonlySet<string> } => {
+  const { items } = workspace(p);
+  const open = [...requests(p).values()].filter((r) => r.kind === "verify" && !r.resolution);
+  const byItem = new Map(open.map((r) => [r.on, r]));
+  const singly = (r: Request): Group => ({
+    requests: new Set([r]),
+    requirements: [],
+    bugs: new Set(),
+  });
+  type Group = { requests: Set<Request>; requirements: RequirementView[]; bugs: Set<string> };
+  const groups = new Map<Request, Group>();
+  const ready = [...requirements(p).values()].flatMap((view): Group[] => {
+    if (view.record.state !== "accepted" || view.status === "verified") return [];
+    const pieces = view.work.flatMap((id) => byItem.get(id) ?? []);
+    if (!pieces.length || pieces.some((r) => items.get(r.on)?.hold)) return [];
+    const left = view.work.filter((id) => items.get(id)?.stage !== "Done" && !byItem.has(id));
+    // Most open work is no bug, which settles it without a look at any other.
+    if (left.some((id) => !items.get(id)?.found)) return [];
+    const parents = new Set(left.map((id) => items.get(id)?.parent));
+    const under = pieces.filter((r) => parents.has(r.on));
+    const closable = new Set(under.flatMap((r) => foundBugs(p, r).open.map((bug) => bug.id)));
+    if (left.some((id) => !closable.has(id))) return [];
+    return [{ requests: new Set(pieces), requirements: [view], bugs: new Set(left) }];
+  });
+  // Those the owner linked come first, so an agent's links can't crowd one out.
+  const linked = ({ requests: pieces, requirements: [view] }: Group) =>
+    [...pieces].some((r) => view?.byAgent.includes(r.on)) ? 1 : 0;
+  const over = new Set<string>();
+  for (const one of ready.sort((a, b) => linked(a) - linked(b))) {
+    const parts = new Set([one, ...[...one.requests].flatMap((r) => groups.get(r) ?? [])]);
+    const whole: Group = {
+      requests: new Set([...parts].flatMap((part) => [...part.requests])),
+      requirements: [...parts].flatMap((part) => part.requirements),
+      bugs: new Set([...parts].flatMap((part) => [...part.bugs])),
+    };
+    if (
+      whole.requests.size > requirementLimits.pieces ||
+      whole.requirements.length > requirementLimits.together ||
+      whole.bugs.size > requestLimits.closes
+    ) {
+      for (const view of one.requirements) over.add(view.record.id);
+      continue;
+    }
+    for (const r of whole.requests) groups.set(r, whole);
+  }
+  // Each check where its oldest Verify is, with everything in it oldest first.
+  const checks = new Map<Group, Check>();
+  for (const r of open) {
+    const group = groups.get(r) ?? singly(r);
+    const check = checks.get(group);
+    if (check) check.requests.push(r);
+    else
+      checks.set(group, {
+        requests: [r],
+        requirements: group.requirements.sort((a, b) => a.number - b.number),
+        closes: group.bugs.size ? [...items.keys()].filter((id) => group.bugs.has(id)) : [],
+      });
+  }
+  return { checks: [...checks.values()], over };
+});
+/** The owner's open checks. Worked out once per project, so read them and don't change them. */
+export const checksOf = (p: Project): readonly Check[] => gathered(p).checks;
+/** Requirements that are ready but would make a check too large for a single answer, by ID (B62). */
+export const tooLarge = (p: Project): ReadonlySet<string> => gathered(p).over;
 
 /**
  * What shows of an agent's text before Show all, or undefined when all of it
@@ -279,6 +404,50 @@ export function settledWords(r: Request): string {
   }
 }
 
+/** An item inside a sentence: its key, or its title in quotation marks. */
+export function nameOf(p: Project, id: string) {
+  const item = workspace(p).items.get(id);
+  return itemKeys(p).get(id) ?? (item ? quoted(item.title, 60) : "This item");
+}
+/** A requirement inside a sentence: its key, or its title in quotation marks (B62). */
+export const needName = (p: Project, view: RequirementView) =>
+  p.key || view.record.ref ? requirementKey(p, view) : quoted(view.record.title, 60);
+
+/**
+ * What became of a request the owner was on or had answered: who ended it and
+ * how. `next` is a newer check of the same work, which is what to answer now.
+ */
+export function wentWords(p: Project, r: Request, first = false): { text: string; next?: string } {
+  const item = workspace(p).items.get(r.on);
+  const key = nameOf(p, r.on);
+  const s = r.resolution;
+  if (!s)
+    return {
+      text: item?.heldFor
+        ? `${key} waits for your decision first. This check comes back after it.`
+        : `${key} is on hold. This check comes back when the hold is lifted.`,
+    };
+  const by = s.by.agent ?? "You";
+  // Sent again, by a new review or after taking the work back, there is a new check to answer.
+  const newer = openOn(p, r.on).find((one) => one.kind === "verify" && one.id !== r.id);
+  const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
+  // An agent's close is never told as a check, whichever request it settled.
+  if (s.unchecked) return { text: `${uncheckedWords(by)}.`, ...to };
+  if (r.kind === "decide") return { text: "This question was already settled." };
+  if (s.outcome === "changes") return { text: `${by} sent ${key} back.`, ...to };
+  if (s.outcome === "approved") return { text: `${by} approved ${key}.`, ...to };
+  if (newer)
+    return { text: `${sentBy(p, newer) ?? "The agent"} sent ${key} for review again.`, ...to };
+  if (s.outcome !== "ended") return { text: `${key} was already checked.` };
+  const soon = first ? " first" : "";
+  const text = {
+    superseded: `${by} sent ${key} for review again.`,
+    closed: `${by} closed ${key}${soon}.`,
+    returned: `${by} sent ${key} back${soon}.`,
+    moved: `${by} took ${key} out of review${soon}.`,
+  }[s.why ?? "moved"];
+  return { text };
+}
 /** What a history entry is called where the owner reads the activity: requests in words, the rest by type. */
 export function entryWords(work: WorkEvent): string {
   if (work.type === "ask") return work.raise?.kind === "review" ? "Review request" : "Question";
@@ -290,5 +459,8 @@ export function entryWords(work: WorkEvent): string {
   if (work.type === "keep") return "Picture kept";
   if (work.type === "ownerCheck")
     return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";
+  if (work.type === "cite") return "Requirement links";
+  if (work.type === "requirement") return requirementWords(work);
+  if (work.type === "level") return "Review level";
   return work.type;
 }

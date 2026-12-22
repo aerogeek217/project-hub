@@ -3,6 +3,8 @@ import type { Project } from "../../packages/contracts";
 import { type DocumentEntry, topics } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
 import { entryWords } from "../../packages/core/checks";
+import { madeFrom } from "../../packages/core/requirementPage";
+import { requirementKey } from "../../packages/core/requirements";
 import { Markdown } from "./Markdown";
 import type { Send } from "./WorkForm";
 
@@ -20,6 +22,8 @@ export function summary(e: Entry) {
   if (w.type === "order") return `Next up reordered · ${w.ids.length}`;
   if (w.type === "scope")
     return w.required ? "Work must declare what it writes" : "Work may start without a scope";
+  if (w.type === "requirement") return `${entryWords(w)} · ${w.requirement.title}`;
+  if (w.type === "level") return `${entryWords(w)} · ${w.level}`;
   return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}`;
 }
 function Source({ entry }: { entry?: Entry }) {
@@ -40,7 +44,11 @@ function Source({ entry }: { entry?: Entry }) {
             ? [w.item.description, w.item.stage, w.note, w.attachment?.content]
                 .filter(Boolean)
                 .join("\n")
-            : entry.after.brief}
+            : w?.type === "requirement"
+              ? [w.requirement.statement, ...w.requirement.criteria.map((c) => `${c.n}. ${c.text}`)]
+                  .filter(Boolean)
+                  .join("\n")
+              : entry.after.brief}
       </p>
       <details>
         <summary>Revision data</summary>
@@ -54,12 +62,15 @@ export function Knowledge({
   documents,
   send,
   selected: initial,
+  requirement,
 }: {
   project: Project;
   documents: Map<string, DocumentEntry>;
   send: Send;
   /** A note to show first, as the palette opens one (B66). */
   selected?: string;
+  /** Opens the form for a requirement from this note, or one that was made from it (B62). */
+  requirement?: (note: string, made?: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [selected, select] = useState<string | undefined>(initial);
@@ -183,6 +194,30 @@ export function Knowledge({
               </button>
             </div>
             <h2>{doc.title}</h2>
+            {requirement && doc.kind === "Requirement" && (
+              <div className="note-requirements">
+                <button
+                  type="button"
+                  className="soft"
+                  data-nav={`note-requirement:${doc.id}`}
+                  onClick={() => requirement(doc.id)}
+                >
+                  Make a requirement from this note
+                </button>
+                {madeFrom(project, doc.id).map((view) => (
+                  <button
+                    type="button"
+                    className="text-link"
+                    key={view.record.id}
+                    data-nav={`note-made:${view.record.id}`}
+                    onClick={() => requirement(doc.id, view.record.id)}
+                  >
+                    <span className="key">{requirementKey(project, view)}</span>{" "}
+                    <bdi>{view.record.title}</bdi>
+                  </button>
+                ))}
+              </div>
+            )}
             <Markdown text={doc.body} />
             <Source entry={history.find((e) => e.revision === doc.source)} />
             <h3>Document activity</h3>

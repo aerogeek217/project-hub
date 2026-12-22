@@ -17,9 +17,18 @@ import {
   type InWorkRow,
   inWork,
   ownerTasksOf,
+  servedBy,
   stageText,
 } from "../../packages/core/project";
 import { openOn } from "../../packages/core/requests";
+import {
+  mapsRequirements,
+  requirementCounts,
+  requirementNotes,
+  requirementRows,
+  waitingProposals,
+} from "../../packages/core/requirementPage";
+import { requirementKey, requirements } from "../../packages/core/requirements";
 import { facts, rollUp, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { openWork } from "../../packages/core/shell";
 import { issueStandard } from "../../packages/core/standard";
@@ -32,6 +41,7 @@ import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import {
   type Act,
+  type Adding,
   AreaPanel,
   Ideas,
   NextUp,
@@ -51,6 +61,17 @@ import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
 import { Pulls } from "./Pulls";
 import { DecisionHold } from "./Requests";
+import {
+  addIn,
+  MapCounts,
+  NotesLine,
+  Proposals,
+  RequirementForm,
+  RequirementLine,
+  RequirementPanel,
+  spot,
+  useSend,
+} from "./Requirements";
 import { Config, Mark } from "./Settings";
 import {
   AgentWorkSwitch,
@@ -64,6 +85,11 @@ import { Shortcuts } from "./Shortcuts";
 import { Workspace } from "./Workspace";
 
 type ProjectPageState = Extract<Page, { kind: "project" }>;
+/** The requirements work serves by their keys, such as "PS-R1, PS-R2" (B62). */
+const servedKeys = (project: Project, item: Item) =>
+  servedBy(project, item)
+    .map((view) => requirementKey(project, view))
+    .join(", ");
 /** Chips shown per area before "n more" opens the whole area. */
 const chipsShown = 12;
 /** Needs shown in the strip before a link to the rest on Now. */
@@ -72,9 +98,10 @@ const historyShown = 50;
 
 /**
  * One scrolling page per project (B58, ADR 0044): what needs you here, the
- * areas with their open work, what is in work, Up next, Triage and Ideas, then
- * links to Docs, All work, History and Details. Selecting a chip or an area is
- * part of the page, so Back keeps it; Escape clears it before going Back.
+ * requirements (B62), or the areas with their open work while there are none,
+ * what is in work, Up next, Triage and Ideas, then links to Docs, All work,
+ * History and Details. What is open beside the map is part of the page, so Back
+ * keeps it; Escape closes it before going Back.
  */
 export function ProjectPage({
   project,
@@ -272,32 +299,85 @@ function Overview({
     return !held || held.stage === "Done";
   });
   const { top } = facts(project);
+  // Requirements take the areas' place once the owner has one (B62).
+  const send = useSend(project, update);
+  const byRequirement = mapsRequirements(project);
+  const needRows = useMemo(
+    () => (byRequirement ? requirementRows(project, data.areas) : []),
+    [byRequirement, project, data.areas],
+  );
+  const needCounts = useMemo(() => requirementCounts(project), [project]);
+  const proposals = useMemo(() => waitingProposals(project), [project]);
+  const notes = useMemo(() => requirementNotes(project), [project]);
+  const triage = useRef<HTMLHeadingElement>(null);
+  const [saved, setSaved] = useState("");
+  const [adding, setAdding] = useState<Adding>({ title: "", as: "idea" });
 
-  const chosenItem = page.item ? items.get(page.item) : undefined;
+  const { write } = page;
+  const view = page.requirement ? requirements(project).get(page.requirement) : undefined;
+  const chosenItem = !write && page.item ? items.get(page.item) : undefined;
   const chosenArea =
-    !chosenItem && page.area ? (data.areas.find((a) => a.id === page.area) ?? null) : null;
+    !chosenItem && !view && page.area ? (data.areas.find((a) => a.id === page.area) ?? null) : null;
+  const note = write?.note ? workspace(project).documents.get(write.note) : undefined;
+  const nextNote = write?.rest ? notes[notes.findIndex((n) => n.id === write.note) + 1] : undefined;
   const areaTitle = new Map<string, string>();
   for (const a of data.areas) for (const i of a.items) areaTitle.set(i.id, a.title);
-  const choose = (pick: { item?: string; area?: string }) =>
+  const choose = (
+    pick: Pick<ProjectPageState, "item" | "area" | "requirement" | "write">,
+    /** Where focus goes, the first of these that is there. */
+    ...to: string[]
+  ) => {
+    if (to.length) setRestore(to);
     nav.replace({ kind: "project", id: project.id, ...pick });
+  };
   // Clearing a choice returns focus to the chip or area that made it.
-  const [restore, setRestore] = useState<string | null>(null);
+  const [restore, setRestore] = useState<string[] | null>(null);
   useEffect(() => {
     if (!restore) return;
-    const target =
-      document.querySelector<HTMLElement>(`[data-nav="${CSS.escape(restore)}"]`) ??
-      document.querySelector<HTMLElement>("[data-page-focus]");
-    target?.focus();
+    const target = restore
+      .map((spot) => document.querySelector<HTMLElement>(`[data-nav="${CSS.escape(spot)}"]`))
+      .find((found) => found);
+    (target ?? document.querySelector<HTMLElement>("[data-page-focus]"))?.focus();
     setRestore(null);
   }, [restore]);
+  /** Closes what is open in the panel, back to what it was opened from. */
   function clear() {
-    setRestore(page.item ? `chip:${page.item}` : page.area ? `area:${page.area}` : null);
-    choose({});
+    const { requirement, area } = page;
+    const back = requirement ? { requirement } : area ? { area } : {};
+    const before = nav.previous();
+    // The form for a note that was open in Docs goes back to that note.
+    if (write?.note && !write.rest && before?.kind === "project" && before.view === "docs")
+      nav.back();
+    else if (write?.change && requirement) choose(back, spot.change(requirement));
+    else if (write)
+      choose(
+        back,
+        requirement ? spot.edit(requirement) : write.note ? spot.notes : spot.add,
+        spot.add,
+      );
+    else if (page.item && requirement) choose(back, spot.work(page.item), spot.chip(requirement));
+    else if (page.item) choose({}, `chip:${page.item}`);
+    else if (requirement) {
+      const row = needRows.find((r) =>
+        [...r.open, ...r.folded].some((c) => c.view.record.id === requirement),
+      );
+      // Its chip can be folded away, or behind "3 more".
+      choose({}, spot.chip(requirement), ...(row ? [spot.fold(row.id), `area:${row.id}`] : []));
+    } else if (page.area) choose({}, `area:${page.area}`);
+  }
+  /** Goes to a proposal in Triage, where it is read whole before it is answered. */
+  function toProposal(id: string) {
+    const row = document.querySelector<HTMLElement>(
+      `[data-nav="${CSS.escape(spot.proposal(id))}"]`,
+    );
+    const place = row?.querySelector<HTMLElement>("[data-triage]") ?? row?.querySelector("button");
+    place?.focus();
+    return !!place;
   }
   // Escape clears a choice first, like focused help, and only then goes Back.
   const clearRef = useRef(clear);
   clearRef.current = clear;
-  const chosen = !!(page.item || page.area);
+  const chosen = !!(page.item || page.area || page.requirement || page.write);
   useEffect(() => {
     if (!chosen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -313,15 +393,16 @@ function Overview({
   }, [chosen]);
   // An idea to triage is on this page already: go to it rather than away.
   function openHere(row: NeedRow) {
-    if (row.kind === "triage" && row.itemId) {
-      document
-        .querySelector<HTMLElement>(`[data-nav="${CSS.escape(`triage:${row.itemId}`)}"] button`)
-        ?.focus();
-      return;
+    if (row.kind === "triage") {
+      const { itemId, requirement } = row;
+      if (toProposal(requirement ?? itemId ?? "")) return;
+      // One of many, behind Show more: choosing it shows its proposal too.
+      if (requirement) return choose({ requirement });
     }
     openNeed(row);
   }
 
+  const next = <NextUp key="next" data={data} keys={keys} work={work} />;
   return (
     <div className="project-overview">
       <div className="project-summary">
@@ -370,36 +451,105 @@ function Overview({
       )}
       <section className="project-map" aria-labelledby="project-areas">
         <div className="section-head">
-          <h2 id="project-areas">Areas</h2>
-          {top.total > 0 && (
-            <small>
-              {top.done} of {top.total} done
-            </small>
+          <h2 id="project-areas">{byRequirement ? "Requirements" : "Areas"}</h2>
+          {byRequirement ? (
+            <MapCounts counts={needCounts} />
+          ) : (
+            top.total > 0 && (
+              <small>
+                {top.done} of {top.total} done
+              </small>
+            )
           )}
+          <button
+            type="button"
+            className="text-link map-add"
+            data-nav={spot.add}
+            onClick={() => {
+              setSaved("");
+              // One left half written goes on in the area it is added in now.
+              if (chosenArea?.epic && !write) addIn(project, chosenArea.epic.id);
+              choose({ write: {}, ...(chosenArea?.epic ? { area: chosenArea.id } : {}) });
+            }}
+          >
+            Add requirement
+          </button>
         </div>
         <div className="map">
-          {rows.length ? (
-            <ul className="map-rows">
-              {rows.map((row) => (
-                <AreaLine
-                  key={row.area.id}
-                  row={row}
-                  items={items}
-                  keys={keys}
-                  item={page.item}
-                  area={page.area}
-                  choose={choose}
-                  clear={clear}
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="quiet map-empty">
-              No work yet. Create epics in All work to group work into areas, or add an idea here.
-            </p>
-          )}
+          <div className="map-main">
+            {byRequirement ? (
+              needRows.length > 0 && (
+                <ul className="map-rows">
+                  {needRows.map((row) => (
+                    <RequirementLine
+                      key={row.id}
+                      row={row}
+                      chosen={view?.record.id}
+                      area={chosenArea?.id}
+                      choose={(pick) => (pick.requirement || pick.area ? choose(pick) : clear())}
+                    />
+                  ))}
+                </ul>
+              )
+            ) : rows.length ? (
+              <ul className="map-rows">
+                {rows.map((row) => (
+                  <AreaLine
+                    key={row.area.id}
+                    row={row}
+                    items={items}
+                    keys={keys}
+                    item={chosenItem?.id}
+                    area={chosenArea?.id}
+                    choose={choose}
+                    clear={clear}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="quiet map-empty">
+                No work yet. Create epics in All work to group work into areas, or add an idea here.
+              </p>
+            )}
+            <NotesLine
+              notes={notes}
+              open={() => {
+                setSaved("");
+                choose({ write: { note: notes[0]?.id, rest: true } });
+              }}
+            />
+          </div>
           <aside className="map-detail" aria-label="Selected">
-            {chosenItem ? (
+            {write && (view || !page.requirement) ? (
+              <RequirementForm
+                key={`${page.requirement ?? "new"}:${write.change ?? ""}:${write.note ?? ""}`}
+                project={project}
+                form={
+                  view
+                    ? { view, change: write.change }
+                    : { note, capability: chosenArea?.epic?.id ?? null }
+                }
+                epics={data.areas.flatMap((a) => a.epic ?? [])}
+                send={send}
+                before={write.rest ? saved : undefined}
+                saved={(id, text) => {
+                  setSaved(text);
+                  if (nextNote) choose({ write: { note: nextNote.id, rest: true } });
+                  else choose({ requirement: id });
+                }}
+                skip={
+                  nextNote &&
+                  (() => {
+                    setSaved("");
+                    choose({ write: { note: nextNote.id, rest: true } });
+                  })
+                }
+                cancel={clear}
+                readNote={(id) =>
+                  nav.go({ kind: "project", id: project.id, view: "docs", note: id })
+                }
+              />
+            ) : chosenItem ? (
               <WorkDetail
                 key={chosenItem.id}
                 project={project}
@@ -411,8 +561,23 @@ function Overview({
                 agentWork={agentWork}
                 now={now}
                 work={work}
+                from={view && requirementKey(project, view)}
                 close={clear}
                 open={openItem}
+                openRequirement={(id) => choose({ requirement: id })}
+              />
+            ) : view ? (
+              <RequirementPanel
+                key={view.record.id}
+                project={project}
+                view={view}
+                held={held}
+                now={now}
+                send={send}
+                close={clear}
+                openWork={(item) => choose({ requirement: view.record.id, item })}
+                edit={() => choose({ requirement: view.record.id, write: {} })}
+                toProposal={() => toProposal(view.record.id)}
               />
             ) : chosenArea ? (
               <AreaPanel
@@ -423,12 +588,22 @@ function Overview({
                 close={clear}
                 openItem={openItem}
               />
+            ) : byRequirement ? (
+              <p className="quiet map-hint">Choose a requirement to see it here.</p>
             ) : (
               rows.length > 0 && (
                 <p className="quiet map-hint">Choose an area or a piece of work to see it here.</p>
               )
             )}
-            {!chosenItem && <QuickAdd project={project} area={chosenArea} update={update} />}
+            {!chosenItem && !view && !write && (
+              <QuickAdd
+                project={project}
+                area={chosenArea}
+                update={update}
+                adding={adding}
+                set={setAdding}
+              />
+            )}
           </aside>
         </div>
       </section>
@@ -445,9 +620,34 @@ function Overview({
       />
       {work.alert}
       <div className="project-next">
-        <NextUp data={data} keys={keys} work={work} />
-        <Triage data={data} keys={keys} work={work} />
-        <Ideas data={data} />
+        {/* Proposals are read whole, so Triage takes a row of its own, first, while there are any. */}
+        {proposals.length === 0 && next}
+        <Triage
+          key="triage"
+          data={data}
+          keys={keys}
+          work={work}
+          heading={triage}
+          proposed={proposals.length}
+          proposals={
+            <Proposals
+              project={project}
+              list={proposals}
+              chosen={view?.record.id}
+              now={now}
+              send={send}
+              edit={(one) => {
+                const change = one.record.state === "proposed" ? {} : { change: true as const };
+                choose({ requirement: one.record.id, write: change });
+              }}
+              open={(id) => choose({ requirement: id })}
+              heading={triage}
+            />
+          }
+          serves={(item) => servedKeys(project, item)}
+        />
+        {proposals.length > 0 && next}
+        <Ideas key="ideas" data={data} />
       </div>
       {links}
     </div>
@@ -543,8 +743,10 @@ function WorkDetail({
   agentWork,
   now,
   work,
+  from,
   close,
   open,
+  openRequirement,
 }: {
   project: Project;
   item: Item;
@@ -557,8 +759,11 @@ function WorkDetail({
   now: number;
   /** Sends the hold and its lifting, with the page's alert on failure. */
   work: Act;
+  /** The key of the requirement it was opened from, which Close goes back to. */
+  from?: string;
   close: () => void;
   open: (id: string) => void;
+  openRequirement: (id: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -602,7 +807,7 @@ function WorkDetail({
           {keys.get(item.id) && <span className="key">{keys.get(item.id)}</span>} {item.title}
         </h3>
         <button type="button" className="soft" onClick={close}>
-          Close
+          {from ? `Back to ${from}` : "Close"}
         </button>
       </header>
       <p className="work-stage">
@@ -620,6 +825,29 @@ function WorkDetail({
           </span>
         )}
       </p>
+      {servedBy(project, item).map((view) => {
+        const key = requirementKey(project, view);
+        const { id } = view.record;
+        return (
+          <p className="work-serves" key={id}>
+            For{" "}
+            <button type="button" className="text-link" onClick={() => openRequirement(id)}>
+              <span className="key">{key}</span> <bdi>{view.record.title}</bdi>
+            </button>{" "}
+            <button
+              type="button"
+              className="text-link"
+              aria-label={`Remove the link to ${key}`}
+              onClick={async () => {
+                if (await work.act({ type: "cite", id: item.id, remove: [id] }))
+                  heading.current?.focus();
+              }}
+            >
+              Remove
+            </button>
+          </p>
+        );
+      })}
       {awaitingDecision(item) ? (
         <DecisionHold
           project={project}
@@ -762,7 +990,13 @@ function InWork({
                     >
                       {r.key && <span className="key">{r.key}</span>} {r.item.title}
                     </button>
-                    {r.area && <small>{r.area}</small>}
+                    {(r.area || r.serves) && (
+                      <small>
+                        {[r.area, r.serves && `for ${r.serves.join(", ")}`]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                    )}
                   </span>
                   <span className="inwork-who">
                     {r.who ? `${r.who}${r.agent ? " (agent)" : ""}` : "Unclaimed"}{" "}

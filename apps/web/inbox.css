@@ -78,9 +78,9 @@ form.req-form{padding:0;gap:12px}
 /* One main action to a row, solid; the rest stay quiet, all of one height. */
 :is(.inbox-detail,.item-requests,.decision-hold) .actions>button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 15px;border-radius:9px;font-size:13.5px;font-weight:600}
 :is(.inbox-detail,.item-requests,.decision-hold) .actions>.primary{background:#155747;color:white}
-:is(.inbox-detail,.item-requests,.decision-hold) .actions>.primary:not(:disabled):hover{background:#0e4538}
+:is(.inbox-detail,.item-requests,.decision-hold) .actions>.primary:not(:disabled,[aria-disabled=true]):hover{background:#0e4538}
 :is(.inbox-detail,.item-requests,.decision-hold) .actions>.danger{background:#9a3d12;color:white}
-:is(.inbox-detail,.item-requests,.decision-hold) .actions>.danger:not(:disabled):hover{background:#7d300d}
+:is(.inbox-detail,.item-requests,.decision-hold) .actions>.danger:not(:disabled,[aria-disabled=true]):hover{background:#7d300d}
 .req-form .req-bugs label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13.5px;font-weight:500}
 .req-bugs p{font-size:13.5px;overflow-wrap:anywhere}
 .req-copy{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
@@ -91,12 +91,99 @@ form.req-form{padding:0;gap:12px}
 .req-open{justify-self:start;padding:2px 0;font-size:13px}
 @media(max-width:900px){.inbox-body[data-request]{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:650px){.inbox-keys{display:none}.inbox-body{padding:10px 12px 14px}.inbox-body[data-request] .inbox-detail{padding:14px}.req h2{font-size:19px}.req-side{grid-template-columns:minmax(0,1fr);gap:0}}
+.inbox-part,.now-part{display:block;font-size:12.5px;color:#53635e;overflow-wrap:anywhere}
+.req .req-part-of,.item-requests .req-part-of{margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
+.req-part-of .text-link{display:inline;padding:0;font-size:13.5px}
+/* A check of whole requirements (B62). A column, so that the answer can stay in sight at the bottom. */
+form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
+.whole section{padding:0;min-width:0}
+.whole :is(p,h3,ol,ul){margin:0}
+.whole h3{font-size:15px;letter-spacing:0;text-transform:none;color:#17221f;outline:none}
+.whole .req-section h3,.whole .pictures h3{font-size:12.5px;color:#40534e}
+.whole p{white-space:normal;overflow-wrap:anywhere}
+.whole .actions{gap:8px;margin:0}
+.whole .actions>button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 15px;border-radius:9px;font-size:13.5px;font-weight:600}
+.whole .actions>.primary{background:#155747;color:white}
+.whole .actions>.primary:not(:disabled,[aria-disabled=true]):hover{background:#0e4538}
+.whole .actions>.danger{background:#9a3d12;color:white}
+.whole .actions>.danger:not(:disabled,[aria-disabled=true]):hover{background:#7d300d}
+.whole-need{display:grid;gap:10px}
+.whole-need+.whole-need{border-top:1px solid #eef1ee;padding-top:14px}
+/* The requirement is the owner's own text, so it stands plain. The mark on the left is an agent's. */
+.whole-need>.req-said .req-text{border-left:0;padding-left:0;font-size:14px}
+.whole-criteria{padding:0;list-style-position:outside;display:grid;gap:10px;padding-left:22px}
+.whole-criteria>li{padding-left:2px;font-weight:600;color:#40534e}
+.whole-criterion{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:start;font-weight:400;color:#22332f}
+.whole-criterion>p{font-size:14px;font-weight:600;line-height:1.45}
+.whole-reports{grid-column:1/-1;display:grid;gap:4px;font-size:13px}
+.whole-reports small{font-size:12.5px;color:#53635e}
+/* An agent's yes is its own word, and stays quiet. What speaks against a pass stands out by its weight. */
+.whole-reports small:is([data-said=no],[data-said=untested]){font-size:13px;font-weight:650;color:#22332f}
+.whole-reports .req-text{font-size:13px}
+.whole .whole-unmet{display:inline-flex;align-items:center;gap:7px;width:auto;padding:4px 10px;border:1px solid #d3dcd7;border-radius:8px;background:white;font-size:13px;font-weight:600;color:#40534e;cursor:pointer;justify-self:start}
+.whole .whole-unmet:hover{border-color:#82a59b}
+.whole .whole-unmet:has(input:checked){border-color:#9a3d12;color:#7d300d;background:#fbf1ec}
+.whole .whole-unmet:has(input:focus-visible){outline:3px solid #329681;outline-offset:1px}
+.whole .whole-unmet input{margin:0;outline:none;accent-color:#9a3d12}
+.whole-earlier{display:grid;gap:4px;background:#f3f5f3;border-radius:8px;padding:8px 12px;font-size:13.5px}
+.whole-earlier p{font-weight:600}
+.whole-earlier details{margin:0}
+.whole-earlier summary{font-size:13px}
+.whole-changed{display:grid;gap:10px;border:1px solid #cfe0d8;border-radius:10px;background:#f4f9f6;padding:12px 14px}
+.whole .whole-changed{padding:12px 14px}
+.whole-changed p{font-size:13.5px}
+.whole-diff{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 16px;margin-top:8px}
+.whole-diff>b{grid-column:1/-1;font-size:12.5px;font-weight:650;color:#40534e}
+.whole-diff small{font-size:12px;color:#53635e}
+.whole-diff p{white-space:pre-wrap;font-size:13.5px}
+.whole-pieces{display:grid;gap:10px}
+.whole-piece-name{font-size:14px;font-weight:600}
+.whole-pieces>h3{font-size:13px;font-weight:650;color:#40534e}
+.whole-piece{margin:0;border:1px solid #dce5e0;border-radius:10px;background:white}
+.whole-piece>summary{padding:10px 12px;font-size:13.5px;font-weight:600;color:#22332f;overflow-wrap:anywhere;border-radius:10px}
+.whole-piece>summary:focus-visible{outline:3px solid #329681}
+.whole-piece>summary small{display:block;margin-left:16px;font-size:12px;font-weight:500}
+.whole-piece>summary small:empty{display:none}
+.whole-piece-body{display:grid;gap:12px;padding:4px 12px 12px}
+.whole-done{display:grid;gap:4px;font-size:13.5px}
+.whole-done>b{font-size:12.5px;font-weight:650;color:#40534e}
+.whole-done ul{list-style:none;padding:0;display:grid;gap:2px}
+.whole-done .text-link{padding:2px 0;font-size:13.5px;text-align:left;overflow-wrap:anywhere}
+.whole-done li>small{display:block;font-size:12.5px;font-weight:600;color:#40534e}
+.whole-proposal{font-size:13.5px;color:#40534e}
+.whole-proposal .text-link{font-size:13.5px}
+.whole-back label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13.5px;font-weight:500}
+/* The answer stays at the bottom of the window while the rest scrolls, above the bar of answers. */
+/* An agent can make what it says as long as it likes, so it never takes more than half the window: the
+   news scrolls, and the buttons under it stay. */
+.whole-answer{position:sticky;bottom:0;z-index:2;display:flex;flex-direction:column;gap:8px;min-width:0;max-height:50vh;background:white;border-top:1px solid #e4e9e5;padding:12px 0}
+.whole-answer>*{flex:none}
+.whole-answer>.whole-news{flex:0 1 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-height:0;overflow-y:auto;margin:-4px;padding:4px}
+.whole-doubt{font-size:13.5px;font-weight:600;color:#22332f}
+.map-detail .whole-answer{background:#fbfcfb}
+html:has(.answer) .whole-answer{bottom:calc(var(--answers,92px) + 20px)}
+.whole-moved{display:grid;gap:4px;font-size:13.5px;font-weight:600;color:#22332f}
+.whole-news summary{font-size:13px}
+.whole-news .actions>button{min-height:34px}
+.whole-answer [aria-disabled=true]{opacity:.55;cursor:default}
+.whole-open{display:flex;flex-wrap:wrap;gap:4px 16px}
+/* A short window, or a page zoomed far in, has no room to spare for it. */
+@media(max-height:480px){.whole .whole-answer{position:static;max-height:none}}
+/* --whole-answer is its height, from WholeCheck: what has focus never hides behind it. Its own controls
+   stand in that room, so they count as standing above it, or focus on one would move the page. */
+@media not all and (max-height:480px){
+html:has(.whole-answer){scroll-padding-bottom:calc(var(--whole-answer,110px) + 12px)}
+html:has(.whole-answer):has(.answer){scroll-padding-bottom:calc(var(--whole-answer,110px) + var(--answers,92px) + 32px)}
+.whole-answer :is(button,summary){scroll-margin:calc(var(--whole-answer,110px) + 1px) 0 calc(-1px - var(--whole-answer,110px))}
+}
+@media(max-width:650px){.whole-criterion{grid-template-columns:minmax(0,1fr)}.whole-answer .actions{gap:6px}.whole-answer .actions>button{padding:0 11px}}
 /* Requests in an item's panel and on the project page: the same parts, in less room. */
 .work .item-requests{padding:0;margin:14px 0}
 .item-requests h3{margin:0 0 8px;padding:0;border:0}
 .item-requests ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .item-requests li{border:1px solid #dce5e0;border-radius:10px;padding:10px 12px;display:grid;gap:10px}
 .item-request{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.item-requests li>.actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 .item-request>div{display:grid;gap:3px;min-width:0}
 .item-request .soft{flex:none}
 .item-request .req-kind,.item-requests .req-kind{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}

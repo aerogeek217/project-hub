@@ -13,6 +13,17 @@ import {
   textLimits,
   verifyFields,
 } from "./requests";
+import {
+  citeAction,
+  cited,
+  ownId,
+  proposeAction,
+  requirementAction,
+  requirementAnswer,
+  requirementEvent,
+  requirementLimits,
+  settleAction,
+} from "./requirements";
 
 const id = z.uuid();
 /**
@@ -129,6 +140,10 @@ const item = workFields.extend({
   found: id.optional(),
   /** The owner checks it themselves: no agent may close it. Only the owner sets it (B60). */
   ownerCheck: z.literal(true).optional(),
+  /** The requirements it serves. Kept beside the hold, so an edit can't drop them (B62). */
+  cites: cited.optional(),
+  /** Its ID in the owner's own documents. No action takes it yet, so nothing writes it (B69). */
+  ref: ownId.optional(),
 });
 /** Explicit Next up order, newest event wins. Reordering changes no priority. */
 const order = id
@@ -149,14 +164,28 @@ const attachment = z.strictObject({
     .max(32768)
     .refine((s) => !s.includes("\0") && new TextEncoder().encode(s).length <= 32768),
 });
+/** New work a Pass adds beside what it accepts. `cites` links it to requirements (B62). */
+const followUps = z
+  .strictObject({ id, title, cites: cited.optional() })
+  .array()
+  .max(requestLimits.followUps);
+/** Bugs earlier checks filed that a Pass closes. */
+const closes = id.array().max(requestLimits.closes);
+/** The bug a Fail files. */
+const bug = z.strictObject({ id, title, note: prose(textLimits.note).optional() });
+const unique = (ids: string[]) => new Set(ids).size === ids.length;
 const action = z.discriminatedUnion("type", [
-  /** `ownerCheck` files it with the owner's mark, in one write. Only the owner sends it (B60). */
+  /**
+   * `ownerCheck` files it with the owner's mark, in one write. Only the owner
+   * sends it (B60). `cites` links it to requirements from the start (B62).
+   */
   z.strictObject({
     type: z.literal("create"),
     fields: workFields,
     creator: actor.optional(),
     suggest: z.literal(true).optional(),
     ownerCheck: z.literal(true).optional(),
+    cites: cited.optional(),
   }),
   z.strictObject({ type: z.literal("accept"), id }),
   z.strictObject({ type: z.literal("dismiss"), id }),
@@ -205,7 +234,7 @@ const action = z.discriminatedUnion("type", [
       id,
       note: text,
       request: id.optional(),
-      bug: z.strictObject({ id, title, note: prose(textLimits.note).optional() }).optional(),
+      bug: bug.optional(),
     })
     .refine((a) => !a.request || a.note.length <= textLimits.note)
     .refine((a) => !a.bug || !!a.request),
@@ -221,11 +250,36 @@ const action = z.discriminatedUnion("type", [
       id,
       note: text.optional(),
       request: id.optional(),
-      followUps: z.strictObject({ id, title }).array().max(requestLimits.followUps).optional(),
-      closes: id.array().max(requestLimits.closes).optional(),
+      followUps: followUps.optional(),
+      closes: closes.optional(),
     })
     .refine((a) => !a.request || (a.note?.length ?? 0) <= textLimits.note)
     .refine((a) => !!a.request || (!a.followUps?.length && !a.closes?.length)),
+  /**
+   * The owner checks whole requirements in one write (B62). `requests` are the
+   * open Verifies on their work that it settles, none when all the work is Done.
+   * Each requirement is met or not. When one isn't, the pieces in `back` go back
+   * with the note, the others are accepted, and `bug` is filed under the first
+   * sent back, or as an issue of its own when none is.
+   */
+  z
+    .strictObject({
+      type: z.literal("verify"),
+      requests: id.array().max(requirementLimits.pieces).refine(unique),
+      requirements: requirementAnswer
+        .array()
+        .min(1)
+        .max(requirementLimits.together)
+        .refine((all) => unique(all.map((r) => r.id))),
+      note: prose(textLimits.note).optional(),
+      followUps: followUps.optional(),
+      closes: closes.optional(),
+      back: id.array().max(requirementLimits.pieces).refine(unique).optional(),
+      bug: bug.optional(),
+    })
+    .refine((a) => a.back?.every((r) => a.requests.includes(r)) ?? true)
+    .refine((a) => (a.requirements.every((r) => r.met) ? !a.back?.length && !a.bug : !!a.note))
+    .describe("Only the owner checks a requirement."),
   z.strictObject({ type: z.literal("comment"), id, note: text }),
   z.strictObject({ type: z.literal("hold"), id, reason: hold }),
   z.strictObject({ type: z.literal("unhold"), id, note: text.optional() }),
@@ -278,6 +332,10 @@ const action = z.discriminatedUnion("type", [
     .describe("Not through work: only the owner keeps an image, in Hub's window."),
   /** The owner marks an item to check it themselves, or clears the mark (B60). */
   z.strictObject({ type: z.literal("ownerCheck"), id, on: z.boolean() }),
+  requirementAction,
+  proposeAction,
+  settleAction,
+  citeAction,
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
@@ -290,11 +348,20 @@ export const workCommand = z.strictObject({
   expectedRevision: revision,
   action,
 });
+/** How closely the owner follows a project's work (H36). */
+export const reviewLevels = ["hands-on", "checkpoints", "delegated"] as const;
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
+  requirementEvent,
+  /** A review level, for the project or for one capability. Room for B63: no action writes it. */
+  z.strictObject({
+    type: z.literal("level"),
+    level: z.enum(reviewLevels),
+    capability: id.optional(),
+  }),
   z
     .strictObject({
       type: z.enum([
@@ -318,6 +385,7 @@ export const workEvent = z.discriminatedUnion("type", [
         "answer",
         "ownerCheck",
         "keep",
+        "cite",
       ]),
       item,
       note: text.optional(),
@@ -332,8 +400,15 @@ export const workEvent = z.discriminatedUnion("type", [
       unchecked: z.literal(true).optional(),
       /** An image the owner kept from a request (B61). */
       kept: kept.optional(),
+      /**
+       * Links an agent had made or brought back into play that the owner added
+       * again, which makes them the owner's (B62).
+       */
+      confirms: cited.optional(),
     })
-    .refine((e) => (e.type === "keep") === (e.kept !== undefined)),
+    .refine((e) => (e.type === "keep") === (e.kept !== undefined))
+    .refine((e) => !e.confirms || e.type === "cite")
+    .refine((e) => e.confirms?.every((id) => e.item.cites?.includes(id)) ?? true),
 ]);
 export type WorkCommand = z.infer<typeof workCommand>;
 export type WorkInput = z.input<typeof action>;

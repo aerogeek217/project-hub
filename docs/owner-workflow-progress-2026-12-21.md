@@ -1,12 +1,13 @@
-# Owner workflow work: progress at 21 December 2026
+# Owner workflow work: progress at 22 December 2026
 
 This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) stands, so a new session can pick it up cold. The detailed B60 plan is in [b60-plan-2026-12-21.md](b60-plan-2026-12-21.md).
 
 ## Where things stand
 
 - **The development branch** is `claude/hopeful-ride-4rpxq9`.
-- **Already merged into main:** B60 with steps 1 and 2 of B67 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
-- **On the branch, going into the next pull request:** B61, pictures in checks, and B67, pull request evidence, both complete.
+- **Already merged into main:** B61, pictures in checks, and B67, pull request evidence (PR #43), B60 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
+- **On the branch, going into the next pull request:** B62, requirements. All seven steps of its plan are built, and the fixes from independent reviews are in. It waits for its pull request and CI, which will be its first run on Windows and macOS.
+- **Still to build:** B63, B64, B65, B68 and B69, in that order (see After B62).
 - **CI on GitHub** runs only on pull requests, on Ubuntu, macOS and Windows. The Release workflow isn't run for each pull request, by the owner's choice.
 
 ## What the owner has decided
@@ -44,11 +45,21 @@ Known gaps to keep in mind (recorded in SECURITY and ADR 0044):
 - Work a full-access agent promotes from a plan is recorded as the owner's, so the rule about closing work it filed doesn't see it.
 - Moving an agent's task elsewhere takes its reported concern with it.
 
-## After B60
+## B62
+
+Built, not merged. The B62 row in BACKLOG.md says what it does, and ADR 0044's B62 notes have the decisions and departures. The plan was [b62-plan-2026-12-21.md](b62-plan-2026-12-21.md). Schema 24, tools level 8.
+
+What to know before going on:
+
+- The last piece of an accepted user requirement always goes to the owner, new work on a verified one included. A technical one follows B60's rules.
+- A requirement the owner checks whole is one answer in the outbox of B60. The project page's other writes about requirements go through `packages/core/sends.ts`, one after the other.
+- History has room for a review level (B63), and items for an ID from the owner's own documents (B69). Nothing writes either yet.
+- SECURITY lists what can still go wrong, under Requirements.
+
+## After B62
 
 The rows in order:
 
-- **B62**, requirements. Schema 24. The plan is [b62-plan-2026-12-21.md](b62-plan-2026-12-21.md). The owner has answered its first question: the last piece of a user requirement always goes to them. The plan's opening notes say what that means for technical ones.
 - **B63**, review settings.
 - **B64**, triage.
 - **B65**, one kind of idea, which needs a migration.
@@ -58,7 +69,7 @@ The rows in order:
 What can run in parallel:
 
 - Planning any of these is read-only and safe at any time.
-- B62 and later rows change the check pane, so build them one at a time.
+- Later rows change the check pane too, so build them one at a time.
 - Most rows change the same core write rules, so building two of those at once is risky.
 
 ## How the work has been run
@@ -72,7 +83,7 @@ What can run in parallel:
   - No worktrees, per AGENTS.md.
   - Agents never use port 3000. Only the orchestrator runs `pnpm check` and Playwright.
 - **Commands:**
-  - Run `source ~/.nvm/nvm.sh >/dev/null 2>&1; nvm use 24 >/dev/null` first.
+  - Put Node 24 first on the path: `source ~/.nvm/nvm.sh; nvm use 24`, or `export PATH=/opt/nvm/versions/node/v24.22.3/bin:$PATH` where nvm isn't there.
   - `pnpm check` needs port 3000 free. Read its log for "failed" rather than trusting a chained exit code.
 - **The desktop smoke test** runs as the non-root user `smoke`, with the sandbox on and never with `--no-sandbox`:
 
@@ -88,6 +99,8 @@ What can run in parallel:
 - **Windows** needs care in tests:
   - use `realpathSync.native` for temporary paths, because 8.3 short names break comparisons;
   - allow for the coarse file clock, which needs a short wait before a change shows.
+  - never test on an exact deadline or on the order a disk lists its files.
+- **macOS** runs slower in CI, so a browser test must wait for what it relies on. `page.mouse.wheel` returns before the page has seen the scroll, and focus can't go to a button that is hidden for a moment.
 
 ## Small leftovers
 

@@ -9,6 +9,20 @@ import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { isCheck, openOn, type Request, requestRef, requests } from "./requests";
+import { requirementKey, requirements } from "./requirements";
+import {
+  citedKeys,
+  named,
+  proposalWords,
+  proposedReply,
+  reported,
+  reportsWords,
+  reportWords,
+  requirementList,
+  servedBy,
+  unmetAt,
+  wholeRequirement,
+} from "./requirementTools";
 import { rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
 import {
@@ -84,7 +98,12 @@ export interface PictureSource {
     run: (found: Pictures | undefined) => T,
   ): Promise<T>;
 }
-class Unresolved extends Error {}
+/** Something a call names that isn't in its project. `why` says so for a requirement (B62). */
+class Unresolved extends Error {
+  constructor(readonly why?: string) {
+    super();
+  }
+}
 /**
  * Plain words for refusals an agent can't act on from the reason alone (B60).
  * A refusal from core that says why keeps its own words.
@@ -105,6 +124,14 @@ export const refusalWords = {
     "Name images in one list beside the question, not inside an option. Use the option's title, or a short form of it, as pair.",
   imagesElsewhere: "Only review and decide take images.",
   imagesInWork: "Name images with the review or decide tool, which checks them.",
+  requirementList:
+    "Give requirements as a list of up to 8, each by its key, such as PS-R3, or the owner's own ID for it.",
+  criteria:
+    "Give criteria as a list, each with requirement, by key or own ID, criterion, its number, met, which is yes, no or untested, and evidence if you have it.",
+  criteriaNowhere:
+    "This review closed the work without a check, so nobody reads what it says of criteria and Hub kept none of it. Say it in the review of the work above it.",
+  proposal:
+    "Give propose a why, and a title for a new requirement or, with of, what you would change: title, statement, criteria, for or capability. Each of the criteria has text, or only its number n if it stays.",
 } as const;
 /** The plain reason for a `forbidden` or `limited` refusal, or nothing for the others (B60). */
 export function whyNot(reason: string, why?: string) {
@@ -114,6 +141,18 @@ export function whyNot(reason: string, why?: string) {
 /** Why input was refused as invalid, when hidden characters in the owner's text are why (B60). */
 export function hiddenIn(error: { issues: { message: string }[] }) {
   return error.issues.some((issue) => issue.message === hiddenText) ? hiddenText : undefined;
+}
+/** Why input of the wrong shape was refused, where the reason alone says too little (B60, B61, B62). */
+function shapeWords(
+  operation: string,
+  error: { issues: { message: string; path: PropertyKey[] }[] },
+) {
+  if (operation === "propose") return refusalWords.proposal;
+  const field = (name: string) => error.issues.some((issue) => issue.path[0] === name);
+  if (field("images")) return refusalWords.imageList;
+  if (field("requirements")) return refusalWords.requirementList;
+  if (field("criteria")) return refusalWords.criteria;
+  return hiddenIn(error);
 }
 /** Whether an agent's input names an image anywhere in it (B61). */
 export function namesImages(value: unknown, depth = 0): boolean {
@@ -178,6 +217,17 @@ function itemIn(db: Owner, projectId: string, ref: string) {
       ? projectId
       : undefined;
   return p && owner === projectId ? itemByNumber(p, key.number) : undefined;
+}
+/**
+ * The IDs of the requirements a call names, in that order. One that isn't in the
+ * project is refused, in the same words for a key of another project (B62).
+ */
+function requirementIds(p: Project | undefined, names: readonly string[]) {
+  return names.map((name) => {
+    const view = p ? named(p, name) : undefined;
+    if (!view || typeof view === "string") throw new Unresolved(view);
+    return view.record.id;
+  });
 }
 export function keyOf(p: Project | undefined, id: string) {
   return formatKey(p?.key, p ? itemNumbers(p).get(id) : undefined, id);
@@ -410,6 +460,9 @@ function wholeRequest(
   const item = items.get(r.on);
   const d = r.raise.decide;
   const { verify, review } = r.raise;
+  const { criteria, ...texts } = verify ?? {};
+  // What it says of criteria, by the requirements' keys (B62).
+  const delivery = { ...texts, ...(criteria ? { criteria: reported(p, criteria) } : {}) };
   return {
     ...requestRef(r),
     on: { id: r.on, key: keyOf(p, r.on), title: item?.title ?? null, stage: item?.stage ?? null },
@@ -428,7 +481,7 @@ function wholeRequest(
         }
       : {}),
     ...(r.raise.blocks ? { blocks: true } : {}),
-    ...(verify && Object.keys(verify).length ? { verify } : {}),
+    ...(Object.keys(delivery).length ? { verify: delivery } : {}),
     ...(review && Object.keys(review).length ? { review } : {}),
     ...delivered(p, r),
     ...(r.from ? { from: r.from } : {}),
@@ -467,6 +520,9 @@ export function historySince(p: Project, since: number, limit = 50) {
       const work = e.work;
       const item = work && "item" in work ? work.item : undefined;
       const note = work && "note" in work ? work.note : undefined;
+      // Which requirement changed and how, so an agent sees whether what it builds has (B62).
+      const { act, requirement } = work?.type === "requirement" ? work : {};
+      const view = requirement && requirements(p).get(requirement.id);
       return {
         revision: e.revision,
         at: e.at,
@@ -479,6 +535,15 @@ export function historySince(p: Project, since: number, limit = 50) {
               key: formatKey(p.key, numbers.get(item.id), item.id),
               title: item.title,
               stage: item.stage,
+            }
+          : {}),
+        ...(requirement && view
+          ? {
+              act,
+              id: requirement.id,
+              key: requirementKey(p, view),
+              title: requirement.title,
+              state: requirement.state,
             }
           : {}),
         ...(note ? brief(note) : {}),
@@ -504,13 +569,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
   const wrongPlace = misplaced(operation, payload);
   if (wrongPlace) return fail("invalid", wrongPlace);
   const params = operations[operation].safeParse(payload);
-  if (!params.success)
-    return fail(
-      "invalid",
-      params.error.issues.some((issue) => issue.path[0] === "images")
-        ? refusalWords.imageList
-        : hiddenIn(params.error),
-    );
+  if (!params.success) return fail("invalid", shapeWords(operation, params.error));
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
@@ -568,12 +627,15 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         dependencies: refs,
         retests: tests,
         resources,
+        requirements: serves,
       } = operations.issue.parse(payload);
       const dependencies = refs.map((ref) => resolveItem(db, projectId, ref));
       const retests = (tests ?? []).map((t) => ({
         dependency: resolveItem(db, projectId, t.dependency),
         candidate: t.candidate,
       }));
+      // The same one by its key and by the owner's ID is one link (B62).
+      const cites = [...new Set(requirementIds(db.get(projectId), serves ?? []))];
       // An agent's finding waits in the owner's triage and counts once accepted (B59).
       const action: WorkInput = {
         type: "create",
@@ -587,13 +649,20 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         },
         creator,
         suggest: true,
+        ...(cites.length ? { cites } : {}),
       };
       const updated = db.work(
         { projectId, requestId, expectedRevision, action },
         client,
         creator.name,
       );
-      return { ok: true, requestId, ...written(updated, requestId), suggestion: "open" };
+      return {
+        ok: true,
+        requestId,
+        ...written(updated, requestId),
+        suggestion: "open",
+        ...citedKeys(updated, workspace(updated).items.get(requestId)),
+      };
     }
     if (operation === "task") {
       if (!grant.write) return readOnly();
@@ -663,6 +732,51 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
       );
       return { ok: true, requestId, ...written(updated, requestId), suggestion: "open" };
     }
+    if (operation === "requirements") {
+      const { id: name, offset = 0 } = operations.requirements.parse(payload);
+      // A grant that can only read sees which there are, as with items, and none of the text (B62).
+      if (name !== undefined && !grant.write) return noRead();
+      const p = db.get(projectId);
+      if (!p) return fail("unavailable");
+      const head = { ok: true, requestId, revision: p.revision };
+      if (name === undefined) return { ...head, ...requirementList(p, offset) };
+      const view = named(p, name);
+      if (typeof view === "string") return fail("unavailable", view);
+      return { ...head, requirement: wholeRequirement(p, view) };
+    }
+    if (operation === "propose") {
+      if (!grant.write) return readOnly();
+      const {
+        expectedRevision,
+        of: name,
+        why,
+        capability: epic,
+        ...texts
+      } = operations.propose.parse(payload);
+      const [of] = name === undefined ? [] : requirementIds(db.get(projectId), [name]);
+      const words = proposalWords(of, texts, why);
+      if (words) return fail("invalid", words);
+      const capability = epic ? resolveItem(db, projectId, epic) : epic;
+      const fields = { ...texts, ...(capability === undefined ? {} : { capability }) };
+      const action: WorkInput = { type: "propose", ...(of ? { of } : {}), fields, why };
+      const updated = db.work(
+        { projectId, requestId, expectedRevision, action },
+        client,
+        creator.name,
+      );
+      const view = requirements(updated).get(of ?? requestId);
+      if (!view) return fail("internal");
+      const { title: _title, ...reply } = proposedReply(updated, view);
+      const removes = view.record.pending?.removes;
+      return {
+        ok: true,
+        requestId,
+        revision: updated.revision,
+        ...reply,
+        // What leaving a number out has proposed to take away.
+        ...(removes ? { removes } : {}),
+      };
+    }
     if (operation === "inspect") {
       if (!grant.write) return noRead();
       const { id: ref, before, revision: at } = operations.inspect.parse(payload);
@@ -727,6 +841,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         .filter((i) => i.found && i.parent === id && i.stage !== "Done")
         .map((i) => ({ id: i.id, key: keyOf(p, i.id), title: i.title, stage: i.stage }));
       const unchecked = closedUnchecked(p, id);
+      const ready = readiness(p, item, items, numbers, returned(p));
+      // What a check of whole requirements found wanting, with the owner's note (B62).
+      const back = ready.returned;
       return {
         ok: true,
         requestId,
@@ -746,7 +863,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
               })),
             }
           : {}),
-        ...readiness(p, item, items, numbers, returned(p)),
+        ...ready,
+        ...(back ? { returned: { ...back, ...unmetAt(p, back.revision) } } : {}),
+        ...servedBy(p, item, creator.name),
         ...holding(item, client, lastLeaseEvents(p)),
         tasks,
         rollup: rollupOf(p, item),
@@ -775,6 +894,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         ...placing(p, item, numbers),
         dependencies: item.dependencies,
         ...readiness(p, item, items, numbers, sentBack),
+        ...citedKeys(p, item),
         ...holding(item, client, last),
       }));
       return {
@@ -893,6 +1013,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
       };
     }
     let action: WorkInput;
+    /** Whether a review says anything of criteria (B62). */
+    let reports = false;
     if (operation === "handoff") {
       const transfer = operations.handoff.parse(payload);
       action = {
@@ -913,7 +1035,20 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         expected,
         build,
         concerns,
+        criteria: said = [],
       } = operations.review.parse(payload);
+      // By key or own ID, each with text Hub takes, or why not (B62).
+      const many = reportsWords(said.length);
+      if (many) return fail("invalid", many);
+      const p = db.get(projectId);
+      const about = requirementIds(
+        p,
+        said.map((c) => c.requirement),
+      );
+      const criteria = said.map((c, i) => ({ ...c, requirement: about[i] ?? "" }));
+      const words = p && criteria.length ? reportWords(p, criteria) : undefined;
+      if (words) return fail("invalid", words);
+      reports = criteria.length > 0;
       // The same fields fill the check the review opens on the owner's work, beside
       // the note. Core refuses that whole review when its note holds text a check
       // can't. One of the agent's own tasks opens no check, so such text is left out
@@ -928,6 +1063,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
           evidence: plain(evidence),
           checks: plain(verification),
           remaining: plain(remaining),
+          criteria: reports ? criteria : undefined,
         }).filter(([, value]) => value !== undefined),
       );
       action = {
@@ -974,9 +1110,15 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
       ...written(result, id),
       claimedUntil: lease?.until ?? null,
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
+      // What the work is linked to now, or that nobody reads what the review said of it (B62).
+      ...(reports
+        ? opened
+          ? citedKeys(result, workspace(result).items.get(id))
+          : { criteriaNote: refusalWords.criteriaNowhere }
+        : {}),
     };
   } catch (error) {
-    if (error instanceof Unresolved) return fail("unavailable");
+    if (error instanceof Unresolved) return fail("unavailable", error.why);
     // Say what conflicted and where the project is now, so a retry needs no guesswork (B50).
     if (error instanceof Conflict)
       return {

@@ -12,6 +12,7 @@ import {
 } from "./focus";
 import type { SessionHold } from "./harness";
 import { moving, stateWords } from "./now";
+import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts, isTop, type Rollup, rollUp, shownUnder, tasksOf } from "./rollup";
 import { blockedBy } from "./work";
 
@@ -101,11 +102,20 @@ export function areaRows(
   return rows.filter((r) => r.area.epic || r.chips.length || r.done);
 }
 
+/** The requirements an item is linked to, but for those the owner dropped, in the order they were linked (B62). */
+export const servedBy = (p: Project, item: Item): RequirementView[] =>
+  (item.cites ?? []).flatMap((id) => {
+    const view = requirements(p).get(id);
+    return view && view.record.state !== "dropped" ? [view] : [];
+  });
+
 export type InWorkRow = {
   /** Top-level work: an area's issue, or work with no parent. */
   item: Item;
   key?: string;
   area: string | null;
+  /** The keys of the requirements it serves, but for those the owner dropped (B62). */
+  serves?: string[];
   /** Who holds it: the agent, the harness session or the person; null when nobody has claimed it. */
   who: string | null;
   agent: boolean;
@@ -144,9 +154,11 @@ export function inWork(
     const tasks = tasksOf(p, item);
     const rollup = rollUp(tasks, f.items);
     const key = f.keys.get(item.id);
+    const serves = servedBy(p, item).map((view) => requirementKey(p, view));
     return {
       item,
       ...(key ? { key } : {}),
+      ...(serves.length ? { serves } : {}),
       area: areaOf.get(item.id) ?? null,
       tasks,
       done: rollup.done,
