@@ -13,6 +13,7 @@ import {
   type SavedPulls,
   savedPull,
 } from "../packages/contracts/pulls";
+import { agentGuide, tools } from "../packages/core/guide";
 import {
   checkLine,
   checkVerdict,
@@ -28,6 +29,7 @@ import {
   readPull,
 } from "../packages/core/pulls";
 import { agentMayClose } from "../packages/core/requests";
+import { issueStandard } from "../packages/core/standard";
 import { workspace } from "../packages/core/work";
 import { metadata } from "../packages/platform/github";
 import { type PullsOptions, readPulls } from "../packages/platform/pulls";
@@ -1259,4 +1261,18 @@ test.fails.each([
 });
 test.fails("the fake fails a test that leaves an answer open", async () => {
   await ask(one, {});
+});
+
+test("agents are told to name a pull request the way Hub finds it", () => {
+  const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
+  for (const [name, text] of Object.entries({ tools, issueStandard, skill })) {
+    const said = text.match(/[^.]*pull request[^.]*\./gi) ?? [];
+    expect(said, name).toHaveLength(1);
+    expect(said[0], name).toMatch(/key in its title and its full address in `?evidence`?/);
+  }
+  // The key, never the UUID, wherever the owner reads it.
+  for (const text of [agentGuide, issueStandard, skill]) {
+    expect(text).toMatch(/key[^.]*in branch names|Use them in branch names, commits/);
+    expect(text).not.toMatch(/UUID in|\bPRs?\b/);
+  }
 });
