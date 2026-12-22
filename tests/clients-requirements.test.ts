@@ -809,6 +809,7 @@ test("a project full of requirements pages, 25 at a time, and stays small (B62)"
   });
   const db: Owner = {
     get: () => p,
+    preferences: () => ({}),
     work: (input, client, agent) => {
       p = applyWork(p, workCommand.parse(input), client, now, agent, noDefault);
       return p;
@@ -1197,7 +1198,7 @@ test("a connector from before requirements works as it did, and hears it is outd
   const c = await tools();
   const sessions = bridge(c.store);
   try {
-    expect(toolsLevel).toBe(8);
+    expect(toolsLevel).toBe(9);
     const need = c.need("Presets", { criteria: texts("Loads") });
     const id = c.work("Filter", need);
     const agent = await sessions.open({

@@ -300,13 +300,13 @@ test("issue tools take a kickoff note, review with release and a note on release
     type: "return",
     note: "The Garage test fails on a clean checkout",
   });
-  expect(queueFor([store.get(p.id) as Project], "Builder", "g/b")).toMatchObject([
+  expect(queueFor([store.get(p.id) as Project], "Builder", "g/b", undefined)).toMatchObject([
     { key: "DE-1", stage: "Doing", returned: { revision: sent.revision, session: "a" } },
   ]);
-  expect(queueFor([store.get(p.id) as Project], "Someone else", "g/b")).toEqual([]);
+  expect(queueFor([store.get(p.id) as Project], "Someone else", "g/b", undefined)).toEqual([]);
   call("g/b", "claim", { id: "DE-1" });
   expect(read("list").items[0]).not.toHaveProperty("returned");
-  expect(queueFor([store.get(p.id) as Project], "Builder", "g/b")).toEqual([]);
+  expect(queueFor([store.get(p.id) as Project], "Builder", "g/b", undefined)).toEqual([]);
   store.close();
 });
 

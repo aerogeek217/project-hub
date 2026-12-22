@@ -1,9 +1,16 @@
 import type { Project } from "../contracts";
-import { type Item, type WorkInput, workFields } from "../contracts/work";
+import {
+  type Item,
+  type ReviewLevel,
+  type ReviewSetting,
+  type WorkInput,
+  workFields,
+} from "../contracts/work";
 import { awaitingDecision, counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
+import { levelFor } from "./levels";
 import { deliveredNow, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
@@ -135,6 +142,8 @@ export type QueueRow = {
   title: string;
   stage: Item["stage"];
   lane: string;
+  /** How much the owner checks there (B63). None on an agent's own task. */
+  level?: ReviewLevel;
   blocked: number;
   /** The owner's reason when the item is on hold (B70), and the question that holds it (B60). */
   hold?: string;
@@ -251,12 +260,15 @@ function reviewsFor(p: Project, agent: string, client: string, items: Map<string
  * returned to it, the questions it asked that the owner has settled, and the
  * Reviews that wait for it. Only a grant that can write asks questions, so only
  * one is shown the answers, and only full access can settle a Review (B60).
+ * `standard` is the owner's default level, which every caller has to say: left out,
+ * a row would call Hands-on Checkpoints without a sound (B63).
  * Titles are the owner's data; clients treat them as untrusted.
  */
 export function queueFor(
   projects: Project[],
   agent: string,
   client: string,
+  standard: ReviewSetting | undefined,
   now = Date.now(),
   { write = true, full = false }: { write?: boolean; full?: boolean } = {},
 ) {
@@ -290,6 +302,7 @@ export function queueFor(
       const review = reviews?.get(id)?.review;
       const question = item?.heldFor ? requests(p).get(item.heldFor) : undefined;
       if (!item || item.stage === "Done" || item.suggestion === "dismissed") continue;
+      const level = levelFor(p, item, items, standard);
       rows.push({
         projectId: p.id,
         project: p.title,
@@ -299,6 +312,7 @@ export function queueFor(
         title: item.title,
         stage: item.stage,
         lane: item.lane,
+        ...(level ? { level } : {}),
         blocked: blockedBy(item, items).length,
         ...(item.hold ? { hold: item.hold } : {}),
         ...(question ? { request: requestRef(question) } : {}),

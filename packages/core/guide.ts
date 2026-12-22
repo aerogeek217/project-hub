@@ -6,15 +6,29 @@ import { issueStandard } from "./standard";
  * the context folder's README.md carries the same sections for agents
  * without the client. An agent needs one or the other, not both.
  */
+const howMuch = `## How much the owner checks
+
+The owner sets a level for each project, sometimes another for one area. \`queue\` and \`inspect\` give it as \`level\`, and \`inspect\` says in \`levelSays\` what it means for you. Hub refuses what it doesn't allow.
+
+- \`hands-on\`: the owner checks everything. No agent closes the owner's work, files new work past their triage or decides on findings here. Send what you finish to \`review\`.
+- \`checkpoints\`: the owner checks what you deliver. If you coordinate other agents with full access, you may close small, low-risk fixes with passing tests that someone else did. Everything else goes to the owner.
+- \`delegated\`: agents check each other's work, features and visible changes included. If you coordinate with full access, look at what others deliver, then close it or return it. When you aren't sure, leave it to the owner.
+
+When you close someone else's work, say in \`note\` what you checked and how. Hub refuses a close without that wherever part of the project is \`delegated\`. The owner looks at some of those closes later, marked \`spotCheck\` in \`requests\`. The work is Done and waits for nothing, only the owner answers, and if it isn't right it comes back as \`returned\`.
+
+At every level you can't close work you did, concerns go to the owner, and so does the last piece of a user requirement. Your own tasks still close with \`review\`. Only the owner sets a level. Don't ask for a looser one to get work through.`;
+
 export const organization = `## How work is organized
 
 - Each project has a short key prefix, such as \`PS\`, and every item has a key, such as \`PS-12\`. Keys never change or repeat. Use them in branch names, commits and notes, for example \`ps-12-filter-sweep\`.
 - Items are epics, milestones, issues and subtasks. Top-level epics are the project's areas.
 - Work has two tiers. The owner's tier holds the issues and subtasks the owner files or accepts, and the agent tier holds the tasks an agent adds under an issue it holds to deliver it.
 - Lanes say when: **Now**, **Next** and **Later**. Later holds ideas. **Next up** is the order the owner wants planned Now and Next work done in.
-- Stages say how far along: **To do**, **Doing**, **Review** and **Done**. Only the owner marks an issue Done, except that a coordinator with full access may close a small fix someone else did; an agent closes its own tasks.
+- Stages say how far along: **To do**, **Doing**, **Review** and **Done**. Only the owner marks an issue Done, except for what their level lets a coordinator with full access close; an agent closes its own tasks.
 - An item can name an assignee, a worker who holds it and a reviewer, each a person or an agent.
-- Issues and ideas an agent files stay in the owner's triage until the owner accepts them.`;
+- Issues and ideas an agent files stay in the owner's triage until the owner accepts them.
+
+${howMuch}`;
 
 export const tools = `- \`queue\` lists items the owner dispatched to you, reviews returned to you for corrections, the owner's answers to your questions, and reviews that wait for you. Prefer those. \`list\` and \`inspect\` read the project's items, with each item's tier and parent, and \`inspect\` gives an issue's tasks; with full access, \`projects\` and \`project\` read across projects.
 - \`requirements\` lists what the product must do, or gives one in full, and \`propose\` puts a new one or a change to one to the owner.

@@ -3,8 +3,8 @@ import type { Project } from "../packages/contracts";
 import type { Requirement } from "../packages/contracts/requirements";
 import type { Item, ReviewSetting, WorkInput } from "../packages/contracts/work";
 import { fieldsOf } from "../packages/core/control";
-import { levelOf, owed } from "../packages/core/levels";
-import { openOn, spotOn } from "../packages/core/requests";
+import { agentWords, levelOf, levelSays, owed } from "../packages/core/levels";
+import { agentMayClose, openOn, spotOn } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
 import { type As, bench, owner, refusal } from "./fixtures/requirements";
 
@@ -359,6 +359,8 @@ function follow(
 
 test("whatever comes in whatever order, no level lets an agent past the owner", () => {
   const seen = { agent: 0, owner: 0, stricter: 0, defaults: 0 };
+  /** What an agent with full access was told: that it may close others' work, or that it can't. */
+  const heard = { offers: 0, refuses: 0 };
   /** The bugs that only this rule kept from closing by themselves in Hands-on, by why. */
   const sent = { accepted: 0, looser: 0, gone: 0 };
   /** How closes that may be picked came out, and what became of the picked ones. */
@@ -461,6 +463,28 @@ test("whatever comes in whatever order, no level lets an agent past the owner", 
         expect(answer.outcome, where).toBe(item.stage === "Done" ? "passed" : "failed");
         spots[item.stage === "Done" ? "passed" : "failed"]++;
       }
+      // What `inspect` tells an agent of some open work is what Hub would do with its close.
+      const every = workspace(after).items;
+      const open = [...every.values()].filter((i) => i.stage !== "Done" && !now.step(i));
+      const one = open[step % open.length];
+      const reader = agents[step % agents.length];
+      if (one && reader?.agent) {
+        const { agent, client } = reader;
+        const { standard } = b.state;
+        const says = levelSays(after, one, every, standard, { agent, client, full: true });
+        const small = [agentWords.small, agentWords.smallNote].some((w) => w === says);
+        const offers = small || says === agentWords.delegated;
+        const begun = after.history.some(
+          ({ work: w }) => w && "item" in w && w.item.id === one.id && w.item.stage !== "To do",
+        );
+        const judged = strict[now.level(one.id)] ?? "delegated";
+        const may = agentMayClose(after, one, agent, client, judged, false).ok;
+        // Work nobody has begun is told what holds once somebody has.
+        if (offers && begun) expect(may, where).toBe(true);
+        if (may && !one.found) expect(offers, where).toBe(true);
+        if (offers) expect(says !== agentWords.small, where).toBe(now.left);
+        heard[offers ? "offers" : "refuses"]++;
+      }
       if (by.agent) {
         seen.agent++;
         for (const { work: w } of after.history.slice(before.history.length)) {
@@ -542,6 +566,7 @@ test("whatever comes in whatever order, no level lets an agent past the owner", 
   const looks = { drawn: 20, owed: 20, unpicked: 20, passed: 10, failed: 10, agent: 10, owner: 10 };
   for (const [what, times] of Object.entries({ ...looks, sent: 1 }))
     expect(spots[what as keyof typeof spots], what).toBeGreaterThanOrEqual(times);
+  expect(Math.min(heard.offers, heard.refuses)).toBeGreaterThanOrEqual(400);
   for (const [why, times] of Object.entries({ accepted: 3, looser: 3 }))
     expect(sent[why as keyof typeof sent], why).toBeGreaterThanOrEqual(times);
   expect(closed[0]).toBe(0);

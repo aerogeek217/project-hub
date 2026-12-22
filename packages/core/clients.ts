@@ -2,12 +2,13 @@ import type { Project } from "../contracts";
 import { envelope, type Grant, operations, release } from "../contracts/clients";
 import { evaluationLimits, imageType } from "../contracts/evaluation";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
-import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
+import type { DocumentEntry, Item, ReviewSetting, WorkInput } from "../contracts/work";
 import { queueFor, returnedBug } from "./control";
 import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
+import { levelFor, levelSays } from "./levels";
 import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import {
@@ -58,6 +59,11 @@ export interface Owner {
     check?: (p: Project) => void,
     images?: readonly Image[],
   ): Project;
+  /**
+   * The owner's definitions, for how much they check in a project without a level of its
+   * own (B63). Not optional: without it agents would be told less than Hub refuses.
+   */
+  preferences(): { review?: ReviewSetting };
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
@@ -608,7 +614,10 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
           : [];
       if (projectId && !projects.length) return fail("unavailable");
       const { write, full } = grant;
-      const items = queueFor(projects, creator.name, client, Date.now(), { write, full });
+      const items = queueFor(projects, creator.name, client, db.preferences().review, Date.now(), {
+        write,
+        full,
+      });
       return { ok: true, requestId, items };
     }
     if (operation === "issue") {
@@ -838,6 +847,10 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
       const ready = readiness(p, item, items, numbers, returned(p));
       // What a check of whole requirements found wanting, with the owner's note (B62).
       const back = ready.returned;
+      // How much the owner checks here, and what that means for this agent (B63).
+      const { review: standard } = db.preferences();
+      const level = levelFor(p, item, items, standard);
+      const reader = { agent: creator.name, client, full: !!grant.full };
       return {
         ok: true,
         requestId,
@@ -848,6 +861,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         description: item.description,
         stage: item.stage,
         ...placing(p, item, numbers),
+        ...(level ? { level, levelSays: levelSays(p, item, items, standard, reader) } : {}),
         dependencies: item.dependencies,
         ...(item.retests.length
           ? {

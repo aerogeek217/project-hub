@@ -188,6 +188,12 @@ export function workedBy(p: Project, item: Item) {
   return { names, grants };
 }
 
+/** Whether an agent did an item's work, by name or by grant. */
+function didWork(p: Project, item: Item, agent: string, client: string) {
+  const did = workedBy(p, item);
+  return did.names.has(agent) || did.grants.has(grantOf(client));
+}
+
 /**
  * Whether an agent may settle a Review: only the agent it names, and never the
  * one that raised it or did the work, by grant or by name.
@@ -196,8 +202,7 @@ export function mayReview(p: Project, r: Request, item: Item, agent: string, cli
   if (r.kind !== "review" || r.for?.name !== agent) return false;
   const grant = grantOf(client);
   if (r.raise.grant === grant || r.by.agent === agent) return false;
-  const did = workedBy(p, item);
-  return !did.names.has(agent) && !did.grants.has(grant);
+  return !didWork(p, item, agent, client);
 }
 
 /** The writes that count as working on an item, as against filing or moving it by hand. */
@@ -228,6 +233,14 @@ function aloneOn(p: Project, id: string) {
       for (const name of names.keys()) if (name !== entry.agent) names.delete(name);
   }
   return names;
+}
+
+/**
+ * Whether work is an agent's own, so that it can't close it: it did the work, or it filed
+ * or started it and nobody else has worked on it since.
+ */
+export function ownWork(p: Project, item: Item, agent: string, client: string) {
+  return didWork(p, item, agent, client) || aloneOn(p, item.id).has(agent);
 }
 
 /** Whether an item has only ever been To do: nobody claimed it, or started it by hand. */
@@ -313,6 +326,13 @@ export function listed(words: string[]) {
     ? (words[0] ?? "")
     : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
+/**
+ * Whether only the owner may close an item at every level, as things stand: they marked
+ * it, it may be the last piece of a user requirement, or a concern was reported on it.
+ */
+export function ownersToClose(p: Project, item: Item) {
+  return !!(item.ownerCheck || lastPieceOf(p, item.id).length || concernsOf(p, item.id).length);
+}
 /** Concerns in words: "failed tests and a security-sensitive change". */
 export function concernText(concerns: Concern[]) {
   return listed([...new Set(concerns)].map((c) => concernWords[c]));
@@ -381,8 +401,7 @@ export function agentMayClose(
       ok: false,
       why: `The owner checks everything here themselves, so no agent closes it. ${toOwner(item, free)}`,
     };
-  const did = workedBy(p, item);
-  if (did.names.has(agent) || did.grants.has(grantOf(client)))
+  if (didWork(p, item, agent, client))
     return { ok: false, why: "Work can't be closed by the agent that did it." };
   // An agent can't file work, or start it by hand, and close it with nobody else having
   // worked on it. Once another agent has, it may close it, as a coordinator does.

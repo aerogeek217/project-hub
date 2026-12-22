@@ -315,7 +315,7 @@ test("queue shows an answered Decide to the asker until it writes again (B60)", 
     // By name, as a return is: a grant may expire and be renewed before the owner answers.
     expect(c.send(c.grant("g/two"), "queue").items).toMatchObject([{ key: "DE-1", answered }]);
     expect(c.send(c.grant("h/one"), "queue").items).toMatchObject([{ key: "DE-1", answered }]);
-    expect(queueFor([c.store.get(c.p.id) as never], "Builder", "g")).toMatchObject([
+    expect(queueFor([c.store.get(c.p.id) as never], "Builder", "g", undefined)).toMatchObject([
       { key: "DE-1", answered },
     ]);
     // Another name sees nothing, nor does a grant that can't ask or read requests.
@@ -1000,8 +1000,10 @@ test("queue shows a Review to the agent it names, until it is settled (B60)", as
     expect(await queue(scoped.secret)).toEqual([]);
     const project = c.store.get(c.p.id) as never;
     const at = Date.now();
-    expect(queueFor([project], "Auditor", "a/one", at, { full: true })).toMatchObject([row]);
-    expect(queueFor([project], "Auditor", "a/one", at, { full: false })).toEqual([]);
+    expect(queueFor([project], "Auditor", "a/one", undefined, at, { full: true })).toMatchObject([
+      row,
+    ]);
+    expect(queueFor([project], "Auditor", "a/one", undefined, at, { full: false })).toEqual([]);
     const grants = sessions.status().grants.map((g) => g.id);
     const text = JSON.stringify(await queue(auditor.secret));
     for (const grant of grants) expect(text).not.toContain(grant);

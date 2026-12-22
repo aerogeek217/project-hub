@@ -8,7 +8,7 @@ import {
   type WorkCommand,
 } from "../contracts/work";
 import { itemKeys } from "./keys";
-import { requests } from "./requests";
+import { ownersToClose, ownWork, requests } from "./requests";
 import { agentTasks, perProject } from "./tiers";
 
 /**
@@ -173,7 +173,10 @@ export function promoteWrong(standard: ReviewSetting | undefined) {
  * it there. Epics and milestones close as in Checkpoints.
  */
 export function pickable(p: Project, { kind }: Item, standard: ReviewSetting | undefined) {
-  if (kind !== "Issue" && kind !== "Subtask") return false;
+  return (kind === "Issue" || kind === "Subtask") && partDelegated(p, standard);
+}
+/** Whether any part of a project is Delegated: the project as it applies, or an area. */
+function partDelegated(p: Project, standard: ReviewSetting | undefined) {
   const { own, areas } = levelsIn(p);
   return [own ?? standard, ...areas.values()].some((set) => set?.level === "delegated");
 }
@@ -240,4 +243,62 @@ export function loosened(
   if (!named) return undefined;
   const key = itemKeys(p).get(named.id) ?? named.id.slice(0, 8);
   return `This would put ${key} where the owner checks less. Only the owner does that.`;
+}
+
+/**
+ * The level of an item as agents read it, or undefined for a task of an agent's own: that
+ * closes with its review at every level, so a level would only mislead.
+ */
+export function levelFor(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  return agentTasks(p).has(item.id) ? undefined : levelOf(p, item, items, standard).level;
+}
+/** What a level means for an agent, in one sentence. None may promise what Hub would refuse. */
+export const agentWords = {
+  owners:
+    "As it stands only the owner closes this, whatever the level here, so send it to review once it's finished.",
+  bug: "A failed check found this bug, so its review closes it unless something in it has to go to the owner.",
+  bugHandsOn:
+    "The owner checks everything here, so send this fix to review, and they see it in their next check.",
+  handsOn:
+    "The owner checks everything here, so no agent closes their work or decides on findings: send what you finish to review.",
+  own: "You did or filed this yourself, so you can't close it: once it's in review, the owner or another agent does.",
+  // A grant for one project has no tool that closes the owner's work.
+  sendCheckpoints:
+    "Send finished work here to review: it goes to the owner to check, unless another agent looks at it first, and you can't close it.",
+  sendDelegated:
+    "Agents check each other's work here, so send yours to review and the owner or another agent closes it, never you.",
+  small:
+    "Finished work here goes to the owner, but you may close a small, low-risk fix with passing tests that someone else did.",
+  smallNote:
+    "Finished work here goes to the owner, but you may close a small, low-risk fix with passing tests that someone else did, with close and a note that says what you checked and how.",
+  delegated:
+    "Agents check each other's work here: look at what someone else delivers, then close it with a note that says what you checked and how, send it back, or leave it to the owner.",
+} as const;
+/**
+ * What the level of an item means for the agent that reads it (B63). It comes with the
+ * item, so a connector with an older guide learns it as well. `full` is full access, the
+ * only kind of grant that can close the owner's work. Undefined for an agent's task.
+ */
+export function levelSays(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+  { agent, client, full }: { agent: string; client: string; full: boolean },
+) {
+  const level = levelFor(p, item, items, standard);
+  if (!level) return undefined;
+  const open = item.stage !== "Done";
+  if (open && ownersToClose(p, item)) return agentWords.owners;
+  if (open && item.found) return level === "hands-on" ? agentWords.bugHandsOn : agentWords.bug;
+  if (level === "hands-on") return agentWords.handsOn;
+  if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
+  if (open && ownWork(p, item, agent, client)) return agentWords.own;
+  if (level === "delegated") return agentWords.delegated;
+  return partDelegated(p, standard) ? agentWords.smallNote : agentWords.small;
 }

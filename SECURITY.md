@@ -226,8 +226,7 @@ The owner sets a level for a project, for one of its areas, or as the default fo
 
 This section describes the whole of B63. What is live, and what isn't yet:
 
-- **Live:** the levels themselves, who may set them, spot checks, and every rule below that isn't marked.
-- **Not built yet, step 4:** the level in the agents' tools and guide. Until then an agent learns it from a refusal.
+- **Live:** the levels themselves, who may set them, spot checks, what agents are told about them, and every rule below that isn't marked.
 - **Not built yet, steps 5 and 6:** the owner's screens. Until then nothing in the window sets a level, and a spot check shows only on its item.
 - **Not built yet, step 7:** plans. Until then an agent may start work in Hands-on as anywhere else.
 - **Not built yet, step 8:** naming the agent who checks in Delegated. Until then finished work goes to the owner there, as in Checkpoints, unless the item names a reviewer.
@@ -261,6 +260,8 @@ An agent named as reviewer in Hands-on can pass the work on to the owner or send
 - **The agent isn't told in the reply** that its close was picked. A full session can see it afterwards in `requests` and `inspect`, marked `spotCheck`.
 - **It waits on nobody.** The work is Done, and stays Done for whatever depends on it. A spot check isn't a check in the sense of Requests: it isn't counted as open, takes no room in the limits, holds up no requirement and counts for none. After 14 days it leaves the owner's list. Nothing is written for that. The work still says that the owner hasn't checked it, and they can still pass or fail it there.
 - **A Pass** leaves the work Done and records that the owner has looked. **A Fail** files a bug and sends the work back like any Fail. The work holds no files until it is claimed again, since others may have taken them by then. A requirement the work belongs to is reopened, as after any Fail.
+
+**What agents are told.** `queue` and `inspect` give the level of an item, and `inspect` says in one sentence what it means for the agent that asks. That comes from the app, so a connector from before B63 gets it too. The sentence offers a close only where Hub would take one, and never to a grant for one project. It is a help and not the guard: every write is judged on its own, whatever the agent was told or has read. Any grant that sees a queue sees the level of its rows. The guide says that the owner looks at some closes later, and not how many or how they are picked.
 
 What never happens:
 
