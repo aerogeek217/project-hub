@@ -7,6 +7,7 @@ import { type Judged, levelFor, levelSays, partDelegated } from "./levels";
 import {
   deliveredNow,
   forCoordinator,
+  helperNameWrong,
   isCheck,
   isSpot,
   keptForOwner,
@@ -230,16 +231,6 @@ export const helperWords = {
   taken:
     "Give the helper a name that nobody could take for the owner, for Hub, for a coordinator or for you.",
 } as const;
-/** A name as it reads, whatever its capitals, spaces and signs. */
-const spelled = (name: string) =>
-  name
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-const notHelpers = new Set(["i", "self"]);
-/** Words that mean Hub, the owner, an agent that coordinates or the reader, anywhere in a name. */
-const notInNames = new Set(["hub", "owner", "coordinator", "you", "me", "myself"]);
 /**
  * Why an agent can't close this work on its word that a helper did it, or undefined when it
  * can say so. Hub can't see a helper, since it has the connection and the session of the agent
@@ -251,8 +242,6 @@ export function helperWrong(p: Project, item: Item, who: Who, helper: string) {
   if (!ownWork(p, item, who)) return helperWords.known;
   // Before anything was sent, the close itself says to send it with a review first.
   if (deliveredNow(p, item.id) && !sentIt(p, item, who)) return helperWords.others;
-  const name = spelled(helper);
-  if (name === spelled(who.agent)) return helperWords.self;
-  const taken = notHelpers.has(name) || name.split(" ").some((word) => notInNames.has(word));
-  return taken ? helperWords.taken : undefined;
+  const wrong = helperNameWrong(helper, who.agent);
+  return wrong && helperWords[wrong];
 }

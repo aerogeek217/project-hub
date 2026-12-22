@@ -14,6 +14,7 @@ import {
   resolution,
   textLimits,
   verifyFields,
+  visible,
 } from "./requests";
 import {
   citeAction,
@@ -125,6 +126,8 @@ const revision = z.number().int().positive();
 export const suggestions = ["open", "accepted", "dismissed", "parked"] as const;
 /** Where a merged report or idea went, or the requirement it became (B64). */
 const into = z.strictObject({ type: z.enum(["item", "requirement"]), id });
+/** What can become of a report or an idea in triage, and `back`, which undoes that (B64). */
+export const triageOutcomes = ["accept", "merge", "park", "drop", "back"] as const;
 /**
  * What an agent or the owner decided on a report or an idea in triage, or put `back` (B64).
  * `under` is the work it was placed under. With `advice` it only says what an agent would do,
@@ -132,7 +135,7 @@ const into = z.strictObject({ type: z.enum(["item", "requirement"]), id });
  * outcome to advise.
  */
 const triaged = z.strictObject({
-  outcome: z.enum(["accept", "merge", "park", "drop", "back"]).optional(),
+  outcome: z.enum(triageOutcomes).optional(),
   into: into.optional(),
   under: id.optional(),
   advice: z.literal(true).optional(),
@@ -375,6 +378,23 @@ const action = z.discriminatedUnion("type", [
     .refine((a) => a.back?.every((r) => a.requests.includes(r)) ?? true)
     .refine((a) => (a.requirements.every((r) => r.met) ? !a.back?.length && !a.bug : !!a.note))
     .describe("Only the owner checks a requirement."),
+  /**
+   * What should become of a report or an idea in triage (B64). `into` is the item it is merged
+   * into, and `under` the one it is accepted under. Core says what goes with what, and who may:
+   * an agent sends the same at every level, and Hub keeps it as advice where it can't decide.
+   * With `leave` it leaves the entry to the owner, with what it would do or that it can't tell.
+   * `doneBy` names the helper of its own that reported it, as in `close`.
+   */
+  z.strictObject({
+    type: z.literal("triage"),
+    id,
+    outcome: z.enum(triageOutcomes).optional(),
+    into: id.optional(),
+    under: id.optional(),
+    note: visible(textLimits.note).optional(),
+    leave: z.literal(true).optional(),
+    doneBy: helperNamed.optional(),
+  }),
   z.strictObject({ type: z.literal("comment"), id, note: text }),
   z.strictObject({ type: z.literal("hold"), id, reason: hold }),
   z.strictObject({ type: z.literal("unhold"), id, note: text.optional() }),

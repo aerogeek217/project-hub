@@ -1,6 +1,22 @@
 import type { Item } from "../contracts/work";
 
 /**
+ * Where an item is now: itself, or what it was merged into, however often that was merged on
+ * (B64). A requirement it became is no item, so then it is itself.
+ */
+export function landed(id: string, items: ReadonlyMap<string, Item>) {
+  const seen = new Set<string>();
+  let at = id;
+  while (!seen.has(at)) {
+    seen.add(at);
+    const into = items.get(at)?.into;
+    if (into?.type !== "item" || !items.has(into.id)) break;
+    at = into.id;
+  }
+  return at;
+}
+
+/**
  * Prerequisites still open. A prerequisite is met when it is Done. One the item
  * lists as a retest is also met in Review, so its candidate can be checked
  * before the owner closes it, unless that prerequisite is on hold (B70,

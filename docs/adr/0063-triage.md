@@ -9,19 +9,22 @@ A **report** says that something is wrong or needs doing. An **idea** is somethi
 **Decision.**
 
 - **Entries stay items.** Agents' reports and ideas are items with an open suggestion, proposed requirements are requirements, and dropped notes are files, all as before. One list will show them together.
-- **Four answers and a way back.** Accept makes it planned work. Merge says that something else covers it. Park keeps an idea for later. Drop puts it away. Put back returns it to triage.
-- **Who decides on what agents report goes by the level.** In Hands-on the owner does. In Checkpoints agents can advise and the owner confirms. In Delegated a coordinator does, and never the agent that reported it.
+- **Four answers and a way back.** Accept makes it planned work. Merge says that something else covers it. Park keeps an idea for later. Drop puts it away. Put back returns it to triage. What was put away from triage comes back only that way, and never straight into the plan by an agent.
+- **Who decides on what agents report goes by the level.** In Hands-on and in Checkpoints the owner does, and agents can advise. In Delegated a coordinator does, and never the agent that reported it.
 - **An idea worth building goes to the owner at every level,** with the coordinator's advice, because it changes what the product does. A coordinator can merge, park or drop the others. The owner was told this and can still change it.
-- **The owner's own bug is placed by a coordinator,** in Checkpoints and in Delegated. It accepts the bug under the work it belongs to or merges it into work that covers it, without asking, because the owner has already said that it is a bug. It never parks or drops one. In Hands-on the owner places it. A bug marked as a priority skips triage and stands first in Up next.
+- **The owner's own bug is placed by a coordinator,** in Checkpoints and in Delegated. It accepts the bug under the work it belongs to or merges it into work that covers it, without asking, because the owner has already said that it is a bug. It never parks or drops one, and no agent puts one away later either, once it is planned or when it was a priority. In Hands-on the owner places it. A bug marked as a priority skips triage and stands first in Up next.
 - **In Checkpoints nobody sends agents to look through the entries.** They do that when the owner asks. The owner was told this too.
-- **Agents send the same call at every level,** and Hub decides what it means: refused, advice, or done. An agent doesn't have to know the level to get it right.
-- **An agent gives a reason every time,** except when it withdraws its own report.
-- **An agent can leave an entry to the owner,** and then no agent settles it until the owner has answered. Another one can only add advice. What the owner puts back after an agent decided on it is theirs in the same way.
-- **Who reported it** goes by the rules B63 has for who did some work: by session in Delegated, and by name elsewhere. The history already holds both, so nothing new is stored for it. A coordinator that decides on what its own helper reported says so with `doneBy`, as on a close, and Hub records it as its word.
-- **A linked report can be accepted by a coordinator.** Before, only the owner could accept one that is linked to a requirement (ADR 0044, B62). In Delegated that would send most good bug reports to them. The link still counts as one an agent made, just as when the same agent creates planned work with that link, so it can't hide the last piece of a requirement. A report that is already Done still goes to the owner, since accepting it could finish the requirement at once.
+- **Agents send the same call at every level,** and Hub decides what it means: done, or advice. An agent doesn't have to know the level to get it right. Hub refuses only what can't be done at all, such as a merge into finished work, an answer with no reason, or a coordinator's answer on its own report.
+- **An answer that isn't the agent's to give is kept as advice and leaves the entry to the owner.** This is one rule for ideas worth building, for parking or dropping what has something of the owner's in it, for a place where the owner checks less or decides alone, for work that would be left waiting, and for an entry somebody has begun. The agent did the looking, so the owner should get what it found.
+- **An agent gives a reason every time,** also when it withdraws its own report. Where agents are told apart by name, it may be another session that withdraws it.
+- **Some entries are with the owner, and no agent settles them:** what an agent left to them, what they put back after an agent had answered it, and what they were asked a question about. Another agent can only add advice.
+- **An agent merges only into planned work.** Of two entries that say the same it accepts one and merges the other into it. So merges can't go in a circle, and an entry has one reporter to go by.
+- **No agent works on an entry or on anything under one,** and only the agent that reported it changes its text.
+- **Who reported it** goes by the rules B63 has for who did some work: by session in Delegated, and by name elsewhere. The history already holds both, so nothing new is stored for it. An entry from before schema 17 has only the agent the item names as its creator. A coordinator that decides on what its own helper reported says so with `doneBy`, as on a close, and Hub records it as its word.
+- **A linked report can be accepted by a coordinator.** Before, only the owner could accept one that is linked to a requirement (ADR 0044, B62). In Delegated that would send most good bug reports to them. The link still counts as one an agent made, just as when the same agent creates planned work with that link, so it can't hide the last piece of a requirement. A link the owner made on their own bug stays theirs. A report that is already Done still goes to the owner, since accepting it could finish the requirement at once.
 - **A merge writes only on the entry that is merged,** because an agent may be working on the other. The other work shows the merged text.
 - **The owner's pictures go to `_hub`,** beside those of agents, so an agent that fixes the bug can open them. They have the same limits and the same cleanup. The window sends the bytes and Hub picks the name and the place. The files come first and the catalog last, so a bug never names a picture that isn't there, and Hub takes its files back when the bug can't be saved.
-- **`accept` and `dismiss` from an agent are refused on an entry,** with words that name `triage`. An agent can still dismiss what it reported itself, as ADR 0044 promises.
+- **`accept` and `dismiss` from an agent are refused on an entry,** with words that name `triage`, its own reports included. ADR 0044 promises that an agent can take back its own finding. It still can, with `triage` and drop.
 
 **What is stored,** all of it in schema 35:
 
@@ -43,11 +46,15 @@ A **report** says that something is wrong or needs doing. An **idea** is somethi
 - Hub can't tell an idea that was filed as a report.
 - An agent with full access can still create planned work itself in Checkpoints and Delegated, and so go round triage.
 - What agents decided is shown to the owner afterwards and never waits for them.
+- At most 50 entries under one agent's name wait in a project at once. A project has no limit of its own, or a few busy agents could keep the others from reporting a problem.
+- A problem that an agent files with `issue`, because no check would show it, looks like any other report. In Delegated a coordinator decides on it unless the agent leaves it to the owner, and the words that tell it to come with the tool.
 
 **Migration.** Schema 35 changes no table and converts nothing. An older build can't read a parked item or a `triage` entry, so the number has to change. Hub makes a backup first. To roll back, restore that backup with the older build. What was written since is lost.
 
 **Rejected.**
 
+- Refusing an answer that is only the owner's to give, and telling the agent to send it again as advice. It is one more call for the same outcome, and an agent that gives up there leaves the owner with nothing.
+- Letting an agent merge one entry into another. It needs rules for circles, for several reporters, and for what happens to the first when the second is dropped.
 - One new record for reports, ideas, proposals and notes. It would need a migration and a second copy of keys, history, links and search.
 - A fifth state for merged. About 30 places would have to learn it, and all of them would treat it as dismissed.
 - Fields of their own for the steps and for what should happen. They go in the description under headings, as `issue` does, so every place that shows a description shows them.

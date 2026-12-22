@@ -1789,6 +1789,10 @@ function update(
       if (item.stage === "Review" && current.stage !== "Review") delete item.candidate;
       break;
     }
+    case "triage":
+      // What it comes to is worked out in triage.ts. Nobody writes it until the rest of B64
+      // step 2b is in.
+      throw refused("invalid", "Triage isn't in Hub yet.");
     case "accept":
       // Accept an open idea into Next, or restore a dismissed item where it was.
       if (current.suggestion === "open") item.lane = "Next";
