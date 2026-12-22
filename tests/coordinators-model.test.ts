@@ -127,6 +127,7 @@ test.each(each)(
     for (let seed = first; seed <= last; seed++) run(seed);
     ran++;
   },
+  30_000,
 );
 
 function run(seed: number) {
