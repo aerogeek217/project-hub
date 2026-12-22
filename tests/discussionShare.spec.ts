@@ -152,7 +152,7 @@ test("an agent in the other project answers, and a draft for one project is not 
   // A draft from before the sharing is kept, and is sent only once the audience was shown.
   await view(page).getByRole("textbox", { name: "Reply", exact: true }).fill("Between us: hurry");
   const guest = { project: air, name: "Systems" };
-  const share = { type: "share", guest, from: discussion };
+  const share = { type: "share", guest, from: discussion, seen: 1 };
   hub.discuss({
     type: "write",
     command: { requestId: crypto.randomUUID(), projectId: hub.id, discussion, action: share },

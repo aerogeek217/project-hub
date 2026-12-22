@@ -57,7 +57,7 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
-import { agentName, ask, type Caller, type Handler, Sessions, workFailure } from "./agents";
+import { agentName, ask, type Caller, type Handler, Sessions, workReply } from "./agents";
 import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
@@ -639,21 +639,7 @@ app
     });
     register("work", (event, ...args): WorkResult => {
       event.authorize();
-      const input = workCommand.safeParse(args[0]);
-      if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
-      try {
-        return {
-          ok: true,
-          project: store.work(
-            input.data,
-            event.holder ?? event.client ?? "desktop-owner",
-            agentName(event),
-          ),
-        };
-      } catch (e) {
-        // A refusal an agent can't act on from its reason alone says why (B60).
-        return workFailure(e);
-      }
+      return workReply(store, event, ...args);
     });
     register("save", (event, ...args): Result => {
       event.authorize();
@@ -854,14 +840,14 @@ app
           detail: [
             `Agent · ${action.name}`,
             action.type === "session"
-              ? "All current and future projects, private notes, planning, linked paths, history and settings. The holder can read and change data as you, including creating projects and closing issues. Native confirmations still apply to moves, launches and paid requests. Access ends on revoke or app exit."
+              ? "All current and future projects, private notes, planning, linked paths, history, discussions and settings. The holder can read and change data as you, including creating projects, closing issues and sharing a discussion with another project. Native confirmations still apply to moves, launches and paid requests. Access ends on revoke or app exit."
               : action.type === "remember"
-                ? "All current and future projects, private notes, planning, linked paths, history and settings, whenever Project Hub is open, until you revoke it. The app can read and change data as you, including creating projects and closing issues. Native confirmations still apply to moves, launches and paid requests.\n\nHub keeps this app's grant in a file in its data folder that only your user account can read, and reopens it each time Hub starts. Any program running as you can read that file and use the grant while Hub is open. Revoke removes the file."
+                ? "All current and future projects, private notes, planning, linked paths, history, discussions and settings, whenever Project Hub is open, until you revoke it. The app can read and change data as you, including creating projects, closing issues and sharing a discussion with another project. Native confirmations still apply to moves, launches and paid requests.\n\nHub keeps this app's grant in a file in its data folder that only your user account can read, and reopens it each time Hub starts. Any program running as you can read that file and use the grant while Hub is open. Revoke removes the file."
                 : [
                     titled(p?.title ?? ""),
                     action.write
-                      ? "Share work descriptions, recent activity, the path of Hub's picture folder, and discussions, including those another project shares with this one. Allow issue creation, claims, progress, review, questions, handoff and release, and writing in discussions."
-                      : "Share the project title, the work list, including titles and dependency IDs, and discussions, including those another project shares with this one, which it can read and not write in.",
+                      ? "Share work descriptions, recent activity, requirements, the work session with its goals, the path of Hub's picture folder, and discussions, including those another project shares with this one. Allow issue creation, claims, progress, review, questions, handoff and release, proposing requirements, and writing in discussions."
+                      : "Share the project title, the work list, including titles and dependency IDs, the titles of requirements, the work session with its times, goals and coordinator, and discussions, including those another project shares with this one, which it can read and not write in.",
                   ].join("\n"),
             action.type === "remember"
               ? "Use only with an app you trust. A connected model may receive returned data."

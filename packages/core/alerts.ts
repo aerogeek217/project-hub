@@ -167,6 +167,8 @@ export function alertsOf(p: Project, now: Date, lead = usualLead): Alert[] {
     });
   const { items } = workspace(p);
   for (const item of items.values()) {
+    // Work that is delivered or closed has none.
+    if (item.stage !== "To do" && item.stage !== "Doing") continue;
     const { id } = item;
     const gate = timeGate(p, item, now);
     const since = freed(p).get(id);

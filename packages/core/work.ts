@@ -30,6 +30,7 @@ import {
   startAssignment,
   type TimeGate,
   timeGate,
+  unstarted,
 } from "./assignments";
 import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
@@ -174,6 +175,14 @@ export function recheck(item: Item, items: Map<string, Item>) {
  */
 export function gateOf(p: Project, item: Item, items: Map<string, Item>, now: Date) {
   return timeGate(p, ownerOf(item, items, agentTasks(p)), now);
+}
+/** The same for a start by an agent, which also waits for the work above a step to start (PH-4). */
+function refuseEarly(p: Project, item: Item, items: Map<string, Item>, now: Date, filing = false) {
+  const tasks = agentTasks(p);
+  refuseTime(gateOf(p, item, items, now));
+  // `item` may be the work a new step goes under, or the step itself.
+  const step = tasks.has(item.id) || filing;
+  if (step && unstarted(item, items, tasks)) throw refused("forbidden", why.stepFirst);
 }
 function refuseTime(gate: TimeGate | null) {
   if (gate)
@@ -464,6 +473,8 @@ const why = {
   linkOpen:
     "An agent links only open work to a requirement. Only the owner links work that is done.",
   linkKind: "Link an issue or a subtask to a requirement, not an epic or a milestone.",
+  stepFirst:
+    "The work above this step has a time limit that starts when that work is claimed. Claim it first, then this step.",
   linkTask: "Link the owner's work above an agent's task to a requirement, not the task.",
   linkSame: "That changes nothing about its links.",
   noRequirement: "One of these is not a requirement in this project.",
@@ -1190,7 +1201,7 @@ function update(
       parent &&
       (item.stage === "Doing" || item.stage === "Review")
     )
-      refuseTime(gateOf(p, parent, items, now));
+      refuseEarly(p, parent, items, now, true);
     validate(item, items, required, share());
     return [{ type: a.type, item }];
   }
@@ -1511,7 +1522,14 @@ function update(
           now,
           items,
           tasks: agentTasks(p),
-          held: !!active,
+          held:
+            !!active ||
+            [...items.values()].some(
+              (i) =>
+                !!live(i) &&
+                agentTasks(p).has(i.id) &&
+                ownerOf(i, items, agentTasks(p)).id === a.id,
+            ),
           ...(agent === undefined ? {} : { client }),
         });
         const { assignment: _before, ...rest } = item;
@@ -1673,7 +1691,8 @@ function update(
     case "claim": {
       if (active) throw new WorkError("claimed");
       if (item.stage === "Done") throw new WorkError("blocked");
-      refuseTime(gateOf(p, current, items, now));
+      if (owner) refuseTime(gateOf(p, current, items, now));
+      else refuseEarly(p, current, items, now);
       // Every claim is a start for whoever makes it, also on work already in
       // Doing whose lease lapsed or was released (B70).
       if (item.hold) throw new WorkError("held", undefined, item.hold);

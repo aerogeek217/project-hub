@@ -1,8 +1,8 @@
-import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { DiscussionInput } from "../../packages/contracts/discussions";
 import { type Discussion, type Share, seenFrom, sharedWith } from "../../packages/core/discussions";
-import { text, WriteForm } from "./DiscussionForm";
+import { type Refused, text, useKept, WriteForm } from "./DiscussionForm";
+import type { HasRead } from "./Discussions";
 
 /* Sharing one discussion with another project (PH-14, ADR 0060). */
 
@@ -39,30 +39,37 @@ function preview(d: Discussion, from: string | null) {
 }
 
 export function ShareForm({
+  draft,
   d,
   projects,
   save,
   cancel,
 }: {
+  draft: string;
   d: Discussion;
   projects: readonly Project[];
-  save: (action: DiscussionInput, requestId: string) => Promise<string | undefined>;
+  save: (
+    make: (read: HasRead) => DiscussionInput,
+    requestId: string,
+  ) => Promise<Refused | undefined>;
   cancel: () => void;
 }) {
-  const [one, setOne] = useState(false);
-  const [from, setFrom] = useState("");
+  const [one, setOne] = useKept(`${draft}:one`, false);
+  const [from, setFrom] = useKept(`${draft}:from`, "");
   return (
     <WriteForm
       label="Share"
       button="Share"
+      draft={draft}
       cancel={cancel}
       save={(data, requestId) =>
         save(
-          {
+          (read) => ({
             type: "share",
             guest: { project: text(data, "project"), name: one ? text(data, "name") : null },
             from: from === "now" ? null : from,
-          },
+            seen: read.revision,
+          }),
           requestId,
         )
       }

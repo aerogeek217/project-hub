@@ -3,6 +3,7 @@ import {
   acknowledge,
   discussionWrites,
   link,
+  madeId,
   open,
   reopen,
   reply,
@@ -81,11 +82,11 @@ export const discussionEntry = z.discriminatedUnion("type", [
 /** One write. The request's ID names it, so one that is sent again stays the same write. */
 export const discussionCommand = z
   .strictObject({
-    requestId: id,
+    requestId: madeId,
     /** The project it is written from: the discussion's own, or one it is shared with. */
     projectId: z.string().min(1),
     /** The discussion it writes to, or null to start one. */
-    discussion: id.nullable(),
+    discussion: madeId.nullable(),
     action: discussionAction,
     /** The item a follow-up creates, at the project revision the writer saw. */
     item: z.strictObject({ expectedRevision: z.int().positive(), fields: workFields }).optional(),

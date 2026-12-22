@@ -141,19 +141,22 @@ export function talk(
   const homeKey = readerKey(reader);
   const guestKey = readerKey({ ...reader, project: p.id });
   const dealt = dealtWith(db, p.id, all);
-  const receipts = [
-    ...(db.receipts?.(p.id) ?? []),
-    ...all.flatMap((t) => (t.project ? (db.receipts?.(t.home, t.d.id) ?? []) : [])),
-  ];
+  const ownReceipts = db.receipts?.(p.id) ?? [];
+  const guestReceipts = all.flatMap((t) =>
+    t.project ? (db.receipts?.(t.home, t.d.id) ?? []) : [],
+  );
+  const receipts = [...ownReceipts, ...guestReceipts];
   const homes = new Set(all.flatMap((t) => (t.project ? [t.home] : [])));
   const watches = [
     ...(db.watches?.(p.id, homeKey) ?? []),
     ...[...homes].flatMap((home) => db.watches?.(home, guestKey) ?? []),
   ].filter((w) => threads.has(w.discussion));
+  // In a shared discussion the plain name is its own project's agent, not this one.
   const mine = new Map(
-    receipts
-      .filter((r) => r.reader === homeKey || r.reader === guestKey)
-      .map((r) => [r.entry, r.at]),
+    [
+      ...ownReceipts.filter((r) => r.reader === homeKey),
+      ...guestReceipts.filter((r) => r.reader === guestKey),
+    ].map((r) => [r.entry, r.at]),
   );
   const given = new Set(mine.keys());
   const as = (t: Thread) => ({ ...reader, project: t.project });
@@ -187,7 +190,9 @@ export function talk(
       ].sort(inOrder),
     /** Rows for the feed and the queue, which hand over what they are about. */
     rows(list: Notice[]) {
-      return list.flatMap((n) => {
+      // One write for each project's discussions, not one for each row.
+      const out = new Map<string, { t: Thread; given: (Given & { by: Voice })[] }>();
+      const rows = list.flatMap((n) => {
         const { discussion: d, message: m, resolution: r } = n;
         const t = threads.get(d.id);
         if (!t) return [];
@@ -201,10 +206,15 @@ export function talk(
           delivery: delivery?.state,
           given: (entry && mine.get(entry)) ?? null,
         });
-        if (entry)
-          handOver(db, t, reader, [{ discussion: d.id, entry, revision: d.revision, by: n.by }]);
+        if (entry) {
+          const to = out.get(t.home) ?? { t, given: [] };
+          to.given.push({ discussion: d.id, entry, revision: d.revision, by: n.by });
+          out.set(t.home, to);
+        }
         return [row];
       });
+      for (const { t, given } of out.values()) handOver(db, t, reader, given);
+      return rows;
     },
   };
 }

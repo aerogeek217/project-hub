@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import type { RequirementEvent } from "../contracts/requirements";
 import type { Item, WorkEvent } from "../contracts/work";
 import { waitsForWorker } from "./assignments";
 import { author } from "./index";
@@ -37,7 +38,7 @@ type Until =
   /** The owner accepts or dismisses the suggestion. */
   | "triaged";
 type ItemWork = Extract<WorkEvent, { item: Item }>;
-export type FeedEvent = {
+type Happened = {
   /** The revision that wrote it, which never changes. */
   event: number;
   at: string;
@@ -45,10 +46,8 @@ export type FeedEvent = {
   /** The agent session that wrote it. */
   session?: string;
   kind: Kind;
-  /** The history entry's own type, such as `review` or `release`. */
-  type: ItemWork["type"];
-  /** The entry, with the item as it left it. */
-  work: ItemWork;
+  /** The item or the requirement it is about. */
+  about: string;
   /** Who it waits on: the owner, a name, or nobody in particular. */
   to: string | null;
   /** The request it opened, or the question it answered. */
@@ -57,6 +56,9 @@ export type FeedEvent = {
   /** The entry that ended the wait. */
   settled?: { event: number; type: string; by: string };
 };
+/** `type` is the history entry's own, and `work` the entry, with the item as it left it. */
+export type ItemEvent = Happened & { type: ItemWork["type"]; work: ItemWork };
+export type FeedEvent = ItemEvent | (Happened & { type: "requirement"; work: RequirementEvent });
 
 /** The writes that take an item up again. */
 const takes = new Set(["claim", "progress", "review", "release", "handoff"]);
@@ -126,14 +128,19 @@ function reading(
   }
 }
 /** Whether a later entry on the item ends an event's wait. */
-function ends(e: FeedEvent & { until?: Until }, work: ItemWork) {
+function ends(e: ItemEvent & { until?: Until }, work: ItemWork) {
   const { item } = work;
   const settles = !!e.request && !!work.resolve?.some((r) => r.id === e.request);
   switch (e.until) {
     case "checked":
       return settles || item.stage !== "Review" || work.type === "review";
     case "taken":
-      return takes.has(work.type) || work.type === "assign" || item.stage !== e.work.item.stage;
+      return (
+        takes.has(work.type) ||
+        work.type === "assign" ||
+        item.stage !== e.work.item.stage ||
+        item.suggestion === "dismissed"
+      );
     case "settled":
       return settles;
     case "lifted":
@@ -144,19 +151,50 @@ function ends(e: FeedEvent & { until?: Until }, work: ItemWork) {
       return true;
   }
 }
-/** Every event on a project's items, oldest first. Cached per project. */
+/**
+ * What the owner decided about a requirement, or is asked to (B62). A change of
+ * words that means the same is routine.
+ */
+function requirementReading({ act, same }: RequirementEvent): Pick<Happened, "kind" | "to"> {
+  return { kind: same ? "progress" : "decision", to: act === "propose" ? owner : null };
+}
+/** Every event on a project's items and requirements, oldest first. Cached per project. */
 export const feedEvents = perProject((p): readonly FeedEvent[] => {
   const tasks = agentTasks(p);
   const asked = requests(p);
   const askedBy = (id: string) => asked.get(id)?.by.agent ?? null;
   const items = new Map<string, Item>();
-  const waiting = new Map<string, (FeedEvent & { until?: Until })[]>();
+  const waiting = new Map<string, (ItemEvent & { until?: Until })[]>();
+  /** The proposal that waits on each requirement. A later one takes its place. */
+  const proposed = new Map<string, FeedEvent>();
   const out: FeedEvent[] = [];
   for (const entry of p.history) {
     const { work, revision, at, session } = entry;
+    const by = author(entry);
+    const mark = { event: revision, at, by, ...(session ? { session } : {}) };
+    if (work?.type === "requirement") {
+      const { id, state, pending } = work.requirement;
+      const before = proposed.get(id);
+      const waits = state === "proposed" || !!pending;
+      if (before && (work.act === "propose" || !waits)) {
+        before.state = "settled";
+        before.settled = { event: revision, type: work.act, by };
+        proposed.delete(id);
+      }
+      const event: FeedEvent = {
+        ...mark,
+        type: work.type,
+        work,
+        about: id,
+        ...requirementReading(work),
+        state: work.act === "propose" && waits ? "waiting" : "info",
+      };
+      out.push(event);
+      if (event.state === "waiting") proposed.set(id, event);
+      continue;
+    }
     if (!work || !("item" in work)) continue;
     const { id } = work.item;
-    const by = author(entry);
     const open = (waiting.get(id) ?? []).filter((e) => {
       if (!ends(e, work)) return true;
       e.state = "settled";
@@ -165,13 +203,11 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
     });
     const { until, to = null, ...what } = reading(work, items.get(id), tasks.has(id), askedBy);
     items.set(id, work.item);
-    const event: FeedEvent = {
-      event: revision,
-      at,
-      by,
-      ...(session ? { session } : {}),
+    const event: ItemEvent = {
+      ...mark,
       type: work.type,
       work,
+      about: id,
       to,
       ...what,
       state: until ? "waiting" : "info",

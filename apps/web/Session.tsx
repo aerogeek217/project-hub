@@ -13,6 +13,7 @@ import { concernWords } from "../../packages/core/requests";
 import { sessionBoard, startWords } from "../../packages/core/sessionBoard";
 import { localTime } from "../../packages/core/workSession";
 import { load, submitWork } from "./catalog";
+import { type Refused, useKept } from "./DiscussionForm";
 import { type Control, clock, OpenSession, StartForm, type Sync } from "./SessionBoard";
 import "./session.css";
 
@@ -59,7 +60,8 @@ export function SessionPanel({
   update: (p: Project) => void;
 }) {
   const panel = useRef<HTMLElement>(null);
-  const [shown, setShown] = useState(false);
+  // Still open when the owner comes back from an item in it.
+  const [shown, setShown] = useKept(`${project.id}:handoff`, false);
   const [form, setForm] = useState<Control | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState({ text: "", alert: false });
@@ -92,7 +94,7 @@ export function SessionPanel({
    * was read. The rules check the session itself, which is what the owner saw: the
    * same change is sent again on the project as it is now.
    */
-  async function change(action: SessionInput, requestId: string) {
+  async function change(action: SessionInput, requestId: string): Promise<Refused | undefined> {
     setBusy(true);
     try {
       let p = project;
@@ -102,8 +104,8 @@ export function SessionPanel({
           update(result.project);
           setNow(Date.now());
           setSaid({ text: done[action.type], alert: false });
-          setBack(form);
-          setForm(null);
+          // A pause leaves the form that is open beside it.
+          if (form === action.type) close();
           return undefined;
         }
         const fresh = (await load()).find((row) => row.id === project.id);
@@ -113,10 +115,11 @@ export function SessionPanel({
         }
         // Whatever stands now is shown beside the refusal.
         if (fresh) update(fresh);
-        return result.why ?? refusals[result.reason] ?? refusals.storage;
+        const { reason } = result;
+        return { reason, why: result.why ?? refusals[reason] ?? refusals.storage };
       }
     } catch {
-      return refusals.storage;
+      return { reason: "storage", why: refusals.storage };
     } finally {
       setBusy(false);
     }
@@ -130,9 +133,9 @@ export function SessionPanel({
     }
     if (!board) return;
     const refused = await change({ type: which, id: board.session.id }, crypto.randomUUID());
-    if (refused) setSaid({ text: refused, alert: true });
-    // The button that was pressed is replaced by the other one.
-    setBack(which === "pause" ? "resume" : "pause");
+    if (refused) setSaid({ text: refused.why, alert: true });
+    // The button that was pressed is replaced by the other one, unless it was refused.
+    setBack(refused ? which : which === "pause" ? "resume" : "pause");
   }
   const start = (
     <button
@@ -146,7 +149,7 @@ export function SessionPanel({
     </button>
   );
   const starting = form === "start" && !board && (
-    <StartForm now={now} cancel={close} change={change} />
+    <StartForm draft={`${project.id}:start-session`} now={now} cancel={close} change={change} />
   );
   const note = (
     <p className={said.text ? "session-said" : "sr-only"} role={said.alert ? "alert" : "status"}>
@@ -225,6 +228,8 @@ const done: Record<Control, string> = {
 };
 const refusals: Partial<Record<string, string>> & { storage: string } = {
   conflict: "The project keeps changing. Look at the session as it is now, then try again.",
+  invalid:
+    "Hub can't take this text. It may hold hidden characters that came along when it was copied. Type it in, then try again.",
   storage: "Could not confirm this. Look at the session as it is now before you try again.",
 };
 
@@ -246,7 +251,12 @@ function HandoffView({
   const day = localTime(session.start, zone).date;
   const late = rows.reduce((n, r) => n + r.late.length, 0);
   const link = (item: Item) => (
-    <button type="button" className="text-link" onClick={() => open(item.id)}>
+    <button
+      type="button"
+      className="text-link"
+      data-nav={`handoff-item:${item.id}`}
+      onClick={() => open(item.id)}
+    >
       <span className="key">{keys.get(item.id)}</span> {item.title}
     </button>
   );

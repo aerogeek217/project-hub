@@ -26,9 +26,7 @@ Schema 26 changes no tables. It adds one work event, `session`, for a project's 
 
 ## Schema v25
 
-Schema 25 changes no tables. It adds two work events. `retest` holds the item with one retest changed and a `retest` record: the prerequisite and its candidate before and after, either of which may be null. `writes` holds the item with its resources set or removed. Neither changes any other field. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–23 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0050](docs/adr/0050-single-field-work-actions.md).
-
-## Schema v23
+Schema 25 changes no tables. It adds two work events. `retest` holds the item with one retest changed and a `retest` record: the prerequisite and its candidate before and after, either of which may be null. `writes` holds the item with its resources set or removed. Neither changes any other field. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–24 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0050](docs/adr/0050-single-field-work-actions.md).
 
 ## Schema v24
 

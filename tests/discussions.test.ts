@@ -353,3 +353,63 @@ test("a full discussion takes no more replies but can still be resolved (PH-12)"
   act(resolve(discussionLimits.messages), app);
   expect(read().state).toBe("resolved");
 });
+
+test("only the owner's answer answers what was put to the owner (PH-15)", () => {
+  const { act, read } = bench();
+  act({ ...question, to: { kind: "Owner" } }, app);
+  act({ type: "reply", body: "I would say knots", to: null, answer: true }, systems);
+  expect(read()).toMatchObject({ answered: false, state: "open" });
+  act({ type: "reply", body: "Knots", to: null, answer: true }, owner);
+  expect(read().answered).toBe(true);
+});
+
+test("sharing from a message on needs what was written since to be read (PH-14)", () => {
+  const { entries, act } = bench();
+  const id = act(question, app);
+  act({ type: "reply", body: "Between us: the sensor drifts", to: null }, systems);
+  const share = (from: string | null, seen: number) => () =>
+    nextEntry(
+      entries,
+      discussionAction.parse({ type: "share", guest: { project: "b", name: null }, from, seen }),
+      {
+        id: crypto.randomUUID(),
+        at: new Date(start),
+        by: owner,
+        items: new Set(),
+        others: () => true,
+      },
+    );
+  expect(share(id, 1)).toThrow(refused("changed"));
+  // The revision that was read is checked, and is no part of what is stored.
+  expect(share(id, 2)()).not.toHaveProperty("seen");
+  // From now on, nothing that was missed is shared.
+  expect(share(null, 1)()).toMatchObject({ type: "share", from: null });
+});
+
+test("a discussion that was resolved fifty times is not left open for good (PH-12)", () => {
+  const { entries, act, read } = bench();
+  act(question, app);
+  for (let n = 1; n <= discussionLimits.resolutions; n++) {
+    if (n > 1)
+      act({ type: "reopen", resolution: read().resolution?.id ?? "", reason: "Again" }, app);
+    act(resolve(entries.length), app);
+  }
+  const resolution = read().resolution?.id ?? "";
+  expect(() => act({ type: "reopen", resolution, reason: "Once more" }, app)).toThrow(
+    refused("full"),
+  );
+  expect(read().state).toBe("resolved");
+});
+
+test("text that shows nothing is refused, and IDs count the same in upper case (PH-12)", () => {
+  for (const empty of ["\u3164", "\u2800", "\ufe0f", "\u2028"])
+    for (const part of ["subject", "body"])
+      expect(discussionAction.safeParse({ ...question, [part]: empty }).success, part).toBe(false);
+  expect(discussionAction.safeParse({ ...question, subject: "One\u2028two" }).success).toBe(false);
+  const id = "A3F0C1D2-1111-4222-8333-ABCDEFABCDEF";
+  expect(discussionAction.parse({ type: "acknowledge", message: id })).toMatchObject({
+    message: id.toLowerCase(),
+  });
+  // An item keeps its ID as it was stored.
+  expect(discussionAction.parse({ type: "link", item: id })).toMatchObject({ item: id });
+});

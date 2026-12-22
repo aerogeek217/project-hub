@@ -358,8 +358,9 @@ test.concurrent("an agent dies before it hears the reply, and no other session g
   w.at(46);
   // The first one wakes up. Sending its old claim again does not say that it has the item.
   expect(await builder.call("claim", claiming)).toMatchObject(past);
-  expect(await builder.call("progress", reporting)).toMatchObject({ claimedUntil: iso(40) });
-  expect(await other.call("progress", reporting)).toMatchObject({ ok: true, claimedUntil: null });
+  // Its note was written, and the time it was given then is not promised again.
+  expect(await builder.call("progress", reporting)).toMatchObject({ ok: true, claimedUntil: null });
+  expect(await other.call("progress", reporting)).toMatchObject({ ok: true });
   const { revision } = await w.get();
   for (const [tool, args] of [
     ["claim", {}],

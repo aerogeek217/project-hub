@@ -23,7 +23,8 @@ Accepted for B87 (PH-6). Tests kill Hub and its agents in the middle of their wr
 **Decision.**
 
 - **A claim that is sent again gives its first reply only while it is the caller's.** ADR 0043 lets any session of a grant repeat a request, because the request ID names one change. For most writes the first reply is true for ever. For a claim it means "go on and edit", and that stops being true when the claim runs out, ends or belongs to another session. Such a request is now refused as `claimed` or `expired`, with the reason in words. Nothing is written either way.
-- **`claimedUntil` is the caller's own.** In a repeated reply it is `null` when another session made the claim.
+- **Times in a repeated reply are as they are now.** `claimedUntil` is the caller's own: `null` when the claim ran out, ended or is another session's. The assignment and a closed time gate are today's too. Only what was written is told as it was then.
+- **Every way to claim follows the same rule,** the `claim` tool and an agent's `work` request with full access.
 - **Nothing resumes by itself.** Hub starts no agent, renews no claim and moves no deadline when it comes back. The owner's panel shows what stopped, and each agent takes up its own work.
 
 **Limits, before work is left alone for long.**

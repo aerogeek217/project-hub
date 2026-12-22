@@ -12,14 +12,18 @@ export function useActivity(open: boolean) {
   const [error, report] = useState(false);
   /** When Hub last answered (PH-5). */
   const [at, setAt] = useState<number | null>(null);
+  /** Since when a question to Hub is without an answer. A clock that slept says nothing of that. */
+  const [asked, setAsked] = useState<number | null>(null);
   const seq = useRef(0);
   useEffect(() => {
     if (!window.portfolio?.access) return;
     let active = true;
     const refresh = async () => {
       const id = ++seq.current;
+      setAsked((since) => since ?? Date.now());
       try {
         const next = await window.portfolio?.access({ type: "status" });
+        if (active) setAsked(null);
         if (active && id === seq.current && next) {
           set(next);
           setAt(Date.now());
@@ -40,6 +44,7 @@ export function useActivity(open: boolean) {
     state,
     error,
     at,
+    asked,
     update: (next: AccessState) => {
       seq.current++;
       set(next);

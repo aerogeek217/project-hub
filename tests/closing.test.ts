@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { reads } from "../packages/contracts/clients";
-import { masked } from "../packages/core/closing";
+import { closingHandoff, masked } from "../packages/core/closing";
 import { at, bench, iso, type Reply, setClock, uuid } from "./timed";
 
 /* What a work session leaves behind, worked out from its history (PH-9). */
@@ -585,4 +585,19 @@ test("long texts are cut after secrets are hidden, wherever they stand (PH-9)", 
     waits: [{ question: "Keep [hidden]?" }],
   });
   b.store.close();
+});
+
+test("a review's parts are read from its note once, however it is written (PH-9)", async () => {
+  const { p, ask, issue, start, assign, get, write } = await bench();
+  const id = issue("Parser");
+  const session = start(60);
+  assign(id, session);
+  ask(p, "Builder/one", "claim", { id });
+  const words = "\nEvidence · a\nVerification · b".repeat(400);
+  write(p, { type: "review", id, note: `Done${words}` }, "Builder/one");
+  write(p, { type: "session", action: { type: "finish", id: session } });
+  const before = performance.now();
+  for (let n = 0; n < 200; n++) closingHandoff({ ...get(p), id: `${p}${n}` }, session, new Date());
+  // A hundredth of a second each at most, where the old pattern took over a tenth.
+  expect(performance.now() - before).toBeLessThan(2000);
 });

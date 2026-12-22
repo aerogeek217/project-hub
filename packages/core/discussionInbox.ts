@@ -193,13 +193,11 @@ function noticesIn(
   const project = reader.kind === "Agent" && reader.project;
   const invited = project
     ? sharedWith(d)
-        .filter((s) => s.project === project)
+        .filter((s) => s.project === project && (!s.name || fold(s.name) === fold(reader.name)))
         .at(-1)
     : undefined;
   if (invited && !muted && !questioned && wroteLast < invited.revision) {
-    const read = [...d.messages, ...d.resolutions].some(
-      ({ id }) => (given.get(id) ?? 0) >= invited.revision,
-    );
+    const read = [...d.messages, ...d.resolutions].some(({ id }) => given.has(id));
     if (!read) add("shared", invited.id, { by: invited.by, at: invited.at });
   }
   return out;

@@ -177,3 +177,6 @@ const morning: Step[] = [
   [40, { type: "close", id: id(5) }],
 ];
 export const running = () => written(morning);
+/** The same with one more report, ten minutes on. */
+export const reported = () =>
+  written([...morning, [54, { type: "progress", id: id(1), note: "No click any more" }, builder]]);

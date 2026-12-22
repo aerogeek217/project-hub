@@ -3,6 +3,7 @@ import type { Assignment, AssignmentTerms } from "../contracts/assignment";
 import type { Item, Participant, WorkEvent } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
 import { author } from "./index";
+import { ownerOf, perProject } from "./tiers";
 import { openSession, projectSessions, sessionClock } from "./workSession";
 
 /**
@@ -93,11 +94,10 @@ export function gateWords({ reason, cutoff }: TimeGate) {
  * worker. It may still say where the work stands once the gate is closed (PH-4).
  */
 export function lastHolder(p: Project, item: Item) {
-  for (let i = p.history.length - 1; i >= 0; i--) {
-    const work = p.history[i]?.work;
-    if (!work || !("item" in work) || work.item.id !== item.id) continue;
-    const { lease, stage, worker } = work.item;
+  for (const { work } of [...ownEntries(p, item.id)].reverse()) {
+    const { lease, stage, worker, assignee } = work.item;
     if (stage !== "Doing" || worker?.name !== item.worker?.name) return null;
+    if (work.type === "assign" && assignee && assignee.name !== worker?.name) return null;
     if (lease) return lease.client;
     if (work.type === "release" || work.type === "handoff") return null;
   }
@@ -105,6 +105,30 @@ export function lastHolder(p: Project, item: Item) {
 }
 
 type ItemWork = Extract<WorkEvent, { item: Item }>;
+export type ItemEntry = Project["history"][number] & { work: ItemWork };
+/**
+ * The entries that tell of each item, oldest first: its own, and those of the work
+ * under it at the time. Kept per project, so asking for one item does not read
+ * all of history.
+ */
+export const entriesOf = perProject((p): ReadonlyMap<string, readonly ItemEntry[]> => {
+  const out = new Map<string, ItemEntry[]>();
+  const parents = new Map<string, string | null>();
+  for (const entry of p.history) {
+    const { work } = entry;
+    if (!work || !("item" in work)) continue;
+    parents.set(work.item.id, work.item.parent);
+    for (let up: string | null = work.item.id; up; up = parents.get(up) ?? null) {
+      const entries = out.get(up);
+      if (entries) entries.push(entry as ItemEntry);
+      else out.set(up, [entry as ItemEntry]);
+    }
+  }
+  return out;
+});
+/** The entries of one item, without those of the work under it. */
+export const ownEntries = (p: Project, id: string) =>
+  (entriesOf(p).get(id) ?? []).filter(({ work }) => work.item.id === id);
 /** The writes that report on held work, or start or end a claim. */
 const reports = new Set(["claim", "progress", "review", "release", "handoff"]);
 
@@ -128,7 +152,6 @@ export type Stint = {
 /** Everyone who has held an item, oldest first, and how each hold ended. */
 export function stints(p: Project, id: string, now: Date): Stint[] {
   const out: Stint[] = [];
-  const parents = new Map<string, string | null>();
   type Open = Stint & { until: number; agent?: string; delivered?: boolean };
   let open: Open | undefined;
   /** The one whose claim ran out last, while nobody has claimed since. */
@@ -141,22 +164,17 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
     gone = open;
     open = undefined;
   };
-  const under = (item: Item) => {
-    for (let up = item.parent; up; up = parents.get(up) ?? null) if (up === id) return true;
-    return false;
-  };
-  for (const entry of p.history) {
+  for (const entry of entriesOf(p).get(id) ?? []) {
     const { work, at, revision } = entry;
-    if (!work || !("item" in work)) continue;
     const { item, type } = work;
-    parents.set(item.id, item.parent);
     lapse(Date.parse(at));
     const session = entry.session ?? null;
     const last = { at, type, by: author(entry) };
     if (item.id !== id) {
-      // A report on a step of the held work, by the session that holds it.
-      if (open && reports.has(type) && open.session === session && open.agent === entry.agent)
-        if (under(item)) open.last = last;
+      // A report on a step of the work, by the session that holds it or held it last.
+      const by = open ?? gone;
+      if (by && reports.has(type) && by.session === session && by.agent === entry.agent)
+        by.last = last;
       continue;
     }
     if (type === "claim" && item.lease) {
@@ -215,8 +233,8 @@ function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
 }
 /**
  * The assignment an `assign` leaves on an item, or null when it takes one away.
- * `held` says whether somebody has a live claim, and `did` whether the caller's
- * own session has held the item: it goes by session, as workers share names.
+ * `held` says whether somebody has a live claim on it or on a step of it. Whether
+ * the caller has worked on it goes by session, as workers share names.
  */
 export function nextAssignment(
   p: Project,
@@ -269,11 +287,25 @@ export function nextAssignment(
 }
 /** Whether a client has held an item at any time since an instant. */
 function heldBy(p: Project, id: string, client: string, since: string) {
-  return p.history.some(({ work }) => {
-    if (!work || !("item" in work) || work.item.id !== id) return false;
+  return ownEntries(p, id).some(({ work }, i, all) => {
     const { lease } = work.item;
-    return lease?.client === client && Date.parse(lease.until) > Date.parse(since);
+    if (lease?.client !== client) return false;
+    // A claim counts for as long as it stood: the next entry says how it went on.
+    const next = all[i + 1];
+    const until = Math.min(
+      Date.parse(lease.until),
+      next ? Date.parse(next.at) : Number.POSITIVE_INFINITY,
+    );
+    return until > Date.parse(since);
   });
+}
+/**
+ * The work above an agent's step whose time has not started: the step can't start
+ * before it, or that time would never run (PH-4).
+ */
+export function unstarted(item: Item, items: Map<string, Item>, tasks: ReadonlySet<string>) {
+  const above = ownerOf(item, items, tasks);
+  return above.assignment && !above.assignment.started ? above : null;
 }
 /** The first claim starts the assignment's time. The gate has let it through, so its session is open. */
 export const startAssignment = (a: Assignment, now: Date): Assignment =>

@@ -400,3 +400,88 @@ test("a finish time is read on the clock of the session's zone (PH-5)", () => {
   expect(instantAt("", zone)).toBeNull();
   expect(instantAt("soon", zone)).toBeNull();
 });
+
+test("work held when the session began stays on the board and in the handoff (PH-5, PH-9)", async () => {
+  const b = await bench();
+  const { p, ask, issue, start, get, write } = b;
+  const { words } = reader(b);
+  const id = issue("Parser");
+  const earlier = issue("Long gone");
+  ask(p, "Builder/one", "claim", { id: earlier });
+  at(40);
+  ask(p, "Builder/one", "claim", { id });
+  at(50);
+  const session = start(120);
+  expect(words(id)?.[0]).toBe("working");
+  at(71);
+  expect(words(id)).toEqual([
+    "lapsed",
+    expect.stringContaining("open: The claim of Builder ran out"),
+  ]);
+  // One that had run out before is no part of it.
+  expect(words(earlier)).toBeNull();
+  write(p, { type: "session", action: { type: "finish", id: session } });
+  const { rows } = closingHandoff(get(p), session, new Date()) ?? { rows: [] };
+  expect(rows.map((r) => [r.item.id, r.outcome])).toEqual([[id, "unconfirmed"]]);
+});
+
+test("delivered and sent back are told with their own times (PH-5)", async () => {
+  const b = await bench();
+  const { p, ask, issue, start, assign, write } = b;
+  const { words } = reader(b);
+  const id = issue("Parser");
+  assign(id, start(240));
+  ask(p, "Builder/one", "claim", { id });
+  at(10);
+  ask(p, "Builder/one", "review", { id, ...report });
+  at(25);
+  ask(p, "Builder/one", "release", { id, note: "Done here" });
+  expect(words(id)).toContain("Delivered 14:10 by Builder");
+  // Held work waits on nobody, so it asks nothing of the owner.
+  write(p, { type: "hold", id, reason: "After the release" });
+  expect(words(id)?.join()).not.toMatch(/wait:|Waiting on/);
+  write(p, { type: "unhold", id });
+  expect(words(id)?.join()).toMatch(/wait: /);
+  at(100);
+  write(p, { type: "return", id, note: "One case is missing" });
+  expect(words(id)).toContain("Sent back 15:40 for corrections");
+});
+
+test("what the owner put away is no work of the session (PH-5, PH-9)", async () => {
+  const b = await bench();
+  const { p, ask, issue, start, assign, get, write, seen } = b;
+  const { words } = reader(b);
+  const [id, next, main] = [issue("Parser"), issue("Follow-up"), issue("Main")];
+  const session = start(60);
+  assign(id, session);
+  assign(main, session, { followUp: next });
+  const waits = () =>
+    ask(p, "Lead/one", "feed", { waiting: true }).events.map((e: { id: string }) => e.id);
+  expect(waits()).toContain(id);
+  write(p, { type: "dismiss", id });
+  write(p, { type: "dismiss", id: next });
+  expect(words(id)).toBeNull();
+  expect(waits()).not.toContain(id);
+  expect(seen(main).followUp.ready).toBe(false);
+  write(p, { type: "session", action: { type: "finish", id: session } });
+  const handoff = closingHandoff(get(p), session, new Date());
+  expect(handoff?.next.map((i) => i.id)).toEqual([main]);
+});
+
+test("reports on a step count as word from the worker, also once the claim above ran out (PH-3)", async () => {
+  const b = await bench();
+  const { p, ask, issue, start, assign, seen } = b;
+  const { words } = reader(b);
+  const id = issue("Parser", { resources: [] });
+  assign(id, start(240), { checkpoint: 25 });
+  ask(p, "Builder/one", "claim", { id });
+  const step = ask(p, "Builder/one", "task", { parent: id, title: "Parse" }).id as string;
+  ask(p, "Builder/one", "claim", { id: step });
+  for (const minutes of [20, 40]) {
+    at(minutes);
+    ask(p, "Builder/one", "progress", { id: step, note: "Going on" });
+  }
+  at(45);
+  expect(words(id)?.join()).toContain("no word since 14:40");
+  expect(seen(id).checkpoint).toMatchObject({ overdue: false });
+});

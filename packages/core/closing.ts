@@ -3,7 +3,7 @@ import type { Assignment } from "../contracts/assignment";
 import type { Concern } from "../contracts/requests";
 import type { Item, WorkEvent } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
-import { assignmentClock, type Stint, stints } from "./assignments";
+import { assignmentClock, entriesOf, type Stint, stints } from "./assignments";
 import { author, clip } from "./index";
 import { type Request, requests } from "./requests";
 import { agentTasks } from "./tiers";
@@ -110,7 +110,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
   type Seen = {
     item: Item;
     assignment: Assignment | null;
-    /** Somebody worked on it during the session. */
+    /** Somebody held it when the session began, or worked on it since. */
     worked: boolean;
     delivered: Closing["delivered"];
     accepted: Entry | null;
@@ -123,19 +123,10 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
   };
   const seen = new Map<string, Seen>();
   const filed = new Set<string>();
-  /** The entries that tell who held an item: its own, and those of the steps under it. */
-  const told = new Map<string, Project["history"]>();
-  const parents = new Map<string, string | null>();
   for (const entry of p.history) {
     const { work, revision, at } = entry;
     if (!work || !("item" in work)) continue;
     const { item, type } = work;
-    parents.set(item.id, item.parent);
-    for (let up: string | null = item.id; up; up = parents.get(up) ?? null) {
-      const entries = told.get(up);
-      if (entries) entries.push(entry);
-      else told.set(up, [entry]);
-    }
     if (tasks.has(item.id)) continue;
     const time = Date.parse(at);
     // A finish is an entry, so what follows it is late whatever the clock says.
@@ -166,6 +157,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
     now.item = item;
     now.assignment = item.assignment?.session === id ? item.assignment : null;
     if (during && reports.has(type)) now.worked = true;
+    else if (time < start) now.worked = !!item.lease && Date.parse(item.lease.until) > start;
     now.last = mark;
     if (late) now.late.push(mark);
     if (type === "review" || (item.stage === "Review" && before?.stage !== "Review")) {
@@ -198,7 +190,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
     const then = {
       ...p,
       id: `${p.id}/${item.id}`,
-      history: [...times, ...(told.get(item.id) ?? [])].filter((e) => e.revision < cut),
+      history: [...times, ...(entriesOf(p).get(item.id) ?? [])].filter((e) => e.revision < cut),
     };
     const untouched = assignment && !assignment.started;
     const worker = untouched ? null : (stints(then, item.id, now).at(-1) ?? null);
@@ -213,7 +205,14 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
       worker,
       owed: clock ? owedBy(clock, worker) : null,
       ...row,
-      waits: asked.filter((r) => r.on === item.id && !r.resolution && r.revision < cut),
+      // A check on held work waits for the hold, not for whoever checks.
+      waits: asked.filter(
+        (r) =>
+          r.on === item.id &&
+          !r.resolution &&
+          r.revision < cut &&
+          (r.kind === "decide" || !items.get(item.id)?.hold),
+      ),
       recheck: recheck(item, items),
     });
   }
@@ -237,17 +236,26 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
 const textLimit = 1000;
 /** The evidence, checks and remainder of a review: from its check, or from the note `review` writes. */
 function reported(work: Extract<WorkEvent, { item: Item }>): Reported {
-  const [, evidence, checks, remaining] =
-    /\nEvidence · ([\s\S]*?)\nVerification · ([\s\S]*?)\nRemaining · ([\s\S]*)$/.exec(
-      work.note ?? "",
-    ) ?? [];
-  const given = work.raise?.verify ?? { evidence, checks, remaining };
+  const given = work.raise?.verify ?? inNote(work.note ?? "");
   return Object.fromEntries(
     (["evidence", "checks", "remaining"] as const).flatMap((part) => {
       const text = given[part];
       return text ? [[part, clip(masked(text), textLimit)]] : [];
     }),
   );
+}
+function inNote(note: string): Reported {
+  const parts: string[] = [];
+  let rest = note;
+  // One search each, so a long note with the words in it many times costs no more.
+  for (const word of ["\nEvidence · ", "\nVerification · ", "\nRemaining · "]) {
+    const at = rest.indexOf(word);
+    if (at < 0) return {};
+    parts.push(rest.slice(0, at));
+    rest = rest.slice(at + word.length);
+  }
+  const [, evidence, checks] = parts;
+  return { evidence, checks, remaining: rest };
 }
 /** Whether an entry after the session takes its work up again, so that it is no longer the session's. */
 function takenUp(work: Extract<WorkEvent, { item: Item }>, before: Item | undefined) {
@@ -291,7 +299,8 @@ function nextSteps(rows: Closing[], items: Map<string, Item>) {
   for (const { assignment } of rows) if (assignment?.followUp) ids.add(assignment.followUp);
   return [...ids].flatMap((id) => {
     const item = items.get(id);
-    return item && (item.stage === "To do" || item.stage === "Doing") ? [item] : [];
+    const open = item?.stage === "To do" || item?.stage === "Doing";
+    return item && open && item.suggestion !== "dismissed" ? [item] : [];
   });
 }
 

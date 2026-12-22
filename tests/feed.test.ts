@@ -8,6 +8,7 @@ import type { Project } from "../packages/contracts";
 import { reads } from "../packages/contracts/clients";
 import { dispatch } from "../packages/core/clients";
 import { feedEvents } from "../packages/core/feed";
+import { requests } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
@@ -581,4 +582,62 @@ test("a v27 catalog upgrades after a backup, and acknowledgements are kept (PH-7
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("what the owner decides about a requirement is news, and a proposal waits on them (PH-7, B62)", async () => {
+  const { store, add, act, ask, get } = await bench();
+  const p = add("Feed", "FD");
+  const need = act(p, {
+    type: "requirement",
+    fields: { title: "Audio plays without gaps", criteria: [{ text: "An hour without a gap" }] },
+  });
+  const id = act(p, { type: "create", fields: { kind: "Issue", title: "Buffer" }, cites: [need] });
+  act(p, { type: "claim", id, worker: { kind: "Agent", name: "Builder" } }, "Builder");
+  act(p, { type: "review", id, note: "Done" }, "Builder");
+  const { cursor } = ask(p, "feed") as Feed;
+  const [check] = [...requests(get(p)).keys()];
+  act(p, {
+    type: "verify",
+    requests: [check],
+    requirements: [{ id: need, wording: 2, met: false, unmet: [1] }],
+    note: "It stops after ten minutes",
+  });
+  const since = (more: object = {}) =>
+    (ask(p, "feed", { after: cursor, ...more }) as Feed).events as unknown as Record<
+      string,
+      unknown
+    >[];
+  expect(since().find((e) => e.type === "requirement")).toMatchObject({
+    kind: "decision",
+    act: "fail",
+    id: need,
+    key: "FD-R1",
+    title: "Audio plays without gaps",
+    unmet: [1],
+    note: "It stops after ten minutes",
+    to: null,
+    state: "info",
+  });
+  // A proposal waits on the owner until it is settled, and can be dealt with.
+  const proposed = ask(p, "propose", {
+    expectedRevision: get(p).revision,
+    title: "It says why it stopped",
+    why: "The owner asked twice",
+  });
+  expect(proposed).toMatchObject({ ok: true });
+  const [waits] = since({ waiting: true });
+  expect(waits).toMatchObject({ type: "requirement", act: "propose", to: "owner" });
+  expect(ask(p, "acknowledge", { id: waits?.id, event: waits?.event })).toMatchObject({
+    ok: true,
+    key: "FD-R2",
+    acknowledged: { by: "Coordinator" },
+  });
+  expect(since({ waiting: true })).toEqual([]);
+  const proposal = waits?.event;
+  act(p, { type: "settle", id: waits?.id, proposal, outcome: "accept", read: proposal });
+  expect(since().find((e) => e.event === waits?.event)).toMatchObject({
+    state: "settled",
+    settled: { type: "settle", by: "Owner" },
+  });
+  store.close();
 });

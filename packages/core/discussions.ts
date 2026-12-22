@@ -178,7 +178,8 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
           answer: e.answer ?? false,
           acknowledged: [],
         });
-        if (e.answer) d.answered = true;
+        // What was put to the owner is answered by the owner, whoever else replies.
+        if (e.answer && (d.to?.kind !== "Owner" || e.by.kind === "Owner")) d.answered = true;
         break;
       case "acknowledge":
         d.messages.find((m) => m.id === e.message)?.acknowledged.push(e.by);
@@ -353,6 +354,8 @@ export function nextEntry(
     case "resolve": {
       const { seen, ...outcome } = a;
       if (!asks) throw new DiscussionError("invalid");
+      // An outcome that was not shared: say that there is one, and not whose it is.
+      if (whole.resolution && !d.resolution) throw new DiscussionError("resolved");
       authorize(whole, by);
       if (a.answer && !d.messages.some((m) => m.id === a.answer && m.id !== d.id))
         throw new DiscussionError("invalid");
@@ -369,22 +372,30 @@ export function nextEntry(
       if (!d.resolutions.some((r) => r.id === a.resolution)) throw new DiscussionError("invalid");
       if (d.resolution?.id !== a.resolution) throw new DiscussionError("changed");
       authorize(whole, by);
+      // It could not be resolved again, by anyone.
+      if (whole.resolutions.length >= discussionLimits.resolutions)
+        throw new DiscussionError("full");
       return { ...entry, ...said };
     }
     case "link":
       if (!write.items.has(a.item) || d.items.some((i) => i.id === a.item))
         throw new DiscussionError("invalid");
-      if (whole.items.length >= discussionLimits.items) throw new DiscussionError("full");
+      // Each project has room for its own, which are all it can see.
+      if (d.items.length >= discussionLimits.items) throw new DiscussionError("full");
       return { ...entry, ...a, ...(guest ? { project: guest } : {}) };
     case "followUp":
-      if (whole.items.length >= discussionLimits.items) throw new DiscussionError("full");
+      if (d.items.length >= discussionLimits.items) throw new DiscussionError("full");
       return { ...entry, type: "followUp", item: id, ...(guest ? { project: guest } : {}) };
-    case "share":
+    case "share": {
+      const { seen, ...shared } = a;
       // Only its own project shares it. A guest cannot pass it on.
       if (guest || !write.others?.(a.guest.project)) throw new DiscussionError("invalid");
       if (a.from && !d.messages.some((m) => m.id === a.from)) throw new DiscussionError("invalid");
       if (d.shares.length >= discussionLimits.shares) throw new DiscussionError("full");
-      return { ...entry, ...a };
+      // What was written meanwhile would be shared too. From now on, none of it is.
+      if (a.from && seen !== d.revision) throw new DiscussionError("changed");
+      return { ...entry, ...shared };
+    }
     case "unshare":
       if (guest || !sharedWith(d).some((s) => s.id === a.share))
         throw new DiscussionError("invalid");

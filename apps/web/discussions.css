@@ -27,6 +27,8 @@
 .discussion-mine [data-tone=wait]{color:#7a4600;font-weight:650}
 .discussion-thread .discussion-watch{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#324942;margin-left:auto}
 .discussion-watch select{width:auto}
+.discussion-since{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:#e7eef6;color:#27496d;font-size:12.5px}
+.discussion-since .text-link{display:inline}
 .discussion-said{display:block;font-size:12.5px;color:#324942}
 .discussion-thread section{padding:0;margin:14px 0;border:0}
 .discussion-shared{margin:8px 0;padding:8px 10px;border-radius:8px;background:#eef3f6;color:#2b4053;font-size:12.5px}

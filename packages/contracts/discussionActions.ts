@@ -1,15 +1,23 @@
 import { z } from "zod";
-import { agentNamed, line, prose } from "./requests";
+import { agentNamed, drawsNothing, hiddenText, line, visible } from "./requests";
 
 /**
  * What can be written in a discussion (PH-12, ADR 0052). Apart from what is
  * stored, so the agents' tools can use it without the project's contract (PH-13).
  */
 
-const id = z.uuid();
+/** An ID made here, kept in lower case, as links and events have it, however it was sent. */
+export const madeId = z.uuid().toLowerCase();
+const id = madeId;
+const subjectLimit = 160;
+/** One line that shows something. */
+const subject = line(subjectLimit).refine(
+  (text) => !drawsNothing(text) && !/[\p{Zl}\p{Zp}]/u.test(text),
+  hiddenText,
+);
 
 export const discussionLimits = {
-  subject: 160,
+  subject: subjectLimit,
   body: 8000,
   outcome: 4000,
   /** Messages in one discussion, the opening one included. */
@@ -40,14 +48,14 @@ const known = z.enum(["project", "shared"]).optional();
 export const open = {
   type: z.literal("start"),
   kind: z.enum(discussionKinds),
-  subject: line(discussionLimits.subject),
-  body: prose(discussionLimits.body),
+  subject,
+  body: visible(discussionLimits.body),
   to: addressee.nullable(),
   audience,
 };
 export const reply = {
   type: z.literal("reply"),
-  body: prose(discussionLimits.body),
+  body: visible(discussionLimits.body),
   /** The reply answers the question. It is still for someone to resolve. */
   answer: z.literal(true).optional(),
 };
@@ -56,8 +64,8 @@ export const acknowledge = { type: z.literal("acknowledge"), message: id };
 export const resolve = {
   type: z.literal("resolve"),
   /** The answer or the decision, in full. */
-  text: prose(discussionLimits.outcome),
-  rationale: prose(discussionLimits.outcome),
+  text: visible(discussionLimits.outcome),
+  rationale: visible(discussionLimits.outcome),
   /** The reply it adopts. */
   answer: id.optional(),
   /** The standing resolution it replaces, which stays on record. */
@@ -66,9 +74,10 @@ export const resolve = {
 export const reopen = {
   type: z.literal("reopen"),
   resolution: id,
-  reason: prose(discussionLimits.outcome),
+  reason: visible(discussionLimits.outcome),
 };
-export const link = { type: z.literal("link"), item: id };
+/** An item keeps its ID as it is. */
+export const link = { type: z.literal("link"), item: z.uuid() };
 /** Lets another project read and answer this one discussion (PH-14, ADR 0060). */
 export const share = {
   type: z.literal("share"),
@@ -90,6 +99,7 @@ export const discussionWrites = [
   /** `seen` is the discussion's revision the writer read, so no resolution misses a reply. */
   z.strictObject({ ...resolve, seen: z.int().positive() }),
   z.strictObject({ ...reopen, audience: known }),
-  z.strictObject(share),
+  /** Here `seen` keeps a message the writer has not read from being shared with the rest. */
+  z.strictObject({ ...share, seen: z.int().positive() }),
   z.strictObject(unshare),
 ] as const;

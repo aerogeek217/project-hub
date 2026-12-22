@@ -330,3 +330,82 @@ test("work accepted later updates the handoff, on a narrow window (PH-9)", async
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(wide).toBeLessThanOrEqual(0);
 });
+
+test("Back from an item returns to it in the closing handoff (PH-9)", async ({ page }) => {
+  await open(page, (await fixture()).ended(), 200);
+  const panel = view(page).getByRole("region", { name: "Last work session" });
+  await panel.getByRole("button", { name: "Show closing handoff" }).click();
+  const item = panel
+    .getByRole("region", { name: "Delivered, not checked yet" })
+    .getByRole("button", { name: /Filter sweep/ });
+  await item.click();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(item).toBeFocused();
+});
+
+test("a session that is being set up keeps what was typed, and a pause leaves the other form (PH-5)", async ({
+  page,
+}) => {
+  await open(page, (await fixture()).quiet(), 5);
+  await view(page).getByRole("button", { name: "Start a work session" }).click();
+  const form = view(page).getByRole("form", { name: "Start a work session" });
+  await form.getByLabel(/Objectives/).fill("Ship\tthe filter");
+  await form.getByLabel("Hours").fill("2");
+  await page.getByRole("link", { name: "Now" }).first().click();
+  await page
+    .getByRole("region", { name: "Projects" })
+    .getByRole("button", { name: "Pocket Synth", exact: true })
+    .click();
+  await view(page).getByRole("button", { name: "Start a work session" }).click();
+  await expect(form.getByLabel("Hours")).toHaveValue("2");
+  // A tab in a pasted line is a space.
+  await form.getByRole("button", { name: "Start now" }).click();
+  const panel = panelOf(page);
+  await expect(panel.getByRole("list", { name: "Objectives" })).toHaveText("Ship the filter");
+  await panel.getByRole("button", { name: "Extend the work session" }).click();
+  const more = panel.getByRole("form", { name: "Extend the work session" });
+  await more.getByLabel("Minutes").fill("20");
+  await panel.getByRole("button", { name: "Pause the work session" }).click();
+  await expect(panel).toContainText("Paused. The time goes on.");
+  await expect(more.getByLabel("Minutes")).toHaveValue("20");
+});
+
+test("an item's detail follows its session while agents write (PH-5)", async ({ page }) => {
+  const { module: prefs } = await runnerImport<typeof import("../packages/contracts/preferences")>(
+    fileURLToPath(new URL("../packages/contracts/preferences.ts", import.meta.url)),
+  );
+  const { running, reported } = await fixture();
+  await page.addInitScript(
+    ({ prefs, first, next }) => {
+      const hub = window as unknown as { changes: number };
+      hub.changes = 0;
+      Object.assign(window, {
+        portfolio: {
+          list: async () => ({ version: 2, projects: [hub.changes ? next : first] }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          checkLocations: async () => ({}),
+          usage: async () => 0,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          inbox: async () => ({ state: { pending: [] } }),
+          access: async () => ({ grants: [], events: [], changes: hub.changes }),
+        },
+      });
+    },
+    { prefs: prefs.defaults(), first: running(), next: reported() },
+  );
+  await open(page, running(), 44.5);
+  await panelOf(page)
+    .getByRole("button", { name: /Filter sweep/ })
+    .click();
+  const about = view(page).getByRole("region", { name: /In the work session/ });
+  await expect(about).toContainText("Last report 09:25");
+  await page.evaluate(() => {
+    (window as unknown as { changes: number }).changes = 1;
+  });
+  // The page itself isn't read again while an item is open, and the claim it knows has run out.
+  await page.clock.runFor(12 * 60_000);
+  await expect(about).toContainText("Last report 09:54");
+  await expect(about).not.toContainText("ran out");
+});

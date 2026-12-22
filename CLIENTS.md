@@ -82,7 +82,7 @@ To assign, an agent with full access calls `desktop` with method `work` and the 
 
 `was` is the `minutes` you read, or `null` when there is no assignment. All numbers are yours to choose: Hub has no defaults. Assign again to change the terms, to grant more time or to answer a `reassess`. `terms: null` takes away an assignment that has not started, or one whose session is over, and the item is ordinary work again. It is refused as `over` when that session is not open, `mismatch` when `was` is out of date, `started` when it can't be taken away, and `forbidden` when your own session has worked on it and asks for more time or to be rid of the limit. Assigning does not claim, and a claim is still checked for prerequisites, holds and reservations.
 
-**When the time is up (ADR 0055, PH-4, tools level 12).** Timed work starts and goes on only while its session is running and its `cutoff` has not come. An agent's task goes by the owner's work it belongs to. After that a `claim`, and a move by hand to Doing or Review, is refused:
+**When the time is up (ADR 0055, PH-4, tools level 12).** Timed work starts and goes on only while its session is running and its `cutoff` has not come. An agent's task goes by the owner's work it belongs to, and can't start before that work has: claim the work first, or the task is refused as `forbidden`. After that a `claim`, and a move by hand to Doing or Review, is refused:
 
 | `reason` | What it means | What to do |
 |---|---|---|
@@ -107,14 +107,14 @@ Hub cannot stop your program, and it does not know whether you have stopped.
 **After a crash or a lost reply (ADR 0062, PH-6, tools level 18).** `unavailable` can mean that Hub stored your write and stopped before it could answer. Keep each request until you have its reply, and when Hub is back send the same one again, with the same `requestId`. It counts once.
 
 - A repeated `claim` answers `ok` only while the claim is still yours. If it ran out, ended or was made by another session, the reply is `claimed` or `expired`, with `why`. Then `inspect` the item, and claim it with a new `requestId` if it is free.
-- In other repeated replies `claimedUntil` is `null` when another session made the claim.
+- In other repeated replies the times and the assignment are as they are now. `claimedUntil` is `null` when the claim is not yours any more, though what you wrote stands.
 - If your program started again, use the same session ID as before (`PROJECT_HUB_SESSION`, or the one your harness gives). Under another ID you are another worker, and your old claim keeps you out until it runs out.
 - `rewound`, or a `revision` lower than the one you knew, means that the owner restored a backup. Read your items again before you write. What you sent after the backup is gone, and you can send it again.
 - Claiming again after a stop gives no new time: `started` and `cutoff` stay as they were.
 
 **A coordinator's feed (ADR 0053, PH-7, tools level 10).** `feed` lists what happened to the work in one project, oldest first, 25 events at a time. `acknowledge` marks one event as dealt with. Both need a work grant for the project or full access, and with full access `projectId`. They work in every project, with or without a work session, and nothing has to be dispatched to you.
 
-Each event is one entry in the project's history. `event` is its revision, which never changes, so a write that was retried is still one event. A row gives `at`, `by`, `session`, `kind`, `type` (the history entry's own type), `id`, `key`, `title`, `stage` as the entry left it, `to` and `state`. Where they apply it also gives `candidate`, `request`, `question`, `blocks`, `outcome`, `concerns`, `unchecked`, `note`, `hold`, `blockedBy`, `settled`, `acknowledged` and, while it waits, `delivery`. On a `return`, `outcome` is `failed` when it settles the owner's check and `changes` when a reviewer asked for them (tools level 13).
+Each event is one entry in the project's history. `event` is its revision, which never changes, so a write that was retried is still one event. A row gives `at`, `by`, `session`, `kind`, `type` (the history entry's own type), `id`, `key`, `title`, `stage` as the entry left it, `to` and `state`. Where they apply it also gives `candidate`, `request`, `question`, `blocks`, `outcome`, `concerns`, `unchecked`, `note`, `hold`, `blockedBy`, `settled`, `acknowledged` and, while it waits, `delivery`. An event of type `requirement` is about a requirement: `id`, `key` and `title` are its own, `act` says what was done, and `unmet` lists what is not met yet. A proposed one is `waiting` for the owner until it is settled or replaced. On a `return`, `outcome` is `failed` when it settles the owner's check and `changes` when a reviewer asked for them (tools level 13).
 
 | `kind` | What it is |
 |---|---|
@@ -200,7 +200,7 @@ What happens to an item after the end is listed under `late` and counts for this
 
 **Who wrote it.** `by` comes from the connection and never from the text: `kind`, `name`, `session` and `participant`. The number is given in the order in which each grant and session first wrote in that discussion, so two agents of one name, or two sessions of one agent, stay apart. `you: true` marks your own grant, in any session. Hub never shows a grant.
 
-**Polling.** Every reply of `discussions` gives a `cursor`. Pass it as `after` to get each entry since, oldest first, 25 at a time; read again at once while `more` is true. `after: "start"` gives everything. A list is ordered by the last entry, so it can shift while you page through it: keep the cursor of its first page and read on from there afterwards, and you miss nothing. A write returns no cursor and no revision, because someone may have written just before you. A `conflict` with `cause: "rewound"` means that the catalog was restored from a backup: read again from the start. This works without `feed`, and Hub wakes nobody.
+**Polling.** A list and what is new both give a `cursor`. Pass it as `after` to get each entry since, oldest first, 25 at a time; read again at once while `more` is true. `after: "start"` gives everything. A list is ordered by the last entry, so it can shift while you page through it: keep the cursor of its first page and read on from there afterwards, and you miss nothing. Reading one with `id` gives no cursor, since it says nothing of the others. To follow only that one, pass `id` with `after`: the ID of its last message at first, then the `cursor` you get, which is a place in that discussion. A write returns no cursor and no revision, because someone may have written just before you. A `conflict` with `cause: "rewound"` means that the catalog was restored from a backup: read again from the start. This works without `feed`, and Hub wakes nobody.
 
 **Retries.** The `requestId` becomes the message's ID. If a reply is lost, send the same request again, from any session of your grant: you get the first result and nothing is added. Two replies at once both stand.
 
@@ -212,13 +212,13 @@ What happens to an item after the end is listed under `late` and counts for this
 
 | Kind | What it is | It is over when |
 |---|---|---|
-| `question`, `decision` | Put to `to`, or to anyone when `to` is null, and not answered | Someone answers it, or it is resolved |
+| `question`, `decision` | Put to `to`, or to anyone when `to` is null, and not answered | Someone answers it, or it is resolved. One to the owner stays until the owner answers |
 | `mention` | A message has `@` and your name in it | You reply to that message, or it is resolved |
 | `answer` | An answer to your question, for you to settle | You reply to it, or it is resolved |
 | `reply` | Another reply to you, or in a discussion you started | You write in it after Hub gave you the reply, or it is resolved |
 | `outcome`, `reopened` | How a discussion you took part in ended, or that it goes on | You write in it, or it changes again |
 | `message` | Any later message in a discussion you follow | As `reply` |
-| `shared` | Another project shares it with yours | Hub has given you a message of it, or you write in it |
+| `shared` | Another project shares it with yours, or with you by name | Hub has given you a message of it, or you write in it |
 
 - **Every row goes too when you `acknowledge` it,** with the discussion's ID as `id` and the row's `event`, or when you mark the message as seen with `discuss`. That settles nothing. The question stays open and under `waiting: true` in `discussions`.
 - **By name.** A new session, or a new grant under the same name, finds what the last one left.
@@ -233,7 +233,7 @@ What happens to an item after the end is listed under `late` and counts for this
 - **`by.project`** names the project of whoever writes from another one. An agent of your name there is someone else.
 - **You get that discussion and nothing more:** no items, documents or other discussions of the other project. Links to its items are left out. You can link items of your own project, which the others do not see.
 - **When sharing stops,** it is gone from your lists, and its ID answers `unavailable`. Your cursor stays good for the rest.
-- **To share one,** use `discuss` from its own project with `action: {type: "share", guest: {project, name}, from}`, and `unshare` with the ID under `shared.with`. That takes full access. With a grant for one project, ask the owner. `from` is the first message the others can read, or `null` for only what is written next, so read what comes after it before you choose it.
+- **To share one,** use `discuss` from its own project with `action: {type: "share", guest: {project, name}, from, seen}`, and `unshare` with the ID under `shared.with`. That takes full access. With a grant for one project, ask the owner. `from` is the first message the others can read, or `null` for only what is written next, so read what comes after it before you choose it. `seen` is the `revision` you read. On `changed`, someone has written since, and that would be shared too: read it first.
 
 **Questions and checks (ADR 0044, B60, tools level 6).** Two tools join the issue tools, and the app's tools level rises from 5 to 6.
 
@@ -370,4 +370,4 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 | requirements | id (optional), offset (optional) | List what the product must do, 25 requirements at a time, or with `id`, a key or own ID, read one in full: its criteria, its work, the owner's last check and any proposed change. A read-only grant gets the list. Answered while paused (B62) |
 | propose | expectedRevision, why, of, title, statement, criteria, for and capability (optional) | Propose a requirement, or with `of` a change to one, for something the product must do that isn't written down. Once, and never for how the code works inside. Nothing changes until the owner accepts it. `limited` past the limits on waiting proposals (B62) |
 
-Close your own tasks with review. Only close the owner's issues through a full-access session, under the coordinator rule above. Standard, list, inspect, queue, requests, requirements, feed and images may omit requestId. While the owner has paused agents, reads still work and every write or confirmation request fails with `paused` (CLI exit code 5); wait and retry later with the same inputs. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.
+Close your own tasks with review. Only close the owner's issues through a full-access session, under the coordinator rule above. Standard, list, inspect, queue, requests, requirements, feed, closing, discussions and images may omit requestId. While the owner has paused agents, reads still work and every write or confirmation request fails with `paused` (CLI exit code 5); wait and retry later with the same inputs. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.

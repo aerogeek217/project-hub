@@ -66,8 +66,13 @@ async function hub(path?: string) {
     }).discussion as string;
   const reply = (projectId: string, who: string, id: string, body: string, more: object = {}) =>
     say(projectId, who, id, { type: "reply", to: null, body, ...more });
+  const revision = (discussion: string) =>
+    b.store.discussions(app, discussion)[0]?.at(-1)?.revision ?? 1;
   /** The owner's own write, from a project's page. */
-  const own = (projectId: string, discussion: string, action: object, item?: object) => {
+  const own = (projectId: string, discussion: string, write: object, item?: object) => {
+    // Sharing says what the owner had read, which is all of it unless a test says otherwise.
+    const seen = "type" in write && write.type === "share" ? { seen: revision(discussion) } : {};
+    const action = { ...seen, ...write };
     const command = { requestId: uuid(), projectId, discussion, action, ...(item ? { item } : {}) };
     const result = desk({ type: "write", command } as DiscussionRequest);
     return { ...result, id: command.requestId } as Reply;
@@ -435,7 +440,12 @@ test("only the owner or full access shares, and a guest cannot pass it on (PH-14
   const h = await hub();
   const { app, sys, fly, pay, ask, say, start, own, get } = h;
   const id = start();
-  const to = (project: string) => ({ type: "share", guest: { project, name: null }, from: id });
+  const to = (project: string) => ({
+    type: "share",
+    guest: { project, name: null },
+    from: id,
+    seen: 1,
+  });
   const before = [app, sys, fly, pay].map((p) => get(p).revision);
   expect(say(app, "App/one", id, to(sys))).toMatchObject({
     ok: false,
@@ -459,7 +469,7 @@ test("only the owner or full access shares, and a guest cannot pass it on (PH-14
   });
   expect(say(app, "Lead/one", id, { type: "unshare", share: open.id }, full).ok).toBe(true);
   // A grant that can only read reads it, and no more. No project moved.
-  own(app, id, to(sys));
+  own(app, id, { ...to(sys), seen: 3 });
   const reading = { write: false };
   expect(ask(sys, "Systems/one", "discussions", { id }, reading).ok).toBe(true);
   expect(say(sys, "Systems/one", id, { type: "acknowledge", message: id }, reading)).toMatchObject({
@@ -665,13 +675,14 @@ test("a restart keeps it, an export names it only where it belongs, and schema 3
     db.close();
     const store = (await bench(path)).store;
     expect(store.discussions(app)).toEqual(before);
+    const seen = store.discussions(app, id)[0]?.at(-1)?.revision;
     const wrote = discussionDesk(store)({
       type: "write",
       command: {
         requestId: uuid(),
         projectId: app,
         discussion: id,
-        action: { type: "share", guest: { project: sys, name: "Systems" }, from: id },
+        action: { type: "share", guest: { project: sys, name: "Systems" }, from: id, seen },
       },
     });
     expect(wrote.ok).toBe(true);
@@ -844,7 +855,7 @@ test("a message goes only to who can read it where they are (PH-14)", async () =
   // Nor is what the one here wrote, or was given, read by the one there.
   const unread = (project: string) =>
     ask(project, "App/y", "discussions").discussions.find((d: Reply) => d.id === id).unread;
-  expect(unread(sys)).toBe(3);
+  expect(unread(sys)).toBe(4);
   expect(unread(app)).toBe(1);
 });
 
@@ -857,4 +868,56 @@ test("a discussion is shared fifty times at most (PH-14)", async () => {
     ok: false,
     reason: "full",
   });
+});
+
+test("each project has its own room for linked work (PH-14)", async () => {
+  const { app, sys, start, own, share, get, read } = await hub();
+  const id = start();
+  share(id, sys);
+  const work = (project: string, title: string) =>
+    own(
+      project,
+      id,
+      { type: "followUp" },
+      { expectedRevision: get(project).revision, fields: { kind: "Issue", title } },
+    );
+  for (let n = 1; n <= 50; n++) expect(work(sys, `Ours ${n}`).ok).toBe(true);
+  expect(work(sys, "One more")).toMatchObject({ ok: false, reason: "full" });
+  expect(read(app, "App/one", id).discussion.items ?? []).toEqual([]);
+  expect(work(app, "Theirs").ok).toBe(true);
+});
+
+test("an invitation is for the one who is named, and once (PH-14)", async () => {
+  const { app, sys, ask, start, read, share } = await hub();
+  const id = start({ kind: "update", to: null });
+  const news = (who: string) =>
+    ask(sys, who, "feed").discussions.filter((d: Reply) => d.kind === "shared").length;
+  share(id, sys, { name: "Systems" });
+  expect(read(sys, "Systems/one", id).ok).toBe(true);
+  expect(news("Systems/one")).toBe(0);
+  // Another agent is let in: that is no news for the one who has read it.
+  share(id, sys, { name: "Tester" });
+  expect(news("Systems/one")).toBe(0);
+  expect(news("Tester/one")).toBe(1);
+  // Shared again with the same one, who still has what was read.
+  share(id, sys, { name: "Systems" });
+  expect(news("Systems/one")).toBe(0);
+  expect(read(app, "App/one", id).ok).toBe(true);
+});
+
+test("a guest is not told whose outcome stands when it was not shared (PH-14)", async () => {
+  const { app, sys, start, own, read, reply, share, say } = await hub();
+  const id = start();
+  own(app, id, { type: "resolve", text: "Knots", rationale: "We agreed", seen: 1 });
+  const later = reply(app, "App/one", id, "For the others").message.id;
+  share(id, sys, { from: later });
+  const { revision } = read(sys, "Systems/one", id).discussion;
+  expect(
+    say(sys, "Systems/one", id, {
+      type: "resolve",
+      text: "Metres",
+      rationale: "Ours",
+      seen: revision,
+    }),
+  ).toMatchObject({ ok: false, reason: "resolved" });
 });

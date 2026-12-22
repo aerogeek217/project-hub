@@ -344,7 +344,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           projectId: p.id,
           requestId: crypto.randomUUID(),
           discussion: asked.discussion,
-          action: { type: "share", guest: { project: other.id, name: null }, from: null },
+          action: { type: "share", guest: { project: other.id, name: null }, from: null, seen: 1 },
         };
         expect(
           await run(write.secret, "discuss", { ...sharing, projectId: undefined }),

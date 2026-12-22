@@ -46,7 +46,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { workspace } from "../../packages/core/work";
 import { demo, discuss, load } from "./catalog";
 import { copyText } from "./copy";
-import { refusals, text, WriteForm } from "./DiscussionForm";
+import { isKept, type Refused, refusals, text, useKept, WriteForm } from "./DiscussionForm";
 import { ShareForm, Sharing } from "./DiscussionSharing";
 import { Config, Mark, Options } from "./Settings";
 import type { Navigation } from "./Shell";
@@ -95,7 +95,7 @@ function deliveryWords({ to, state, at }: MessageDelivery, title: Title) {
   if (state === "delivered") return `Given to ${who}${at ? `, ${when(at)}` : ""}`;
   return state === "queued" ? `Waits in Hub for ${who}` : `${who} has no open access`;
 }
-type Write = (command: Omit<Command, "projectId">) => Promise<string | undefined>;
+type Write = (command: Omit<Command, "projectId">) => Promise<Refused | undefined>;
 /**
  * What a project's page shows of a reply: its own discussions whole, and of those
  * shared with it only what its agents can be given (PH-14). `homes` are theirs.
@@ -118,45 +118,50 @@ function useDiscussions(project: Project, update?: (p: Project) => void, changes
   const { id, revision } = project;
   const [shownNow, setAll] = useState<Shown | null>();
   const [kept, setKept] = useState<Kept>();
-  /** Counts what was shown, so a slow read never puts back what a write has replaced. */
-  const shown = useRef(0);
+  /** The last read failed, so what is shown may be old. */
+  const [old, setOld] = useState(false);
+  /** Numbers what is asked for, so a slow read never puts back what is older than what is shown. */
+  const turn = useRef({ asked: 0, shown: 0 });
+  /** Shows a reply, unless that of something asked later is there already. */
+  const show = useCallback(
+    (result: Extract<DiscussionResult, { ok: true }>, asked: number) => {
+      if (asked < turn.current.shown) return;
+      turn.current.shown = asked;
+      setAll(shownOf(result, id));
+      setKept(result.kept);
+      setOld(false);
+    },
+    [id],
+  );
   const read = useCallback(async () => {
-    const before = shown.current;
-    let next: Shown | null = null;
-    try {
-      const result = await discuss({ type: "read", projectId: id });
-      if (result.ok) {
-        next = shownOf(result, id);
-        if (shown.current === before) setKept(result.kept);
-      }
-    } catch {
-      // Shown as unreadable, with a way to try again.
+    const asked = ++turn.current.asked;
+    const result = await discuss({ type: "read", projectId: id });
+    if (result.ok) show(result, asked);
+    else if (asked > turn.current.shown) {
+      // What was read stays, with the forms in it.
+      setAll((was) => was ?? null);
+      setOld(true);
     }
-    if (shown.current !== before) return;
-    shown.current++;
-    setAll(next);
-  }, [id]);
+  }, [id, show]);
   /** Says that the owner has one open, or follows or mutes it. Nothing is lost if it fails. */
   const tell = useCallback(
     async (what: Tell) => {
+      const asked = ++turn.current.asked;
       const result = await discuss({ projectId: id, ...what });
       if (!result.ok) throw Error(result.reason);
-      shown.current++;
-      setAll(shownOf(result, id));
-      setKept(result.kept);
+      show(result, asked);
     },
-    [id],
+    [id, show],
   );
   // Read again when the project changed or an agent has written (PH-13). What is
   // being typed stays: the forms keep their own text.
   useEffect(() => void read(), [read, revision, changes]);
   /** Writes, and says why when it was refused. */
   const write: Write = async (command) => {
+    const asked = ++turn.current.asked;
     const result = await discuss({ type: "write", command: { projectId: id, ...command } });
     if (result.ok) {
-      shown.current++;
-      setAll(shownOf(result, id));
-      setKept(result.kept);
+      show(result, asked);
       if (result.project) update?.(result.project);
       return;
     }
@@ -166,28 +171,32 @@ function useDiscussions(project: Project, update?: (p: Project) => void, changes
         result.reason === "conflict" && (await load().catch(() => [])).find((p) => p.id === id);
       if (latest) update?.(latest);
     }
-    return result.why ?? refusals[result.reason] ?? refusals.storage;
+    const { reason, why = refusals[reason] ?? refusals.storage } = result;
+    return { reason, why };
   };
   const all = shownNow === null ? null : shownNow?.all;
-  return { all, homes: shownNow?.homes, kept, read, write, tell };
+  return { all, homes: shownNow?.homes, kept, old, read, write, tell };
 }
 
 function NewDiscussion({
+  draft,
   write,
   opened,
   cancel,
 }: {
+  draft: string;
   write: Write;
   opened: (id: string) => void;
   cancel: () => void;
 }) {
-  const [to, setTo] = useState("");
+  const [to, setTo] = useKept(`${draft}:to`, "");
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return (
     <WriteForm
       label="New discussion"
       button="Start discussion"
+      draft={draft}
       cancel={cancel}
       save={async (data, requestId) => {
         const name = text(data, "name");
@@ -311,6 +320,40 @@ function Outcome({
 }
 
 type Panel = "resolve" | "reopen" | "link" | "followUp" | "share";
+/**
+ * What the owner had read when they opened a form, or was shown beside a refusal.
+ * The page reads on by itself, so a form that went by what is there when it is sent
+ * would settle over a message the owner has not seen (ADR 0052).
+ */
+export type HasRead = {
+  revision: number;
+  outcome: string | null;
+  /** Who could read what is written, by project and name (PH-14). */
+  readers: string[];
+};
+const readNow = (d: Discussion): HasRead => ({
+  revision: d.revision,
+  outcome: d.resolution?.id ?? null,
+  readers: sharedWith(d).map((s) => `${s.project}/${fold(s.name ?? "")}`),
+});
+/** What others have written since, that is there to be read. */
+function since(d: Discussion, revision: number) {
+  const theirs = (x: { revision: number; by: Discussion["by"] }) =>
+    x.revision > revision && x.by.kind !== "Owner";
+  return {
+    messages: d.messages.filter(theirs),
+    outcome: d.resolutions.some((r) => theirs(r) || (r.ended && theirs(r.ended))),
+  };
+}
+/** What a write goes by: all of it when nothing new is there to read, else what was read. */
+function goesBy(d: Discussion, read: HasRead): HasRead {
+  const { messages, outcome } = since(d, read.revision);
+  return messages.length || outcome ? read : readNow(d);
+}
+const wider: Refused = {
+  reason: "audience",
+  why: "This was shared with others while you wrote, and they will read it. See who can read it below, then send it.",
+};
 const watchWords = {
   follow: "Following: every new message counts as news for you.",
   mute: "Muted: only what is put to you or names you still counts.",
@@ -354,7 +397,19 @@ function Thread({
   openItem: (id: string) => void;
 }) {
   const prefs = useContext(Config);
-  const [panel, setPanel] = useState<Panel>();
+  const [opened, setOpened] = useKept<{ panel: Panel; at: number; read: HasRead } | undefined>(
+    `${d.id}:panel`,
+    undefined,
+  );
+  // One that was left without a word in it is closed when the owner comes back.
+  const [returned] = useState(() => !!opened && isKept(`${d.id}:${opened.panel}`));
+  const [touched, setTouched] = useState(false);
+  const form = returned || touched ? opened : undefined;
+  const panel = form?.panel;
+  const setPanel = (next: Panel | undefined) => {
+    setTouched(true);
+    setOpened(next && { panel: next, at: d.revision, read: readNow(d) });
+  };
   /** What was new when it came on screen. It stays marked while this is open. */
   const fresh = useRef(new Set<string>());
   const unseen = reader
@@ -377,7 +432,21 @@ function Thread({
     return () => window.removeEventListener("focus", seen);
   }, [pending, tell, d.id, d.revision]);
   /** The message a reply answers. Null is the opening one. */
-  const [to, setTo] = useState<Message | null>(null);
+  const [toId, setToId] = useKept<string | null>(`${d.id}:reply:to`, null);
+  const to = d.messages.find((m) => m.id === toId) ?? null;
+  const setTo = (m: Message | null) => setToId(m?.id ?? null);
+  /** Who could read the reply when it was begun. */
+  const [begun, setBegun] = useKept<HasRead | undefined>(`${d.id}:reply:read`, undefined);
+  /** What each request was first sent with, so sending it again is the same write. */
+  const sent = useRef<{ requestId: string; read: HasRead } | null>(null);
+  /** Rises when a refusal showed the owner what is new. */
+  const [caughtUp, setCaughtUp] = useState(0);
+  useEffect(() => {
+    if (!caughtUp) return;
+    if (form) setOpened({ ...form, read: readNow(d) });
+    if (begun) setBegun(readNow(d));
+  }, [caughtUp]);
+  const busy = useRef(false);
   const [said, setSaid] = useState<{ text: string; alert?: boolean }>({ text: "" });
   const root = useRef<HTMLElement>(null);
   const base = useId();
@@ -396,20 +465,60 @@ function Thread({
   useEffect(() => {
     root.current?.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
   }, [target, picked]);
-  /** Sends one action from a form, and closes its panel once saved. */
-  const send = async (
-    action: DiscussionInput,
-    requestId: string = crypto.randomUUID(),
+  /** Sends what a form says, going by what the owner had read. */
+  const submit = async (
+    make: (read: HasRead) => DiscussionInput,
+    had: HasRead,
+    requestId: string,
     item?: Command["item"],
   ) => {
+    const again = sent.current?.requestId === requestId ? sent.current : null;
+    const now = again ?? { requestId, read: goesBy(d, had) };
+    const action = make(now.read);
+    const said = action.type === "reply" || action.type === "reopen";
+    if (said && readNow(d).readers.some((who) => !had.readers.includes(who))) {
+      setCaughtUp((n) => n + 1);
+      return wider;
+    }
+    sent.current = now;
     const refused = await write({ requestId, discussion: d.id, action, ...(item ? { item } : {}) });
-    if (!refused) setPanel(undefined);
+    // Without an answer it may have been saved, so it stays as it was sent.
+    if (refused?.reason === "storage") return refused;
+    sent.current = null;
+    if (refused) setCaughtUp((n) => n + 1);
     return refused;
+  };
+  /** The same from a panel, which closes once it is saved. */
+  const send = async (
+    make: DiscussionInput | ((read: HasRead) => DiscussionInput),
+    requestId: string,
+    item?: Command["item"],
+  ) => {
+    const refused = await submit(
+      typeof make === "function" ? make : () => make,
+      form?.read ?? readNow(d),
+      requestId,
+      item,
+    );
+    if (!refused) {
+      setPanel(undefined);
+      document.getElementById(`${base}-subject`)?.focus();
+    }
+    return refused;
+  };
+  /** One click that writes, beside whatever form is open. */
+  const act = async (action: DiscussionInput, done: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    const refused = await write({ requestId: crypto.randomUUID(), discussion: d.id, action });
+    busy.current = false;
+    setSaid(refused ? { text: refused.why, alert: true } : { text: done });
   };
   const toggle = (next: Panel, label: string) => (
     <button
       type="button"
       className="soft"
+      id={`${base}-${next}`}
       aria-expanded={panel === next}
       onClick={() => setPanel(panel === next ? undefined : next)}
     >
@@ -417,7 +526,12 @@ function Thread({
     </button>
   );
   const others = [...items.values()].filter((i) => !d.items.some((x) => x.id === i.id));
-  const cancel = () => setPanel(undefined);
+  const cancel = () => {
+    if (panel) document.getElementById(`${base}-${panel}`)?.focus();
+    setPanel(undefined);
+  };
+  const fresher = form && since(d, form.at);
+  const [first] = fresher?.messages ?? [];
   return (
     <section className="discussion-thread" aria-labelledby={`${base}-subject`} ref={root}>
       <small>
@@ -474,8 +588,23 @@ function Thread({
           </label>
         )}
       </div>
+      {fresher && (first || fresher.outcome) && (
+        <p role="status" className="discussion-since">
+          Written since you opened this:{" "}
+          {first ? (
+            <button type="button" className="text-link" onClick={() => show(first.id)}>
+              #{first.number} by {who(first.by)}
+            </button>
+          ) : (
+            "the outcome changed"
+          )}
+          {fresher.messages.length > 1 && ` and ${fresher.messages.length - 1} more`}
+          {first && fresher.outcome && ", and the outcome changed"}.
+        </p>
+      )}
       {panel === "share" && (
         <ShareForm
+          draft={`${d.id}:share`}
           d={d}
           projects={projects.filter((p) => p.id !== project.id)}
           cancel={cancel}
@@ -485,19 +614,20 @@ function Thread({
       {panel === "resolve" && (
         <WriteForm
           key="resolve"
+          draft={`${d.id}:resolve`}
           label={standing ? "Replace the outcome" : "Resolve"}
           button={standing ? "Replace" : "Resolve"}
           cancel={cancel}
           save={(data, requestId) =>
             send(
-              {
+              (read) => ({
                 type: "resolve",
                 text: text(data, "text"),
                 rationale: text(data, "rationale"),
                 ...(data.get("answer") ? { answer: text(data, "answer") } : {}),
-                ...(standing ? { replaces: standing.id } : {}),
-                seen: d.revision,
-              },
+                ...(read.outcome ? { replaces: read.outcome } : {}),
+                seen: read.revision,
+              }),
               requestId,
             )
           }
@@ -534,20 +664,21 @@ function Thread({
           </p>
         </WriteForm>
       )}
-      {panel === "reopen" && standing && (
+      {panel === "reopen" && (standing || form?.read.outcome) && (
         <WriteForm
           key="reopen"
+          draft={`${d.id}:reopen`}
           label="Reopen"
           button="Reopen"
           cancel={cancel}
           save={(data, requestId) =>
             send(
-              {
+              (read) => ({
                 type: "reopen",
-                resolution: standing.id,
+                resolution: read.outcome ?? "",
                 reason: text(data, "reason"),
                 ...known,
-              },
+              }),
               requestId,
             )
           }
@@ -564,6 +695,7 @@ function Thread({
       {panel === "link" && (
         <WriteForm
           key="link"
+          draft={`${d.id}:link`}
           label="Link an item"
           button="Link"
           cancel={cancel}
@@ -588,6 +720,7 @@ function Thread({
       {panel === "followUp" && (
         <WriteForm
           key="followUp"
+          draft={`${d.id}:followUp`}
           label="Create a follow-up"
           button="Create item"
           cancel={cancel}
@@ -653,7 +786,9 @@ function Thread({
                     data-nav={`discussion-item:${link.id}`}
                     onClick={() => openItem(link.id)}
                   >
-                    {keys.get(link.id)} · {item?.title}
+                    {item
+                      ? `${keys.get(link.id)} · ${item.title}`
+                      : "An item this window has not read yet"}
                   </button>
                   <small>
                     {item && <Mark rows={prefs.stages} id={item.stageId ?? item.stage} />} ·{" "}
@@ -670,14 +805,9 @@ function Thread({
         home={home}
         title={title}
         openHome={openHome}
-        stop={async (share) => {
-          const refused = await send({ type: "unshare", share: share.id });
-          setSaid(
-            refused
-              ? { text: refused, alert: true }
-              : { text: `No longer shared with ${title(share.project)}` },
-          );
-        }}
+        stop={(share) =>
+          act({ type: "unshare", share: share.id }, `No longer shared with ${title(share.project)}`)
+        }
       />
       <h3>{d.messages.length === 1 ? "1 message" : `${d.messages.length} messages`}</h3>
       <span role={said.alert ? "alert" : "status"} className="discussion-said">
@@ -734,14 +864,12 @@ function Thread({
                     <button
                       type="button"
                       className="text-link"
-                      onClick={async () => {
-                        const refused = await send({ type: "acknowledge", message: m.id });
-                        setSaid(
-                          refused
-                            ? { text: refused, alert: true }
-                            : { text: `Marked #${m.number} as seen` },
-                        );
-                      }}
+                      onClick={() =>
+                        void act(
+                          { type: "acknowledge", message: m.id },
+                          `Marked #${m.number} as seen`,
+                        )
+                      }
                     >
                       Mark as seen
                     </button>
@@ -769,19 +897,26 @@ function Thread({
       <WriteForm
         label="Reply"
         button="Post reply"
+        draft={`${d.id}:reply`}
+        typed={() => {
+          if (!begun) setBegun(readNow(d));
+        }}
         save={async (data, requestId) => {
-          const refused = await write({
-            requestId,
-            discussion: d.id,
-            action: {
+          const refused = await submit(
+            () => ({
               type: "reply",
               body: text(data, "body"),
               to: to?.id ?? null,
               ...(data.get("answer") ? { answer: true } : {}),
               ...known,
-            },
-          });
-          if (!refused) setTo(null);
+            }),
+            begun ?? readNow(d),
+            requestId,
+          );
+          if (!refused) {
+            setTo(null);
+            setBegun(undefined);
+          }
           return refused;
         }}
       >
@@ -841,7 +976,8 @@ export function DiscussionsPage({
   /** Open grants, and a count that rises with each write by an agent. */
   access?: AccessState;
 }) {
-  const { all, homes, kept, read, write, tell } = useDiscussions(project, update, access?.changes);
+  const shown = useDiscussions(project, update, access?.changes);
+  const { all, homes, kept, old, read, write, tell } = shown;
   const titles = useMemo(() => new Map(projects.map((p) => [p.id, p.title])), [projects]);
   const title: Title = (id) => titles.get(id) ?? "another project";
   const [query, setQuery] = useState("");
@@ -858,6 +994,37 @@ export function DiscussionsPage({
     if (discussion) nav.replace(next);
     else nav.go(next);
   };
+  const homeOf = (id: string) => homes?.get(id) ?? project.id;
+  const current = all?.find((d) => d.id === discussion);
+  // Worked out again only when something was written, not with each key typed in the search.
+  const names = useMemo(
+    () => namesIn(all ?? [], workspace(project).items.values()),
+    [all, project],
+  );
+  const mine = useMemo(() => {
+    const out = new Map<string, "waiting" | "info">();
+    for (const n of kept ? notices(all ?? [], owner, names, kept) : [])
+      if (out.get(n.discussion.id) !== "waiting") out.set(n.discussion.id, n.state);
+    return out;
+  }, [all, names, kept]);
+  const grants = access?.grants;
+  const delivered = useMemo(() => {
+    if (!kept || !current) return undefined;
+    const beside = { ...kept, dealt: kept.dealt.filter((k) => k.id === current.id) };
+    const reach = (name: string, projectId: string) =>
+      !!grants?.some(
+        (g) =>
+          fold(g.name) === fold(name) &&
+          (!g.scope || (g.scope.projectId === projectId && g.scope.expires > Date.now())),
+      );
+    const home = homes?.get(current.id) ?? project.id;
+    return new Map(
+      current.messages.map((m) => [
+        m.id,
+        deliveries(current, m, names, beside, (name, id) => reach(name, id ?? home)),
+      ]),
+    );
+  }, [current, kept, names, grants, homes, project.id]);
   if (all === undefined)
     return (
       <section className="work">
@@ -875,10 +1042,6 @@ export function DiscussionsPage({
         </p>
       </section>
     );
-  const names = namesIn(all, workspace(project).items.values());
-  const mine = new Map<string, "waiting" | "info">();
-  for (const n of kept ? notices(all, owner, names, kept) : [])
-    if (mine.get(n.discussion.id) !== "waiting") mine.set(n.discussion.id, n.state);
   const given = new Set(kept?.receipts.filter((r) => r.reader === "owner").map((r) => r.entry));
   const news = (d: Discussion) => (kept ? unread(d, owner, given) : 0);
   const found = findDiscussions(all, {
@@ -886,16 +1049,16 @@ export function DiscussionsPage({
     ...(show && show !== "mine" ? { show } : {}),
     ...(kind ? { kind } : {}),
   }).filter(({ discussion: d }) => show !== "mine" || mine.has(d.id));
-  const homeOf = (id: string) => homes?.get(id) ?? project.id;
-  const reach = (name: string, projectId: string) =>
-    !!access?.grants.some(
-      (g) =>
-        fold(g.name) === fold(name) &&
-        (!g.scope || (g.scope.projectId === projectId && g.scope.expires > Date.now())),
-    );
-  const current = all.find((d) => d.id === discussion);
   return (
     <section className="work discussions">
+      {old && (
+        <p role="alert">
+          Could not read the latest. What you see may be old.{" "}
+          <button type="button" className="text-link" onClick={() => void read()}>
+            Try again
+          </button>
+        </p>
+      )}
       <div className="row">
         <div className="discussion-filters">
           <label>
@@ -987,6 +1150,7 @@ export function DiscussionsPage({
         </div>
         {creating ? (
           <NewDiscussion
+            draft={`${project.id}:new-discussion`}
             write={write}
             opened={(id) => pick(id)}
             cancel={() => setCreating(false)}
@@ -1009,19 +1173,16 @@ export function DiscussionsPage({
               kept && {
                 given,
                 watch: kept.watches.find((w) => w.discussion === current.id)?.how ?? null,
-                delivery: (m) =>
-                  deliveries(
-                    current,
-                    m,
-                    names,
-                    { ...kept, dealt: kept.dealt.filter((k) => k.id === current.id) },
-                    (name, project) => reach(name, project ?? homeOf(current.id)),
-                  ),
+                delivery: (m) => delivered?.get(m.id) ?? [],
                 tell,
               }
             }
             // A link inside a message is a step forward, so Back returns to it.
-            open={(id, message) => nav.go({ ...page, discussion: id, message })}
+            open={(id, message) => {
+              // The same one again: it only takes the focus back.
+              setPicked((n) => n + 1);
+              nav.go({ ...page, discussion: id, message });
+            }}
             openItem={(item) => nav.go({ kind: "project", id: project.id, view: "work", item })}
           />
         ) : (

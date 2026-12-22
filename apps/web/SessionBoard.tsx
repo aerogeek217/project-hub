@@ -1,4 +1,12 @@
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import type { SessionInput, WorkSession } from "../../packages/contracts/workSession";
@@ -9,7 +17,7 @@ import {
   boardGroups,
   boardLines,
   countdown,
-  sessionBoard,
+  sessionRow,
   span,
 } from "../../packages/core/sessionBoard";
 import {
@@ -19,14 +27,15 @@ import {
   SessionError,
   sessionWords,
 } from "../../packages/core/workSession";
-import { text, WriteForm } from "./DiscussionForm";
+import { load } from "./catalog";
+import { type Refused, text, useKept, WriteForm } from "./DiscussionForm";
 
 /* The open work session on the project page, and its controls (PH-5, ADR 0061). */
 
 /** When this window last heard from Hub, and whether that is too long ago. */
 export type Sync = { at: number | null; stale: boolean };
-/** Writes to the session. It gives words when it was refused, and nothing when it was done. */
-export type Change = (action: SessionInput, requestId: string) => Promise<string | undefined>;
+/** Writes to the session. It says why when it was refused, and nothing when it was done. */
+export type Change = (action: SessionInput, requestId: string) => Promise<Refused | undefined>;
 export type Control = "start" | "pause" | "resume" | "extend" | "finish";
 
 const groupWords: Record<BoardGroup, string> = {
@@ -122,7 +131,12 @@ export function OpenSession({
         {due ? "due since " : ""}
         {time(at)}
       </span>{" "}
-      <button type="button" className="text-link" onClick={() => open(id)}>
+      <button
+        type="button"
+        className="text-link"
+        data-nav={`session-due:${id}:${at}`}
+        onClick={() => open(id)}
+      >
         {key(id)}
       </button>
     </>
@@ -213,7 +227,12 @@ export function OpenSession({
             <ul className="handoff-rows">
               {some.map((r) => (
                 <li key={r.item.id}>
-                  <button type="button" className="text-link" onClick={() => open(r.item.id)}>
+                  <button
+                    type="button"
+                    className="text-link"
+                    data-nav={`session-item:${r.item.id}`}
+                    onClick={() => open(r.item.id)}
+                  >
                     <span className="key">{keys.get(r.item.id)}</span> {r.item.title}
                   </button>
                   <Lines project={project} row={r} now={now} time={time} keyOf={key} />
@@ -268,10 +287,33 @@ function Lines({
   ));
 }
 
+/** How often an agent has written, as the window last heard. */
+export const Changes = createContext(0);
+/**
+ * The project as Hub has it now. A page with edits open is not read again while
+ * agents write, and what it says of claims and reports would be wrong.
+ */
+function useLatest(project: Project) {
+  const changes = useContext(Changes);
+  const [latest, setLatest] = useState<Project>();
+  useEffect(() => {
+    if (!changes) return;
+    let live = true;
+    load().then(
+      (rows) => live && setLatest(rows.find((p) => p.id === project.id)),
+      // The page says elsewhere that Hub does not answer.
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [changes, project.id]);
+  return latest?.id === project.id && latest.revision > project.revision ? latest : project;
+}
 /** How an item stands in the open work session, in the panel's words, for its detail. */
 export function ItemSession({
-  project,
-  item,
+  project: shown,
+  item: { id: itemId },
   now,
   keys,
 }: {
@@ -281,12 +323,14 @@ export function ItemSession({
   keys: Map<string, string>;
 }) {
   const id = useId();
-  const board = useMemo(() => sessionBoard(project, new Date(now)), [project, now]);
-  const row = board?.rows.find((r) => r.item.id === item.id);
-  if (!board || !row) return null;
-  const zone = board.session.timeZone;
+  const project = useLatest(shown);
+  const found = useMemo(() => sessionRow(project, itemId, new Date(now)), [project, itemId, now]);
+  if (!found) return null;
+  const { session, row } = found;
+  const zone = session.timeZone;
   const time = (at: string) => clock(at, zone, dayOf(now, zone));
-  const asked = item.assignment?.session === board.session.id ? item.assignment : null;
+  const { assignment } = row.item;
+  const asked = assignment?.session === session.id ? assignment : null;
   return (
     <section className="item-session" aria-labelledby={id}>
       <h4 id={id}>In the work session · {groupWords[row.group]}</h4>
@@ -308,11 +352,11 @@ export function ItemSession({
 }
 
 /** How long, or until when. Nothing is filled in: the owner always says it (ADR 0051). */
-function useLength(zone: string) {
-  const [until, setUntil] = useState(false);
-  const [hours, setHours] = useState("");
-  const [minutes, setMinutes] = useState("");
-  const [at, setAt] = useState("");
+function useLength(zone: string, form: string) {
+  const [until, setUntil] = useKept(`${form}:until`, false);
+  const [hours, setHours] = useKept(`${form}:hours`, "");
+  const [minutes, setMinutes] = useKept(`${form}:minutes`, "");
+  const [at, setAt] = useKept(`${form}:at`, "");
   const total = Number(hours) * 60 + Number(minutes);
   return {
     until,
@@ -377,16 +421,18 @@ const say = "Say how long, or until when.";
 const week = 7 * 24 * 60 * 60_000;
 
 export function StartForm({
+  draft,
   now,
   cancel,
   change,
 }: {
+  draft: string;
   now: number;
   cancel: () => void;
   change: Change;
 }) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const length = useLength(zone);
+  const length = useLength(zone, draft);
   const end = length.at
     ? Date.parse(length.at)
     : length.minutes
@@ -405,13 +451,15 @@ export function StartForm({
     <WriteForm
       label="Start a work session"
       button="Start now"
+      draft={draft}
       cancel={cancel}
       save={async (data, requestId) => {
         if (wrong || !end) return wrong || say;
         const name = text(data, "coordinator").trim();
         const objectives = text(data, "objectives")
           .split("\n")
-          .map((line) => line.trim())
+          // A pasted line may hold tabs, which Hub refuses.
+          .map((line) => line.replace(/\s+/g, " ").trim())
           .filter(Boolean);
         if (!objectives.length || objectives.length > 10 || objectives.some((o) => o.length > 300))
           return "Give one to ten objectives of up to 300 characters, each on a line of its own.";
@@ -468,7 +516,8 @@ function ExtendForm({
   cancel: () => void;
   change: Change;
 }) {
-  const length = useLength(session.timeZone);
+  const draft = `${session.id}:extend:${session.end}`;
+  const length = useLength(session.timeZone, draft);
   const end =
     length.at ??
     (length.minutes
@@ -492,6 +541,7 @@ function ExtendForm({
     <WriteForm
       label="Extend the work session"
       button="Extend"
+      draft={draft}
       cancel={cancel}
       save={async (_, requestId) =>
         effect

@@ -229,7 +229,17 @@ test("a cursor gives every entry once, across reconnects and at one instant (PH-
     // Ten of the forty and its first message, and one more when it is the one that moved.
     expect(own.changes).toHaveLength(moved === ids[1] ? 12 : 11);
     expect(own.changes.every((c: Reply) => c.discussion === ids[1])).toBe(true);
-    expect(t.read("App/one", { after: own.cursor }).changes).toEqual([]);
+    // Its place is where that discussion ends, so what others got since is not passed over.
+    expect(own.cursor).toBe(own.changes.at(-1).id);
+    expect(t.read("App/one", { id: ids[1], after: own.cursor })).toMatchObject({
+      changes: [],
+      cursor: own.cursor,
+    });
+    const others = t.read("App/one", { after: own.cursor }).changes;
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.every((c: Reply) => c.discussion !== ids[1])).toBe(true);
+    // Reading one whole says nothing of the rest, so it gives no place to go on from.
+    expect(t.read("App/one", { id: ids[1] })).not.toHaveProperty("cursor");
     // A place this catalog does not know, as after a restore.
     expect(t.read("App/one", { after: uuid() })).toMatchObject({
       reason: "conflict",

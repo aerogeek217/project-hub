@@ -27,7 +27,7 @@ import {
   type Thread,
   wholeDiscussion,
 } from "./discussionTools";
-import { cursorAt, type FeedEvent, feedEvents, placeOf } from "./feed";
+import { cursorAt, type FeedEvent, feedEvents, type ItemEvent, placeOf } from "./feed";
 import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
@@ -343,6 +343,20 @@ function written(p: Project, id: string) {
     key: keyOf(p, id),
     revision: p.revision,
     stage: workspace(p).items.get(id)?.stage ?? null,
+  };
+}
+/**
+ * Why a claim is not the caller's now, or null while it is. A claim that is sent
+ * again gets its first result, which would let the caller go on with work it has
+ * lost, so every way to claim asks this after the write (PH-6).
+ */
+export function claimLost(p: Project, id: string, client: string) {
+  const lease = workspace(p).items.get(id)?.lease;
+  const live = !!lease && Date.parse(lease.until) > Date.now();
+  if (live && lease.client === client) return null;
+  return {
+    reason: live ? ("claimed" as const) : ("expired" as const),
+    why: refusalWords.pastClaim,
   };
 }
 /**
@@ -664,7 +678,13 @@ function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
               title: next.title,
               stage: next.stage,
               // Whether a claim on it could start now.
-              ready: next.stage === "To do" && !unmet && !hold && !taken && !closed,
+              ready:
+                next.stage === "To do" &&
+                next.suggestion !== "dismissed" &&
+                !unmet &&
+                !hold &&
+                !taken &&
+                !closed,
             },
           }
         : {}),
@@ -687,6 +707,38 @@ function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
 function feedRow(
   p: Project,
   e: FeedEvent,
+  items: Map<string, Item>,
+  numbers: Map<string, number>,
+  acknowledged: Acknowledgement[],
+  delivery: Delivery,
+) {
+  if (e.type !== "requirement") return itemRow(p, e, items, numbers, acknowledged, delivery);
+  // About what the product must do, not about one piece of work (B62).
+  const { act, requirement, note, check } = e.work;
+  const view = requirements(p).get(requirement.id);
+  return {
+    event: e.event,
+    at: e.at,
+    by: e.by,
+    ...(e.session ? { session: e.session } : {}),
+    kind: e.kind,
+    type: e.type,
+    act,
+    id: requirement.id,
+    key: view ? requirementKey(p, view) : null,
+    title: requirement.title,
+    to: e.to,
+    ...(check?.unmet ? { unmet: check.unmet } : {}),
+    ...(note ? brief(note) : {}),
+    state: e.state,
+    ...(e.settled ? { settled: e.settled } : {}),
+    ...(e.state === "waiting" ? { delivery: delivery(acknowledged) } : {}),
+    ...dealtWith(acknowledged),
+  };
+}
+function itemRow(
+  p: Project,
+  e: ItemEvent,
   items: Map<string, Item>,
   numbers: Map<string, number>,
   acknowledged: Acknowledgement[],
@@ -1478,8 +1530,10 @@ export function dispatch(
         const news = changedDiscussions(p, log, thread, reader, place);
         for (const { t, entry } of news.given) handOver(db, t, reader, [entry]);
         const { changes, last, more } = news;
-        // Everything up to `cursor` was looked at, also what another discussion got.
-        return { ok: true, requestId, changes, cursor: more && last ? last : cursor, more };
+        // Everything up to `cursor` was looked at. In one discussion that says nothing of the
+        // others, so the place stays at what was given here.
+        const at = more || one ? (last ?? after) : cursor;
+        return { ok: true, requestId, changes, cursor: at, more };
       }
       const about = talk(db, p, reader, open, place);
       const t = one && about.thread(one.discussion);
@@ -1488,7 +1542,8 @@ export function dispatch(
         const whole = wholeDiscussion(p, t, from ?? one.message, reader, view, place);
         if (!whole) return fail("unavailable");
         handOver(db, t, reader, whole.given);
-        return { ok: true, requestId, cursor, discussion: whole.discussion };
+        // No cursor: following on from here would pass over what others got meanwhile.
+        return { ok: true, requestId, discussion: whole.discussion };
       }
       const work = item ? resolveItem(db, projectId, item) : undefined;
       const filter = { ...query, item: work };
@@ -1544,11 +1599,12 @@ export function dispatch(
       const p = db.get(projectId);
       const noticed = noticeName.safeParse(event).data;
       if (noticed) {
+        const id = ref.toLowerCase();
         const about = p && talk(db, p, reader, open, place);
         if (!p || !about?.thread(id)) return fail("unavailable");
         // Something in a discussion (PH-15). As with an alert, one that is over
         // needs no record, and one dealt with keeps its first.
-        const holds = about.notices().some((n) => n.event === noticed);
+        const holds = about.notices().some((n) => n.event === noticed && n.discussion.id === id);
         const before = db
           .alertAcknowledgements?.(projectId)
           .some((k) => k.id === id && k.event === noticed && k.agent === creator.name);
@@ -1591,14 +1647,15 @@ export function dispatch(
           revision: p.revision,
         };
       }
-      const e = p && feedEvents(p).find((one) => one.event === event && one.work.item.id === id);
+      const e = p && feedEvents(p).find((one) => one.event === event && one.about === id);
       if (!p || !e || !db.acknowledge) return fail("unavailable");
       const { agent, at } = db.acknowledge({ requestId, projectId, event }, client, creator.name);
+      const view = e.type === "requirement" ? requirements(p).get(id) : undefined;
       return {
         ok: true,
         requestId,
         id,
-        key: keyOf(p, id),
+        key: view ? requirementKey(p, view) : keyOf(p, id),
         event,
         acknowledged: { by: agent, at },
         // It may be over already: a newer candidate was delivered, say.
@@ -1761,19 +1818,16 @@ export function dispatch(
       undefined,
       images,
     );
-    // A claim that is sent again gets its first reply, which would let the caller work. So
-    // it does only while the claim is still the caller's own (PH-6).
-    if (operation === "claim") {
-      const p = db.get(projectId);
-      const item = p && workspace(p).items.get(id);
-      const live = !!item?.lease && Date.parse(item.lease.until) > Date.now();
-      if (!live || item?.lease?.client !== client)
-        return fail(live ? "claimed" : "expired", refusalWords.pastClaim);
-    }
+    const now = db.get(projectId) ?? result;
+    const lost = operation === "claim" ? claimLost(now, id, client) : null;
+    if (lost) return fail(lost.reason, lost.why);
     // A claim, renewal or review says when the lease ends (B51), and every write the stage,
     // so a review shows whether it closed a task or waits on its reviewer, or on the owner
     // when none is named (B59).
-    const lease = workspace(result).items.get(id)?.lease;
+    // A write that is sent again gets its first result, but its time as it is now: the
+    // claim may have been renewed since, or be somebody else's (PH-6).
+    const current = workspace(now).items.get(id);
+    const lease = current?.lease;
     // A review of the owner's work says which check it opened: the owner's Verify,
     // or the named agent's Review first (B60).
     const opened = operation === "review" ? requests(result).get(requestId) : undefined;
@@ -1783,11 +1837,9 @@ export function dispatch(
       ...written(result, id),
       claimedUntil: lease?.client === client ? lease.until : null,
       // Why this write renewed nothing, when its time is over or paused (PH-4).
-      ...closedGate(result, workspace(result).items.get(id)),
+      ...closedGate(now, current),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
-      ...(operation === "claim"
-        ? wholeAssignment(result, workspace(result).items.get(id))
-        : timing(result, workspace(result).items.get(id))),
+      ...(operation === "claim" ? wholeAssignment(now, current) : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
       // What the work is linked to now, or that nobody reads what the review said of it (B62).
       ...(reports

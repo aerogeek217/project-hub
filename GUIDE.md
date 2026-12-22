@@ -219,9 +219,10 @@ Choose **Discussions** to ask a question, put a decision to be made or post an u
 
 - **Reply** under a message answers that message, and the reply shows which one. Check **This answers it** when a reply answers the question.
 - **Mark as seen** says you read a message, and nothing more.
+- What you type stays in its form while you look elsewhere in Hub, until you send it, cancel it or close Hub.
 - **For you** beside a discussion sets what counts as news for you: replies to you, every new message, or only what names you.
 - **Share** lets another project read and answer this one discussion, or only one agent there. Choose what they can read: everything so far, from one message on, or only what is written from now on. The form says what that gives and what stays private.
-- **Resolve with an answer**, or **Record the decision**, settles it. Give the outcome and why. If someone wrote after you opened it, Hub shows the new message first and keeps your text.
+- **Resolve with an answer**, or **Record the decision**, settles it. Give the outcome and why. If someone writes after you opened it, Hub says so in the form, shows you the new message before it saves, and keeps your text.
 - **Reopen** takes a reason, and **Replace it** records a new outcome. The earlier one stays under **Earlier outcomes**.
 - **Link an item** points to work you already have and changes nothing about it. **Create a follow-up** makes one new item. The item's panel lists its discussions, so you can get back.
 - **Copy link** copies a link to one message. Paste it in the search field to find the message, or in another message in the project, where it opens it.

@@ -20,6 +20,7 @@ import { ProjectPage } from "./Project";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { Queue } from "./Queue";
 import { formPlace } from "./Requirements";
+import { Changes } from "./SessionBoard";
 import { Config, Options, Settings, settings } from "./Settings";
 import {
   type Crumb,
@@ -180,6 +181,7 @@ function App() {
         setConfig(stored);
         setProjects(projects);
         setEntries(records);
+        setFailed(false);
       })
       .catch(() => setFailed(true));
   }, []);
@@ -189,8 +191,9 @@ function App() {
     editing ||
     preferences ||
     page.kind === "issues" ||
-    // A project's overview refreshes like Now; its sub-pages hold their own edits.
-    (page.kind === "project" && !!page.view) ||
+    // A project's overview refreshes like Now; its sub-pages hold their own edits. The
+    // forms in Discussions keep what is typed, and show work that was linked meanwhile.
+    (page.kind === "project" && !!page.view && page.view !== "discussions") ||
     discovering ||
     planning ||
     queue ||
@@ -205,6 +208,7 @@ function App() {
         setConfig(stored);
         adopt(rows);
         setEntries(records);
+        setFailed(false);
         synced.current = changes;
       })
       .catch(() => {
@@ -689,35 +693,39 @@ function App() {
           !failed && <p>Loading projects…</p>
         ) : page.kind === "project" ? (
           current ? (
-            <ProjectPage
-              key={page.id}
-              page={page}
-              nav={nav}
-              path={projectPath(current)}
-              needs={nowData.needs}
-              now={tick}
-              openNeed={openNeed}
-              projects={projects}
-              sync={
-                // Asked every four seconds, so half a minute without an answer is not chance.
-                bridge
-                  ? {
-                      at: activity.at,
-                      stale:
-                        failed || activity.error || (!!activity.at && tick - activity.at > 30_000),
-                    }
-                  : undefined
-              }
-              agentWork={agentWork}
-              showAgentWork={showAgentWork}
-              agents={() => nav.go({ kind: "agents", projectId: current.id })}
-              promotion={entries?.find((e) => e.projectId === current.id)}
-              showPlanning={showPlanning}
-              project={current}
-              update={put}
-              edit={() => setEditing("current")}
-              access={activity.state}
-            />
+            <Changes.Provider value={changes}>
+              <ProjectPage
+                key={page.id}
+                page={page}
+                nav={nav}
+                path={projectPath(current)}
+                needs={nowData.needs}
+                now={tick}
+                openNeed={openNeed}
+                projects={projects}
+                sync={
+                  // Asked every four seconds, so half a minute without an answer is not chance.
+                  bridge
+                    ? {
+                        at: activity.at,
+                        stale:
+                          failed ||
+                          activity.error ||
+                          (!!activity.asked && tick - activity.asked > 30_000),
+                      }
+                    : undefined
+                }
+                agentWork={agentWork}
+                showAgentWork={showAgentWork}
+                agents={() => nav.go({ kind: "agents", projectId: current.id })}
+                promotion={entries?.find((e) => e.projectId === current.id)}
+                showPlanning={showPlanning}
+                project={current}
+                update={put}
+                edit={() => setEditing("current")}
+                access={activity.state}
+              />
+            </Changes.Provider>
           ) : (
             <section className="page" aria-label="Project not found">
               <Crumbs path={[home]} current="Project not found" back={nav.back} />

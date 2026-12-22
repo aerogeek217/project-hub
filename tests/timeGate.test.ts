@@ -562,3 +562,89 @@ test("an older connector meets the same rule, and its renewal adds nothing (PH-4
     b.store.close();
   }
 });
+
+test("a step can't start before the work above it, whose time it goes by (PH-4)", async () => {
+  const b = await bench();
+  const { p, write, ask, issue, start, assign, seen } = b;
+  const id = issue("Import", { resources: [] });
+  const claim = (one: string, who = "Builder/one") => ask(p, who, "claim", { id: one });
+  const first = start(60);
+  assign(id, first, { minutes: 30 });
+  claim(id);
+  const step = ask(p, "Builder/one", "task", { parent: id, title: "Left over" }).id as string;
+  ask(p, "Builder/one", "release", { id, note: "Later" });
+  sessionAct(b, first, "finish");
+  at(10);
+  const again = start(240);
+  assign(id, again, { minutes: 30 }, { was: 30 });
+  expect(seen(id)).toMatchObject({ state: "scheduled", started: null });
+  // The step alone would run without a limit, and nobody would seem to work on it.
+  const early = { ok: false, reason: "forbidden", why: expect.stringContaining("Claim it first") };
+  expect(claim(step)).toMatchObject(early);
+  expect(
+    refusal(() =>
+      write(
+        p,
+        {
+          type: "create",
+          fields: { kind: "Subtask", title: "By hand", parent: id, stage: "Doing" },
+        },
+        "Builder/one",
+      ),
+    ),
+  ).toMatchObject({ reason: "forbidden" });
+  expect(claim(id)).toMatchObject({ ok: true });
+  expect(claim(step)).toMatchObject({ ok: true });
+  expect(seen(id)).toMatchObject({ started: iso(10), cutoff: iso(40) });
+  at(41);
+  expect(claim(step)).toMatchObject({ reason: "over", timeGate: { cutoff: iso(40) } });
+});
+
+test("the time runs when a step is already under way as the work is assigned (PH-4)", async () => {
+  const b = await bench();
+  const { p, ask, issue, start, assign, seen } = b;
+  const id = issue("Import", { resources: [] });
+  ask(p, "Builder/one", "claim", { id });
+  const step = ask(p, "Builder/one", "task", { parent: id, title: "Parse" }).id as string;
+  ask(p, "Builder/one", "claim", { id: step });
+  ask(p, "Builder/one", "release", { id, note: "Only the step for now" });
+  at(5);
+  assign(id, start(240), { minutes: 30 });
+  expect(seen(id)).toMatchObject({ started: iso(5), cutoff: iso(35) });
+});
+
+test("work given to another worker is out of the first one's hands, also at the end (PH-4)", async () => {
+  const b = await bench();
+  const { p, ask, issue, start, assign } = b;
+  const id = issue("Import", { resources: [] });
+  const session = start(240);
+  assign(id, session, { minutes: 120 });
+  ask(p, "Builder/one", "claim", { id });
+  at(40);
+  sessionAct(b, session, "pause");
+  // Nobody else has it yet, so its worker may still say where it stands.
+  expect(ask(p, "Builder/one", "progress", { id, note: "Half" })).toMatchObject({ ok: true });
+  assign(id, session, { minutes: 120 }, { to: "Tester", was: 120 });
+  expect(ask(p, "Builder/one", "review", { id, ...report })).toMatchObject({ ok: false });
+  expect(ask(p, "Builder/one", "release", { id, note: "Mine" })).toMatchObject({ ok: false });
+});
+
+test("who let go before the time began may give the worker more of it (PH-4)", async () => {
+  const b = await bench();
+  const { p, ask, issue, start, assign, seen } = b;
+  const id = issue("Import", { resources: [] });
+  const session = start(240);
+  ask(p, "Lead/one", "claim", { id });
+  at(2);
+  ask(p, "Lead/one", "release", { id, note: "For Builder" });
+  assign(id, session, { minutes: 60 });
+  at(5);
+  ask(p, "Builder/one", "claim", { id });
+  at(20);
+  const more = (who: string) =>
+    refusal(() => assign(id, session, { minutes: 90 }, { was: 60, who }));
+  // The worker's own session still can't.
+  expect(more("Builder/one")).toMatchObject({ reason: "forbidden" });
+  expect(more("Lead/one")).toBeNull();
+  expect(seen(id)).toMatchObject({ cutoff: iso(95) });
+});

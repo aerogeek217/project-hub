@@ -5,6 +5,7 @@ import { alertsOf } from "./alerts";
 import {
   type AssignmentClock,
   assignmentClock,
+  ownEntries,
   type Stint,
   stateOf,
   stints,
@@ -72,47 +73,70 @@ const groupOf: Record<ReturnType<typeof stateOf>, BoardGroup> = {
   done: "done",
 };
 const reports = new Set(["claim", "progress", "review", "release", "handoff"]);
-/** The session's work: what was assigned in it, held since it began, or is held now. */
+/** The session's work: what was assigned in it, held when it began or since, or is held now. */
 function members(p: Project, session: WorkSession, now: Date) {
   const { items } = workspace(p);
   const tasks = agentTasks(p);
   const ids = new Set<string>();
-  for (const { work, at } of p.history)
-    if (work && "item" in work && reports.has(work.type) && at >= session.start)
-      ids.add(work.item.id);
+  /** The last claim on each item from before the session. */
+  const claims = new Map<string, string | undefined>();
+  for (const { work, at } of p.history) {
+    if (!work || !("item" in work)) continue;
+    const { id, lease } = work.item;
+    if (at < session.start) claims.set(id, lease?.until);
+    else if (reports.has(work.type)) ids.add(id);
+  }
+  for (const [id, until] of claims)
+    if (until && Date.parse(until) > Date.parse(session.start)) ids.add(id);
   return [...items.values()].filter(
     (i) =>
       !tasks.has(i.id) &&
+      i.suggestion !== "dismissed" &&
       (i.assignment?.session === session.id ||
         ids.has(i.id) ||
         (!!i.lease && Date.parse(i.lease.until) > now.getTime())),
   );
 }
+/** One item as it stands in the session. */
+function rowOf(
+  p: Project,
+  session: WorkSession,
+  item: Item,
+  now: Date,
+  freed: ReadonlyMap<string, string>,
+): BoardRow {
+  const timed = item.assignment?.session === session.id;
+  const clock = (timed && assignmentClock(p, item, now)) || null;
+  const holds = clock?.workers ?? stints(p, item.id, now);
+  return {
+    item,
+    group: groupOf[clock?.state ?? stateOf(item, true, holds.at(-1))],
+    clock,
+    holds,
+    // As Now counts it.
+    owner: openOn(p, item).some((r) => r.kind === "decide")
+      ? "answer"
+      : waiting(item)
+        ? "check"
+        : null,
+    freed: freed.get(item.id) ?? null,
+  };
+}
+/** When the last thing in the way of an item went, for those that can start now. */
+const freedAt = (p: Project, now: Date) =>
+  new Map(alertsOf(p, now).flatMap((a) => (a.kind === "ready" ? [[a.id, a.at] as const] : [])));
+/** One item in the open session, for its detail, or null when it has no part in one. */
+export function sessionRow(p: Project, id: string, now: Date) {
+  const session = openSession(projectSessions(p), now);
+  const item = session && members(p, session, now).find((i) => i.id === id);
+  return session && item ? { session, row: rowOf(p, session, item, now, freedAt(p, now)) } : null;
+}
 /** The open session as it stands, or null when none is open. */
 export function sessionBoard(p: Project, now: Date): Board | null {
   const session = openSession(projectSessions(p), now);
   if (!session) return null;
-  const freed = new Map(
-    alertsOf(p, now).flatMap((a) => (a.kind === "ready" ? [[a.id, a.at] as const] : [])),
-  );
-  const rows = members(p, session, now).map((item): BoardRow => {
-    const timed = item.assignment?.session === session.id;
-    const clock = (timed && assignmentClock(p, item, now)) || null;
-    const holds = clock?.workers ?? stints(p, item.id, now);
-    return {
-      item,
-      group: groupOf[clock?.state ?? stateOf(item, true, holds.at(-1))],
-      clock,
-      holds,
-      // As Now counts it.
-      owner: openOn(p, item).some((r) => r.kind === "decide")
-        ? "answer"
-        : waiting(item)
-          ? "check"
-          : null,
-      freed: freed.get(item.id) ?? null,
-    };
-  });
+  const freed = freedAt(p, now);
+  const rows = members(p, session, now).map((item) => rowOf(p, session, item, now, freed));
   const order = (r: BoardRow) => boardGroups.indexOf(r.group);
   rows.sort((a, b) => order(a) - order(b));
   const counts = Object.fromEntries(boardGroups.map((g) => [g, 0])) as Board["counts"];
@@ -198,6 +222,17 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
   const last = row.holds.at(-1);
   const who = last?.worker?.name ?? "Its worker";
   const out: BoardLine[] = [];
+  /** When it was last delivered, or last left Review for corrections. */
+  const changed = (to: "Review" | "Doing") =>
+    ownEntries(p, item.id).reduce<string | null>((when, { work, at }, i, all) => {
+      const before = all[i - 1]?.work.item.stage;
+      const { stage } = work.item;
+      const did =
+        to === "Review"
+          ? stage === "Review" && (before !== "Review" || work.type === "review")
+          : before === "Review" && stage !== "Review";
+      return did ? at : when;
+    }, null);
   const allowed = item.assignment && clock ? span(item.assignment.minutes * minute) : "";
   if (group === "waiting") {
     const to = item.assignee?.name;
@@ -206,8 +241,9 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
       text: `${to ? `Given to ${to}${since}, not claimed yet` : "For anyone, not claimed yet"}${allowed && ` · ${allowed} once started`}`,
     });
   } else if (last && group === "free") {
-    const at = time(last.ended?.at ?? last.last.at);
     const how = last.ended?.how;
+    const back = how === "reviewed" || how === "returned" ? changed("Doing") : null;
+    const at = time(back ?? last.ended?.at ?? last.last.at);
     out.push({
       text:
         how === "released"
@@ -242,7 +278,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
           },
     );
   } else if (last && group === "review")
-    out.push({ text: `Delivered ${time(last.last.at)} by ${who}` });
+    out.push({ text: `Delivered ${time(changed("Review") ?? last.last.at)} by ${who}` });
   if (group === "waiting" || group === "free") {
     const start = startWords(p, item, now, key);
     // It was freed only when nothing at all stands in its way (ADR 0056).
@@ -266,7 +302,7 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
       );
   }
   if (row.owner === "answer") out.push({ text: "Waits for your answer", tone: "wait" });
-  else if (group === "review")
+  else if (group === "review" && !onHold(item))
     out.push({ text: reviewText(item), ...(row.owner ? { tone: "wait" as const } : {}) });
   if (onHold(item) && group !== "waiting" && group !== "free")
     out.push({ text: `${holdWords}: ${item.hold}` });

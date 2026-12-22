@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { discussionKinds, discussionWrites, watching } from "./discussionActions";
+import { discussionKinds, discussionWrites, madeId, watching } from "./discussionActions";
 import { concernList, line, option, prose, requestLimits, textLimits } from "./requests";
 import { requirementFor } from "./requirements";
 import { candidate, resources } from "./work";
@@ -10,7 +10,10 @@ const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{
 const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
 /** A link to a message, as Hub writes it. */
-const messageAddress = /^hub:discussion\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
+const messageAddress = z
+  .string()
+  .toLowerCase()
+  .regex(/^hub:discussion\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/);
 /** The name of an alert: its kind, and the time it is about or the revision that freed the work (PH-8). */
 const alertName = z
   .string()
@@ -20,6 +23,7 @@ const alertName = z
 /** The name of what waits in a discussion, or of news there: its kind and the entry it is about (PH-15). */
 export const noticeName = z
   .string()
+  .toLowerCase()
   .regex(
     /^(?:question|decision|mention|answer|reply|outcome|reopened|message|shared)@[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
   );
@@ -200,23 +204,23 @@ export const operations = {
    * was written since. Otherwise it lists. Read-only.
    */
   discussions: z.strictObject({
-    id: z.union([id, z.string().regex(messageAddress)]).optional(),
+    id: z.union([madeId, messageAddress]).optional(),
     from: z.int().positive().optional(),
-    after: z.union([id, z.literal("start")]).optional(),
+    after: z.union([madeId, z.literal("start")]).optional(),
     text: z.string().trim().min(1).max(200).optional(),
     show: z.enum(["open", "resolved"]).optional(),
     kind: z.enum(discussionKinds).optional(),
     /** Discussions this item is linked to. */
     item: ref.optional(),
     /** Discussions put to this name, or to `owner`. */
-    to: z.string().trim().min(1).max(50).optional(),
+    to: z.string().trim().min(1).max(80).optional(),
     /** Open, without an answer, and put to the caller's name or to nobody. */
     waiting: z.boolean().optional(),
     offset: z.int().nonnegative().optional(),
   }),
   /** Write in a discussion, or start one by leaving `discussion` out (PH-13). */
   discuss: z.strictObject({
-    discussion: id.optional(),
+    discussion: madeId.optional(),
     action: z.discriminatedUnion("type", [
       ...discussionWrites,
       z.strictObject({ type: z.literal("link"), item: ref }),

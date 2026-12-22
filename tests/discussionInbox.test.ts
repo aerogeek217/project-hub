@@ -709,3 +709,44 @@ test("a backup and an export keep what was given out and who follows what (PH-15
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("an agent's answer to the owner's question leaves it with the owner (PH-15)", async () => {
+  const b = await bench();
+  const { start, reply, waits, says } = talk(b);
+  const id = start("App/one", { to: owner });
+  expect(waits()).toHaveLength(1);
+  reply("Systems/one", id, "I would say knots", { answer: true });
+  expect(waits()).toHaveLength(1);
+  says(id, { type: "reply", to: null, body: "Knots", answer: true });
+  expect(waits()).toHaveLength(0);
+});
+
+test("an ID in upper case names the same discussion, and an event only its own (PH-15)", async () => {
+  const b = await bench();
+  const { write, kinds, deal, start, read } = talk(b);
+  const requestId = uuid().toUpperCase();
+  const id = requestId.toLowerCase();
+  expect(write("App/one", null, question, { requestId })).toMatchObject({ discussion: id });
+  expect(read("Systems/one", { id: requestId }).discussion.id).toBe(id);
+  // The event of one discussion is not dealt with under the name of another.
+  const other = start("App/one", { to: null, kind: "update" });
+  expect(deal("Systems/one", other, `question@${id}`)).not.toHaveProperty("acknowledged");
+  expect(kinds("Systems/one")).toEqual(["question waiting"]);
+  const done = deal("Systems/one", requestId, `question@${requestId}`);
+  expect(done).toMatchObject({ ok: true, acknowledged: { by: "Systems" } });
+  expect(kinds("Systems/one")).toEqual([]);
+});
+
+test("reading one discussion loses no news of the others (PH-13)", async () => {
+  const b = await bench();
+  const { start, reply, read } = talk(b);
+  const one = start("App/one");
+  const other = start("App/one", { subject: "Another" });
+  const { cursor } = read("Systems/one");
+  const missed = reply("App/one", other, "News here");
+  const last = reply("App/one", one, "And here");
+  expect(read("Systems/one", { id: one })).not.toHaveProperty("cursor");
+  expect(read("Systems/one", { id: one, after: cursor })).toMatchObject({ cursor: last });
+  const ids = read("Systems/one", { after: cursor }).changes.map((c: Reply) => c.id);
+  expect(ids).toEqual([missed, last]);
+});
