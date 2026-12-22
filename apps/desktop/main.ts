@@ -59,6 +59,7 @@ import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
+import { evaluationRoot, pictureDesk } from "./evaluation";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
@@ -82,6 +83,15 @@ if ("error" in chosen) {
   app.setPath("userData", folder);
   app.setPath("sessionData", folder);
 }
+// The home folder that holds `Project Hub`. A smoke run gets one of its own, so nothing in it
+// reaches the owner's: its catalog in memory knows none of the pictures there (B61).
+const ownHome = app.getPath("home");
+const home = smoke
+  ? realpathSync.native(mkdtempSync(join(tmpdir(), "Project Hub smoke home ")))
+  : ownHome;
+const endSmokeHome = () => {
+  if (home !== ownHome) rmSync(home, { recursive: true, force: true });
+};
 app
   .whenReady()
   .then(async () => {
@@ -256,7 +266,7 @@ app
     // The shared context folder (ADR 0037): generated pages only, off by default.
     const context = contextFolder({
       profile,
-      home: app.getPath("home"),
+      home,
       name: title,
       readOnly: smoke,
       projects: () => list(store).projects,
@@ -315,6 +325,20 @@ app
       if (args.length !== 1) throw Error("Invalid request");
       const result = await docs.request(args[0]);
       // Text goes only to the page that asked, if it is still the bundled page.
+      authorize(event);
+      return result;
+    });
+    // Pictures agents leave in `_hub` (ADR 0044, B61). The window sees and keeps them here, by
+    // place and never by path, and it is not a client method. The cleanup runs while the window
+    // is open, never in a smoke run.
+    const hubRoot = evaluationRoot(home, title);
+    const pictures = pictureDesk({ root: hubRoot, catalog: store });
+    if (!smoke) pictures.start();
+    win.once("closed", () => pictures.stop());
+    ipcMain.handle("portfolio:images", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const result = await pictures.request(args[0], () => authorize(event));
       authorize(event);
       return result;
     });
@@ -738,6 +762,7 @@ app
       Date.now,
       (id) => scans.delete(id),
       gate,
+      pictures,
     );
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
     const remembered = rememberedApps(profile);
@@ -819,7 +844,7 @@ app
                 : [
                     JSON.stringify(p?.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
                     action.write
-                      ? "Share work descriptions and recent activity. Allow issue creation, claims, progress, review, handoff and release."
+                      ? "Share work descriptions, recent activity and the path of Hub's picture folder. Allow issue creation, claims, progress, review, questions, handoff and release."
                       : "Share the project title and work list, including titles and dependency IDs.",
                   ].join("\n"),
             action.type === "remember"
@@ -1164,6 +1189,94 @@ app
         itemNow(small)?.stage !== "Done"
       )
         throw Error("Requests smoke failed");
+      // Pictures (B61), in the smoke's own home folder. An agent asks where to save them, puts a
+      // real PNG there and names it. One that isn't there refuses the whole review, and `work`
+      // takes none. The window asks by place, never by name or path, and decodes the bytes. A
+      // cleanup eight days on leaves the picture while its check is open and deletes it after the
+      // answer: the process that deletes works under this runtime.
+      const ownFolders = () =>
+        ["", "_hub", join("_hub", String(store.get(projectId)?.key))].map((name) =>
+          existsSync(join(ownHome, title, name)),
+        );
+      const ownBefore = ownFolders().join();
+      const pictureFolder = join(hubRoot, String(store.get(projectId)?.key));
+      const picture = join(pictureFolder, "after.png");
+      const placed = await ask("images", { projectId });
+      const pictured = crypto.randomUUID();
+      const pictureFiled = await owned(
+        { type: "create", fields: { kind: "Issue", title: "Show the label" } },
+        pictured,
+      );
+      const pictureClaimed = await ask("claim", {
+        projectId,
+        id: pictured,
+        expectedRevision: revisionNow(),
+      });
+      const show = (name: string) =>
+        ask("review", {
+          projectId,
+          id: pictured,
+          expectedRevision: revisionNow(),
+          ...review,
+          images: [{ name, side: "after" }],
+        });
+      if (placed.folder === pictureFolder && home !== ownHome)
+        writeFileSync(
+          picture,
+          Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC",
+            "base64",
+          ),
+        );
+      const unseen = await show("missing.png");
+      const throughWork = await ask("desktop", {
+        method: "work",
+        input: {
+          requestId: crypto.randomUUID(),
+          projectId,
+          expectedRevision: revisionNow(),
+          action: { type: "review", id: pictured, note: "x", images: [{ name: "after.png" }] },
+        },
+      });
+      const shown = requestOf(await show("after.png"));
+      const seen = (await win.webContents.executeJavaScript(
+        `(async()=>{const at={projectId:${JSON.stringify(projectId)},request:${JSON.stringify(shown?.id ?? "")}}
+        const bad=[undefined,{type:"read",...at},{type:"read",...at,image:1},{type:"read",...at,image:0,name:"after.png"},{type:"read",...at,image:0,path:"/"},{type:"read",...at,projectId:"missing",image:0},{type:"read",...at,request:crypto.randomUUID(),image:0},{type:"keep",...at,image:0},{type:"clean"}]
+        for(const input of bad)if(await window.portfolio.images(input).then(()=>true,()=>false))return "a malformed request was answered"
+        const {picture:p}=await window.portfolio.images({type:"read",...at,image:0})
+        if(!p||!(p.bytes instanceof Uint8Array))return "no bytes"
+        if(p.changed||p.kept!=="no"||JSON.stringify({...p,bytes:0}).includes("_hub"))return "the reply is wrong"
+        const bitmap=await createImageBitmap(new Blob([p.bytes]))
+        if(bitmap.width!==2||bitmap.height!==1||p.width!==2||p.height!==1)return "it doesn't decode"
+        const kept=await window.portfolio.images({type:"keep",id:crypto.randomUUID(),...at,image:0,digest:p.digest})
+        return kept.problem==="storage"?"seen":"a catalog in memory kept it"})()`,
+      )) as string;
+      const cleanUp = () =>
+        pictureDesk({
+          root: hubRoot,
+          catalog: store,
+          now: () => Date.now() + 8 * 86_400_000,
+        }).sweep();
+      await cleanUp();
+      const waited = existsSync(picture);
+      const picturePassed = await owned({ type: "close", id: pictured, request: shown?.id });
+      const swept = await cleanUp();
+      for (const [works, part] of [
+        [placed.ok === true && placed.folder === pictureFolder, "the folder"],
+        [pictureFiled.ok && pictureClaimed.ok === true, "the issue"],
+        [
+          unseen.reason === "invalid" && String(unseen.why).includes("isn't there"),
+          "a missing one",
+        ],
+        [throughWork.reason === "invalid" && typeof throughWork.why === "string", "work"],
+        [shown?.kind === "verify", "the review"],
+        [seen === "seen", seen],
+        [waited, "a cleanup before the answer"],
+        [picturePassed.ok, "the answer"],
+        [swept?.removed.length === 1 && !existsSync(picture), "a cleanup after the answer"],
+        [ownFolders().join() === ownBefore, "the owner's own folder changed"],
+      ] as const)
+        if (!works) throw Error(`Pictures smoke failed: ${part}`);
       const later = agents.gate.hold(
         { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
         async () => false,
@@ -1359,11 +1472,13 @@ app
       const left = await Promise.race([closed, wait(15000).then(() => ["the window open"])]);
       if (left[0] !== once) throw broke(`closing left ${left[0]}`);
       if (left[1] !== once) throw broke(`closing changed the first answer to ${left[1]}`);
+      endSmokeHome();
       app.exit(ok && documented && pulled && !contacted && formats && checked ? 0 : 1);
     }
   })
   .catch((error) => {
     console.error(error);
+    endSmokeHome();
     if (!smoke)
       dialog.showErrorBox(
         "Project Hub",

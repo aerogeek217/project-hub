@@ -20,7 +20,11 @@ const id = z.uuid();
  * part of the command, so a retry is compared with them, but nobody sends them:
  * the catalog refuses a command that arrives with any and adds Hub's own.
  */
-const images = image.array().max(requestLimits.images).optional();
+const images = image
+  .array()
+  .max(requestLimits.images)
+  .optional()
+  .describe("Not through work: name images with the review or decide tool. Hub refuses them here.");
 const title = z.string().trim().min(1).max(160);
 const text = z.string().trim().min(1).max(16000);
 const actor = z.strictObject({
@@ -269,7 +273,9 @@ const action = z.discriminatedUnion("type", [
    * The owner keeps an image one of this item's requests names (B61). Only the
    * catalog's own `keep` takes it, with the image's bytes: `work` refuses it.
    */
-  z.strictObject({ type: z.literal("keep"), id, kept }),
+  z
+    .strictObject({ type: z.literal("keep"), id, kept })
+    .describe("Not through work: only the owner keeps an image, in Hub's window."),
   /** The owner marks an item to check it themselves, or clears the mark (B60). */
   z.strictObject({ type: z.literal("ownerCheck"), id, on: z.boolean() }),
   /** Whether work in this project must declare its resources before it starts (B72). */

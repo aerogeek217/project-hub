@@ -202,6 +202,7 @@ import type { HarnessRequest, HarnessState } from "./harness";
 import type { InboxRequest, InboxResult } from "./inbox";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { OperationRequest, OperationResult } from "./operations";
+import type { PictureRequest, PictureResult } from "./pictures";
 import type { GithubKeysRequest, GithubKeysResult, PullsRequest, PullsResult } from "./pulls";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
 export const moveResult = z.discriminatedUnion("kind", [
@@ -249,6 +250,11 @@ export interface Portfolio {
    * Takes a project ID, an opaque document ID or a query, never a path.
    */
   docs?(input: DocsRequest): Promise<DocsResult>;
+  /**
+   * Pictures agents name on requests (ADR 0044, B61); desktop only, not a client
+   * method. Takes a project, a request and a place in its list, never a path.
+   */
+  images?(input: PictureRequest): Promise<PictureResult>;
   /**
    * Pull requests of the linked repository (ADR 0044, B67); desktop only, not a
    * client method. Takes a project ID and item IDs, never a repository, an

@@ -24,6 +24,7 @@ const api: Portfolio = {
   inbox: (input) => ipcRenderer.invoke("portfolio:inbox", input),
   context: (input) => ipcRenderer.invoke("portfolio:context", input),
   docs: (input) => ipcRenderer.invoke("portfolio:docs", input),
+  images: (input) => ipcRenderer.invoke("portfolio:images", input),
   pulls: (input) => ipcRenderer.invoke("portfolio:pulls", input),
   githubKeys: (input) => ipcRenderer.invoke("portfolio:githubKeys", input),
   holding: (on) => ipcRenderer.invoke("portfolio:holding", on),

@@ -136,6 +136,18 @@ export function imagesRefused(
   return `${each.join(" ")} Nothing was recorded. Fix them in ${path} and send it again, or send it without them.`;
 }
 
+/**
+ * Why Hub's picture folder can't be used, in words for the agent. None says where
+ * the folder is or would be.
+ */
+export const folderWords = {
+  "inside-project":
+    "Hub's picture folder lies inside a folder linked to a project, so Hub doesn't use it. Describe what to look at in words.",
+  refused:
+    "A link or a file stands where Hub's picture folder belongs, so Hub doesn't use it. Describe what to look at in words.",
+  unwritable: "Hub couldn't make its picture folder. Describe what to look at in words.",
+} as const;
+
 /** Every folder in `_hub` that is a project's own: by its current and earlier keys, and by its ID. */
 export function imageFolders(p: Pick<Project, "id" | "key" | "history">) {
   return [...prefixesOf(p), folderKey({ id: p.id })];

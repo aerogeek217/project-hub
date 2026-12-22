@@ -621,7 +621,7 @@ test("paused: requests answers, decide is refused (B60)", async () => {
   }
 });
 
-test("images are refused until B61 (B60)", async () => {
+test("images in the wrong place, or with nobody to read them, are refused with what to do (B61)", async () => {
   const c = await catalog();
   const sessions = bridge(c.store);
   try {
@@ -630,7 +630,8 @@ test("images are refused until B61 (B60)", async () => {
     const builder = c.grant();
     c.write(builder, "claim", { id: "DE-1" });
     const before = c.revision();
-    const image = { folder: "DE", name: "after.png" };
+    const image = { name: "after.png" };
+    // No desk reads pictures for these sessions.
     const refused = { ok: false, reason: "invalid", why: refusalWords.images };
     expect(c.write(builder, "decide", { id: "DE-1", ...question, images: [image] })).toMatchObject(
       refused,
@@ -652,7 +653,7 @@ test("images are refused until B61 (B60)", async () => {
         ...question,
         options: [{ title: "This", image }],
       }),
-    ).toMatchObject(refused);
+    ).toMatchObject({ ...refused, why: refusalWords.imagesInOption });
     const agent = await sessions.open({ type: "session", name: "Builder" });
     expect(
       await call(agent.secret, "desktop", {
@@ -670,7 +671,7 @@ test("images are refused until B61 (B60)", async () => {
           },
         },
       }),
-    ).toMatchObject(refused);
+    ).toMatchObject({ ...refused, why: refusalWords.imagesInWork });
     expect(c.revision()).toBe(before);
   } finally {
     sessions.close();

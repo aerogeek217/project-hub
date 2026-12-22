@@ -1,9 +1,11 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, operations, release } from "../contracts/clients";
-import { hiddenText, inert } from "../contracts/requests";
+import { evaluationLimits, imageType } from "../contracts/evaluation";
+import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
 import { queueFor, returnedBug } from "./control";
 import { agentGuide } from "./guide";
+import type { NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { isCheck, openOn, type Request, requestRef, requests } from "./requests";
@@ -33,12 +35,39 @@ export interface Owner {
    * `agent` names the agent the history entry is attributed to (B47). `check`
    * runs on the current project inside the write, after a retry has been
    * answered from its first attempt, and refuses a new request by throwing.
+   * `images` are those Hub read for this write (B61).
    */
-  work(input: unknown, client: string, agent?: string, check?: (p: Project) => void): Project;
+  work(
+    input: unknown,
+    client: string,
+    agent?: string,
+    check?: (p: Project) => void,
+    images?: readonly Image[],
+  ): Project;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
   all?(): unknown[];
+}
+/**
+ * What Hub found on the disk for one call (B61): the project's picture folder,
+ * the images the call names as Hub read them, or why it can use neither.
+ */
+export type Pictures = { folder: string } | { images: Image[] } | { why: string };
+/** Finds the pictures of a call. Nothing here can: core never reads the disk. */
+export interface PictureSource {
+  /** The project's folder, made when it is missing, or undefined for an unknown project. */
+  place(projectId: string): Promise<Pictures | undefined>;
+  /**
+   * Reads what a write names and gives it to `run`, which writes it. A cleanup
+   * can't come between. A retry finds what its first attempt recorded instead.
+   */
+  naming<T>(
+    projectId: string,
+    requestId: string,
+    named: readonly NamedImage[],
+    run: (found: Pictures | undefined) => T,
+  ): Promise<T>;
 }
 class Unresolved extends Error {}
 /**
@@ -54,7 +83,13 @@ export const refusalWords = {
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
   otherProject: "This grant is for another project.",
   fullAccess: "This needs full access.",
-  images: "Hub can't take images yet. Describe what to look at in words instead.",
+  images: "Hub can't take images here. Describe what to look at in words instead.",
+  imageList:
+    "Give images as a list of up to 12, each with name, and side and pair if you need them.",
+  imagesInOption:
+    "Name images in one list beside the question, not inside an option. Use the option's title as pair.",
+  imagesElsewhere: "Only review and decide take images.",
+  imagesInWork: "Name images with the review or decide tool, which checks them.",
 } as const;
 /** The plain reason for a `forbidden` or `limited` refusal, or nothing for the others (B60). */
 export function whyNot(reason: string, why?: string) {
@@ -65,15 +100,38 @@ export function whyNot(reason: string, why?: string) {
 export function hiddenIn(error: { issues: { message: string }[] }) {
   return error.issues.some((issue) => issue.message === hiddenText) ? hiddenText : undefined;
 }
-/**
- * Whether an agent's input names an image. Requests reserve image fields in
- * the contract, but the tools refuse them until B61 (ADR 0044).
- */
+/** Whether an agent's input names an image anywhere in it (B61). */
 export function namesImages(value: unknown, depth = 0): boolean {
   if (!value || typeof value !== "object" || depth > 4) return false;
   return Object.entries(value).some(
     ([key, inner]) => key === "images" || key === "image" || namesImages(inner, depth + 1),
   );
+}
+/** Why images are in the wrong place in a call, or undefined when they aren't (B61). */
+function misplaced(operation: string, payload: unknown) {
+  if (operation !== "review" && operation !== "decide")
+    return namesImages(payload) ? refusalWords.imagesElsewhere : undefined;
+  if (!payload || typeof payload !== "object") return undefined;
+  const { images: _list, ...rest } = payload as Record<string, unknown>;
+  if (!namesImages(rest)) return undefined;
+  return operation === "decide" && !Object.hasOwn(rest, "image")
+    ? refusalWords.imagesInOption
+    : refusalWords.imageList;
+}
+/**
+ * What a call needs from the disk before it is dispatched (B61): the project's
+ * picture folder, the images it names, or nothing. Only a sound call by a grant
+ * that may write needs anything, so no other call makes Hub touch the folder.
+ */
+export function picturesFor(grant: Grant, input: unknown): "folder" | NamedImage[] | undefined {
+  const parsed = envelope.safeParse(input);
+  if (!parsed.success || !grant.write) return undefined;
+  const { operation, payload } = parsed.data;
+  if (operation === "images") return operations.images.safeParse(payload).data && "folder";
+  if ((operation !== "review" && operation !== "decide") || misplaced(operation, payload))
+    return undefined;
+  const { data } = operations[operation].safeParse(payload);
+  return data?.images?.length ? data.images : undefined;
 }
 /**
  * Resolve an item ID or key within one project. A key whose prefix belongs to
@@ -320,6 +378,16 @@ function wholeRequest(
     ...(r.raise.blocks ? { blocks: true } : {}),
     ...(verify && Object.keys(verify).length ? { verify } : {}),
     ...(review && Object.keys(review).length ? { review } : {}),
+    // By name, for a reviewer to open in the folder `images` gives (B61).
+    ...(r.raise.images
+      ? {
+          images: r.raise.images.map(({ name, side, pair }) => ({
+            name,
+            ...(side ? { side } : {}),
+            ...(pair ? { pair } : {}),
+          })),
+        }
+      : {}),
     ...(r.from ? { from: r.from } : {}),
     status: "open" as string,
     ...settled(p, r, items, documents),
@@ -376,7 +444,11 @@ export function historySince(p: Project, since: number, limit = 50) {
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
   };
 }
-export function dispatch(db: Owner, grant: Grant, input: unknown) {
+/**
+ * Answer one call by a grant. `pictures` is what Hub found for it on the disk,
+ * when `picturesFor` says it needs that (B61). Without it, images are refused.
+ */
+export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pictures) {
   const parsed = envelope.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
   const { requestId, operation, payload } = parsed.data;
@@ -386,10 +458,16 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     requestId,
     ...(why ? { why } : {}),
   });
-  // Request images wait for B61: say so rather than a bare `invalid` (B60).
-  if (namesImages(payload)) return fail("invalid", refusalWords.images);
+  const wrongPlace = misplaced(operation, payload);
+  if (wrongPlace) return fail("invalid", wrongPlace);
   const params = operations[operation].safeParse(payload);
-  if (!params.success) return fail("invalid", hiddenIn(params.error));
+  if (!params.success)
+    return fail(
+      "invalid",
+      params.error.issues.some((issue) => issue.path[0] === "images")
+        ? refusalWords.imageList
+        : hiddenIn(params.error),
+    );
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
@@ -402,6 +480,29 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     const data = params.data;
     if (operation === "standard")
       return { ok: true, requestId, hub: release, standard: agentGuide };
+    if (operation === "images") {
+      if (!grant.write) return readOnly();
+      if (!db.get(projectId)) return fail("unavailable");
+      if (!pictures || !("folder" in pictures))
+        return fail(
+          "unavailable",
+          pictures && "why" in pictures ? pictures.why : refusalWords.images,
+        );
+      const { bytes, side, pixels, nameLength } = evaluationLimits;
+      return {
+        ok: true,
+        requestId,
+        folder: pictures.folder,
+        limits: {
+          count: requestLimits.images,
+          bytes,
+          side,
+          pixels,
+          nameLength,
+          types: imageType.options,
+        },
+      };
+    }
     if (operation === "queue") {
       // A project grant sees its own project; a full session sees every project.
       const projects = projectId
@@ -685,6 +786,14 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     subject = id;
     near = id;
     const { expectedRevision } = data;
+    // Only as Hub read them: the call names files, and Hub adds the folder and the digest (B61).
+    let images: Image[] | undefined;
+    if ("images" in data && data.images?.length) {
+      if (!db.get(projectId)) return fail("unavailable");
+      if (!pictures || !("images" in pictures))
+        return fail("invalid", pictures && "why" in pictures ? pictures.why : refusalWords.images);
+      images = pictures.images;
+    }
     if (operation === "decide") {
       // A question for the owner. With `blocks` it holds the work, which needs the
       // caller's live claim on the item, or on the task it asks from or the work above
@@ -717,6 +826,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         { projectId, requestId, expectedRevision, action },
         client,
         creator.name,
+        undefined,
+        images,
       );
       // Raised on an agent task, it lands on the owner's work above (B59).
       const r = requests(updated).get(requestId);
@@ -800,6 +911,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       { projectId, requestId, expectedRevision, action },
       client,
       creator.name,
+      undefined,
+      images,
     );
     // A claim, renewal or review says when the lease ends (B51), and every write the stage,
     // so a review shows whether it closed a task or waits on its reviewer, or on the owner
