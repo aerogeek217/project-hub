@@ -11,7 +11,7 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
   - **To do:** the rest of 2b, then the agents' tools (4) beside the owner's screens (5), the form for bugs and ideas (6), and the last checks (7).
   - Nothing goes to main between the end of 2b and the end of 5: agents could file into a queue the owner can't answer yet.
 - **PR #46 had no macOS machine on GitHub.** The owner ran the same steps on their own Mac at b9ac211 and everything passed.
-- **Main was merged into the branch on 22 December,** with work sessions, discussions and the coordinator feed (B75 to B87). It has schemas up to 33 and tools levels up to 18. New records start at ADR 0064, backlog B91 and requirement W17. B100 to B112 are the hosted Hub.
+- **Main was merged into the branch on 22 December,** with work sessions, discussions and the coordinator feed (B75 to B87). It has schemas up to 33 and tools levels up to 18. New records start at ADR 0065, since B65 takes 0064, backlog B91 and requirement W17. B100 to B112 are the hosted Hub.
 - **Still to build after that:** B65 and B69, in that order (see After B62).
 - **The upgrade from schema 22 to 34 was rehearsed on 22 December,** because the owner's own catalog was still at 22. The last version with schema 22 filled a catalog with 15 made-up projects, 394 items, linked folders, launches, runs and settings. The version from PR #46 opened it on Linux:
   - Every row, project and item was the same afterwards, and new work could be added to each project.
@@ -79,7 +79,7 @@ The rows in order:
 
 - **B63**, review settings, done.
 - **B64**, triage. In Delegated the coordinator decides (see What the owner has decided).
-- **B65**, one kind of idea, which needs a migration.
+- **B65**, one kind of idea, which needs a migration. The plan is [b65-plan-2026-12-22.md](b65-plan-2026-12-22.md). It takes schema 36, tools level 21 and ADR 0064. Its step 1 can be built beside B64's steps 5 and 6, and its step 2 waits until B64 is in main.
 - **B68**, release notes, done.
 - **B69**, the dogfood gate, which needs the owner.
 
