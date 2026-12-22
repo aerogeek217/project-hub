@@ -668,7 +668,7 @@ test("a refused answer names itself, and is not sent again once the owner change
   d.outbox.edited(first);
   expect(d.changes).toBe(changes + 1);
   expect(d.words(first)).toEqual({
-    text: "Too many requests are open in this project. Nothing was saved. You've changed it since, so answer again.",
+    text: "Too many requests are open in this project. Nothing was saved. It has changed since, so answer again.",
     open: { request: first, label: "Open" },
     retry: false,
   });

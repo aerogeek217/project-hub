@@ -204,7 +204,10 @@ export function WholeCheck({
    */
   const [before, setBefore] = useState<Read | undefined>(() => {
     const had = answers.of(aboutOf(check).request);
-    const said = had?.state === "refused" && had.action.type === "verify" ? had.action : undefined;
+    const said =
+      had?.state === "refused" && had.action.type === "verify"
+        ? { ...had.action, concerns: had.concerns }
+        : undefined;
     return draft.about ?? said ?? was;
   });
   /** Ticks that no longer said what they had were taken out. It stays said while they go on. */
@@ -400,7 +403,7 @@ export function WholeCheck({
       )}
       {page && <PartOfLines project={project} check={current} />}
       {requests.map((r) => {
-        const concerns = concernSentence(project, r);
+        const concerns = concernSentence(then, r);
         return (
           concerns && (
             <p className="req-concerns" key={r.id}>

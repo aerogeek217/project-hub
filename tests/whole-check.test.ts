@@ -15,7 +15,7 @@ import {
 import { ownerRows } from "../packages/core/attention";
 import { type Check, checksOf } from "../packages/core/checks";
 import { contextPages } from "../packages/core/context";
-import { Drafts, goneWords, splitWords } from "../packages/core/drafts";
+import { Drafts, goneWords, keptWords, splitWords } from "../packages/core/drafts";
 import { itemKeys } from "../packages/core/keys";
 import { landed, needsYou, projectLines, summary } from "../packages/core/now";
 import { requirements } from "../packages/core/requirements";
@@ -796,6 +796,140 @@ test("a bug the page only counted is said as well once it is closed", () => {
   expect(changesSince(p(), read)).toEqual([{ text: `${key} is closed already.` }]);
 });
 
+test("work done earlier that goes another round is said, and stops a Pass (B62)", () => {
+  const { b, tune, work, checks, say } = three();
+  b.act({ type: "close", id: work[0], request: checks[0] }, asCoordinator);
+  const p = () => b.state.p;
+  const read = readOf(p(), only(b));
+  const said = (of = read) => changesSince(p(), of).map((c) => [c.text, c.stops]);
+  const same = (of = read) => sameRead(readOf(p(), checkNow(p(), of)), of);
+  const reports = () => criteriaOf(p(), only(b), b.view(tune))[0]?.reports.map((r) => r.text);
+  expect(reports()).toEqual(["Builder says it's met"]);
+  // Out and back it is the same round, and says the same.
+  b.act({ type: "cite", id: work[0], remove: [tune] });
+  b.cite(work[0], [tune]);
+  b.move(work[0], { priority: "High" }, third);
+  expect([said(), same()]).toEqual([[], true]);
+  // Another agent sends it again, as not met, and it is closed before the owner looks up.
+  const round = (met: string) => {
+    b.move(work[0], { stage: "Doing" }, third);
+    const request = send(b, work[0], [say(1, met)], third);
+    b.act({ type: "close", id: work[0], request }, asCoordinator);
+  };
+  round("no");
+  expect(reports()).toEqual(["Third says it isn't met"]);
+  expect([said(), same()]).toEqual([[["Coordinator closed PS-1 again.", "pass"]], false]);
+  // Shown as it is, there is nothing more to say, until the owner closes it by hand themselves.
+  const next = readOf(p(), checkNow(p(), read));
+  expect([said(next), same(next)]).toEqual([[], true]);
+  b.move(work[0], { stage: "Doing" });
+  b.move(work[0], { stage: "Done" });
+  expect(said(next)).toEqual([["You closed PS-1 again.", "pass"]]);
+});
+
+test("a tick is cleared once work done earlier has gone another round (B62)", () => {
+  const { b, tune, work, checks } = three();
+  b.act({ type: "close", id: work[0], request: checks[0] }, asCoordinator);
+  const drafts = new Drafts();
+  const draft = { form: "fail" as const, unmet: [`${tune}:1`], wrong: "Drifts" };
+  drafts.keep(tune, { ...draft, about: readOf(b.state.p, only(b)) });
+  expect(drafts.of(b.state.p, only(b))).toMatchObject(draft);
+  b.move(work[0], { stage: "Doing" }, third);
+  b.act({ type: "close", id: work[0], request: b.deliver(work[0], third) }, asCoordinator);
+  const { about: _about, ...left } = drafts.of(b.state.p, only(b));
+  expect(left).toEqual({ wrong: "Drifts", cleared: "all" });
+});
+
+test("what an agent task under a piece reports while its check waits is said (B62)", () => {
+  const { b, work } = three();
+  const p = () => b.state.p;
+  const read = readOf(p(), only(b));
+  const said = (of = read) => changesSince(p(), of).map((c) => [c.text, c.stops]);
+  const same = (of = read) => sameRead(readOf(p(), checkNow(p(), of)), of);
+  const task = trouble(b, work[1]);
+  const told = "PS-2: An agent task under it reported failed tests.";
+  expect([said(), same()]).toEqual([[[told, "pass"]], false]);
+  const next = readOf(p(), checkNow(p(), read));
+  expect([said(next), same(next)]).toEqual([[], true]);
+  // Another one reports the same, which is news though it reads almost the same.
+  const more = trouble(b, work[1]);
+  expect(said(next)).toEqual([["PS-2: Agent tasks under it reported failed tests.", "pass"]]);
+  const both = readOf(p(), checkNow(p(), next));
+  const again = (id: string) => {
+    b.move(id, { stage: "Doing" }, third);
+    send(b, id, [], third);
+  };
+  again(more);
+  expect([said(both), same(both)]).toEqual([
+    [["Less is reported about PS-2 now.", undefined]],
+    false,
+  ]);
+  // Its agent sends it again without any.
+  again(task);
+  expect([said(), same()]).toEqual([[], true]);
+  expect([said(next), same(next)]).toEqual([
+    [["Nothing is reported about PS-2 any more.", undefined]],
+    false,
+  ]);
+});
+
+test("what a check shows differently is always said: a bug under another piece, no work left (B62)", () => {
+  const { b, tune, work, checks } = three();
+  b.verify([{ id: tune, met: false, unmet: [2] }], checks, {
+    note: "It drifts",
+    back: [checks[1], checks[2]],
+    bug: { id: crypto.randomUUID(), title: "Drifts when warm" },
+  });
+  b.deliver(work[2]);
+  b.deliver(work[1], third);
+  const p = () => b.state.p;
+  const read = readOf(p(), only(b));
+  const [bug] = read.closes as [string];
+  const other = work.find((id) => id !== b.item(bug).parent && b.item(id).stage === "Review");
+  // Both pieces are in the check, and a Pass closes it only with the one that failed.
+  b.move(bug, { parent: other }, asCoordinator);
+  expect(changesSince(p(), read)).toEqual([
+    { text: "PS-4 was moved, so a Pass can't close it.", stops: "pass" },
+  ]);
+  // One of two requirements loses its only piece. It has nothing to check, now or later.
+  const c = shared();
+  const shield = c.b.act(issue("Shield", {}, { cites: [c.quiet] }));
+  c.b.deliver(shield);
+  c.b.act({ type: "cite", id: c.trim, remove: [c.quiet] });
+  c.b.cite(shield, [c.tune]);
+  const both = readOf(c.b.state.p, only(c.b));
+  expect(both.requirements).toHaveLength(2);
+  c.b.act({ type: "cite", id: shield, remove: [c.quiet] });
+  expect(changesSince(c.b.state.p, both)).toEqual([{ text: "PS-2 no longer counts for PS-R1." }]);
+  c.link(c.tune);
+  const left = checkNow(c.b.state.p, both);
+  expect(left.requirements.map((view) => view.record.id)).toEqual([c.tune]);
+  expect(left.requests).toHaveLength(2);
+});
+
+test("a bug with a check of its own that was closed first is told once (B62)", () => {
+  const { b, tune, work, checks } = three();
+  const bug = crypto.randomUUID();
+  b.verify([{ id: tune, met: false, unmet: [2] }], checks, {
+    note: "It drifts",
+    back: [checks[1]],
+    bug: { id: bug, title: "Drifts when warm" },
+  });
+  b.act({ type: "ownerCheck", id: bug, on: true });
+  const own = b.deliver(bug, third);
+  b.deliver(work[1], third);
+  const read = readOf(b.state.p, only(b));
+  expect(read.requests).toContain(own);
+  b.act({ type: "ownerCheck", id: bug, on: false });
+  b.act({ type: "close", id: bug, request: own });
+  b.act({ type: "cite", id: bug, remove: [tune] });
+  // It was a piece of the check, so what became of that says it.
+  expect(changesSince(b.state.p, read)).toEqual([
+    { text: "PS-4 was already checked.", stops: "any" },
+    { text: "PS-4 no longer counts for PS-R1." },
+  ]);
+});
+
 test("a Fail says first which bug of another requirement it closes, and leaves one that is held (B62)", () => {
   const { b, quiet, tune } = shared();
   const shield = b.act(issue("Shield", {}, { cites: [quiet] }));
@@ -1154,6 +1288,144 @@ test("work that is reopened or settled while the answer waits is told, not sent 
   expect(f.b.view(f.tune).failed?.unmet).toEqual([1]);
 });
 
+/** A step an agent takes under some work, sent with a problem it found. */
+function trouble(b: Bench, parent: string, as = third, concerns = ["failed-tests"]) {
+  const step = b.act(
+    { type: "create", fields: { kind: "Subtask", title: "Run the bench", parent } } as WorkInput,
+    as,
+  );
+  send(b, step, [], as, { concerns });
+  return step;
+}
+test("a problem reported while a Pass waits is not closed unread (B60)", async () => {
+  vi.useFakeTimers();
+  const b = bench();
+  const id = b.act(issue("Trim the oscillator"));
+  const request = b.deliver(id);
+  const d = desk(b);
+  const post = (action: object) =>
+    d.outbox.post(d.window.seen, {
+      id: crypto.randomUUID(),
+      request,
+      action: { id, request, ...action } as AnswerInput,
+    });
+  const out = () => vi.advanceTimersByTimeAsync(undoMs);
+  const followUps = [{ id: crypto.randomUUID(), title: "Sand the edge" }];
+  post({ type: "close", followUps });
+  const step = trouble(b, id);
+  // The window hasn't seen it yet: the write itself finds that the project moved on.
+  await out();
+  const entry = () => d.outbox.of(request) as Entry;
+  expect([b.item(id).stage, d.outbox.busy]).toEqual(["Review", false]);
+  expect(answerWords(entry(), b.state.p)).toEqual({
+    text: "Third reported a problem with PS-1 in the meantime, so your answer wasn't saved. What you wrote is kept.",
+    open: { request, label: "Read it again" },
+    retry: false,
+  });
+  // It is the same answer still, so it can't be sent again as it is.
+  d.outbox.retry(request);
+  await out();
+  expect(b.item(id).stage).toBe("Review");
+  // Read now, what was reported before is no news, also when the step is sent again with it.
+  post({ type: "close", followUps });
+  b.move(step, { stage: "Doing" }, third);
+  send(b, step, [], third, { concerns: ["failed-tests"] });
+  await out();
+  expect([b.item(id).stage, d.words()]).toEqual([
+    "Done",
+    ["PS-1 passed and closed. 1 follow-up added."],
+  ]);
+});
+
+test("a Fail goes ahead whatever is reported meanwhile, but for what it would close (B60)", async () => {
+  vi.useFakeTimers();
+  const { b, tune, work, checks } = three();
+  const d = desk(b);
+  const out = () => vi.advanceTimersByTimeAsync(undoMs);
+  const fail = () => {
+    const back = { [checks[0]]: true, [checks[1]]: false, [checks[2]]: false };
+    d.give(only(b), wholeFail(b.state.p, only(b), { unmet: [`${tune}:1`], back, wrong: "Flat" }));
+  };
+  fail();
+  trouble(b, work[1]);
+  trouble(b, work[2], asBuilder, ["security"]);
+  await out();
+  expect(d.words()).toEqual([
+    "Third and Builder reported problems with PS-2 and PS-3 in the meantime, so your answer wasn't saved. What you wrote is kept.",
+  ]);
+  // About the piece that goes back it is no reason to wait: its agent looks at it again anyway.
+  fail();
+  trouble(b, work[0]);
+  await out();
+  expect(work.map((one) => b.item(one).stage)).toEqual(["Doing", "Done", "Done"]);
+});
+
+test("a whole check that wasn't saved for a problem says which when it is read again (B62)", async () => {
+  vi.useFakeTimers();
+  const { b, tune, work } = three();
+  const d = desk(b);
+  d.give(only(b), wholePass(b.state.p, only(b), {}));
+  trouble(b, work[1]);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  const said = "Third reported a problem with PS-2 in the meantime, so your answer wasn't saved.";
+  expect(d.words()).toEqual([said]);
+  const { action, concerns } = d.outbox.of(tune) as Entry;
+  // The page they gave it on, and the one it opens as, both have it as changed.
+  const read = { ...(action as Extract<AnswerInput, { type: "verify" }>), concerns };
+  expect(changesSince(b.state.p, read)).toEqual([
+    { text: "PS-2: An agent task under it reported failed tests.", stops: "pass" },
+  ]);
+});
+
+test("a refused answer goes from the bar once a later one on the same work is saved (B62)", async () => {
+  vi.useFakeTimers();
+  const { b, tune, work, checks } = three();
+  const other = b.act(issue("Fit the jack"));
+  const alone = b.deliver(other);
+  const options = [{ title: "A" }, { title: "B" }];
+  const decide = { question: "Which one?", options, fallback: "A" };
+  const [ask, more] = [work[0], other].map((id) =>
+    b.act({ type: "ask", id, kind: "decide", decide } as WorkInput, asBuilder),
+  ) as [string, string];
+  const decision = { id: crypto.randomUUID() };
+  const first = { type: "answer", outcome: "answered", choice: 0, decision };
+  const d = desk(b);
+  const post = (request: string, action: object) =>
+    d.outbox.post(d.window.seen, {
+      id: crypto.randomUUID(),
+      request,
+      action: { id: b.request(request).on, request, ...action } as AnswerInput,
+    });
+  const out = () => vi.advanceTimersByTimeAsync(undoMs);
+  const state = () => d.outbox.list().map((e) => [e.request, e.state]);
+  // Three that never arrive: about one piece, about other work, and a question on that piece.
+  for (const [request, action] of [
+    [checks[0], { type: "return", note: "It hums" }],
+    [alone, { type: "close" }],
+    [ask, first],
+  ] as const) {
+    d.next.push("dropped");
+    post(request, action);
+    await out();
+  }
+  expect(state()).toEqual([checks[0], alone, ask].map((id) => [id, "refused"]));
+  // The piece goes another round, and the whole fails with what was written for the first one.
+  b.deliver(work[0]);
+  d.window.seen = b.state.p;
+  d.give(only(b), wholeFail(b.state.p, only(b), { unmet: [`${tune}:1`], wrong: "It hums" }));
+  await out();
+  expect(state()).toEqual([
+    [alone, "refused"],
+    [ask, "refused"],
+    [tune, "saved"],
+  ]);
+  // An answer to a question isn't the last word on the work it is about.
+  post(more, first);
+  await out();
+  expect(state()).toContainEqual([more, "saved"]);
+  expect(state()).toContainEqual([alone, "refused"]);
+});
+
 test("I've checked it goes by the same queue, though there is no request (B62)", async () => {
   vi.useFakeTimers();
   const b = bench();
@@ -1329,7 +1601,7 @@ test("what goes out with a piece stays out of its whole, until the owner takes i
   await out();
   expect(words()).toEqual(["Couldn't confirm your answer was saved."]);
   expect(drafts.of(p(), only(b))).toEqual({ followUps: "Sand the edge" });
-  expect(words()[0]).toContain("You've changed it since, so answer again.");
+  expect(words()[0]).toContain("It has changed since, so answer again.");
   outbox.retry(checks[0]);
   await out();
   expect(b.item(work[0]).stage).toBe("Review");
@@ -1489,6 +1761,16 @@ test("ticks that are cleared and ticks that went elsewhere are told together (B6
     `Some of what you ticked went with PS-R2. The rest is cleared, ${changed}`,
     "What you wrote went with PS-R2.",
   ]);
+});
+
+test("all the owner wrote is there to copy, the bug's title as well (B62)", () => {
+  expect(keptWords({ form: "fail", wrong: "It drifts when warm ", bug: " Drift" })).toBe(
+    "It drifts when warm\n\nBug title: Drift",
+  );
+  expect(keptWords({ why: "Cheaper", dismissal: "Not now", followUps: "Sand it" })).toBe(
+    "Cheaper\n\nNot now\n\nSand it",
+  );
+  expect([keptWords({}), keptWords({ form: "fail", bug: " ", unmet: ["x:1"] })]).toEqual(["", ""]);
 });
 
 test("a Fail never speaks for a requirement the owner didn't tick (B62)", () => {

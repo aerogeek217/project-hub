@@ -1,8 +1,9 @@
 import type { Project } from "../contracts";
-import { carriedFrom, type Draft, type Went } from "./answers";
+import { carriedFrom, cleaned, type Draft, type Went } from "./answers";
 import { type Check, checksOf, needName } from "./checks";
 import { listed, type Request, requests } from "./requests";
 import { requirements } from "./requirements";
+import { doneAnew } from "./wholeCheck";
 import { workspace } from "./work";
 
 /**
@@ -84,12 +85,13 @@ function fitted(p: Project, check: Check, draft: Draft): Draft {
   const { items } = workspace(p);
   const here = new Set(check.requests.map((r) => r.id));
   /** Work the owner had read and that was sent again, or taken back, since. */
-  const anew = new Set(
-    (about?.requests ?? []).flatMap((id) => {
+  const anew = new Set([
+    ...(about?.requests ?? []).flatMap((id) => {
       const on = here.has(id) ? undefined : known.get(id)?.on;
       return on && items.get(on)?.stage !== "Done" ? [on] : [];
     }),
-  );
+    ...(about?.requirements ?? []).flatMap((one) => doneAnew(p, one)),
+  ]);
   const fits = (tick: string) => {
     const view = check.requirements.find((one) => one.record.id === needOf(tick));
     const was = about?.requirements.find(({ id }) => id === view?.record.id)?.record;
@@ -173,6 +175,20 @@ export function goneWords(
     `${some}${cleared === "all" ? ". The rest is cleared" : ", and some is cleared"}, ${why}${kept}`,
     ...(words ? [splitWords(p, { words })] : []),
   ];
+}
+
+/** All the owner wrote for a request that is gone, to read and copy: the title they gave a bug as well. */
+export function keptWords(draft: Draft) {
+  const [why, dismissal, wrong, bug, followUps] = [
+    draft.why,
+    draft.dismissal,
+    draft.wrong,
+    draft.bug,
+    draft.followUps,
+  ].map((one) => cleaned(one ?? ""));
+  return [why, dismissal, wrong, bug && `Bug title: ${bug}`, followUps]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export class Drafts {

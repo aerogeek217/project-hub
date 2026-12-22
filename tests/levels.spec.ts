@@ -41,8 +41,9 @@ async function desk() {
   );
   return new module.LevelsDesk(at);
 }
-async function open(page: Page, d: LevelsDesk, width = 1280, days = 0) {
-  await page.clock.install({ time: new Date(at.getTime() + days * 86_400_000) });
+async function open(page: Page, d: LevelsDesk, width = 1280, days = 0, minutes = 0) {
+  const time = new Date(at.getTime() + (days * 1440 + minutes) * 60_000);
+  await page.clock.install({ time });
   await page.exposeFunction("hubProjects", () => {
     if (d.unread) throw Error("Nothing answers");
     return d.projects();
@@ -79,6 +80,7 @@ async function open(page: Page, d: LevelsDesk, width = 1280, days = 0) {
         discover: async () => ({ kind: "watches", roots: [] }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async () => ({ grants: [], events: [], changes }),
+        images: async () => ({ type: "read", problem: "gone" }),
       },
     });
   });
@@ -626,6 +628,14 @@ const sent = {
   build: "dist/synth-0.4.uf2",
 };
 
+/** The requests on a piece of work, on its own page in the project. */
+async function onItem(page: Page, name: RegExp) {
+  await openProject(page);
+  await openPage(page, /^All work/);
+  await button(view(page), name).click();
+  return view(page).getByRole("region", { name: "Requests on this item" });
+}
+
 test("a spot check is passed from Landed (B63)", async ({ page }) => {
   const d = await desk();
   d.delegate();
@@ -775,10 +785,7 @@ test("a spot check that is left alone goes by itself, and can still be answered 
   d.closed("Trim the oscillator", -120, sent);
   await open(page, d, 1280, 14);
   await expect(landed(page)).toContainText("Nothing was finished in the last seven days.");
-  await openProject(page);
-  await openPage(page, /^All work/);
-  await button(view(page), /Trim the oscillator$/).click();
-  const item = view(page).getByRole("region", { name: "Requests on this item" });
+  const item = await onItem(page, /Trim the oscillator$/);
   await expect(item).toContainText("Spot check");
   await expect(item).toContainText(
     "Closed by Coordinator · 14 days ago · picked for you to look at",
@@ -799,6 +806,162 @@ test("a spot check that is left alone goes by itself, and can still be answered 
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("SY-1 passed. It stays closed.");
   await expect(item).toContainText("you passed it");
+});
+
+test("the spot check in front of the owner stays past its two weeks, picked or not (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.delegate();
+  const trim = d.closed("Trim the oscillator", -120, sent);
+  d.closed("Tune the filter", -90);
+  // A minute before the first one's time is up.
+  await open(page, d, 1280, 14, -121);
+  // The page listens for the keys once it has drawn what it loaded.
+  await expect(landed(page)).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("combobox").fill("Requests");
+  await palette.getByRole("option", { name: /^Requests/ }).click();
+  await tab(page, "Spot checks").click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(title(page)).toHaveText(/Trim the oscillator$/);
+  await page.clock.runFor(90_000);
+  await expect(title(page)).toHaveText(/Trim the oscillator$/);
+  await expect(rows(page)).toHaveCount(2);
+  // Answered, it is one less, and the next comes up.
+  await button(pane(page), "Pass").click();
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await page.clock.runFor(5200);
+  await expect(bar(page)).toContainText("SY-1 passed. It stays closed.");
+  await expect(title(page)).toHaveText(/Tune the filter$/);
+  expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
+  // The last one stays as well, for as long as they are here.
+  await page.clock.fastForward(45 * 60_000);
+  await expect(title(page)).toHaveText(/Tune the filter$/);
+  await tab(page, /^All/).click();
+  await expect(tab(page, "Spot checks")).toHaveCount(0);
+});
+
+test("a spot check that ended first shows all the owner wrote, wherever they come from (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.delegate();
+  const trim = d.closed("Trim the oscillator", -120, sent);
+  await open(page, d);
+  await button(landed(page), /Trim the oscillator$/).click();
+  await button(pane(page), "Fail…").click();
+  await pane(page).getByLabel("What went wrong").fill("It drifts when warm");
+  await pane(page).getByLabel("Bug title").fill("Drift");
+  await button(pane(page), "Fail and send back").click();
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  d.reopen(trim.id, "Third");
+  await now(page).click();
+  await page.clock.runFor(5200);
+  await expect(bar(page)).toContainText("Third reopened SY-1 first");
+  await button(bar(page), "Open").click();
+  // It has no row any more, so the focus is on what is said of it.
+  await expect(title(page)).toBeFocused();
+  await expect(title(page)).toHaveText(/Trim the oscillator$/);
+  await expect(pane(page).locator(".req-kind")).toHaveText("Spot check");
+  await expect(pane(page)).toContainText("Third reopened SY-1.");
+  await expect(pane(page)).toContainText("It drifts when warm");
+  await expect(pane(page)).toContainText("Bug title: Drift");
+  // Closed again and failed for good, the line about the first answer has had its time.
+  await meanwhile(page, () => {
+    d.act({ type: "review", id: trim.id, note: "Ready", release: true }, 3, "Third");
+    d.act({ type: "close", id: trim.id, note: "It holds" }, 4, "Coordinator");
+  });
+  await button(pane(page), "Open the new check").click();
+  await expect(pane(page).getByLabel("What went wrong")).toHaveValue("It drifts when warm");
+  await button(pane(page), "Fail and send back").click();
+  await page.clock.runFor(5200);
+  await expect(bar(page)).toContainText("SY-1 is back with Third, with bug SY-2.");
+  await expect(bar(page)).not.toContainText("Your note is kept.");
+});
+
+test("work the owner passed with its whole requirement isn't put before them again (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.delegate();
+  const need = d.need("Stay in tune", { criteria: [{ text: "From cold" }] });
+  const log = d.piece("Log the drift", [need]);
+  const trim = d.closed("Trim the oscillator", -120, sent, [need]);
+  d.send(log, "Third", -30);
+  await open(page, d);
+  await expect(landed(page)).toContainText("1 picked for you to look at.");
+  await button(landed(page), /Trim the oscillator$/).click();
+  await button(pane(page), "Check it whole").click();
+  await expect(title(page)).toHaveText("SY-R1 Stay in tune");
+  await button(pane(page), "Pass").click();
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await page.clock.runFor(5200);
+  await expect(bar(page)).toContainText("SY-R1 is verified. SY-1 is closed.");
+  await expect(tab(page, "Spot checks")).toHaveCount(0);
+  await now(page).click();
+  const row = landed(page).getByRole("listitem").filter({ hasText: "Trim the oscillator" });
+  await expect(row).toContainText("Closed by Coordinator. You checked SY-R1 since.");
+  await expect(row).not.toContainText("not checked by you");
+  await expect(landed(page)).not.toContainText("picked for you to look at");
+  await shot(page, "spot-since");
+  // It leads to the work, where they can say something of it still.
+  await button(landed(page), /Trim the oscillator$/).click();
+  const item = view(page).getByRole("region", { name: "Requests on this item" });
+  await expect(item).toContainText("Spot check");
+  await button(item, "Pass").click();
+  await page.clock.runFor(5200);
+  await expect(bar(page)).toContainText("SY-2 passed. It stays closed.");
+  expect(d.sent.at(-1)).toEqual({ type: "close", id: trim.id, request: trim.spot });
+});
+
+test("on its item a spot check is answered first, and the whole is a link (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.delegate();
+  const need = d.need("Stay in tune", { criteria: [{ text: "From cold" }] });
+  const log = d.piece("Log the drift", [need]);
+  d.closed("Trim the oscillator", -120, sent, [need]);
+  d.send(log, "Third", -30);
+  await open(page, d);
+  const item = await onItem(page, /Trim the oscillator$/);
+  await expect(button(item, "Pass")).toHaveClass("primary");
+  await expect(button(item, "Check it whole")).toHaveClass("text-link");
+});
+
+test("the pictures of a spot check say what became of them (B63)", async ({ page }) => {
+  const d = await desk();
+  d.delegate();
+  const picture = { folder: "SY", name: "SY-1-after.png", digest: "1".padStart(64, "0") };
+  d.closed("Trim the oscillator", -120, sent, [], true, [{ ...picture, side: "after" }]);
+  await open(page, d);
+  await button(landed(page), /Trim the oscillator$/).click();
+  // Its work is closed, so nobody is asked to send it again.
+  const pictures = pane(page).getByRole("region", { name: "Pictures from Builder" });
+  await expect(pictures).toContainText("This picture is gone.");
+  await expect(pictures).not.toContainText("again");
+  await expect(pictures).toContainText(
+    "Hub deletes these 7 days after you answer, or 21 days after the work was closed, unless you keep them.",
+  );
+});
+
+test("a spot check that waited for three weeks says that its pictures are gone (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.delegate();
+  const picture = { folder: "SY", name: "SY-1-after.png", digest: "1".padStart(64, "0") };
+  d.closed("Trim the oscillator", -120, sent, [], true, [{ ...picture, side: "after" }]);
+  await open(page, d, 1280, 21);
+  const item = await onItem(page, /Trim the oscillator$/);
+  await button(item, "Open the spot check").click();
+  const pictures = pane(page).getByRole("region", { name: "Pictures from Builder" });
+  await expect(pictures).toContainText(
+    "This picture is gone. Hub deletes the pictures of a spot check 21 days after the work was closed.",
+  );
+  await expect(pictures).not.toContainText("Hub deletes these");
 });
 
 test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {

@@ -3,10 +3,10 @@ import type { WorkInput } from "../packages/contracts/work";
 import { answerWords, Outbox } from "../packages/core/answers";
 import { type Check, checksOf, spotChecks, wentWords } from "../packages/core/checks";
 import { Drafts } from "../packages/core/drafts";
-import { pictureWords } from "../packages/core/images";
+import { picturesGo, pictureWords } from "../packages/core/images";
 import { landed } from "../packages/core/now";
 import { openOn, spotOn } from "../packages/core/requests";
-import { criteriaOf, reportedIn } from "../packages/core/wholeCheck";
+import { criteriaOf, doneBefore, reportedIn } from "../packages/core/wholeCheck";
 import {
   type As,
   asBuilder,
@@ -162,11 +162,110 @@ test("the pictures of a spot check that nobody answered say when Hub deleted the
   expect(pictureWords("gone", false, r, at + 21 * day)).toEqual({
     text: "This picture is gone. Hub deletes the pictures of a spot check 21 days after the work was closed.",
   });
+  expect(pictureWords("unreadable", false, r, at)).toEqual(pictureWords("unreadable", false));
+  // Answered in time, they go by the answer, however late it is now.
   b.act({ type: "close", id, request: spot });
-  expect(pictureWords("gone", true, r, at + 21 * day).text).toBe(
+  expect(pictureWords("gone", true, b.request(spot), at + 60 * day).text).toBe(
     "This picture is gone. Hub deletes pictures 7 days after an answer.",
   );
-  expect(pictureWords("unreadable", false, r, at)).toEqual(pictureWords("unreadable", false));
+});
+
+test("a spot check that waited for three weeks promises nothing of its pictures any more", () => {
+  const { b, id, spot } = picked();
+  const at = now.getTime();
+  const goes = (ms: number) => picturesGo(b.request(spot), at + ms);
+  const either =
+    "Hub deletes these 7 days after you answer, or 21 days after the work was closed, unless you keep them.";
+  expect([goes(0), goes(21 * day - 1), goes(21 * day)]).toEqual([either, either, undefined]);
+  b.act({ type: "close", id, request: spot });
+  expect(goes(60 * day)).toBe("Hub deletes these 7 days after the answer, unless you keep them.");
+  // Answered after they were gone, the answer has nothing to do with it.
+  const answered = (ms: number) => {
+    const r = b.request(spot);
+    const by = r.resolution;
+    if (!by) throw Error("Not answered");
+    return { ...r, resolution: { ...by, at: new Date(at + ms).toISOString() } };
+  };
+  const late = answered(21 * day);
+  expect(picturesGo(late, at + 22 * day)).toBeUndefined();
+  expect(pictureWords("gone", true, late, at + 22 * day).text).toBe(
+    "This picture is gone. Hub deletes the pictures of a spot check 21 days after the work was closed.",
+  );
+  expect(picturesGo(answered(21 * day - 1), at + 60 * day)).toBeDefined();
+});
+
+/** A picked piece of a requirement that waits for another, so the owner can check it whole later. */
+function half(also: string[] = []) {
+  const b = bench();
+  const tune = b.need("Stay in tune");
+  const rest = b.act(issue("Log the drift", {}, { cites: [tune] }));
+  const one = picked([tune, ...also], b);
+  return { ...one, tune, rest };
+}
+const since = "Closed by Coordinator. You checked PS-R1 since.";
+
+test("work the owner has checked whole since is over with as a spot check (B63)", () => {
+  const { b, id, spot, tune, rest } = half();
+  const at = now.getTime() + 60_000;
+  const list = (open?: string) => spotChecks([b.state.p], at, open).map((r) => r.request.id);
+  const row = () => landed([b.state.p], at).rows.find((one) => one.item?.id === id);
+  const request = b.deliver(rest);
+  const [whole] = checksOf(b.state.p).filter((one) => one.requirements.length);
+  const before = () =>
+    whole && doneBefore(b.state.p, whole).find(({ item }) => item.id === id)?.unchecked;
+  expect([list(), row()?.spot, row()?.since]).toEqual([[spot], spot, undefined]);
+  expect(before()).toBe("Closed by Coordinator, not checked by you");
+  // Not met, they have found something wrong with it, and it isn't over.
+  const bug = { id: crypto.randomUUID(), title: "It drifts" };
+  b.verify([{ id: tune, met: false }], [request], { note: "It drifts", back: [request], bug });
+  expect(list()).toEqual([spot]);
+  b.verify([tune], [b.deliver(rest)], { closes: [bug.id] });
+  expect(list()).toEqual([]);
+  expect(row()).toMatchObject({ since });
+  expect([row()?.unchecked, row()?.spot]).toEqual([undefined, undefined]);
+  expect(before()).toBe(since);
+  // With it open they keep it, and on the work it can be answered for good.
+  expect(list(`${b.state.p.id}:${spot}`)).toEqual([spot]);
+  expect(spotOn(b.state.p, id)?.id).toBe(spot);
+  // More work for the requirement, or other text, doesn't take back that they looked.
+  b.act(issue("Shield", {}, { cites: [tune] }));
+  b.change(tune, { title: "Stay in tune all day" });
+  expect([list(), row()?.since]).toEqual([[], since]);
+  b.act({ type: "close", id, request: spot });
+  expect([row()?.checked, row()?.since]).toEqual(["Coordinator", undefined]);
+});
+
+test("only a check of all it is for, with this work in it, counts as a look (B63)", () => {
+  const list = (b: Bench) => spotChecks([b.state.p], now.getTime()).length;
+  // One of two requirements is met, and the other waits.
+  const two = bench();
+  const quiet = two.need("Quiet when idle");
+  const tune = two.need("Stay in tune");
+  two.act(issue("Log the drift", {}, { cites: [tune] }));
+  const shield = two.act(issue("Shield the coil", {}, { cites: [quiet] }));
+  const one = picked([quiet, tune], two);
+  two.verify([quiet], [two.deliver(shield)]);
+  expect([two.status(quiet), list(two)]).toEqual(["verified", 1]);
+  // Without that link it is for the one they checked.
+  two.act({ type: "cite", id: one.id, remove: [tune] });
+  expect(list(two)).toBe(0);
+  // Linked only after they checked it, it is work they haven't seen there.
+  const after = half();
+  after.b.act({ type: "cite", id: after.id, remove: [after.tune] });
+  after.b.verify([after.tune], [after.b.deliver(after.rest)]);
+  after.b.cite(after.id, [after.tune]);
+  expect(list(after.b)).toBe(1);
+  // They checked it, and then an agent did more to the work and closed it again.
+  const again = half();
+  again.b.verify([again.tune], [again.b.deliver(again.rest)]);
+  expect(list(again.b)).toBe(0);
+  again.b.act(issue("Shield the coil", {}, { cites: [again.tune] }));
+  again.b.move(again.id, { stage: "Doing" }, third);
+  again.b.deliver(again.id);
+  close(again.b, again.id);
+  expect(list(again.b)).toBe(1);
+  // For no requirement at all, only the owner's own answer will do.
+  expect(list(picked().b)).toBe(1);
 });
 
 test("a spot check shows what its worker said of the criteria, and nobody else's word", () => {
@@ -184,7 +283,11 @@ test("a spot check shows what its worker said of the criteria, and nobody else's
     const review = { type: "review", id: on, note: "Ready", release: true, verify: { criteria } };
     return b.act(review as WorkInput, as);
   };
-  send(other, [{ requirement: tune, criterion: 1, met: "no" }], third);
+  // Two others say something else of it: one that waits, and one that is done already.
+  const says = [1, 2].map((criterion) => ({ requirement: tune, criterion, met: "no" }));
+  send(other, says, third);
+  const done = b.act(issue("Label the jack", {}, { cites: [tune] }));
+  b.act({ type: "close", id: done, request: send(done, says, third) });
   send(id, [{ requirement: tune, criterion: 2, met: "yes", evidence: "2 cents" }], asBuilder);
   const spot = close(b, id);
   const said = reportedIn(b.state.p, b.request(spot));
@@ -204,11 +307,20 @@ test("a spot check shows what its worker said of the criteria, and nobody else's
       ],
     },
   ]);
+  // Nor of a requirement it isn't for any more, or one the owner has dropped.
+  const was = b.state.p;
+  b.act({ type: "cite", id, remove: [tune] });
+  expect(reportedIn(b.state.p, b.request(spot))).toEqual([]);
+  b.state.p = { ...was, id: crypto.randomUUID() };
+  b.set(tune, "dropped");
+  expect(reportedIn(b.state.p, b.request(spot))).toEqual([]);
+  b.state.p = was;
   // The other piece is asked with the requirement, and what this one said is there as well.
   const [whole] = checksOf(b.state.p).filter((one) => one.requirements.length);
   expect(whole?.requests.map((r) => r.on)).toEqual([other]);
   const view = whole?.requirements.find((one) => one.record.id === tune);
-  expect(whole && view && criteriaOf(b.state.p, whole, view)[1]?.reports).toHaveLength(1);
+  const reports = whole && view && criteriaOf(b.state.p, whole, view)[1]?.reports;
+  expect(reports?.map((r) => r.key)).toEqual(["PS-1", "PS-2", "PS-3"]);
 });
 
 test("Landed says of a picked close whose it was, and whether the owner looked", () => {

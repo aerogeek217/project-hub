@@ -31,12 +31,15 @@ import {
   checksOf,
   checkText,
   concernSentence,
+  concernsIn,
   cutText,
   type FoundBugs,
   foundBugs,
+  reportedSince,
   sentBy,
   settledWords,
 } from "../../packages/core/checks";
+import { keptWords } from "../../packages/core/drafts";
 import { decisionWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import {
@@ -594,6 +597,53 @@ export function PartOfLines({
   );
 }
 
+type News = { said: string | undefined; look: () => void };
+/**
+ * What agents report about a check while the owner has it open (B60). What they read stays as it
+ * is: a new problem is said beside the answer and stops a Pass until they ask to see it, as on a
+ * check of whole requirements. One that came first when an answer wasn't saved is marked as well.
+ */
+function useConcerns(project: Project, r: Request) {
+  const answers = useAnswerDesk();
+  const live = { said: concernSentence(project, r), all: concernsIn(project, [r]) };
+  const [read, setRead] = useState(live);
+  const [before, setBefore] = useState<readonly string[] | undefined>(() => {
+    const had = answers.of(r.id);
+    return had?.state === "refused" ? had.concerns : undefined;
+  });
+  const fresh = reportedSince(project, r, read.all).length > 0;
+  const shown = fresh ? read : live;
+  const title = useRef<HTMLHeadingElement>(null);
+  const [to, goTo] = useState(false);
+  useEffect(() => {
+    if (!to) return;
+    title.current?.focus();
+    goTo(false);
+  }, [to]);
+  const look = () => {
+    setBefore(read.all);
+    setRead(live);
+    goTo(true);
+  };
+  const changed = !!before && shown.all.some((one) => !before.includes(one));
+  return {
+    concerns: shown.said && (
+      <>
+        {changed && (
+          <section className="whole-changed" aria-label="Changed since you read it">
+            <h3 tabIndex={-1} ref={title}>
+              Changed since you read it
+            </h3>
+            <p>{shown.said}</p>
+          </section>
+        )}
+        {!changed && <p className="req-concerns">{shown.said}</p>}
+      </>
+    ),
+    news: fresh ? { said: live.said, look } : undefined,
+  };
+}
+
 /**
  * Work to check: what an agent delivered, how to try it, and Pass or Fail. A spot check is the
  * same for work an agent closed, and says first that it can be left (B63).
@@ -602,7 +652,7 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
   const who = sentBy(project, r) ?? "An agent";
   const text = checkText(project, r);
   const key = itemKeys(project).get(item.id);
-  const concerns = concernSentence(project, r);
+  const { concerns, news } = useConcerns(project, r);
   return (
     <div className="req">
       <p className="req-kind">{text.closed ? "Spot check" : "Check this work"}</p>
@@ -622,7 +672,7 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
         </Section>
       )}
       <PartOfLines project={project} check={alone(r)} />
-      {concerns && <p className="req-concerns">{concerns}</p>}
+      {concerns}
       {text.closed && <Reported project={project} request={r} who={who} />}
       <CheckBody
         text={text}
@@ -630,7 +680,7 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
         pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[item.id]} check now={now} />}
       />
-      <VerifyAnswer project={project} request={r} item={item} />
+      <VerifyAnswer project={project} request={r} item={item} news={news} />
       <Open label={key ?? item.title} open={open} />
     </div>
   );
@@ -744,13 +794,19 @@ export function VerifyAnswer({
   project,
   request: r,
   item,
+  news,
   aside = false,
 }: Pick<PaneProps, "project" | "request" | "item"> & {
+  /** What an agent reported since they read it, which they have to see before a Pass. */
+  news: News | undefined;
   /** Another button is the main one here, so Pass is an ordinary one. */
   aside?: boolean;
 }) {
+  const id = useId();
   const [draft, update] = useDraft(project, alone(r));
   const { under, give, alert } = useGive(project, alone(r));
+  // A browser takes the focus from a disabled button, and an agent's write must not. So the press does nothing.
+  const wait = { "aria-disabled": !!news, "aria-describedby": news && id };
   const failing = draft.form === "fail";
   const adding = draft.form === "followUps";
   const wrong = useOpened(failing);
@@ -784,7 +840,7 @@ export function VerifyAnswer({
         if (failing) {
           const note = cleaned(draft.wrong ?? "");
           if (note) give(failAction(r, note, { id: crypto.randomUUID(), title: bugTitle(bug) }));
-        } else if (!item.hold && !(adding && unfit)) pass(adding ? titles : []);
+        } else if (!item.hold && !news && !(adding && unfit)) pass(adding ? titles : []);
       }}
     >
       <Bugs project={project} bugs={bugs} draft={draft} update={update} failing={failing} />
@@ -794,6 +850,19 @@ export function VerifyAnswer({
             ? `${key} waits for your decision, so it can't be passed yet. Answer the question first.`
             : `${key} is on hold, so it can't be passed. Lift the hold first.`}
         </p>
+      )}
+      <p className="sr-only" role="status">
+        {news && "This check has changed, so it can't be passed now."}
+      </p>
+      {news && (
+        <div className="req-news">
+          <p id={id}>{news.said}</p>
+          <div className="actions">
+            <button type="button" className="soft" onClick={news.look}>
+              Show what changed
+            </button>
+          </div>
+        </div>
       )}
       {failing ? (
         <>
@@ -845,6 +914,7 @@ export function VerifyAnswer({
               type="submit"
               className={aside ? "soft" : "primary"}
               disabled={!titles.length || !!unfit || !!item.hold}
+              {...wait}
               onClick={once}
             >
               Pass and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
@@ -859,6 +929,7 @@ export function VerifyAnswer({
             className={aside ? "soft" : "primary"}
             data-answer
             disabled={!!item.hold}
+            {...wait}
             onClick={once}
           >
             Pass
@@ -867,8 +938,11 @@ export function VerifyAnswer({
             type="button"
             className="soft"
             disabled={!!item.hold}
+            {...wait}
             ref={ups.opener}
-            onClick={() => update({ form: "followUps" })}
+            onClick={() => {
+              if (!news) update({ form: "followUps" });
+            }}
           >
             Pass with follow-ups…
           </button>
@@ -958,10 +1032,7 @@ export function EndedPane({
   const key = view ? requirementKey(project, view) : itemKeys(project).get(r.on);
   const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r, false, now);
   const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
-  const kept = [draft?.why, draft?.dismissal, draft?.wrong, draft?.followUps]
-    .map((one) => cleaned(one ?? ""))
-    .filter(Boolean)
-    .join("\n\n");
+  const kept = keptWords(draft ?? {});
   const state = answers.of(r.id)?.state;
   // Settled by the owner's own answer, perhaps: the window finds out in a moment.
   const under = state === "waiting" || state === "sending";
@@ -1058,6 +1129,25 @@ export function DecisionHold({
   );
 }
 
+/** As on its own page: why it came to the owner, before the buttons that settle it. */
+function ItemCheck({ project, request: r, item }: Pick<PaneProps, "project" | "request" | "item">) {
+  const { concerns, news } = useConcerns(project, r);
+  const spot = isSpot(r);
+  return (
+    <>
+      {concerns}
+      <PartOfLines project={project} check={alone(r)} main={!spot} />
+      <VerifyAnswer
+        project={project}
+        request={r}
+        item={item}
+        news={news}
+        aside={!spot && !!wholeWith(project, alone(r))}
+      />
+    </>
+  );
+}
+
 /**
  * The requests on an item, in its panel: the open ones, with a way to answer
  * each, then how the last ones went. An open check is passed or failed right
@@ -1089,7 +1179,6 @@ export function ItemRequests({
         ? r.by.agent
         : sentBy(project, r);
     const when = ago(age(Date.parse(r.resolution?.at ?? r.at), now));
-    const concerns = r.kind === "verify" && !r.resolution && concernSentence(project, r);
     return (
       <li key={r.id}>
         <div className="item-request">
@@ -1117,17 +1206,7 @@ export function ItemRequests({
         </div>
         <FoldedPictures project={project} request={r} />
         {!r.resolution && r.kind === "verify" && (
-          <>
-            {/* As on its own page: why it came to the owner, before the buttons that settle it. */}
-            {concerns && <p className="req-concerns">{concerns}</p>}
-            <PartOfLines project={project} check={alone(r)} main={!spot} />
-            <VerifyAnswer
-              project={project}
-              request={r}
-              item={item}
-              aside={!spot && !!wholeWith(project, alone(r))}
-            />
-          </>
+          <ItemCheck project={project} request={r} item={item} />
         )}
       </li>
     );

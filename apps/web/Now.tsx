@@ -292,12 +292,15 @@ function Landed({
                     parts={
                       r.spot
                         ? [r.project.title, when, `${closed(r)}. Picked for you to look at.`]
-                        : [
-                            r.project.title,
-                            closed(r),
-                            pieces > 0 && `${pieces} ${pieces === 1 ? "piece" : "pieces"} of work`,
-                            when,
-                          ]
+                        : r.since
+                          ? [r.project.title, when, r.since]
+                          : [
+                              r.project.title,
+                              closed(r),
+                              pieces > 0 &&
+                                `${pieces} ${pieces === 1 ? "piece" : "pieces"} of work`,
+                              when,
+                            ]
                     }
                   />
                 </small>

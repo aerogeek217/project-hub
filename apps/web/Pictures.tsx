@@ -437,6 +437,7 @@ export function Pictures({ project, request: r }: { project: Project; request: R
   const section = useRef<HTMLElement>(null);
   const [all, setAll] = useState(false);
   const images = r.raise.images ?? [];
+  const goes = picturesGo(r, Date.now());
   const groups = useMemo(() => imageGroups(r.raise.images ?? []), [r.raise.images]);
   const first = firstGroups(groups);
   const some = pictureOrder(first).length;
@@ -489,8 +490,8 @@ export function Pictures({ project, request: r }: { project: Project; request: R
           Show {hidden} more
         </button>
       )}
-      {!images.every((image) => keptOf(project, r.id, image)) && (
-        <p className="picture-note">{picturesGo(r)}</p>
+      {goes && !images.every((image) => keptOf(project, r.id, image)) && (
+        <p className="picture-note">{goes}</p>
       )}
     </section>
   );

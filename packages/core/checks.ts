@@ -12,6 +12,7 @@ import {
   deliveredNow,
   drawsNothing,
   isSpot,
+  listed,
   openOn,
   optionTitle,
   quoted,
@@ -141,6 +142,28 @@ export function concernSentence(p: Project, r: Request) {
   if (review.length)
     return `${who} reported ${concernText(review)}${under ? `, and ${from} reported ${under}` : ""}.`;
   return under ? `${from.charAt(0).toUpperCase()}${from.slice(1)} reported ${under}.` : undefined;
+}
+
+/** The problems reported on the work of a check, each by what it is on. An agent task can report one at any time. */
+const problemsOf = (p: Project, r: Request) => {
+  const { review, tasks } = reportedOn(p, r.on);
+  return [{ id: r.on, concerns: review }, ...tasks].flatMap(({ id, concerns }) =>
+    concerns.map((one) => ({ on: id, problem: `${r.id} ${id} ${one}` })),
+  );
+};
+/** What is reported about the work of some checks, to tell later whether there is more of it. */
+export const concernsIn = (p: Project, list: readonly Request[]) =>
+  list.flatMap((r) => problemsOf(p, r).map(({ problem }) => problem));
+/** The agents that reported a problem with the work of a check that isn't in what was read of it. */
+export function reportedSince(p: Project, r: Request, read: readonly string[]) {
+  const last = (id: string) => {
+    let who: string | undefined;
+    for (const { work: w, agent } of p.history)
+      if (w?.type === "review" && w.item.id === id) who = agent;
+    return who ?? "An agent";
+  };
+  const news = problemsOf(p, r).filter(({ problem }) => !read.includes(problem));
+  return [...new Set(news.map(({ on }) => last(on)))];
 }
 
 /** The bugs earlier checks of some work filed, as its next check shows them. */
@@ -392,6 +415,41 @@ export function agentReviews(projects: Project[]): AgentReviewRow[] {
   return rows.sort((a, b) => (a.since ?? "").localeCompare(b.since ?? ""));
 }
 
+/**
+ * The requirements a picked close is for, by its spot check, once the owner has passed every
+ * one of them since, whole and with this work linked (B63). They have looked at it there, so
+ * Hub doesn't ask them to look again. Whatever becomes of those requirements later, it is so.
+ */
+const lookedAt = perProject((p): ReadonlyMap<string, RequirementView[]> => {
+  const out = new Map<string, RequirementView[]>();
+  const views = [...requirements(p).values()].filter((view) => view.record.state === "accepted");
+  for (const r of requests(p).values()) {
+    const needs = views.filter((view) => view.work.includes(r.on));
+    if (!isSpot(r) || r.resolution || !needs.length) continue;
+    const passed = new Set<string>();
+    let cites: readonly string[] = [];
+    for (const { work: w, actor, revision } of p.history) {
+      if (!w) continue;
+      if ("item" in w) cites = w.item.id === r.on ? (w.item.cites ?? []) : cites;
+      else if (w.type !== "requirement" || w.act !== "verify" || !w.check) continue;
+      else if (actor === "Owner" && revision > r.revision && cites.includes(w.requirement.id))
+        passed.add(w.requirement.id);
+    }
+    if (needs.every((view) => passed.has(view.record.id))) out.set(r.id, needs);
+  }
+  return out;
+});
+/** How such a close reads instead of "not checked by you". Undefined for any other. */
+export function sinceWords(p: Project, close: { agent?: string; spot?: string }) {
+  const needs = close.spot && lookedAt(p).get(close.spot);
+  if (!needs) return undefined;
+  const names =
+    needs.length > 3
+      ? `all ${needs.length} requirements it is for`
+      : listed(needs.map((view) => needName(p, view)));
+  return `Closed by ${close.agent ?? "an agent"}. You checked ${names} since.`;
+}
+
 export type SpotCheckRow = {
   id: string;
   project: Project;
@@ -408,8 +466,9 @@ export type SpotCheckRow = {
  * The closes Hub picked for the owner to look at, oldest first (B63). They wait on
  * nobody: nothing counts them, and one that nobody answers leaves after `spotDays`. It
  * stays on its item, where it can still be answered. `now` alone says so: nothing is
- * written when it leaves. `open` is the row the owner has open, which stays for as long
- * as they do, however late. Agent tasks are left out, as everywhere (B59).
+ * written when it leaves. So does one whose requirements they have all passed since.
+ * `open` is the row in front of the owner, which stays for as long as they do, however
+ * late. Agent tasks are left out, as everywhere (B59).
  */
 export function spotChecks(projects: Project[], now: number, open?: string): SpotCheckRow[] {
   const rows: SpotCheckRow[] = [];
@@ -417,7 +476,8 @@ export function spotChecks(projects: Project[], now: number, open?: string): Spo
     for (const request of requests(project).values()) {
       if (!isSpot(request) || request.resolution) continue;
       const id = requestRowId(project, request.id);
-      if (now >= spotUntil(request) && id !== open) continue;
+      const over = now >= spotUntil(request) || lookedAt(project).has(request.id);
+      if (over && id !== open) continue;
       const item = workspace(project).items.get(request.on);
       if (!item || agentTasks(project).has(item.id)) continue;
       const key = itemKeys(project).get(item.id);

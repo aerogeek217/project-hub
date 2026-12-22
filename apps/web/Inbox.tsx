@@ -269,8 +269,11 @@ export function Inbox({
     ...inbox.drops.map((note) => ({ kind: "drop" as const, id: `drop:${note.id}`, note })),
     ...owner,
   ];
-  // One the owner has open stays past its two weeks, for as long as they are on it.
-  const onSpot = tab === "spots" ? selected : undefined;
+  // What came up in the pane last. It says whether what comes up next is the owner's doing.
+  const up = useRef<{ row?: string | undefined; requests?: (string | undefined)[] }>({});
+  // One the owner has in front of them stays past its two weeks, for as long as it is: also the
+  // first one, which shows with none picked.
+  const onSpot = tab === "spots" ? (selected ?? up.current.row) : undefined;
   const picked = useMemo<SpotRow[]>(
     () =>
       spotChecks(projects, now, onSpot).map((r) => ({
@@ -389,7 +392,6 @@ export function Inbox({
   }, [selected, here]);
   // What comes up because of the owner is theirs. What was up before says whether it was, also
   // while its pane still says that it ended, until the reply to the owner's answer is here.
-  const up = useRef<{ row?: string | undefined; requests?: (string | undefined)[] }>({});
   useEffect(() => {
     const before = up.current;
     const request = current && "request" in current ? current.request?.id : ended?.request.id;
@@ -421,7 +423,8 @@ export function Inbox({
   useEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
-      if (id && narrow())
+      // One that has ended has no row to take the focus, only its pane.
+      if (id && (narrow() || ended))
         detail.current?.querySelector("h2")?.setAttribute("data-initial-focus", "");
     } else if (id) {
       renew.current = true;

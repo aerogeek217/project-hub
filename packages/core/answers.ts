@@ -1,6 +1,6 @@
 import type { Project, WorkResult } from "../contracts";
 import { type WorkInput, workCommand } from "../contracts/work";
-import { nameOf, needName, wentWords } from "./checks";
+import { concernsIn, nameOf, needName, reportedSince, wentWords } from "./checks";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
 import { isSpot, listed, optionTitle, quoted, type Request, requests } from "./requests";
@@ -137,9 +137,12 @@ function givenBy(action: AnswerInput): Given {
     return action.requirements.every((one) => one.met) ? "passed" : "failed";
   return action.type === "close" ? "passed" : "failed";
 }
-/** Why an answer was not saved. `ended` is a request someone else settled or ended first. */
+/**
+ * Why an answer was not saved. `ended` is a request someone else settled or ended first, and
+ * `reported` a problem an agent reported on work it would have closed.
+ */
 export type Refusal = {
-  reason: Extract<WorkResult, { ok: false }>["reason"] | "ended" | "gone";
+  reason: Extract<WorkResult, { ok: false }>["reason"] | "ended" | "gone" | "reported";
   why?: string;
 };
 export type Entry = {
@@ -155,12 +158,14 @@ export type Entry = {
   /** The project's revision when it was given. */
   readonly since: number;
   readonly given: Given;
+  /** The problems reported on that work when it was given, as `concernsIn` has them. */
+  readonly concerns: readonly string[];
   readonly action: AnswerInput;
   readonly state: "waiting" | "sending" | "saved" | "refused";
   readonly refusal?: Refusal;
   /** Bugs the Pass was to close that someone else closed first, so it left them out. */
   readonly already?: readonly string[];
-  /** The owner changed the refused answer since, so this one is not sent again. */
+  /** What the refused answer says is no longer what its pane does, so this one is not sent again. */
   readonly edited?: true;
 };
 
@@ -169,7 +174,32 @@ const pending = (e: Entry) => e.state === "waiting" || e.state === "sending";
 /** Whether an answer is about a request, or about a requirement by its ID. */
 const about = (e: Entry, id: string) => e.request === id || !!e.with?.includes(id);
 /** The requests it settles. */
-const settles = (e: Entry) => (e.action.type === "verify" ? e.action.requests : [e.request]);
+const settles = ({ action: a, request }: Pick<Entry, "action" | "request">) =>
+  a.type === "verify" ? a.requests : [request];
+/** The work it checks. None for a question. */
+const checks = (p: Project, e: Entry) =>
+  e.action.type === "answer" ? [] : settles(e).flatMap((id) => requests(p).get(id)?.on ?? []);
+
+/**
+ * A problem an agent reported on work this answer closes, after the owner gave it, with who it
+ * was: they'd close it unread (B60). Work that goes back needs no other look for that.
+ */
+function reportedFirst(p: Project, e: Entry): string | undefined {
+  const { action: a } = e;
+  if (a.type !== "close" && a.type !== "verify") return undefined;
+  const back = a.type === "verify" ? (a.back ?? []) : [];
+  const known = requests(p);
+  const news = settles(e).flatMap((id) => {
+    const r = back.includes(id) ? undefined : known.get(id);
+    const who = r ? reportedSince(p, r, e.concerns) : [];
+    return r && who.length ? [{ who, on: nameOf(p, r.on) }] : [];
+  });
+  const who = [...new Set(news.flatMap((one) => one.who))];
+  const what = who.length > 1 || news.length > 1 ? "problems" : "a problem";
+  return news.length
+    ? `${listed(who)} reported ${what} with ${listed(news.map((one) => one.on))}`
+    : undefined;
+}
 
 /**
  * The same for a check of whole requirements, whose entry in the history names what it
@@ -321,6 +351,8 @@ export class Outbox {
       action,
     });
     if (!command.success) return "invalid";
+    const known = requests(p);
+    const asked = settles({ action, request }).flatMap((one) => known.get(one) ?? []);
     for (const e of this.entries) if (e.state === "waiting") this.dispatch(e.id);
     this.entries = [
       // A saved line has been read, or has had its time. A refused answer stays until it is settled.
@@ -333,6 +365,7 @@ export class Outbox {
         on: action.type === "verify" ? request : action.id,
         since: p.revision,
         given: givenBy(action),
+        concerns: concernsIn(p, asked),
         action: command.data.action as AnswerInput,
         state: "waiting",
       },
@@ -397,7 +430,20 @@ export class Outbox {
     this.entries = this.entries.filter((e) => e.id !== id);
     this.effects.changed();
   }
+  /** A check that is saved is the last word on its work, so what was refused before it has had its time. */
+  private outdated(saved: Entry | undefined) {
+    const p = saved && this.effects.project(saved.projectId);
+    if (!p) return;
+    const work = new Set(checks(p, saved));
+    this.entries = this.entries.filter(
+      (e) =>
+        e.state !== "refused" ||
+        e.projectId !== p.id ||
+        !checks(p, e).some((item) => work.has(item)),
+    );
+  }
   private set(id: string, state: Entry["state"], refusal?: Refusal) {
+    if (state === "saved") this.outdated(this.entries.find((e) => e.id === id));
     this.entries = this.entries.map((e) => {
       if (e.id !== id) return e;
       if (state === "saved") {
@@ -432,6 +478,11 @@ export class Outbox {
     for (let left = tries; left > 0; left--) {
       const p = this.effects.project(entry.projectId);
       if (settled() || !p) return;
+      const problem = reportedFirst(p, entry);
+      if (problem) {
+        this.set(id, "refused", { reason: "reported", why: problem });
+        return;
+      }
       entry = lighter(entry, p);
       this.entries = this.entries.map((e) => (e.id === id ? entry : e));
       let result: WorkResult;
@@ -528,7 +579,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
   const { text, ...rest } = refusedWords(e, p, r, key);
   // The pane shows another answer now, so this one is not offered again.
   return e.edited && rest.retry
-    ? { ...rest, text: `${text} You've changed it since, so answer again.`, retry: false }
+    ? { ...rest, text: `${text} It has changed since, so answer again.`, retry: false }
     : { text, ...rest };
 }
 /** What a Pass did besides: follow-ups it added, and bugs it closed or found closed. */
@@ -618,22 +669,21 @@ function wholeRefused(a: Whole, e: Entry, p: Project): Words | undefined {
     (one) => one.stops === "any" || (one.stops === "pass" && e.given === "passed"),
   );
   if (!moved.length) return undefined;
-  const known = requests(p);
-  const next = a.requests.find((id) => {
-    const r = known.get(id);
-    return r && !r.resolution;
-  });
-  const [first] = a.requirements;
-  const wrote = e.given === "failed" || followUpsOf(a) > 0;
   return {
-    text: `${shortWords(moved)} Your answer wasn't saved.${wrote ? " What you wrote is kept." : ""}`,
-    ...(next
-      ? { open: { request: next, label: "Read it again" } }
-      : first
-        ? { open: { requirement: first.id, label: "Open" } }
-        : {}),
+    text: `${shortWords(moved)} Your answer wasn't saved.${wroteWords(e)}`,
+    open: readAgain(e, p),
     retry: false,
   };
+}
+const wroteWords = (e: Entry) =>
+  e.given === "failed" || followUpsOf(e.action) > 0 ? " What you wrote is kept." : "";
+/** Where the owner reads again what they answered: a check of it that waits still, or else what it is about. */
+function readAgain(e: Entry, p: Project): Target {
+  const known = requests(p);
+  const next = settles(e).find((id) => known.get(id) && !known.get(id)?.resolution);
+  if (next) return { request: next, label: "Read it again" };
+  const at = e.action.type === "verify" ? { requirement: e.request } : { request: e.request };
+  return { ...at, label: "Open" };
 }
 /** Why an answer was not saved, and what can be done about it. */
 function refusedWords(
@@ -644,6 +694,12 @@ function refusedWords(
 ): Words {
   const reason = e.refusal?.reason;
   const why = e.refusal?.why;
+  if (reason === "reported" && p)
+    return {
+      text: `${why} in the meantime, so your answer wasn't saved.${wroteWords(e)}`,
+      open: readAgain(e, p),
+      retry: false,
+    };
   const moved = p && e.action.type === "verify" ? wholeRefused(e.action, e, p) : undefined;
   if (moved) return moved;
   const [piece] = settles(e);

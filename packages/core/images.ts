@@ -372,31 +372,35 @@ export function pictureFit(picture: Size, frame: Size) {
 
 const { keepDays } = evaluationLimits;
 /**
+ * Whether Hub has deleted the pictures of a spot check: nobody answered it for so long, though
+ * they may have since (B63).
+ */
+const goneBefore = (r: Pick<Request, "at" | "resolution">, now: number) =>
+  (r.resolution ? Date.parse(r.resolution.at) : now) >= spotUntil(r) + keepDays * 86_400_000;
+/**
  * What stands in place of a picture that can't show. `broken` is one the window
  * could not decode. With `ask` the agent can still send it again, and with
- * `retry` another try may work. `spot` is the spot check it came with, while that
- * is open: its work is closed, so nothing is sent again, and in the end Hub deletes
- * its pictures without an answer (B63).
+ * `retry` another try may work. `spot` is the spot check it came with: its work is
+ * closed, so nothing is sent again, and in the end Hub deletes its pictures without
+ * an answer (B63).
  */
 export function pictureWords(
   problem: PictureProblem | "broken",
   answered: boolean,
-  spot?: Pick<Request, "at">,
+  spot?: Pick<Request, "at" | "resolution">,
   now = Date.now(),
 ): { text: string; ask?: true; retry?: true } {
   switch (problem) {
     case "gone":
+      if (spot && goneBefore(spot, now))
+        return {
+          text: `This picture is gone. Hub deletes the pictures of a spot check ${spotDays + keepDays} days after the work was closed.`,
+        };
       if (answered)
         return {
           text: `This picture is gone. Hub deletes pictures ${keepDays} days after an answer.`,
         };
-      if (!spot) return { text: "This picture is gone.", ask: true };
-      return {
-        text:
-          now >= spotUntil(spot) + keepDays * 86_400_000
-            ? `This picture is gone. Hub deletes the pictures of a spot check ${spotDays + keepDays} days after the work was closed.`
-            : "This picture is gone.",
-      };
+      return { text: "This picture is gone.", ...(spot ? {} : { ask: true }) };
     case "lost":
       return {
         text: "Hub's kept copy of this picture is missing or damaged, and the original is gone. An older backup may still have it.",
@@ -439,8 +443,15 @@ const notKept: Record<KeepProblem, string> = {
 };
 /** What came of a Keep that kept nothing. */
 export const keepRefused = (problem: KeepProblem) => `Nothing was kept: ${notKept[problem]}.`;
-/** When Hub deletes a request's pictures. */
-export function picturesGo(r: Pick<Request, "for" | "raise" | "resolution">) {
+/**
+ * When Hub deletes a request's pictures, or undefined when it has: those of a spot check that
+ * waited for too long. Without `now` one that is open is told as if it were new.
+ */
+export function picturesGo(
+  r: Pick<Request, "at" | "for" | "raise" | "resolution">,
+  now = Number.NEGATIVE_INFINITY,
+) {
+  if (isSpot(r) && goneBefore(r, now)) return undefined;
   const waits = r.for ? "the review ends" : "you answer";
   const spot = `you answer, or ${spotDays + keepDays} days after the work was closed`;
   const after = r.resolution ? "the answer" : isSpot(r) ? spot : waits;

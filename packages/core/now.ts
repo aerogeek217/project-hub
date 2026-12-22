@@ -4,7 +4,7 @@ import type { DroppedNote } from "../contracts/context";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
-import { picturesIn } from "./checks";
+import { picturesIn, sinceWords } from "./checks";
 import {
   holdWords,
   inAgentReview,
@@ -514,12 +514,15 @@ export type LandedRow = {
   checked?: string;
   /** The spot check on that close, by its request, while you haven't answered it (B63). */
   spot?: string;
+  /** What it says of a picked close once you've passed all it is for, in place of the other three (B63). */
+  since?: string;
 };
 /**
  * Top-level work moved to Done in the last seven days, newest first, after any
  * work an agent closed before you checked it, subtasks and epics included, so
  * the limit never hides one behind work you closed yourself (B60). The closes Hub
- * picked for you to look at come before the rest of those (B63). A requirement
+ * picked for you to look at come before the rest of those, but for one you have
+ * looked at since with all it is for (B63). A requirement
  * you verified has one row, which stands for the work that answer closed too
  * (B62). `work` counts every piece and `verified` those requirements. Each
  * project's closures are cached newest first, so a project with nothing in the
@@ -551,6 +554,7 @@ export function landed(projects: Project[], now: number, shown = landedShown) {
       work++;
       if (told.has(item.id) && !close.unchecked) continue;
       const key = f.keys.get(item.id);
+      const since = sinceWords(p, close);
       all.push({
         project: p,
         item,
@@ -558,9 +562,10 @@ export function landed(projects: Project[], now: number, shown = landedShown) {
         ...(key ? { key } : {}),
         at: close.at,
         by: close.actor === "Agent" ? author(close) : "you",
-        ...(close.unchecked ? { unchecked: close.agent ?? "an agent" } : {}),
         ...(close.checked ? { checked: close.agent ?? "an agent" } : {}),
-        ...(close.spot ? { spot: close.spot } : {}),
+        ...(since ? { since } : {}),
+        ...(close.unchecked && !since ? { unchecked: close.agent ?? "an agent" } : {}),
+        ...(close.spot && !since ? { spot: close.spot } : {}),
       });
     }
   }
