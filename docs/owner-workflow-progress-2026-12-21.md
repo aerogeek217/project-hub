@@ -5,19 +5,9 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
 ## Where things stand
 
 - **The development branch** is `claude/hopeful-ride-4rpxq9`.
-- **Already merged into main:**
-  - B57 to B59
-  - the B61 foundation
-  - B66
-  - the split between agent review and owner review
-  - the merge with the coordination work B70 to B74 (PR #39)
-  - the palette search fix (PR #41)
-- **On the branch only, ahead of main** (no pull request yet):
-  - f7d174c: B60 step 1, core rules
-  - e864ff5: step 2, schema 23
-  - 82853a4: fixes from the step 1 review
-  - 0937c96: step 3, agent tools
-- **Last full check, at 0937c96, on Linux:** `pnpm check` passed, with 388 unit tests (4 Windows-only skips) and 60 Playwright tests. The desktop smoke test passed with the Chromium sandbox on. CI on GitHub only runs on pull requests, so Windows and macOS haven't run these commits yet. The Release workflow isn't run for each pull request, by the owner's choice.
+- **Already merged into main:** B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
+- **On the branch, going into the B60 pull request:** all of B60 (core rules, schema 23, agent tools, the owner's screens and these records), and steps 1 and 2 of B67, a pull request reader that nothing calls yet.
+- **CI on GitHub** runs only on pull requests, on Ubuntu, macOS and Windows. The Release workflow isn't run for each pull request, by the owner's choice.
 
 ## What the owner has decided
 
@@ -34,26 +24,16 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
   - The agent that did the work never closes it.
   - Anything closed without the owner's check is recorded as not checked, and shows once under Landed (step 4).
 - **The other B60 recommendations** in the plan's section 6 are accepted.
+- **Finishing a user requirement** always goes to the owner (decided 21 December, for B62).
+- **Private GitHub repositories** are to be supported for pull request evidence (decided 21 December, for B67).
 - **Ways of working:**
   - Work on this branch, because Hub is in daily use.
   - Open and merge pull requests without asking, but don't run the Release workflow each time.
   - Write to the owner in plain, conversational language. The owner doesn't read detailed spec documents.
 
-## B60: what's left
+## B60
 
-1. **The review of steps 2 and 3 is done** and its fixes are in. ADR 0044 lists them.
-2. **Step 4, the owner's screens.** The build plan is [b60-step4-plan-2026-12-21.md](b60-step4-plan-2026-12-21.md), in three pieces. It also has to cover:
-   - `ownerRows()` in packages/core/attention.ts must ignore `ownerCheck`, `ask`, `answer` and `keep` entries when it decides an item's last word. Otherwise marking a handed-off item drops its handoff row, and a question on an item in Review replaces the review row.
-   - `waiting()` in packages/core/focus.ts must read `item.check`. The owner's open Verify should put an item in Needs you even when an agent reviewer is named. An open agent Review stays out of the owner's views.
-   - Landed shows "Closed by <agent>, not checked by you" once for each unchecked close (`unchecked: true` on the entry, `uncheckedWords()` in packages/core/requests.ts).
-   - The inspector gets the "I'll check this myself" switch, and the new-item form offers it too.
-   - The guide's "What the owner sees" section, once questions and checks show on Now.
-3. **Step 5, the records:**
-   - the B60 row moves to implemented, with verification counts;
-   - B63 loses the "refused closes" part it pulled forward;
-   - REQUIREMENTS H35 and H36;
-   - README, ARCHITECTURE and ROADMAP, where they mention B60.
-4. **One pull request for B60**, after step 4. It needs CI to pass on all three platforms. Then merge it and fast-forward the branch to main.
+All five steps are built. The B60 row in BACKLOG.md has the counts, and ADR 0044's B60 notes have the decisions, departures and fixes. The plan for the screens is [b60-step4-plan-2026-12-21.md](b60-step4-plan-2026-12-21.md).
 
 Known gaps to keep in mind (recorded in SECURITY and ADR 0044):
 
@@ -68,20 +48,20 @@ Known gaps to keep in mind (recorded in SECURITY and ADR 0044):
 
 The rows in order:
 
-- B61: the rest of evaluation images, in Verify, plus Keep, the cleanup schedule and the `images` operation.
-- B62: requirements. Its schema is 24.
-- B63: review settings.
-- B64: triage.
-- B65: one kind of idea, which needs a migration.
-- B67: pull request evidence.
-- B68: release notes.
-- B69: the dogfood gate, which needs the owner.
+- **B61**, the rest of evaluation images: in Verify, plus Keep, the cleanup schedule and the `images` operation. No migration needed, since B60 reserved the fields.
+- **B62**, requirements. Schema 24. The plan is [b62-plan-2026-12-21.md](b62-plan-2026-12-21.md). The owner has answered its first question: the last piece of a user requirement always goes to them. The plan's opening notes say what that means for technical ones.
+- **B63**, review settings.
+- **B64**, triage.
+- **B65**, one kind of idea, which needs a migration.
+- **B67**, pull request evidence. The plan is [b67-plan-2026-12-21.md](b67-plan-2026-12-21.md). Steps 1 and 2 are built. Steps 3 (permission, saved file and channel) and 4 (screens) are next. Hub asks once per project before it reads from GitHub. The owner wants private repositories too, so step 6 comes before the screens.
+- **B68**, release notes, after B62.
+- **B69**, the dogfood gate, which needs the owner.
 
 What can run in parallel:
 
 - Planning any of these is read-only and safe at any time.
-- Building in parallel is risky, because most rows change the same core write rules, and B62 has to take the schema number after 23.
-- B67 and B68 are the most separate, so they are the best candidates to plan, and then build, alongside B60 step 4.
+- B61, B62 and B67's screens all change the check pane, so build them one at a time. B67's step 3 is separate.
+- Most rows change the same core write rules, so building two of those at once is risky.
 
 ## How the work has been run
 
@@ -113,6 +93,4 @@ What can run in parallel:
 
 ## Small leftovers
 
-- At 360 pixels, the control room's labels break mid-word. This predates the branch.
-- The context folder pairs "held by person X" with "on hold:", which reads awkwardly.
 - The B61 image reader's check-then-read gap can, at most, show an image from elsewhere.

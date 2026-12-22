@@ -49,6 +49,10 @@ Hub opens on **Now**, which shows what needs you, what agents are doing and what
 
 ![A project page: what needs you here, its areas, work in progress, Up next, Triage and Ideas](docs/screenshots/project.png)
 
+Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Pass it, or fail it and Hub sends the work back with a bug. You have five seconds to undo either. Mark an item **I'll check this myself** and no agent can close it.
+
+![A question from an agent, with its options, reasons and suggestion](docs/screenshots/requests.png)
+
 Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
 
 ![Pocket Synth board with six issues across To do, Doing, Review and Done, alongside the selected issue](docs/screenshots/work.png)
