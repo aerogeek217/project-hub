@@ -1,5 +1,6 @@
 import {
   Fragment,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -25,17 +26,23 @@ import {
   draftFromNote,
   draftOf,
   draftProblem,
+  formWrite,
+  hasMoved,
   kindWords,
+  lastChecked,
   linkedRows,
   linkFinds,
   panelActions,
+  type Reading,
   type RequirementChip,
   type RequirementCounts,
   type RequirementDraft,
   type RequirementRow,
+  reading,
   rebased,
   refusedWords,
   standing,
+  stateMoved,
   touched,
   type WaitingProposal,
 } from "../../packages/core/requirementPage";
@@ -46,9 +53,10 @@ import {
   withChange,
 } from "../../packages/core/requirements";
 import { facts } from "../../packages/core/rollup";
+import { Sends, type Sent } from "../../packages/core/sends";
 import { useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
-import { Avatar } from "./Focus";
+import { Avatar, firstClick } from "./Focus";
 import { ago } from "./Now";
 import { onlySpace, PlainText, saving } from "./Requests";
 import { Parts } from "./Said";
@@ -79,51 +87,31 @@ export const spot = {
 const day = (at: string) =>
   new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
-export type Sent = { ok: true; project: Project } | { ok: false; text: string };
-/** Sends one action and says what became of it. `still` says whether it means the same on a newer project. */
-export type Send = (action: WorkInput, still?: (p: Project) => boolean) => Promise<Sent>;
-/**
- * Agents write while the owner reads, so a project that has only moved on is
- * read again and the same write sent once more. A refusal shows what is there now.
- */
-export function useSend(project: Project, update: (p: Project) => void): Send {
-  const latest = useRef(project);
-  latest.current = project;
-  const sending = useRef(false);
-  // The same write sent again keeps its ID, so one whose answer got lost is never made twice.
-  const unsure = useRef<{ said: string; id: string }>(undefined);
-  return async (action, still = () => true) => {
-    if (sending.current) return { ok: false, text: "" };
-    sending.current = true;
-    const said = JSON.stringify(action);
-    const id = unsure.current?.said === said ? unsure.current.id : crypto.randomUUID();
-    unsure.current = undefined;
-    try {
-      let result = await submitWork(latest.current, action, id);
-      if (!result.ok) {
-        const now = (await load()).find((p) => p.id === latest.current.id);
-        if (now) update(now);
-        if (now && result.reason === "conflict" && still(now))
-          result = await submitWork(now, action, id);
-      }
-      if (result.ok) {
-        update(result.project);
-        return { ok: true, project: result.project };
-      }
-      const { reason, why } = result;
-      if (reason === "storage") throw Error(reason);
-      const conflict = "The project changed just now, so nothing was saved. Try again.";
-      return {
-        ok: false,
-        text: refusedWords(why ?? "") || (reason === "conflict" ? conflict : messages[reason]),
-      };
-    } catch {
-      unsure.current = { said, id };
-      return { ok: false, text: "Hub couldn't confirm that this was saved. Try again." };
-    } finally {
-      sending.current = false;
-    }
-  };
+/** Why a write was refused, in the page's words. */
+function refusal({ reason, why }: { reason: keyof typeof messages; why?: string }) {
+  if (reason === "storage") return "Hub couldn't confirm that this was saved. Try again.";
+  const conflict = "The project changed just now, so nothing was saved. Try again.";
+  return refusedWords(why ?? "") || (reason === "conflict" ? conflict : messages[reason]);
+}
+/** The page's one way to write about requirements: each write after the one before it. */
+export function useSend(project: Project, update: (p: Project) => void): Sends {
+  const show = useRef(update);
+  show.current = update;
+  const { id } = project;
+  const opened = useRef(project);
+  opened.current = project;
+  const sends = useMemo(
+    () =>
+      new Sends(opened.current, {
+        submit: submitWork,
+        read: async () => (await load()).find((p) => p.id === id),
+        show: (p) => show.current(p),
+        words: refusal,
+      }),
+    [id],
+  );
+  sends.see(project);
+  return sends;
 }
 
 const rowsIn = (box: RefObject<HTMLElement | null>) => [
@@ -352,7 +340,7 @@ export function RequirementPanel({
   view: RequirementView;
   held: ReadonlyMap<string, Held>;
   now: number;
-  send: Send;
+  send: Sends;
   close: () => void;
   openWork: (item: string) => void;
   edit: () => void;
@@ -364,7 +352,8 @@ export function RequirementPanel({
   const answers = useAnswerDesk();
   const box = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [checking, setChecking] = useState(false);
+  /** The latest check there was when the owner opened theirs, while that is open. */
+  const [checking, setChecking] = useState<number>();
   const [error, setError] = useState("");
   useFocusKept(box, () => heading.current);
   useEffect(() => heading.current?.focus(), []);
@@ -375,14 +364,18 @@ export function RequirementPanel({
   const actions = panelActions(project, view);
   const proposed = record.state === "proposed";
   const request = s.check?.requests[0]?.id;
-  const given = answers.of(request ?? id)?.state;
+  const given = (answers.of(id) ?? (request ? answers.of(request) : undefined))?.state;
   const under = given === "waiting" || given === "sending";
-  // The check stays while the answer waits, so Undo gives it back. It goes once that is saved, or
-  // when it can't be answered any more, as work was reopened meanwhile.
-  const checks = checking && s.mayCheck;
+  // The check stays while the answer waits, so Undo gives it back, and whatever agents do to the
+  // work meanwhile: it says that itself. It goes once an answer is saved, or the owner puts the
+  // requirement away.
+  const checks =
+    checking === lastChecked(project, id) &&
+    record.state === "accepted" &&
+    view.status !== "verified";
   useEffect(() => {
-    if (!s.mayCheck) setChecking(false);
-  }, [s.mayCheck]);
+    if (!checks) setChecking(undefined);
+  }, [checks]);
   const waiting = given === "waiting";
   const waited = useRef(waiting);
   useEffect(() => {
@@ -393,7 +386,7 @@ export function RequirementPanel({
   }, [waiting]);
   const check = useMemo(() => ({ requests: [], requirements: [view], closes: [] }), [view]);
   async function act(action: WorkInput) {
-    const sent = await send(action);
+    const sent = await send.send(() => ({ action }));
     setError(sent.ok ? "" : sent.text);
     return sent.ok;
   }
@@ -405,29 +398,29 @@ export function RequirementPanel({
     void act({ type: "settle", id, proposal: proposal.revision, outcome, ...read });
   };
   function leaveCheck() {
-    setChecking(false);
+    setChecking(undefined);
     heading.current?.focus();
   }
   const checked = (main: boolean) => (
     <button
       type="button"
       className={main ? "primary" : "soft"}
-      onClick={() => {
-        setChecking(true);
+      onClick={firstClick(() => {
+        setChecking(lastChecked(project, id));
         heading.current?.focus();
-      }}
+      })}
     >
       I've checked it
     </button>
   );
   const button = (label: string, press: () => void, more: object = {}) => (
-    <button type="button" className="soft" onClick={press} {...more}>
+    <button type="button" className="soft" onClick={firstClick(press)} {...more}>
       {label}
     </button>
   );
   const buttons = {
     accept: () => (
-      <button type="button" className="primary" onClick={() => settle("accept")}>
+      <button type="button" className="primary" onClick={firstClick(() => settle("accept"))}>
         Accept
       </button>
     ),
@@ -512,6 +505,7 @@ export function RequirementPanel({
           )}
           {proposal && proposed && <Reason by={proposal.by} why={proposal.why} />}
           <Asked record={record} met={(n) => criterionMet(view, n)} />
+          {proposed && <p className="req-facts">{kindWords[record.for].means}</p>}
           <div className="actions">
             {actions.map((action) => (
               <Fragment key={action}>{buttons[action]()}</Fragment>
@@ -546,7 +540,9 @@ export function RequirementPanel({
                             type="button"
                             className="text-link"
                             aria-label={`Keep ${row.key} linked`}
-                            onClick={() => void act({ type: "cite", id: row.item.id, add: [id] })}
+                            onClick={firstClick(
+                              () => void act({ type: "cite", id: row.item.id, add: [id] }),
+                            )}
                           >
                             Keep
                           </button>
@@ -554,9 +550,9 @@ export function RequirementPanel({
                             type="button"
                             className="text-link"
                             aria-label={`Remove the link to ${row.key}`}
-                            onClick={() =>
-                              void act({ type: "cite", id: row.item.id, remove: [id] })
-                            }
+                            onClick={firstClick(
+                              () => void act({ type: "cite", id: row.item.id, remove: [id] }),
+                            )}
                           >
                             Remove
                           </button>
@@ -653,6 +649,13 @@ function LinkWork({
     setQuery("");
     say(`Linked ${name}.`);
   }
+  /** Closes the list, in the box or on a choice, and not the panel around it. */
+  const closeList = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    setQuery("");
+    input.current?.focus();
+  };
   return (
     <div className="req-linker">
       <label htmlFor={id}>Link work</label>
@@ -669,13 +672,10 @@ function LinkWork({
         }}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || !text) return;
-          if (e.key === "Escape") {
-            e.preventDefault();
-            setQuery("");
-          } else if (e.key === "Enter" || e.key === "ArrowDown") {
+          if (e.key === "Enter" || e.key === "ArrowDown") {
             e.preventDefault();
             list.current?.querySelector("button")?.focus();
-          }
+          } else closeList(e);
         }}
       />
       {text && (
@@ -685,12 +685,14 @@ function LinkWork({
               <button
                 type="button"
                 className="item-row"
-                onClick={() =>
-                  void link(
-                    { type: "cite", id: item.id, add: [requirement] },
-                    keys.get(item.id) ?? "it",
-                  )
-                }
+                onKeyDown={closeList}
+                onClick={firstClick(
+                  () =>
+                    void link(
+                      { type: "cite", id: item.id, add: [requirement] },
+                      keys.get(item.id) ?? "it",
+                    ),
+                )}
               >
                 <small className="key">{keys.get(item.id)}</small>
                 <span>{item.title}</span>
@@ -702,11 +704,12 @@ function LinkWork({
             <button
               type="button"
               className="item-row"
-              onClick={() => {
+              onKeyDown={closeList}
+              onClick={firstClick(() => {
                 const parent = epic && epic.suggestion !== "dismissed" ? epic.id : null;
                 const fields = { kind: "Issue" as const, title: text, parent, lane: "Next" };
                 void link({ type: "create", fields, cites: [requirement] }, "the new work");
-              }}
+              })}
             >
               <span>
                 Add “<bdi>{text}</bdi>” as new work
@@ -722,8 +725,14 @@ function LinkWork({
   );
 }
 
+/** Text as someone wrote it, all of it: a cut could take away the only thing that differs. */
+const Whole = ({ text }: { text: string }) => (
+  <span className="req-said">
+    <span className="req-text">{text}</span>
+  </span>
+);
 /** Every difference between two readings, each part side by side. */
-function Differences({ list, sides }: { list: Difference[]; sides: [string, string] }) {
+export function Differences({ list, sides }: { list: Difference[]; sides: [string, string] }) {
   return (
     <div className="req-changes">
       {list.map((one, i) => (
@@ -736,12 +745,12 @@ function Differences({ list, sides }: { list: Difference[]; sides: [string, stri
             {(one.now !== undefined || one.part !== "criterion") && (
               <div>
                 <small>{sides[0]}</small>
-                {one.now === undefined ? <p>Nothing</p> : <PlainText text={one.now} />}
+                {one.now === undefined ? <p>Nothing</p> : <Whole text={one.now} />}
               </div>
             )}
             <div>
               <small>{sides[1]}</small>
-              {one.next === undefined ? <p>Taken out</p> : <PlainText text={one.next} />}
+              {one.next === undefined ? <p>Taken out</p> : <Whole text={one.next} />}
             </div>
           </div>
         </div>
@@ -781,7 +790,7 @@ export function Proposals({
   /** The requirement open in the panel: its proposal always shows. */
   chosen?: string;
   now: number;
-  send: Send;
+  send: Sends;
   edit: (view: RequirementView) => void;
   open: (id: string) => void;
   /** Triage's heading, which takes focus when the last row goes. */
@@ -852,7 +861,7 @@ function Proposal({
   project: Project;
   proposal: WaitingProposal;
   now: number;
-  send: Send;
+  send: Sends;
   edit: () => void;
   said: (text: string, wait?: boolean) => void;
 }) {
@@ -874,7 +883,7 @@ function Proposal({
           }
         : {};
     const base = { type: "settle" as const, id, proposal: view.proposal?.revision ?? 1 };
-    const sent = await send({ ...base, outcome, ...more });
+    const sent = await send.send(() => ({ action: { ...base, outcome, ...more } }));
     if (!sent.ok) return setError(sent.text);
     setError("");
     if (outcome === "drop") return said(`${key} dropped.`);
@@ -887,7 +896,7 @@ function Proposal({
       type="button"
       className={main ? "primary" : "soft"}
       aria-label={`Keep as it is: ${key}`}
-      onClick={() => void settle("keep")}
+      onClick={firstClick(() => void settle("keep"))}
     >
       Keep as it is
     </button>
@@ -939,7 +948,7 @@ function Proposal({
               type="button"
               className="primary"
               aria-label={isNew ? `Accept ${key}` : `Accept change to ${key}`}
-              onClick={() => void settle("accept")}
+              onClick={firstClick(() => void settle("accept"))}
             >
               {isNew ? "Accept" : "Accept change"}
             </button>
@@ -948,7 +957,7 @@ function Proposal({
               className="soft"
               aria-label={isNew ? `Edit ${key}` : `Edit the change to ${key}`}
               data-nav={spot.change(id)}
-              onClick={edit}
+              onClick={firstClick(edit)}
             >
               Edit
             </button>
@@ -957,7 +966,7 @@ function Proposal({
                 type="button"
                 className="soft"
                 aria-label={`Drop ${key}`}
-                onClick={() => void settle("drop")}
+                onClick={firstClick(() => void settle("drop"))}
               >
                 Drop
               </button>
@@ -982,17 +991,27 @@ type Kept = {
   /** The form as it opened, to tell whether the owner has typed anything. */
   fresh: RequirementDraft;
   /** The text it opened on. */
-  base?: Requirement;
+  base?: Reading;
+  /** The ID a new one went by when nobody heard whether it was saved: it may be there already. */
+  tried?: string;
 };
 /** What the owner has typed and not saved, by form: it outlives a look at another page. In memory only. */
 const drafts = new Map<string, Kept>();
-const formKey = (p: Project, form: FormFor) =>
+/** The saves nobody has answered yet, by form, for one the owner leaves and opens again. */
+const saves = new Map<string, Promise<Sent>>();
+/** The proposal that saving the form answers. */
+const answering = ({ view, change }: FormFor & { change?: boolean }) =>
+  view && (view.record.state === "proposed" || change) ? view.proposal?.revision : undefined;
+const formKey = (p: Pick<Project, "id">, form: FormFor) =>
   form.view
-    ? `${p.id}:${form.view.record.id}:${settles(form) ? "change" : "text"}`
+    ? `${p.id}:${form.view.record.id}:${answering(form) ?? "text"}`
     : `${p.id}:new:${form.note?.id ?? ""}`;
-/** Whether saving the form answers a proposal. */
-const settles = ({ view, change }: { view: RequirementView; change?: boolean }) =>
-  !!view.proposal && (view.record.state === "proposed" || !!change);
+/** Puts what the owner had typed for a new requirement in the area they now add one in. */
+export function addIn(p: Project, capability: string) {
+  const at = formKey(p, {});
+  const kept = drafts.get(at);
+  if (kept) drafts.set(at, { ...kept, draft: { ...kept.draft, capability } });
+}
 
 /** The form for a requirement: new, from a note, or with the owner's changes, those to a proposal included. */
 export function RequirementForm({
@@ -1010,7 +1029,7 @@ export function RequirementForm({
   form: FormFor;
   /** Top-level epics, which are the capabilities. */
   epics: Item[];
-  send: Send;
+  send: Sends;
   /** What was saved, and that in words. */
   saved: (id: string, text: string) => void;
   cancel: () => void;
@@ -1022,10 +1041,12 @@ export function RequirementForm({
 }) {
   const id = useId();
   const { view } = form;
-  const answers = view ? settles({ ...form, view }) : false;
+  // What it was opened for. That can be answered in Triage while the form is open.
+  const [at] = useState(() => formKey(project, form));
+  const [asked] = useState(() => answering(form));
   /** The text the form is about, as it reads now. */
-  const base = view && (answers ? withChange(view) : view.record);
-  const at = formKey(project, form);
+  const base = view && reading(view, asked);
+  const answers = base?.answers !== undefined;
   const [kept, setKept] = useState<Kept>(() => {
     const old = drafts.get(at);
     if (old) return old;
@@ -1042,10 +1063,16 @@ export function RequirementForm({
   const { draft } = kept;
   const [error, setError] = useState("");
   const [problem, setProblem] = useState<ReturnType<typeof draftProblem>>();
+  const [saving, setSaving] = useState(() => saves.get(at));
   const box = useRef<HTMLFormElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
   const setToFocus = useGoTo(box, "data-field");
   const [more, setMore] = useState(!!draft.ref);
-  useEffect(() => box.current?.querySelector<HTMLElement>("[data-initial-focus]")?.focus(), []);
+  useEffect(() => {
+    // One whose save is still out opens closed, but for that button.
+    const first = box.current?.querySelector<HTMLElement>("[data-initial-focus]");
+    (saves.has(at) ? main.current : first)?.focus();
+  }, [at]);
   function keep(next: Kept) {
     setKept(next);
     if (touched(next.draft, next.fresh)) drafts.set(at, next);
@@ -1055,29 +1082,31 @@ export function RequirementForm({
     setProblem(undefined);
     keep({ ...kept, draft: { ...draft, ...patch } });
   };
-  /** What has changed about the text since the form opened on it. */
-  const moved = kept.base && base ? compared(project, kept.base, base) : [];
+  const key = view ? requirementKey(project, view) : "";
+  /** What has changed about the text since the form opened on it, but for what it saves itself. */
+  const moved = kept.base && base && !saving ? compared(project, kept.base, base) : [];
+  /** What became of the requirement, or of the change the form was to accept. */
+  const went = kept.base && base && !saving ? stateMoved(key, kept.base, base) : undefined;
   const typed = touched(draft, kept.fresh);
   // With nothing typed there is nothing to keep apart: the form reads as the text does now.
-  if (base && moved.length > 0 && !typed) {
+  if (base && moved.length > 0 && !typed && !went) {
     const fresh = draftOf(base);
     setKept({ draft: fresh, fresh, base });
   }
   // Nor is there when the form says the same as the new text.
-  const isMoved = typed && moved.length > 0 && !!draftFields(draft, base);
+  const isMoved = !!went || (typed && moved.length > 0 && !!draftFields(draft, base));
   useEffect(() => {
     // Save had the focus and is gone. In a field, the owner goes on typing.
     if (isMoved && document.activeElement === document.body) setToFocus("moved");
   }, [isMoved]);
-  const key = view ? requirementKey(project, view) : "";
   const capability = draft.capability;
   const others = capability && !epics.some((e) => e.id === capability) ? [capability] : [];
   const asks = view && base && asksSame(view, drafted(draft, base));
   const criteria = draft.criteria.filter((c) => !c.out);
   const setCriterion = ({ id: which, ...rest }: CriterionDraft) =>
     set({ criteria: draft.criteria.map((c) => (c.id === which ? { id: c.id, ...rest } : c)) });
-  async function save() {
-    if (isMoved) return;
+  function save() {
+    if (isMoved || saving) return;
     const wrong = draftProblem(draft);
     setProblem(wrong);
     if (wrong) {
@@ -1085,49 +1114,47 @@ export function RequirementForm({
       setToFocus(wrong.id ?? wrong.part);
       return;
     }
-    const fields = draftFields(draft, base);
-    const same = asks && draft.same ? { same: true as const } : {};
-    let action: WorkInput;
-    if (view && answers)
-      action = {
-        type: "settle",
-        id: view.record.id,
-        proposal: view.proposal?.revision ?? 1,
-        outcome: "accept",
-        read: view.record.revision,
-        ...(fields ? { fields } : {}),
-        ...same,
-      };
-    else if (view) {
-      // Saved as it was: nothing to write.
-      if (!fields) {
-        drafts.delete(at);
-        saved(view.record.id, "");
-        return;
-      }
-      action = { type: "requirement", id: view.record.id, fields, ...same };
-    } else {
-      const note = !form.view && form.note;
-      action = {
-        type: "requirement",
-        fields: { ...fields },
-        ...(note ? { from: { type: "document", id: note.id } } : {}),
-      };
-    }
     // Another window may have changed the text meanwhile: the owner reads that first.
-    const sent = await send(action, (p) => {
+    const from = form.view ? undefined : form.note?.id;
+    const about = { draft, of: view?.record.id, asked, from, tried: kept.tried };
+    const write = (p: Project) => formWrite(p, about);
+    const sent = send.send(write, (p) => {
       const there = view && requirements(p).get(view.record.id);
-      return !there || there.record.revision === view?.record.revision || !kept.base
-        ? true
-        : !compared(p, kept.base, answers ? withChange(there) : there.record).length;
+      return !there || !kept.base || !hasMoved(p, kept.base, reading(there, asked));
     });
-    if (!sent.ok) return setError(sent.text);
-    drafts.delete(at);
-    const last = sent.project.history.at(-1)?.work;
-    const made = view?.record.id ?? (last?.type === "requirement" ? last.requirement.id : "");
+    saves.set(at, sent);
+    // The rest of the form is closed until the answer is there, so focus waits on the button.
+    main.current?.focus({ preventScroll: true });
+    setSaving(sent);
+    void sent.then((done) => {
+      if (saves.get(at) === sent) saves.delete(at);
+      if (drafts.get(at) !== kept) return;
+      if (done.ok) drafts.delete(at);
+      else if (done.unsure && !view) drafts.set(at, { ...kept, tried: done.unsure });
+    });
+  }
+  // Only the form that is open hears of its save: an owner who has gone elsewhere stays there.
+  const heard = useRef<(sent: Sent) => void>(undefined);
+  heard.current = (sent) => {
+    setSaving(undefined);
+    if (!sent.ok) {
+      setError(sent.text);
+      setKept(drafts.get(at) ?? kept);
+      main.current?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const made = view?.record.id ?? kept.tried ?? sent.requestId;
     const now = requirements(sent.project).get(made);
     saved(made, now ? `${requirementKey(sent.project, now)} saved.` : "");
-  }
+  };
+  useEffect(() => {
+    if (!saving) return;
+    let open = true;
+    void saving.then((sent) => open && heard.current?.(sent));
+    return () => {
+      open = false;
+    };
+  }, [saving]);
   const note = (part: string, one?: string) =>
     problem?.part === part && problem.id === one ? (
       <span className="req-problem" id={`${id}-problem`} role="alert">
@@ -1143,11 +1170,12 @@ export function RequirementForm({
     <form
       className="req-edit"
       aria-labelledby={`${id}-title`}
+      aria-busy={!!saving}
       noValidate
       ref={box}
       onSubmit={(e) => {
         e.preventDefault();
-        void save();
+        save();
       }}
     >
       <h3 id={`${id}-title`}>
@@ -1173,9 +1201,12 @@ export function RequirementForm({
         </p>
       )}
       {isMoved && (
-        <div className="req-moved" role="alert">
-          <p>{key} changed while you had it open. What you typed is kept.</p>
-          <Differences list={moved} sides={["Before", "Now"]} />
+        <div className="req-moved">
+          <p role="alert">
+            {went ?? `${key} changed while you had it open.`}
+            {typed && " What you typed is kept."}
+          </p>
+          {moved.length > 0 && <Differences list={moved} sides={["Before", "Now"]} />}
           <button
             type="button"
             data-field="moved"
@@ -1190,180 +1221,192 @@ export function RequirementForm({
               setToFocus("title");
             }}
           >
-            Go on from the new text
+            {moved.length > 0 ? "Go on from the new text" : "Go on editing"}
           </button>
         </div>
       )}
-      <label>
-        Title
-        <input
-          value={draft.title}
-          data-initial-focus
-          data-field="title"
-          autoComplete="off"
-          onChange={(e) => set({ title: e.target.value })}
-          {...wrong("title")}
-        />
-      </label>
-      {note("title")}
-      <label>
-        What it has to do
-        <textarea
-          rows={4}
-          value={draft.statement}
-          data-field="statement"
-          onChange={(e) => set({ statement: e.target.value })}
-          {...wrong("statement")}
-        />
-      </label>
-      {note("statement")}
-      <fieldset data-field="criteria" tabIndex={-1}>
-        <legend>How you can tell it's met</legend>
-        {draft.criteria.map((c) => {
-          const place = criteria.indexOf(c);
-          const number = base ? c.n : place + 1;
-          const name = number ? `Criterion ${number}` : base ? "New criterion" : "Criterion";
-          const { out, ...kept } = c;
-          // It keeps its place, which says why its number is missing and brings it back.
-          if (out)
-            return (
-              <p className="req-out" key={c.id}>
-                {name} taken out.
-                <button
-                  type="button"
-                  className="text-link"
-                  data-field={`undo:${c.id}`}
-                  aria-label={`Undo: ${name} taken out`}
-                  onKeyDown={(e) => {
-                    // The key that took it out may still be down.
-                    if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
-                  }}
-                  onClick={() => {
-                    setCriterion(kept);
-                    setToFocus(c.id);
-                  }}
-                >
-                  Undo
-                </button>
-              </p>
-            );
-          return (
-            <div className="req-box" key={c.id}>
-              <label>
-                {name}
-                <textarea
-                  rows={2}
-                  value={c.text}
-                  data-field={c.id}
-                  onChange={(e) => setCriterion({ ...c, text: e.target.value })}
-                  {...wrong("criteria", c.id)}
-                />
-              </label>
-              {note("criteria", c.id)}
-              {(c.text || c.n || criteria.length > 1) && (
-                <button
-                  type="button"
-                  className="text-link"
-                  aria-label={`Take out ${name.toLowerCase()}`}
-                  onClick={() => {
-                    if (c.text.trim() || c.n) {
-                      setCriterion({ ...c, out: true });
-                      setToFocus(`undo:${c.id}`);
-                      return;
-                    }
-                    // An empty new box has nothing to bring back.
-                    set({ criteria: draft.criteria.filter((one) => one.id !== c.id) });
-                    setToFocus((criteria[place + 1] ?? criteria[place - 1])?.id ?? "add");
-                  }}
-                >
-                  Take out
-                </button>
-              )}
-            </div>
-          );
-        })}
-        {note("criteria")}
-        <button
-          type="button"
-          className="soft"
-          data-field="add"
-          onClick={() => {
-            const next = crypto.randomUUID();
-            set({ criteria: [...draft.criteria, { id: next, text: "" }] });
-            setToFocus(next);
-          }}
-        >
-          Add a criterion
-        </button>
-      </fieldset>
-      <fieldset>
-        <legend>Kind</legend>
-        {(["user", "technical"] as const).map((kind) => (
-          <label className="req-kind-choice" key={kind}>
-            <input
-              type="radio"
-              name={`${id}-kind`}
-              checked={draft.for === kind}
-              onChange={() => set({ for: kind })}
-            />
-            <span>
-              <b>{kindWords[kind].name}</b> {kindWords[kind].means}
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      {(epics.length > 0 || others.length > 0) && (
+      <div className="req-fields" inert={!!saving}>
         <label>
-          Area
-          <select
-            value={capability ?? ""}
-            onChange={(e) => set({ capability: e.target.value || null })}
-          >
-            <option value="">None</option>
-            {epics.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.title}
-              </option>
-            ))}
-            {others.map((one) => (
-              <option key={one} value={one}>
-                {facts(project).items.get(one)?.title ?? "Unknown"}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <details open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
-        <summary>More</summary>
-        <label>
-          Your own ID for it
+          Title
           <input
-            value={draft.ref}
-            data-field="ref"
+            value={draft.title}
+            data-initial-focus
+            data-field="title"
             autoComplete="off"
-            placeholder="H33"
-            onChange={(e) => set({ ref: e.target.value })}
-            {...wrong("ref")}
+            onChange={(e) => set({ title: e.target.value })}
+            {...wrong("title")}
           />
         </label>
-        {note("ref")}
-      </details>
-      {asks && <OnlyWording on={draft.same} set={(same) => set({ same })} />}
-      {error && !isMoved && <p role="alert">{error}</p>}
+        {note("title")}
+        <label>
+          What it has to do
+          <textarea
+            rows={4}
+            value={draft.statement}
+            data-field="statement"
+            onChange={(e) => set({ statement: e.target.value })}
+            {...wrong("statement")}
+          />
+        </label>
+        {note("statement")}
+        <fieldset data-field="criteria" tabIndex={-1}>
+          <legend>How you can tell it's met</legend>
+          {draft.criteria.map((c) => {
+            const place = criteria.indexOf(c);
+            const number = base ? c.n : place + 1;
+            const name = number ? `Criterion ${number}` : base ? "New criterion" : "Criterion";
+            const { out, ...kept } = c;
+            // It keeps its place, which says why its number is missing and brings it back.
+            if (out)
+              return (
+                <p className="req-out" key={c.id}>
+                  {name} taken out.
+                  <button
+                    type="button"
+                    className="text-link"
+                    data-field={`undo:${c.id}`}
+                    aria-label={`Undo: ${name} taken out`}
+                    onKeyDown={(e) => {
+                      // The key that took it out may still be down.
+                      if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
+                    }}
+                    onClick={() => {
+                      setCriterion(kept);
+                      setToFocus(c.id);
+                    }}
+                  >
+                    Undo
+                  </button>
+                </p>
+              );
+            return (
+              <div className="req-box" key={c.id}>
+                <label>
+                  {name}
+                  <textarea
+                    rows={2}
+                    value={c.text}
+                    data-field={c.id}
+                    onChange={(e) => setCriterion({ ...c, text: e.target.value })}
+                    {...wrong("criteria", c.id)}
+                  />
+                </label>
+                {note("criteria", c.id)}
+                {(c.text || c.n || criteria.length > 1) && (
+                  <button
+                    type="button"
+                    className="text-link"
+                    aria-label={`Take out ${name.toLowerCase()}`}
+                    onClick={() => {
+                      if (c.text.trim() || c.n) {
+                        setCriterion({ ...c, out: true });
+                        setToFocus(`undo:${c.id}`);
+                        return;
+                      }
+                      // An empty new box has nothing to bring back.
+                      set({ criteria: draft.criteria.filter((one) => one.id !== c.id) });
+                      setToFocus((criteria[place + 1] ?? criteria[place - 1])?.id ?? "add");
+                    }}
+                  >
+                    Take out
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {note("criteria")}
+          <button
+            type="button"
+            className="soft"
+            data-field="add"
+            onClick={() => {
+              const next = crypto.randomUUID();
+              set({ criteria: [...draft.criteria, { id: next, text: "" }] });
+              setToFocus(next);
+            }}
+          >
+            Add a criterion
+          </button>
+        </fieldset>
+        <fieldset>
+          <legend>Kind</legend>
+          {(["user", "technical"] as const).map((kind) => (
+            <label className="req-kind-choice" key={kind}>
+              <input
+                type="radio"
+                name={`${id}-kind`}
+                checked={draft.for === kind}
+                onChange={() => set({ for: kind })}
+              />
+              <span>
+                <b>{kindWords[kind].name}</b> {kindWords[kind].means}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {(epics.length > 0 || others.length > 0) && (
+          <label>
+            Area
+            <select
+              value={capability ?? ""}
+              onChange={(e) => set({ capability: e.target.value || null })}
+            >
+              <option value="">None</option>
+              {epics.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.title}
+                </option>
+              ))}
+              {others.map((one) => (
+                <option key={one} value={one}>
+                  {facts(project).items.get(one)?.title ?? "Unknown"}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <details open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+          <summary>More</summary>
+          <label>
+            Your own ID for it
+            <input
+              value={draft.ref}
+              data-field="ref"
+              autoComplete="off"
+              placeholder="H33"
+              onChange={(e) => set({ ref: e.target.value })}
+              {...wrong("ref")}
+            />
+          </label>
+          {note("ref")}
+        </details>
+        {asks && <OnlyWording on={draft.same} set={(same) => set({ same })} />}
+      </div>
+      {error && !isMoved && !saving && <p role="alert">{error}</p>}
       <div className="actions">
         {!isMoved && (
-          <button type="submit" className="primary">
-            {answers ? "Accept" : "Save"}
+          <button
+            type="submit"
+            className="primary"
+            ref={main}
+            aria-disabled={saving ? true : undefined}
+            onClick={(e) => {
+              // The next note's form comes in the same place, unread.
+              if (e.detail > 1) e.preventDefault();
+            }}
+          >
+            {saving ? "Saving…" : answers ? "Accept" : "Save"}
           </button>
         )}
         {skip && (
-          <button type="button" className="soft" onClick={skip}>
+          <button type="button" className="soft" inert={!!saving} onClick={firstClick(skip)}>
             Skip
           </button>
         )}
         <button
           type="button"
           className="soft"
+          inert={!!saving}
           onClick={() => {
             drafts.delete(at);
             cancel();

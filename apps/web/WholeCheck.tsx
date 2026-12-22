@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
@@ -21,6 +21,7 @@ import {
   goingBack,
   mayGoBack,
   needsNote,
+  uncover,
   unsaid,
   wholeFail,
   wholePass,
@@ -66,8 +67,77 @@ import { age, ago } from "./time";
 const doneShown = 6;
 /** Pieces the owner can check one by one that stand beside the answer. More fold, or they would cover the page. */
 const aloneShown = 3;
+/** Room that stays between the answer and a control that was scrolled clear of it. */
+const spare = 12;
 /** Where focus goes when what had it changes: a field that opens, or the button that opened it. */
 type Place = "box" | "note" | "ups" | "fail" | "add" | "moved";
+
+/**
+ * The answer stays at the bottom of the window, over whatever is below. The page
+ * keeps its real height free there, in `--whole-answer`, as AnswerBar does with its
+ * own. That isn't enough for a text box: Chromium brings only the line being typed
+ * into view, not the box. So a control that has the focus is scrolled clear when it
+ * gets it, and when the answer grows or is lifted under the owner's hands. Nothing
+ * else moves the page.
+ */
+function useClearOfAnswer(form: RefObject<HTMLFormElement | null>) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const [page, answer] = [form.current, row.current];
+    if (!page || !answer) return;
+    const { style } = document.documentElement;
+    const clear = () => {
+      const at = document.activeElement;
+      if (!at || !page.contains(at) || answer.contains(at)) return;
+      // In a very low window it scrolls with the rest, and hides nothing.
+      if (getComputedStyle(answer).position !== "sticky") return;
+      const room = { top: spare, bottom: answer.getBoundingClientRect().top - spare };
+      const down = uncover(at.getBoundingClientRect(), room);
+      if (down) window.scrollBy({ top: down, behavior: "instant" });
+    };
+    // After the browser's own scrolling, and before anything is drawn.
+    let frame = 0;
+    const soon = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(clear);
+    };
+    // The page can't move under a pressed pointer, or the press would select text.
+    let pressed = false;
+    let late = false;
+    const press = (e: Event) => {
+      pressed = e.type === "pointerdown";
+      if (pressed || !late) return;
+      late = false;
+      soon();
+    };
+    const settle = () => {
+      if (pressed) late = true;
+      else soon();
+    };
+    const presses = ["pointerdown", "pointerup", "pointercancel", "keydown"];
+    for (const one of presses) window.addEventListener(one, press, true);
+    page.addEventListener("focusin", settle);
+    // The bar of answers lifts it, so that growing counts as well.
+    const bar = document.querySelector<HTMLElement>(".answers");
+    let had: number | undefined;
+    const watch = new ResizeObserver(() => {
+      style.setProperty("--whole-answer", `${answer.offsetHeight}px`);
+      const height = answer.offsetHeight + (bar?.offsetHeight ?? 0);
+      if (had !== undefined && height > had) settle();
+      had = height;
+    });
+    watch.observe(answer);
+    if (bar) watch.observe(bar);
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const one of presses) window.removeEventListener(one, press, true);
+      page.removeEventListener("focusin", settle);
+      watch.disconnect();
+      style.removeProperty("--whole-answer");
+    };
+  }, [form]);
+  return row;
+}
 
 /**
  * The owner's check of whole requirements (ADR 0044, B62). `check` is core's,
@@ -93,6 +163,7 @@ export function WholeCheck({
   const now = useNow();
   const answers = useAnswerDesk();
   const form = useRef<HTMLFormElement>(null);
+  const row = useClearOfAnswer(form);
   const [shown, show] = useState(check);
   /** What the owner had read before this, so what changed since stands at the top. */
   const [before, setBefore] = useState<Read | undefined>(() => {
@@ -271,6 +342,7 @@ export function WholeCheck({
           check={current}
           view={view}
           page={page}
+          since={since}
           box={box}
           several={requirements.length > 1}
         />
@@ -323,7 +395,7 @@ export function WholeCheck({
         </>
       )}
       {!under && adding && <FollowUps draft={draft} update={update} />}
-      <div className="whole-answer">
+      <div className="whole-answer" ref={row}>
         <div className="whole-moved" role="status">
           {!under && moved.length > 0 && (
             <>
@@ -493,6 +565,7 @@ function Need({
   check,
   view,
   page,
+  since,
   box,
   several,
 }: {
@@ -501,6 +574,8 @@ function Need({
   view: RequirementView;
   /** Its title and its statement aren't on the page already. */
   page: boolean;
+  /** What the page says above has changed since the owner read it. */
+  since: Change[];
   /** The box that says it isn't met. */
   box: (what: string, name: string) => ReactNode;
   several: boolean;
@@ -508,7 +583,10 @@ function Need({
   const id = useId();
   const { record } = view;
   const criteria = useMemo(() => criteriaOf(project, check, view), [project, check, view]);
-  const earlier = useMemo(() => sentEarlier(project, check, view), [project, check, view]);
+  const earlier = useMemo(
+    () => sentEarlier(project, check, view, since),
+    [project, check, view, since],
+  );
   const keyed = view.work.length > 1;
   return (
     <section className="whole-need" aria-labelledby={several ? id : undefined}>

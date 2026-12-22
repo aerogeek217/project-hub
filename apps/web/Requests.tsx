@@ -46,7 +46,7 @@ import {
   requests,
 } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
-import { endedCheck, partsOf } from "../../packages/core/wholeCheck";
+import { endedCheck, partsOf, shares } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
 import { aboutOf, useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
@@ -424,41 +424,69 @@ export function CheckBody({
   );
 }
 
+const wholeLabel = "Check it whole";
+/** The check of whole requirements that has this work in it, once one is ready (B62). */
+const wholeWith = (p: Project, check: Check) =>
+  checksOf(p).find((one) => one.requirements.length > 0 && shares(one, check));
 /**
  * What the work of a check is part of and the check doesn't ask about (B62), each
  * with a way there: to the whole of it once all its pieces are ready. That can
- * happen while the owner is on one, and then only this line changes.
+ * happen while the owner is on one, and then only this line changes. With `main`
+ * the way to the whole is the main button, once under all of them.
  */
-export function PartOfLines({ project, check }: { project: Project; check: Check }) {
+export function PartOfLines({
+  project,
+  check,
+  main = false,
+}: {
+  project: Project;
+  check: Check;
+  main?: boolean;
+}) {
   const answers = useAnswerDesk();
-  const whole = checksOf(project).find(
-    (one) =>
-      one.requirements.length > 0 &&
-      one.requests.some((r) => check.requests.some(({ id }) => id === r.id)),
-  );
+  const whole = wholeWith(project, check);
   const [first] = whole?.requests ?? [];
-  return partsOf(project, check).map(({ id, key, title, text }) => {
+  const lines = partsOf(project, check).map(({ id, key, title, text }) => {
     const ready = first && whole?.requirements.some((view) => view.record.id === id);
-    const label = ready ? "Check it whole" : `Open ${key}`;
+    const label = ready ? wholeLabel : `Open ${key}`;
     return (
       <p className="req-part-of" key={id} title={title}>
         {text}.{" "}
-        <button
-          type="button"
-          className="text-link"
-          data-nav={`part-of:${id}`}
-          onClick={() =>
-            answers.open(project.id, {
-              label,
-              ...(ready ? { request: first.id } : { requirement: id }),
-            })
-          }
-        >
-          {label}
-        </button>
+        {!(ready && main) && (
+          <button
+            type="button"
+            className="text-link"
+            data-nav={`part-of:${id}`}
+            onClick={() =>
+              answers.open(project.id, {
+                label,
+                ...(ready ? { request: first.id } : { requirement: id }),
+              })
+            }
+          >
+            {label}
+          </button>
+        )}
       </p>
     );
   });
+  return (
+    <>
+      {lines}
+      {main && first && (
+        <div className="actions">
+          <button
+            type="button"
+            className="primary"
+            data-nav={`whole:${first.id}`}
+            onClick={() => answers.open(project.id, { label: wholeLabel, request: first.id })}
+          >
+            {wholeLabel}
+          </button>
+        </div>
+      )}
+    </>
+  );
 }
 
 /** Work to check: what an agent delivered, how to try it, and Pass or Fail. */
@@ -595,7 +623,11 @@ export function VerifyAnswer({
   project,
   request: r,
   item,
-}: Pick<PaneProps, "project" | "request" | "item">) {
+  aside = false,
+}: Pick<PaneProps, "project" | "request" | "item"> & {
+  /** Another button is the main one here, so Pass is an ordinary one. */
+  aside?: boolean;
+}) {
   const [draft, update] = useDraft(project, alone(r));
   const { under, give, alert } = useGive(project, alone(r));
   const failing = draft.form === "fail";
@@ -685,7 +717,7 @@ export function VerifyAnswer({
           <div className="actions">
             <button
               type="submit"
-              className="primary"
+              className={aside ? "soft" : "primary"}
               disabled={!titles.length || !!unfit || !!item.hold}
             >
               Pass and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
@@ -695,7 +727,12 @@ export function VerifyAnswer({
         </>
       ) : (
         <div className="actions">
-          <button type="submit" className="primary" data-answer disabled={!!item.hold}>
+          <button
+            type="submit"
+            className={aside ? "soft" : "primary"}
+            data-answer
+            disabled={!!item.hold}
+          >
             Pass
           </button>
           <button
@@ -944,8 +981,13 @@ export function ItemRequests({
           <>
             {/* As on its own page: why it came to the owner, before the buttons that settle it. */}
             {concerns && <p className="req-concerns">{concerns}</p>}
-            <PartOfLines project={project} check={alone(r)} />
-            <VerifyAnswer project={project} request={r} item={item} />
+            <PartOfLines project={project} check={alone(r)} main />
+            <VerifyAnswer
+              project={project}
+              request={r}
+              item={item}
+              aside={!!wholeWith(project, alone(r))}
+            />
           </>
         )}
       </li>

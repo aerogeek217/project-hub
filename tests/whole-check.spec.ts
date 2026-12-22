@@ -42,15 +42,27 @@ const strays = (scope: Locator) =>
       )
       .map((e) => e.outerHTML.slice(0, 80)),
   );
-/** What has focus can be seen: nothing lies over the middle of it. */
-const seen = (page: Page) =>
+/** How many pixels of what has the focus are above the window, or behind what stays at its bottom. */
+const hidden = (page: Page) =>
   page.evaluate(() => {
     const e = document.activeElement;
-    if (!e || e === document.body) return false;
-    const { left, top, width, height } = e.getBoundingClientRect();
-    const over = document.elementFromPoint(left + width / 2, top + height / 2);
-    return !!over && (e.contains(over) || over.contains(e));
+    if (!e || e === document.body) return "Nothing has the focus";
+    const { top, bottom } = e.getBoundingClientRect();
+    let edge = innerHeight;
+    for (const over of document.querySelectorAll(".whole-answer,.answer"))
+      if (over.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING)
+        edge = Math.min(edge, over.getBoundingClientRect().top);
+    return Math.max(0, Math.ceil(-top), Math.ceil(bottom - edge));
   });
+/** The whole of what has the focus is in sight, once the page has had a frame, which the clock gives it. */
+const clear = (page: Page) =>
+  expect
+    .poll(async () => {
+      await page.clock.runFor(20);
+      return hidden(page);
+    })
+    .toBe(0);
+const scrolled = (page: Page) => page.evaluate(() => scrollY);
 
 /** Vite loads the fixture: Playwright's own loader can't resolve the core modules it builds on. */
 async function desk() {
@@ -313,6 +325,9 @@ test("text that changes while the owner reads is said, shown on request, and los
   );
   await expect(title(page)).toHaveText("SY-R1 Stay in tune for two hours");
   await expect(pane(page)).toContainText("Third says the earlier text is met");
+  // The differences stand once. The sentence about the work stays without a list of its own.
+  await expect(pane(page)).toContainText("You changed this after SY-1, SY-2 and SY-3 were sent");
+  await expect(pane(page).getByText("What you changed", { exact: true })).toHaveCount(0);
   await expect(unmet(page, "Battery and mains sound the same")).toBeChecked();
   await expect(note).toHaveValue("Mains hums");
   await shot(page, "moved-shown");
@@ -493,7 +508,14 @@ test("what one check has no room for is said, and has its own way (B62)", async 
   d.send(d.piece("Do it all", needs), "Third", -10);
   await open(page, d);
   await expect(need(page, "Pack part")).toHaveCount(11);
+  await expect(need(page, "Pack part 1").first()).toContainText(
+    "Part of SY-R1, 11 of 11 pieces done",
+  );
+  await expect(need(page, "doesn't fit")).toHaveCount(0);
   await need(page, "Pack part 1").first().click();
+  // A row says how far it is, and the pane why each piece is asked about by itself.
+  await expect(rows(page).first()).toContainText("Part of SY-R1, 11 of 11 pieces done");
+  await expect(inbox(page).locator(".inbox-list")).not.toContainText("doesn't fit");
   await expect(pane(page)).toContainText(
     "Part of SY-R1, 11 of 11 pieces done. It doesn't fit in one check, so each piece has its own.",
   );
@@ -526,7 +548,7 @@ test("a whole check works by keyboard at 360 pixels, with the focus always in si
   await page.keyboard.press("Tab");
   await expect(first).toBeFocused();
   for (let i = 0; i < 6; i++) {
-    expect(await seen(page)).toBe(true);
+    await clear(page);
     await page.keyboard.press("Tab");
   }
   await expect(button(pane(page), "Pass")).toBeFocused();
@@ -534,7 +556,7 @@ test("a whole check works by keyboard at 360 pixels, with the focus always in si
   await page.keyboard.press("Space");
   await fits(page, 360);
   await pane(page).getByLabel(what).focus();
-  expect(await seen(page)).toBe(true);
+  await clear(page);
   await page.keyboard.type("Flat");
   await expect(pane(page).getByLabel(what)).toHaveValue("Flat");
   await shot(page, "narrow-fail");
@@ -553,6 +575,127 @@ test("a whole check works by keyboard at 360 pixels, with the focus always in si
   await expect(pane(page).getByLabel(what)).toHaveValue("Flat");
   await page.clock.runFor(10_000);
   expect(d.sent).toEqual([]);
+});
+
+for (const [width, height] of [
+  [1280, 900],
+  [1280, 740],
+  [1280, 640],
+  [360, 740],
+] as const)
+  test(`the note stays clear of the answer below it, at ${width} by ${height} (B62)`, async ({
+    page,
+  }) => {
+    const d = await desk();
+    const { tune } = d.three();
+    await open(page, d, width, height);
+    await need(page, "Stay in tune for an hour").click();
+    await unmet(page, "An hour later it is within three cents").check();
+    const note = pane(page).getByLabel(what);
+    await note.fill("Mains hums");
+    const row = pane(page).locator(".whole-answer");
+    /** Scrolls the page until this much of the note stands above the answer, and says where. */
+    const above = (pixels: number) =>
+      note.evaluate((box, pixels) => {
+        const edge = () =>
+          document.querySelector(".whole-answer")?.getBoundingClientRect().top ?? 0;
+        scrollBy({ top: box.getBoundingClientRect().top - edge() + pixels, behavior: "instant" });
+        return { x: box.getBoundingClientRect().left + 30, y: edge() - pixels / 2 };
+      }, pixels);
+    const ways: Record<string, () => Promise<void>> = {
+      focus: () => note.focus(),
+      Tab: async () => {
+        await piece(page, "SY-3").locator("summary").first().focus();
+        await page.keyboard.press("Tab");
+      },
+      "the d key": async () => {
+        await rows(page).focus();
+        await page.keyboard.press("d");
+      },
+      "a click on what shows of it": async () => {
+        const { x, y } = await above(24);
+        await page.mouse.click(x, y);
+      },
+    };
+    for (const [way, go] of Object.entries(ways))
+      await test.step(way, async () => {
+        await page.evaluate(() => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          scrollTo({ top: 0, behavior: "instant" });
+        });
+        await go();
+        await expect(note).toBeFocused();
+        await clear(page);
+      });
+    // The page moved after the press and not under it, so no text was selected.
+    expect(await note.evaluate((e: HTMLTextAreaElement) => e.selectionEnd - e.selectionStart)).toBe(
+      0,
+    );
+
+    // The answer grows by what an agent's or the owner's write adds to it. The note stands right above it.
+    await above(64);
+    const before = await row.evaluate((e) => e.clientHeight);
+    await meanwhile(page, () => d.rewrite(tune, { title: "Stay in tune for two hours" }));
+    await expect(button(row, "Show what changed")).toBeVisible();
+    expect(await row.evaluate((e) => e.clientHeight)).toBeGreaterThan(before);
+    await expect(note).toBeFocused();
+    await clear(page);
+    await page.keyboard.type(", and more on battery");
+    await clear(page);
+    await shot(page, `note-${width}-${height}`, false);
+  });
+
+test("the answer moves the page only when it hides what has the focus (B62)", async ({ page }) => {
+  const d = await desk();
+  const { tune } = d.three();
+  await open(page, d, 1280, 740);
+  await need(page, "Stay in tune for an hour").click();
+  // The first box is far above the answer, also when that grows.
+  await unmet(page, "A cold start settles within two minutes").focus();
+  await clear(page);
+  const at = await scrolled(page);
+  await meanwhile(page, () => d.rewrite(tune, { title: "Stay in tune for two hours" }));
+  await expect(button(pane(page), "Show what changed")).toBeVisible();
+  await page.clock.runFor(500);
+  expect(await scrolled(page)).toBe(at);
+  // Its own buttons are in sight already.
+  for (const name of ["Show what changed", "Pass", "Fail…"]) {
+    await button(pane(page), name).focus();
+    await page.clock.runFor(100);
+    expect(await scrolled(page), name).toBe(at);
+  }
+  // Another page has all of the window again.
+  const kept = () =>
+    page.evaluate(() => document.documentElement.style.getPropertyValue("--whole-answer"));
+  expect(await kept()).toMatch(/^[1-9]\d*px$/);
+  await home(page).click();
+  await expect(region(page, "Needs you")).toBeVisible();
+  expect(await kept()).toBe("");
+});
+
+test("the note stays in sight when an earlier answer turns out not to be saved (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.three();
+  d.one();
+  await open(page, d, 1280, 740);
+  await need(page, "Stay in tune for an hour").click();
+  d.refuse.push({ ok: false, reason: "storage" });
+  await press(pane(page), "Pass");
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await rows(page).filter({ hasText: "Last a day on one charge" }).click();
+  await unmet(page, "A week switched off").check();
+  const note = pane(page).getByLabel(what);
+  await note.focus();
+  await page.keyboard.type("Dead in three days");
+  await clear(page);
+  await page.clock.runFor(5000);
+  await expect(bar(page)).toContainText("Couldn't confirm your answer was saved.");
+  await expect(note).toBeFocused();
+  await clear(page);
+  await expect(note).toHaveValue("Dead in three days");
+  await shot(page, "note-above-bar", false);
 });
 
 test("pictures are read only in the piece the owner opens (B62)", async ({ page }) => {
@@ -650,6 +793,7 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   const d = await desk();
   const { tune, trim } = d.three();
   d.need("Quiet when idle", { ref: "H33" });
+  const extra = d.issue("Calibrate it");
   await open(page, d);
   const palette = page.getByRole("dialog", { name: "Command palette" });
   const find = async (query: string) => {
@@ -670,7 +814,23 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   const inspector = view(page).locator(".inspector");
   await expect(inspector).toContainText("For SY-R1 Stay in tune for an hour");
   await expect(inspector).toContainText("Part of SY-R1, 3 of 3 pieces done.");
+  // While the whole can be checked, that is the main button.
+  const green = "rgb(21, 87, 71)";
+  await expect(button(inspector, "Check it whole")).toHaveCSS("background-color", green);
+  await expect(button(inspector, "Pass")).not.toHaveCSS("background-color", green);
   await shot(page, "inspector");
+  await press(inspector, "Check it whole");
+  await expect(title(page)).toHaveText("SY-R1 Stay in tune for an hour");
+  await page.keyboard.press("Escape");
+  await expect(button(inspector, "Check it whole")).toBeFocused();
+  // With more work to come it can't, and the piece's own Pass is the main one again.
+  await home(page).click();
+  await meanwhile(page, () => d.link(extra, tune, "Coordinator", 1));
+  await find("sy-1");
+  await page.keyboard.press("Enter");
+  await expect(button(inspector, "Open SY-R1")).toBeVisible();
+  await expect(button(inspector, "Check it whole")).toHaveCount(0);
+  await expect(button(inspector, "Pass")).toHaveCSS("background-color", green);
 
   // A new item can be for one from the start.
   await press(view(page), "New item");

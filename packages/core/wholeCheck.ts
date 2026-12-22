@@ -86,7 +86,8 @@ function textChanges(before: Requirement, after: Requirement): TextChange[] {
 /** Something that moved since the owner read a check, in one sentence. */
 export type Change = {
   text: string;
-  /** What a requirement said and what it says now. */
+  /** The requirement whose text it is, with what that said and what it says now. */
+  of?: string;
   parts?: TextChange[];
   /** The answer can't be given on what they read: none at all, or only no Pass. */
   stops?: "pass" | "any";
@@ -108,9 +109,9 @@ export function changesSince(p: Project, read: Read): Change[] {
   const views = requirements(p);
   const known = requests(p);
   const out: Change[] = [];
-  const say = (text: string, stops?: Change["stops"], parts?: TextChange[]) => {
+  const say = (text: string, stops?: Change["stops"], of?: string, parts?: TextChange[]) => {
     if (out.some((one) => one.text === text)) return;
-    out.push({ text, ...(stops ? { stops } : {}), ...(parts?.length ? { parts } : {}) });
+    out.push({ text, ...(stops ? { stops } : {}), ...(of && parts?.length ? { of, parts } : {}) });
   };
   const going: RequirementView[] = [];
   const checked = new Set<string>();
@@ -130,7 +131,7 @@ export function changesSince(p: Project, read: Read): Change[] {
     }
     if (view.wording !== wording) {
       const was = textBy(p, id, (one) => one.wording === wording);
-      say(`You changed ${key}.`, "any", was && textChanges(was, view.record));
+      say(`You changed ${key}.`, "any", id, was && textChanges(was, view.record));
     }
     if (view.status === "verified") {
       say(`You already checked ${key}.`, "any");
@@ -305,12 +306,14 @@ export function criteriaOf(p: Project, check: Check, view: RequirementView): Cri
 
 /**
  * Said when the owner changed the text after a piece of this check was sent, or
- * wrote it only then, with what reads differently since the first of those.
+ * wrote it only then, with what reads differently since the first of those. When
+ * `above` on the page lists differences in this text already, they aren't listed twice.
  */
 export function sentEarlier(
   p: Project,
   check: Check,
   view: RequirementView,
+  above: Change[] = [],
 ): { text: string; parts: TextChange[] } | undefined {
   const { id } = view.record;
   const sent = check.requests
@@ -324,7 +327,7 @@ export function sentEarlier(
   if (!first) return { text: `${were} before this was written.`, parts: [] };
   return {
     text: `You changed this after ${were}, so ${sent.length === 1 ? "it" : "they"} may follow the earlier text.`,
-    parts: textChanges(first, view.record),
+    parts: above.some((one) => one.of === id) ? [] : textChanges(first, view.record),
   };
 }
 
@@ -337,7 +340,14 @@ export function piecesDone(p: Project, view: RequirementView) {
 }
 
 /** A requirement that a piece of a check serves and that the check doesn't ask about. */
-export type PartOf = { id: string; key: string; title: string; text: string };
+export type PartOf = {
+  id: string;
+  key: string;
+  title: string;
+  text: string;
+  /** The same for a row in a list, where every piece would give the same reason. */
+  brief: string;
+};
 /**
  * What a check leaves out: requirements its pieces serve that have work to come,
  * that make it too large for one answer, or that the owner has checked already.
@@ -352,17 +362,17 @@ export function partsOf(p: Project, check: Check): PartOf[] {
     const key = needName(p, view);
     const count = `${view.work.length} ${view.work.length === 1 ? "piece" : "pieces"}`;
     const part = `Part of ${key}, ${piecesDone(p, view)} of ${count} done`;
+    const brief =
+      view.status === "verified" ? `Part of ${key}, which you've already checked` : part;
     const text =
-      view.status === "verified"
-        ? `Part of ${key}, which you've already checked`
-        : !over.has(id)
-          ? part
-          : !check.requirements.length
-            ? `${part}. It doesn't fit in one check, so each piece has its own`
-            : check.requirements.length < requirementLimits.together
-              ? `Also part of ${key}. That's too much for one check, so ${key} comes after this one`
-              : `Also part of ${key}. One check covers up to ${requirementLimits.together} requirements, so check ${key} on its page after this`;
-    return [{ id, key, title, text }];
+      view.status === "verified" || !over.has(id)
+        ? brief
+        : !check.requirements.length
+          ? `${part}. It doesn't fit in one check, so each piece has its own`
+          : check.requirements.length < requirementLimits.together
+            ? `Also part of ${key}. That's too much for one check, so ${key} comes after this one`
+            : `Also part of ${key}. One check covers up to ${requirementLimits.together} requirements, so check ${key} on its page after this`;
+    return [{ id, key, title, text, brief }];
   });
 }
 

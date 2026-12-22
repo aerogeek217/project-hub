@@ -46,6 +46,9 @@ span.map-name:hover{text-decoration:none}
 
 /* The form. */
 form.req-edit{padding:0;gap:14px;min-width:0}
+/* Closed while a save is out. A quick one never dims it. */
+.req-fields{display:grid;gap:14px;min-width:0;transition:opacity .15s}
+.req-fields[inert]{opacity:.6;transition-delay:.4s}
 .req-edit h3{margin:0;font-size:15px;color:#17221f}
 .req-edit fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;gap:10px}
 .req-edit fieldset:focus{outline:none}
@@ -64,7 +67,7 @@ form.req-edit{padding:0;gap:14px;min-width:0}
 .req-out{margin:0;font-size:13px;color:#53635e;white-space:normal}
 .req-out .text-link{margin-left:10px;padding:2px 0;font-size:13px}
 .req-problem{font-size:12.5px;font-weight:500;color:#9b321f}
-.req-edit>.req-problem{margin-top:-8px}
+.req-fields>.req-problem{margin-top:-8px}
 .req-edit details .req-problem{display:block;margin-top:6px}
 .req-edit [aria-invalid=true]{border-color:#9b321f}
 .req-edit p[role=alert]{margin:0}

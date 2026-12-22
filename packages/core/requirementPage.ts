@@ -8,8 +8,9 @@ import {
 } from "../contracts/requirements";
 import type { DocumentEntry, Item } from "../contracts/work";
 import { cleaned, titleMax } from "./answers";
+import { ownerRows } from "./attention";
 import { type Check, checksOf } from "./checks";
-import { type Area, areaOf, bucket, otherArea } from "./focus";
+import { type Area, areaOf, bucket, decisionWords, otherArea } from "./focus";
 import { agentMark, chipState, type Held, stageText } from "./project";
 import { drawsNothing, listed } from "./requests";
 import {
@@ -18,9 +19,11 @@ import {
   requirementKey,
   requirements,
   sameText,
+  spaced,
   withChange,
 } from "./requirements";
 import { facts, isTop } from "./rollup";
+import type { Write } from "./sends";
 import { perProject } from "./tiers";
 import { workspace } from "./work";
 
@@ -38,6 +41,8 @@ export type Standing = {
   state: "waiting" | "unchecked" | "inWork" | "open" | "folded";
   /** The check that answers it whole, waiting on Requests. */
   check?: Check;
+  /** The rows Needs you has for its work, by ID: a check, a question, a review or a handoff. */
+  rows?: readonly string[];
   /** The owner may say they have checked it: none of its work is open. */
   mayCheck?: true;
 };
@@ -49,20 +54,66 @@ const stages = (p: Project, view: RequirementView) => {
 const finished = (p: Project, view: RequirementView) =>
   view.work.length > 0 && stages(p, view).every((stage) => stage === "Done");
 
+/** What of a requirement's work waits on the owner. */
+type Waits = { rows: Set<string>; pieces: Set<string>; asks: boolean; more: boolean };
 /**
- * What waits on the owner comes first: a proposal, then a check. A user
+ * The same rows Needs you lists, by the requirement whose work they are about, itself or
+ * something under it.
+ */
+const waitsOf = perProject((p): ReadonlyMap<string, Waits> => {
+  const { items } = facts(p);
+  const serves = new Map<string, string[]>();
+  for (const { record, work } of requirements(p).values())
+    for (const id of work) serves.set(id, [...(serves.get(id) ?? []), record.id]);
+  const out = new Map<string, Waits>();
+  // The date only matters for revisits, which are about the project.
+  for (const row of ownerRows([p], new Date(0)))
+    for (const on of row.check?.requests.map((r) => r.on) ?? [row.item?.id ?? ""])
+      for (let item = items.get(on); item; item = items.get(item.parent ?? ""))
+        for (const id of serves.get(item.id) ?? []) {
+          const waits = out.get(id) ?? {
+            rows: new Set(),
+            pieces: new Set(),
+            asks: false,
+            more: false,
+          };
+          waits.rows.add(row.id);
+          if (row.kind === "verify") waits.pieces.add(on);
+          else if (row.kind === "decide") waits.asks = true;
+          else waits.more = true;
+          out.set(id, waits);
+        }
+  return out;
+});
+/** What waits on the owner of its work, when no check answers it whole. */
+function waitWords({ pieces, asks, more }: Waits) {
+  if (pieces.size && !asks && !more)
+    return `${pieces.size} ${pieces.size === 1 ? "piece" : "pieces"} to check`;
+  return asks && !pieces.size && !more ? decisionWords : "Waiting on you";
+}
+
+/**
+ * What waits on the owner comes first: a proposal, then a check, then anything
+ * else that Needs you lists for its work, such as the check of one piece. A user
  * requirement whose work was finished without one says it isn't checked, and
  * waits on nobody. A technical one has nothing left to do then, so it is folded
  * away with the finished ones, and says so too.
  */
 export function standing(p: Project, view: RequirementView): Standing {
   const { state } = view.record;
-  if (state === "proposed") return { text: "Proposed", wait: true, state: "waiting" };
-  // One set aside keeps the change proposed to it, which waits like any other.
-  if (state === "deferred")
-    return view.record.pending
-      ? { text: "Deferred, change proposed", wait: true, state: "waiting" }
+  const waits = waitsOf(p).get(view.record.id);
+  const rows = waits ? { rows: [...waits.rows] } : {};
+  /** Beside a status that asks for nothing. */
+  const also = (status: string, words: string) =>
+    `${status}, ${words.charAt(0).toLowerCase()}${words.slice(1)}`;
+  if (state === "proposed") return { text: "Proposed", wait: true, state: "waiting", ...rows };
+  // One set aside keeps the change proposed to it and what its work asks, which wait like any other.
+  if (state === "deferred") {
+    const words = view.record.pending ? "change proposed" : waits && waitWords(waits);
+    return words
+      ? { text: also("Deferred", words), wait: true, state: "waiting", ...rows }
       : { text: "Deferred", wait: false, state: "folded" };
+  }
   if (state === "dropped") return { text: "Dropped", wait: false, state: "folded" };
   const verified = view.status === "verified";
   const check = verified
@@ -70,7 +121,11 @@ export function standing(p: Project, view: RequirementView): Standing {
     : checksOf(p).find((one) => one.requirements.some((v) => v.record.id === view.record.id));
   const done = finished(p, view);
   const mayCheck = !verified && !check && (done || !view.work.length);
-  const more = { ...(check ? { check } : {}), ...(mayCheck ? { mayCheck: true as const } : {}) };
+  const more = {
+    ...(check ? { check } : {}),
+    ...(mayCheck ? { mayCheck: true as const } : {}),
+    ...rows,
+  };
   const says = (text: string, how: Standing["state"]): Standing => ({
     text,
     wait: how === "waiting",
@@ -79,6 +134,8 @@ export function standing(p: Project, view: RequirementView): Standing {
   });
   if (view.record.pending) return says("Change proposed", "waiting");
   if (check) return says("Ready to check", "waiting");
+  if (waits)
+    return says(verified ? also("Verified", waitWords(waits)) : waitWords(waits), "waiting");
   if (view.unchecked) return says("Not checked", "unchecked");
   if (verified) return says("Verified", "folded");
   const going = view.status === "inWork" ? "inWork" : "open";
@@ -126,23 +183,27 @@ export type RequirementCounts = {
   /** What the project must do: accepted requirements. Proposed, deferred and dropped ones aren't counted. */
   total: number;
   /**
-   * What waits on the owner, as Needs you lists it: each check once, also when
-   * it answers several requirements, and each proposal and proposed change.
+   * What waits on the owner, as Needs you lists it: each row about their work once, also
+   * when it is about several requirements, and each proposal and proposed change.
    */
   waiting: number;
   /** User requirements whose work is done, which the owner hasn't checked. They wait on nobody. */
   unchecked: number;
   inWork: number;
 };
-const count = (chips: RequirementChip[]): RequirementCounts => ({
-  verified: chips.filter((c) => c.view.status === "verified").length,
-  total: chips.filter((c) => c.view.record.state === "accepted").length,
-  waiting:
-    new Set(chips.flatMap((c) => c.standing.check ?? [])).size +
-    chips.filter((c) => c.view.record.state === "proposed" || c.view.record.pending).length,
-  unchecked: chips.filter((c) => c.standing.state === "unchecked").length,
-  inWork: chips.filter((c) => c.standing.state === "inWork").length,
-});
+/** From where each stands by itself, so a change proposed to one takes it out of no other number. */
+const count = (chips: RequirementChip[]): RequirementCounts => {
+  const accepted = chips.filter((c) => c.view.record.state === "accepted");
+  return {
+    verified: accepted.filter((c) => c.view.status === "verified").length,
+    total: accepted.length,
+    waiting:
+      new Set(chips.flatMap((c) => c.standing.rows ?? [])).size +
+      chips.filter((c) => c.view.record.state === "proposed" || c.view.record.pending).length,
+    unchecked: accepted.filter((c) => c.view.unchecked).length,
+    inWork: accepted.filter((c) => c.view.status === "inWork").length,
+  };
+};
 const openOrder: Standing["state"][] = ["waiting", "unchecked", "inWork", "open"];
 const foldOrder = ["verified", "accepted", "deferred", "dropped"];
 const foldPlace = ({ view }: RequirementChip) =>
@@ -326,6 +387,13 @@ export function checkWords(
   else if (view.unchecked) out.push("All its work is done, but you haven't checked it.");
   return out;
 }
+/** The revision of the owner's latest check of a requirement, met or not. 0 when there is none. */
+export const lastChecked = (p: Project, id: string) =>
+  p.history.reduce(
+    (last, { work, revision }) =>
+      work?.type === "requirement" && work.check && work.requirement.id === id ? revision : last,
+    0,
+  );
 /**
  * Whether each criterion was met at the owner's latest check, while that still
  * counts. Undefined when they haven't checked it, or something was reopened since.
@@ -340,6 +408,29 @@ export const kindWords = {
   user: { name: "User", means: "You check the last piece yourself." },
   technical: { name: "Technical", means: "An agent can finish it without your check." },
 } as const;
+
+/**
+ * What a form reads and compares: a requirement's text, or that with the change an agent
+ * proposes to it. A criterion that is only proposed has no number of its own yet, since the
+ * next one the owner writes takes it, so it goes by a name in `added`.
+ */
+export type Reading = Requirement & {
+  /** The proposal it answers. */
+  answers?: number;
+  /** The names of the criteria the change would add, by the number each has in this reading. */
+  added?: ReadonlyMap<number, string>;
+};
+/** A requirement as it reads now, with the change of this proposal while that waits. */
+export function reading(view: RequirementView, proposal?: number): Reading {
+  if (proposal === undefined || view.proposal?.revision !== proposal) return view.record;
+  const next = withChange(view);
+  if (!view.record.pending) return { ...next, answers: proposal };
+  const fresh = next.criteria.filter((c) => c.n > view.highest);
+  const added = new Map(fresh.map((c, i) => [c.n, `p${proposal}-${i + 1}`]));
+  return { ...next, answers: proposal, added };
+}
+const own = (n: number) => `c${n}`;
+const nameIn = (r: Reading, n: number) => r.added?.get(n) ?? own(n);
 
 export type Difference = {
   part: "title" | "statement" | "criterion" | "for" | "capability" | "ref";
@@ -361,12 +452,7 @@ const partOrder: Difference["part"][] = [
 ];
 const kindSaid = (kind: Requirement["for"]) => `${kindWords[kind].name}. ${kindWords[kind].means}`;
 /** Everything that differs between two readings of a requirement, a part at a time. */
-export function compared(
-  p: Project,
-  now: Requirement,
-  next: Requirement,
-  clashes?: Clashes,
-): Difference[] {
+export function compared(p: Project, now: Reading, next: Reading, clashes?: Clashes): Difference[] {
   const { items } = facts(p);
   const epic = (id: string | null) => (id ? (items.get(id)?.title ?? "Unknown") : "None");
   const mine = (part: string) => !!clashes?.parts.some((one) => one === part);
@@ -388,22 +474,33 @@ export function compared(
             ...(yours ? { yours: true as const } : {}),
           },
         ];
-  const text = (r: Requirement, n: number) => r.criteria.find((c) => c.n === n)?.text;
+  const named = (r: Reading) => new Map(r.criteria.map((c) => [nameIn(r, c.n), c]));
+  const [was, is] = [named(now), named(next)];
+  const gone = [...was].filter(([name]) => !is.has(name));
+  const fresh = [...is].filter(([name]) => !was.has(name)).map(([, c]) => c);
+  // One that was accepted meanwhile has its number now, and reads the same.
+  const taken = new Set<string>();
+  for (const [name, { n, text }] of gone) {
+    const at = now.added?.has(n) ? fresh.findIndex((c) => c.text === text) : -1;
+    if (at < 0) continue;
+    fresh.splice(at, 1);
+    taken.add(name);
+  }
   const all = [
     ...differs("title", "Title", now.title, next.title, mine("title")),
     ...differs("statement", "What it has to do", now.statement, next.statement, mine("statement")),
-    ...now.criteria.flatMap(({ n }) =>
-      differs(
-        "criterion",
-        `Criterion ${n}`,
-        text(now, n),
-        text(next, n),
-        !!clashes?.criteria.includes(n),
-      ),
+    ...[...was].flatMap(([name, { n, text }]) =>
+      taken.has(name)
+        ? []
+        : differs(
+            "criterion",
+            now.added?.has(n) ? "New criterion" : `Criterion ${n}`,
+            text,
+            is.get(name)?.text,
+            !!clashes?.criteria.includes(n),
+          ),
     ),
-    ...next.criteria
-      .filter(({ n }) => text(now, n) === undefined)
-      .flatMap((c) => differs("criterion", "New criterion", undefined, c.text, false)),
+    ...fresh.flatMap((c) => differs("criterion", "New criterion", undefined, c.text, false)),
     ...differs("for", "Kind", kindSaid(now.for), kindSaid(next.for), mine("for")),
     ...differs(
       "capability",
@@ -422,7 +519,28 @@ export function compared(
 }
 /** What accepting the change proposed to a requirement would change, what the owner changed since first. */
 export const proposedDifferences = (p: Project, view: RequirementView) =>
-  compared(p, view.record, withChange(view), view.proposal?.clashes);
+  compared(p, view.record, reading(view, view.proposal?.revision), view.proposal?.clashes);
+
+/**
+ * What happened to a requirement, or to the change a form answers, since the form opened:
+ * something the owner has to know before they go on, whatever they typed. Undefined when
+ * neither did, and only the text may have changed.
+ */
+export function stateMoved(key: string, was: Reading, now: Reading): string | undefined {
+  const did = {
+    proposed: "proposed",
+    accepted: was.state === "proposed" ? "accepted" : "brought back",
+    deferred: "deferred",
+    dropped: "dropped",
+  }[now.state];
+  if (was.state !== now.state) return `${key} was ${did} while you had it open.`;
+  return was.answers === now.answers
+    ? undefined
+    : `The change to ${key} was answered while you had it open.`;
+}
+/** Whether anything the form was opened on is different by now. */
+export const hasMoved = (p: Project, was: Reading, now: Reading) =>
+  !!stateMoved("", was, now) || compared(p, was, now).length > 0;
 
 export type WaitingProposal = {
   view: RequirementView;
@@ -473,7 +591,9 @@ export function acceptedWords(
 export const refusedWords = (why: string) => why.replace(/^A capability\b/, "An area");
 
 export type CriterionDraft = {
+  /** What it goes by: a stored one by its number, a proposed one by its proposal, a new one by itself. */
   id: string;
+  /** The number of a stored one. */
   n?: number;
   text: string;
   /** The owner took it out. It keeps its place until they save, so it can come back. */
@@ -490,13 +610,17 @@ export type RequirementDraft = {
   /** "Only the wording changed", so an earlier check still counts. */
   same: boolean;
 };
-const own = (n: number) => `c${n}`;
 /** The form for a requirement as it reads, or an empty one. */
-export function draftOf(r?: Requirement, capability: string | null = null): RequirementDraft {
+export function draftOf(r?: Reading, capability: string | null = null): RequirementDraft {
   return {
     title: r?.title ?? "",
     statement: r?.statement ?? "",
-    criteria: r?.criteria.map(({ n, text }) => ({ id: own(n), n, text })) ?? [],
+    criteria:
+      r?.criteria.map(({ n, text }) => ({
+        id: nameIn(r, n),
+        ...(r.added?.has(n) ? {} : { n }),
+        text,
+      })) ?? [],
     for: r?.for ?? "user",
     capability: r ? r.capability : capability,
     ref: r?.ref ?? "",
@@ -543,14 +667,28 @@ export function draftFromNote(note: Pick<DocumentEntry, "title" | "body">): Requ
 }
 
 const oneLine = (text: string) => cleaned(text).replace(/\s+/g, " ").trim();
-/** The draft as it would be stored. An empty box is no criterion, so emptying one takes it out too. */
-function said(draft: RequirementDraft) {
+const kept = (text: string) => spaced(cleaned(text));
+/**
+ * The draft as it would be stored. An empty box is no criterion, so emptying one takes it
+ * out too. Text the owner left alone is what is stored, to the letter: tidying it here
+ * would count as a change, and end their check.
+ */
+function said(draft: RequirementDraft, base?: Reading) {
+  const had = new Map(base?.criteria.map((c) => [nameIn(base, c.n), c]));
+  const tidy = (text: string, stored: string | undefined, by: (text: string) => string) => {
+    const now = by(text);
+    return stored !== undefined && now === by(stored) ? stored : now;
+  };
   return {
-    title: oneLine(draft.title),
-    statement: cleaned(draft.statement),
+    title: tidy(draft.title, base?.title, oneLine),
+    statement: tidy(draft.statement, base?.statement, kept),
     criteria: draft.criteria
       .filter((c) => !c.out)
-      .map((c) => ({ ...c, text: cleaned(c.text) }))
+      .map(({ id, text }) => {
+        const there = had.get(id);
+        const now = tidy(text, there?.text, kept);
+        return { id, text: now, ...(there ? { n: there.n, same: now === there.text } : {}) };
+      })
       .filter((c) => !drawsNothing(c.text)),
     ref: draft.ref.trim(),
   };
@@ -558,15 +696,14 @@ function said(draft: RequirementDraft) {
 /** What the draft changes about a requirement, or all of a new one. Undefined when that is nothing. */
 export function draftFields(
   draft: RequirementDraft,
-  base?: Requirement,
+  base?: Reading,
 ): RequirementFields | undefined {
-  const { title, statement, criteria, ref } = said(draft);
-  const had = new Map(base?.criteria.map((c) => [c.n, c.text]));
+  const { title, statement, criteria, ref } = said(draft, base);
   const sameList =
-    criteria.length === had.size &&
-    criteria.every((c, i) => c.n === base?.criteria[i]?.n && had.get(c.n ?? 0) === c.text);
-  const list = criteria.map(({ n, text }) =>
-    n !== undefined && had.has(n) ? (had.get(n) === text ? { n } : { n, text }) : { text },
+    criteria.length === (base?.criteria.length ?? 0) &&
+    criteria.every((c, i) => c.same && c.n === base?.criteria[i]?.n);
+  const list = criteria.map(({ n, text, same }) =>
+    n === undefined ? { text } : same ? { n } : { n, text },
   );
   const fields: RequirementFields = {
     ...(title === base?.title ? {} : { title }),
@@ -623,9 +760,9 @@ export function asksSame(view: RequirementView, next: Requirement): boolean {
   );
 }
 /** The requirement as the draft would leave it, to compare with the one before. */
-export function drafted(draft: RequirementDraft, base: Requirement): Requirement {
-  const { title, statement, criteria, ref } = said(draft);
-  const { statement: _s, ref: _r, ...rest } = base;
+export function drafted(draft: RequirementDraft, base: Reading): Requirement {
+  const { title, statement, criteria, ref } = said(draft, base);
+  const { statement: _s, ref: _r, answers: _a, added: _n, ...rest } = base;
   let last = Math.max(0, ...base.criteria.map((c) => c.n));
   return {
     ...rest,
@@ -639,29 +776,55 @@ export function drafted(draft: RequirementDraft, base: Requirement): Requirement
 }
 
 /**
+ * What saving the form writes to a project as it is by then. Undefined when that is
+ * nothing: the text already reads this way.
+ */
+export function formWrite(
+  p: Project,
+  form: {
+    draft: RequirementDraft;
+    /** The requirement it is about. None for a new one. */
+    of?: string | undefined;
+    /** The proposal it accepts, while that waits. */
+    asked?: number | undefined;
+    /** The note a new one is made from. */
+    from?: string | undefined;
+    /** The ID a new one went by when nobody heard whether it was saved. */
+    tried?: string | undefined;
+  },
+): Write | undefined {
+  const { draft, of, asked, from, tried } = form;
+  const views = requirements(p);
+  // One that was saved after all is there by that ID, and what was changed since goes to it.
+  const view = views.get(of ?? tried ?? "");
+  if (!view) {
+    const note = from ? { from: { type: "document" as const, id: from } } : {};
+    const action = { type: "requirement" as const, fields: { ...draftFields(draft) }, ...note };
+    return { action, ...(tried ? { requestId: tried } : {}) };
+  }
+  const { id, revision: read } = view.record;
+  const now = reading(view, asked);
+  const fields = draftFields(draft, now);
+  const same = draft.same && asksSame(view, drafted(draft, now)) ? { same: true as const } : {};
+  if (now.answers === undefined)
+    return fields && { action: { type: "requirement", id, fields, ...same } };
+  const accept = { type: "settle", id, proposal: now.answers, outcome: "accept", read } as const;
+  return { action: { ...accept, ...(fields ? { fields } : {}), ...same } };
+}
+
+/**
  * The draft on a text that has moved since the form opened: what the owner
  * typed stays, and what they left alone reads as it does now. So the form shows
  * what saving it would store. New criteria come last, as they get the next numbers.
  */
-export function rebased(
-  draft: RequirementDraft,
-  was: Requirement,
-  now: Requirement,
-): RequirementDraft {
+export function rebased(draft: RequirementDraft, was: Reading, now: Reading): RequirementDraft {
   const [old, next] = [draftOf(was), draftOf(now)];
   const pick = <K extends "title" | "statement" | "for" | "capability" | "ref">(part: K) =>
     draft[part] === old[part] ? next[part] : draft[part];
-  const texts = new Map(now.criteria.map((c) => [c.n, c.text]));
-  const before = new Map(was.criteria.map((c) => [c.n, c.text]));
-  const criteria = draft.criteria.flatMap((c): CriterionDraft[] => {
-    if (c.n === undefined || !before.has(c.n)) return [c];
-    const typed = c.text !== before.get(c.n);
-    const text = texts.get(c.n);
-    if (text !== undefined) return [typed ? c : { ...c, text }];
-    // Taken out meanwhile: what the owner wrote in its place is a criterion of its own.
-    return typed && !c.out ? [{ id: c.id, text: c.text }] : [];
-  });
-  const added = next.criteria.filter((c) => c.n !== undefined && !before.has(c.n));
+  const before = new Map(old.criteria.map((c) => [c.id, c.text]));
+  const there = new Set(next.criteria.map((c) => c.id));
+  const mine = new Map(draft.criteria.map((c) => [c.id, c]));
+  const typed = (c: CriterionDraft) => c.text !== before.get(c.id);
   return {
     title: pick("title"),
     statement: pick("statement"),
@@ -669,9 +832,15 @@ export function rebased(
     capability: pick("capability"),
     ref: pick("ref"),
     criteria: [
-      ...criteria.filter((c) => c.n !== undefined),
-      ...added,
-      ...criteria.filter((c) => c.n === undefined),
+      ...next.criteria.flatMap((c): CriterionDraft[] => {
+        const one = before.has(c.id) ? mine.get(c.id) : c;
+        return one ? [typed(one) && before.has(c.id) ? one : { ...one, text: c.text }] : [];
+      }),
+      ...draft.criteria.flatMap((c): CriterionDraft[] => {
+        if (!before.has(c.id)) return [c];
+        // Taken out meanwhile: what the owner wrote in its place is a criterion of its own.
+        return !there.has(c.id) && typed(c) && !c.out ? [{ id: `${c.id}-kept`, text: c.text }] : [];
+      }),
     ],
     same: draft.same,
   };

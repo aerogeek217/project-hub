@@ -16,6 +16,9 @@ import {
   draftFromNote,
   draftOf,
   draftProblem,
+  formWrite,
+  hasMoved,
+  lastChecked,
   linkedRows,
   linkFinds,
   madeFrom,
@@ -23,16 +26,17 @@ import {
   panelActions,
   proposedDifferences,
   type RequirementDraft,
+  reading,
   rebased,
   refusedWords,
   requirementCounts,
   requirementNotes,
   requirementRows,
   standing,
+  stateMoved,
   touched,
   waitingProposals,
 } from "../packages/core/requirementPage";
-import { withChange } from "../packages/core/requirements";
 import { asBuilder, asCoordinator, bench, issue, now, texts } from "./fixtures/requirements";
 
 /* What the project page says of requirements (B62). Synthetic projects in memory only. */
@@ -175,7 +179,8 @@ test("the demo has requirements to try, beside the question and the check it had
   expect(rest).toEqual([]);
   const said = (chips = row?.open) => chips?.map((c) => [c.view.record.title, c.standing.text]);
   expect(said()).toEqual([
-    ["Scrub the timeline with the knob", "In work"],
+    // Its work has a question for the owner, which Needs you lists.
+    ["Scrub the timeline with the knob", "Waiting on you · decision"],
     ["Keep the whole key map in one file", "Accepted, no work yet"],
   ]);
   expect(said(row?.folded)).toEqual([
@@ -186,7 +191,7 @@ test("the demo has requirements to try, beside the question and the check it had
   expect(requirementCounts(p)).toEqual({
     verified: 1,
     total: 3,
-    waiting: 0,
+    waiting: 1,
     unchecked: 0,
     inWork: 1,
   });
@@ -247,11 +252,11 @@ describe("the map", () => {
     const b = bench();
     const waits = () => {
       const { p } = b.state;
-      const checks = ownerRows([p], now).filter((row) => row.check?.requirements.length);
+      const rows = ownerRows([p], now);
       const asked = needsYou({ projects: [p], now: now.getTime() }).filter(
         (row) => row.requirement,
       );
-      expect(requirementCounts(p).waiting).toBe(checks.length + asked.length);
+      expect(requirementCounts(p).waiting).toBe(rows.length + asked.length);
       return requirementCounts(p).waiting;
     };
     const [one, two, off, gone] = ["Hold", "Sweep", "Glow", "Hum"].map((title) => b.need(title));
@@ -289,6 +294,88 @@ describe("the map", () => {
     b.act({ type: "hold", id: piece, reason: "Waiting for a part" } as WorkInput);
     expect(stands(b, two)).toMatchObject({ wait: false });
     expect(waits()).toBe(2);
+  });
+
+  test("a piece that waits by itself counts too, and the requirement says what it waits for", () => {
+    const b = bench();
+    const strip = () => ownerRows([b.state.p], now).length;
+    const waits = () => {
+      expect(requirementCounts(b.state.p).waiting).toBe(strip());
+      return strip();
+    };
+    // More pieces than one check holds, so each is asked about by itself.
+    const id = b.need("Stay in tune");
+    const pieces = Array.from({ length: 11 }, (_, i) => work(b, `Piece ${i + 1}`, [id]));
+    for (const piece of pieces) b.deliver(piece);
+    expect(stands(b, id)).toMatchObject({ text: "11 pieces to check", state: "waiting" });
+    expect(waits()).toBe(11);
+    // Some of them back in hand: the one still sent waits all the same.
+    for (const piece of pieces.slice(1)) b.move(piece, { stage: "Doing" });
+    expect(stands(b, id)).toMatchObject({ text: "1 piece to check", wait: true });
+    expect(waits()).toBe(1);
+    expect(requirementCounts(b.state.p).inWork).toBe(1);
+    // Set aside, it still says what its work asks. Dropped, it asks for nothing.
+    b.set(id, "deferred");
+    expect(stands(b, id)).toMatchObject({ text: "Deferred, 1 piece to check", state: "waiting" });
+    expect(waits()).toBe(1);
+    b.set(id, "dropped");
+    expect(stands(b, id)).toEqual({ text: "Dropped", wait: false, state: "folded" });
+    expect(requirementCounts(b.state.p).waiting).toBe(0);
+  });
+
+  test("a question on its work, or on an agent's task under that, waits as well", () => {
+    const b = bench();
+    const id = b.need("Stay in tune");
+    const piece = work(b, "Tune the filter", [id]);
+    b.act(
+      { type: "claim", id: piece, worker: { kind: "Agent", name: "Builder" } } as WorkInput,
+      asBuilder,
+    );
+    const step = { kind: "Subtask", title: "Pick a part", parent: piece };
+    const task = b.act({ type: "create", fields: step } as WorkInput, asBuilder);
+    const decide = {
+      question: "Metal or plastic?",
+      options: [{ title: "Metal" }, { title: "Plastic" }],
+      fallback: "Plastic",
+    };
+    const ask = (on: string) =>
+      b.act({ type: "ask", id: on, kind: "decide", decide } as WorkInput, asBuilder);
+    ask(task);
+    expect(stands(b, id)).toMatchObject({ text: "Waiting on you · decision", state: "waiting" });
+    ask(piece);
+    expect(requirementCounts(b.state.p).waiting).toBe(2);
+    // A step of the owner's own under linked work, sent by itself.
+    const other = b.need("Fold in half");
+    const above = work(b, "Hinge the case", [other]);
+    const own = { kind: "Subtask", title: "Drill the holes", parent: above };
+    b.deliver(b.act({ type: "create", fields: own } as WorkInput));
+    expect(stands(b, other)).toMatchObject({ text: "1 piece to check", state: "waiting" });
+    expect(requirementCounts(b.state.p).waiting).toBe(3);
+    // Another requirement with nothing asked of its work says nothing of it.
+    expect(stands(b, b.need("Fold flat"))).toMatchObject({ wait: false });
+  });
+
+  test("new work to check on a verified requirement shows, and it stays verified", () => {
+    const b = bench();
+    const id = b.need("Stay in tune");
+    work(b, "Tune the filter", [id], "Done");
+    b.verify([id]);
+    b.deliver(work(b, "Tune it finer", [id]));
+    expect(stands(b, id)).toMatchObject({ text: "Verified, 1 piece to check", state: "waiting" });
+    expect(requirementCounts(b.state.p)).toMatchObject({ verified: 1, waiting: 1 });
+  });
+
+  test("a proposed change takes a requirement out of no other number", () => {
+    const b = bench();
+    const [done, going, met] = ["Hold", "Sweep", "Glow"].map((title) => b.need(title));
+    if (!done || !going || !met) throw Error("No requirements");
+    work(b, "Finished", [done, met], "Done");
+    work(b, "Going", [going], "Doing");
+    b.verify([met]);
+    const counts = { verified: 1, total: 3, unchecked: 1, inWork: 1 };
+    expect(requirementCounts(b.state.p)).toEqual({ ...counts, waiting: 0 });
+    for (const id of [done, going, met]) b.propose({ title: "Better" }, id);
+    expect(requirementCounts(b.state.p)).toEqual({ ...counts, waiting: 3 });
   });
 
   test("open work without a requirement is counted once, with what is under it", () => {
@@ -643,6 +730,152 @@ describe("the form", () => {
     expect(rebased({ ...draft, criteria: [long] }, record, b.record(id)).criteria).toEqual([]);
   });
 
+  test("a criterion that is only proposed never passes for one the owner writes meanwhile", () => {
+    for (const taken of [false, true]) {
+      const { b, id } = read();
+      const list = [{ n: 1 }, { n: 2 }, { n: 3 }, { text: "On battery" }];
+      b.propose({ title: "Stay in tune all day", criteria: list }, id);
+      const asked = b.view(id).proposal?.revision;
+      const was = reading(b.view(id), asked);
+      const opened = draftOf(was);
+      const last = opened.criteria.at(-1);
+      if (!last) throw Error("No criterion");
+      // It has no number yet: the next one written takes that.
+      expect(last).toEqual({ id: `p${asked}-1`, text: "On battery" });
+      const mine = taken ? { ...last, out: true as const } : { ...last, text: "On a flat battery" };
+      const typed = { ...opened, criteria: [...opened.criteria.slice(0, -1), mine] };
+      // The owner adds one of their own to the requirement itself, and it becomes the fourth.
+      b.change(id, { criteria: [{ n: 1 }, { n: 2 }, { n: 3 }, { text: "In the rain" }] });
+      const now = reading(b.view(id), asked);
+      expect(compared(b.state.p, was, now)).toEqual([
+        { part: "criterion", label: "New criterion", next: "In the rain" },
+      ]);
+      const next = rebased(typed, was, now);
+      expect(next.criteria.map((c) => [c.n, c.text, c.out])).toEqual([
+        [1, "Cold start", undefined],
+        [2, "After an hour", undefined],
+        [3, "In the sun", undefined],
+        [4, "In the rain", undefined],
+        [undefined, mine.text, taken || undefined],
+      ]);
+      const write = formWrite(b.state.p, { draft: next, of: id, asked });
+      if (!write) throw Error("Nothing to write");
+      b.act(write.action);
+      expect(b.record(id).criteria.slice(3)).toEqual([
+        { n: 4, text: "In the rain" },
+        ...(taken ? [] : [{ n: 5, text: "On a flat battery" }]),
+      ]);
+    }
+  });
+
+  test("a change accepted meanwhile shows no difference, and what was typed stays a criterion", () => {
+    const { b, id } = read();
+    b.propose({ criteria: [{ n: 1 }, { n: 2 }, { n: 3 }, { text: "On battery" }] }, id);
+    const asked = b.view(id).proposal?.revision;
+    const was = reading(b.view(id), asked);
+    const typed = draftOf(was);
+    b.settle(id, "accept");
+    const now = reading(b.view(id), asked);
+    expect(compared(b.state.p, was, now)).toEqual([]);
+    expect(stateMoved("H33", was, now)).toBe(
+      "The change to H33 was answered while you had it open.",
+    );
+    // Left alone it is the stored one now, and there is nothing to save.
+    const next = rebased(typed, was, now);
+    expect(next.criteria.map((c) => c.n)).toEqual([1, 2, 3, 4]);
+    expect(formWrite(b.state.p, { draft: next, of: id, asked })).toBeUndefined();
+  });
+
+  test("text stored with odd spaces or line ends is no change until the owner changes it", () => {
+    const { b } = read();
+    const sound = b.act({ type: "create", fields: { kind: "Epic", title: "Sound" } });
+    const id = b.need("Stay  in tune", {
+      statement: "It holds  its pitch.\r\nAlways.",
+      criteria: texts("Cold\r\nstart", "After an hour"),
+    });
+    b.verify([id]);
+    const opened = draftOf(b.record(id));
+    const save = (draft: RequirementDraft) => {
+      const write = formWrite(b.state.p, { draft, of: id });
+      if (write) b.act(write.action);
+      return write?.action;
+    };
+    expect(save(opened)).toBeUndefined();
+    expect(save({ ...opened, capability: sound })).toEqual({
+      type: "requirement",
+      id,
+      fields: { capability: sound },
+    });
+    expect(b.status(id)).toBe("verified");
+    expect(asksSame(b.view(id), drafted(opened, b.record(id)))).toBe(false);
+    // A box in the form gives back its text with plain line ends, which is no change either.
+    const [one, two] = opened.criteria;
+    if (!one || !two) throw Error("No criteria");
+    const criteria = [
+      { ...one, text: "Cold\nstart" },
+      { ...two, text: "After a day" },
+    ];
+    expect(save({ ...opened, capability: sound, criteria })).toMatchObject({
+      fields: { criteria: [{ n: 1 }, { n: 2, text: "After a day" }] },
+    });
+    expect(b.record(id).criteria[0]?.text).toBe("Cold\r\nstart");
+    expect(b.status(id)).not.toBe("verified");
+  });
+
+  test("a form on a requirement that was dropped, deferred, brought back or accepted says so", () => {
+    const { b, id } = read();
+    const moved = (write: () => unknown, asked?: number) => {
+      const was = reading(b.view(id), asked);
+      write();
+      const now = reading(b.view(id), asked);
+      const said = stateMoved("H33", was, now);
+      expect(hasMoved(b.state.p, was, now)).toBe(true);
+      return said;
+    };
+    expect(moved(() => b.set(id, "deferred"))).toBe("H33 was deferred while you had it open.");
+    expect(moved(() => b.set(id, "dropped"))).toBe("H33 was dropped while you had it open.");
+    expect(moved(() => b.set(id, "accepted"))).toBe("H33 was brought back while you had it open.");
+    // Only the text: the form shows what of it changed.
+    expect(moved(() => b.change(id, { title: "Hold the pitch" }))).toBeUndefined();
+    b.propose({ title: "Hold it all day" }, id);
+    const asked = b.view(id).proposal?.revision;
+    expect(moved(() => b.settle(id, "keep"), asked)).toMatch(/^The change to H33 was answered/);
+    // The next change is another one, and the form never accepts it unread.
+    b.propose({ title: "Hold it all night" }, id);
+    expect(reading(b.view(id), asked)).toEqual(b.record(id));
+    const draft = { ...draftOf(b.record(id)), title: "Mine" };
+    expect(formWrite(b.state.p, { draft, of: id, asked })?.action.type).toBe("requirement");
+    const own = b.propose({ title: "Sync to a clock" });
+    const was = reading(b.view(own), b.view(own).proposal?.revision);
+    b.settle(own, "accept");
+    expect(stateMoved("H34", was, reading(b.view(own)))).toBe(
+      "H34 was accepted while you had it open.",
+    );
+    // An entry that leaves all of it as it was is nothing to read again.
+    const before = reading(b.view(id));
+    b.act(issue("Something else"));
+    expect(hasMoved(b.state.p, before, reading(b.view(id)))).toBe(false);
+  });
+
+  test("the owner's latest check is known by its revision, met or not", () => {
+    const { b, id } = read();
+    const latest = () => lastChecked(b.state.p, id);
+    expect(latest()).toBe(0);
+    work(b, "Tune the filter", [id], "Done");
+    b.verify([{ id, met: false, unmet: [2] }], [], {
+      bug: { id: crypto.randomUUID(), title: "It drifts" },
+      note: "It drifts",
+    });
+    const failed = latest();
+    expect(failed).toBeGreaterThan(0);
+    b.verify([b.need("Fold flat")]);
+    b.change(id, { title: "Hold the pitch" });
+    expect(latest()).toBe(failed);
+    for (const one of b.view(id).work) b.move(one, { stage: "Done" });
+    b.verify([id]);
+    expect(latest()).toBe(b.state.p.revision);
+  });
+
   test("a refusal speaks of areas, as the page does", () => {
     const b = bench();
     const sound = b.act({ type: "create", fields: { kind: "Epic", title: "Sound" } });
@@ -663,7 +896,7 @@ describe("the form", () => {
   test("a proposal is edited as it would read, and only the owner's own changes go with the accept", () => {
     const { b, id } = read();
     b.propose({ title: "Stay in tune all day", criteria: [{ n: 1 }, { n: 2 }] }, id);
-    const base = withChange(b.view(id));
+    const base = reading(b.view(id), b.view(id).proposal?.revision);
     const draft = draftOf(base);
     expect(draft).toMatchObject({ title: "Stay in tune all day" });
     expect(draft.criteria.map((c) => c.n)).toEqual([1, 2]);

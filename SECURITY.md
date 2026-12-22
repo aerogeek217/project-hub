@@ -145,10 +145,9 @@ A requirement says what a project must do, with criteria someone can check (H33,
 
 What is live, and what isn't yet:
 
-- **The agents' tools are live.** An agent can list and read a project's requirements, propose one or a change to one, name the ones a finding serves, and say in a review which criteria its work meets. The guide tells agents to propose one once, only for what the product must do, and never for how the code works inside.
-- **No screen shows a requirement yet.** The owner sees a proposal, or anything else about requirements, only in the project's change history, and the window has nothing to accept, write or check one with. So proposals wait, up to the limits below. Until the owner accepts one, nothing asks for the last piece of it, so today's work closes as before.
-- The check a review opens for the owner doesn't show what the agent said of each criterion yet. Hub keeps it with the request, and an agent that may read requests gets it there.
-- No screen offers the check of a whole requirement, so in practice none reads Verified yet. Until one does, the owner checks each piece on its own, and a requirement whose work is all done reads Delivered.
+- **The owner's screens and the agents' tools are live.** On the project page the owner writes requirements and answers proposals, and on Requests they check a whole one. Only that check, or **I've checked it** on the project page, makes one Verified.
+- **What the owner reads in a check is the agent's word.** Each criterion shows what the agent said of it, in Hub's sentence that names the agent, with its evidence as plain text in a marked block. It has no colour, icon or tick, and no box is ticked from it when the check opens.
+- An agent can list and read a project's requirements, propose one or a change to one, name the ones a finding serves, and say in a review which criteria its work meets. The guide tells agents to propose one once, only for what the product must do, and never for how the code works inside.
 - History has room for a review level, which nothing writes (B63), and for a work item's own ID, which nothing writes (B69).
 
 Who may read what:
@@ -185,7 +184,7 @@ The owner checks a whole requirement in one write, `verify`. It passes the open 
 
 What never happens:
 
-- An agent's proposal changes a requirement. It waits beside the current text until the owner accepts it, and a proposed requirement counts for nothing until then. The owner's answer names the proposal it was given on, and Hub refuses it for any other. The screen that shows a proposal, once built, has to show every difference from the text as it is now, a change between user and technical included.
+- An agent's proposal changes a requirement. It waits beside the current text until the owner accepts it, and a proposed requirement counts for nothing until then. The owner's answer names the proposal it was given on, and Hub refuses it for any other. The project page shows every difference from the text as it is now, a change between user and technical included.
 - Accepting a proposal undoes a change of the owner's that it doesn't touch. A proposal holds only what the agent would change: criteria it leaves alone aren't part of it, one the owner has removed stays removed and one the owner has added stays. An accept also names the revision of the requirement the owner read, and Hub refuses it when anything in the requirement has changed since. Where both changed the same thing the proposal's text wins, which is under What can still go wrong.
 - The owner's check outlives the text it was given on. When the text changes, Verified goes, unless the owner says that only the wording changed. Only the owner can say so, and it says nothing of a criterion that is new, since nobody has checked that one.
 - An agent takes linked work out of a requirement. It can't remove a link or dismiss linked work, a task of its own included, and the rules under Requests already stop it from turning the owner's work into an agent's task. The one exception is an agent's finding the owner hasn't accepted, whose links don't count yet. Nor can an agent bring linked work back in to hide the last piece behind it: it can't accept a linked finding, restore linked work the owner dismissed, or move a linked task of its own back among the owner's work.
@@ -197,10 +196,10 @@ What never happens:
 
 What can still go wrong:
 
-- **A proposal can replace the owner's newer words.** When the owner has changed a part since the change was proposed, and the proposal changes that same part, accepting it puts the agent's text there. A criterion the owner has rewritten goes if the proposal takes it out. Hub works out which parts and criteria those are, so that the screen that shows a proposal, once built, can name them. The owner can then keep their text, or accept with changes of their own.
+- **A proposal can replace the owner's newer words.** When the owner has changed a part since the change was proposed, and the proposal changes that same part, accepting it puts the agent's text there. A criterion the owner has rewritten goes if the proposal takes it out. Hub works out which parts and criteria those are, and the project page names them beside the proposal. The owner can then keep their text, or accept with changes of their own.
 - An agent can link the wrong work, or reopen work that was done. Either can make a requirement look unfinished, and never verified. The owner can remove the link.
 - Evidence is the agent's own report, as for any review. What an agent says of a criterion changes no status, and nobody but the owner says that a criterion is met.
-- **Work can be finished while its requirement is only proposed, or deferred.** The last-piece rule covers accepted requirements, since nobody has asked for the others yet. Accepting one, or taking it up again, is the owner's own act. It then reads Delivered and never Verified, and Hub marks a user requirement whose work is all done and whose text nobody has checked, so that the screens can say so when the owner accepts it and on the map.
+- **Work can be finished while its requirement is only proposed, or deferred.** The last-piece rule covers accepted requirements, since nobody has asked for the others yet. Accepting one, or taking it up again, is the owner's own act. It then reads Delivered and never Verified, and Hub marks a user requirement whose work is all done and whose text nobody has checked. The project page says so when the owner accepts it, on the map and in the requirement's panel.
 - An agent can add a link to a requirement while the owner is checking it. That can hold a pass back until the owner takes the link off. The owner can still answer each piece on its own meanwhile.
 - Requirement text, the owner's notes on a failed check included, reaches every agent that may read it, and the model host behind it.
 - An agent reads a requirement as it is when it asks. `inspect` marks one whose text has changed since the work was last claimed, but an agent that doesn't look again builds and reports against the older text. The owner reads each report beside the text as it is now.

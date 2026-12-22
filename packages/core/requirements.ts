@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import { drawsNothing } from "../contracts/requests";
 import type { Requirement, RequirementEvent } from "../contracts/requirements";
 import type { Item } from "../contracts/work";
 import { prefixesOf } from "./keys";
@@ -89,6 +90,20 @@ const textOf = ({ title, statement, criteria }: Requirement) =>
     [...criteria].sort((a, b) => a.n - b.n).map(({ n, text }) => [n, text]),
   ]);
 export const sameText = (a: Requirement, b: Requirement) => textOf(a) === textOf(b);
+/**
+ * Text as a requirement keeps it: with one blank line where there were several, so no
+ * run of them can push what the owner answers with down the page. A line that draws
+ * nothing is blank, whatever is in it. Other text stays to the letter.
+ */
+export function spaced(text: string): string {
+  const rows = text.split(/\r\n?|[\n\u2028\u2029]/);
+  const kept = rows.filter((row, i) => !drawsNothing(row) || !drawsNothing(rows[i - 1] ?? ""));
+  if (kept.length === rows.length) return text;
+  return kept
+    .map((row) => (drawsNothing(row) ? "" : row))
+    .join("\n")
+    .trim();
+}
 
 /**
  * The requirement as it would read with the change an agent proposes to it: what

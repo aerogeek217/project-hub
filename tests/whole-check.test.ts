@@ -22,6 +22,7 @@ import {
   failWords,
   goingBack,
   needsNote,
+  uncover,
   unsaid,
   wholeFail,
   wholePass,
@@ -230,6 +231,7 @@ test("text that changed after the work was sent says so, and what was said is of
   const { b, tune } = three();
   const p = () => b.state.p;
   expect(sentEarlier(p(), only(b), b.view(tune))).toBeUndefined();
+  const had = readOf(only(b));
   b.change(tune, { criteria: [{ n: 1, text: "Within 1 cent at 15 °C" }, { n: 2 }, { n: 3 }] });
   expect(sentEarlier(p(), only(b), b.view(tune))).toEqual({
     text: "You changed this after PS-1, PS-2 and PS-3 were sent, so they may follow the earlier text.",
@@ -237,6 +239,17 @@ test("text that changed after the work was sent says so, and what was said is of
       { part: "Criterion 1", before: "Within 3 cents at 15 °C", after: "Within 1 cent at 15 °C" },
     ],
   });
+  // What the page shows above already isn't listed again. Anything else said there leaves it be.
+  const since = changesSince(p(), had);
+  expect(since).toMatchObject([{ of: tune, parts: [{ part: "Criterion 1" }] }]);
+  const [listed, said] = [undefined, since].map((above) =>
+    sentEarlier(p(), only(b), b.view(tune), above),
+  );
+  expect(said).toEqual({ text: listed?.text, parts: [] });
+  const linked = [{ text: "Coordinator linked PS-9 to PS-R1, and it isn't done yet." }];
+  expect(sentEarlier(p(), only(b), b.view(tune), linked)).toEqual(listed);
+  const other = since.map((one) => ({ ...one, of: "another" }));
+  expect(sentEarlier(p(), only(b), b.view(tune), other)).toEqual(listed);
   const [first, second] = criteriaOf(p(), only(b), b.view(tune));
   expect(first?.reports).toMatchObject([
     { text: "Builder says the earlier text is met", earlier: true },
@@ -274,6 +287,12 @@ test("what doesn't fit in a check is named (B62)", () => {
   expect(partsOf(c.state.p, only(c)).map((part) => part.text)).toEqual([
     "Part of PS-R1, 11 of 11 pieces done. It doesn't fit in one check, so each piece has its own",
   ]);
+  // A list with a row for each of them doesn't say why eleven times.
+  const rows = ownerRows([c.state.p], now);
+  expect(rows).toHaveLength(11);
+  expect(new Set(rows.map((r) => r.part))).toEqual(
+    new Set(["Part of PS-R1, 11 of 11 pieces done"]),
+  );
 });
 
 test("bugs a requirement waits for close with a Pass, and the others can stay open (B62)", () => {
@@ -417,6 +436,7 @@ test("text that moved is shown as it was and as it is, and needs another look (B
     {
       text: "You changed PS-R1.",
       stops: "any",
+      of: tune,
       parts: [
         { part: "Title", before: "Stay in tune", after: "Stay in tune all day" },
         {
@@ -789,6 +809,21 @@ test("a Fail waits for a box, or for a note where no criterion says what is wron
   // A single requirement without criteria has no box, only the note.
   const alone = { requests: [], requirements: [views(other, quiet)], closes: [] };
   expect(unsaid(alone, { form: "fail" })).toBe("note");
+});
+
+test("what has the focus is scrolled clear of the answer below it, and only then (B62)", () => {
+  // The room above an answer 100 high in a window of 900, and 12 to spare on both sides.
+  const room = { top: 12, bottom: 788 };
+  expect(uncover({ top: 700, bottom: 764 }, room)).toBe(0);
+  expect(uncover({ top: 724, bottom: 788 }, room)).toBe(0);
+  // Partly behind it, wholly behind it, and by less than a pixel.
+  expect(uncover({ top: 775, bottom: 839 }, room)).toBe(51);
+  expect(uncover({ top: 850, bottom: 914 }, room)).toBe(126);
+  expect(uncover({ top: 724.3, bottom: 788.3 }, room)).toBe(1);
+  // One taller than the room shows its top, and one that starts above it stays where it is.
+  expect(uncover({ top: 100, bottom: 1000 }, room)).toBe(88);
+  expect(uncover({ top: 12, bottom: 1000 }, room)).toBe(0);
+  expect(uncover({ top: -300, bottom: 900 }, room)).toBe(0);
 });
 
 /* Now, the folder and the palette */

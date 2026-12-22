@@ -1,4 +1,5 @@
-import type { WorkResult } from "../../packages/contracts";
+import { isDeepStrictEqual } from "node:util";
+import type { Project, WorkResult } from "../../packages/contracts";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { Conflict } from "../../packages/core";
 import { whyNot } from "../../packages/core/clients";
@@ -16,24 +17,31 @@ const later = 1;
 export class RequirementDesk extends RequestDesk {
   /** How many of the next writes are saved without the page hearing of it. */
   lost = 0;
+  /** While it is there, the page hears what became of a write only once this is done. */
+  slow?: Promise<void>;
   /** Every write the page sent, refused ones included. */
   readonly sent: WorkInput[] = [];
   /** The ID each of them went by, which names it when it is sent again. */
   readonly requests: string[] = [];
-  /** The IDs of those that were saved. A refused one can be sent again. */
-  private readonly made = new Set<string>();
+  /** Those that were saved, with the project as each left it. A refused one can be sent again. */
+  private readonly made = new Map<string, { action: WorkInput; project: Project }>();
 
   /** What the desktop answers to a write of the owner's. */
   work(input: unknown): WorkResult {
     const cmd = workCommand.parse(input);
     this.sent.push(cmd.action);
     this.requests.push(cmd.requestId);
-    // The same write sent again was made already, and isn't made twice.
-    if (this.made.has(cmd.requestId)) return { ok: true, project: this.p };
+    // As the store does: the same write sent again isn't made twice, and is answered with the
+    // project as it was then. Its ID with another write is refused.
+    const before = this.made.get(cmd.requestId);
+    if (before)
+      return isDeepStrictEqual(before.action, cmd.action)
+        ? { ok: true, project: before.project }
+        : { ok: false, reason: "conflict" };
     if (cmd.expectedRevision !== this.p.revision) return { ok: false, reason: "conflict" };
     try {
       this.act(cmd.action, later, undefined, cmd.requestId);
-      this.made.add(cmd.requestId);
+      this.made.set(cmd.requestId, { action: cmd.action, project: this.p });
       if (this.lost > 0) {
         this.lost--;
         return { ok: false, reason: "storage" };

@@ -151,7 +151,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
             }
           : { title: item.title, key: keys.get(item.id) }),
         requester: listed([...new Set(check.requests.flatMap((r) => sentBy(p, r) ?? []))]) || null,
-        ...(part ? { part: part.text } : {}),
+        ...(part ? { part: part.brief } : {}),
         line: item.hold
           ? `${holdWords}: ${firstLine(item.hold)}`
           : pieces.length > 1

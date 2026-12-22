@@ -104,6 +104,18 @@ export function unsaid(check: Check, draft: Draft): "box" | "note" | undefined {
   return needsNote(check, draft) && !cleaned(draft.wrong ?? "") ? "note" : undefined;
 }
 
+/**
+ * How far to scroll down so that a control isn't behind the answer, which stays at the
+ * bottom of the window. `room` is what the window shows above it. A control that is
+ * clear of it moves nothing, and one taller than the room keeps its top in sight.
+ */
+export function uncover(
+  control: { top: number; bottom: number },
+  room: { top: number; bottom: number },
+): number {
+  return Math.max(0, Math.ceil(Math.min(control.bottom - room.bottom, control.top - room.top)));
+}
+
 /** What the owner says went wrong, or else which criteria aren't met, in the requirement's words. */
 function failNote(p: Project, check: Check, draft: Draft) {
   const own = cleaned(draft.wrong ?? "");

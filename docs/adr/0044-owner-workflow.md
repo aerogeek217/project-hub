@@ -449,4 +449,16 @@ The agents' tools (step 4), as built, in `packages/core/requirementTools.ts` and
 - **The refusal of a last piece says how it gets to the owner:** through review with its criteria, through the agent's own open Review, or not at all when it waits there already.
 - **The guide gains three sentences,** one in its tools and two in the issue standard, since it is one text for every project. Agents propose once, only for what the product must do, and never for how the code works inside.
 
+The owner's screens (steps 5 and 6), as built, and where the plan met the code:
+
+- **The page keeps what the owner opened.** `WholeCheck` holds the check as it was read, and an agent's write only adds a line beside the answer. **Show what changed** brings the new state in, with the differences at the top and once. A stopped button is `aria-disabled`, since a disabled one would lose the focus.
+- **One entry for one answer.** Requests, Now, the bar and Undo treat a whole check as one thing, however many pieces it has. Its age is that of the oldest piece.
+- **An agent's "met" is only its word.** It has no colour, icon or tick, so it never looks like a result.
+- **The answer sticks to the bottom of the window,** and its height changes. The page keeps that height free with `scroll-padding-bottom`, as the bar does. Chromium brings only the line being typed into view and ignores a text box's own `scroll-margin`, so a control with the focus is also scrolled clear when it gets the focus and when the answer grows. Nothing else moves the page. In a window of 480 pixels or less the answer scrolls with the rest.
+- **The note of a fail is never empty.** With nothing typed it says "Not met: ..." with the criteria. When nothing goes back, a bug of its own carries it.
+- **A piece the owner is to check counts as done** in "2 of 3 pieces done". In a list a piece says only that, and its pane says why it is asked about by itself.
+- **In an item's panel Check it whole is the main button** once it can be done, and that piece's own Pass an ordinary one.
+- **Proposals are answered on the project page only,** in its Triage, which moves first there while one waits. A Triage row on Now opens that page, since a proposal is read whole before it is answered.
+- **Not tested here:** the window's layout is checked only in a real browser, by `tests/whole-check.spec.ts`.
+
 Rollback: schema 24 changes no table and converts nothing. A v23 build refuses a v24 catalog, so restore the backup Hub made before the upgrade with the old build. Requirements, links and everything else written since are lost.

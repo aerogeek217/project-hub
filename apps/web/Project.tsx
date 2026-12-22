@@ -41,6 +41,7 @@ import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import {
   type Act,
+  type Adding,
   AreaPanel,
   Ideas,
   NextUp,
@@ -61,6 +62,7 @@ import type { Destination } from "./Planning";
 import { Pulls } from "./Pulls";
 import { DecisionHold } from "./Requests";
 import {
+  addIn,
   MapCounts,
   NotesLine,
   Proposals,
@@ -309,6 +311,7 @@ function Overview({
   const notes = useMemo(() => requirementNotes(project), [project]);
   const triage = useRef<HTMLHeadingElement>(null);
   const [saved, setSaved] = useState("");
+  const [adding, setAdding] = useState<Adding>({ title: "", as: "idea" });
 
   const { write } = page;
   const view = page.requirement ? requirements(project).get(page.requirement) : undefined;
@@ -464,6 +467,8 @@ function Overview({
             data-nav={spot.add}
             onClick={() => {
               setSaved("");
+              // One left half written goes on in the area it is added in now.
+              if (chosenArea?.epic && !write) addIn(project, chosenArea.epic.id);
               choose({ write: {}, ...(chosenArea?.epic ? { area: chosenArea.id } : {}) });
             }}
           >
@@ -591,7 +596,13 @@ function Overview({
               )
             )}
             {!chosenItem && !view && !write && (
-              <QuickAdd project={project} area={chosenArea} update={update} />
+              <QuickAdd
+                project={project}
+                area={chosenArea}
+                update={update}
+                adding={adding}
+                set={setAdding}
+              />
             )}
           </aside>
         </div>

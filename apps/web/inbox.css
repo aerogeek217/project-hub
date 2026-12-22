@@ -161,9 +161,13 @@ html:has(.answer) .whole-answer{bottom:calc(var(--answers,92px) + 20px)}
 .whole-open{display:flex;flex-wrap:wrap;gap:4px 16px}
 /* A short window, or a page zoomed far in, has no room to spare for it. */
 @media(max-height:480px){.whole .whole-answer{position:static}}
-/* What has focus never hides behind it. */
-.whole :is(button,input,textarea,summary,h2,h3){scroll-margin-bottom:190px}
-.whole-answer :is(button,input){scroll-margin-bottom:0}
+/* --whole-answer is its height, from WholeCheck: what has focus never hides behind it. Its own controls
+   stand in that room, so they count as standing above it, or focus on one would move the page. */
+@media not all and (max-height:480px){
+html:has(.whole-answer){scroll-padding-bottom:calc(var(--whole-answer,110px) + 12px)}
+html:has(.whole-answer):has(.answer){scroll-padding-bottom:calc(var(--whole-answer,110px) + var(--answers,92px) + 32px)}
+.whole-answer :is(button,summary){scroll-margin:calc(var(--whole-answer,110px) + 1px) 0 calc(-1px - var(--whole-answer,110px))}
+}
 @media(max-width:650px){.whole-criterion{grid-template-columns:minmax(0,1fr)}.whole-answer .actions{gap:6px}.whole-answer .actions>button{padding:0 11px}}
 /* Requests in an item's panel and on the project page: the same parts, in less room. */
 .work .item-requests{padding:0;margin:14px 0}
@@ -171,6 +175,7 @@ html:has(.answer) .whole-answer{bottom:calc(var(--answers,92px) + 20px)}
 .item-requests ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .item-requests li{border:1px solid #dce5e0;border-radius:10px;padding:10px 12px;display:grid;gap:10px}
 .item-request{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.item-requests li>.actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 .item-request>div{display:grid;gap:3px;min-width:0}
 .item-request .soft{flex:none}
 .item-request .req-kind,.item-requests .req-kind{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}

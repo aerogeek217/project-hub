@@ -1895,6 +1895,38 @@ test("requirement text is plain, bounded and hides nothing (B62)", () => {
   refused(() => b.need("Fine", { criteria: many(1, x(1001)) }));
 });
 
+test("several blank lines in a row are kept as one, whoever writes them (B62)", () => {
+  const b = bench();
+  const gap = "One.\n\n\n \t\n\u2800\n\r\nTwo.";
+  const id = b.need("Stay in tune", { statement: gap, criteria: texts(gap) });
+  const kept = "One.\n\nTwo.";
+  expect(b.record(id)).toMatchObject({ statement: kept, criteria: [{ n: 1, text: kept }] });
+  b.change(id, { statement: `Three.${"\n".repeat(40)}Four.` });
+  expect(b.record(id).statement).toBe("Three.\n\nFour.");
+  // An agent's text and its reason, for a new one and for a change.
+  const why = `It came up.${"\n".repeat(900)}Twice.`;
+  const said = "It came up.\n\nTwice.";
+  const propose = (fields: object, of?: string) =>
+    b.act({ type: "propose", ...(of ? { of } : {}), fields, why } as WorkInput, asBuilder);
+  const own = propose({ title: "Fold flat", statement: gap, criteria: texts(gap) });
+  expect(b.record(own)).toMatchObject({ statement: kept, criteria: [{ n: 1, text: kept }] });
+  expect(b.view(own).proposal?.why).toBe(said);
+  propose({ statement: gap, criteria: [{ n: 1 }, { text: gap }] }, id);
+  expect(b.record(id).pending).toMatchObject({
+    statement: kept,
+    criteria: [{ text: kept }],
+    why: said,
+  });
+  expect(b.view(id).proposal?.why).toBe(said);
+  // More blank lines are no change of the text.
+  b.settle(id, "accept");
+  expect(refusal(() => propose({ statement: gap }, id)).why).toMatch(/^That changes nothing/);
+  // One blank line, and the line ends of other text, stay as they are.
+  const plain = "One.\r\n\r\nTwo.\n  - Three";
+  b.change(id, { statement: plain });
+  expect(b.record(id).statement).toBe(plain);
+});
+
 test("a long proposal is refused, and one that leaves long text alone isn't (B62)", () => {
   const b = bench();
   const { criteria, criterion, statement } = proposalLimits;

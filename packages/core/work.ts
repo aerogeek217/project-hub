@@ -50,6 +50,7 @@ import {
   requirementKey,
   requirements,
   sameText,
+  spaced,
   withChange,
 } from "./requirements";
 import { agentTasks, ownerOf, tierMove } from "./tiers";
@@ -506,6 +507,24 @@ type RequirementCommand = Extract<
   WorkCommand["action"],
   { type: "requirement" | "propose" | "settle" }
 >;
+/** The command with its text and its reason as they are kept: never several blank lines in a row. */
+function tidied(a: RequirementCommand): RequirementCommand {
+  const { statement, criteria, ...rest } = a.fields ?? {};
+  const fields: RequirementFields = {
+    ...rest,
+    ...(statement === undefined ? {} : { statement: statement && spaced(statement) }),
+    ...(criteria
+      ? {
+          criteria: criteria.map(({ text, ...c }) =>
+            text === undefined ? c : { ...c, text: spaced(text) },
+          ),
+        }
+      : {}),
+  };
+  const more = a.fields ? { fields } : {};
+  if (a.type === "propose") return { ...a, fields, why: spaced(a.why) };
+  return { ...a, ...more, ...(a.note === undefined ? {} : { note: spaced(a.note) }) };
+}
 /**
  * An entry about a requirement (B62). The owner writes one, changes it, defers,
  * drops or brings it back, and settles what agents propose. An agent only
@@ -514,11 +533,12 @@ type RequirementCommand = Extract<
  */
 function requirementWrite(
   p: Project,
-  a: RequirementCommand,
+  given: RequirementCommand,
   { id: newId, revision, agent }: { id: string; revision: number; agent?: string },
   { items, documents }: ReturnType<typeof workspace>,
 ): WorkEvent {
   const records = requirements(p);
+  const a = tidied(given);
   if (a.type !== "propose" && agent !== undefined)
     throw refused("forbidden", a.type === "settle" ? why.requirementSettle : why.requirementWrite);
   if (a.type === "propose" && agent === undefined)
