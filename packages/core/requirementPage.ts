@@ -9,10 +9,10 @@ import {
 import type { DocumentEntry, Item } from "../contracts/work";
 import { cleaned, titleMax } from "./answers";
 import { ownerRows } from "./attention";
-import { type Check, checksOf } from "./checks";
+import { type Check, checksOf, needName } from "./checks";
 import { type Area, areaOf, bucket, decisionWords, otherArea } from "./focus";
 import { agentMark, chipState, type Held, stageText } from "./project";
-import { drawsNothing, listed } from "./requests";
+import { drawsNothing, listed, quoted } from "./requests";
 import {
   type Clashes,
   type RequirementView,
@@ -851,6 +851,27 @@ export const touched = (draft: RequirementDraft, fresh: RequirementDraft) => {
     JSON.stringify([rest, criteria.filter((c) => c.text || c.n).map((c) => [c.n, c.text, c.out])]);
   return bare(draft) !== bare(fresh);
 };
+
+/** What the bar says of a save that failed once the owner had left its form: which one, and what is kept. */
+export function unsavedWords(
+  p: Project,
+  form: {
+    /** The requirement it is about. None for a new one. */
+    view?: RequirementView | undefined;
+    /** The title typed for a new one. */
+    title: string;
+    typed: boolean;
+    /** Nobody knows whether it was saved. */
+    unsure: boolean;
+  },
+): { about: string; text: string } {
+  const { view, title, typed, unsure } = form;
+  const became = unsure ? "Hub couldn't confirm that this was saved." : "Nothing was saved.";
+  return {
+    about: view ? needName(p, view) : `New requirement ${quoted(title, 60)}`,
+    text: typed ? `${became} What you typed is kept.` : became,
+  };
+}
 
 /** Notes marked Requirement that no requirement was made from yet, oldest first. */
 export function requirementNotes(p: Project): DocumentEntry[] {

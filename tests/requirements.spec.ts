@@ -7,6 +7,7 @@ import type { RequirementDesk } from "./fixtures/requirements-desk";
    follows, on a synthetic project. */
 const at = new Date(2026, 11, 22, 12);
 const view = (page: Page) => page.locator("main > .page");
+const home = (page: Page) => page.getByRole("banner").getByRole("link", { name: /^Now/ });
 const region = (page: Page, name: string | RegExp) =>
   view(page).getByRole("region", { name, exact: true });
 const map = (page: Page) => region(page, "Requirements");
@@ -722,6 +723,67 @@ test("the owner leaves while a save is out, and stays where they went (B62)", as
   await expect(title).toBeFocused();
   await expect(button(edit, "Save")).toBeVisible();
   await expect(title).toHaveValue("Hold the pitch");
+});
+
+test("a save refused after the owner has left is told in the bar, which opens it again (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { tune } = d.underWay();
+  await open(page, d);
+  await chip(page, "SY-R1").click();
+  await press(panel(page, "SY-R1"), "Edit");
+  const edit = form(page, "Edit SY-R1");
+  const title = box(edit, "Title");
+  await title.fill("Hold the pitch");
+  // Another window wrote, which this one hasn't seen yet.
+  d.rewrite(tune, { title: "Stay in tune all day" });
+  let answer = slowly(d);
+  await press(edit, "Save");
+  await expect(button(edit, "Saving…")).toBeVisible();
+  await home(page).click();
+  await expect(view(page)).toHaveAccessibleName("Now");
+  await expect(bar(page)).toHaveCount(0);
+  answer();
+  await expect(bar(page).getByRole("alert")).toHaveText(
+    "SY-R1 Nothing was saved. What you typed is kept.Open",
+  );
+  await fits(page, 1280);
+  await shot(page, "not-saved-elsewhere");
+  await press(bar(page), "Open");
+  // The form is where it was left, says why, and has the focus. The bar has nothing left to say.
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue("Hold the pitch");
+  await expect(edit.getByRole("alert")).toHaveText(
+    "SY-R1 changed while you had it open. What you typed is kept.",
+  );
+  await expect(bar(page)).toHaveCount(0);
+  await press(edit, "Go on from the new text");
+  await press(edit, "Save");
+  await expect(heading(panel(page, "SY-R1"))).toContainText("Hold the pitch");
+
+  // A new one nobody can say was saved is found again too, and made once.
+  await press(map(page), "Add requirement");
+  const fresh = form(page, "New requirement");
+  await box(fresh, "Title").fill("Fit in a coat pocket");
+  d.lost = 1;
+  answer = slowly(d);
+  await press(fresh, "Save");
+  await expect(button(fresh, "Saving…")).toBeVisible();
+  await home(page).click();
+  answer();
+  await expect(bar(page).getByRole("alert")).toContainText(
+    "New requirement “Fit in a coat pocket” Hub couldn't confirm that this was saved. What you typed is kept.",
+  );
+  await press(bar(page), "Open");
+  await expect(box(fresh, "Title")).toHaveValue("Fit in a coat pocket");
+  await expect(fresh.getByRole("alert")).toHaveText(
+    "Hub couldn't confirm that this was saved. Try again.",
+  );
+  await press(fresh, "Save");
+  await expect(heading(panel(page, "SY-R7"))).toBeFocused();
+  await expect(map(page).locator(".req-chip", { hasText: "Fit in a" })).toHaveCount(1);
+  await expect(bar(page)).toHaveCount(0);
 });
 
 test("the owner answers two proposals quickly, and both are saved (B62)", async ({ page }) => {

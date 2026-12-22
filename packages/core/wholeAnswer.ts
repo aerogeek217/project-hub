@@ -4,8 +4,8 @@ import { type AnswerInput, bugTitle, cleaned, type Draft, followUpLines } from "
 import { type Check, checkText, nameOf, needName } from "./checks";
 import { clip } from "./index";
 import { listed } from "./requests";
-import { type RequirementView, requirements } from "./requirements";
-import { wholeBugs } from "./wholeCheck";
+import type { RequirementView } from "./requirements";
+import { closable, namedShown, staysWords, wholeBugs } from "./wholeCheck";
 import { workspace } from "./work";
 
 /**
@@ -24,16 +24,15 @@ export const failing = (check: Check, draft: Draft) =>
   draft.form === "fail" || unmetIn(check, draft).size > 0;
 /**
  * The requirements that aren't met by what is ticked, each with its criteria. One
- * the owner took out since is ticked no more. A check of a single requirement
- * without criteria fails by a note alone, so there it is that one.
+ * the owner took out since is ticked no more. Nothing else fails one: a Fail names
+ * only what the owner said themselves, also where there is one requirement to name.
  */
-function unmetIn(check: Check, { unmet = [], form }: Draft) {
+function unmetIn(check: Check, { unmet = [] }: Draft) {
   const out = new Map<RequirementView, number[]>();
   for (const view of check.requirements) {
     const { id, criteria } = view.record;
     const numbers = criteria.map((c) => c.n).filter((n) => unmet.includes(criterionId(id, n)));
-    const alone = form === "fail" && check.requirements.length === 1;
-    if (criteria.length ? numbers.length : alone || unmet.includes(id)) out.set(view, numbers);
+    if (criteria.length ? numbers.length : unmet.includes(id)) out.set(view, numbers);
   }
   return out;
 }
@@ -78,8 +77,31 @@ export function goingBack(p: Project, check: Check, draft: Draft): Set<string> {
   return new Set(pieces.map(({ id }) => id).filter((id) => draft.back?.[id] ?? ticked.has(id)));
 }
 
-/** What a Fail will do with each piece, in a sentence under the form. */
+/** The bugs under accepted pieces that a requirement which is met waits for, so a Fail of another closes them. */
+function closesToo(p: Project, check: Check, draft: Draft) {
+  const unmet = unmetIn(check, draft);
+  const goes = goingBack(p, check, draft);
+  const back = check.requests.filter((r) => goes.has(r.id));
+  const kept = new Set(check.requests.filter((r) => !goes.has(r.id)).map((r) => r.on));
+  // One that is met still waits for its bugs, unless what they are under goes back.
+  const met = check.requirements.filter(
+    (view) => !unmet.has(view) && !back.some((r) => view.work.includes(r.on)),
+  );
+  return closable(p, check.closes, kept).flatMap((bug) => {
+    const serves = met.filter((view) => view.work.includes(bug));
+    return serves.length ? [{ bug, serves }] : [];
+  });
+}
+/**
+ * What a Fail will do, in a few sentences under the form: first the bugs it closes for another
+ * requirement, then what becomes of each piece, and last what is met and can't be checked yet.
+ */
 export function failWords(p: Project, check: Check, draft: Draft): string {
+  const shut = closesToo(p, check, draft);
+  const bugs = shut.map(({ bug }) => nameOf(p, bug));
+  const waiting = check.requirements.filter((view) =>
+    shut.some((one) => one.serves.includes(view)),
+  );
   const goes = goingBack(p, check, draft);
   const name = (list: typeof check.requests) => listed(list.map((r) => nameOf(p, r.on)));
   const back = check.requests.filter((r) => goes.has(r.id));
@@ -87,11 +109,20 @@ export function failWords(p: Project, check: Check, draft: Draft): string {
   const [first] = back;
   const { items } = workspace(p);
   const to = first && back.length === 1 ? items.get(first.on)?.worker?.name : undefined;
+  const unmet = unmetIn(check, draft);
+  const met = check.requirements.filter((view) => !unmet.has(view)).map((view) => view.record.id);
+  const done = new Set([...stay.map((r) => r.on), ...shut.map(({ bug }) => bug)]);
   return [
+    ...(bugs.length
+      ? [
+          `Closes ${bugs.length > namedShown ? `${bugs.length} bugs` : `${bugs.length === 1 ? "bug" : "bugs"} ${listed(bugs)}`}, which ${listed(waiting.map((view) => needName(p, view)))} ${waiting.length === 1 ? "waits" : "wait"} for.`,
+        ]
+      : []),
     first
       ? `Sends ${name(back)} back${to ? ` to ${to}` : ""} and files a bug.`
       : "Files a bug as an issue of its own.",
     ...(stay.length ? [`${name(stay)} ${stay.length === 1 ? "is" : "are"} accepted.`] : []),
+    ...(unmet.size ? staysWords(p, met, done) : []),
   ].join(" ");
 }
 
@@ -105,6 +136,13 @@ export function unsaid(check: Check, draft: Draft): "box" | "note" | undefined {
 }
 
 /**
+ * Whether a control was clear of the answer before that grew by so much, with its top there
+ * now. Only then does the page move to keep it clear: an owner who had scrolled away from
+ * where they type is reading something else.
+ */
+export const wasClear = (control: { top: number; bottom: number }, top: number, growth: number) =>
+  uncover(control, { top: 0, bottom: top + growth }) <= 1;
+/**
  * How far to scroll down so that a control isn't behind the answer, which stays at the
  * bottom of the window. `room` is what the window shows above it. A control that is
  * clear of it moves nothing, and one taller than the room keeps its top in sight.
@@ -115,6 +153,12 @@ export function uncover(
 ): number {
   return Math.max(0, Math.ceil(Math.min(control.bottom - room.bottom, control.top - room.top)));
 }
+
+/** The same for a part that scrolls by itself, which a control can leave at the top as well: up is less than nothing. */
+export const reveal = (
+  control: { top: number; bottom: number },
+  room: { top: number; bottom: number },
+) => uncover(control, room) || Math.min(0, Math.floor(control.top - room.top));
 
 /** What the owner says went wrong, or else which criteria aren't met, in the requirement's words. */
 function failNote(p: Project, check: Check, draft: Draft) {
@@ -177,15 +221,7 @@ export function wholeFail(p: Project, check: Check, draft: Draft, id = uuid): Wh
   const goes = goingBack(p, check, draft);
   const back = check.requests.filter((r) => goes.has(r.id));
   const title = bugTitle(draft.bug ?? "") || failTitle(p, check, draft);
-  // A requirement that is met still waits for its bugs, unless what they are under goes back.
-  const { items } = workspace(p);
-  const kept = new Set(check.requests.filter((r) => !goes.has(r.id)).map((r) => r.on));
-  const met = check.requirements.filter(
-    (view) => !unmet.has(view) && !back.some((r) => view.work.includes(r.on)),
-  );
-  const closes = check.closes.filter(
-    (bug) => kept.has(items.get(bug)?.parent ?? "") && met.some((view) => view.work.includes(bug)),
-  );
+  const closes = closesToo(p, check, draft).map(({ bug }) => bug);
   return {
     type: "verify",
     requests: check.requests.map((r) => r.id),
@@ -201,30 +237,4 @@ export function wholeFail(p: Project, check: Check, draft: Draft, id = uuid): Wh
 export function aboutWhole(check: Check): { request: string; with: string[] } {
   const [first = "", ...others] = check.requirements.map((view) => view.record.id);
   return { request: first, with: [...others, ...check.requests.map((r) => r.id)] };
-}
-/**
- * What the owner had typed about the same work before it was asked in another way: for a
- * piece, when the last ones came and it became part of a whole, and for a whole, when
- * other work split it into its pieces. Only their words go over, since what they ticked
- * was about something else. Undefined when the check has a draft of its own.
- */
-export function borrowed(
-  p: Project,
-  check: Check,
-  drafted: (id: string) => Draft | undefined,
-): Draft | undefined {
-  const pieces = check.requests.map((r) => r.id);
-  const own = check.requirements.length ? check.requirements.map((v) => v.record.id) : pieces;
-  if (check.requests[0]?.kind === "decide" || own.some((id) => drafted(id))) return undefined;
-  const from = check.requirements.length
-    ? pieces
-    : [...requirements(p).values()]
-        .filter((view) => check.requests.some((r) => view.work.includes(r.on)))
-        .map((view) => view.record.id);
-  const said = from.flatMap((id) => drafted(id) ?? []).find((d) => d.wrong || d.followUps);
-  if (!said) return undefined;
-  return {
-    ...(said.wrong ? { wrong: said.wrong } : {}),
-    ...(said.followUps ? { followUps: said.followUps } : {}),
-  };
 }

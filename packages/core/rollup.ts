@@ -18,6 +18,7 @@ export type Heard = { at: string; agent?: string; session?: string };
 /** The latest move of an item to Done, and who made it. */
 export type Closed = {
   at: string;
+  revision: number;
   actor: "Owner" | "Migration" | "Agent";
   agent?: string;
   session?: string;
@@ -104,6 +105,7 @@ export const facts = perProject((p): Facts => {
     if (w.item.stage === "Done" && stage.get(id) !== "Done")
       closed.set(id, {
         at: entry.at,
+        revision: entry.revision,
         actor: entry.actor,
         ...(entry.agent ? { agent: entry.agent } : {}),
         ...(entry.session ? { session: entry.session } : {}),

@@ -4,7 +4,12 @@ import { requirementLimits } from "../../packages/contracts/requirements";
 import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
 import { workFields } from "../../packages/contracts/work";
 import { stageFields } from "../../packages/core/preferences";
-import { requirementKey, requirements } from "../../packages/core/requirements";
+import {
+  hubKey,
+  type RequirementView,
+  requirementKey,
+  requirements,
+} from "../../packages/core/requirements";
 import { Config, Options } from "./Settings";
 
 export function roleValue(data: FormData, name: string): Participant | null {
@@ -28,6 +33,58 @@ export function Role({ name, value }: { name: string; value?: Participant | null
         <input maxLength={80} name={name} defaultValue={value?.name} placeholder="Unassigned" />
       </label>
     </div>
+  );
+}
+/** Requirements a list shows before it gets a box to find one. */
+const needsListed = 10;
+/** The requirements a new item can be for (B62). One that is ticked stays in sight, whatever is typed. */
+function Needs({ project, needs }: { project: Project; needs: RequirementView[] }) {
+  const [find, setFind] = useState("");
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const rows = needs.map((view) => {
+    const { id, title } = view.record;
+    const name = `${requirementKey(project, view)} ${title}`;
+    // Hub's key finds one that goes by the owner's own ID as well.
+    const said = `${hubKey(project, view)} ${name}`.toLowerCase();
+    const found = find
+      .toLowerCase()
+      .split(/\s+/)
+      .every((word) => said.includes(word));
+    return { id, name, found };
+  });
+  return (
+    <fieldset className="checks">
+      <legend>Requirements it is for</legend>
+      {needs.length > needsListed && (
+        <input
+          type="search"
+          aria-label="Find a requirement"
+          placeholder="Find a requirement"
+          value={find}
+          onChange={(event) => setFind(event.target.value)}
+          onKeyDown={(event) => {
+            // Here it would save the item.
+            if (event.key === "Enter") event.preventDefault();
+          }}
+        />
+      )}
+      {rows.map(({ id, name, found }) => (
+        <label key={id} hidden={!found && !ticked.has(id)}>
+          <input
+            type="checkbox"
+            name="cites"
+            value={id}
+            onChange={({ target }) =>
+              setTicked(
+                (all) => new Set([...all, id].filter((one) => one !== id || target.checked)),
+              )
+            }
+          />
+          {name}
+        </label>
+      ))}
+      {!rows.some(({ found }) => found) && <small>No requirement says that.</small>}
+    </fieldset>
   );
 }
 /**
@@ -229,17 +286,7 @@ export function WorkForm({
           <small id="new-owner-check">Agents can't close it.</small>
         </div>
       )}
-      {needs.length > 0 && (
-        <fieldset className="checks">
-          <legend>Requirements it is for</legend>
-          {needs.map((view) => (
-            <label key={view.record.id}>
-              <input type="checkbox" name="cites" value={view.record.id} />
-              {requirementKey(project, view)} {view.record.title}
-            </label>
-          ))}
-        </fieldset>
-      )}
+      {needs.length > 0 && <Needs project={project} needs={needs} />}
       {!!others.length && (
         <fieldset className="checks">
           <legend>Depends on</legend>

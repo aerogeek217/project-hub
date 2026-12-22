@@ -45,11 +45,13 @@ Open **Settings** to customize statuses, priorities, labels, issue types, stages
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 
-Hub opens on **Now**, which shows what needs you, what agents are doing and what landed this week, across projects. Open a project to see what waits on you there, its areas, what is in work and who holds it. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
+Hub opens on **Now**, which shows what needs you, what agents are doing and what landed this week, across projects. Open a project to see what waits on you there, its areas or requirements, what is in work and who holds it. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
 
 ![A project page: what needs you here, its areas, work in progress, Up next, Triage and Ideas](docs/screenshots/project.png)
 
 Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Pass it, or fail it and Hub sends the work back with a bug. You have five seconds to undo either. Mark an item **I'll check this myself** and no agent can close it.
+
+Write down what a project must do as **requirements**, each with how you can tell it's met, and link the work to them. The project page then shows how far each one has come. When all the work for one is ready, you check it once, as a whole. Agents can propose requirements, but nothing counts until you accept it, and only you can say that one is met. See [how requirements work](GUIDE.md#requirements).
 
 A check can show **pictures** of before and after, side by side, and the **pull request** it belongs to with whether its tests passed. Hub reads GitHub only after you allow it for a project, and never writes there.
 

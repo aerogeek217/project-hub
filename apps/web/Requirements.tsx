@@ -44,6 +44,7 @@ import {
   standing,
   stateMoved,
   touched,
+  unsavedWords,
   type WaitingProposal,
 } from "../../packages/core/requirementPage";
 import {
@@ -54,12 +55,14 @@ import {
 } from "../../packages/core/requirements";
 import { facts } from "../../packages/core/rollup";
 import { Sends, type Sent } from "../../packages/core/sends";
+import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Avatar, firstClick } from "./Focus";
 import { ago } from "./Now";
 import { onlySpace, PlainText, saving } from "./Requests";
 import { Parts } from "./Said";
+import type { Page } from "./Shell";
 import { WholeCheck } from "./WholeCheck";
 import { messages } from "./Workspace";
 
@@ -999,6 +1002,10 @@ type Kept = {
 const drafts = new Map<string, Kept>();
 /** The saves nobody has answered yet, by form, for one the owner leaves and opens again. */
 const saves = new Map<string, Promise<Sent>>();
+/** The forms on the page now. One that is there says itself what became of its save. */
+const onPage = new Set<string>();
+/** Why a save failed once the owner had left its form, until they open that again. */
+const missed = new Map<string, string>();
 /** The proposal that saving the form answers. */
 const answering = ({ view, change }: FormFor & { change?: boolean }) =>
   view && (view.record.state === "proposed" || change) ? view.proposal?.revision : undefined;
@@ -1006,11 +1013,37 @@ const formKey = (p: Pick<Project, "id">, form: FormFor) =>
   form.view
     ? `${p.id}:${form.view.record.id}:${answering(form) ?? "text"}`
     : `${p.id}:new:${form.note?.id ?? ""}`;
+/** What the bar knows a form by: its requirement, else the note it starts from, else the project. */
+const formAbout = (p: Project, form: FormFor) =>
+  form.view ? form.view.record.id : (form.note?.id ?? p.id);
+/** Where the form is that the bar names, for a save that failed after the owner had left it. */
+export function formPlace(
+  p: Project,
+  about: string,
+): Pick<Extract<Page, { kind: "project" }>, "requirement" | "write"> | undefined {
+  if (about === p.id) return { write: {} };
+  const view = requirements(p).get(about);
+  if (!view) return workspace(p).documents.has(about) ? { write: { note: about } } : undefined;
+  const was = [...missed.keys()].find((at) => at.startsWith(`${p.id}:${about}:`));
+  if (view.record.pending && was === formKey(p, { view, change: true }))
+    return { requirement: about, write: { change: true } };
+  // What it was to answer has been answered since, so it goes on as a form for the text.
+  const at = formKey(p, { view });
+  const [kept, why] = [drafts.get(was ?? at), missed.get(was ?? at)];
+  if (was && was !== at && kept && why && !drafts.has(at)) {
+    drafts.delete(was);
+    missed.delete(was);
+    drafts.set(at, kept);
+    missed.set(at, why);
+  }
+  return { requirement: about, write: {} };
+}
 /** Puts what the owner had typed for a new requirement in the area they now add one in. */
 export function addIn(p: Project, capability: string) {
   const at = formKey(p, {});
   const kept = drafts.get(at);
-  if (kept) drafts.set(at, { ...kept, draft: { ...kept.draft, capability } });
+  // One that is being saved goes as it was sent.
+  if (kept && !saves.has(at)) drafts.set(at, { ...kept, draft: { ...kept.draft, capability } });
 }
 
 /** The form for a requirement: new, from a note, or with the owner's changes, those to a proposal included. */
@@ -1040,13 +1073,14 @@ export function RequirementForm({
   before?: string;
 }) {
   const id = useId();
+  const answers = useAnswerDesk();
   const { view } = form;
   // What it was opened for. That can be answered in Triage while the form is open.
   const [at] = useState(() => formKey(project, form));
   const [asked] = useState(() => answering(form));
   /** The text the form is about, as it reads now. */
   const base = view && reading(view, asked);
-  const answers = base?.answers !== undefined;
+  const accepts = base?.answers !== undefined;
   const [kept, setKept] = useState<Kept>(() => {
     const old = drafts.get(at);
     if (old) return old;
@@ -1061,7 +1095,7 @@ export function RequirementForm({
     return { draft: fresh, fresh };
   });
   const { draft } = kept;
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => missed.get(at) ?? "");
   const [problem, setProblem] = useState<ReturnType<typeof draftProblem>>();
   const [saving, setSaving] = useState(() => saves.get(at));
   const box = useRef<HTMLFormElement>(null);
@@ -1072,7 +1106,16 @@ export function RequirementForm({
     // One whose save is still out opens closed, but for that button.
     const first = box.current?.querySelector<HTMLElement>("[data-initial-focus]");
     (saves.has(at) ? main.current : first)?.focus();
+    onPage.add(at);
+    return () => void onPage.delete(at);
   }, [at]);
+  /** What the bar says of this form, which says it itself now. */
+  const about = formAbout(project, form);
+  const said = answers.notices.filter((n) => n.projectId === project.id && n.item === about);
+  useEffect(() => {
+    missed.delete(at);
+    for (const one of said) answers.hush(one.id);
+  });
   function keep(next: Kept) {
     setKept(next);
     if (touched(next.draft, next.fresh)) drafts.set(at, next);
@@ -1116,8 +1159,8 @@ export function RequirementForm({
     }
     // Another window may have changed the text meanwhile: the owner reads that first.
     const from = form.view ? undefined : form.note?.id;
-    const about = { draft, of: view?.record.id, asked, from, tried: kept.tried };
-    const write = (p: Project) => formWrite(p, about);
+    const what = { draft, of: view?.record.id, asked, from, tried: kept.tried };
+    const write = (p: Project) => formWrite(p, what);
     const sent = send.send(write, (p) => {
       const there = view && requirements(p).get(view.record.id);
       return !there || !kept.base || !hasMoved(p, kept.base, reading(there, asked));
@@ -1128,9 +1171,17 @@ export function RequirementForm({
     setSaving(sent);
     void sent.then((done) => {
       if (saves.get(at) === sent) saves.delete(at);
-      if (drafts.get(at) !== kept) return;
-      if (done.ok) drafts.delete(at);
-      else if (done.unsure && !view) drafts.set(at, { ...kept, tried: done.unsure });
+      if (done.ok) {
+        if (drafts.get(at) === kept) drafts.delete(at);
+        return;
+      }
+      // Kept even with nothing typed: what is written next goes to the same one.
+      if (done.unsure && !view) drafts.set(at, { ...kept, tried: done.unsure });
+      if (onPage.has(at)) return;
+      missed.set(at, done.text);
+      const unsure = !!done.unsure;
+      const words = unsavedWords(project, { view, title: draft.title, typed, unsure });
+      answers.tell({ ...words, projectId: project.id, item: about });
     });
   }
   // Only the form that is open hears of its save: an owner who has gone elsewhere stays there.
@@ -1181,7 +1232,7 @@ export function RequirementForm({
       <h3 id={`${id}-title`}>
         {!view
           ? "New requirement"
-          : answers
+          : accepts
             ? view.record.state === "proposed"
               ? `Edit and accept ${key}`
               : `Edit and accept the change to ${key}`
@@ -1395,7 +1446,7 @@ export function RequirementForm({
               if (e.detail > 1) e.preventDefault();
             }}
           >
-            {saving ? "Saving…" : answers ? "Accept" : "Save"}
+            {saving ? "Saving…" : accepts ? "Accept" : "Save"}
           </button>
         )}
         {skip && (

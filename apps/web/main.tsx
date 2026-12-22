@@ -19,6 +19,7 @@ import { type Destination, Planning } from "./Planning";
 import { ProjectPage } from "./Project";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { Queue } from "./Queue";
+import { formPlace } from "./Requirements";
 import { Config, Options, Settings, settings } from "./Settings";
 import {
   type Crumb,
@@ -323,8 +324,12 @@ function App() {
       const p = latest.current.find((item) => item.id === projectId);
       if (!p) return;
       if ("doc" in target) openNote(p, target.doc);
-      else if ("item" in target) openItem(p, target.item);
-      else if ("requirement" in target) openRequirement(p, target.requirement);
+      else if ("item" in target) {
+        // The bar also names a form whose save failed once the owner had left it (B62).
+        const form = formPlace(p, target.item);
+        if (form) nav.go({ kind: "project", id: p.id, ...form });
+        else openItem(p, target.item);
+      } else if ("requirement" in target) openRequirement(p, target.requirement);
       else {
         const id = rowOf(p, target.request);
         // An agent's review has a tab of its own, since it is not in All.

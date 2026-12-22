@@ -1,8 +1,9 @@
 import { createElement, type MouseEvent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, expect, test, vi } from "vitest";
+import type { WorkInput } from "../packages/contracts/work";
 import { proposedDifferences } from "../packages/core/requirementPage";
-import { bench } from "./fixtures/requirements";
+import { bench, issue } from "./fixtures/requirements";
 
 /* What the project page draws of a requirement (B62). It reads the window as it loads. */
 type Page = typeof import("../apps/web/Requirements") & typeof import("../apps/web/Focus");
@@ -55,4 +56,19 @@ test("only the first click of a double-click answers, and a key always does (B62
   // Enter and Space send a click with no count.
   click(0);
   expect(press).toHaveBeenCalledTimes(2);
+});
+
+test("the bar opens the form a failed save was for, and work as before (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune");
+  const work = b.act(issue("Tune the filter"));
+  const note = b.act({
+    type: "document",
+    fields: { kind: "Requirement", title: "Battery", body: "A day", source: 1 },
+  } as WorkInput);
+  const { p } = b.state;
+  expect(page.formPlace(p, id)).toEqual({ requirement: id, write: {} });
+  expect(page.formPlace(p, note)).toEqual({ write: { note } });
+  expect(page.formPlace(p, p.id)).toEqual({ write: {} });
+  expect(page.formPlace(p, work)).toBeUndefined();
 });

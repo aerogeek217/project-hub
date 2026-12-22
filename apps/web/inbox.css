@@ -117,6 +117,8 @@ form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
 .whole-criterion>p{font-size:14px;font-weight:600;line-height:1.45}
 .whole-reports{grid-column:1/-1;display:grid;gap:4px;font-size:13px}
 .whole-reports small{font-size:12.5px;color:#53635e}
+/* An agent's yes is its own word, and stays quiet. What speaks against a pass stands out by its weight. */
+.whole-reports small:is([data-said=no],[data-said=untested]){font-size:13px;font-weight:650;color:#22332f}
 .whole-reports .req-text{font-size:13px}
 .whole .whole-unmet{display:inline-flex;align-items:center;gap:7px;width:auto;padding:4px 10px;border:1px solid #d3dcd7;border-radius:8px;background:white;font-size:13px;font-weight:600;color:#40534e;cursor:pointer;justify-self:start}
 .whole .whole-unmet:hover{border-color:#82a59b}
@@ -147,20 +149,26 @@ form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
 .whole-done>b{font-size:12.5px;font-weight:650;color:#40534e}
 .whole-done ul{list-style:none;padding:0;display:grid;gap:2px}
 .whole-done .text-link{padding:2px 0;font-size:13.5px;text-align:left;overflow-wrap:anywhere}
+.whole-done li>small{display:block;font-size:12.5px;font-weight:600;color:#40534e}
+.whole-proposal{font-size:13.5px;color:#40534e}
+.whole-proposal .text-link{font-size:13.5px}
 .whole-back label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13.5px;font-weight:500}
 /* The answer stays at the bottom of the window while the rest scrolls, above the bar of answers. */
-.whole-answer{position:sticky;bottom:0;z-index:2;display:grid;gap:8px;min-width:0;background:white;border-top:1px solid #e4e9e5;padding:12px 0}
+/* An agent can make what it says as long as it likes, so it never takes more than half the window: the
+   news scrolls, and the buttons under it stay. */
+.whole-answer{position:sticky;bottom:0;z-index:2;display:flex;flex-direction:column;gap:8px;min-width:0;max-height:50vh;background:white;border-top:1px solid #e4e9e5;padding:12px 0}
+.whole-answer>*{flex:none}
+.whole-answer>.whole-news{flex:0 1 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-height:0;overflow-y:auto;margin:-4px;padding:4px}
+.whole-doubt{font-size:13.5px;font-weight:600;color:#22332f}
 .map-detail .whole-answer{background:#fbfcfb}
 html:has(.answer) .whole-answer{bottom:calc(var(--answers,92px) + 20px)}
 .whole-moved{display:grid;gap:4px;font-size:13.5px;font-weight:600;color:#22332f}
-.whole-moved:empty{height:0;margin-bottom:-8px}
-.whole-moved .actions{margin-top:4px}
-.whole-moved summary{font-size:13px}
-.whole-moved .actions>button{min-height:34px}
+.whole-news summary{font-size:13px}
+.whole-news .actions>button{min-height:34px}
 .whole-answer [aria-disabled=true]{opacity:.55;cursor:default}
 .whole-open{display:flex;flex-wrap:wrap;gap:4px 16px}
 /* A short window, or a page zoomed far in, has no room to spare for it. */
-@media(max-height:480px){.whole .whole-answer{position:static}}
+@media(max-height:480px){.whole .whole-answer{position:static;max-height:none}}
 /* --whole-answer is its height, from WholeCheck: what has focus never hides behind it. Its own controls
    stand in that room, so they count as standing above it, or focus on one would move the page. */
 @media not all and (max-height:480px){

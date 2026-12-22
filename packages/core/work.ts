@@ -850,9 +850,10 @@ function pass(
 /**
  * The owner's check of whole requirements (B62), as the entries of one write: every
  * piece it names is accepted or sent back, then each requirement is recorded as met
- * or not. Anything that doesn't hold refuses all of it. One that is met while a
- * piece of it goes back for another's sake gets no entry: it comes back whole once
- * that piece does.
+ * or not. Anything that doesn't hold refuses all of it. One that is met gets no entry
+ * when another isn't and it still has open work: a piece that goes back for the other's
+ * sake, or one an agent linked meanwhile, which must not keep the owner from a Fail. It
+ * comes back whole once that work does.
  */
 function checkWhole(
   p: Project,
@@ -891,8 +892,6 @@ function checkWhole(
   });
   const accepted = pieces.filter((piece) => !piece.back);
   const back = pieces.filter((piece) => piece.back);
-  const goesBack = ({ view }: { view: RequirementView }) =>
-    back.some(({ work }) => view.work.includes(work.id));
   const pieceOn = new Map(pieces.map((piece) => [piece.work.id, piece]));
   /** Refuses the whole check for a hold, which keeps any work from being accepted. */
   const free = (item: Item, done: "accepted" | "closed") => {
@@ -925,20 +924,20 @@ function checkWhole(
     free(bug, "closed");
     return [bug];
   });
-  const settled = new Set([...pieceOn.keys(), ...closes.map((bug) => bug.id)]);
-  for (const answer of answers) {
-    if (!answer.met || goesBack(answer)) continue;
-    const open = answer.view.work.filter(
-      (id) => items.get(id)?.stage !== "Done" && !settled.has(id),
-    );
-    if (open.length)
+  const settled = new Set([...accepted.map(({ work }) => work.id), ...closes.map(({ id }) => id)]);
+  const failed = answers.filter((answer) => !answer.met);
+  const waits = new Set<string>();
+  for (const { id, met, view, name } of answers) {
+    const open = view.work.filter((one) => items.get(one)?.stage !== "Done" && !settled.has(one));
+    if (!met || !open.length) continue;
+    if (!failed.length)
       throw invalid(
-        `${answer.name} still has open work: ${listed(open.map(key))}. It can't be checked as met yet.`,
+        `${name} still has open work: ${listed(open.map(key))}. It can't be checked as met yet.`,
       );
+    waits.add(id);
   }
   for (const { work } of accepted) free(work, "accepted");
   const bugsOf = (work: Item) => closes.filter((bug) => bug.parent === work.id).map(({ id }) => id);
-  const failed = answers.filter((answer) => !answer.met);
   const entries: WorkEvent[] = [];
   // New work with no piece to go beside or under goes to the capability, while that is in use.
   const { capability } = (failed[0] ?? answers[0])?.view.record ?? {};
@@ -989,7 +988,7 @@ function checkWhole(
     entries.push({ type: "create", item: bug });
   }
   for (const answer of answers) {
-    if (answer.met && goesBack(answer)) continue;
+    if (waits.has(answer.id)) continue;
     const { view, met, unmet } = answer;
     const mine = pieces.filter(({ work }) => view.work.includes(work.id)).map(({ id }) => id);
     entries.push({

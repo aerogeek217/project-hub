@@ -5,7 +5,7 @@ import { clip } from "./index";
 import { itemKeys } from "./keys";
 import { listed, optionTitle, quoted, type Request, requests } from "./requests";
 import { requirements } from "./requirements";
-import { changesSince } from "./wholeCheck";
+import { changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
 import { workspace } from "./work";
 
 export { wentWords } from "./checks";
@@ -46,6 +46,10 @@ export type Draft = {
   unmet?: string[];
   /** The pieces they chose to send back, or to accept, by request, in place of what Hub ticked. */
   back?: Record<string, boolean>;
+  /** The check of whole requirements all this was about, as the owner read it. */
+  about?: Read;
+  /** Ticks that no longer said what they had were taken out as the check was opened: some, or all. Never kept. */
+  cleared?: "some" | "all";
 };
 
 /** Everything the inert-text rule of a request refuses, except a line break and a tab. */
@@ -156,6 +160,8 @@ export type Entry = {
   readonly edited?: true;
 };
 
+/** Not written yet. */
+const pending = (e: Entry) => e.state === "waiting" || e.state === "sending";
 /** Whether an answer is about a request, or about a requirement by its ID. */
 const about = (e: Entry, id: string) => e.request === id || !!e.with?.includes(id);
 /** The requests it settles. */
@@ -253,6 +259,8 @@ export class Outbox {
   private tail: Promise<void> = Promise.resolve();
   /** The requests this window answered, and the writes that did it. */
   private done = new Set<string>();
+  /** Those of them it answered in a check of whole requirements (B62). */
+  private whole = new Set<string>();
   private written = new Set<string>();
   private held = false;
   /** What the owner asked for last, which is what happens once all is saved. */
@@ -271,9 +279,17 @@ export class Outbox {
   savedHere(request: string) {
     return this.done.has(request);
   }
+  /** Whether a check of whole requirements was answered here: all of it at once, and not a piece by itself. */
+  wholeHere(requests: readonly string[]) {
+    return requests.length > 0 && requests.every((id) => this.whole.has(id));
+  }
+  /** The answer on its way that another about any of the same has to wait for. */
+  before({ request, with: others = [] }: { request: string; with?: readonly string[] }) {
+    return this.entries.find((e) => pending(e) && [request, ...others].some((id) => about(e, id)));
+  }
   /** Something is not written yet. */
   get busy() {
-    return this.entries.some((e) => e.state === "waiting" || e.state === "sending");
+    return this.entries.some(pending);
   }
 
   /**
@@ -293,7 +309,7 @@ export class Outbox {
   ): "posted" | "busy" | "invalid" {
     const all = [request, ...others];
     const had = this.entries.filter((e) => all.some((one) => about(e, one)));
-    if (had.some((e) => e.state === "waiting" || e.state === "sending")) return "busy";
+    if (had.some(pending)) return "busy";
     const command = workCommand.safeParse({
       requestId: id,
       projectId: p.id,
@@ -351,10 +367,10 @@ export class Outbox {
   }
   /** Send what waits now. True when everything under way has been saved. */
   async flush() {
-    const pending = this.entries.filter((e) => e.state === "waiting" || e.state === "sending");
-    for (const e of pending) if (e.state === "waiting") this.dispatch(e.id);
+    const all = this.entries.filter(pending);
+    for (const e of all) if (e.state === "waiting") this.dispatch(e.id);
     await this.tail;
-    return pending.every((e) => this.written.has(e.id));
+    return all.every((e) => this.written.has(e.id));
   }
   /**
    * The window is about to close or reload. True holds it: what waits is sent
@@ -382,7 +398,10 @@ export class Outbox {
       if (e.id !== id) return e;
       if (state === "saved") {
         this.written.add(e.id);
-        for (const request of settles(e)) this.done.add(request);
+        for (const request of settles(e)) {
+          this.done.add(request);
+          if (e.action.type === "verify") this.whole.add(request);
+        }
       }
       const { refusal: _before, ...rest } = e;
       return { ...rest, state, ...(refusal ? { refusal } : {}) };
@@ -559,11 +578,12 @@ function wholeWords(a: Whole, e: Entry, p: Project | undefined): Words {
     `is back ${to ? `with ${to}` : "in Doing"}`,
     "are back in Doing",
   );
-  // One that is met but shares a piece that goes back is asked again with that.
-  const met = needsOf(p, a, true);
-  const verified = a.requirements.filter(
-    (one) => one.met && requirements(p).get(one.id)?.status === "verified",
-  ).length;
+  // One that is met with open work left, such as a piece it shares that goes back, is asked again with that.
+  const met = a.requirements.filter((one) => one.met).map(({ id }) => id);
+  const verified = met.flatMap((id) => {
+    const view = requirements(p).get(id);
+    return view?.status === "verified" ? [needName(p, view)] : [];
+  });
   return {
     text: [
       `${are(needsOf(p, a, false), "isn't", "aren't")} met.`,
@@ -573,7 +593,8 @@ function wholeWords(a: Whole, e: Entry, p: Project | undefined): Words {
           ? [`${bug} is filed for it.`]
           : []),
       ...shut,
-      ...(met.length && verified === met.length ? [`${are(met, "is", "are")} verified.`] : []),
+      ...(verified.length ? [`${are(verified, "is", "are")} verified.`] : []),
+      ...staysWords(p, met),
       ...besides(e),
     ].join(" "),
     ...(a.bug ? { open: { item: a.bug.id, label: "Open the bug" } } : {}),
@@ -599,7 +620,7 @@ function wholeRefused(a: Whole, e: Entry, p: Project): Words | undefined {
   const [first] = a.requirements;
   const wrote = e.given === "failed" || followUpsOf(a) > 0;
   return {
-    text: `${moved.map((one) => one.text).join(" ")} Your answer wasn't saved.${wrote ? " What you wrote is kept." : ""}`,
+    text: `${shortWords(moved)} Your answer wasn't saved.${wrote ? " What you wrote is kept." : ""}`,
     ...(next
       ? { open: { request: next, label: "Read it again" } }
       : first

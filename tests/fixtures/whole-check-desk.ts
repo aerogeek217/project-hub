@@ -1,4 +1,6 @@
 import type { WorkResult } from "../../packages/contracts";
+import type { WorkInput } from "../../packages/contracts/work";
+import { requirements } from "../../packages/core/requirements";
 import { RequirementDesk } from "./requirements-desk";
 
 type Report = { requirement: string; criterion: number; met: string; evidence?: string };
@@ -22,6 +24,27 @@ export class WholeCheckDesk extends RequirementDesk {
     const says = Object.keys(verify).length ? { verify } : {};
     const review = { type: "review" as const, id, note: "Ready", release: true, ...says, ...more };
     return this.act(review, minutes, agent);
+  }
+  /** The owner says that work isn't for a requirement. */
+  unlink(item: string, requirement: string, minutes = 1) {
+    this.act({ type: "cite", id: item, remove: [requirement] }, minutes);
+  }
+  /** The owner puts the text of a requirement right, which asks for nothing new. */
+  correct(id: string, fields: object, minutes = 1) {
+    this.act({ type: "requirement", id, fields, same: true } as WorkInput, minutes);
+  }
+  /** The owner fails one requirement for its first criterion, and sends the piece back: the bug's ID. */
+  fail(id: string, request: string, title: string, minutes: number) {
+    const wording = requirements(this.p).get(id)?.wording ?? 1;
+    const bug = { id: crypto.randomUUID(), title };
+    const answer = { id, wording, met: false, unmet: [1] };
+    const back = { requests: [request], back: [request] };
+    this.act({ type: "verify", ...back, requirements: [answer], note: title, bug }, minutes);
+    return bug.id;
+  }
+  /** An agent closes work it sent before the owner has checked it. */
+  shut(item: string, request: string, agent: string, minutes: number) {
+    this.act({ type: "close", id: item, request }, minutes, agent);
   }
   /** One requirement with three pieces of work, all sent, by two agents. */
   three() {
@@ -54,6 +77,14 @@ export class WholeCheckDesk extends RequirementDesk {
       this.send(log, "Builder", -30, { changed: "The drift goes to a file on the card." }),
     ];
     return { tune, trim, warm, log, checks };
+  }
+  /** Two requirements without criteria that share a piece of work, sent, and an issue that is still open. */
+  shared() {
+    const [tune, quiet] = [this.need("Stay in tune"), this.need("Quiet when idle")];
+    const trim = this.piece("Trim it", [tune, quiet]);
+    const extra = this.issue("Calibrate it");
+    this.send(trim, "Builder", -30, { changed: "The trimmer sits on the board." });
+    return { tune, quiet, trim, extra };
   }
   /** One requirement with one piece of work, sent by Builder, and one done before it. */
   one() {

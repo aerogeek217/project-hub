@@ -1,5 +1,6 @@
 import {
   type KeyboardEvent,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -11,6 +12,7 @@ import type { Project } from "../../packages/contracts";
 import { requestLimits, textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
 import {
+  answerAbout,
   answerAction,
   bugTitle,
   cleaned,
@@ -120,7 +122,10 @@ export function CopyText({ text, label }: { text: string; label: string }) {
 
 /** One request asked by itself: a question, or a piece of work on its own. */
 const alone = (r: Request): Check => ({ requests: [r], requirements: [], closes: [] });
-/** The draft for a question or a check: this pane's copy, kept by the window as it changes. */
+/**
+ * The draft for a question or a check: this pane's copy, kept by the window as it changes. The
+ * last function takes up what there is for another check, for a pane that goes on with that.
+ */
 export function useDraft(p: Project, check: Check) {
   const answers = useAnswerDesk();
   const [draft, set] = useState<Draft>(() => answers.draft(p, check));
@@ -131,17 +136,34 @@ export function useDraft(p: Project, check: Check) {
       set(next);
       answers.keep(aboutOf(check).request, next);
     },
+    (next: Check) => {
+      const taken = answers.draft(p, next, { request: aboutOf(check).request, draft });
+      set(taken);
+      return taken;
+    },
   ] as const;
 }
 /** Send an answer, or say why it can't go. */
 export function useGive(p: Project, check: Check) {
   const answers = useAnswerDesk();
   const [error, setError] = useState("");
+  /** The answer that has to be saved before this one, by its ID. */
+  const [behind, setBehind] = useState<string>();
   const about = aboutOf(check);
   const state = answers.of(about.request)?.state;
-  const answered = check.requests.length
-    ? check.requests.some((r) => answers.savedHere(r.id))
-    : state === "saved";
+  const asked = check.requests.map((r) => r.id);
+  // A piece passed by itself is no answer to the whole it is part of.
+  const answered = !asked.length
+    ? state === "saved"
+    : check.requirements.length
+      ? answers.wholeHere(asked)
+      : asked.some((id) => answers.savedHere(id));
+  const first = answers.list.find(
+    (e) => e.id === behind && (e.state === "waiting" || e.state === "sending"),
+  );
+  const said = first
+    ? `Your answer on ${answerAbout(first, p).key ?? "part of this"} is being saved first.`
+    : error;
   return {
     under: state === "waiting" || state === "sending" || answered,
     /** True once it waits to be sent. */
@@ -150,11 +172,20 @@ export function useGive(p: Project, check: Check) {
       setError(
         said === "invalid" ? "This answer is too long to save. Shorten it and try again." : "",
       );
+      setBehind(said === "busy" ? answers.before(about)?.id : undefined);
       return said === "posted";
     },
-    alert: error ? <p role="alert">{error}</p> : null,
+    alert: said ? (
+      <p role="alert">
+        <Said text={said} />
+      </p>
+    ) : null,
   };
 }
+/** Keeps the second click of a double-click from answering what the first one opened. */
+export const once = (e: MouseEvent) => {
+  if (e.detail > 1) e.preventDefault();
+};
 export const saving = <p className="req-saving">Your answer is being saved.</p>;
 /** Focus follows a form: its first field as it opens, and the button that opened it on Cancel. */
 export function useOpened(open: boolean) {
@@ -290,7 +321,7 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
                 />
               </label>
               <div className="actions">
-                <button type="submit" className="primary">
+                <button type="submit" className="primary" onClick={once}>
                   Dismiss question
                 </button>
                 <button type="button" onClick={() => update({ form: undefined })}>
@@ -310,7 +341,7 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
                 />
               </label>
               <div className="actions">
-                <button type="submit" className="primary" disabled={!ready}>
+                <button type="submit" className="primary" disabled={!ready} onClick={once}>
                   Answer
                 </button>
                 <button
@@ -705,7 +736,12 @@ export function VerifyAnswer({
             and files a bug.
           </p>
           <div className="actions">
-            <button type="submit" className="danger" disabled={!cleaned(draft.wrong ?? "")}>
+            <button
+              type="submit"
+              className="danger"
+              disabled={!cleaned(draft.wrong ?? "")}
+              onClick={once}
+            >
               Fail and send back
             </button>
             {cancel}
@@ -719,6 +755,7 @@ export function VerifyAnswer({
               type="submit"
               className={aside ? "soft" : "primary"}
               disabled={!titles.length || !!unfit || !!item.hold}
+              onClick={once}
             >
               Pass and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
             </button>
@@ -732,6 +769,7 @@ export function VerifyAnswer({
             className={aside ? "soft" : "primary"}
             data-answer
             disabled={!!item.hold}
+            onClick={once}
           >
             Pass
           </button>

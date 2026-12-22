@@ -28,6 +28,13 @@ const goesBack = (page: Page) => pane(page).getByRole("group", { name: "What goe
 const piece = (page: Page, key: string) =>
   pane(page).locator("details.whole-piece", { hasText: key });
 const what = "What went wrong (optional)";
+/** What moved since the owner read the check, beside the answer. */
+const moved = (page: Page) => pane(page).locator(".whole-moved");
+/** The part at the top that the owner asked for with Show what changed. */
+const changed = (page: Page) =>
+  pane(page).getByRole("region", { name: "Changed since you read it" });
+/** The second click of a double-click. */
+const again = (one: Locator) => one.dispatchEvent("click", { detail: 2 });
 const shot = (page: Page, name: string, fullPage = true) =>
   page.screenshot({ path: `test-results/whole-check-${name}.png`, fullPage });
 /** The page never scrolls sideways. */
@@ -310,17 +317,20 @@ test("text that changes while the owner reads is said, shown on request, and los
     }),
   );
   // It is said beside the answer. What they read stays as it was, and so does where they are.
-  await expect(pane(page).getByRole("status")).toContainText("You changed SY-R1.");
+  await expect(moved(page)).toHaveText("You changed SY-R1.");
+  // A screen reader hears one short sentence, however much there is to read.
+  await expect(pane(page).getByRole("status")).toHaveText(
+    "This check has changed, so it can't be answered now.",
+  );
   await expect(title(page)).toHaveText("SY-R1 Stay in tune for an hour");
   await expect(note).toBeFocused();
   await expect(button(pane(page), "Fail and send back")).toBeDisabled();
   await shot(page, "moved");
 
   await press(pane(page), "Show what changed");
-  const changed = pane(page).getByRole("region", { name: "Changed since you read it" });
-  await expect(changed.getByRole("heading")).toBeFocused();
-  await expect(changed.getByRole("heading")).toBeInViewport();
-  await expect(changed).toContainText(
+  await expect(changed(page).getByRole("heading")).toBeFocused();
+  await expect(changed(page).getByRole("heading")).toBeInViewport();
+  await expect(changed(page)).toContainText(
     /Criterion 2.*Before.*An hour later it is within three cents.*Now.*Two hours later it is within three cents/s,
   );
   await expect(title(page)).toHaveText("SY-R1 Stay in tune for two hours");
@@ -356,11 +366,10 @@ test("an answer to text that moved is refused, says why, and is ready to give ag
     "You changed SY-R1. Your answer wasn't saved. What you wrote is kept.",
   );
   await press(bar(page), "Read it again");
-  const changed = pane(page).getByRole("region", { name: "Changed since you read it" });
-  await expect(changed).toContainText(
+  await expect(changed(page)).toContainText(
     /Criterion 3.*Battery and mains sound the same.*Now.*Removed/s,
   );
-  await expect(changed).toBeInViewport();
+  await expect(changed(page)).toBeInViewport();
   await expect(ups).toHaveValue("Print the tuning card");
   await press(pane(page), "Pass and add follow-up");
   await wait(page);
@@ -397,10 +406,15 @@ test("an agent's late link holds back the whole, and each piece can still be che
   await button(pane(page), "Pass").focus();
   await meanwhile(page, () => d.link(extra, tune, "Coordinator", 1));
   // The pane keeps the whole. The list asks about each piece, and says what it is part of.
-  await expect(pane(page).getByRole("status")).toContainText(
-    "Coordinator linked SY-4 to SY-R1, and it isn't done yet.",
+  await expect(moved(page)).toHaveText("Coordinator linked SY-4 to SY-R1, and it isn't done yet.");
+  await expect(pane(page).getByRole("status")).toHaveText(
+    "This check has changed, so it can't be passed now.",
   );
   await expect(button(pane(page), "Pass")).toBeDisabled();
+  // The button that does nothing says why.
+  await expect(button(pane(page), "Pass")).toHaveAccessibleDescription(
+    /^Coordinator linked SY-4 to SY-R1, and it isn't done yet\./,
+  );
   await expect(button(pane(page), "Fail…")).toBeEnabled();
   // The owner was on Pass. The focus stays there, and a press does nothing.
   await expect(button(pane(page), "Pass")).toBeFocused();
@@ -449,7 +463,7 @@ test("a piece the owner is on stays when the last ones arrive, with a way to the
   await expect(pane(page).getByLabel(what)).toHaveValue("It hums");
 });
 
-test("a new round while the owner is on the last one is said, and their note is kept (B62)", async ({
+test("a new round while the owner is on the last one is said, and only their note is kept (B62)", async ({
   page,
 }) => {
   const d = await desk();
@@ -463,8 +477,272 @@ test("a new round while the owner is on the last one is said, and their note is 
   await expect(title(page)).toBeFocused();
   await press(pane(page), "Open the new check");
   await expect(pane(page)).toContainText("It sleeps deeper.");
-  await expect(unmet(page, "A week switched off")).toBeChecked();
+  // The tick was about the round before. What they wrote waits in the form.
+  await expect(changed(page)).toContainText(
+    "What you ticked is cleared, since it was about something that changed. What you wrote is kept.",
+  );
+  await expect(unmet(page, "A week switched off")).not.toBeChecked();
+  await press(pane(page), "Fail…");
+  await expect(unmet(page, "Eight hours of play")).toBeFocused();
   await expect(pane(page).getByLabel(what)).toHaveValue("Dead in three days");
+});
+
+test("a new round that came while the owner was elsewhere takes no old tick (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.three();
+  const { sleep } = d.one();
+  await open(page, d);
+  await need(page, "Last a day on one charge").click();
+  await unmet(page, "A week switched off").check();
+  await pane(page).getByLabel(what).fill("Dead in three days");
+  await rows(page).filter({ hasText: "Stay in tune for an hour" }).click();
+  await expect(title(page)).toHaveText("SY-R1 Stay in tune for an hour");
+  await meanwhile(page, () => d.send(sleep, "Builder", 1, { changed: "It sleeps deeper." }));
+  await rows(page).filter({ hasText: "Last a day on one charge" }).click();
+  await expect(changed(page)).toContainText("Builder sent SY-5 for review again.");
+  await expect(changed(page)).toContainText("What you ticked is cleared");
+  await expect(unmet(page, "A week switched off")).not.toBeChecked();
+  await expect(button(pane(page), "Pass")).toBeEnabled();
+  await press(pane(page), "Fail…");
+  await expect(pane(page).getByLabel(what)).toHaveValue("Dead in three days");
+});
+
+test("what the owner ticked goes along when the first requirement leaves the check (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { tune, quiet, extra } = d.shared();
+  await open(page, d);
+  await need(page, "Stay in tune and 1 more").click();
+  await press(pane(page), "Fail…");
+  await unmet(page, "Quiet when idle").check();
+  await pane(page).getByLabel("What went wrong").fill("It hums");
+  await meanwhile(page, () => d.link(extra, tune, "Coordinator", 1));
+  await expect(moved(page)).toHaveText("Coordinator linked SY-2 to SY-R1, and it isn't done yet.");
+  // An agent's link keeps nobody from a Fail, and the page says what that leaves.
+  await expect(button(pane(page), "Fail and send back")).toBeEnabled();
+  await expect(pane(page)).toContainText("Sends SY-1 back to Builder and files a bug.");
+  await press(pane(page), "Show what changed");
+  await expect(title(page)).toHaveText("SY-R2 Quiet when idle");
+  await expect(pane(page).getByLabel("What went wrong")).toHaveValue("It hums");
+  await press(pane(page), "Fail and send back");
+  await wait(page);
+  await expect(bar(page)).toContainText("SY-R2 isn't met.");
+  expect(d.sent).toMatchObject([
+    { type: "verify", requirements: [{ id: quiet, met: false }], note: "It hums" },
+  ]);
+});
+
+test("nothing fails that the owner didn't say, when what they ticked leaves the check (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { tune, quiet, extra } = d.shared();
+  await open(page, d);
+  await need(page, "Stay in tune and 1 more").click();
+  await press(pane(page), "Fail…");
+  await unmet(page, "Quiet when idle").check();
+  await pane(page).getByLabel("What went wrong").fill("It hums");
+  await meanwhile(page, () => d.link(extra, quiet, "Coordinator", 1));
+  await press(pane(page), "Show what changed");
+  await expect(title(page)).toHaveText("SY-R1 Stay in tune");
+  // The form is closed, or it would be about the requirement that is left.
+  await expect(pane(page).getByLabel("What went wrong")).toHaveCount(0);
+  await expect(changed(page)).toContainText(
+    "What you ticked is cleared, since it was about something that changed. What you wrote is kept.",
+  );
+  await shot(page, "cleared");
+  await press(pane(page), "Pass");
+  await wait(page);
+  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  expect(d.sent).toMatchObject([{ type: "verify", requirements: [{ id: tune, met: true }] }]);
+});
+
+test("a whole answered right after one of its pieces waits for that, and says so (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { checks } = d.three();
+  await open(page, d);
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
+  await page.keyboard.press("Enter");
+  const inspector = view(page).locator(".inspector");
+  await press(inspector, "Pass");
+  await expect(bar(page)).toContainText("SY-1 passed. Saving in 5 seconds.");
+  await press(inspector, "Check it whole");
+  await expect(title(page)).toHaveText("SY-R1 Stay in tune for an hour");
+  await press(pane(page), "Pass");
+  await expect(pane(page).getByRole("alert")).toHaveText(
+    "Your answer on SY-1 is being saved first.",
+  );
+  await expect(pane(page)).not.toContainText("Your answer is being saved.");
+  await page.clock.runFor(5000);
+  // It is saved, and the whole is still theirs to answer, with what is left of it.
+  await expect(moved(page)).toHaveText("SY-1 was already checked.");
+  await expect(pane(page).getByRole("alert")).toHaveCount(0);
+  await press(pane(page), "Show what changed");
+  await expect(changed(page)).toContainText("SY-1 was already checked.");
+  await press(pane(page), "Pass");
+  await wait(page);
+  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  expect(d.sent).toMatchObject([{ type: "close" }, { type: "verify", requests: checks.slice(1) }]);
+});
+
+test("work that no longer counts for the requirement is said before the answer (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { tune, log, checks } = d.three();
+  await open(page, d);
+  await need(page, "Stay in tune for an hour").click();
+  await meanwhile(page, () => d.unlink(log, tune));
+  await expect(moved(page)).toHaveText("SY-3 no longer counts for SY-R1.");
+  await expect(button(pane(page), "Pass")).toBeDisabled();
+  await expect(button(pane(page), "Fail…")).toBeDisabled();
+  await expect(button(pane(page), "Check only SY-3")).toBeVisible();
+  await press(pane(page), "Show what changed");
+  await expect(piece(page, "SY-2")).toBeVisible();
+  await expect(piece(page, "SY-3")).toHaveCount(0);
+  await press(pane(page), "Pass");
+  await wait(page);
+  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  expect(d.sent).toMatchObject([{ requests: checks.slice(0, 2) }]);
+});
+
+test("a bug that is reopened under the owner's eyes leaves a way on (B62)", async ({ page }) => {
+  const d = await desk();
+  const tune = d.need("Stay in tune", { criteria: [{ text: "All day" }] });
+  const trim = d.piece("Trim it", [tune]);
+  const bug = d.fail(tune, d.send(trim, "Builder", -100), "It drifts", -90);
+  d.move(bug, "Done", -80);
+  d.send(trim, "Builder", -30);
+  await open(page, d);
+  await need(page, "Stay in tune").click();
+  await meanwhile(page, () => d.move(bug, "Doing", 1));
+  await expect(moved(page)).toHaveText("SY-R1 also needs SY-2, which isn't done yet.");
+  await expect(button(pane(page), "Pass")).toBeDisabled();
+  await press(pane(page), "Show what changed");
+  await expect(pane(page).locator(".whole-moved")).toHaveCount(0);
+  await press(pane(page), "Pass");
+  await wait(page);
+  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  expect(d.sent).toMatchObject([{ type: "verify", closes: [bug] }]);
+});
+
+test("a correction and a proposed change are said, and stop nothing (B62)", async ({ page }) => {
+  const d = await desk();
+  const { tune } = d.three();
+  await open(page, d);
+  await need(page, "Stay in tune for an hour").click();
+  await expect(moved(page)).toHaveCount(0);
+  await meanwhile(page, () => d.correct(tune, { title: "Stays in tune for an hour" }));
+  await expect(moved(page)).toHaveText("You corrected the wording of SY-R1.");
+  await expect(pane(page).getByRole("status")).toHaveText("This check has changed.");
+  await expect(button(pane(page), "Pass")).toBeEnabled();
+  await press(pane(page), "Show what changed");
+  await expect(changed(page)).toContainText(
+    /Title.*Before.*Stay in tune for an hour.*Now.*Stays in tune for an hour/s,
+  );
+  await meanwhile(page, () => d.propose({ title: "Stay in tune all day" }, "Asked for", tune, 2));
+  await expect(moved(page)).toHaveText("Builder proposes a change to SY-R1.");
+  await expect(button(pane(page), "Pass")).toBeEnabled();
+  await press(pane(page), "Show what changed");
+  const proposal = pane(page).locator(".whole-proposal");
+  await expect(proposal).toContainText(
+    "Builder proposes a change to this. You check it as it reads here.",
+  );
+  expect(await strays(pane(page))).toEqual([]);
+  await shot(page, "proposal");
+  await press(proposal, "Read the change");
+  await expect(
+    view(page)
+      .getByRole("region", { name: /^SY-R1/ })
+      .locator("h3")
+      .first(),
+  ).toBeFocused();
+});
+
+test("what the agents say against a Pass stands out, and is said above it (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.three();
+  d.one();
+  await open(page, d);
+  await need(page, "Last a day on one charge").click();
+  const doubt = pane(page).locator(".whole-doubt");
+  await expect(doubt).toHaveText("Builder says criterion 2 isn't met.");
+  await expect(button(pane(page), "Pass")).toHaveAccessibleDescription(
+    "Builder says criterion 2 isn't met.",
+  );
+  // By its weight and in words, since color alone says nothing to some.
+  const says = (text: string) => pane(page).locator(".whole-reports small", { hasText: text });
+  const weight = (one: Locator) => one.evaluate((e) => Number(getComputedStyle(e).fontWeight));
+  await expect(says("says it isn't met")).toContainText("Builder says it isn't met");
+  expect(await weight(says("says it isn't met"))).toBeGreaterThan(
+    await weight(says("says it's met")),
+  );
+  await shot(page, "doubt");
+  await rows(page).filter({ hasText: "Stay in tune for an hour" }).click();
+  await expect(doubt).toHaveText("Nobody tested criterion 3.");
+  expect(await weight(says("didn't test this"))).toBeGreaterThan(
+    await weight(says("says it's met").first()),
+  );
+  // Once the owner says it isn't met themselves, the sentence is about that.
+  await unmet(page, "Battery and mains sound the same").check();
+  await expect(doubt).toHaveCount(0);
+});
+
+test("work done earlier says who closed it unchecked, and leads to all of it (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const tune = d.need("Stay in tune", { criteria: [{ text: "All day" }] });
+  const first = d.piece("Trim it", [tune]);
+  const warm = d.piece("Warm it", [tune]);
+  d.shut(first, d.send(first, "Builder", -90), "Coordinator", -80);
+  for (let i = 1; i <= 8; i++) d.piece(`Part ${i}`, [tune], { stage: "Done" });
+  d.send(warm, "Third", -20);
+  await open(page, d);
+  await need(page, "Stay in tune").click();
+  const done = pane(page).locator(".whole-done");
+  await expect(done.getByRole("listitem")).toHaveCount(7);
+  await expect(done.getByRole("listitem").first()).toHaveText(
+    /SY-1 Trim it\s*Closed by Coordinator, not checked by you/,
+  );
+  await expect(done.getByText("not checked by you")).toHaveCount(1);
+  expect(await strays(pane(page))).toEqual([]);
+  await press(done, "and 3 more");
+  await expect(view(page).getByRole("heading", { level: 3, name: /^SY-R1/ })).toBeFocused();
+});
+
+test("the second click of a double-click answers nothing and takes nothing back (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.shared();
+  const day = d.need("Last a day", { criteria: [{ text: "Eight hours of play" }] });
+  d.send(d.piece("Sleep when idle", [day]), "Builder", -20);
+  // Here the bar comes up under the pointer.
+  await open(page, d, 1280, 640);
+  await need(page, "Last a day").click();
+  await press(pane(page), "Fail…");
+  await expect(button(pane(page), "Fail and send back")).toBeEnabled();
+  await again(button(pane(page), "Fail and send back"));
+  await expect(bar(page)).toHaveCount(0);
+  await press(pane(page), "Cancel");
+  await again(button(pane(page), "Pass"));
+  await expect(bar(page)).toHaveCount(0);
+  await button(pane(page), "Pass").dblclick();
+  await expect(bar(page)).toContainText("SY-R3 passed. Saving in 5 seconds.");
+  await again(button(bar(page), "Undo"));
+  await expect(bar(page)).toContainText("SY-R3 passed.");
+  await page.clock.runFor(5000);
+  await expect(bar(page)).toContainText("SY-R3 is verified.");
+  expect(d.sent).toHaveLength(1);
 });
 
 test("requirements that share work are checked together, each by itself (B62)", async ({
@@ -648,15 +926,29 @@ for (const [width, height] of [
 test("the answer moves the page only when it hides what has the focus (B62)", async ({ page }) => {
   const d = await desk();
   const { tune } = d.three();
+  const extra = d.issue("Calibrate it");
   await open(page, d, 1280, 740);
   await need(page, "Stay in tune for an hour").click();
+  const row = pane(page).locator(".whole-answer");
+  const kept = () =>
+    page.evaluate(() => document.documentElement.style.getPropertyValue("--whole-answer"));
+  /** Once the page knows how tall the answer is now, it gets the time to move. */
+  const settled = async () => {
+    await expect
+      .poll(async () => {
+        const tall = await row.evaluate((e: HTMLElement) => `${e.offsetHeight}px`);
+        return (await kept()) === tall;
+      })
+      .toBe(true);
+    await page.clock.runFor(500);
+  };
   // The first box is far above the answer, also when that grows.
   await unmet(page, "A cold start settles within two minutes").focus();
   await clear(page);
   const at = await scrolled(page);
   await meanwhile(page, () => d.rewrite(tune, { title: "Stay in tune for two hours" }));
   await expect(button(pane(page), "Show what changed")).toBeVisible();
-  await page.clock.runFor(500);
+  await settled();
   expect(await scrolled(page)).toBe(at);
   // Its own buttons are in sight already.
   for (const name of ["Show what changed", "Pass", "Fail…"]) {
@@ -664,14 +956,71 @@ test("the answer moves the page only when it hides what has the focus (B62)", as
     await page.clock.runFor(100);
     expect(await scrolled(page), name).toBe(at);
   }
+  // The owner scrolls up to read, away from the note they are in. What an agent writes leaves them there.
+  await unmet(page, "Battery and mains sound the same").check();
+  await pane(page).getByLabel(what).focus();
+  await clear(page);
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  expect(await hidden(page)).toBeGreaterThan(0);
+  const before = await row.evaluate((e) => e.clientHeight);
+  await meanwhile(page, () => d.link(extra, tune, "Coordinator", 2));
+  await expect(moved(page)).toContainText("Coordinator linked SY-4 to SY-R1");
+  await settled();
+  expect(await row.evaluate((e) => e.clientHeight)).toBeGreaterThan(before);
+  expect(await scrolled(page)).toBe(0);
+  await expect(pane(page).getByLabel(what)).toBeFocused();
   // Another page has all of the window again.
-  const kept = () =>
-    page.evaluate(() => document.documentElement.style.getPropertyValue("--whole-answer"));
   expect(await kept()).toMatch(/^[1-9]\d*px$/);
   await home(page).click();
   await expect(region(page, "Needs you")).toBeVisible();
   expect(await kept()).toBe("");
 });
+
+for (const [width, height] of [
+  [1280, 740],
+  [360, 640],
+] as const)
+  test(`however much an agent links, the page stays readable, at ${width} by ${height} (B62)`, async ({
+    page,
+  }) => {
+    const d = await desk();
+    const { tune } = d.three();
+    const extra = Array.from({ length: 40 }, (_, i) => d.issue(`Extra ${i + 1}`));
+    await open(page, d, width, height);
+    await need(page, "Stay in tune for an hour").click();
+    await meanwhile(page, () => {
+      for (const id of extra) d.link(id, tune, "Coordinator", 1);
+    });
+    await expect(moved(page).locator("p")).toHaveText([
+      "Coordinator linked SY-4 to SY-R1, and it isn't done yet.",
+      "Coordinator linked SY-5 to SY-R1, and it isn't done yet.",
+      "Coordinator linked SY-6 to SY-R1, and it isn't done yet.",
+      "and 37 more",
+    ]);
+    await expect(pane(page).getByRole("status")).toHaveText(
+      "This check has changed, so it can't be passed now.",
+    );
+    const row = pane(page).locator(".whole-answer");
+    const tall = () => row.evaluate((e) => e.getBoundingClientRect().height / innerHeight);
+    await unmet(page, "An hour later it is within three cents").focus();
+    await clear(page);
+    expect(await tall()).toBeLessThanOrEqual(0.5);
+    for (const name of ["Pass", "Fail…"])
+      await expect(button(pane(page), name)).toBeInViewport({ ratio: 1 });
+    await fits(page, width);
+    await shot(page, `forty-${width}`, false);
+    // With the form open there is more to say, and the buttons still stay where they are.
+    await unmet(page, "An hour later it is within three cents").check();
+    await expect(pane(page)).toContainText("Sends SY-2 back to Third and files a bug.");
+    await clear(page);
+    expect(await tall()).toBeLessThanOrEqual(0.5);
+    for (const name of ["Fail and send back", "Cancel"])
+      await expect(button(pane(page), name)).toBeInViewport({ ratio: 1 });
+    await button(pane(page), "Check only SY-3").focus();
+    await page.clock.runFor(100);
+    await expect(button(pane(page), "Check only SY-3")).toBeInViewport({ ratio: 1 });
+    await shot(page, `forty-${width}-fail`, false);
+  });
 
 test("the note stays in sight when an earlier answer turns out not to be saved (B62)", async ({
   page,
@@ -841,6 +1190,39 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   await expect(form).toHaveCount(0);
   expect(d.sent.at(-1)).toMatchObject({ type: "create", cites: [tune] });
   expect(trim).toBeTruthy();
+});
+
+test("a new item finds the requirement it is for among many (B62)", async ({ page }) => {
+  const d = await desk();
+  const needs = Array.from({ length: 12 }, (_, i) => d.need(`Promise ${i + 1}`));
+  const tune = d.need("Stay in tune", { ref: "H33" });
+  d.issue("Label the box");
+  await open(page, d);
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
+  await page.keyboard.press("Enter");
+  await press(view(page), "New item");
+  const form = view(page).locator(".work-form");
+  await form.getByLabel("Item title").fill("Print the tuning card");
+  const list = form.getByRole("group", { name: "Requirements it is for" });
+  await expect(list.getByRole("checkbox")).toHaveCount(13);
+  const find = list.getByRole("searchbox", { name: "Find a requirement" });
+  await find.fill("tune h33");
+  await expect(list.getByRole("checkbox")).toHaveCount(1);
+  await list.getByRole("checkbox", { name: "H33 Stay in tune" }).check();
+  // What is ticked stays in sight, and Enter in the box saves nothing.
+  await find.fill("promise 12");
+  await expect(list.getByRole("checkbox")).toHaveCount(2);
+  await find.press("Enter");
+  await expect(form).toBeVisible();
+  await list.getByRole("checkbox", { name: "SY-R12 Promise 12" }).check();
+  await find.fill("nothing like it");
+  await expect(list).toContainText("No requirement says that.");
+  await expect(list.getByRole("checkbox")).toHaveCount(2);
+  await shot(page, "find-requirement");
+  await press(form, "Save item");
+  await expect(form).toHaveCount(0);
+  expect(d.sent).toMatchObject([{ type: "create", cites: [needs[11], tune] }]);
 });
 
 test("work for no requirement is checked as before (B62)", async ({ page }) => {

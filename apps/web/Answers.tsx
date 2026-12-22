@@ -15,14 +15,14 @@ import {
   type AnswerInput,
   answerAbout,
   answerWords,
-  carriedFrom,
   type Draft,
   type Entry,
   Outbox,
   type Target,
 } from "../../packages/core/answers";
 import type { Check } from "../../packages/core/checks";
-import { aboutWhole, borrowed } from "../../packages/core/wholeAnswer";
+import { Drafts } from "../../packages/core/drafts";
+import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
 import { Said } from "./Said";
 
@@ -55,15 +55,20 @@ export type AnswersApi = {
   of: (request: string) => Entry | undefined;
   /** Whether this window answered a request, so its row may simply go. */
   savedHere: (request: string) => boolean;
+  /** Whether it answered these in one check of whole requirements (B62). */
+  wholeHere: (requests: readonly string[]) => boolean;
   give: (p: Project, about: About, action: AnswerInput) => ReturnType<Outbox["post"]>;
+  /** The answer on its way that one about any of the same waits for. */
+  before: (about: About) => Entry | undefined;
   undo: (request: string) => void;
   retry: (request: string) => void;
   drop: (request: string) => void;
   /**
-   * What the owner typed for a question or a check, taken over from an ended check on the same
-   * work, or from how that work was asked before, whole or piece by piece (B62).
+   * What the owner typed for a question or a check, taken over from an earlier check on the same
+   * work, or from how that work was asked before, whole or piece by piece (B62). It moves.
+   * `now` is the draft of a pane that goes on with this check, as it is there.
    */
-  draft: (p: Project, check: Check) => Draft;
+  draft: (p: Project, check: Check, now?: { request: string; draft: Draft }) => Draft;
   /** The same without taking anything over. */
   peek: (request: string) => Draft | undefined;
   keep: (request: string, draft: Draft) => void;
@@ -78,13 +83,6 @@ export function useAnswerDesk() {
   return answers;
 }
 
-const blank = (d: Draft) =>
-  d.choice === undefined &&
-  !d.leave?.length &&
-  !d.unmet?.length &&
-  !Object.keys(d.back ?? {}).length &&
-  ![d.why, d.dismissal, d.followUps, d.wrong, d.bug].some((text) => text?.trim());
-
 /**
  * The owner's answers for the whole window (B60): the outbox with its five
  * seconds, and what has been typed but not sent, by request. Both live in
@@ -94,7 +92,7 @@ const blank = (d: Draft) =>
 export function useAnswers(app: AnswersApp): AnswersApi {
   const latest = useRef(app);
   latest.current = app;
-  const drafts = useRef(new Map<string, Draft>());
+  const [drafts] = useState(() => new Drafts());
   const listeners = useRef(new Set<() => void>());
   const [outbox] = useState(
     () =>
@@ -106,8 +104,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         changed: () => {
           // What is saved is no draft any more, and must not turn up in a later check.
           for (const e of outbox.list())
-            if (e.state === "saved")
-              for (const id of [e.request, ...(e.with ?? [])]) drafts.current.delete(id);
+            if (e.state === "saved") drafts.drop([e.request, ...(e.with ?? [])]);
           for (const tell of listeners.current) tell();
           hold(outbox.busy);
         },
@@ -167,40 +164,28 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       hush: (id) => setNotices((all) => all.filter((one) => one.id !== id)),
       of: (request) => outbox.of(request),
       savedHere: (request) => outbox.savedHere(request),
+      wholeHere: (all) => outbox.wholeHere(all),
       give: (p, about, action) => outbox.post(p, { id: crypto.randomUUID(), ...about, action }),
+      before: (about) => outbox.before(about),
       undo: (request) => void outbox.undo(request),
       retry: (request) => outbox.retry(request),
       drop: (request) => outbox.drop(request),
-      draft: (p, check) => {
-        const { request: id } = aboutOf(check);
-        const own = drafts.current.get(id);
-        if (own) return own;
-        const [r] = check.requests;
-        const from =
-          r && !check.requirements.length
-            ? carriedFrom(p, r, (one) => drafts.current.has(one))
-            : undefined;
-        const taken =
-          (from && drafts.current.get(from)) ??
-          borrowed(p, check, (one) => drafts.current.get(one));
-        if (!taken) return {};
-        if (from) drafts.current.delete(from);
-        drafts.current.set(id, taken);
-        return taken;
-      },
-      peek: (request) => drafts.current.get(request),
+      draft: (p, check, now) => drafts.of(p, check, now),
+      peek: (request) => drafts.peek(request),
       keep: (request, draft) => {
-        if (blank(draft)) drafts.current.delete(request);
-        else drafts.current.set(request, draft);
+        drafts.keep(request, draft);
         // What was refused is no longer what the pane shows.
         outbox.edited(request);
       },
       open: (projectId, target) => latest.current.open(projectId, target),
       show: (p) => latest.current.saved(p),
     }),
-    [list, notices, outbox],
+    [list, notices, outbox, drafts],
   );
 }
+
+/** The second click of a double-click. The bar comes up where the first one was, so it never means Undo. */
+const again = (e: { detail: number }) => e.detail > 1;
 
 /**
  * The answer that waits, for a dialog that covers the bar (B61): what becomes of
@@ -225,7 +210,13 @@ export function AnswerLine() {
         <Said text={said.current} />
       </span>
       {waiting && (
-        <button type="button" className="answer-undo" onClick={() => undo(entry.request)}>
+        <button
+          type="button"
+          className="answer-undo"
+          onClick={(event) => {
+            if (!again(event)) undo(entry.request);
+          }}
+        >
           Undo
         </button>
       )}
@@ -326,7 +317,9 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
               if (event.repeat && (event.key === "Enter" || event.key === " "))
                 event.preventDefault();
             }}
-            onClick={() => answers.undo(e.request)}
+            onClick={(event) => {
+              if (!again(event)) answers.undo(e.request);
+            }}
           >
             Undo
           </button>

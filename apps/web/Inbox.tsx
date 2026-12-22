@@ -24,7 +24,7 @@ import {
 import { changesRequested } from "../../packages/core/control";
 import { pictureCount } from "../../packages/core/images";
 import { quoted, requests } from "../../packages/core/requests";
-import { readOf, sameRead, shares } from "../../packages/core/wholeCheck";
+import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
 import { focusPlace, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
@@ -231,9 +231,12 @@ export function Inbox({
   /**
    * The check in the pane, as it was when the owner picked its row (B62). Work that is linked,
    * sent or closed later joins or splits the row, and the pane says so instead of changing. It
-   * is taken afresh only when the owner picks the row again.
+   * is taken afresh only when the owner picks the row again, and `was` is what they had read
+   * by then, so the pane can say what is new in it.
    */
-  const held = useRef<{ id: string; turn: number; check: Check }>(undefined);
+  const held = useRef<{ id: string; turn: number; check: Check; read: Read; was?: Read }>(
+    undefined,
+  );
   const renew = useRef(false);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
@@ -303,12 +306,16 @@ export function Inbox({
   // What is in the pane goes by the owner's pick, also when its row has another ID by now.
   const here = at >= 0 ? selected : current?.id;
   const live = checkOf(asked);
-  if (selected && live && at >= 0) {
+  if (selected && live && asked && at >= 0) {
     const had = held.current?.id === selected ? held.current : undefined;
+    const fresh = () => ({ id: selected, check: live, read: readOf(asked.project, live) });
     // Picking what shows already must not build its pane anew, so the first turn is that of no pick.
-    if (!had) held.current = { id: selected, turn: 0, check: live };
-    else if (renew.current && !sameRead(readOf(had.check), readOf(live)))
-      held.current = { id: selected, turn: had.turn + 1, check: live };
+    if (!had) held.current = { ...fresh(), turn: 0 };
+    else if (renew.current) {
+      const next = fresh();
+      if (!sameRead(had.read, next.read))
+        held.current = { ...next, turn: had.turn + 1, was: had.read };
+    }
   } else if (!selected) held.current = undefined;
   renew.current = false;
   // When the picked row has gone, the next one comes up with its own check and not with what was held.
@@ -723,6 +730,12 @@ export function Inbox({
                   key={`${here}:${pane?.turn ?? 0}`}
                   row={asked}
                   check={pane?.check ?? live}
+                  was={pane?.was}
+                  looked={(check) => {
+                    const had = held.current;
+                    if (had && had.id === here)
+                      held.current = { ...had, check, read: readOf(asked.project, check) };
+                  }}
                   now={now}
                   open={(item) => open(asked.project, item)}
                 />
@@ -926,17 +939,24 @@ const stay = () => {};
 function RequestPane({
   row,
   check,
+  was,
+  looked,
   now,
   open,
 }: {
   row: OwnerRow;
   check: Check | undefined;
+  /** What the owner had read of it when they picked it again. */
+  was: Read | undefined;
+  /** They asked to see it as it is now. */
+  looked: (check: Check) => void;
   now: number;
   open: (item: string) => void;
 }) {
   const { project } = row;
   // An answer that is on its way keeps its place here, and the next row comes up once it is saved.
-  if (check?.requirements.length) return <WholeCheck project={project} check={check} done={stay} />;
+  if (check?.requirements.length)
+    return <WholeCheck project={project} check={check} was={was} looked={looked} done={stay} />;
   const picked = check?.requests[0] ?? row.request;
   // The newest copy of what the pane was opened on: it says when it has been settled since.
   const request = picked && (requests(project).get(picked.id) ?? picked);

@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import { requestLimits } from "../contracts/requests";
+import { type CriterionReport, requestLimits } from "../contracts/requests";
 import { type Requirement, requirementLimits } from "../contracts/requirements";
 import type { Item } from "../contracts/work";
 import {
@@ -15,10 +15,11 @@ import {
   tooLarge,
   wentWords,
 } from "./checks";
-import { listed, openOn, type Request, requests } from "./requests";
+import { listed, openOn, type Request, requests, uncheckedWords } from "./requests";
 import { type RequirementView, requirements, sameText } from "./requirements";
+import { facts } from "./rollup";
 import { perProject } from "./tiers";
-import { workspace } from "./work";
+import { blockedBy, workspace } from "./work";
 
 /**
  * What the owner reads when one check covers whole requirements (ADR 0044,
@@ -27,21 +28,53 @@ import { workspace } from "./work";
  * as such and never as a result. Pure reads; the answers are in wholeAnswer.ts.
  */
 
-/** What an answer is about, as the owner read it. The write of one has the same shape. */
+/**
+ * What an answer is about, as the owner read it. The write of one has the same shape, but
+ * for the text and the work of each requirement, which only the page knows.
+ */
 export type Read = {
   requests: readonly string[];
-  requirements: readonly { id: string; wording: number }[];
+  requirements: readonly {
+    id: string;
+    wording: number;
+    /** The requirement as it read. */
+    record?: Requirement;
+    /** Its work on the page, by item: the pieces, the bugs the check closes and what is Done. */
+    work?: readonly string[];
+  }[];
   closes?: readonly string[] | undefined;
 };
-export const readOf = (check: Check): Read => ({
-  requests: check.requests.map((r) => r.id),
-  requirements: check.requirements.map((view) => ({ id: view.record.id, wording: view.wording })),
-  closes: check.closes,
-});
-const stamp = ({ requests: pieces, requirements: wanted }: Read) =>
-  JSON.stringify([pieces, wanted.map(({ id, wording }) => [id, wording])]);
-/** Whether both are about the same pieces and the same text. */
-export const sameRead = (a: Read, b: Read) => stamp(a) === stamp(b);
+export function readOf(p: Project, check: Check): Read {
+  const { items } = workspace(p);
+  const here = new Set([...check.requests.map((r) => r.on), ...check.closes]);
+  return {
+    requests: check.requests.map((r) => r.id),
+    requirements: check.requirements.map((view) => ({
+      id: view.record.id,
+      wording: view.wording,
+      record: view.record,
+      work: view.work.filter((id) => here.has(id) || items.get(id)?.stage === "Done"),
+    })),
+    closes: check.closes,
+  };
+}
+const sameIds = (a: readonly string[] = [], b: readonly string[] = []) =>
+  a.length === b.length && a.every((id) => b.includes(id));
+const sameRecord = (a: Requirement | undefined, b: Requirement | undefined) =>
+  !a || !b ? a === b : sameText(a, b) && a.pending?.revision === b.pending?.revision;
+/** Whether both show the same: the same pieces, the same text, and the same work beside them. */
+export const sameRead = (a: Read, b: Read) =>
+  sameIds(a.requests, b.requests) &&
+  sameIds(a.closes, b.closes) &&
+  a.requirements.length === b.requirements.length &&
+  a.requirements.every((one) => {
+    const other = b.requirements.find(({ id }) => id === one.id);
+    return (
+      other?.wording === one.wording &&
+      sameRecord(one.record, other.record) &&
+      sameIds(one.work, other.work)
+    );
+  });
 
 type Written = { revision: number; wording: number; record: Requirement };
 /** Every entry of each requirement with the revision its text dated from then, oldest first. */
@@ -99,10 +132,36 @@ const askedOn = (p: Project, id: string) =>
     ? undefined
     : openOn(p, id).find((r) => r.kind === "verify" && !r.resolution);
 
+/** Why a Pass can't close a bug the check was to close, or nothing when it can. */
+function stuckBug(p: Project, bug: Item, pieces: ReadonlySet<string>) {
+  if (bug.heldFor) return "waits for your decision";
+  if (bug.hold) return "is on hold";
+  if (blockedBy(bug, workspace(p).items).length) return "is blocked";
+  return bug.parent && pieces.has(bug.parent) ? undefined : "was moved";
+}
+/** Of these bugs, the ones that could be closed now with the pieces they are under. */
+export function closable(p: Project, bugs: readonly string[], pieces: ReadonlySet<string>) {
+  const { items } = workspace(p);
+  return bugs.filter((id) => {
+    const bug = items.get(id);
+    return bug && bug.stage !== "Done" && !stuckBug(p, bug, pieces);
+  });
+}
+/** The requirements among these that a piece of work was last linked to. */
+function lastFor(p: Project, item: string, ids: readonly string[]) {
+  for (let i = p.history.length - 1; i >= 0; i--) {
+    const w = p.history[i]?.work;
+    if (!w || !("item" in w) || w.item.id !== item) continue;
+    const found = ids.filter((id) => w.item.cites?.includes(id));
+    if (found.length) return found;
+  }
+  return ids;
+}
+
 /**
- * What moved since the owner read a check: text they changed, a piece that was
- * settled or held, and work that is open and wasn't in it. The last is said for as
- * long as it is so, since it keeps the whole from being met.
+ * What moved since the owner read a check: text they changed, a piece that was settled, held
+ * or no longer counts, a bug it can't close now, and work that is open and wasn't in it. The
+ * last is said for as long as it is so, since it keeps the whole from being met.
  */
 export function changesSince(p: Project, read: Read): Change[] {
   const { items } = workspace(p);
@@ -113,9 +172,9 @@ export function changesSince(p: Project, read: Read): Change[] {
     if (out.some((one) => one.text === text)) return;
     out.push({ text, ...(stops ? { stops } : {}), ...(of && parts?.length ? { of, parts } : {}) });
   };
-  const going: RequirementView[] = [];
+  const going: { view: RequirementView; work: readonly string[] | undefined }[] = [];
   const checked = new Set<string>();
-  for (const { id, wording } of read.requirements) {
+  for (const { id, wording, record, work } of read.requirements) {
     const view = views.get(id);
     if (!view) {
       say("This requirement is no longer in the catalog.", "any");
@@ -129,16 +188,26 @@ export function changesSince(p: Project, read: Read): Change[] {
       );
       continue;
     }
-    if (view.wording !== wording) {
-      const was = textBy(p, id, (one) => one.wording === wording);
-      say(`You changed ${key}.`, "any", id, was && textChanges(was, view.record));
-    }
+    const was = record ?? textBy(p, id, (one) => one.wording === wording);
+    const parts = was && textChanges(was, view.record);
+    const reworded = record && !sameText(record, view.record);
+    if (view.wording !== wording) say(`You changed ${key}.`, "any", id, parts);
+    // A correction that leaves an earlier check standing leaves this one standing too.
+    else if (reworded) say(`You corrected the wording of ${key}.`, undefined, id, parts);
+    const [had, has] = [record?.pending, view.record.pending];
+    if (record && has && has.revision !== had?.revision)
+      say(`${view.proposal?.by ?? has.by} proposes a change to ${key}.`);
+    else if (had && !has && !reworded) say(`The change proposed to ${key} is settled.`);
     if (view.status === "verified") {
       say(`You already checked ${key}.`, "any");
       for (const one of view.work) checked.add(one);
-    } else going.push(view);
+    } else going.push({ view, work });
   }
   const mine = new Set(read.closes ?? []);
+  /** Pieces that wait still, on which nothing the owner read is left to check. */
+  const adrift: string[] = [];
+  const ids = read.requirements.map(({ id }) => id);
+  const pieces = new Set(read.requests.flatMap((id) => known.get(id)?.on ?? []));
   for (const id of read.requests) {
     const r = known.get(id);
     if (!r) {
@@ -158,16 +227,48 @@ export function changesSince(p: Project, read: Read): Change[] {
           : wentWords(p, r).text,
         "any",
       );
-    } else if (item?.hold)
+      continue;
+    }
+    if (item?.hold)
       say(item.heldFor ? `${key} waits for your decision first.` : `${key} is on hold.`, "any");
+    if (ids.length && !ids.some((one) => views.get(one)?.work.includes(r.on))) adrift.push(r.on);
   }
-  for (const view of going) {
+  for (const { view, work } of going) {
+    const { id: need } = view.record;
+    const gone = work
+      ? work.filter((id) => !view.work.includes(id))
+      : adrift.filter((id) => lastFor(p, id, ids).includes(need));
+    for (const id of gone)
+      say(
+        `${nameOf(p, id)} no longer counts for ${needName(p, view)}.`,
+        adrift.includes(id) ? "any" : undefined,
+      );
+  }
+  for (const id of read.closes ?? []) {
+    const bug = items.get(id);
+    const key = nameOf(p, id);
+    if (!bug || bug.stage === "Done") {
+      // On its own that stops nothing: there is one bug less to close.
+      if (bug) say(`${key} is closed already.`);
+      continue;
+    }
+    const why = stuckBug(p, bug, pieces);
+    if (why) say(`${key} ${why}, so a Pass can't close it.`, "pass");
+  }
+  for (const { view, work } of going) {
     const need = needName(p, view);
     for (const id of view.work) {
       const item = items.get(id);
-      if (!item || item.stage === "Done" || mine.has(id)) continue;
+      if (!item) continue;
       const key = nameOf(p, id);
       const asked = askedOn(p, id);
+      const done = item.stage === "Done";
+      // A bug to close with the others that has come with a check of its own is news as well.
+      if (done || (mine.has(id) && !(asked && !pieces.has(id)))) {
+        if (work && !work.includes(id))
+          say(`${key} ${done ? "is done, and counts" : "counts"} for ${need} as well.`);
+        continue;
+      }
       const by = view.playedBy?.get(id);
       const did = {
         linked: `linked ${key} to ${need}`,
@@ -186,9 +287,21 @@ export function changesSince(p: Project, read: Read): Change[] {
     }
   }
   for (const view of liveCheck(p, read)?.requirements ?? [])
-    if (!read.requirements.some(({ id }) => id === view.record.id))
-      say(`${needName(p, view)} is ready to check as well.`);
+    if (!ids.includes(view.record.id)) say(`${needName(p, view)} is ready to check as well.`);
   return out;
+}
+/** How many changes are said before the rest are counted: an agent can make any number of them. */
+const changesShown = 3;
+/** What to say of what moved where there is little room: what stops an answer first, and how many more there are. */
+export function inShort(moved: readonly Change[]): { first: Change[]; more: number } {
+  const order = (one: Change) => ["any", "pass", undefined].indexOf(one.stops);
+  const first = [...moved].sort((a, b) => order(a) - order(b)).slice(0, changesShown);
+  return { first, more: moved.length - first.length };
+}
+/** The same in one paragraph. */
+export function shortWords(moved: readonly Change[]) {
+  const { first, more } = inShort(moved);
+  return [...first.map((one) => one.text), ...(more ? [`And ${more} more.`] : [])].join(" ");
 }
 
 /** The check that asks about any of these requirements now, while one is ready. */
@@ -219,11 +332,43 @@ export function checkNow(p: Project, read: Read): Check {
   };
 }
 
+/** How many pieces of work a sentence names before it counts them. */
+export const namedShown = 3;
+/**
+ * "PS-R1 stays unchecked until PS-4 is done.", for those of these requirements that the owner says
+ * are met and that still have open work. `done` is work the same answer closes.
+ */
+export function staysWords(
+  p: Project,
+  met: readonly string[],
+  done: ReadonlySet<string> = new Set(),
+): string[] {
+  const { items } = workspace(p);
+  const known = requirements(p);
+  const waits = new Map<string, string[]>();
+  for (const id of met) {
+    const view = known.get(id);
+    if (!view || !accepted(view) || view.status === "verified") continue;
+    const open = view.work.filter((one) => items.get(one)?.stage !== "Done" && !done.has(one));
+    if (!open.length) continue;
+    const what =
+      open.length > namedShown
+        ? `${open.length} pieces of its work are`
+        : `${listed(open.map((one) => nameOf(p, one)))} ${open.length === 1 ? "is" : "are"}`;
+    waits.set(what, [...(waits.get(what) ?? []), needName(p, view)]);
+  }
+  return [...waits].map(
+    ([what, needs]) =>
+      `${listed(needs)} ${needs.length === 1 ? "stays" : "stay"} unchecked until ${what} done.`,
+  );
+}
+
 /** What an agent says of one criterion, from its review of one piece. */
 export type Report = {
   /** The piece it sent. */
   key: string;
   who: string;
+  said: CriterionReport["met"];
   /** Its report in Hub's words, which never read as a result. */
   text: string;
   /** How it knows, in its own words. */
@@ -235,18 +380,26 @@ export type Criterion = {
   n: number;
   text: string;
   reports: Report[];
-  /** Said when nobody says whether it is met: "Builder didn't test this". */
+  /** Said when nobody says whether it is met as it reads now: "Builder didn't test this". */
   untested?: string;
 };
-/** Each piece of a requirement's work with the request that says the most of it, those of the check first. */
+/**
+ * The request that speaks for each piece of a requirement's work: its own in this check, or
+ * for a piece that is Done the one settled as it went there. Any other is about a round
+ * that came to nothing, and work that is still open has nothing to show for it yet.
+ */
 function sources(p: Project, check: Check, view: RequirementView) {
   const mine = new Map(check.requests.map((r) => [r.on, r]));
-  const others = [...requests(p).values()].filter((r) => r.kind !== "decide" && !mine.has(r.on));
+  const { closed } = facts(p);
+  const { items } = workspace(p);
+  const settled = [...requests(p).values()].filter((r) => r.kind !== "decide" && r.resolution);
   return view.work.flatMap((id): Request[] => {
-    const last = others.filter((r) => r.on === id);
-    const found =
-      mine.get(id) ?? last.filter((r) => r.raise.verify?.criteria?.length).at(-1) ?? last.at(-1);
-    return found ? [found] : [];
+    const own = mine.get(id);
+    if (own) return [own];
+    if (items.get(id)?.stage !== "Done") return [];
+    const at = closed.get(id)?.revision;
+    const last = settled.filter((r) => r.on === id && r.resolution?.revision === at).at(-1);
+    return last ? [last] : [];
   });
 }
 /** The revision at which the work a request is about was sent. */
@@ -285,23 +438,78 @@ export function criteriaOf(p: Project, check: Check, view: RequirementView): Cri
         {
           key: nameOf(p, r.on),
           who,
+          said: met,
           text: `${who} ${words}`,
           ...(evidence ? { evidence } : {}),
           ...(earlier ? { earlier: true as const } : {}),
         },
       ];
     });
-    // Those who said that they didn't, or everyone when nobody said a word.
-    const nobody = (on.length ? on : sent).map((one) => one.who);
+    // Those who said that they didn't, or everyone when nobody said a word. Silent once anyone
+    // speaks of it as it reads now, and never twice for one who says how it came.
+    const told = reports.some((one) => one.said !== "untested" && !one.earlier);
+    const nobody = on.length ? on.filter((one) => one.met === "untested" && !one.evidence) : sent;
     return {
       n,
       text,
       reports,
-      ...(!reports.length && nobody.length
-        ? { untested: `${names(nobody)} didn't test this` }
+      ...(!told && nobody.length
+        ? { untested: `${names(nobody.map((one) => one.who))} didn't test this` }
         : {}),
     };
   });
+}
+
+/** How many criteria a doubt names before it counts them. */
+const doubtsNamed = 3;
+/**
+ * What the agents' own word says against a Pass, in a line or two above it: criteria one of
+ * them says aren't met, and those nobody tested as they read now. Undefined when there is
+ * nothing of the kind, or when no agent sent anything.
+ */
+export function doubts(p: Project, check: Check): string | undefined {
+  type One = { n: number; view: RequirementView };
+  const no = new Map<string, One[]>();
+  const [untested, older]: [One[], One[]] = [[], []];
+  let all = 0;
+  for (const view of check.requirements)
+    for (const c of criteriaOf(p, check, view)) {
+      all++;
+      const one = { n: c.n, view };
+      const now = c.reports.filter((r) => !r.earlier);
+      const against = [...new Set(now.filter((r) => r.said === "no").map((r) => r.who))];
+      for (const who of against) no.set(who, [...(no.get(who) ?? []), one]);
+      if (now.some((r) => r.said !== "untested")) continue;
+      if (c.reports.some((r) => r.earlier && r.said !== "untested")) older.push(one);
+      else if (c.reports.length || c.untested) untested.push(one);
+    }
+  const several = check.requirements.length > 1;
+  /** "criterion 2", "criteria 2 and 3 of PS-R1", or "5 of 12 criteria". */
+  const which = (list: One[]) => {
+    if (list.length > doubtsNamed)
+      return list.length === all
+        ? `any of the ${all} criteria`
+        : `${list.length} of ${all} criteria`;
+    const parts = check.requirements.flatMap((view) => {
+      const numbers = list.filter((one) => one.view === view).map((one) => `${one.n}`);
+      if (!numbers.length) return [];
+      const word = numbers.length === 1 ? "criterion" : "criteria";
+      return [`${word} ${listed(numbers)}${several ? ` of ${needName(p, view)}` : ""}`];
+    });
+    return listed(parts);
+  };
+  const said = [
+    ...[...no].map(([who, list]) =>
+      list.length === all && all > doubtsNamed
+        ? `${who} says none of the ${all} criteria are met.`
+        : `${who} says ${which(list)} ${list.length === 1 ? "isn't" : "aren't"} met.`,
+    ),
+    ...(untested.length ? [`Nobody tested ${which(untested)}.`] : []),
+    ...(older.length
+      ? [`Nobody tested ${which(older)} as ${older.length === 1 ? "it reads" : "they read"} now.`]
+      : []),
+  ];
+  return said.join(" ") || undefined;
 }
 
 /**
@@ -376,13 +584,24 @@ export function partsOf(p: Project, check: Check): PartOf[] {
   });
 }
 
-/** Work for the requirements of a check that is done already, so it isn't in it. */
-export function doneBefore(p: Project, check: Check): Item[] {
+/**
+ * Work for the requirements of a check that is done already, so it isn't in it. `unchecked`
+ * says that an agent closed it before the owner did, as Now says of it.
+ */
+export function doneBefore(p: Project, check: Check): { item: Item; unchecked?: string }[] {
   const { items } = workspace(p);
+  const { closed } = facts(p);
   const ids = new Set(check.requirements.flatMap((view) => view.work));
   return [...ids].flatMap((id) => {
     const item = items.get(id);
-    return item?.stage === "Done" ? [item] : [];
+    if (item?.stage !== "Done") return [];
+    const close = closed.get(id);
+    return [
+      {
+        item,
+        ...(close?.unchecked ? { unchecked: uncheckedWords(close.agent ?? "an agent") } : {}),
+      },
+    ];
   });
 }
 
@@ -397,7 +616,11 @@ export function wholeBugs(p: Project, check: Check): WholeBugs {
   const open = found.flatMap((one) => one.open).filter(free);
   const room = requestLimits.closes - check.closes.length;
   return {
-    needed: check.closes.flatMap((id) => items.get(id) ?? []),
+    // One that was closed meanwhile asks nothing of the Pass any more.
+    needed: check.closes.flatMap((id) => {
+      const bug = items.get(id);
+      return bug && bug.stage !== "Done" ? [bug] : [];
+    }),
     fixed: found.flatMap((one) => one.fixed).filter(free),
     open: open.slice(0, room),
     stays: found.flatMap((one) => one.stays).filter(({ item }) => free(item)),
@@ -411,10 +634,8 @@ export function wholeBugs(p: Project, check: Check): WholeBugs {
  */
 export function endedCheck(p: Project, check: Check): { text: string; next?: string } {
   const [first] = check.requests;
-  const text = changesSince(p, readOf(check))
-    .map((one) => one.text)
-    .join(" ");
-  const [next] = checkNow(p, readOf(check)).requests;
+  const text = shortWords(changesSince(p, readOf(p, check)));
+  const [next] = checkNow(p, readOf(p, check)).requests;
   return {
     text: text || (first ? wentWords(p, first).text : ""),
     ...(next ? { next: next.id } : {}),
@@ -425,11 +646,13 @@ export function endedCheck(p: Project, check: Check): { text: string; next?: str
 export const shares = (a: Check, b: Check) =>
   a.requests.some((r) => b.requests.some(({ id }) => id === r.id));
 /**
- * The pieces of a check that Requests asks about one by one now, since their
- * requirement isn't ready any more: the way on when the whole can't be answered.
+ * Where Requests asks about the pieces of a check now that its requirements aren't ready any
+ * more: each by itself, or with another requirement it serves. The way on when the whole
+ * can't be answered.
  */
-export function onTheirOwn(p: Project, check: Check): Request[] {
-  const single = checksOf(p).filter((one) => !one.requirements.length);
-  const asked = new Set(single.flatMap((one) => one.requests.map((r) => r.id)));
-  return check.requests.filter((r) => asked.has(r.id));
+export function askedApart(p: Project, check: Check): Check[] {
+  const mine = new Set(check.requirements.map((view) => view.record.id));
+  return checksOf(p).filter(
+    (one) => shares(one, check) && !one.requirements.some((view) => mine.has(view.record.id)),
+  );
 }

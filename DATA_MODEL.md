@@ -18,7 +18,7 @@ Schema 23 changes no tables. It stores typed requests (B60): a Decide, a Verify 
 
 One write may now add several history entries, each with the next revision and the same author. Answering a Decide writes the Decision document and then the answer. A Fail with a bug writes the bug and then the return. A Pass writes its follow-ups, then its bug closes, then the close. All of them commit together or not at all. The request ID and its command are stored on the last entry, so a retry of the same request gets the whole write back. Items a write creates this way are checked against the definitions like any other new item.
 
-Backups check two image references the way they check covers: an entry's `work.kept.artifact`, which `keep` writes, and a resolution's `artifacts`, which is still reserved. A request's `images` (B61) each hold a folder, a file name and the SHA-256 of the bytes Hub read when the agent named it, with a side and a label when it gave them. Schema 23 had room for both from the start, so B61 has no schema step. The export lists each request in plain words: its kind, the item, who raised it, the names of its pictures, and whether it is open or how it was settled. It names each picture the owner kept, and doesn't hold it.
+Backups check two image references the way they check covers: an entry's `work.kept.artifact`, which `keep` writes, and a resolution's `artifacts`, which is still reserved. A request's `images` (B61) each hold a folder, a file name and the SHA-256 of the bytes Hub read when the agent named it, with a side and a label when it gave them. Schema 23 had room for both from the start, so B61 has no schema step. The pictures themselves are files in the Hub-owned `_hub` folder, outside the catalog. Hub deletes one 7 days after the last request that names it is settled, or 30 days after it last changed when no request names it. Keep stores its bytes as a managed artifact. The export lists each request in plain words: its kind, the item, who raised it, the names of its pictures, and whether it is open or how it was settled. It names each picture the owner kept, and doesn't hold it.
 
 Nothing is converted. Work already in Review stays a plain review with no request, and holds and returns read as before. Upgrade backs up schemas 1–22 first. To roll back: a v22 build refuses a v23 catalog, so restore the pre-upgrade backup with the old build. Requests raised after the upgrade are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
 
@@ -98,8 +98,6 @@ Use opaque immutable IDs, integer revisions, UTC instants and separate local cal
 |---|---|
 | Automation | Tool, skill and pipeline versions keyed by ID and version with immutable digest. Run pins version and input hashes. Attempts record grants, actor, validation, metrics and artifacts. |
 | Artifact | Managed relative key derived from SHA-256, size, MIME and provenance. References are counted across versions and backups before garbage collection. Never use an imported path as an output destination. |
-| Request (ADR 0044) | Typed Decide, Verify, Review or Approve record on an item: payload, outcome, who answered and evaluation image references. A Decide answer becomes a Decision document. |
-| Evaluation image (ADR 0044) | A file in the Hub-owned `_hub` folder named by a request, deleted 7 days after the request is settled, or 30 days after it last changed when no request names it (B61). Keep stores its bytes as an Artifact. |
 
 ## Recovery design
 

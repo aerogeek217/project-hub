@@ -35,6 +35,7 @@ import {
   standing,
   stateMoved,
   touched,
+  unsavedWords,
   waitingProposals,
 } from "../packages/core/requirementPage";
 import { asBuilder, asCoordinator, bench, issue, now, texts } from "./fixtures/requirements";
@@ -919,6 +920,21 @@ describe("the form", () => {
     expect(touched({ ...draft, title: "Hold" }, draft)).toBe(true);
     expect(touched({ ...draft, criteria: draft.criteria.slice(1) }, draft)).toBe(true);
   });
+});
+
+test("a save that failed out of sight names its requirement and says what is kept", () => {
+  const b = bench();
+  const view = b.view(b.need("Stay in tune"));
+  const words = (form: object) =>
+    Object.values(unsavedWords(b.state.p, { title: "", typed: true, unsure: false, ...form }));
+  expect(words({ view })).toEqual(["PS-R1", "Nothing was saved. What you typed is kept."]);
+  // Nothing was typed over a proposal, so nothing is said to be kept.
+  expect(words({ view, typed: false })).toEqual(["PS-R1", "Nothing was saved."]);
+  // A new one has no key yet. Its title may come from a note, so it stands apart from Hub's words.
+  expect(words({ title: "Fit in a “coat” pocket", unsure: true })).toEqual([
+    'New requirement “Fit in a "coat" pocket”',
+    "Hub couldn't confirm that this was saved. What you typed is kept.",
+  ]);
 });
 
 describe("notes marked Requirement", () => {
