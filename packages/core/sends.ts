@@ -1,5 +1,7 @@
 import type { Project, WorkResult } from "../contracts";
 import type { WorkInput } from "../contracts/work";
+import { requirements } from "./requirements";
+import { workspace } from "./work";
 
 /** What the page writes with, and what it does with the answers. */
 export type SendDesk = {
@@ -17,20 +19,27 @@ export type Writing = (p: Project) => Write | undefined;
 export type Sent =
   /** `requestId` is what the write went by, which is the ID of a record it made. */
   | { ok: true; project: Project; requestId: string }
-  /** `unsure` is there when nobody knows whether it was saved: the ID it went by. */
-  | { ok: false; text: string; unsure?: string };
+  /**
+   * With the project as far as the page knows it. `unsure` is there when nobody knows whether
+   * it was saved: the ID it went by.
+   */
+  | { ok: false; project: Project; text: string; unsure?: string };
 
 /**
  * The owner's writes from one project's page (B62), each sent once the one before it is
  * answered, so a second quick answer is never lost. Agents write while the owner reads:
  * when the project has moved on, a write goes again on the newer one if `still` says it
- * means the same there. A refusal shows what is there now.
+ * means the same there. A refusal shows what is there now. When an answer gets lost, the
+ * same write goes once more under its own ID, and the store says whether it was saved.
  */
 export class Sends {
   private last: Promise<unknown> = Promise.resolve();
   /** By what they write: the same button pressed twice is one write. */
   private readonly waiting = new Map<string, Promise<Sent>>();
-  /** The ID of each write whose answer got lost. Sent again it keeps that, so it is never made twice. */
+  /**
+   * The ID of each write nobody could say was saved. Sent again it keeps that, so it is never
+   * made twice. Only until the page knows more: after that the same words are a new answer.
+   */
   private readonly unsure = new Map<string, string>();
 
   constructor(
@@ -40,7 +49,9 @@ export class Sends {
 
   /** The page has this project now. One from before the latest write is only late. */
   see(p: Project) {
-    if (p.revision > this.latest.revision) this.latest = p;
+    if (p.revision <= this.latest.revision) return;
+    this.latest = p;
+    this.unsure.clear();
   }
   send(writing: Writing, still: (p: Project) => boolean = () => true): Promise<Sent> {
     const read = this.latest;
@@ -70,13 +81,26 @@ export class Sends {
       return undefined;
     }
   }
+  /** What is there now, on the page as well. */
+  private async look() {
+    const now = await this.read();
+    if (now) this.take(now);
+    return now;
+  }
+  /** Sends a write, and asks once more when nobody answers. `again` says it did. */
+  private async ask(p: Project, { action }: Write, requestId: string) {
+    const result = await this.desk.submit(p, action, requestId);
+    if (result.ok || result.reason !== "storage") return { result, again: false };
+    return { result: await this.desk.submit(p, action, requestId), again: true };
+  }
   private async one(
     writing: Writing,
     still: (p: Project) => boolean,
     read: Project,
   ): Promise<Sent> {
-    const refused = (result: Extract<WorkResult, { ok: false }>): Sent => ({
-      ok: false,
+    const refused = (result: Extract<WorkResult, { ok: false }>) => ({
+      ok: false as const,
+      project: this.latest,
       text: this.desk.words(result),
     });
     // The write before it may have changed what this one was pressed on.
@@ -88,29 +112,34 @@ export class Sends {
     const known = write.requestId ?? this.unsure.get(said);
     let requestId = known ?? crypto.randomUUID();
     this.unsure.delete(said);
-    let result = await this.desk.submit(this.latest, write.action, requestId);
-    if (!result.ok) {
-      const now = await this.read();
-      if (now) this.take(now);
-      if (now && result.reason === "conflict" && still(now)) {
-        write = writing(now);
-        if (!write) return { ok: true, project: now, requestId: "" };
-        const again = JSON.stringify(write.action);
-        // An ID names one write only.
-        if (again !== said) requestId = write.requestId ?? crypto.randomUUID();
-        said = again;
-        result = await this.desk.submit(now, write.action, requestId);
-      }
+    let { result, again } = await this.ask(this.latest, write, requestId);
+    let now = result.ok ? undefined : await this.look();
+    if (!result.ok && result.reason === "conflict" && now && still(now)) {
+      write = writing(now);
+      if (!write) return { ok: true, project: now, requestId: "" };
+      const next = JSON.stringify(write.action);
+      // An ID names one write only.
+      if (next !== said) requestId = write.requestId ?? crypto.randomUUID();
+      said = next;
+      ({ result, again } = await this.ask(now, write, requestId));
+      now = result.ok ? undefined : await this.look();
     }
     if (result.ok) {
+      this.unsure.clear();
       const { project } = result;
       // One that was made before is answered with the project as it was then, so read it again.
-      const now = known ? await this.read() : project;
-      this.take(now ?? (project.revision > this.latest.revision ? project : this.latest));
+      const newest = known || again ? await this.read() : project;
+      this.take(newest ?? (project.revision > this.latest.revision ? project : this.latest));
       return { ok: true, project: this.latest, requestId };
     }
     if (result.reason !== "storage") return refused(result);
+    // Nobody answered twice, but what is there now can say it: a new record goes by the ID of its
+    // write, and a form has nothing left to write. One tried before may have had another text.
+    const made = (p: Project) =>
+      requirements(p).has(requestId) || workspace(p).items.has(requestId);
+    if (now && ((!write.requestId && made(now)) || !writing(now)))
+      return { ok: true, project: now, requestId };
     this.unsure.set(said, requestId);
-    return { ok: false, text: this.desk.words(result), unsure: requestId };
+    return { ...refused(result), unsure: requestId };
   }
 }

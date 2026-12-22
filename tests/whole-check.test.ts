@@ -13,7 +13,7 @@ import {
 import { ownerRows } from "../packages/core/attention";
 import { type Check, checksOf } from "../packages/core/checks";
 import { contextPages } from "../packages/core/context";
-import { Drafts } from "../packages/core/drafts";
+import { Drafts, splitWords } from "../packages/core/drafts";
 import { landed, needsYou, projectLines, summary } from "../packages/core/now";
 import { requirements } from "../packages/core/requirements";
 import { requirementSearch } from "../packages/core/shell";
@@ -726,6 +726,50 @@ test("a bug to close with the check is said when it comes, goes or can't be clos
   expect(said()).toEqual([["Third sent PS-4 for PS-R1 as well.", "pass"]]);
 });
 
+test("a bug the requirement doesn't wait for is said as well when it is opened again (B62)", () => {
+  const { b, tune, work, checks } = three();
+  const bug = crypto.randomUUID();
+  b.verify([{ id: tune, met: false, unmet: [2] }], checks, {
+    note: "It drifts",
+    back: [checks[1]],
+    bug: { id: bug, title: "Drifts when warm" },
+  });
+  b.act({ type: "cite", id: bug, remove: [tune] });
+  b.move(bug, { stage: "Done" });
+  b.deliver(work[1], third);
+  const p = () => b.state.p;
+  const check = only(b);
+  const fixed = readOf(p(), check);
+  expect([wholeBugs(p(), check).fixed.map(({ id }) => id), check.closes]).toEqual([[bug], []]);
+  const said = (of = fixed) => changesSince(p(), of).map((c) => [c.text, c.stops]);
+  const same = (of = fixed) => sameRead(readOf(p(), checkNow(p(), of)), of);
+  expect([said(), same()]).toEqual([[], true]);
+  // A Pass would close it, and the owner has read that it is fixed.
+  b.move(bug, { stage: "Doing" }, asCoordinator);
+  expect([said(), same()]).toEqual([[["Coordinator reopened PS-4.", "pass"]], false]);
+  const open = readOf(p(), checkNow(p(), fixed));
+  expect(said(open)).toEqual([]);
+  expect(wholePass(p(), only(b), {}).closes).toEqual([bug]);
+  // One that a Pass leaves open stops nothing, unless it was read as fixed.
+  b.act({ type: "hold", id: bug, reason: "Parts are late" });
+  expect(said(open)).toEqual([["PS-4 is on hold, so a Pass can't close it.", undefined]]);
+  expect(said()).toEqual([["Coordinator reopened PS-4.", "pass"]]);
+  expect(wholePass(p(), only(b), {}).closes).toBeUndefined();
+  const held = readOf(p(), checkNow(p(), fixed));
+  b.act({ type: "unhold", id: bug });
+  expect(said(held)).toEqual([["A Pass closes PS-4 as well now.", "pass"]]);
+  // Fixed again it is less to close, and the owner may open it again too.
+  b.move(bug, { stage: "Done" });
+  expect(said(open)).toEqual([["PS-4 is closed already.", undefined]]);
+  expect([said(), same()]).toEqual([[], true]);
+  b.move(bug, { stage: "Doing" });
+  expect(said()).toEqual([["PS-4 is open again.", "pass"]]);
+  // Linked again, the requirement waits for it, and it is said once.
+  b.act({ type: "cite", id: bug, add: [tune] }, asCoordinator);
+  expect(said()).toEqual([["Coordinator linked PS-4 to PS-R1, and it isn't done yet.", "pass"]]);
+  expect(same()).toBe(false);
+});
+
 test("a Fail says first which bug of another requirement it closes, and leaves one that is held (B62)", () => {
   const { b, quiet, tune } = shared();
   const shield = b.act(issue("Shield", {}, { cites: [quiet] }));
@@ -1203,6 +1247,110 @@ test("a draft goes along when the first requirement of a check leaves or joins (
   expect(joined.peek(tune)).toBeUndefined();
 });
 
+/** A desk with the drafts beside it, as the window has them. */
+function writing(b: Bench) {
+  const d = desk(b);
+  const drafts = new Drafts(
+    (id) => !!d.outbox.before({ request: id }),
+    (id) => d.outbox.edited(id),
+  );
+  /** Lets the answer that waits go out, and drops what was saved. */
+  const out = async () => {
+    await vi.advanceTimersByTimeAsync(undoMs);
+    for (const e of d.outbox.list())
+      if (e.state === "saved") drafts.drop([e.request, ...(e.with ?? [])]);
+  };
+  return { ...d, drafts, out };
+}
+
+test("what goes out with a piece stays out of its whole, until the owner takes it back (B62)", async () => {
+  vi.useFakeTimers();
+  const { b, tune, work, checks } = three();
+  const { outbox, drafts, out, next, words, window } = writing(b);
+  const p = () => b.state.p;
+  const alone: Check = { requests: [b.request(checks[0])], requirements: [], closes: [] };
+  const post = (more: object) => {
+    const action = { id: work[0], request: checks[0], ...more } as AnswerInput;
+    const about = { id: crypto.randomUUID(), request: checks[0] };
+    expect(outbox.post(window.seen, { ...about, action })).toBe("posted");
+  };
+  const ups = { form: "followUps" as const, followUps: "Sand the edge" };
+  const pass = {
+    type: "close",
+    followUps: [{ id: crypto.randomUUID(), title: "Sand the edge" }],
+  };
+  drafts.keep(checks[0], ups);
+  post(pass);
+  expect(drafts.of(p(), only(b))).toEqual({});
+  expect(drafts.of(p(), alone)).toEqual(ups);
+  // Undone, it is theirs to say again: here, and then only here.
+  outbox.undo(checks[0]);
+  expect(drafts.of(p(), only(b))).toEqual({ followUps: "Sand the edge" });
+  expect(drafts.peek(checks[0])).toBeUndefined();
+  // A note and a title for the bug go the same way.
+  drafts.drop([tune]);
+  const wrong = { form: "fail" as const, wrong: "Flat after an hour", bug: "Flat" };
+  drafts.keep(checks[0], wrong);
+  post({ type: "return", note: "Flat after an hour" });
+  expect(drafts.of(p(), only(b))).toEqual({});
+  outbox.undo(checks[0]);
+  expect(drafts.of(p(), only(b))).toEqual({ wrong: "Flat after an hour", bug: "Flat" });
+  // One that couldn't be saved says no more once its words are in the whole, or both would be sent.
+  drafts.drop([tune]);
+  drafts.keep(checks[0], ups);
+  next.push("dropped");
+  post(pass);
+  await out();
+  expect(words()).toEqual(["Couldn't confirm your answer was saved."]);
+  expect(drafts.of(p(), only(b))).toEqual({ followUps: "Sand the edge" });
+  expect(words()[0]).toContain("You've changed it since, so answer again.");
+  outbox.retry(checks[0]);
+  await out();
+  expect(b.item(work[0]).stage).toBe("Review");
+  // Sent and saved, it is nowhere.
+  drafts.drop([tune]);
+  drafts.keep(checks[0], ups);
+  post(pass);
+  expect(drafts.of(p(), only(b))).toEqual({});
+  await out();
+  expect(b.item(work[0]).stage).toBe("Done");
+  expect(drafts.of(p(), only(b))).toEqual({});
+});
+
+test("what goes out with a whole stays out of its pieces, and a piece on its way takes nothing (B62)", async () => {
+  vi.useFakeTimers();
+  const { b, tune, checks } = three();
+  const { drafts, give, outbox } = writing(b);
+  const p = () => b.state.p;
+  const alone = (id: string): Check => ({
+    requests: [b.request(id)],
+    requirements: [],
+    closes: [],
+  });
+  const check = only(b);
+  const draft = typed(b, check, { form: "fail", unmet: [`${tune}:2`], wrong: "Drifts" });
+  drafts.keep(tune, draft);
+  // Meanwhile an agent's link leaves each piece asked by itself.
+  give(check, wholeFail(p(), check, draft));
+  b.act(issue("Calibrate", {}, { cites: [tune] }), asCoordinator);
+  expect(checksOf(p())).toHaveLength(3);
+  expect(drafts.of(p(), alone(checks[1]))).toEqual({});
+  // Nor does one that came in since take them.
+  const late = b.deliver(b.act(issue("Shield it", {}, { cites: [tune] })));
+  expect(checksOf(p())).toHaveLength(4);
+  expect(drafts.of(p(), alone(late))).toEqual({});
+  expect(drafts.of(p(), check)).toMatchObject({ unmet: [`${tune}:2`], wrong: "Drifts" });
+  outbox.undo(tune);
+  // What a piece got while its answer is out would go with that and be lost.
+  outbox.post(p(), {
+    id: crypto.randomUUID(),
+    request: checks[0],
+    action: { type: "close", id: b.request(checks[0]).on, request: checks[0] },
+  });
+  expect(drafts.of(p(), alone(checks[0]))).toEqual({});
+  expect(drafts.of(p(), alone(checks[1]))).toEqual({ wrong: "Drifts" });
+});
+
 test("a draft that split goes with what is ticked in it (B62)", () => {
   const { b, quiet, tune, trim } = shared();
   const drafts = new Drafts();
@@ -1213,17 +1361,60 @@ test("a draft that split goes with what is ticked in it (B62)", () => {
   b.deliver(b.act(issue("Shield", {}, { cites: [quiet] })));
   const about = (id: string) =>
     checksOf(b.state.p).find((one) => one.requirements[0]?.record.id === id) as Check;
-  expect(drafts.of(b.state.p, about(quiet))).toEqual({});
+  const went = drafts.of(b.state.p, about(quiet));
+  expect(went).toEqual({ went: { ticks: { all: true, to: [tune] }, words: tune } });
+  expect(splitWords(b.state.p, went.went ?? {})).toBe("What you ticked and wrote went with PS-R2.");
   expect(drafts.of(b.state.p, about(tune))).toMatchObject({
     unmet: [`${tune}:1`],
     wrong: "Drifts",
   });
+  // It is said once: nothing is kept where nothing is left.
+  expect(drafts.of(b.state.p, about(quiet))).toEqual({});
   // A note with no tick goes to the one that is opened first, and stays with it.
   const loose = new Drafts();
   loose.keep(quiet, { ...drafts.peek(tune), unmet: [], about: both });
   expect(loose.of(b.state.p, about(tune)).wrong).toBe("Drifts");
   expect(loose.of(b.state.p, about(quiet))).toEqual({});
   expect(loose.of(b.state.p, about(tune)).wrong).toBe("Drifts");
+  // With a tick on both sides each keeps its own. The words are in the half that is opened first,
+  // and the other one says so for as long as it has none, or they would come back once sent.
+  const ticks = [`${quiet}:1`, `${tune}:1`, `${tune}:2`];
+  for (const [one, other] of [
+    [quiet, tune],
+    [tune, quiet],
+  ] as const) {
+    const both_ = new Drafts();
+    const of = (id: string) => both_.of(b.state.p, about(id));
+    const own = (id: string) => ticks.filter((tick) => tick.startsWith(id));
+    both_.keep(quiet, { form: "fail", unmet: ticks, wrong: "Flat, and it hums", about: both });
+    const first = of(one);
+    expect(first).toMatchObject({ form: "fail", unmet: own(one), wrong: "Flat, and it hums" });
+    expect(first.cleared).toBeUndefined();
+    const second = of(other);
+    expect(second).toMatchObject({ form: "fail", unmet: own(other), went: { words: one } });
+    expect([second.wrong, second.cleared]).toEqual([undefined, undefined]);
+    const key = one === quiet ? "PS-R1" : "PS-R2";
+    expect(splitWords(b.state.p, second.went ?? {})).toBe(`What you wrote went with ${key}.`);
+    // Whatever is opened again, and also once the first half is answered.
+    expect([of(one), of(other)]).toMatchObject([{ unmet: own(one) }, { unmet: own(other) }]);
+    both_.drop([one]);
+    expect(of(other)).toMatchObject({ unmet: own(other), went: { words: one } });
+    expect(of(one)).toEqual({});
+    both_.keep(other, { ...second, wrong: "It is flat" });
+    expect(of(other).went).toBeUndefined();
+    expect(of(other)).toMatchObject({ unmet: own(other), wrong: "It is flat" });
+  }
+  // Nothing goes to a half that is being answered, or it would be gone once that is saved.
+  const busy = new Drafts((id) => id === tune);
+  busy.keep(quiet, { form: "fail", unmet: ticks.slice(1), wrong: "Flat", about: both });
+  expect(busy.of(b.state.p, about(quiet))).toMatchObject({ wrong: "Flat", cleared: "all" });
+  expect(busy.peek(tune)).toBeUndefined();
+  // The pane that goes on with one half says which ticks aren't in it any more.
+  const kept = new Drafts();
+  const now = { request: quiet, draft: { form: "fail" as const, unmet: ticks, about: both } };
+  const here = kept.of(b.state.p, about(quiet), now);
+  expect(here.unmet).toEqual([`${quiet}:1`]);
+  expect(splitWords(b.state.p, here.went ?? {})).toBe("Some of what you ticked went with PS-R2.");
 });
 
 test("a Fail never speaks for a requirement the owner didn't tick (B62)", () => {

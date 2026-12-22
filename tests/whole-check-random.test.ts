@@ -1,20 +1,29 @@
 import { expect, test } from "vitest";
 import type { WorkInput } from "../packages/contracts/work";
-import type { Draft } from "../packages/core/answers";
+import { type AnswerInput, answerWords, type Draft, Outbox } from "../packages/core/answers";
 import { type Check, checksOf, needName } from "../packages/core/checks";
 import { fieldsOf } from "../packages/core/control";
 import { Drafts } from "../packages/core/drafts";
 import { requirements } from "../packages/core/requirements";
-import { criterionId, failWords, wholeFail, wholePass } from "../packages/core/wholeAnswer";
+import {
+  aboutWhole,
+  criterionId,
+  failWords,
+  wholeFail,
+  wholePass,
+} from "../packages/core/wholeAnswer";
 import { askedApart, changesSince, checkNow, readOf, sameRead } from "../packages/core/wholeCheck";
 import { WorkError } from "../packages/core/work";
 import { asBuilder, asCoordinator, bench, issue, owner, texts } from "./fixtures/requirements";
 
 /*
  * Random projects that change under an open check (B62), the same ones every time: whatever the
- * page offers, core accepts, and it does what the page said. Synthetic, and in memory only.
+ * page offers, core accepts, and it does what the page said. What changes after the press can
+ * have it refused, with a reason, and then nothing the owner wrote is lost. Synthetic, and in
+ * memory only.
  */
 
+type Bench = ReturnType<typeof bench>;
 /** The same numbers for the same seed. */
 function dice(seed: number) {
   let at = seed;
@@ -52,6 +61,8 @@ function world(seed: number) {
       if (b.item(id).found) {
         work.push(id);
         if (chance(0.5)) b.move(id, { stage: "Done" });
+        // Then the requirement doesn't wait for it, and a Pass closes it all the same.
+        if (chance(0.3)) b.act({ type: "cite", id, remove: [view.record.id] });
       }
   }
   let turn = 0;
@@ -105,8 +116,41 @@ function world(seed: number) {
   return { b, chance, upTo, pick, log, change };
 }
 
-test("whatever the page of a whole check offers, core accepts (B62)", () => {
-  const seen = { checks: 0, stopped: 0, passed: 0, failed: 0 };
+/** Presses the button on what the owner read, with a change before the answer is written, and says what became of it. */
+async function press(b: Bench, about: Check, action: WorkInput, change: () => void) {
+  let seen = b.state.p;
+  const outbox = new Outbox({
+    send: async (p, input, id) => {
+      if (p.revision !== b.state.p.revision) return { ok: false, reason: "conflict" };
+      try {
+        b.act(input, owner, id);
+      } catch (e) {
+        if (!(e instanceof WorkError)) throw e;
+        return { ok: false, reason: e.reason, ...(e.why ? { why: e.why } : {}) };
+      }
+      return { ok: true, project: b.state.p };
+    },
+    project: () => seen,
+    reload: async () => {
+      seen = b.state.p;
+    },
+    saved: (p) => {
+      seen = p;
+    },
+    changed: () => {},
+    leave: () => {},
+  });
+  const id = crypto.randomUUID();
+  outbox.post(seen, { id, ...aboutWhole(about), action: action as AnswerInput });
+  change();
+  await outbox.flush();
+  const [entry] = outbox.list();
+  if (!entry) throw Error("Nothing was posted");
+  return { entry, words: answerWords(entry, seen).text };
+}
+
+test("whatever the page of a whole check offers, core accepts (B62)", async () => {
+  const seen = { checks: 0, stopped: 0, passed: 0, failed: 0, saved: 0, refused: 0 };
   for (let seed = 1; seed <= 160; seed++) {
     const { b, chance, upTo, pick, log, change } = world(seed);
     for (let i = upTo(3); i >= 0; i--) change();
@@ -204,14 +248,46 @@ test("whatever the page of a whole check offers, core accepts (B62)", () => {
     for (const { check, draft } of taken) {
       const here = ticks(check).filter((tick) => unmet.includes(tick));
       expect(here, told).toEqual(expect.arrayContaining(draft.unmet ?? []));
+      // One that isn't ticked on its page any more is said there.
+      if (here.length > (draft.unmet?.length ?? 0)) expect(draft.cleared, told).toBeDefined();
       const now = changesSince(p, readOf(p, check));
       if (!now.some((one) => one.stops === "any")) fails(check, draft);
       if (!now.some((one) => one.stops)) answer(wholePass(p, check, {}));
     }
+    // Now they press, and the project goes on before it is written.
+    const said: Draft =
+      stop || chance(0.6)
+        ? { form: "fail", unmet, back, wrong: "It hums" }
+        : { form: "followUps", followUps: "Sand it" };
+    const action = said.wrong ? wholeFail(p, current, said) : wholePass(p, current, said);
+    if (stop === "any" || !action) continue;
+    const written = new Drafts();
+    written.keep(first, { ...said, about: read });
+    log.push("pressed");
+    const { entry, words } = await press(b, current, action, () => {
+      for (let i = 1 + upTo(2); i > 0; i--) change(current);
+    });
+    const then = `${log.join(", ")}: ${words}`;
+    if (entry.state === "saved") written.drop([entry.request, ...(entry.with ?? [])]);
+    else {
+      expect([entry.state, words], then).toEqual(["refused", expect.stringMatching(/saved\./)]);
+      expect(words, then).not.toMatch(
+        /^Hub wouldn't accept this answer\. Nothing was saved\.( Open|$)/,
+      );
+    }
+    // Saved, nothing they wrote comes back. Refused, it is in one place, there to send again.
+    const left = checksOf(b.state.p).filter(
+      (one) => written.of(b.state.p, one)[said.wrong ? "wrong" : "followUps"],
+    );
+    const lost = !left.length && !written.peek(first);
+    expect([left.length > 1, lost], then).toEqual([false, entry.state === "saved"]);
+    seen[entry.state === "saved" ? "saved" : "refused"]++;
   }
   // The numbers say that the projects still reach what they are for.
   expect(seen.checks).toBeGreaterThan(50);
   expect(seen.stopped).toBeGreaterThan(20);
   expect(seen.passed).toBeGreaterThan(20);
   expect(seen.failed).toBeGreaterThan(50);
+  expect(seen.saved).toBeGreaterThan(10);
+  expect(seen.refused).toBeGreaterThan(10);
 }, 30_000);

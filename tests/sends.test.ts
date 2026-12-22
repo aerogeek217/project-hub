@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Project, WorkResult } from "../packages/contracts";
 import type { WorkInput } from "../packages/contracts/work";
-import { draftOf, formWrite } from "../packages/core/requirementPage";
+import { draftOf, formWrite, savedAfterAll } from "../packages/core/requirementPage";
 import { requirements } from "../packages/core/requirements";
 import { Sends } from "../packages/core/sends";
 import { RequirementDesk } from "./fixtures/requirements-desk";
@@ -113,13 +113,37 @@ test("a write goes again on a newer project only while it means the same there (
   expect(titles()).toEqual(["First"]);
 });
 
-test("a write nobody answered goes again under its own ID, and never takes the page back in time (B62)", async () => {
+test("a write whose answer got lost is asked about again, and is made once (B62)", async () => {
+  const { d, desk, sends, shown, titles } = page();
+  const id = d.need("Stay in tune");
+  sends.see(d.p);
+  for (const reads of [true, false]) {
+    desk.reads = reads;
+    d.lost = 1;
+    const before = d.p.revision;
+    const title = reads ? "Alpha" : "Beta";
+    const action: WorkInput = { type: "requirement", id, fields: { title } };
+    // The store knows the ID, so the owner hears that it was saved and nothing is left to try.
+    expect(await sends.send(() => ({ action }))).toMatchObject({ ok: true });
+    expect(new Set(d.requests.slice(-2)).size).toBe(1);
+    expect(d.p.revision).toBe(before + 1);
+    expect(shown.at(-1)).toBe(d.p.revision);
+    expect(titles()).toEqual([title]);
+  }
+  // One that never got there goes the same way, and is saved by the second try.
+  d.down = 1;
+  const action: WorkInput = { type: "requirement", id, fields: { title: "Gamma" } };
+  expect(await sends.send(() => ({ action }))).toMatchObject({ ok: true });
+  expect(titles()).toEqual(["Gamma"]);
+});
+
+test("a write nobody answered twice goes again under its own ID, and never takes the page back in time (B62)", async () => {
   const { d, desk, sends, shown } = page();
   const id = d.propose({ title: "Keep time" }, "Asked for");
   sends.see(d.p);
   const proposal = d.p.revision;
   const action: WorkInput = { type: "settle", id, proposal, outcome: "accept", read: proposal };
-  d.lost = 1;
+  d.lost = 2;
   desk.reads = false;
   const lost = await sends.send(() => ({ action }));
   expect(lost).toMatchObject({ ok: false, unsure: d.requests[0] });
@@ -127,38 +151,97 @@ test("a write nobody answered goes again under its own ID, and never takes the p
   d.propose({ title: "Fold flat" }, "Asked for");
   desk.reads = true;
   expect(await sends.send(() => ({ action }))).toMatchObject({ ok: true });
-  expect(d.requests).toEqual([d.requests[0], d.requests[0]]);
+  expect(new Set(d.requests)).toEqual(new Set([d.requests[0]]));
   expect(shown.at(-1)).toBe(d.p.revision);
 });
 
-test("a new requirement whose answer got lost is made once, whatever is changed before it goes again (B62)", async () => {
-  for (const [saved, reads] of [
-    [true, true],
-    [true, false],
-    [false, true],
-  ] as const) {
-    const { d, desk, sends, titles } = page();
-    if (saved) d.lost = 1;
-    else {
-      const work = d.work.bind(d);
-      let answers = 0;
-      d.work = (input) => (answers++ ? work(input) : { ok: false, reason: "storage" });
+test("the same answer given again later is a new one, once the page knows more (B62)", async () => {
+  for (const seen of [true, false]) {
+    const { d, desk, sends, state, titles } = page();
+    const id = d.need("Stay in tune");
+    sends.see(d.p);
+    const say = (action: WorkInput) => sends.send(() => ({ action }));
+    const rename = (title: string) => say({ type: "requirement", id, fields: { title } });
+    const move = (to: "accepted" | "deferred") => say({ type: "requirement", id, state: to });
+    for (const [first, back, now] of [
+      [() => rename("Alpha"), () => rename("Beta"), () => titles()[0]],
+      [() => move("deferred"), () => move("accepted"), () => state(id)],
+    ] as const) {
+      d.lost = 2;
+      desk.reads = false;
+      expect(await first()).toMatchObject({ ok: false });
+      const wanted = now();
+      desk.reads = true;
+      // The owner takes it back here, or in another window that this page then hears from.
+      if (seen) expect(await back()).toMatchObject({ ok: true });
+      else {
+        d.rewrite(id, { title: "Beta" });
+        if (wanted === "deferred") d.set(id, "accepted", 1);
+        sends.see(d.p);
+      }
+      expect(now()).not.toBe(wanted);
+      expect(await first()).toMatchObject({ ok: true });
+      expect(now()).toBe(wanted);
     }
+  }
+});
+
+test("what is there now tells whether a new one was saved, when no answer does (B62)", async () => {
+  const { d, sends, titles } = page();
+  const own = d.need("Stay in tune");
+  sends.see(d.p);
+  d.lost = 2;
+  const write = (p: Project) => formWrite(p, { draft: { ...draftOf(), title: "Fold flat" } });
+  const sent = await sends.send(write);
+  expect(sent).toMatchObject({ ok: true, requestId: d.requests[0] });
+  expect(titles()).toEqual(["Stay in tune", "Fold flat"]);
+  // New work, and the text of one that is there, are found the same way.
+  d.lost = 2;
+  const fields = { kind: "Issue" as const, title: "Tune the filter" };
+  const linked = await sends.send(() => ({ action: { type: "create", fields, cites: [own] } }));
+  expect(linked).toMatchObject({ ok: true });
+  d.lost = 2;
+  const typed = { ...draftOf(requirements(d.p).get(own)?.record), title: "Hold the pitch" };
+  expect(await sends.send((p) => formWrite(p, { draft: typed, of: own }))).toMatchObject({
+    ok: true,
+  });
+  expect(titles()).toEqual(["Hold the pitch", "Fold flat"]);
+});
+
+test("a new requirement nobody could say was saved is made once, and no other text overwrites it (B62)", async () => {
+  for (const saved of [true, false]) {
+    const { d, desk, sends, titles } = page();
+    if (saved) d.lost = 2;
+    else d.down = 2;
     let title = "Fit in a pocket";
     let tried: string | undefined;
     const write = (p: Project) => formWrite(p, { draft: { ...draftOf(), title }, tried });
-    desk.reads = reads;
+    desk.reads = false;
     const lost = await sends.send(write);
     tried = lost.ok ? undefined : lost.unsure;
-    expect(tried).toBeTruthy();
+    if (!tried) throw Error("It was saved");
     desk.reads = true;
-    title = "Fit in a coat pocket";
-    expect(await sends.send(write)).toMatchObject({ ok: true });
-    expect(titles()).toEqual(["Fit in a coat pocket"]);
+    title = "Survive a drop";
+    // Nobody hears of this one either, and what is there isn't what it says.
+    d.down = 2;
+    expect(await sends.send(write)).toMatchObject({ ok: false, unsure: tried });
+    const next = await sends.send(write);
+    // Not saved then, it goes by the ID it had. Saved, it stays as it is and the owner is told.
+    expect(next.ok).toBe(!saved);
+    expect(titles()).toEqual([saved ? "Fit in a pocket" : "Survive a drop"]);
     expect([...requirements(d.p).keys()]).toEqual([tried]);
-    // Saved again as it is, there is nothing left to send.
-    const { length } = d.sent;
+    // However often it is sent, and though the page has seen the one that is there.
+    expect((await sends.send(write)).ok).toBe(!saved);
+    expect(titles()).toHaveLength(1);
+    const draft = { ...draftOf(), title };
+    expect(savedAfterAll(d.p, tried, draft)).toMatchObject({ same: !saved });
+    if (saved)
+      expect(savedAfterAll(d.p, tried, draft)?.text).toBe(
+        "SY-R1 “Fit in a pocket” was saved after all. Saving this adds another one.",
+      );
+    tried = undefined;
     expect(await sends.send(write)).toMatchObject({ ok: true });
-    expect(d.sent).toHaveLength(length);
+    expect(titles().at(-1)).toBe("Survive a drop");
+    expect(titles()).toHaveLength(2);
   }
 });

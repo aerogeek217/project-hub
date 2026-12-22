@@ -10,6 +10,7 @@ import {
   picturesIn,
   sentBy,
 } from "../../packages/core/checks";
+import { splitWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
 import { listed, type Request } from "../../packages/core/requests";
 import { type RequirementView, requirementKey } from "../../packages/core/requirements";
@@ -208,6 +209,8 @@ export function WholeCheck({
   });
   /** Ticks that no longer said what they had were taken out. It stays said while they go on. */
   const [cleared, setCleared] = useState(draft.cleared);
+  /** What went to another check when this one split, said in the same way. */
+  const [went, setWent] = useState(draft.went);
   const live = useMemo(() => checkNow(project, read), [project, read]);
   const same = sameRead(readOf(project, live), read);
   // What the owner reads is the newest copy while that shows the same, and stays the last such one after.
@@ -223,6 +226,19 @@ export function WholeCheck({
   }, [project, before, moved, read]);
   const update = (patch: Partial<Draft>) => change({ ...patch, about: read });
   const { under, give, alert } = useGive(project, shown.check);
+  // Words that go out with an answer on one of its pieces aren't taken from there. Once the owner
+  // takes that back they are free again.
+  const { list } = answers;
+  const about = aboutOf(shown.check);
+  const ahead = answers.before(about);
+  const awaited = useRef<string>(undefined);
+  useEffect(() => {
+    const had = awaited.current;
+    awaited.current = ahead && ahead.request !== about.request ? ahead.id : undefined;
+    if (!had || ahead || list.some((e) => e.id === had)) return;
+    const taken = takeUp(shown.check);
+    if (taken.cleared) setCleared(taken.cleared);
+  });
   const [to, goTo] = useState<Place>();
   useEffect(() => {
     if (!to) return;
@@ -321,7 +337,9 @@ export function WholeCheck({
     show({ check: live, read: readOf(project, live) });
     still.current = { check: live, project };
     // What they wrote goes along, and what they ticked while it still says the same.
-    setCleared(takeUp(live).cleared);
+    const taken = takeUp(live);
+    setCleared(taken.cleared);
+    setWent(taken.went);
     looked?.(live);
     goTo("moved");
   }
@@ -362,7 +380,7 @@ export function WholeCheck({
           />
         </>
       )}
-      {(since.length > 0 || cleared) && (
+      {(since.length > 0 || cleared || went) && (
         <section className="whole-changed" aria-label="Changed since you read it">
           <h3 tabIndex={-1} data-place="moved">
             Changed since you read it
@@ -373,6 +391,11 @@ export function WholeCheck({
               {cleared === "all" ? "What you ticked" : "Some of what you ticked"} is cleared, since
               it was about something that changed.
               {(draft.wrong || draft.followUps) && " What you wrote is kept."}
+            </p>
+          )}
+          {went && (
+            <p>
+              <Said text={splitWords(project, went)} />
             </p>
           )}
         </section>
@@ -405,7 +428,7 @@ export function WholeCheck({
       <Earlier project={then} check={current} />
       <Bugs
         project={project}
-        bugs={wholeBugs(project, current)}
+        bugs={wholeBugs(then, current)}
         draft={draft}
         update={update}
         failing={fails}

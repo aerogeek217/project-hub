@@ -15,8 +15,12 @@ const later = 1;
  * so a test sees what Hub would do and not what the test expects of it.
  */
 export class RequirementDesk extends RequestDesk {
-  /** How many of the next writes are saved without the page hearing of it. */
+  /** How many of the next answers get lost, each to a write that was saved now or before. */
   lost = 0;
+  /** How many of the next writes never get there. */
+  down = 0;
+  /** While it is true, the page can't read what is stored. */
+  unread = false;
   /** While it is there, the page hears what became of a write only once this is done. */
   slow?: Promise<void>;
   /** Every write the page sent, refused ones included. */
@@ -28,6 +32,16 @@ export class RequirementDesk extends RequestDesk {
 
   /** What the desktop answers to a write of the owner's. */
   work(input: unknown): WorkResult {
+    if (this.down > 0) {
+      this.down--;
+      return { ok: false, reason: "storage" };
+    }
+    const result = this.answer(input);
+    if (!result.ok || this.lost <= 0) return result;
+    this.lost--;
+    return { ok: false, reason: "storage" };
+  }
+  private answer(input: unknown): WorkResult {
     const cmd = workCommand.parse(input);
     this.sent.push(cmd.action);
     this.requests.push(cmd.requestId);
@@ -42,10 +56,6 @@ export class RequirementDesk extends RequestDesk {
     try {
       this.act(cmd.action, later, undefined, cmd.requestId);
       this.made.set(cmd.requestId, { action: cmd.action, project: this.p });
-      if (this.lost > 0) {
-        this.lost--;
-        return { ok: false, reason: "storage" };
-      }
       return { ok: true, project: this.p };
     } catch (e) {
       if (e instanceof Conflict) return { ok: false, reason: "conflict" };

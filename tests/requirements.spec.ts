@@ -56,7 +56,10 @@ async function desk() {
 async function open(page: Page, d: RequirementDesk, width = 1280) {
   const { defaults } = await import("../packages/contracts/preferences");
   await page.clock.install({ time: at });
-  await page.exposeFunction("hubProjects", () => [d.p]);
+  await page.exposeFunction("hubProjects", () => {
+    if (d.unread) throw Error("Nothing answers");
+    return [d.p];
+  });
   await page.exposeFunction("hubWork", async (cmd: unknown) => {
     const result = d.work(cmd);
     await d.slow;
@@ -663,29 +666,155 @@ test("an agent's write takes nothing away from what the owner is typing (B62)", 
   await expect(box(fresh, "Title")).toHaveValue("");
 });
 
-test("a save whose answer got lost can be sent again, and is made once (B62)", async ({ page }) => {
+test("a save whose answer got lost is looked up, and the next one never overwrites it (B62)", async ({
+  page,
+}) => {
   const d = await desk();
   d.underWay();
-  d.lost = 1;
   await open(page, d);
-  await press(map(page), "Add requirement");
+  const add = () => press(map(page), "Add requirement");
   const fresh = form(page, "New requirement");
-  await box(fresh, "Title").fill("Fit in a coat pocket");
-  await press(fresh, "Save");
-  await expect(fresh.getByRole("alert")).toHaveText(
-    "Hub couldn't confirm that this was saved. Try again.",
-  );
-  await expect(box(fresh, "Title")).toHaveValue("Fit in a coat pocket");
-  // It was saved, and what the owner changes before they try again goes to that one.
-  await box(fresh, "Title").fill("Fit in a pocket");
+  const title = box(fresh, "Title");
+  const lost = "Hub couldn't confirm that this was saved. Try again.";
+  d.lost = 1;
+  await add();
+  await title.fill("Fit in a pocket");
   await press(fresh, "Save");
   await expect(heading(panel(page, "SY-R7"))).toBeFocused();
-  await expect(heading(panel(page, "SY-R7"))).toContainText("Fit in a pocket");
-  await expect(map(page).locator(".req-chip", { hasText: "Fit in a" })).toHaveCount(1);
-  expect(d.sent).toEqual([
-    { type: "requirement", fields: { title: "Fit in a coat pocket" } },
-    { type: "requirement", id: d.requests[0], fields: { title: "Fit in a pocket" } },
-  ]);
+  expect(new Set(d.requests).size).toBe(1);
+  await add();
+  await expect(title).toHaveValue("");
+
+  // Nobody can say it, so the form does for as long as it holds the text.
+  d.down = 2;
+  await title.fill("Survive a drop");
+  await press(fresh, "Save");
+  await expect(fresh.getByRole("alert")).toHaveText(lost);
+  await chip(page, "SY-R1").click();
+  await expect(heading(panel(page, "SY-R1"))).toBeFocused();
+  await add();
+  await expect(title).toHaveValue("Survive a drop");
+  await expect(fresh.getByRole("alert")).toHaveText(lost);
+  await press(fresh, "Save");
+  await expect(heading(panel(page, "SY-R8"))).toContainText("Survive a drop");
+
+  // One that was saved unheard stays as it is, whatever is typed over it.
+  d.lost = 2;
+  d.unread = true;
+  await add();
+  await title.fill("Glow at night");
+  await press(fresh, "Save");
+  await expect(fresh.getByRole("alert")).toHaveText(lost);
+  d.unread = false;
+  await title.fill("Float");
+  await press(fresh, "Save");
+  await expect(fresh.getByRole("alert")).toHaveText(
+    "SY-R9 “Glow at night” was saved after all. Saving this adds another one.",
+  );
+  await shot(page, "saved-after-all");
+  await press(fresh, "Save");
+  await expect(heading(panel(page, "SY-R10"))).toContainText("Float");
+  await expect(chip(page, "SY-R9")).toContainText("Glow at night");
+  await expect(bar(page)).toHaveCount(0);
+});
+
+test("two failed saves about one requirement have a line each in the bar (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { tune } = d.underWay();
+  d.propose({ title: "Stay in tune all evening" }, "An hour is short.", tune);
+  await open(page, d);
+  const text = form(page, "Edit SY-R1");
+  const change = form(page, "Edit and accept the change to SY-R1");
+  const lines = bar(page).locator(".answer");
+  /** Saves a form while another window has written, and leaves before the answer. */
+  const fail = async (edit: Locator, title: string, statement: string, save: string) => {
+    await box(edit, "Title").fill(title);
+    d.rewrite(tune, { statement });
+    const answer = slowly(d);
+    await press(edit, save);
+    await expect(button(edit, "Saving…")).toBeVisible();
+    await chip(page, "SY-R4").click();
+    answer();
+  };
+  await chip(page, "SY-R1").click();
+  await press(panel(page, "SY-R1"), "Edit");
+  await fail(text, "My own text", "It holds its pitch.", "Save");
+  await expect(lines).toHaveCount(1);
+  await press(proposal(page, "SY-R1"), "Edit the change to SY-R1");
+  await fail(change, "My change", "It holds.", "Accept");
+  const said = /^SY-R1 Nothing was saved\. What you typed is kept\./;
+  await expect(lines).toHaveText([said, said]);
+  await press(lines.nth(1), "Open");
+  await expect(box(change, "Title")).toHaveValue("My change");
+  await expect(lines).toHaveCount(1);
+  await press(lines, "Open");
+  await expect(box(text, "Title")).toHaveValue("My own text");
+  await expect(bar(page)).toHaveCount(0);
+});
+
+test("an answer that fails once the owner is somewhere else is told in the bar (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.underWay();
+  d.propose({ title: "Fold flat" }, "It has to travel.");
+  await open(page, d);
+  const lost = "Hub couldn't confirm that this was saved.";
+  d.down = 2;
+  let answer = slowly(d);
+  await press(proposal(page, "SY-R7"), "Accept SY-R7");
+  await home(page).click();
+  await expect(view(page)).toHaveAccessibleName("Now");
+  answer();
+  await expect(bar(page).getByRole("alert")).toHaveText(`SY-R7 ${lost}Open`);
+  await press(bar(page), "Open");
+  const asked = panel(page, "SY-R7");
+  await expect(heading(asked)).toBeFocused();
+  await expect(asked.getByRole("alert")).toHaveText(`${lost} Try again.`);
+  await expect(bar(page)).toHaveCount(0);
+  await press(asked, "Accept");
+  await expect(asked.locator(".work-stage")).toContainText("Accepted");
+
+  // The panel's own answers too, when another requirement is in its place.
+  d.down = 2;
+  answer = slowly(d);
+  await press(asked, "Defer");
+  await chip(page, "SY-R1").click();
+  answer();
+  await expect(bar(page).getByRole("alert")).toHaveText(`SY-R7 ${lost}Open`);
+  await expect(heading(panel(page, "SY-R1"))).toBeFocused();
+});
+
+test("what the owner did to a change goes on once that is accepted in Triage (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { tune } = d.underWay();
+  const criteria = [{ n: 1 }, { n: 2 }, { n: 3 }, { text: "The cold changes nothing" }];
+  d.propose({ criteria }, "It has to work outside.", tune);
+  await open(page, d);
+  const change = proposal(page, "SY-R1");
+  await press(change, "Edit the change to SY-R1");
+  const accept = form(page, "Edit and accept the change to SY-R1");
+  await box(accept, "Title").fill("Hold the pitch");
+  await press(accept, "Take out new criterion");
+  await chip(page, "SY-R1").click();
+  await press(change, "Accept change to SY-R1");
+  await expect(change).toHaveCount(0);
+  await press(panel(page, "SY-R1"), "Edit");
+  const edit = form(page, "Edit SY-R1");
+  await expect(edit.getByRole("alert")).toHaveText(
+    "The change to SY-R1 was answered while you had it open. What you typed is kept. Criterion 4, which you took out here, is in SY-R1 now. It stays taken out in this form, so saving removes it.",
+  );
+  await shot(page, "took-out");
+  await press(edit, "Go on editing");
+  await expect(button(edit, "Undo: Criterion 4 taken out")).toBeVisible();
+  await expect(box(edit, "Title")).toHaveValue("Hold the pitch");
+  await press(edit, "Save");
+  await expect(heading(panel(page, "SY-R1"))).toContainText("Hold the pitch");
+  await expect(panel(page, "SY-R1").locator(".req-criteria li")).toHaveCount(3);
 });
 
 test("the owner leaves while a save is out, and stays where they went (B62)", async ({ page }) => {
@@ -766,7 +895,7 @@ test("a save refused after the owner has left is told in the bar, which opens it
   await press(map(page), "Add requirement");
   const fresh = form(page, "New requirement");
   await box(fresh, "Title").fill("Fit in a coat pocket");
-  d.lost = 1;
+  d.down = 2;
   answer = slowly(d);
   await press(fresh, "Save");
   await expect(button(fresh, "Saving…")).toBeVisible();
@@ -1025,6 +1154,30 @@ test("a note becomes a requirement and stays as it is (B62)", async ({ page }) =
   await expect(button(view(page), "Make a requirement from this note")).toBeFocused();
   await expect(view(page).getByRole("heading", { level: 2, name: "Battery life" })).toBeVisible();
   expect(JSON.stringify(notes())).toBe(before);
+});
+
+test("a held Enter saves one note's form and leaves the next to be read (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.issue("Paint the case");
+  d.note("Battery life", "It lasts a gig.");
+  d.note("Tuning", "It holds its pitch.");
+  await open(page, d);
+  await press(areas(page), "Make requirements from them");
+  const title = box(form(page, "New requirement"), "Title");
+  await expect(title).toBeFocused();
+  // Down again without an up is how a held key repeats.
+  await page.keyboard.down("Enter");
+  await expect(title).toHaveValue("Tuning");
+  await expect(title).toBeFocused();
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(title).toHaveValue("Tuning");
+  expect(d.sent).toHaveLength(1);
+  await page.keyboard.press("Enter");
+  await expect(heading(panel(page, "SY-R2"))).toContainText("Tuning");
 });
 
 test("an agent's words stay text, cut, and apart from Hub's own (B62)", async ({ page }) => {

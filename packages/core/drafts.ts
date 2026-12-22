@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
-import { carriedFrom, type Draft } from "./answers";
-import { type Check, checksOf } from "./checks";
-import { type Request, requests } from "./requests";
+import { carriedFrom, type Draft, type Went } from "./answers";
+import { type Check, checksOf, needName } from "./checks";
+import { listed, type Request, requests } from "./requests";
 import { requirements } from "./requirements";
 import { workspace } from "./work";
 
@@ -9,7 +9,8 @@ import { workspace } from "./work";
  * What the owner has typed or ticked and not sent yet (ADR 0044, B60, B62), in the window's
  * memory only. A draft goes where its work is asked: when requirements join or split, or a
  * piece becomes part of a whole, it moves there and leaves nothing behind that could turn up
- * later. A tick stays only while it says what it said when the owner made it.
+ * later. A tick stays only while it says what it said when the owner made it. What an answer
+ * on its way says stays where it is: it is sent, unless the owner takes that back.
  */
 
 /** Whether a draft holds nothing the owner would miss. */
@@ -47,11 +48,13 @@ function together(all: readonly Draft[]): Draft {
   );
   const form = all.find((d) => d.form === "fail")?.form ?? all.find((d) => d.form)?.form;
   const bug = all.find((d) => d.bug?.trim())?.bug;
+  const went = all.find((d) => d.went)?.went;
   const read = all.flatMap((d) => d.about ?? []);
   return {
     ...(form ? { form } : {}),
     ...(unmet.length ? { unmet } : {}),
     ...(leave.length ? { leave } : {}),
+    ...(went && !wrong && !bug && !followUps ? { went } : {}),
     ...(wrong ? { wrong } : {}),
     ...(bug ? { bug } : {}),
     ...(followUps ? { followUps } : {}),
@@ -124,17 +127,49 @@ function fitted(p: Project, check: Check, draft: Draft): Draft {
 const spoken = [["wrong", "bug"], ["followUps"]] as const;
 const says = (d: Draft, fields: readonly (typeof spoken)[number][number][]) =>
   fields.some((field) => d[field]?.trim());
+const worded = (d: Draft) => says(d, spoken.flat());
+
+/** Where what the owner ticked and wrote went when their check split: "What you wrote went with PS-R1." */
+export function splitWords(p: Project, { ticks, words }: Went): string {
+  const known = requirements(p);
+  const name = (ids: readonly string[]) =>
+    listed(
+      ids.flatMap((id) => {
+        const view = known.get(id);
+        return view ? [needName(p, view)] : [];
+      }),
+    );
+  if (ticks?.all && words && ticks.to.join() === words)
+    return `What you ticked and wrote went with ${name([words])}.`;
+  return [
+    ...(ticks
+      ? [`${ticks.all ? "What" : "Some of what"} you ticked went with ${name(ticks.to)}.`]
+      : []),
+    ...(words ? [`What you wrote went with ${name([words])}.`] : []),
+  ].join(" ");
+}
 
 export class Drafts {
   private kept = new Map<string, Draft>();
+  /**
+   * `sent` says whether an answer about a request or a requirement is on its way. `taken` hears of
+   * each one whose words went elsewhere, so that a refused answer isn't sent again besides.
+   */
+  constructor(
+    private sent: (id: string) => boolean = () => false,
+    private taken: (id: string) => void = () => {},
+  ) {}
 
   /** What is kept under an ID, without taking anything over. */
   peek(id: string) {
     return this.kept.get(id);
   }
   keep(id: string, draft: Draft) {
-    const { cleared: _said, ...rest } = draft;
+    const { cleared: _said, went, ...rest } = draft;
     if (blank(rest)) this.kept.delete(id);
+    // Where the words went is told for as long as there are no others here.
+    else if (went?.words && !worded(rest))
+      this.kept.set(id, { ...rest, went: { words: went.words } });
     else this.kept.set(id, rest);
   }
   /** What is saved is no draft any more. */
@@ -153,6 +188,7 @@ export class Drafts {
     const [r] = check.requests;
     if (check.requirements.length) return this.ofWhole(p, check);
     if (!r) return {};
+    if (this.sent(r.id)) return this.kept.get(r.id) ?? {};
     const before = carriedFrom(p, r, (id) => this.kept.has(id));
     if (before && !this.kept.has(r.id)) this.move(before, r.id);
     // While its requirement is asked whole, what was written for that stays there.
@@ -165,58 +201,123 @@ export class Drafts {
 
   private ofWhole(p: Project, check: Check): Draft {
     const key = draftKey(check);
+    // While it is being answered nothing goes in or out, so Undo gives back what was there.
+    if (this.sent(key)) return fitted(p, check, this.kept.get(key) ?? {});
     const asked = new Set(check.requirements.map((view) => view.record.id));
-    const others = new Set(
+    /** The other requirements the owner can answer now, each with what its check goes by. */
+    const elsewhere = new Map(
       checksOf(p).flatMap((one) =>
-        one.requirements.flatMap(({ record: { id } }) => (asked.has(id) ? [] : [id])),
+        one.requirements.flatMap(({ record: { id } }) =>
+          asked.has(id) || this.sent(draftKey(one)) ? [] : [[id, draftKey(one)] as const],
+        ),
       ),
     );
-    /** What a draft that split belongs to: what is ticked in it, not whichever half is opened first. */
-    const elsewhere = ({ unmet = [] }: Draft) => {
-      const ticked = unmet.map(needOf);
-      return ticked.some((one) => asked.has(one))
-        ? undefined
-        : ticked.find((one) => others.has(one));
-    };
-    const mine = this.kept.get(key);
-    const to = mine && elsewhere(mine);
-    if (to) {
-      const there = this.kept.get(to);
-      this.kept.delete(key);
-      this.kept.set(to, together(there ? [there, mine] : [mine]));
-    }
+    const mine = (id: string, { about }: Draft) =>
+      !this.sent(id) && (asked.has(id) || !!about?.requirements.some((one) => asked.has(one.id)));
+    const gone = this.part(check, elsewhere, mine);
+    // One that is ticked only for what is asked elsewhere belongs there.
     const found = [...this.kept].filter(
-      ([id, draft]) =>
-        (asked.has(id) || draft.about?.requirements.some((one) => asked.has(one.id))) &&
-        !elsewhere(draft),
+      ([id, draft]) => mine(id, draft) && !draft.unmet?.some((tick) => elsewhere.has(needOf(tick))),
     );
     if (found.some(([id]) => id !== key)) {
       this.drop(found.map(([id]) => id));
       this.kept.set(key, together(found.map(([, draft]) => draft)));
+      for (const [id] of found) if (id !== key) this.taken(id);
     }
     this.borrow(
       key,
       check.requests.flatMap((r) => {
         const before = carriedFrom(p, r, (id) => this.kept.has(id));
-        return [...(before ? [before] : []), r.id];
+        return [...(before ? [before] : []), ...(this.sent(r.id) ? [] : [r.id])];
       }),
     );
-    const draft = fitted(p, check, this.kept.get(key) ?? {});
+    const { went: told, ...draft } = fitted(p, check, this.kept.get(key) ?? {});
     // From now on it is about this check, so another half of what it was about can't take it away.
     const { about } = draft;
     const here = about?.requirements.filter((one) => asked.has(one.id)) ?? [];
-    this.keep(key, about ? { ...draft, about: { ...about, requirements: here } } : draft);
-    return draft;
+    const at = worded(draft) ? undefined : told?.words;
+    const words: Went = at && !asked.has(at) ? { words: at } : {};
+    this.keep(key, {
+      ...draft,
+      ...(about ? { about: { ...about, requirements: here } } : {}),
+      went: words,
+    });
+    const went = { ...words, ...gone };
+    return Object.keys(went).length ? { ...draft, went } : draft;
   }
 
-  /** Where the words about a piece may be when it was asked in a check of whole requirements. */
+  /**
+   * Parts each draft about these requirements that has ticks on ones another check asks about
+   * now, by `elsewhere`. A tick goes where its requirement is asked. What the owner wrote stays
+   * whole and in one place, or it would come back once it was sent: here when something they
+   * ticked is asked here, and else with the first that is asked. Says what this check lost.
+   */
+  private part(
+    check: Check,
+    elsewhere: ReadonlyMap<string, string>,
+    mine: (id: string, draft: Draft) => boolean,
+  ): Went {
+    const key = draftKey(check);
+    const asked = (id: string) => check.requirements.some((view) => view.record.id === id);
+    const to = new Set<string>();
+    let all = true;
+    let words: string | undefined;
+    for (const [id, draft] of [...this.kept]) {
+      const { unmet = [], about } = draft;
+      const away = unmet.filter((tick) => elsewhere.has(needOf(tick)));
+      const [first] = away;
+      const here = unmet.some((tick) => asked(needOf(tick)));
+      if (!first || !mine(id, draft) || (!here && !asked(id))) continue;
+      const home = here ? key : (elsewhere.get(needOf(first)) ?? key);
+      const parts = new Map([[home, unmet.filter((tick) => !away.includes(tick))]]);
+      for (const tick of away) {
+        const at = elsewhere.get(needOf(tick)) ?? key;
+        parts.set(at, [...(parts.get(at) ?? []), tick]);
+      }
+      this.kept.delete(id);
+      this.taken(id);
+      for (const [at, ticks] of parts) {
+        const { wrong: _note, bug: _title, followUps: _ups, ...wordless } = draft;
+        const one: Draft = {
+          ...(at === home ? draft : wordless),
+          ...(at !== home && worded(draft) ? { went: { words: home } } : {}),
+          unmet: ticks,
+          ...(about && at !== key
+            ? {
+                about: {
+                  ...about,
+                  requirements: about.requirements.filter((r) => elsewhere.get(r.id) === at),
+                },
+              }
+            : {}),
+        };
+        const there = this.kept.get(at);
+        this.kept.set(at, there ? together([there, one]) : one);
+      }
+      if (!asked(id)) continue;
+      for (const tick of away) to.add(needOf(tick));
+      if (here) all = false;
+      else if (worded(draft)) words = home;
+    }
+    return { ...(to.size ? { ticks: { all, to: [...to] } } : {}), ...(words ? { words } : {}) };
+  }
+
+  /**
+   * Where the words about a piece may be when it was asked in a check of whole requirements. One
+   * that is still asked whole keeps its own, also when this piece isn't part of it any more.
+   */
   private wholesOf(p: Project, r: Request): string[] {
     const serves = [...requirements(p).values()].flatMap((view) =>
       view.work.includes(r.on) ? [view.record.id] : [],
     );
-    return [...this.kept].flatMap(([id, { about }]) =>
-      serves.includes(id) || about?.requests.includes(r.id) ? [id] : [],
+    const asked = new Set(
+      checksOf(p).flatMap((one) => one.requirements.map((view) => view.record.id)),
     );
+    return [...this.kept].flatMap(([id, { about }]) => {
+      const whole = [id, ...(about?.requirements.map((one) => one.id) ?? [])];
+      if (this.sent(id) || whole.some((one) => asked.has(one))) return [];
+      return serves.includes(id) || about?.requests.includes(r.id) ? [id] : [];
+    });
   }
   private move(from: string, to: string) {
     const draft = this.kept.get(from);
@@ -241,6 +342,7 @@ export class Drafts {
         const left = { ...this.kept.get(id) };
         for (const field of fields) delete left[field];
         this.keep(id, left);
+        this.taken(id);
       }
     }
   }

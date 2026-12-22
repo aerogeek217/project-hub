@@ -92,7 +92,14 @@ export function useAnswerDesk() {
 export function useAnswers(app: AnswersApp): AnswersApi {
   const latest = useRef(app);
   latest.current = app;
-  const [drafts] = useState(() => new Drafts());
+  const [drafts] = useState(
+    () =>
+      new Drafts(
+        (id) => outbox.before({ request: id }) !== undefined,
+        // Heard while a pane is being drawn, which is no time to change the bar.
+        (id) => queueMicrotask(() => outbox.edited(id)),
+      ),
+  );
   const listeners = useRef(new Set<() => void>());
   const [outbox] = useState(
     () =>

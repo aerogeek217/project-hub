@@ -34,6 +34,7 @@ import {
   requirementRows,
   standing,
   stateMoved,
+  tookOut,
   touched,
   unsavedWords,
   waitingProposals,
@@ -785,6 +786,71 @@ describe("the form", () => {
     const next = rebased(typed, was, now);
     expect(next.criteria.map((c) => c.n)).toEqual([1, 2, 3, 4]);
     expect(formWrite(b.state.p, { draft: next, of: id, asked })).toBeUndefined();
+  });
+
+  test("a proposed criterion the owner took out or rewrote stays so once the change is accepted elsewhere", () => {
+    for (const how of ["out", "rewritten", "both", "kept"] as const) {
+      const { b, id } = read();
+      const list = [{ n: 1 }, { n: 2 }, { n: 3 }, { text: "On battery" }, { text: "In the cold" }];
+      b.propose({ criteria: list }, id);
+      const asked = b.view(id).proposal?.revision;
+      const was = reading(b.view(id), asked);
+      const opened = draftOf(was);
+      const typed = {
+        ...opened,
+        criteria: opened.criteria.map((c) => {
+          if (c.n) return c;
+          if (how === "both" || c.text === "On battery")
+            return how === "rewritten" ? { ...c, text: "On a flat battery" } : { ...c, out: true };
+          return c;
+        }) as RequirementDraft["criteria"],
+      };
+      b.settle(id, how === "kept" ? "keep" : "accept");
+      const now = reading(b.view(id), asked);
+      // The form says what became of what was taken out, and leaves it out all the same.
+      const is = (which: string) =>
+        `${which}, which you took out here, ${how === "both" ? "are" : "is"} in H33 now. `;
+      expect(tookOut("H33", typed, was, now)).toBe(
+        {
+          out: `${is("Criterion 4")}It stays taken out in this form, so saving removes it.`,
+          both: `${is("Criteria 4 and 5")}They stay taken out in this form, so saving removes them.`,
+          rewritten: undefined,
+          kept: undefined,
+        }[how],
+      );
+      const next = rebased(typed, was, now);
+      const write = formWrite(b.state.p, { draft: next, of: id, asked });
+      if (write) b.act(write.action);
+      expect(
+        b
+          .record(id)
+          .criteria.map((c) => `${c.n} ${c.text}`)
+          .slice(3),
+      ).toEqual(
+        {
+          out: ["5 In the cold"],
+          both: [],
+          rewritten: ["4 On a flat battery", "5 In the cold"],
+          // What was proposed and not taken out was the agent's, and the owner left it alone.
+          kept: [],
+        }[how],
+      );
+    }
+  });
+
+  test("a new requirement accepted elsewhere has the criteria the owner took out, and the form says so", () => {
+    const { b } = read();
+    const id = b.propose({ title: "Sync to a clock", criteria: texts("Starts", "Stops") });
+    const was = reading(b.view(id), b.view(id).proposal?.revision);
+    const draft = draftOf(was);
+    draft.criteria = draft.criteria.map((c) => (c.n === 2 ? { ...c, out: true } : c));
+    expect(tookOut("H34", draft, was, was)).toBeUndefined();
+    b.settle(id, "accept");
+    expect(tookOut("H34", draft, was, reading(b.view(id)))).toMatch(/^Criterion 2, which you/);
+    // Nothing is said of one the owner took out of their own text.
+    const own = reading(b.view(id));
+    b.change(id, { title: "Follow a clock" });
+    expect(tookOut("H34", draft, own, reading(b.view(id)))).toBeUndefined();
   });
 
   test("text stored with odd spaces or line ends is no change until the owner changes it", () => {

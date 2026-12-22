@@ -14,6 +14,12 @@ import type { Requirement } from "../../packages/contracts/requirements";
 import type { DocumentEntry, Item, WorkInput } from "../../packages/contracts/work";
 import { type Held, stageText } from "../../packages/core/project";
 import {
+  answering,
+  type FormFor,
+  type Kept,
+  RequirementForms,
+} from "../../packages/core/requirementForms";
+import {
   acceptedWords,
   asksSame,
   type CriterionDraft,
@@ -33,7 +39,6 @@ import {
   linkedRows,
   linkFinds,
   panelActions,
-  type Reading,
   type RequirementChip,
   type RequirementCounts,
   type RequirementDraft,
@@ -41,8 +46,10 @@ import {
   reading,
   rebased,
   refusedWords,
+  savedAfterAll,
   standing,
   stateMoved,
+  tookOut,
   touched,
   unsavedWords,
   type WaitingProposal,
@@ -55,14 +62,12 @@ import {
 } from "../../packages/core/requirements";
 import { facts } from "../../packages/core/rollup";
 import { Sends, type Sent } from "../../packages/core/sends";
-import { workspace } from "../../packages/core/work";
-import { useAnswerDesk } from "./Answers";
+import { type AnswersApi, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Avatar, firstClick } from "./Focus";
 import { ago } from "./Now";
 import { onlySpace, PlainText, saving } from "./Requests";
 import { Parts } from "./Said";
-import type { Page } from "./Shell";
 import { WholeCheck } from "./WholeCheck";
 import { messages } from "./Workspace";
 
@@ -90,9 +95,10 @@ export const spot = {
 const day = (at: string) =>
   new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 
+const unheard = "Hub couldn't confirm that this was saved. Try again.";
 /** Why a write was refused, in the page's words. */
 function refusal({ reason, why }: { reason: keyof typeof messages; why?: string }) {
-  if (reason === "storage") return "Hub couldn't confirm that this was saved. Try again.";
+  if (reason === "storage") return unheard;
   const conflict = "The project changed just now, so nothing was saved. Try again.";
   return refusedWords(why ?? "") || (reason === "conflict" ? conflict : messages[reason]);
 }
@@ -115,6 +121,26 @@ export function useSend(project: Project, update: (p: Project) => void): Sends {
   );
   sends.see(project);
   return sends;
+}
+
+/** Whether what asks is still on the page. What fails after that is said in the bar. */
+function useHere() {
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return here;
+}
+type Failed = Extract<Sent, { ok: false }>;
+/** Says in the bar that an answer about a requirement failed, once the owner is somewhere else. */
+function tellFailed(answers: AnswersApi, p: Project, view: RequirementView, sent: Failed) {
+  const { id } = view.record;
+  forms.missed.set(id, sent.text);
+  const words = unsavedWords(p, { view, title: "", typed: false, unsure: !!sent.unsure });
+  answers.tell({ ...words, projectId: p.id, item: id });
 }
 
 const rowsIn = (box: RefObject<HTMLElement | null>) => [
@@ -357,9 +383,19 @@ export function RequirementPanel({
   const heading = useRef<HTMLHeadingElement>(null);
   /** The latest check there was when the owner opened theirs, while that is open. */
   const [checking, setChecking] = useState<number>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => forms.missed.get(id) ?? "");
+  const here = useHere();
   useFocusKept(box, () => heading.current);
   useEffect(() => heading.current?.focus(), []);
+  // The bar has nothing left to say of what this panel says or shows.
+  const told = answers.notices.filter((n) => {
+    const to = n.projectId === project.id ? forms.place(project, n.item) : undefined;
+    return to?.requirement === id && !to.write;
+  });
+  useEffect(() => {
+    forms.missed.delete(id);
+    for (const one of told) answers.hush(one.id);
+  });
   const s = standing(project, view);
   const said = checkWords(project, view, day);
   const rows = useMemo(() => linkedRows(project, view, held), [project, view, held]);
@@ -390,6 +426,7 @@ export function RequirementPanel({
   const check = useMemo(() => ({ requests: [], requirements: [view], closes: [] }), [view]);
   async function act(action: WorkInput) {
     const sent = await send.send(() => ({ action }));
+    if (!sent.ok && !here.current) tellFailed(answers, project, view, sent);
     setError(sent.ok ? "" : sent.text);
     return sent.ok;
   }
@@ -802,6 +839,8 @@ export function Proposals({
   const box = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
   const [notice, setNotice] = useState<{ id: string; key: string; text: string; wait: boolean }>();
+  const answers = useAnswerDesk();
+  const here = useHere();
   useFocusKept(box, () => heading.current);
   const goTo = useGoTo(box, "data-triage");
   const shown = all
@@ -833,6 +872,17 @@ export function Proposals({
               said={(text, wait = false) =>
                 setNotice({ id: one.view.record.id, key: one.key, text, wait })
               }
+              failed={(sent) => {
+                const { id } = one.view.record;
+                if (!here.current) return tellFailed(answers, project, one.view, sent);
+                const now = requirements(sent.project).get(id)?.proposal;
+                if (now?.revision === one.view.proposal?.revision) return;
+                // Its row, which says why, goes with the proposal.
+                const text = sent.unsure
+                  ? `Hub couldn't confirm that your answer to ${one.key} was saved.`
+                  : `Your answer to ${one.key} wasn't saved. ${sent.text}`;
+                setNotice({ id, key: one.key, text, wait: false });
+              }}
             />
           ))}
         </ul>
@@ -860,6 +910,7 @@ function Proposal({
   send,
   edit,
   said,
+  failed,
 }: {
   project: Project;
   proposal: WaitingProposal;
@@ -867,6 +918,7 @@ function Proposal({
   send: Sends;
   edit: () => void;
   said: (text: string, wait?: boolean) => void;
+  failed: (sent: Failed) => void;
 }) {
   const [error, setError] = useState("");
   /** The proposal the owner ticked "only the wording" for. */
@@ -887,7 +939,10 @@ function Proposal({
         : {};
     const base = { type: "settle" as const, id, proposal: view.proposal?.revision ?? 1 };
     const sent = await send.send(() => ({ action: { ...base, outcome, ...more } }));
-    if (!sent.ok) return setError(sent.text);
+    if (!sent.ok) {
+      setError(sent.text);
+      return failed(sent);
+    }
     setError("");
     if (outcome === "drop") return said(`${key} dropped.`);
     if (outcome === "keep") return said(`${key} stays as it is.`);
@@ -985,65 +1040,29 @@ function Proposal({
   );
 }
 
-/** What the form is for: a new requirement, perhaps from a note, or one that is there. */
-export type FormFor =
-  | { view: RequirementView; change?: boolean }
-  | { view?: undefined; note?: DocumentEntry; capability?: string | null };
-type Kept = {
-  draft: RequirementDraft;
-  /** The form as it opened, to tell whether the owner has typed anything. */
-  fresh: RequirementDraft;
-  /** The text it opened on. */
-  base?: Reading;
-  /** The ID a new one went by when nobody heard whether it was saved: it may be there already. */
-  tried?: string;
-};
-/** What the owner has typed and not saved, by form: it outlives a look at another page. In memory only. */
-const drafts = new Map<string, Kept>();
-/** The saves nobody has answered yet, by form, for one the owner leaves and opens again. */
-const saves = new Map<string, Promise<Sent>>();
+/** What the owner has typed and not saved, on every project's page. */
+const forms = new RequirementForms();
 /** The forms on the page now. One that is there says itself what became of its save. */
 const onPage = new Set<string>();
-/** Why a save failed once the owner had left its form, until they open that again. */
-const missed = new Map<string, string>();
-/** The proposal that saving the form answers. */
-const answering = ({ view, change }: FormFor & { change?: boolean }) =>
-  view && (view.record.state === "proposed" || change) ? view.proposal?.revision : undefined;
-const formKey = (p: Pick<Project, "id">, form: FormFor) =>
-  form.view
-    ? `${p.id}:${form.view.record.id}:${answering(form) ?? "text"}`
-    : `${p.id}:new:${form.note?.id ?? ""}`;
-/** What the bar knows a form by: its requirement, else the note it starts from, else the project. */
-const formAbout = (p: Project, form: FormFor) =>
-  form.view ? form.view.record.id : (form.note?.id ?? p.id);
-/** Where the form is that the bar names, for a save that failed after the owner had left it. */
-export function formPlace(
-  p: Project,
-  about: string,
-): Pick<Extract<Page, { kind: "project" }>, "requirement" | "write"> | undefined {
-  if (about === p.id) return { write: {} };
-  const view = requirements(p).get(about);
-  if (!view) return workspace(p).documents.has(about) ? { write: { note: about } } : undefined;
-  const was = [...missed.keys()].find((at) => at.startsWith(`${p.id}:${about}:`));
-  if (view.record.pending && was === formKey(p, { view, change: true }))
-    return { requirement: about, write: { change: true } };
-  // What it was to answer has been answered since, so it goes on as a form for the text.
-  const at = formKey(p, { view });
-  const [kept, why] = [drafts.get(was ?? at), missed.get(was ?? at)];
-  if (was && was !== at && kept && why && !drafts.has(at)) {
-    drafts.delete(was);
-    missed.delete(was);
-    drafts.set(at, kept);
-    missed.set(at, why);
-  }
-  return { requirement: about, write: {} };
-}
+/** Where a line in the bar leads, for a write about a requirement that failed after the owner had left. */
+export const formPlace = (p: Project, about: string) => forms.place(p, about);
 /** Puts what the owner had typed for a new requirement in the area they now add one in. */
 export function addIn(p: Project, capability: string) {
-  const at = formKey(p, {});
-  const kept = drafts.get(at);
+  const at = forms.key(p, {});
+  const kept = forms.open(p, {});
   // One that is being saved goes as it was sent.
-  if (kept && !saves.has(at)) drafts.set(at, { ...kept, draft: { ...kept.draft, capability } });
+  if (kept && !forms.saves.has(at))
+    forms.drafts.set(at, { ...kept, draft: { ...kept.draft, capability } });
+}
+/** A held Enter saves once: it never answers the form or the button that comes next. */
+export function notHeld(e: {
+  key: string;
+  repeat: boolean;
+  target: EventTarget;
+  preventDefault: () => void;
+}) {
+  const typing = (e.target as HTMLElement).tagName === "TEXTAREA";
+  if (e.key === "Enter" && e.repeat && !typing) e.preventDefault();
 }
 
 /** The form for a requirement: new, from a note, or with the owner's changes, those to a proposal included. */
@@ -1076,13 +1095,13 @@ export function RequirementForm({
   const answers = useAnswerDesk();
   const { view } = form;
   // What it was opened for. That can be answered in Triage while the form is open.
-  const [at] = useState(() => formKey(project, form));
+  const [at] = useState(() => forms.key(project, form));
   const [asked] = useState(() => answering(form));
   /** The text the form is about, as it reads now. */
   const base = view && reading(view, asked);
   const accepts = base?.answers !== undefined;
   const [kept, setKept] = useState<Kept>(() => {
-    const old = drafts.get(at);
+    const old = forms.open(project, form);
     if (old) return old;
     if (base) return { draft: draftOf(base), fresh: draftOf(base), base };
     const note = !form.view && form.note;
@@ -1095,9 +1114,10 @@ export function RequirementForm({
     return { draft: fresh, fresh };
   });
   const { draft } = kept;
-  const [error, setError] = useState(() => missed.get(at) ?? "");
+  // One nobody could say was saved warns for as long as nobody can: what is typed next goes to it.
+  const [error, setError] = useState(() => forms.missed.get(at) ?? (kept.tried ? unheard : ""));
   const [problem, setProblem] = useState<ReturnType<typeof draftProblem>>();
-  const [saving, setSaving] = useState(() => saves.get(at));
+  const [saving, setSaving] = useState(() => forms.saves.get(at));
   const box = useRef<HTMLFormElement>(null);
   const main = useRef<HTMLButtonElement>(null);
   const setToFocus = useGoTo(box, "data-field");
@@ -1105,21 +1125,20 @@ export function RequirementForm({
   useEffect(() => {
     // One whose save is still out opens closed, but for that button.
     const first = box.current?.querySelector<HTMLElement>("[data-initial-focus]");
-    (saves.has(at) ? main.current : first)?.focus();
+    (forms.saves.has(at) ? main.current : first)?.focus();
     onPage.add(at);
     return () => void onPage.delete(at);
   }, [at]);
   /** What the bar says of this form, which says it itself now. */
-  const about = formAbout(project, form);
-  const said = answers.notices.filter((n) => n.projectId === project.id && n.item === about);
+  const told = answers.notices.filter((n) => n.item === at || n.item === kept.was);
   useEffect(() => {
-    missed.delete(at);
-    for (const one of said) answers.hush(one.id);
+    forms.missed.delete(at);
+    for (const one of told) answers.hush(one.id);
   });
   function keep(next: Kept) {
     setKept(next);
-    if (touched(next.draft, next.fresh)) drafts.set(at, next);
-    else drafts.delete(at);
+    if (next.tried || touched(next.draft, next.fresh)) forms.drafts.set(at, next);
+    else forms.drafts.delete(at);
   }
   const set = (patch: Partial<RequirementDraft>) => {
     setProblem(undefined);
@@ -1131,6 +1150,7 @@ export function RequirementForm({
   /** What became of the requirement, or of the change the form was to accept. */
   const went = kept.base && base && !saving ? stateMoved(key, kept.base, base) : undefined;
   const typed = touched(draft, kept.fresh);
+  const took = went && kept.base && base && tookOut(key, draft, kept.base, base);
   // With nothing typed there is nothing to keep apart: the form reads as the text does now.
   if (base && moved.length > 0 && !typed && !went) {
     const fresh = draftOf(base);
@@ -1142,6 +1162,22 @@ export function RequirementForm({
     // Save had the focus and is gone. In a field, the owner goes on typing.
     if (isMoved && document.activeElement === document.body) setToFocus("moved");
   }, [isMoved]);
+  // The project has it now, though nobody heard so when it was saved. The form is done, unless it
+  // says something else by now: that is another requirement, and never changes this one unread.
+  const after =
+    !view && kept.tried && !saving ? savedAfterAll(project, kept.tried, draft) : undefined;
+  useEffect(() => {
+    if (!after) return;
+    if (after.same) {
+      forms.drafts.delete(at);
+      saved(after.view.record.id, `${requirementKey(project, after.view)} saved.`);
+      return;
+    }
+    const { tried: _tried, ...rest } = kept;
+    forms.drafts.set(at, rest);
+    setKept(rest);
+    setError(after.text);
+  });
   const capability = draft.capability;
   const others = capability && !epics.some((e) => e.id === capability) ? [capability] : [];
   const asks = view && base && asksSame(view, drafted(draft, base));
@@ -1165,23 +1201,23 @@ export function RequirementForm({
       const there = view && requirements(p).get(view.record.id);
       return !there || !kept.base || !hasMoved(p, kept.base, reading(there, asked));
     });
-    saves.set(at, sent);
+    forms.saves.set(at, sent);
     // The rest of the form is closed until the answer is there, so focus waits on the button.
     main.current?.focus({ preventScroll: true });
     setSaving(sent);
     void sent.then((done) => {
-      if (saves.get(at) === sent) saves.delete(at);
+      if (forms.saves.get(at) === sent) forms.saves.delete(at);
       if (done.ok) {
-        if (drafts.get(at) === kept) drafts.delete(at);
+        if (forms.drafts.get(at) === kept) forms.drafts.delete(at);
         return;
       }
-      // Kept even with nothing typed: what is written next goes to the same one.
-      if (done.unsure && !view) drafts.set(at, { ...kept, tried: done.unsure });
+      // Kept even with nothing typed, so it is never made twice.
+      if (done.unsure && !view) forms.drafts.set(at, { ...kept, tried: done.unsure });
       if (onPage.has(at)) return;
-      missed.set(at, done.text);
+      forms.missed.set(at, done.text);
       const unsure = !!done.unsure;
       const words = unsavedWords(project, { view, title: draft.title, typed, unsure });
-      answers.tell({ ...words, projectId: project.id, item: about });
+      answers.tell({ ...words, projectId: project.id, item: at });
     });
   }
   // Only the form that is open hears of its save: an owner who has gone elsewhere stays there.
@@ -1190,11 +1226,11 @@ export function RequirementForm({
     setSaving(undefined);
     if (!sent.ok) {
       setError(sent.text);
-      setKept(drafts.get(at) ?? kept);
+      setKept(forms.drafts.get(at) ?? kept);
       main.current?.scrollIntoView({ block: "nearest" });
       return;
     }
-    const made = view?.record.id ?? kept.tried ?? sent.requestId;
+    const made = view?.record.id ?? sent.requestId;
     const now = requirements(sent.project).get(made);
     saved(made, now ? `${requirementKey(sent.project, now)} saved.` : "");
   };
@@ -1224,6 +1260,7 @@ export function RequirementForm({
       aria-busy={!!saving}
       noValidate
       ref={box}
+      onKeyDown={notHeld}
       onSubmit={(e) => {
         e.preventDefault();
         save();
@@ -1256,6 +1293,7 @@ export function RequirementForm({
           <p role="alert">
             {went ?? `${key} changed while you had it open.`}
             {typed && " What you typed is kept."}
+            {took && ` ${took}`}
           </p>
           {moved.length > 0 && <Differences list={moved} sides={["Before", "Now"]} />}
           <button
@@ -1459,7 +1497,7 @@ export function RequirementForm({
           className="soft"
           inert={!!saving}
           onClick={() => {
-            drafts.delete(at);
+            forms.drafts.delete(at);
             cancel();
           }}
         >

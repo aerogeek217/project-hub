@@ -43,7 +43,18 @@ export type Read = {
     work?: readonly string[];
   }[];
   closes?: readonly string[] | undefined;
+  /** The other bugs it shows, by item: fixed, open for a Pass to close, or why they stay open. Only the page knows them. */
+  bugs?: Readonly<Record<string, string>>;
 };
+/** The bugs earlier checks of some pieces filed that no requirement here waits for, as the page shows them. */
+function bugsRead(p: Project, check: Check): Record<string, string> {
+  const { fixed, open, stays } = wholeBugs(p, check);
+  return Object.fromEntries([
+    ...fixed.map(({ id }) => [id, "fixed"]),
+    ...open.map(({ id }) => [id, "open"]),
+    ...stays.map(({ item, why }) => [item.id, why]),
+  ]);
+}
 export function readOf(p: Project, check: Check): Read {
   const { items } = workspace(p);
   const here = new Set([...check.requests.map((r) => r.on), ...check.closes]);
@@ -56,8 +67,11 @@ export function readOf(p: Project, check: Check): Read {
       work: view.work.filter((id) => here.has(id) || items.get(id)?.stage === "Done"),
     })),
     closes: check.closes,
+    bugs: bugsRead(p, check),
   };
 }
+const sameBugs = (a: Read["bugs"] = {}, b: Read["bugs"] = {}) =>
+  [...Object.keys(a), ...Object.keys(b)].every((id) => a[id] === b[id]);
 const sameIds = (a: readonly string[] = [], b: readonly string[] = []) =>
   a.length === b.length && a.every((id) => b.includes(id));
 const sameRecord = (a: Requirement | undefined, b: Requirement | undefined) =>
@@ -66,6 +80,7 @@ const sameRecord = (a: Requirement | undefined, b: Requirement | undefined) =>
 export const sameRead = (a: Read, b: Read) =>
   sameIds(a.requests, b.requests) &&
   sameIds(a.closes, b.closes) &&
+  sameBugs(a.bugs, b.bugs) &&
   a.requirements.length === b.requirements.length &&
   a.requirements.every((one) => {
     const other = b.requirements.find(({ id }) => id === one.id);
@@ -146,6 +161,18 @@ export function closable(p: Project, bugs: readonly string[], pieces: ReadonlySe
     const bug = items.get(id);
     return bug && bug.stage !== "Done" && !stuckBug(p, bug, pieces);
   });
+}
+/** The agent that last took an item out of Done, when it was one. */
+function reopener(p: Project, id: string) {
+  let done = false;
+  let by: string | undefined;
+  for (const { work, agent } of p.history) {
+    if (!work || !("item" in work) || work.item.id !== id) continue;
+    const now = work.item.stage === "Done";
+    if (done && !now) by = agent;
+    done = now;
+  }
+  return by;
 }
 /** The requirements among these that a piece of work was last linked to. */
 function lastFor(p: Project, item: string, ids: readonly string[]) {
@@ -254,6 +281,31 @@ export function changesSince(p: Project, read: Read): Change[] {
     }
     const why = stuckBug(p, bug, pieces);
     if (why) say(`${key} ${why}, so a Pass can't close it.`, "pass");
+  }
+  // A bug that none of these requirements waits for. A Pass closes the open ones as well, so one
+  // that is open again, or can be closed only now, has to be read before it.
+  const waiting = read.requests.flatMap((id) => {
+    const r = known.get(id);
+    return r && !r.resolution ? [r] : [];
+  });
+  const shown = read.bugs ?? {};
+  const bugs = read.bugs
+    ? bugsRead(p, { requests: waiting, requirements: [], closes: [...(read.closes ?? [])] })
+    : {};
+  for (const [id, is] of Object.entries(bugs)) {
+    const was = shown[id];
+    // One that is linked is said below, with what it is for.
+    if (was === is || going.some(({ view }) => view.work.includes(id))) continue;
+    const key = nameOf(p, id);
+    const bug = items.get(id);
+    if (is === "fixed") {
+      if (was) say(`${key} is closed already.`);
+    } else if (was === "fixed") {
+      const by = reopener(p, id);
+      say(by ? `${by} reopened ${key}.` : `${key} is open again.`, "pass");
+    } else if (is === "open") say(`A Pass closes ${key} as well now.`, "pass");
+    else if (bug)
+      say(`${key} ${stuckBug(p, bug, pieces) ?? "stays open"}, so a Pass can't close it.`);
   }
   for (const { view, work } of going) {
     const need = needName(p, view);

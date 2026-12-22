@@ -50,7 +50,11 @@ export type Draft = {
   about?: Read;
   /** Ticks that no longer said what they had were taken out as the check was opened: some, or all. Never kept. */
   cleared?: "some" | "all";
+  /** What went to other checks when the one it was about split. */
+  went?: Went;
 };
+/** The requirements whose ticks went along with them, and the first one of the check that has the words. */
+export type Went = { ticks?: { all: boolean; to: readonly string[] }; words?: string };
 
 /** Everything the inert-text rule of a request refuses, except a line break and a tab. */
 const hidden = /(?![\t\n])\p{Cc}|\p{Cf}|[\u{E0000}-\u{E007F}]/gu;

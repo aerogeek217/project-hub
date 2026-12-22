@@ -535,6 +535,45 @@ test("what the owner ticked goes along when the first requirement leaves the che
   ]);
 });
 
+test("a check that splits keeps each half's ticks, and says where the note went (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const [tune, quiet] = [
+    d.need("Stay in tune", { criteria: [{ text: "All day" }] }),
+    d.need("Quiet when idle", { criteria: [{ text: "No hum" }] }),
+  ];
+  const trim = d.piece("Trim it", [tune, quiet]);
+  d.send(trim, "Builder", -30);
+  d.send(d.piece("Shield it", [quiet]), "Third", -20);
+  await open(page, d);
+  await need(page, "Stay in tune").click();
+  await unmet(page, "All day").check();
+  await unmet(page, "No hum").check();
+  const note = pane(page).getByLabel("What went wrong");
+  await note.fill("Flat, and it hums");
+  await meanwhile(page, () => d.unlink(trim, quiet));
+  await expect(moved(page)).toHaveText("SY-1 no longer counts for SY-R2.");
+  await press(pane(page), "Show what changed");
+  await expect(changed(page)).toContainText("Some of what you ticked went with SY-R2.");
+  await expect(unmet(page, "All day")).toBeChecked();
+  await expect(note).toHaveValue("Flat, and it hums");
+  await rows(page).filter({ hasText: "Quiet when idle" }).click();
+  await expect(changed(page)).toContainText("What you wrote went with SY-R1.");
+  await expect(unmet(page, "No hum")).toBeChecked();
+  await expect(note).toHaveValue("");
+  expect(await strays(pane(page))).toEqual([]);
+  // Words of its own take the place of the line, which stays where it is until they are done here.
+  await note.fill("It hums");
+  await expect(changed(page)).toContainText("What you wrote went with SY-R1.");
+  await rows(page).filter({ hasText: "Stay in tune" }).click();
+  await expect(note).toHaveValue("Flat, and it hums");
+  await rows(page).filter({ hasText: "Quiet when idle" }).click();
+  await expect(note).toHaveValue("It hums");
+  await expect(pane(page)).not.toContainText("went with");
+  await expect(unmet(page, "No hum")).toBeChecked();
+});
+
 test("nothing fails that the owner didn't say, when what they ticked leaves the check (B62)", async ({
   page,
 }) => {
@@ -591,6 +630,33 @@ test("a whole answered right after one of its pieces waits for that, and says so
   expect(d.sent).toMatchObject([{ type: "close" }, { type: "verify", requests: checks.slice(1) }]);
 });
 
+test("what goes out with a piece isn't in its whole, until the owner takes it back (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.three();
+  await open(page, d);
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
+  await page.keyboard.press("Enter");
+  const inspector = view(page).locator(".inspector");
+  const ups = (scope: Locator) => scope.getByRole("textbox", { name: "Follow-ups, one per line" });
+  await press(inspector, "Pass with follow-ups…");
+  await ups(inspector).fill("Sand the edge");
+  await press(inspector, "Pass and add follow-up");
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await press(inspector, "Check it whole");
+  await press(pane(page), "Pass with follow-ups…");
+  await expect(ups(pane(page))).toHaveValue("");
+  // Taken back, it is theirs again, on the page they are on.
+  await press(bar(page), "Undo");
+  await expect(ups(pane(page))).toHaveValue("Sand the edge");
+  await press(pane(page), "Pass and add follow-up");
+  await wait(page);
+  await expect(bar(page)).toContainText("1 follow-up added.");
+  expect(d.sent).toMatchObject([{ type: "verify", followUps: [{ title: "Sand the edge" }] }]);
+});
+
 test("work that no longer counts for the requirement is said before the answer (B62)", async ({
   page,
 }) => {
@@ -626,6 +692,34 @@ test("a bug that is reopened under the owner's eyes leaves a way on (B62)", asyn
   await expect(button(pane(page), "Pass")).toBeDisabled();
   await press(pane(page), "Show what changed");
   await expect(pane(page).locator(".whole-moved")).toHaveCount(0);
+  await press(pane(page), "Pass");
+  await wait(page);
+  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  expect(d.sent).toMatchObject([{ type: "verify", closes: [bug] }]);
+});
+
+test("a bug the requirement doesn't wait for is said as well when it is opened again (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const tune = d.need("Stay in tune", { criteria: [{ text: "All day" }] });
+  const trim = d.piece("Trim it", [tune]);
+  const bug = d.fail(tune, d.send(trim, "Builder", -100), "It drifts", -90);
+  d.unlink(bug, tune, -85);
+  d.move(bug, "Done", -80);
+  d.send(trim, "Builder", -30);
+  await open(page, d);
+  await need(page, "Stay in tune").click();
+  const bugs = pane(page).getByRole("group", { name: "Bugs from your last check" });
+  await expect(bugs).toContainText("SY-2 It drifts · Fixed");
+  await meanwhile(page, () => d.move(bug, "Doing", 1));
+  // It stays as they read it, and a Pass waits until they have seen what it closes now.
+  await expect(moved(page)).toHaveText("SY-2 is open again.");
+  await expect(bugs).toContainText("SY-2 It drifts · Fixed");
+  await expect(button(pane(page), "Pass")).toBeDisabled();
+  await press(pane(page), "Show what changed");
+  await expect(changed(page)).toContainText("SY-2 is open again.");
+  await expect(bugs.getByRole("checkbox", { name: /^Close SY-2 too/ })).toBeChecked();
   await press(pane(page), "Pass");
   await wait(page);
   await expect(bar(page)).toContainText("SY-R1 is verified.");

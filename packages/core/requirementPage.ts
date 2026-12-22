@@ -432,6 +432,24 @@ export function reading(view: RequirementView, proposal?: number): Reading {
 const own = (n: number) => `c${n}`;
 const nameIn = (r: Reading, n: number) => r.added?.get(n) ?? own(n);
 
+const named = (r: Reading) => new Map(r.criteria.map((c) => [nameIn(r, c.n), c]));
+/**
+ * The criteria a change would have added that are stored since, because it was accepted
+ * somewhere else: each by the name it had, with the number it has now.
+ */
+function landed(was: Reading, now: Reading) {
+  const [before, after] = [named(was), named(now)];
+  const fresh = [...after].filter(([name]) => !before.has(name)).map(([, c]) => c);
+  const out = new Map<string, Requirement["criteria"][number]>();
+  for (const [name, { n, text }] of before) {
+    if (!was.added?.has(n) || after.has(name)) continue;
+    const at = fresh.findIndex((c) => c.text === text);
+    const [found] = at < 0 ? [] : fresh.splice(at, 1);
+    if (found) out.set(name, found);
+  }
+  return out;
+}
+
 export type Difference = {
   part: "title" | "statement" | "criterion" | "for" | "capability" | "ref";
   label: string;
@@ -474,18 +492,11 @@ export function compared(p: Project, now: Reading, next: Reading, clashes?: Clas
             ...(yours ? { yours: true as const } : {}),
           },
         ];
-  const named = (r: Reading) => new Map(r.criteria.map((c) => [nameIn(r, c.n), c]));
   const [was, is] = [named(now), named(next)];
-  const gone = [...was].filter(([name]) => !is.has(name));
-  const fresh = [...is].filter(([name]) => !was.has(name)).map(([, c]) => c);
   // One that was accepted meanwhile has its number now, and reads the same.
-  const taken = new Set<string>();
-  for (const [name, { n, text }] of gone) {
-    const at = now.added?.has(n) ? fresh.findIndex((c) => c.text === text) : -1;
-    if (at < 0) continue;
-    fresh.splice(at, 1);
-    taken.add(name);
-  }
+  const taken = landed(now, next);
+  const there = new Set(taken.values());
+  const fresh = [...is].filter(([name, c]) => !was.has(name) && !there.has(c)).map(([, c]) => c);
   const all = [
     ...differs("title", "Title", now.title, next.title, mine("title")),
     ...differs("statement", "What it has to do", now.statement, next.statement, mine("statement")),
@@ -789,14 +800,15 @@ export function formWrite(
     asked?: number | undefined;
     /** The note a new one is made from. */
     from?: string | undefined;
-    /** The ID a new one went by when nobody heard whether it was saved. */
+    /**
+     * The ID a new one went by when nobody heard whether it was saved. It goes by that again, so
+     * it is made once, and another text for one that was saved is refused.
+     */
     tried?: string | undefined;
   },
 ): Write | undefined {
   const { draft, of, asked, from, tried } = form;
-  const views = requirements(p);
-  // One that was saved after all is there by that ID, and what was changed since goes to it.
-  const view = views.get(of ?? tried ?? "");
+  const view = requirements(p).get(of ?? "");
   if (!view) {
     const note = from ? { from: { type: "document" as const, id: from } } : {};
     const action = { type: "requirement" as const, fields: { ...draftFields(draft) }, ...note };
@@ -816,6 +828,8 @@ export function formWrite(
  * The draft on a text that has moved since the form opened: what the owner
  * typed stays, and what they left alone reads as it does now. So the form shows
  * what saving it would store. New criteria come last, as they get the next numbers.
+ * A proposed one that was accepted meanwhile is the stored one now, with what the
+ * owner did to it here.
  */
 export function rebased(draft: RequirementDraft, was: Reading, now: Reading): RequirementDraft {
   const [old, next] = [draftOf(was), draftOf(now)];
@@ -825,6 +839,8 @@ export function rebased(draft: RequirementDraft, was: Reading, now: Reading): Re
   const there = new Set(next.criteria.map((c) => c.id));
   const mine = new Map(draft.criteria.map((c) => [c.id, c]));
   const typed = (c: CriterionDraft) => c.text !== before.get(c.id);
+  const taken = landed(was, now);
+  const names = new Map([...taken].map(([name, { n }]) => [own(n), name]));
   return {
     title: pick("title"),
     statement: pick("statement"),
@@ -833,16 +849,66 @@ export function rebased(draft: RequirementDraft, was: Reading, now: Reading): Re
     ref: pick("ref"),
     criteria: [
       ...next.criteria.flatMap((c): CriterionDraft[] => {
-        const one = before.has(c.id) ? mine.get(c.id) : c;
-        return one ? [typed(one) && before.has(c.id) ? one : { ...one, text: c.text }] : [];
+        const had = names.get(c.id) ?? c.id;
+        if (!before.has(had)) return [c];
+        const one = mine.get(had);
+        return one
+          ? [{ ...c, ...(one.out && { out: one.out }), ...(typed(one) && { text: one.text }) }]
+          : [];
       }),
       ...draft.criteria.flatMap((c): CriterionDraft[] => {
         if (!before.has(c.id)) return [c];
         // Taken out meanwhile: what the owner wrote in its place is a criterion of its own.
-        return !there.has(c.id) && typed(c) && !c.out ? [{ id: `${c.id}-kept`, text: c.text }] : [];
+        return !there.has(c.id) && !taken.has(c.id) && typed(c) && !c.out
+          ? [{ id: `${c.id}-kept`, text: c.text }]
+          : [];
       }),
     ],
     same: draft.same,
+  };
+}
+/**
+ * What became of the proposed criteria the owner took out in the form, once they accepted the
+ * proposal somewhere else: they are in the requirement, and only this form still leaves them out.
+ */
+export function tookOut(
+  key: string,
+  draft: RequirementDraft,
+  was: Reading,
+  now: Reading,
+): string | undefined {
+  if (was.answers === undefined || now.answers !== undefined || now.state !== "accepted") return;
+  const taken = new Set([...landed(was, now).values()].map((c) => c.n));
+  const out = rebased(draft, was, now).criteria.flatMap(({ n, out }) =>
+    out && n && (was.state === "proposed" || taken.has(n)) ? [String(n)] : [],
+  );
+  if (!out.length) return undefined;
+  const one = out.length === 1;
+  return `${one ? "Criterion" : "Criteria"} ${listed(out)}, which you took out here, ${one ? "is" : "are"} in ${key} now. ${one ? "It stays" : "They stay"} taken out in this form, so saving removes ${one ? "it" : "them"}.`;
+}
+/**
+ * A new requirement that turned out to be saved, though nobody heard so then. `same` says the
+ * form holds what was saved and no more.
+ */
+export function savedAfterAll(
+  p: Project,
+  tried: string,
+  draft: RequirementDraft,
+): { view: RequirementView; same: boolean; text: string } | undefined {
+  const view = requirements(p).get(tried);
+  const first = p.history.find(
+    ({ work }) => work?.type === "requirement" && work.requirement.id === tried,
+  )?.work;
+  if (!view || first?.type !== "requirement") return undefined;
+  const bare = (one: RequirementDraft) => {
+    const { title, statement, criteria, ref } = said(one);
+    const texts = criteria.map((c) => c.text);
+    return JSON.stringify([title, statement, texts, ref, one.for, one.capability]);
+  };
+  return {
+    view,
+    same: bare(draft) === bare(draftOf(first.requirement)),
+    text: `${requirementKey(p, view)} ${quoted(view.record.title, 60)} was saved after all. Saving this adds another one.`,
   };
 }
 /** Whether the draft holds anything the owner typed or chose. */
