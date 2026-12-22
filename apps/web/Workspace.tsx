@@ -184,9 +184,13 @@ export function Workspace({
     return (
       <div className={view === "Board" ? "columns" : "columns roadmap"}>
         {(view === "Board" ? prefs.stages : prefs.lanes).map(({ id, name, color }) => {
-          const cards = group.filter(
+          const all = group.filter(
             (item) => (view === "Board" ? (item.stageId ?? item.stage) : item.lane) === id,
           );
+          // What waits in triage or was merged, dropped or parked can still be found here, below
+          // the rest. It isn't work to do, so it isn't counted (B64, B88).
+          const cards = all.filter((item) => !awayWords(item));
+          const away = all.filter((item) => awayWords(item));
           return (
             <div className="lane" key={name}>
               <h3>
@@ -194,7 +198,7 @@ export function Workspace({
                 {name}
                 <span>{cards.length}</span>
               </h3>
-              {cards.map(ticket)}
+              {[...cards, ...away].map(ticket)}
             </div>
           );
         })}

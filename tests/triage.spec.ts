@@ -812,6 +812,14 @@ for (const width of [1280, 360])
     await button(pane(page), "Open SY-1").click();
     await expect(view(page).locator(".inspector [data-also]")).toHaveText(told);
     await expect(also(page).first().getByRole("region", { name: "Your pictures" })).toBeVisible();
+    const last = (await also(page).last().boundingBox()) as { y: number; height: number };
+    const stage = view(page).locator(".inspector label").filter({ hasText: "Move to stage" });
+    const below = (await stage.boundingBox()) as { y: number };
+    expect(below.y - last.y - last.height).toBeGreaterThanOrEqual(12);
+    // What was merged is no longer work to do, but it can still be found on the board.
+    const todo = view(page).locator(".lane").filter({ hasText: "To do" });
+    await expect(todo.locator("h3")).toHaveText("To do0");
+    await expect(todo.locator(".ticket")).toHaveCount(2);
     await fits(page, width);
     await shot(page, `also-panel-${width}`);
     expect(d.item(buzz).suggestion).toBe("dismissed");
