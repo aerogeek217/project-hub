@@ -56,6 +56,7 @@ import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
 import { chooseProfile, profileTitle } from "./profile";
+import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 
 const smoke = process.argv.includes("--smoke");
@@ -308,6 +309,42 @@ app
       authorize(event);
       return result;
     });
+    // Pull requests from GitHub (ADR 0044, B67). Renderer only, not a client method, so no
+    // agent makes Hub connect. It asks the owner once per project and reads only when the
+    // window asks. A smoke run has no permission, and fails if anything calls this request.
+    let contacted = false;
+    const pulls = pullsSource({
+      profile,
+      readOnly: smoke,
+      project: store.get,
+      request: smoke
+        ? async () => {
+            contacted = true;
+            throw Error("A smoke run reached for the network");
+          }
+        : fetch,
+    });
+    win.once("closed", () => pulls.stop());
+    win.webContents.on("render-process-gone", () => pulls.cancel());
+    ipcMain.handle("portfolio:pulls", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const result = await pulls.request(args[0], async (message, detail) => {
+        if (smoke) return false;
+        const answer = await dialog.showMessageBox(win, {
+          type: "question",
+          message,
+          detail,
+          buttons: ["Cancel", "Allow"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        authorize(event);
+        return answer.response === 1;
+      });
+      authorize(event);
+      return result;
+    });
 
     register("destinations", async (event, ...args) => {
       event.authorize();
@@ -452,7 +489,7 @@ app
       if (interacting) return { kind: "error", reason: "changed" };
       if (!polling) interacting = true;
       try {
-        return await discover(args[0], {
+        const result = await discover(args[0], {
           authorize: event.authorize,
           async choose() {
             if (smoke) return;
@@ -479,6 +516,9 @@ app
             });
           },
         });
+        // A repository unlinked or replaced ends its pull request permission at once (B67).
+        if (result.kind === "project") pulls.tidy();
+        return result;
       } finally {
         if (!polling) interacting = false;
       }
@@ -835,6 +875,28 @@ app
         const s=await window.portfolio.docs({type:"search",query:"readme",projectId:p.id})
         return s.type==="search"&&s.hits.length===0&&s.searched===1})()`,
       );
+      // Pull requests (B67): malformed requests, a repository or address of the page's own and
+      // unknown projects and items reject. With a repository linked and no permission, a check,
+      // a Refresh and a declined prompt all answer off. Nothing may call the request function.
+      const linkRepository = (repo?: string) => {
+        const p = list(store).projects[0];
+        if (!p) throw Error("Pull request smoke has no project");
+        const at = new Date().toISOString();
+        const remote = repo ? { repo, branch: "main", stars: 0, issues: 0, at } : null;
+        store.recordRemote(p.id, p.revision, remote);
+      };
+      linkRepository("demo/sample");
+      const pulled = await win.webContents.executeJavaScript(
+        `(async()=>{const p=(await window.portfolio.list()).projects[0]
+        const projectId=p.id,itemIds=[p.history[2].work.item.id]
+        const bad=[undefined,{type:"check"},{type:"read",projectId,itemIds},{type:"check",projectId,itemIds,repo:"demo/sample"},{type:"check",projectId,itemIds,url:"https://api.github.com"},{type:"check",projectId,itemIds:["PS-1"]},{type:"check",projectId,itemIds:[]},{type:"allow",projectId,repo:"demo/sample"},{type:"check",projectId:"missing",itemIds},{type:"check",projectId,itemIds:[crypto.randomUUID()]}]
+        for(const input of bad)if(await window.portfolio.pulls(input).then(()=>true,()=>false))return false
+        for(const input of [{type:"status",projectId,itemIds},{type:"allow",projectId},{type:"check",projectId,itemIds},{type:"check",projectId,itemIds,refresh:true},{type:"forget",projectId}]){
+          const r=await window.portfolio.pulls(input)
+          if(r.access!=="off"||r.repo!=="demo/sample"||r.rows.length||r.more)return false}
+        return true})()`,
+      );
+      linkRepository();
       // The Docs reader formats Markdown in a bundled worker: it must start under the
       // page's CSP in the sandboxed window and answer with tokens.
       const worker = readdirSync(join(__dirname, "web", "assets")).find((name) =>
@@ -1218,7 +1280,7 @@ app
       const left = await Promise.race([closed, wait(15000).then(() => ["the window open"])]);
       if (left[0] !== once) throw broke(`closing left ${left[0]}`);
       if (left[1] !== once) throw broke(`closing changed the first answer to ${left[1]}`);
-      app.exit(ok && documented && formats && checked ? 0 : 1);
+      app.exit(ok && documented && pulled && !contacted && formats && checked ? 0 : 1);
     }
   })
   .catch((error) => {

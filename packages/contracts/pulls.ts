@@ -149,13 +149,22 @@ export const savedPulls = z.strictObject({
   problem: pullProblem.optional(),
 });
 export type SavedPulls = z.infer<typeof savedPulls>;
-/** Projects the owner allowed, each for one repository, with what was last read. */
+/**
+ * One project's permission, with what was last read. It is for one repository,
+ * linked once: `link` is the project revision that linked it, so unlinking ends
+ * it for good, even when the same repository is linked again.
+ */
+export const pullsPermission = z.strictObject({
+  repo: repoName,
+  link: z.int().positive(),
+  allowedAt: time,
+  saved: savedPulls.optional(),
+});
+export type PullsPermission = z.infer<typeof pullsPermission>;
+/** The projects the owner allowed, by ID. */
 export const pullsFile = z.strictObject({
   version: z.literal(1),
-  projects: z.record(
-    projectId,
-    z.strictObject({ repo: repoName, allowedAt: time, saved: savedPulls.optional() }),
-  ),
+  projects: z.record(projectId, pullsPermission),
 });
 export type PullsFile = z.infer<typeof pullsFile>;
 

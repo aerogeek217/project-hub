@@ -153,7 +153,7 @@ Git status reads local file contents only after confirmation. GitHub refresh dis
 
 ## Pull requests
 
-Hub can show the pull requests that belong to a check or an issue, with their state and checks (ADR 0044, B67). It reads them from GitHub without signing in. This is being built in steps. The reader exists and nothing calls it yet. The permission, the saved file and the screens described here come with the next steps, and no request is sent before the permission exists.
+Hub can show the pull requests that belong to a check or an issue, with their state and checks (ADR 0044, B67). It reads them from GitHub without signing in. This is being built in steps. The reader, the permission and the saved file exist. No screen asks for them yet, so the owner can't give the permission and Hub sends nothing.
 
 Where Hub connects:
 
@@ -166,8 +166,9 @@ Where Hub connects:
 
 Permission:
 
-- Hub asks once per project, in a native prompt with cancel as the default. The prompt names the repository. After that it reads only when the owner opens a check or an issue, or presses Refresh. There is no timer, and no read at start or while the window is closed.
-- The permission ends when the owner turns it off, unlinks the repository or links another. Turning it off deletes what was read.
+- Hub asks once per project and linked repository, in a native prompt with cancel as the default. The prompt names the repository and says what GitHub learns. After that it reads only when the owner opens a check or an issue, or presses Refresh. There is no timer, and no read at start or while the window is closed.
+- The permission is for the link that stood when the owner said yes. It ends when the owner turns it off, unlinks the repository or links another, and linking the same one again needs a new yes. Ending it stops a read under way and deletes what was read. Hub looks at the permission and the link again before every request and before it keeps anything.
+- Refresh reads again at most every 10 seconds. After a failure Hub does not read that project again by itself for 5 minutes, and with fewer than 10 requests left it reads only on Refresh. While GitHub's limit is reached nothing is read for any project, Refresh included.
 - GitHub learns the repository's name, the pull request numbers and commit IDs asked for, the owner's internet address, the time, and that the program is Project Hub.
 
 What GitHub sends is untrusted. Titles, branch names, authors and check names can be written by strangers. Hub removes control, direction and other hidden or blank characters, keeps at most four marks on any character, cuts them to a set length and shows them as plain text, never as a link. It keeps the name of a check apart from its own words about it. A pull request's description is used to find the issues it names and is then dropped. Check output is never kept.
@@ -179,7 +180,7 @@ What a match means:
 - Passed means only that GitHub reported every check it listed as passed. Hub says it only when it has read all of them. A failed, cancelled, timed-out, unfinished or unread check never reads as passed, nor does a list that was cut off, a word Hub does not know, or an overall state that does not fit the list. Once a merged pull request's checks have all ended an hour or more after the merge, Hub stops reading them again, so a later change shows only on Refresh. An agent that writes the code can also change its tests.
 - A match or a result only shows a line. It never moves work, answers a request, allows a close or changes the catalog.
 
-What Hub keeps is one owner-only file in the profile: the permissions, and for each pull request its number, title, author, branch, state, latest commit, closing time, the items it names, its check counts and up to five names of checks that did not pass. It also holds linked numbers GitHub does not have, and why the last read fell short. At most 50 pull requests are kept per project. None of it enters the catalog, backups, exports, the context folder, logs or agent replies.
+What Hub keeps is one owner-only file in the profile: the permissions, and for each pull request its number, title, author, branch, state, latest commit, closing time, the items it names, its check counts and up to five names of checks that did not pass. It also holds linked numbers GitHub does not have, and why the last read fell short. At most 50 pull requests are kept per project, and 1 MiB in all: past that, the results read longest ago go first and never a permission. A file that is damaged, too large, a symbolic link or of a version Hub does not know allows nothing. A program running as the owner can edit the file and so give the permission itself, but it could ask GitHub without Hub just as well, and Hub would still read only the repository the owner linked. None of it enters the catalog, backups, exports, the context folder, logs or agent replies.
 
 ## Operations
 

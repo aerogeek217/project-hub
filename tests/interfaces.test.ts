@@ -1131,6 +1131,11 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
     now += 3600001;
     expect(sessions.status().grants).toHaveLength(2);
     expect(await call("desktop", { method: "access" })).toMatchObject({ ok: false });
+    // Pull requests are the window's only (B67): no agent makes Hub ask GitHub, or says yes to it.
+    for (const type of ["allow", "forget"])
+      expect(
+        await call("desktop", { method: "pulls", input: { type, projectId: scopedProject.id } }),
+      ).toMatchObject({ ok: false });
     // Docs from linked folders are the window's only (B66): no client method reads files.
     expect(
       await call("desktop", {

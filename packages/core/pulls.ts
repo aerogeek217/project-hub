@@ -12,7 +12,6 @@ import {
 } from "../contracts/pulls";
 import { unseen } from "../contracts/requests";
 import type { Item } from "../contracts/work";
-import { cached } from "./discovery";
 import { clip } from "./index";
 import { itemNumbers, prefixesOf } from "./keys";
 import { agentTasks, ownerOf } from "./tiers";
@@ -24,12 +23,23 @@ import { agentTasks, ownerOf } from "./tiers";
  * requests or the catalog reads this file.
  */
 
-/** The repository the owner linked, the only one Hub reads pull requests from (D03). */
-export function linkedRepo(p: Project) {
-  return cached(p)?.repo;
-}
 /** GitHub's names ignore case. `repoName` allows ASCII only, so no other letter folds into one. */
 export const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/**
+ * The repository the owner linked, the only one Hub reads pull requests from
+ * (D03), and the revision that linked it. Reading its facts again keeps the
+ * link. Unlinking it, or linking another, ends it, and a later link is new.
+ */
+export function repositoryLink(p: Project) {
+  let link: { repo: string; since: number } | undefined;
+  for (const { github, revision } of p.history) {
+    if (github === undefined) continue;
+    const since = github && link && sameRepo(link.repo, github.repo) ? link.since : revision;
+    link = github ? { repo: github.repo, since } : undefined;
+  }
+  return link;
+}
+export const linkedRepo = (p: Project) => repositoryLink(p)?.repo;
 
 const hidden = new RegExp(unseen.source, "gu");
 const piled = new RegExp(`(\\p{M}{${pullLimits.marks}})\\p{M}+`, "gu");

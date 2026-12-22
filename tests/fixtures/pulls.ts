@@ -1,0 +1,71 @@
+import { project } from "../../packages/contracts";
+import { type WorkInput, workCommand } from "../../packages/contracts/work";
+import { recordRemote } from "../../packages/core/discovery";
+import { applyWork, workspace } from "../../packages/core/work";
+
+/* What the pull request tests share (B67): a synthetic project linked to a synthetic repository. */
+export const noon = Date.parse("2026-12-21T12:00:00Z");
+export const minute = 60_000;
+export const hour = 60 * minute;
+export const repo = "demo/sample";
+type As = { client: string; agent?: string };
+const owner: As = { client: "owner" };
+export const asBuilder: As = { client: "g/one", agent: "Builder" };
+export const asCoordinator: As = { client: "c/one", agent: "Coordinator" };
+const issue = (title: string, more: object = {}) =>
+  ({ type: "create", fields: { kind: "Issue", title, ...more } }) as WorkInput;
+
+/** A project with key PS, linked to demo/sample, on a clock the test moves. */
+export function bench(link: string | null = repo, id: string = crypto.randomUUID()) {
+  const fields = { title: "Presets", key: "PS" };
+  const start = project.parse({
+    ...fields,
+    id,
+    revision: 1,
+    history: [
+      {
+        before: null,
+        after: fields,
+        revision: 1,
+        actor: "Owner",
+        at: new Date(noon).toISOString(),
+      },
+    ],
+  });
+  const state = { p: start, now: noon };
+  const relink = (name: string | null) => {
+    const at = new Date(state.now).toISOString();
+    const remote = name ? { repo: name, branch: "main", stars: 0, issues: 0, at } : null;
+    state.p = recordRemote(state.p, state.p.revision, remote, at);
+  };
+  if (link) relink(link);
+  const act = (action: WorkInput, as: As = owner) => {
+    const cmd = workCommand.parse({
+      projectId: state.p.id,
+      requestId: crypto.randomUUID(),
+      expectedRevision: state.p.revision,
+      action,
+    });
+    state.p = applyWork(state.p, cmd, as.client, new Date(state.now), as.agent);
+    return cmd.requestId;
+  };
+  /** Files an issue and gives its ID. Its key is PS and its place in line. */
+  const file = (title = "Find items", more: object = {}, as: As = owner) => {
+    const before = new Set(workspace(state.p).items.keys());
+    act(issue(title, more), as);
+    return [...workspace(state.p).items.keys()].find((id) => !before.has(id)) as string;
+  };
+  const claim = (id: string, as: As = asBuilder) =>
+    act({ type: "claim", id, worker: { kind: "Agent", name: as.agent ?? "" } }, as);
+  /** An agent claims the item and sends it to review with this evidence. */
+  const deliver = (id: string, evidence: string, more: object = {}, as: As = asBuilder) => {
+    claim(id, as);
+    act(
+      { type: "review", id, note: "Done", release: true, verify: { evidence }, ...more } as never,
+      as,
+    );
+  };
+  return { state, act, file, claim, deliver, relink };
+}
+/** The address an agent would write. */
+export const link = (number: number, name = repo) => `https://github.com/${name}/pull/${number}`;

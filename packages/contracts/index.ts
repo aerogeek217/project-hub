@@ -202,6 +202,7 @@ import type { HarnessRequest, HarnessState } from "./harness";
 import type { InboxRequest, InboxResult } from "./inbox";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { OperationRequest, OperationResult } from "./operations";
+import type { PullsRequest, PullsResult } from "./pulls";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
 export const moveResult = z.discriminatedUnion("kind", [
   listing,
@@ -248,4 +249,10 @@ export interface Portfolio {
    * Takes a project ID, an opaque document ID or a query, never a path.
    */
   docs?(input: DocsRequest): Promise<DocsResult>;
+  /**
+   * Pull requests of the linked repository (ADR 0044, B67); desktop only, not a
+   * client method. Takes a project ID and item IDs, never a repository, an
+   * address or a pull request.
+   */
+  pulls?(input: PullsRequest): Promise<PullsResult>;
 }
