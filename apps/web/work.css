@@ -35,7 +35,9 @@
 .role-input{display:grid;grid-template-columns:105px minmax(0,1fr);gap:10px}
 .checks{min-width:0;max-height:170px;overflow:auto;border:1px solid #dbe5df;border-radius:9px}
 .checks label{display:flex;align-items:center;padding:5px}
+.checks label[hidden]{display:none}
 .checks input{width:auto;flex:none;accent-color:#155747}
+.checks input[type=search]{position:sticky;top:0;z-index:1;width:100%;margin-bottom:4px}
 .work .inspector{border:1px solid #dce5e0;border-radius:12px;padding:16px;margin-top:10px;font-size:13px}
 .inspector h2{font-size:19px}
 .inspector h3{margin-top:20px;padding-top:14px;border-top:1px solid #dee7e2}

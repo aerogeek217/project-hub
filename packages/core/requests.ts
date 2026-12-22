@@ -1,8 +1,9 @@
 import type { Project } from "../contracts";
 import type { Concern, Raise, RequestKind, Resolution } from "../contracts/requests";
-import { requestLimits, unseen } from "../contracts/requests";
+import { drawsNothing, requestLimits } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { clip } from "./index";
+import { lastPieceOf, requirementKey } from "./requirements";
 import { agentTasks, ownerOf, perProject } from "./tiers";
 
 /**
@@ -98,11 +99,7 @@ export function requestRef(r: Request) {
   return { id: r.id, kind: r.kind, for: r.for?.name ?? "owner" };
 }
 
-const hidden = new RegExp(unseen.source, "gu");
-/** Whether text looks empty: only spaces and characters that draw nothing, whatever it holds. */
-export function drawsNothing(text: string) {
-  return !text.replace(hidden, "").trim();
-}
+export { drawsNothing };
 /** An option as the owner reads it: its title, or its place when the title draws nothing (B60). */
 export function optionTitle(options: readonly { title: string }[], i: number) {
   const title = options[i]?.title;
@@ -317,13 +314,21 @@ function concernsWhy({ review, tasks }: Reported) {
   return `${parts.charAt(0).toUpperCase()}${parts.slice(1)}, so the owner checks it.`;
 }
 
+/** How the last piece of a requirement gets to the owner, for the agent that may not close it (B62). */
+function toOwner({ check }: Item) {
+  if (check?.kind === "verify") return "It is already in Review for them.";
+  return check
+    ? "If it's right, settle your review with answer and approved, which hands it to them."
+    : "Send it to review, and say in criteria whether each criterion is met and how you know.";
+}
 /**
  * Decision 2 of B60 (ADR 0044, "B60 notes"): may an agent close the owner's
  * work before the owner has checked it? On its own judgment, yes, unless the
- * owner marked the item to check it themselves, the agent did the work or was
- * alone on it, nobody has worked on it at all, or the latest review of it or of
- * an agent task under it reported a concern. The owner's mark is the only hard
- * guarantee: concerns are the agent's own report. Covers every agent write
+ * owner marked the item to check it themselves, it is the last piece of a user
+ * requirement (B62), the agent did the work or was alone on it, nobody has
+ * worked on it at all, or the latest review of it or of an agent task under it
+ * reported a concern. The owner's mark and the last piece are the hard
+ * guarantees: concerns are the agent's own report. Covers every agent write
  * that takes the owner's work to Done, whatever its stage. A close it allows
  * is recorded as not checked by the owner.
  */
@@ -334,6 +339,14 @@ export function agentMayClose(
   client: string,
 ): { ok: true } | { ok: false; why: string } {
   if (item.ownerCheck) return { ok: false, why: "The owner wants to check this item themselves." };
+  // Before the reasons that are about this agent, since no other may close it either. "May
+  // be", as open work that only an agent linked is no reason to think that more is to come.
+  const last = lastPieceOf(p, item.id).map((view) => requirementKey(p, view));
+  if (last.length)
+    return {
+      ok: false,
+      why: `This may be the last piece of ${listed(last)}, so the owner checks it. ${toOwner(item)}`,
+    };
   const did = workedBy(p, item);
   if (did.names.has(agent) || did.grants.has(grantOf(client)))
     return { ok: false, why: "Work can't be closed by the agent that did it." };

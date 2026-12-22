@@ -5,6 +5,7 @@ import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
+import { picturesIn } from "./checks";
 import {
   holdWords,
   inAgentReview,
@@ -17,6 +18,7 @@ import {
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { pictureCount } from "./images";
 import { author, holderSession } from "./index";
+import { type RequirementView, requirementKey } from "./requirements";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
 import { portfolioRow } from "./table";
 import { ownerOf } from "./tiers";
@@ -63,6 +65,10 @@ export type NeedRow = {
   itemId?: string;
   /** The message it is about, for a discussion (PH-15). */
   message?: { discussion: string; id: string };
+  /** The requirement a Triage row proposes, or proposes to change (B62). */
+  requirement?: string;
+  /** The requirement a piece to check counts toward, while others are still to come (B62). */
+  part?: string;
   /** One line of context, inert agent or owner text. */
   line: string;
   who: string | null;
@@ -104,7 +110,8 @@ const oldest = (a: NeedRow, b: NeedRow) =>
 
 /**
  * Everything waiting on the owner: approvals, sessions that need you, agents'
- * questions, discussions, work to check, older reviews, agent ideas to triage, handoffs and
+ * questions, discussions, work to check, older reviews, agents' ideas and proposed
+ * requirements to triage (B62), handoffs and
  * dropped notes, then due revisits. Oldest first within each kind, except that
  * questions that stop work come before the rest (B60).
  */
@@ -145,7 +152,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       };
     });
   const fromOwner = (r: OwnerRow): NeedRow => {
-    const pictures = pictureCount(r.request);
+    const pictures = r.check ? picturesIn(r.check.requests) : pictureCount(r.request);
     return {
       kind: r.kind,
       id: r.id,
@@ -157,6 +164,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       line: r.line,
       who: r.requester,
       ...(pictures ? { pictures } : {}),
+      ...(r.part ? { part: r.part } : {}),
       since: r.kind === "revisit" || !r.since ? null : Date.parse(r.since),
       ...(r.kind === "revisit" && r.since ? { date: r.since } : {}),
     };
@@ -178,6 +186,22 @@ export function needsYou(input: NeedsInput): NeedRow[] {
         line: gist(item.description) || "An idea to accept or dismiss",
         who: item.creator?.name ?? made?.by ?? null,
         since: made ? Date.parse(made.at) : null,
+      });
+    }
+    for (const view of f.proposals) {
+      const { proposal, record } = view;
+      if (!proposal) continue;
+      triage.push({
+        kind: "triage",
+        id: `triage:${p.id}:${record.id}`,
+        title: record.title,
+        ...(p.key || record.ref ? { key: requirementKey(p, view) } : {}),
+        projectId: p.id,
+        project: p.title,
+        requirement: record.id,
+        line: `${record.pending ? "A change to it: " : ""}${gist(proposal.why)}`,
+        who: proposal.by,
+        since: Date.parse(proposal.at),
       });
     }
   }
@@ -495,7 +519,13 @@ export const weekMs = 7 * 86_400_000;
 export const landedShown = 8;
 export type LandedRow = {
   project: Project;
-  item: Item;
+  /** The work that was closed. None for a requirement. */
+  item?: Item;
+  /** The requirement the owner checked and found met (B62). */
+  requirement?: RequirementView;
+  /** How many pieces of work that same answer closed, which have no rows of their own. */
+  pieces?: number;
+  title: string;
   key?: string;
   at: string;
   /** "you", or the agent that closed it. */
@@ -506,21 +536,42 @@ export type LandedRow = {
 /**
  * Top-level work moved to Done in the last seven days, newest first, after any
  * work an agent closed before you checked it, subtasks and epics included, so
- * the limit never hides one behind work you closed yourself (B60). Each
+ * the limit never hides one behind work you closed yourself (B60). A requirement
+ * you verified has one row, which stands for the work that answer closed too
+ * (B62). `work` counts every piece and `verified` those requirements. Each
  * project's closures are cached newest first, so a project with nothing in the
  * window costs one comparison.
  */
 export function landed(projects: Project[], now: number, shown = landedShown) {
   const all: LandedRow[] = [];
+  let work = 0;
   for (const p of projects) {
     const f = facts(p);
+    const told = new Set<string>();
+    for (const { view, at, closed } of f.verified) {
+      if (at < now - weekMs) break;
+      if (at > now) continue;
+      for (const id of closed) told.add(id);
+      all.push({
+        project: p,
+        requirement: view,
+        pieces: closed.length,
+        title: view.record.title,
+        ...(p.key || view.record.ref ? { key: requirementKey(p, view) } : {}),
+        at: view.checked?.at ?? "",
+        by: "you",
+      });
+    }
     for (const { item, close, at } of f.landings) {
       if (at < now - weekMs) break;
       if (at > now) continue;
+      work++;
+      if (told.has(item.id) && !close.unchecked) continue;
       const key = f.keys.get(item.id);
       all.push({
         project: p,
         item,
+        title: item.title,
         ...(key ? { key } : {}),
         at: close.at,
         by: close.actor === "Agent" ? author(close) : "you",
@@ -534,7 +585,13 @@ export function landed(projects: Project[], now: number, shown = landedShown) {
       b.at.localeCompare(a.at) ||
       a.project.title.localeCompare(b.project.title),
   );
-  return { rows: all.slice(0, shown), more: Math.max(0, all.length - shown), total: all.length };
+  return {
+    rows: all.slice(0, shown),
+    more: Math.max(0, all.length - shown),
+    total: all.length,
+    work,
+    verified: all.filter((r) => r.requirement).length,
+  };
 }
 
 export type NextLine =
@@ -554,9 +611,11 @@ export type NextLine =
 export type ProjectLine = {
   project: Project;
   completed: boolean;
-  /** Top-level work done out of planned, in work and done. Requirements replace this in B62. */
+  /** Top-level work done out of planned, in work and done. */
   done: number;
   total: number;
+  /** Verified requirements out of those the owner wants, which say more of it where there are any (B62). */
+  requirements?: { verified: number; total: number };
   needs: number;
   agents: Record<AgentState, number>;
   next: NextLine;
@@ -584,7 +643,7 @@ export function projectLines(projects: Project[], ctx: LineContext): ProjectLine
   const agents = new Map<string, MovingRow[]>();
   for (const r of ctx.moving) agents.set(r.project.id, [...(agents.get(r.project.id) ?? []), r]);
   const lines = projects.map((p): ProjectLine => {
-    const { top } = facts(p);
+    const { top, wanted } = facts(p);
     const first = portfolioRow(p, { now: ctx.now, rank: ctx.rank }).next;
     const next: NextLine =
       p.status !== "Active" && p.revisitDate
@@ -608,6 +667,7 @@ export function projectLines(projects: Project[], ctx: LineContext): ProjectLine
       completed: ctx.completed(p.status),
       done: top.done,
       total: top.total,
+      ...(wanted.total ? { requirements: wanted } : {}),
       needs: needs.get(p.id) ?? 0,
       agents: agentCounts(agents.get(p.id) ?? []),
       next,
@@ -622,17 +682,28 @@ export function projectLines(projects: Project[], ctx: LineContext): ProjectLine
 
 const count = (n: number, one: string, many: string) =>
   n === 1 ? one : many.replace("#", String(n));
+const nothing = "nothing landed";
 /** One sentence under the title: what needs you, agents at work, any lapsed claim and what landed. */
-export function summary(s: { needs: number; working: number; lapsed: number; landed: number }) {
+export function summary(s: {
+  needs: number;
+  working: number;
+  lapsed: number;
+  /** Pieces of work, and requirements verified (B62). */
+  landed: number;
+  verified?: number;
+}) {
   const parts = [
     s.needs ? count(s.needs, "1 thing needs you", "# things need you") : "Nothing needs you",
     s.working
       ? count(s.working, "1 agent is working", "# agents are working")
       : "no agents are working",
     ...(s.lapsed ? [count(s.lapsed, "1 claim has lapsed", "# claims have lapsed")] : []),
-    s.landed
-      ? `${count(s.landed, "1 piece of work", "# pieces of work")} landed this week`
-      : "nothing landed this week",
+    ...(s.verified
+      ? [count(s.verified, "1 requirement was verified", "# requirements were verified")]
+      : []),
+    ...(s.landed || !s.verified
+      ? [s.landed ? `${count(s.landed, "1 piece of work", "# pieces of work")} landed` : nothing]
+      : []),
   ];
-  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}.`;
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)} this week.`;
 }

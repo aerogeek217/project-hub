@@ -1,6 +1,7 @@
 import { type Project, project } from "../../packages/contracts";
 import type { PullsRequest, PullsResult } from "../../packages/contracts/pulls";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
+import { requirements } from "../../packages/core/requirements";
 import { applyWork } from "../../packages/core/work";
 export const samples: Project[] = [
   {
@@ -66,7 +67,8 @@ export const samples: Project[] = [
 const demoId = (n: number) => `b6000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 /**
  * The demo's projects: the samples, with a question and a check from an agent
- * that doesn't exist, on Macro Pad, so the owner can try answering both (B60).
+ * that doesn't exist, on Macro Pad, so the owner can try answering both (B60),
+ * and a few requirements there, one of them checked and one put off (B62).
  * Written with the rules every write follows, some minutes before `now`.
  */
 export function demoProjects(now: Date): Project[] {
@@ -74,8 +76,62 @@ export function demoProjects(now: Date): Project[] {
   const worker = { kind: "Agent", name: "Builder" } as const;
   const map = demoId(1);
   const label = demoId(2);
-  const steps: [minutes: number, id: number, action: WorkInput, by?: typeof builder][] = [
-    [300, 1, { type: "create", fields: { kind: "Issue", title: "Map the rotary encoder" } }],
+  const [knob, driver, wireless] = [demoId(7), demoId(8), demoId(9)];
+  type Step = WorkInput | ((p: Project) => WorkInput);
+  const steps: [minutes: number, id: number, action: Step, by?: typeof builder][] = [
+    [
+      310,
+      7,
+      {
+        type: "requirement",
+        fields: {
+          title: "Scrub the timeline with the knob",
+          statement: "The knob moves through the timeline without a hand on the mouse.",
+          criteria: [
+            { text: "One click of the knob moves one frame" },
+            { text: "Pressing the knob plays and stops" },
+          ],
+        },
+      },
+    ],
+    [
+      309,
+      8,
+      {
+        type: "requirement",
+        fields: {
+          title: "Work with no driver to install",
+          criteria: [{ text: "A computer that has never seen the pad takes its keys at once" }],
+        },
+      },
+    ],
+    [308, 9, { type: "requirement", fields: { title: "Work over Bluetooth" } }],
+    [
+      307,
+      10,
+      {
+        type: "requirement",
+        fields: { title: "Keep the whole key map in one file", for: "technical" },
+      },
+    ],
+    [306, 11, { type: "requirement", id: wireless, state: "deferred" }],
+    [
+      305,
+      12,
+      (p) => {
+        const wording = requirements(p).get(driver)?.wording ?? 1;
+        return { type: "verify", requests: [], requirements: [{ id: driver, wording, met: true }] };
+      },
+    ],
+    [
+      300,
+      1,
+      {
+        type: "create",
+        fields: { kind: "Issue", title: "Map the rotary encoder" },
+        cites: [knob],
+      },
+    ],
     [299, 2, { type: "create", fields: { kind: "Issue", title: "Label the function row" } }],
     [70, 3, { type: "claim", id: label, worker }, builder],
     [
@@ -148,7 +204,7 @@ export function demoProjects(now: Date): Project[] {
             requestId: demoId(id),
             projectId: p.id,
             expectedRevision: p.revision,
-            action,
+            action: typeof action === "function" ? action(p) : action,
           }),
           by?.client ?? "demo-owner",
           new Date(now.getTime() - minutes * 60_000),

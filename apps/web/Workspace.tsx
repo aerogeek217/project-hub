@@ -72,6 +72,7 @@ export function Workspace({
   agentWork = false,
   showAgentWork,
   openDiscussion,
+  requirement,
 }: {
   project: Project;
   update: (p: Project) => void;
@@ -84,6 +85,8 @@ export function Workspace({
   showAgentWork?: (shown: boolean) => void;
   /** Open a discussion an item is linked to (PH-12). */
   openDiscussion?: (id: string) => void;
+  /** On Docs: opens the form for a requirement from this note, or one made from it (B62). */
+  requirement?: (note: string, made?: string) => void;
 }) {
   const prefs = useContext(Config);
   const page = initial;
@@ -225,9 +228,11 @@ export function Workspace({
             documents={documents}
             send={send}
             selected={initialSelection}
+            requirement={requirement}
           />
         ) : mode ? (
           <WorkForm
+            project={project}
             item={mode === "edit" ? current : undefined}
             revision={project.revision}
             items={list}

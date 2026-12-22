@@ -1,5 +1,17 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
 import {
@@ -28,6 +40,14 @@ import { useHolds } from "./Harness";
 import { HoldMark } from "./Hold";
 import { Config } from "./Settings";
 import { messages } from "./Workspace";
+
+/**
+ * A press on an answer. When one goes, the next can slide under the pointer, and the second
+ * half of a double-click would answer that one unread. So only the first click counts.
+ */
+export const firstClick = (press: () => void) => (e: MouseEvent) => {
+  if (e.detail <= 1) press();
+};
 
 export function useFocus(project: Project): FocusData {
   const prefs = useContext(Config);
@@ -217,27 +237,47 @@ export function NextUp({
   );
 }
 
-/** Agent ideas waiting for the owner to accept or dismiss (ADR 0027), split out of Ideas (B58). */
+/**
+ * What agents bring the owner to accept or not: requirements they propose (B62),
+ * then their ideas (ADR 0027), split out of Ideas (B58).
+ */
 export function Triage({
   data,
   keys,
   work,
+  heading,
+  proposals,
+  proposed = 0,
+  serves,
 }: {
   data: FocusData;
   keys: Map<string, string>;
   work?: Act;
+  /** Takes focus when the last proposal goes. */
+  heading?: RefObject<HTMLHeadingElement | null>;
+  /** The requirements agents propose, and how many. */
+  proposals?: ReactNode;
+  proposed?: number;
+  /** The keys of the requirements an idea would serve once it is accepted. */
+  serves?: (item: Item) => string;
 }) {
   const open = data.suggestions;
+  const waiting = open.length + proposed;
   return (
-    <section aria-labelledby="project-triage">
-      <h2 id="project-triage">
+    <section
+      className="project-triage"
+      aria-labelledby="project-triage"
+      data-wide={proposed > 0 || undefined}
+    >
+      <h2 id="project-triage" tabIndex={-1} ref={heading}>
         Triage
-        {open.length > 0 && (
+        {waiting > 0 && (
           <span className="review-count" data-tone="wait">
-            {open.length} to review
+            {waiting} to review
           </span>
         )}
       </h2>
+      {proposals}
       {open.length ? (
         <ul className="suggestions" aria-label="Suggested by agents">
           {open.map((item) => (
@@ -248,6 +288,7 @@ export function Triage({
                 <small>
                   <span className="key">{keys.get(item.id)}</span> · from{" "}
                   {item.creator?.name ?? "an agent"}
+                  {serves?.(item) && ` · for ${serves(item)}`}
                 </small>
               </span>
               {work && (
@@ -257,7 +298,7 @@ export function Triage({
                     className="soft"
                     aria-label={`Accept ${item.title}`}
                     disabled={work.busy}
-                    onClick={() => void work.act({ type: "accept", id: item.id })}
+                    onClick={firstClick(() => void work.act({ type: "accept", id: item.id }))}
                   >
                     Accept
                   </button>
@@ -266,7 +307,7 @@ export function Triage({
                     className="text-link"
                     aria-label={`Dismiss ${item.title}`}
                     disabled={work.busy}
-                    onClick={() => void work.act({ type: "dismiss", id: item.id })}
+                    onClick={firstClick(() => void work.act({ type: "dismiss", id: item.id }))}
                   >
                     Dismiss
                   </button>
@@ -276,7 +317,7 @@ export function Triage({
           ))}
         </ul>
       ) : (
-        <p className="quiet">No agent ideas to review.</p>
+        !proposed && <p className="quiet">No agent ideas to review.</p>
       )}
       {data.dismissed > 0 && (
         <p className="quiet dismissed-note">{data.dismissed} dismissed · find them in All work</p>
@@ -426,19 +467,23 @@ export function AreaPanel({
   );
 }
 
+/** What is in the quick-add box. The page keeps it, so it is still there after a look at a requirement. */
+export type Adding = { title: string; as: AddAs };
 /** Add an idea or planned issue without leaving the project page (ADR 0027). */
 export function QuickAdd({
   project,
   area,
   update,
+  adding: { title, as },
+  set,
 }: {
   project: Project;
   area: Area | null;
   update: (p: Project) => void;
+  adding: Adding;
+  set: Dispatch<SetStateAction<Adding>>;
 }) {
   const id = useId();
-  const [title, setTitle] = useState("");
-  const [as, setAs] = useState<AddAs>("idea");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -455,7 +500,8 @@ export function QuickAdd({
       return;
     }
     update(result.project);
-    setTitle("");
+    // What was typed since stays.
+    set((now) => (now.title === title ? { ...now, title: "" } : now));
     setError("");
     setDone(`Added ${text} to ${as === "idea" ? "Ideas" : "Planned"}.`);
   }
@@ -474,7 +520,7 @@ export function QuickAdd({
           value={title}
           maxLength={160}
           autoComplete="off"
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => set({ as, title: e.target.value })}
         />
         <button type="submit" className="primary" disabled={busy || !title.trim()}>
           Add
@@ -484,7 +530,12 @@ export function QuickAdd({
         <legend className="sr-only">Add as</legend>
         {(["idea", "planned"] as const).map((v) => (
           <label key={v}>
-            <input type="radio" name={`${id}-as`} checked={as === v} onChange={() => setAs(v)} />
+            <input
+              type="radio"
+              name={`${id}-as`}
+              checked={as === v}
+              onChange={() => set({ title, as: v })}
+            />
             {v === "idea" ? "Idea" : "Planned"}
           </label>
         ))}

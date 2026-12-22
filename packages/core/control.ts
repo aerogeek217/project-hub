@@ -5,6 +5,7 @@ import type { SessionHold } from "./harness";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
 import { deliveredNow, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
+import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { localTime, projectSessions } from "./workSession";
@@ -157,9 +158,12 @@ export type QueueRow = {
   dispatched: string | null;
   /**
    * Sent back from review for this agent and not claimed since: where to read
-   * why (B73), and the bug a failed check filed under it, while it is open (B60).
+   * why (B73), and the bug a failed check filed under it, while it is open (B60). A
+   * check of whole requirements says what wasn't met, with the owner's note (B62).
    */
-  returned?: { revision: number; session: string | null; bug?: FoundBug };
+  returned?: { revision: number; session: string | null; bug?: FoundBug } & Unmet;
+  /** The requirements it serves, by key (B62). */
+  requirements?: string[];
   /** Questions this agent asked on it that the owner has settled since it last worked there (B60). */
   answered?: Answered[];
   /** A Review waiting for this agent: the request to settle, and who delivered the work (B60). */
@@ -318,9 +322,12 @@ export function queueFor(
                 revision: back.revision,
                 session: back.to.session,
                 ...returnedBug(p, back.revision, items),
+                // The owner's words, for a grant that could read them with `inspect` (B62).
+                ...(write ? unmetAt(p, back.revision) : {}),
               },
             }
           : {}),
+        ...citedKeys(p, item),
         ...(answered ? { answered } : {}),
         ...(review ? { review } : {}),
         claimedUntil: item.lease?.until ?? null,

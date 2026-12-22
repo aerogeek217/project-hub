@@ -385,6 +385,8 @@ export async function openCatalog(path: string, platform: string = process.platf
       // for the same reason.
       // 23: typed requests (B60), no table change. Requests ride on item events,
       // and one write may store several entries. Nothing is converted.
+      // 24: requirements and the items' links to them (B62), no table change.
+      // Nothing is converted: notes marked Requirement stay notes.
       // Schema 25 adds the retest and writes events (B75). No table changes, for
       // the same reason.
       // Schema 26 adds the work session event (PH-2). No table changes, for the

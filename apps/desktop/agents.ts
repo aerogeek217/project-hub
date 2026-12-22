@@ -41,8 +41,10 @@ import {
 } from "../../packages/core/clients";
 import { fold } from "../../packages/core/discussions";
 import { Gate } from "../../packages/core/inbox";
-import { parseKey } from "../../packages/core/keys";
+import { prefixIn } from "../../packages/core/keys";
 import { requests } from "../../packages/core/requests";
+import { requirements } from "../../packages/core/requirements";
+import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 
@@ -115,16 +117,22 @@ export function workFailure(e: unknown): WorkResult {
 /**
  * An agent gets a summary of the project it changed and the item it touched,
  * not the whole project and its history; `project` reads the rest (B47). A
- * work write also says which request it opened, and whether it closed the
- * owner's work without the owner's check (B60).
+ * work write also says which request it opened, whether it closed the owner's
+ * work without the owner's check (B60), what requirements the item serves,
+ * which requirement it proposed or would change, and that a review with
+ * `criteria` closed the item without a check, so nobody reads them (B62).
  */
-function compact(result: unknown, itemId?: string, requestId?: string) {
+function compact(result: unknown, itemId?: string, requestId?: string, criteria = false) {
   const p = field(result, "project");
   if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
   const changed = p as Project;
   const item = itemId ? workspace(changed).items.get(itemId) : undefined;
   const opened = requestId ? requests(changed).get(requestId) : undefined;
   const last = changed.history.at(-1)?.work;
+  const about =
+    requestId && last?.type === "requirement"
+      ? requirements(changed).get(last.requirement.id)
+      : undefined;
   return {
     ...(result as object),
     project: {
@@ -141,14 +149,18 @@ function compact(result: unknown, itemId?: string, requestId?: string) {
             title: item.title,
             stage: item.stage,
             lane: item.lane,
+            ...citedKeys(changed, item),
           },
         }
       : {}),
+    // An agent only proposes, so what it touched waits for the owner.
+    ...(about ? { requirement: proposedReply(changed, about) } : {}),
     ...(opened
       ? { request: { id: opened.id, kind: opened.kind, for: opened.for?.name ?? "owner" } }
       : {}),
     // Closed by this agent, not checked by the owner.
     ...(last && "unchecked" in last && last.unchecked ? { unchecked: true } : {}),
+    ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
   };
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
@@ -341,10 +353,12 @@ export class Sessions {
         const { projectId: target, ...args } = payload;
         if (info.scope && target !== undefined && target !== info.scope.projectId)
           return fail("forbidden", { why: refusalWords.otherProject });
-        // An owner session may name an item by key alone; its prefix selects the project.
-        const key = typeof args.id === "string" ? parseKey(args.id) : null;
+        // An owner session may name an item or a requirement by key alone; its prefix
+        // selects the project.
+        const named = operation === "propose" ? args.of : args.id;
+        const prefix = typeof named === "string" ? prefixIn(named) : undefined;
         const projectId =
-          info.scope?.projectId ?? target ?? (key && this.db.keyOwner?.(key.prefix)) ?? "";
+          info.scope?.projectId ?? target ?? (prefix && this.db.keyOwner?.(prefix)) ?? "";
         if (
           typeof projectId !== "string" ||
           (!projectId && operation !== "standard" && operation !== "queue")
@@ -494,7 +508,9 @@ export class Sessions {
           : cmd?.action.type === "create"
             ? cmd.requestId
             : undefined;
-      return { ok: true, requestId, result: compact(result, touched, cmd?.requestId) };
+      const criteria = cmd?.action.type === "review" && !!cmd.action.verify?.criteria?.length;
+      const reply = compact(result, touched, cmd?.requestId, criteria);
+      return { ok: true, requestId, result: reply };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return fail("unavailable");
       const why = hiddenIn(e);

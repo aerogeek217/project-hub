@@ -34,6 +34,11 @@ export const inert = (text: string) => !hidden.test(text);
  * something; text from GitHub may hold none (pulls.ts).
  */
 export const unseen = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
+const invisible = new RegExp(unseen.source, "gu");
+/** Whether text looks empty: only spaces and characters that draw nothing, whatever it holds. */
+export function drawsNothing(text: string) {
+  return !text.replace(invisible, "").trim();
+}
 /** Why text that breaks the rule is refused, in words an agent reads back. */
 export const hiddenText =
   "Text for the owner can't hold control, direction or other hidden characters.";
@@ -51,6 +56,9 @@ export const line = (max: number) =>
     .refine(inert, hiddenText);
 /** Plain text with line breaks. */
 export const prose = (max: number) => z.string().trim().min(1).max(max).refine(inert, hiddenText);
+/** Plain text with line breaks that shows something. */
+export const visible = (max: number) =>
+  prose(max).refine((text) => !drawsNothing(text), "Text for the owner has to show something.");
 /**
  * An agent's name: the rule of `agentName` in index.ts, which imports this
  * file through work.ts and so cannot be imported here.
@@ -76,6 +84,8 @@ export const requestLimits = {
   images: 12,
   /** Requests one entry settles. */
   resolves: 8,
+  /** Criteria of requirements one review reports on (B62). */
+  criteria: 80,
 } as const;
 /** Characters, per field. */
 export const textLimits = {
@@ -91,6 +101,8 @@ export const textLimits = {
   note: 4000,
   /** An image's label, in `pair` (B61). */
   label: 80,
+  /** How an agent knows whether one criterion is met (B62). */
+  criterion: 500,
 } as const;
 
 export const requestKinds = ["decide", "verify", "review"] as const;
@@ -126,8 +138,21 @@ export const decide = z
     path: ["recommend"],
   });
 /**
+ * What an agent says of one criterion of a requirement: its own report, which
+ * the owner reads beside the criterion and which changes no status (B62).
+ */
+const criterionReport = z.strictObject({
+  requirement: id,
+  /** The number Hub gave the criterion. */
+  criterion: z.int().positive(),
+  met: z.enum(["yes", "no", "untested"]),
+  evidence: visible(textLimits.criterion).optional(),
+});
+export type CriterionReport = z.infer<typeof criterionReport>;
+/**
  * What a review tells the owner to check, beside its note, which says what
- * changed. `build` is where to get it: text to copy, never a link.
+ * changed. `build` is where to get it: text to copy, never a link. `criteria`
+ * says of each criterion whether it is met, each once.
  */
 export const verifyFields = z.strictObject({
   changed: prose(textLimits.field).optional(),
@@ -137,6 +162,12 @@ export const verifyFields = z.strictObject({
   evidence: prose(textLimits.field).optional(),
   checks: prose(textLimits.field).optional(),
   remaining: prose(textLimits.field).optional(),
+  criteria: criterionReport
+    .array()
+    .min(1)
+    .max(requestLimits.criteria)
+    .refine((all) => new Set(all.map((c) => `${c.requirement}/${c.criterion}`)).size === all.length)
+    .optional(),
 });
 /**
  * What an agent reports about its own review. Any concern sends the work to the

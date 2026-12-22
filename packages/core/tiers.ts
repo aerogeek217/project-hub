@@ -45,14 +45,24 @@ function placedAsTask(item: Item, items: Map<string, Item>) {
   );
 }
 
-/** The items an agent made: its create entry is an agent's, or it names an agent as creator. */
-const agentMade = perProject((p): ReadonlySet<string> => {
+/**
+ * The items an agent made: its create entry is an agent's, or it names an agent as creator.
+ * Worked out anew and not kept, for a project as a write would leave it: a refused write's
+ * result would otherwise answer for the next one with its revision and time.
+ */
+export function madeIn(p: Project): ReadonlySet<string> {
   const made = new Set<string>();
   for (const { work: w, actor } of p.history)
     if (w?.type === "create" && (actor === "Agent" || w.item.creator?.kind === "Agent"))
       made.add(w.item.id);
   return made;
-});
+}
+/** The same for a project as it is, worked out once. */
+export const agentMade = perProject(madeIn);
+/** Whether an item is an agent's task beside the others as they are in `items`, now or at an earlier moment. */
+export function taskAmong(item: Item, items: Map<string, Item>, made: ReadonlySet<string>) {
+  return made.has(item.id) && !item.ownerCheck && placedAsTask(item, items);
+}
 
 /**
  * Agent tasks by item ID. An item is an agent task when it is a subtask an
@@ -70,10 +80,7 @@ export const agentTasks = perProject((p): ReadonlySet<string> => {
   const items = new Map<string, Item>();
   for (const { work: w } of p.history) if (w && "item" in w) items.set(w.item.id, w.item);
   const made = agentMade(p);
-  const agent = new Set<string>();
-  for (const item of items.values())
-    if (made.has(item.id) && !item.ownerCheck && placedAsTask(item, items)) agent.add(item.id);
-  return agent;
+  return new Set([...items.values()].filter((i) => taskAmong(i, items, made)).map((i) => i.id));
 });
 
 /**

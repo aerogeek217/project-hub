@@ -1195,7 +1195,7 @@ test("a request, bug, follow-up or decision ID that names existing work is refus
         ],
       }),
     ),
-  ).toEqual({ reason: "invalid" });
+  ).toEqual({ reason: "invalid", why: "Two of these follow-ups have the same ID." });
   deliver(other);
 });
 
@@ -1634,7 +1634,7 @@ test("a backup with answered requests restores and inspects clean (B60)", async 
     } finally {
       reopened.close();
     }
-    // A catalog already at 23 opens without another backup.
+    // A catalog already at 24 opens without another backup.
     expect(existsSync(join(restored, "catalog.sqlite.backups"))).toBe(false);
   } finally {
     rmSync(dir, { recursive: true, force: true });

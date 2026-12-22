@@ -226,6 +226,7 @@ export function Issues({
               (selection.editing || !item ? (
                 <WorkForm
                   key={p.id}
+                  project={p}
                   item={item}
                   revision={p.revision}
                   items={[...items.values()]}

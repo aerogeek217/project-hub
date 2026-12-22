@@ -47,6 +47,7 @@ import { PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
 import { InvalidPlan } from "../../packages/core/planning";
 import { titled } from "../../packages/core/pulls";
+import { requirements } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
@@ -1216,6 +1217,108 @@ app
         itemNow(small)?.stage !== "Done"
       )
         throw Error("Requests smoke failed");
+      // Requirements (B62), on the same project. A read-only agent sees the list and proposes
+      // nothing. A proposal means nothing until the owner accepts it over IPC. A finding that
+      // names it is linked once the owner takes it, and goes to the owner's check with what its
+      // worker says of each criterion. No agent closes it, as the last piece. The owner's check
+      // of the whole closes it and verifies the requirement in one write.
+      const reader = await agents.open({
+        type: "grant",
+        name: "Smoke reader",
+        projectId,
+        write: false,
+      });
+      const proposal = () => ({
+        expectedRevision: revisionNow(),
+        title: "The label shows its item",
+        criteria: [{ text: "The key is on it" }, { text: "It can be read from a metre away" }],
+        why: "Nothing written down says so",
+      });
+      const readerAsks = (operation: string, payload: Record<string, unknown>) =>
+        callOwner(reader.secret, {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          operation,
+          payload,
+        }) as Promise<Record<string, unknown>>;
+      const readerProposed = await readerAsks("propose", proposal());
+      const proposed = await ask("propose", { projectId, ...proposal() });
+      const needKey = String(proposed.key);
+      const needNow = () => {
+        const p = store.get(projectId);
+        return p ? [...requirements(p).values()].at(-1) : undefined;
+      };
+      const waiting = needNow();
+      const readerListed = await readerAsks("requirements", {});
+      const acceptedByAgent = await coordinate({
+        type: "settle",
+        id: waiting?.record.id,
+        proposal: waiting?.proposal?.revision,
+        read: waiting?.record.revision,
+        outcome: "accept",
+      });
+      const accepted = await owned({
+        type: "settle",
+        id: waiting?.record.id,
+        proposal: waiting?.proposal?.revision,
+        read: waiting?.record.revision,
+        outcome: "accept",
+      });
+      const found = await ask("issue", {
+        projectId,
+        expectedRevision: revisionNow(),
+        title: "Print the key on the label",
+        scope: "The label",
+        acceptance: "The key is on it",
+        dependencies: [],
+        requirements: [needKey],
+      });
+      const piece = String(found.id);
+      const taken = await owned({ type: "accept", id: piece });
+      const pieceClaimed = await ask("claim", {
+        projectId,
+        id: piece,
+        expectedRevision: revisionNow(),
+      });
+      const read = await ask("inspect", { projectId, id: piece });
+      const served = Array.isArray(read.requirements) ? read.requirements[0] : undefined;
+      const pieceReviewed = await ask("review", {
+        projectId,
+        id: piece,
+        expectedRevision: revisionNow(),
+        ...review,
+        criteria: [
+          { requirement: needKey, criterion: 1, met: "yes", evidence: "Looked at it" },
+          { requirement: needKey, criterion: 2, met: "untested" },
+        ],
+      });
+      const pieceCheck = requestOf(pieceReviewed);
+      const lastRefused = await coordinate({ type: "close", id: piece, note: "Looks right" });
+      const delivered = needNow();
+      const wholeChecked = await owned({
+        type: "verify",
+        requests: [pieceCheck?.id],
+        requirements: [{ id: delivered?.record.id, wording: delivered?.wording, met: true }],
+      });
+      for (const [works, part] of [
+        [readerProposed.reason === "forbidden", "a read-only agent proposed"],
+        [proposed.ok === true && proposed.status === "proposed", "the proposal"],
+        [waiting?.status === "proposed" && !waiting.work.length, "a proposal that waits"],
+        [readerListed.ok === true && readerListed.total === 1, "a read-only agent's list"],
+        [acceptedByAgent.reason === "forbidden", "an agent accepted it"],
+        [accepted.ok, "the owner's accept"],
+        [found.ok === true && taken.ok && pieceClaimed.ok === true, "the finding that serves it"],
+        [served?.key === needKey && served?.criteria?.length === 2, "its criteria in inspect"],
+        [pieceCheck?.kind === "verify", "the review"],
+        [
+          lastRefused.reason === "forbidden" && String(lastRefused.why).includes("last piece"),
+          "an agent closed the last piece",
+        ],
+        [delivered?.status === "delivered", "what waits for the owner's check"],
+        [wholeChecked.ok && itemNow(piece)?.stage === "Done", "the owner's check"],
+        [needNow()?.status === "verified", "the requirement it verified"],
+      ] as const)
+        if (!works) throw Error(`Requirements smoke failed: ${part}`);
       // Pictures (B61), in the smoke's own home folder. An agent asks where to save them, puts a
       // real PNG there and names it. One not named for the item, or that isn't there, refuses the
       // whole review, and `work`
