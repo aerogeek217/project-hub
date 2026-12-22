@@ -21,6 +21,17 @@ import {
   type WorkInput,
   workFields,
 } from "../contracts/work";
+import {
+  AssignmentError,
+  assignmentWords,
+  gateWords,
+  lastHolder,
+  nextAssignment,
+  startAssignment,
+  type TimeGate,
+  timeGate,
+  unstarted,
+} from "./assignments";
 import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
@@ -54,6 +65,7 @@ import {
   withChange,
 } from "./requirements";
 import { agentTasks, ownerOf, tierMove } from "./tiers";
+import { nextSession, projectSessions, SessionError, sessionWords } from "./workSession";
 
 export class WorkError extends Error {
   constructor(
@@ -63,6 +75,13 @@ export class WorkError extends Error {
       | "held"
       | "reserved"
       | "unscoped"
+      | "mismatch"
+      | "started"
+      // Another work session is open; this one has ended (PH-2).
+      | "open"
+      | "over"
+      // The owner paused the work session this item is timed in (PH-4).
+      | "sessionPaused"
       | "claimed"
       | "expired"
       | "invalid"
@@ -75,8 +94,10 @@ export class WorkError extends Error {
     public hold?: string,
     /** The reservations in the way, for `reserved` (B72). */
     public conflicts?: Reservation[],
-    /** Why, in plain words, for `forbidden` and some `invalid` (B60). */
+    /** Why, in plain words, for `forbidden`, some `invalid` and every session refusal (B60, PH-2). */
     public why?: string,
+    /** When the item's time ends or ended, for `over` and `sessionPaused` on timed work (PH-4). */
+    public gate?: TimeGate,
   ) {
     super(reason);
   }
@@ -148,6 +169,25 @@ export function recheck(item: Item, items: Map<string, Item>) {
     return compared && delivered !== candidate ? [{ dependency, candidate, delivered }] : [];
   });
 }
+/**
+ * Whether time lets work on an item start or go on (PH-4). An agent's task goes
+ * by the owner's work it is a step of, as it has no assignment of its own.
+ */
+export function gateOf(p: Project, item: Item, items: Map<string, Item>, now: Date) {
+  return timeGate(p, ownerOf(item, items, agentTasks(p)), now);
+}
+/** The same for a start by an agent, which also waits for the work above a step to start (PH-4). */
+function refuseEarly(p: Project, item: Item, items: Map<string, Item>, now: Date, filing = false) {
+  const tasks = agentTasks(p);
+  refuseTime(gateOf(p, item, items, now));
+  // `item` may be the work a new step goes under, or the step itself.
+  const step = tasks.has(item.id) || filing;
+  if (step && unstarted(item, items, tasks)) throw refused("forbidden", why.stepFirst);
+}
+function refuseTime(gate: TimeGate | null) {
+  if (gate)
+    throw new WorkError(gate.reason, undefined, undefined, undefined, gateWords(gate), gate);
+}
 function refuseBlocked(item: Item, items: Map<string, Item>) {
   const unmet = blockedBy(item, items);
   if (unmet.length) throw new WorkError("blocked", unmet);
@@ -165,6 +205,30 @@ export function overlap(a: string, b: string) {
   const x = folded(a).split("/");
   const y = folded(b).split("/");
   return x.slice(0, y.length).every((segment, i) => segment === y[i]);
+}
+/** Whether `next` still covers everything in `held`: each entry itself or a parent of it. */
+function covers(next: string[], held: string[]) {
+  return held.every((h) => {
+    const y = folded(h).split("/");
+    return next.some((n) => {
+      const x = folded(n).split("/");
+      return x.length <= y.length && x.every((segment, i) => segment === y[i]);
+    });
+  });
+}
+/**
+ * A live claim keeps what it protects. While work is claimed and under way,
+ * only its holder changes what it holds, and only to add to it: narrowing,
+ * replacing, clearing or releasing the reservation waits for a release, so
+ * nothing starts on a file the holder may still be editing (B75).
+ */
+function keepLiveScope(current: Item, item: Item, live: Item["lease"], client: string) {
+  // Finishing or shelving the work ends its reservation, which is the holder's to do.
+  if (!live || (item.stage !== "Doing" && item.stage !== "Review")) return;
+  const before = reserved(current);
+  const after = reserved(item);
+  if (before.map(folded).sort().join("\n") === after.map(folded).sort().join("\n")) return;
+  if (live.client !== client || !covers(after, before)) throw new WorkError("claimed");
 }
 /**
  * What an item holds: its declared resources from the moment it starts, through
@@ -409,6 +473,8 @@ const why = {
   linkOpen:
     "An agent links only open work to a requirement. Only the owner links work that is done.",
   linkKind: "Link an issue or a subtask to a requirement, not an epic or a milestone.",
+  stepFirst:
+    "The work above this step has a time limit that starts when that work is claimed. Claim it first, then this step.",
   linkTask: "Link the owner's work above an agent's task to a requirement, not the task.",
   linkSame: "That changes nothing about its links.",
   noRequirement: "One of these is not a requirement in this project.",
@@ -1058,6 +1124,16 @@ function update(
     if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
     return [a];
   }
+  if (a.type === "session") {
+    if (a.action.type === "start") fresh(requestId);
+    try {
+      return [nextSession(projectSessions(p), a.action, { id: requestId, revision, now, owner })];
+    } catch (e) {
+      if (!(e instanceof SessionError)) throw e;
+      const reason = e.reason === "owner" ? "forbidden" : e.reason;
+      throw new WorkError(reason, undefined, undefined, undefined, sessionWords[e.reason]);
+    }
+  }
   if (a.type === "document") {
     if (
       a.fields.source > p.revision ||
@@ -1118,6 +1194,14 @@ function update(
     // An agent's task would never count, so its link belongs on the work above (B62).
     if (a.cites && task && (!owner || a.creator?.kind === "Agent"))
       throw refused("invalid", why.linkTask);
+    // An agent's step filed as already under way is a start of the work above it (PH-4).
+    if (
+      agent !== undefined &&
+      task &&
+      parent &&
+      (item.stage === "Doing" || item.stage === "Review")
+    )
+      refuseEarly(p, parent, items, now, true);
     validate(item, items, required, share());
     return [{ type: a.type, item }];
   }
@@ -1392,9 +1476,76 @@ function update(
       // The earlier work is reconciled. The item keeps its stage and holds nothing
       // until it is claimed or started again.
       if (!reserved(current).length) throw new WorkError("invalid");
+      keepLiveScope(current, { ...item, unreserved: true }, active, client);
       return [{ type: a.type, item: { ...item, unreserved: true }, note: a.note }];
     case "attach":
       return [{ type: a.type, item, attachment: a.attachment }];
+    case "retest": {
+      // Only a check nobody has ever started: one under way, finished, or shelved
+      // again after either, keeps the candidate its evidence is about, and a
+      // fresh check is a new item (B75).
+      if (
+        p.history.some(
+          ({ work }) =>
+            work && "item" in work && work.item.id === a.id && work.item.stage !== "To do",
+        )
+      )
+        throw new WorkError("started");
+      if (a.was === a.candidate || !current.dependencies.includes(a.dependency))
+        throw new WorkError("invalid");
+      const from = current.retests.find((r) => r.dependency === a.dependency)?.candidate ?? null;
+      // The caller read another candidate than the item has now.
+      if (from !== a.was) throw new WorkError("mismatch");
+      const { candidate: to, dependency } = a;
+      item.retests = current.retests.flatMap((r) =>
+        r.dependency !== dependency ? [r] : to ? [{ dependency, candidate: to }] : [],
+      );
+      if (from === null && to) item.retests = [...item.retests, { dependency, candidate: to }];
+      validate(item, items, required, share(), current);
+      return [{ type: a.type, item, note: a.note, retest: { dependency, from, to } }];
+    }
+    case "writes":
+      // Checked below as a change of resources is: an overlap with other started
+      // work is refused, and started work keeps a list where the project asks
+      // for one (B75).
+      if (a.resources) item.resources = a.resources;
+      else delete item.resources;
+      keepLiveScope(current, item, active, client);
+      validate(item, items, required, share(), current);
+      return [{ type: a.type, item, note: a.note }];
+    case "assign": {
+      // Who it is for and how long it may take. Nothing else about the item moves:
+      // a claim is still checked as any other (PH-3).
+      try {
+        const terms = nextAssignment(p, current, a, {
+          id: requestId,
+          now,
+          items,
+          tasks: agentTasks(p),
+          held:
+            !!active ||
+            [...items.values()].some(
+              (i) =>
+                !!live(i) &&
+                agentTasks(p).has(i.id) &&
+                ownerOf(i, items, agentTasks(p)).id === a.id,
+            ),
+          ...(agent === undefined ? {} : { client }),
+        });
+        const { assignment: _before, ...rest } = item;
+        return [
+          {
+            type: a.type,
+            item: { ...rest, assignee: a.to, ...(terms ? { assignment: terms } : {}) },
+            note: a.note,
+            assigned: { from: a.was, to: terms?.minutes ?? null },
+          },
+        ];
+      } catch (e) {
+        if (!(e instanceof AssignmentError)) throw e;
+        throw new WorkError(e.reason, undefined, undefined, undefined, assignmentWords[e.reason]);
+      }
+    }
     case "return":
       // Corrections are wanted. The item goes back to Doing with nobody holding
       // it, also when the reviewer's lease was live: the next claim is how the
@@ -1501,6 +1652,10 @@ function update(
       // A release by hand lasts until the work is closed, shelved or started again.
       if (item.stage === "Done" || item.stage === "To do" || current.stage === "To do")
         delete item.unreserved;
+      // A start by hand meets the same gate as a claim. Marking it Done is no start (PH-4).
+      if (current.stage === "To do" && (item.stage === "Doing" || item.stage === "Review"))
+        refuseTime(gateOf(p, current, items, now));
+      keepLiveScope(current, item, active, client);
       // Moved into Review by hand: nothing says what is delivered now, and what
       // an earlier review delivered may have changed since (B74).
       if (item.stage === "Review" && current.stage !== "Review") delete item.candidate;
@@ -1536,6 +1691,8 @@ function update(
     case "claim": {
       if (active) throw new WorkError("claimed");
       if (item.stage === "Done") throw new WorkError("blocked");
+      if (owner) refuseTime(gateOf(p, current, items, now));
+      else refuseEarly(p, current, items, now);
       // Every claim is a start for whoever makes it, also on work already in
       // Doing whose lease lapsed or was released (B70).
       if (item.hold) throw new WorkError("held", undefined, item.hold);
@@ -1562,10 +1719,19 @@ function update(
       delete item.unreserved;
       if (required && item.resources === undefined) throw new WorkError("unscoped");
       refuseReserved(item, items, share);
+      // The first claim starts an assignment's time (PH-3).
+      if (item.assignment) item.assignment = startAssignment(item.assignment, now);
       break;
     }
     default: {
       const above = current.parent ? items.get(current.parent) : undefined;
+      // With its time over or paused, work can be reported and let go of, and no
+      // claim is renewed. A worker whose claim ran out can't claim again, so while
+      // nobody else has the work it may still do the same without one (PH-4).
+      const gate = gateOf(p, current, items, now);
+      const late = !!gate && !active && lastHolder(p, current) === client;
+      if (late && own && above && claimsAbove(above, items, now).some((c) => c.client !== client))
+        throw new WorkError("claimed");
       // An agent's own task closes on review, from its own claim or, while nobody
       // holds the task, from the claim on the work above it (B59). This comes
       // before the rest of `review`: Done ends the claim, so `release` asks for
@@ -1588,7 +1754,8 @@ function update(
             !checks.length &&
             !lastPieceOf(p, current.id).length))
       ) {
-        const claim = active ?? (above ? coveringClaim(above, items, now) : null);
+        const claim =
+          active ?? (above ? coveringClaim(above, items, now) : null) ?? (late ? { client } : null);
         if (!claim) throw new WorkError("expired");
         if (claim.client !== client) throw new WorkError("claimed");
         // The claim in hand closes the task unless a hold sits below it (B70).
@@ -1606,7 +1773,7 @@ function update(
         closesItself = true;
         break;
       }
-      if (!active) {
+      if (!active && !late) {
         // A bug that goes to a check needs its own claim, not the one above it (B60).
         const covers =
           a.type === "review" &&
@@ -1615,14 +1782,15 @@ function update(
           coveringClaim(above, items, now)?.client === client;
         throw covers ? refused("expired", why.claimBug) : new WorkError("expired");
       }
-      if (active.client !== client) throw new WorkError("claimed");
+      if (active && active.client !== client) throw new WorkError("claimed");
       if (a.type === "handoff") {
         item.worker = a.worker;
         item.lease = null;
       }
       if (a.type === "release") item.lease = null;
-      if (a.type === "progress" || a.type === "review") {
-        item.lease = lease;
+      // After the cutoff, or in a pause, progress is a note and moves nothing (PH-4).
+      if (a.type === "review" || (a.type === "progress" && !gate)) {
+        if (!gate) item.lease = lease;
         delete item.stageId;
         item.stage = a.type === "review" ? "Review" : "Doing";
       }

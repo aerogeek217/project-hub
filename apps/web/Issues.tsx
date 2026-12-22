@@ -24,6 +24,7 @@ export function Issues({
   projects,
   refresh,
   open,
+  openDiscussion,
   agentWork,
   showAgentWork,
   crumbs,
@@ -31,6 +32,7 @@ export function Issues({
   projects: Project[];
   refresh: (ps: Project[]) => void;
   open: (p: Project) => void;
+  openDiscussion: (project: string, discussion: string) => void;
   /** Agent tasks are listed only with Show agent work on; the owner's work shows their roll-up (B59). */
   agentWork: boolean;
   showAgentWork: (shown: boolean) => void;
@@ -243,6 +245,7 @@ export function Issues({
                   select={(id) => select({ project: p.id, id })}
                   send={send}
                   edit={() => select({ ...selection, editing: true })}
+                  openDiscussion={(d) => openDiscussion(p.id, d)}
                 />
               ))}
           </>

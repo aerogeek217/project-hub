@@ -1,9 +1,33 @@
 import type { Project } from "../contracts";
-import { envelope, type Grant, operations, release } from "../contracts/clients";
+import { envelope, type Grant, noticeName, operations, release } from "../contracts/clients";
+import type { DiscussionCommand, DiscussionEntry, Voice } from "../contracts/discussions";
 import { evaluationLimits, imageType } from "../contracts/evaluation";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
+import { type Alert, alertsOf } from "./alerts";
+import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
+import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
+import { readerKey } from "./discussionInbox";
+import {
+  cursorOf,
+  type DiscussionShelf,
+  entriesSince,
+  handOver,
+  readable,
+  talk,
+} from "./discussionReading";
+import { DiscussionError, discussionWords } from "./discussions";
+import {
+  afterWrite,
+  changedDiscussions,
+  listDiscussions,
+  named as namedMessage,
+  type Place,
+  type Thread,
+  wholeDiscussion,
+} from "./discussionTools";
+import { cursorAt, type FeedEvent, feedEvents, type ItemEvent, placeOf } from "./feed";
 import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
@@ -29,6 +53,7 @@ import {
   blockedBy,
   claimInHand,
   claimsAbove,
+  gateOf,
   heldAbove,
   holdBarring,
   type Reservation,
@@ -43,7 +68,8 @@ import {
   workAbove,
   workspace,
 } from "./work";
-export interface Owner {
+import { openSession, projectSessions, sessionClock } from "./workSession";
+export interface Owner extends DiscussionShelf {
   get(id: string): Project | undefined;
   /**
    * `agent` names the agent the history entry is attributed to (B47). `check`
@@ -62,7 +88,30 @@ export interface Owner {
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
   all?(): unknown[];
+  /** Who has dealt with which events of a project's feed (PH-7). */
+  acknowledgements?(projectId: string): Acknowledgement[];
+  /** Records one, or gives the one this agent already has for the event. */
+  acknowledge?(
+    input: { requestId: string; projectId: string; event: number },
+    client: string,
+    agent: string,
+  ): Acknowledgement;
+  /** The same for alerts, which are named and not numbered (PH-8). */
+  alertAcknowledgements?(projectId: string): AlertAcknowledgement[];
+  acknowledgeAlert?(
+    input: { requestId: string; projectId: string; id: string; event: string },
+    client: string,
+    agent: string,
+  ): AlertAcknowledgement;
+  discuss?(command: DiscussionCommand, client: string, by: Voice): { entry: DiscussionEntry };
 }
+export type Acknowledgement = { event: number; agent: string; at: string };
+export type AlertAcknowledgement = { id: string; event: string; agent: string; at: string };
+/**
+ * Whether an agent of this name has a grant now that can read a project's feed
+ * (PH-8), or only its `discussions`, which any grant can (PH-15).
+ */
+export type Reach = (name: string, projectId: string, discussions?: boolean) => boolean;
 /**
  * What Hub found on the disk for one call (B61): the project's picture folder,
  * the images the call names as Hub read them, or why it can use neither. `late`
@@ -117,6 +166,17 @@ export const refusalWords = {
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
   otherProject: "This grant is for another project.",
   fullAccess: "This needs full access.",
+  sharing:
+    "Only the owner, or an agent with full access, shares a discussion with another project. Ask the owner.",
+  rewound:
+    "This place is not in the project's history. Its catalog was probably restored from a backup. Read again from the start, without after.",
+  sessionOpen:
+    "This work session is still open. Its closing handoff can be read once it is finished or its deadline has passed.",
+  rewoundTalk:
+    "This place is not in the project's discussions. Its catalog was probably restored from a backup. Read again from the start.",
+  pastClaim:
+    "Hub has this claim, but it is not yours now: it ran out, it was ended, or another session made it. Inspect the item. If it is free, claim it with a new requestId.",
+  noneEnded: "No work session has ended in this project yet.",
   images: "Hub can't take images here. Describe what to look at in words instead.",
   imageList:
     "Give images as a list of up to 12, each with name, and side and pair if you need them.",
@@ -218,6 +278,8 @@ function itemIn(db: Owner, projectId: string, ref: string) {
       : undefined;
   return p && owner === projectId ? itemByNumber(p, key.number) : undefined;
 }
+/** The grant behind a client, whichever session it speaks for (ADR 0043). */
+const grantOf = (client: string) => client.split("/")[0] ?? client;
 /**
  * The IDs of the requirements a call names, in that order. One that isn't in the
  * project is refused, in the same words for a key of another project (B62).
@@ -284,6 +346,20 @@ function written(p: Project, id: string) {
   };
 }
 /**
+ * Why a claim is not the caller's now, or null while it is. A claim that is sent
+ * again gets its first result, which would let the caller go on with work it has
+ * lost, so every way to claim asks this after the write (PH-6).
+ */
+export function claimLost(p: Project, id: string, client: string) {
+  const lease = workspace(p).items.get(id)?.lease;
+  const live = !!lease && Date.parse(lease.until) > Date.now();
+  if (live && lease.client === client) return null;
+  return {
+    reason: live ? ("claimed" as const) : ("expired" as const),
+    why: refusalWords.pastClaim,
+  };
+}
+/**
  * What keeps an item from being started: unmet prerequisites by key and stage,
  * the owner's hold, and other issues' reservations of what it writes. Also
  * what it writes and whether it holds that now. Each is absent when it does
@@ -323,6 +399,7 @@ function readiness(
         }
       : {}),
     ...(hold ? { hold } : {}),
+    ...closedGate(p, item, items),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
     ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
@@ -333,6 +410,11 @@ function readiness(
     // The owner checks it themselves: no agent may close it (B60).
     ...(item.ownerCheck ? { ownerCheck: true } : {}),
   };
+}
+/** The time that keeps work on an item from starting or going on, or nothing (PH-4). */
+function closedGate(p: Project, item: Item | undefined, items = workspace(p).items) {
+  const gate = item && item.stage !== "Done" ? gateOf(p, item, items, new Date()) : null;
+  return gate ? { timeGate: gate } : {};
 }
 /** Who holds what, at most eight: the issue, its stage and worker, and the resource (B72). */
 function reservations(
@@ -509,6 +591,292 @@ function decisionHolding(item: Item | undefined, items: Map<string, Item>, hold:
   if (!item) return undefined;
   return [item, ...workAbove(item, items)].find((i) => i.hold === hold && i.heldFor)?.heldFor;
 }
+/**
+ * The project's latest work session, as an agent reads it (PH-2). Not the
+ * `session` of a holder or a note, which is an agent's own. Once it has ended
+ * only its window is left, so a late reader can tell a session that is over
+ * from work nobody timed. Absent when the project never had one.
+ */
+function sessionNow(p: Project, now = new Date()) {
+  const s = [...projectSessions(p).values()].at(-1);
+  if (!s) return {};
+  const { phase, left } = sessionClock(s, now);
+  return {
+    workSession: {
+      id: s.id,
+      state: phase,
+      start: s.start,
+      end: s.end,
+      timeZone: s.timeZone,
+      ...(s.finished ? { finished: s.finished } : {}),
+      ...(left > 0
+        ? {
+            minutesLeft: Math.floor(left / 60_000),
+            objectives: s.objectives,
+            coordinator: s.coordinator,
+          }
+        : {}),
+    },
+  };
+}
+/** How one worker's hold on an item ended. Never the grant behind it. */
+function endOf(p: Project, { worker, session, ended }: Stint, note = false) {
+  if (!ended) return null;
+  const { how, at, to, revision } = ended;
+  const entry = note && revision ? p.history.find((e) => e.revision === revision) : undefined;
+  const text = entry?.work && "note" in entry.work ? entry.work.note : undefined;
+  return {
+    how,
+    at,
+    by: worker?.name ?? null,
+    session,
+    ...(to ? { to } : {}),
+    ...(text ? brief(text) : {}),
+  };
+}
+/**
+ * An item's assignment as an agent reads it in a row (PH-3): who it is for, how
+ * it stands and its times. It holds no free text, as a read-only grant reads
+ * `list` too. Who has the item is `holder`, beside it.
+ */
+function timing(p: Project, item: Item | undefined, now = new Date()) {
+  const clock = item && assignmentClock(p, item, now);
+  if (!clock || !item) return {};
+  const { workers: _all, stopped, ...rest } = clock;
+  const end = stopped && endOf(p, stopped);
+  return { assignment: { ...rest, for: item.assignee, ...(end ? { stopped: end } : {}) } };
+}
+/** The whole assignment: also its terms, the note it stopped with and who has held the item (PH-3). */
+function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
+  const clock = item && assignmentClock(p, item, now);
+  const a = item?.assignment;
+  if (!clock || !item || !a) return {};
+  const { workers, stopped, ...rest }: AssignmentClock = clock;
+  const end = stopped && endOf(p, stopped, true);
+  const { items } = workspace(p);
+  const next = a.followUp ? items.get(a.followUp) : undefined;
+  const {
+    blockedBy: unmet,
+    hold,
+    reservedBy: taken,
+    timeGate: closed,
+  } = next ? readiness(p, next, items, itemNumbers(p), new Map()) : {};
+  return {
+    assignment: {
+      ...rest,
+      for: item.assignee,
+      session: a.session,
+      assigned: a.assigned,
+      objective: a.objective,
+      verification: a.verification,
+      minutes: a.minutes,
+      ...(next
+        ? {
+            followUp: {
+              id: next.id,
+              key: keyOf(p, next.id),
+              title: next.title,
+              stage: next.stage,
+              // Whether a claim on it could start now.
+              ready:
+                next.stage === "To do" &&
+                next.suggestion !== "dismissed" &&
+                !unmet &&
+                !hold &&
+                !taken &&
+                !closed,
+            },
+          }
+        : {}),
+      ...(end ? { stopped: end } : {}),
+      // The latest ten who held it, one after the other, and how each hold ended.
+      workers: workers.slice(-10).map((w) => {
+        const over = endOf(p, w);
+        return {
+          name: w.worker?.name ?? null,
+          session: w.session,
+          from: w.from,
+          last: w.last.at,
+          ended: over && { how: over.how, at: over.at, ...(over.to ? { to: over.to } : {}) },
+        };
+      }),
+    },
+  };
+}
+/** One event of the feed as a coordinator reads it (PH-7). Never the grant behind it. */
+function feedRow(
+  p: Project,
+  e: FeedEvent,
+  items: Map<string, Item>,
+  numbers: Map<string, number>,
+  acknowledged: Acknowledgement[],
+  delivery: Delivery,
+) {
+  if (e.type !== "requirement") return itemRow(p, e, items, numbers, acknowledged, delivery);
+  // About what the product must do, not about one piece of work (B62).
+  const { act, requirement, note, check } = e.work;
+  const view = requirements(p).get(requirement.id);
+  return {
+    event: e.event,
+    at: e.at,
+    by: e.by,
+    ...(e.session ? { session: e.session } : {}),
+    kind: e.kind,
+    type: e.type,
+    act,
+    id: requirement.id,
+    key: view ? requirementKey(p, view) : null,
+    title: requirement.title,
+    to: e.to,
+    ...(check?.unmet ? { unmet: check.unmet } : {}),
+    ...(note ? brief(note) : {}),
+    state: e.state,
+    ...(e.settled ? { settled: e.settled } : {}),
+    ...(e.state === "waiting" ? { delivery: delivery(acknowledged) } : {}),
+    ...dealtWith(acknowledged),
+  };
+}
+function itemRow(
+  p: Project,
+  e: ItemEvent,
+  items: Map<string, Item>,
+  numbers: Map<string, number>,
+  acknowledged: Acknowledgement[],
+  delivery: Delivery,
+) {
+  const { work } = e;
+  const { id } = work.item;
+  const item = items.get(id);
+  const request = e.request ? requests(p).get(e.request) : undefined;
+  // A return that settles a check says whether it failed it or asked for changes (PH-8).
+  const verdict =
+    e.type === "return" ? work.resolve?.find((r) => r.outcome !== "ended")?.outcome : undefined;
+  const outcome = e.type === "answer" ? request?.resolution?.outcome : verdict;
+  const { hold, blockedBy: unmet } =
+    e.kind === "blocker" && e.state === "waiting" && item
+      ? readiness(p, item, items, numbers, new Map())
+      : {};
+  return {
+    event: e.event,
+    at: e.at,
+    by: e.by,
+    ...(e.session ? { session: e.session } : {}),
+    kind: e.kind,
+    type: e.type,
+    id,
+    key: formatKey(p.key, numbers.get(id), id),
+    title: item?.title ?? work.item.title,
+    // As the entry left it. What the work is now is in list and inspect.
+    stage: work.item.stage,
+    ...(e.kind === "review" && work.item.candidate ? { candidate: work.item.candidate } : {}),
+    to: e.to,
+    ...(request ? { request: requestRef(request) } : {}),
+    ...(request?.raise.decide ? { question: request.raise.decide.question } : {}),
+    ...(work.raise?.blocks ? { blocks: true } : {}),
+    ...(outcome ? { outcome } : {}),
+    ...(work.concerns ? { concerns: work.concerns } : {}),
+    ...(work.unchecked ? { unchecked: true } : {}),
+    ...(work.note ? brief(work.note) : {}),
+    ...(hold ? { hold } : {}),
+    ...(unmet ? { blockedBy: unmet } : {}),
+    state: e.state,
+    ...(e.settled ? { settled: e.settled } : {}),
+    ...(e.state === "waiting" ? { delivery: delivery(acknowledged) } : {}),
+    ...dealtWith(acknowledged),
+  };
+}
+const dealtWith = (all: { agent: string; at: string }[]) =>
+  all.length ? { acknowledged: all.map(({ agent, at }) => ({ by: agent, at })) } : {};
+/** How far something got with the coordinator, by who has dealt with it (PH-8). */
+type Delivery = (all: { agent: string }[]) => "acknowledged" | "queued" | "unavailable";
+/** One alert, with the item it is about as it is now (PH-8). */
+function alertRow(
+  p: Project,
+  a: Alert,
+  items: Map<string, Item>,
+  acknowledged: AlertAcknowledgement[],
+  delivery: Delivery,
+) {
+  const item = items.get(a.id);
+  return {
+    ...a,
+    key: item ? keyOf(p, a.id) : null,
+    title: item?.title ?? null,
+    ...(item ? { stage: item.stage } : {}),
+    ...(a.kind === "ready" ? { because: { ...a.because, key: keyOf(p, a.because.id) } } : {}),
+    delivery: delivery(acknowledged),
+    ...dealtWith(acknowledged),
+  };
+}
+/** What waits in discussions on the caller by name, in one reply of `queue`. */
+const askedPage = 10;
+const noticePage = 25;
+const alertPage = 25;
+const closingPage = 25;
+/** One item of a closing handoff (PH-9). Text only from the fields it names, and never a grant. */
+function closingRow(p: Project, { item, assignment: a, worker, note, waits, ...row }: Closing) {
+  const { delivered, accepted, owed, late, movedOn } = row;
+  const over = worker?.ended;
+  return {
+    id: item.id,
+    key: keyOf(p, item.id),
+    title: item.title,
+    stage: item.stage,
+    outcome: row.outcome,
+    ...(a
+      ? {
+          assignment: {
+            for: item.assignee?.name ?? null,
+            objective: masked(a.objective),
+            verification: masked(a.verification),
+            minutes: a.minutes,
+            started: a.started,
+          },
+        }
+      : {}),
+    ...(worker
+      ? {
+          worker: {
+            name: worker.worker?.name ?? null,
+            session: worker.session,
+            last: worker.last,
+            // A claim that ran out says nothing about the program that held it.
+            confirmed: !!over && over.how !== "lapsed",
+            ended: over
+              ? { how: over.how, at: over.at, ...(over.to ? { to: over.to } : {}) }
+              : null,
+          },
+        }
+      : {}),
+    ...(owed ? { owed } : {}),
+    ...(delivered ? { delivered } : {}),
+    ...(accepted ? { accepted } : {}),
+    ...(note ? brief(note) : {}),
+    ...(item.hold ? { hold: masked(item.hold) } : {}),
+    ...(item.retests.length
+      ? {
+          retests: item.retests.map(({ dependency, candidate }) => ({
+            dependency: keyOf(p, dependency),
+            candidate,
+          })),
+        }
+      : {}),
+    ...(row.recheck.length
+      ? { recheck: row.recheck.map((r) => ({ ...r, dependency: keyOf(p, r.dependency) })) }
+      : {}),
+    ...(waits.length
+      ? {
+          waits: waits.map((r) => ({
+            ...requestRef(r),
+            ...(r.raise.decide ? { question: masked(r.raise.decide.question) } : {}),
+          })),
+        }
+      : {}),
+    ...(late.length ? { late } : {}),
+    ...(movedOn ? { movedOn } : {}),
+  };
+}
+const feedPage = 25;
 const requestPage = 25;
 /** History after a revision, one line per change, for the full-access `project` read (B51). */
 export function historySince(p: Project, since: number, limit = 50) {
@@ -547,6 +915,25 @@ export function historySince(p: Project, since: number, limit = 50) {
             }
           : {}),
         ...(note ? brief(note) : {}),
+        // Named apart from the entry's `session`, the agent session that wrote it (PH-2).
+        ...(work?.type === "session"
+          ? { workSession: { id: work.session.id, act: work.act, end: work.session.end } }
+          : {}),
+        // A retest moved to another candidate: which prerequisite, from what, to what (B75).
+        ...(work && "retest" in work && work.retest
+          ? {
+              retest: {
+                ...work.retest,
+                dependency: formatKey(
+                  p.key,
+                  numbers.get(work.retest.dependency),
+                  work.retest.dependency,
+                ),
+              },
+            }
+          : {}),
+        // The minutes an assignment allowed before and after (PH-3).
+        ...(work && "assigned" in work && work.assigned ? { assigned: work.assigned } : {}),
       };
     }),
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
@@ -556,7 +943,13 @@ export function historySince(p: Project, since: number, limit = 50) {
  * Answer one call by a grant. `pictures` is what Hub found for it on the disk,
  * when `picturesFor` says it needs that (B61). Without it, images are refused.
  */
-export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pictures) {
+export function dispatch(
+  db: Owner,
+  grant: Grant,
+  input: unknown,
+  pictures?: Pictures,
+  reach: Reach = () => false,
+) {
   const parsed = envelope.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
   const { requestId, operation, payload } = parsed.data;
@@ -572,6 +965,20 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
   if (!params.success) return fail("invalid", shapeWords(operation, params.error));
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
+  const reader = { ...creator, grant: grantOf(client) };
+  const open = (name: string, project: string) => reach(name, project, true);
+  const place: Place = (id) => {
+    const p = db.get(id);
+    return { key: p?.key ?? null, title: p?.title ?? "A project that is gone" };
+  };
+  /** Finds a discussion as the caller has it in a project, each once. */
+  const seat = (project: string) => {
+    const found = new Map<string, Thread | undefined>();
+    return (id: string) => {
+      if (!found.has(id)) found.set(id, readable(db, project, reader.name, id)[0]);
+      return found.get(id);
+    };
+  };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
@@ -614,8 +1021,36 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
           : [];
       if (projectId && !projects.length) return fail("unavailable");
       const { write, full } = grant;
-      const items = queueFor(projects, creator.name, client, Date.now(), { write, full });
-      return { ok: true, requestId, items };
+      const rows = queueFor(projects, creator.name, client, Date.now(), { write, full });
+      const items = rows.map((row) => {
+        const p = projects.find((one) => one.id === row.projectId);
+        const item = p && workspace(p).items.get(row.id);
+        return p ? { ...row, ...closedGate(p, item), ...timing(p, item) } : row;
+      });
+      // What waits on the caller by name, so that an empty queue is not all there is (PH-15).
+      const asked = projects.flatMap((p) => {
+        const about = talk(db, p, reader, open, place);
+        return (
+          about
+            .notices()
+            // Only what waits names whom it waits on.
+            .filter((n) => n.mine && n.to)
+            // Whoever reads every project has a shared one in its own project already.
+            .filter((n) => projectId || !n.discussion.guest)
+            .map((n) => ({ p, about, n }))
+        );
+      });
+      return {
+        ok: true,
+        requestId,
+        items,
+        asked: asked
+          .slice(0, askedPage)
+          .flatMap(({ p, about, n }) =>
+            about.rows([n]).map((row) => ({ projectId: p.id, project: p.title, ...row })),
+          ),
+        moreAsked: asked.length > askedPage,
+      };
     }
     if (operation === "issue") {
       if (!grant.write) return readOnly();
@@ -867,11 +1302,13 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         ...(back ? { returned: { ...back, ...unmetAt(p, back.revision) } } : {}),
         ...servedBy(p, item, creator.name),
         ...holding(item, client, lastLeaseEvents(p)),
+        ...wholeAssignment(p, item),
         tasks,
         rollup: rollupOf(p, item),
         ...(asked.length ? { requests: asked } : {}),
         ...(bugs.length ? { bugs } : {}),
         ...(unchecked ? { unchecked } : {}),
+        ...sessionNow(p),
         activity,
         earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
       };
@@ -896,6 +1333,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         ...readiness(p, item, items, numbers, sentBack),
         ...citedKeys(p, item),
         ...holding(item, client, last),
+        ...timing(p, item),
       }));
       return {
         ok: true,
@@ -904,6 +1342,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         title: p.title,
         // Work here must declare what it writes before it starts (B72).
         ...(scopeRequired(p) ? { scopeRequired: true } : {}),
+        ...sessionNow(p),
         items: rows,
         next: offset + rows.length < items.size ? offset + rows.length : null,
       };
@@ -941,6 +1380,288 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         open: open.length,
         requests: rows,
         next: offset + rows.length < ordered.length ? offset + rows.length : null,
+      };
+    }
+    if (operation === "feed") {
+      // Read like inspect: a work grant in its own project, or full access (PH-7).
+      if (!grant.write) return noRead();
+      const { after = 0, waiting, mine, progress, lead } = operations.feed.parse(payload);
+      const p = db.get(projectId);
+      if (!p) return fail("unavailable");
+      const from = placeOf(p, after);
+      if (from === undefined)
+        return {
+          ...fail("conflict", refusalWords.rewound),
+          cause: "rewound",
+          revision: p.revision,
+        };
+      const dealt = new Map<number, Acknowledgement[]>();
+      for (const a of db.acknowledgements?.(projectId) ?? [])
+        dealt.set(a.event, [...(dealt.get(a.event) ?? []), a]);
+      const by = (e: FeedEvent) => dealt.get(e.event) ?? [];
+      const found = feedEvents(p).filter(
+        (e) =>
+          e.event > from &&
+          (progress || e.kind !== "progress") &&
+          (!mine || e.to === creator.name) &&
+          (!waiting || (e.state === "waiting" && !by(e).some((a) => a.agent === creator.name))),
+      );
+      const page = found.slice(0, feedPage);
+      const more = found.length > page.length;
+      const { items } = workspace(p);
+      const numbers = itemNumbers(p);
+      const now = new Date();
+      // About the agent the open work session names, or else about whoever reads (PH-8).
+      const named = openSession(projectSessions(p), now)?.coordinator;
+      const to = named?.kind === "Agent" ? named.name : creator.name;
+      const reachable = to === creator.name || reach(to, projectId);
+      const delivery: Delivery = (all) =>
+        all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
+      const kept = db.alertAcknowledgements?.(projectId) ?? [];
+      const alerts = alertsOf(p, now, lead)
+        .filter((a) => !mine || a.to === creator.name)
+        .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
+        .filter(({ all }) => !all.some((k) => k.agent === creator.name));
+      const about = talk(db, p, reader, open, place);
+      const said = about
+        .notices()
+        .filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting"));
+      return {
+        ok: true,
+        requestId,
+        revision: p.revision,
+        title: p.title,
+        ...sessionNow(p, now),
+        delivery: { to, reachable },
+        // Not entries, so `after` has no say in them: each is here until it is
+        // dealt with or no longer holds.
+        alerts: alerts
+          .slice(0, alertPage)
+          .map(({ a, all }) => alertRow(p, a, items, all, delivery)),
+        moreAlerts: alerts.length > alertPage,
+        // Entries of discussions, which have no place in history either (PH-15).
+        discussions: about.rows(said.slice(0, noticePage)),
+        moreDiscussions: said.length > noticePage,
+        events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery)),
+        // Everything up to here is read: the last event of a full page, else now.
+        cursor: cursorAt(p, more ? (page.at(-1)?.event ?? from) : p.revision),
+        more,
+      };
+    }
+    if (operation === "closing") {
+      // Read like inspect: a work grant in its own project, or full access (PH-9).
+      if (!grant.write) return noRead();
+      const { session, offset = 0 } = operations.closing.parse(payload);
+      const p = db.get(projectId);
+      if (!p) return fail("unavailable");
+      const now = new Date();
+      const id = session ?? endedSessions(p, now)[0]?.id;
+      const h = id ? closingHandoff(p, id, now) : null;
+      if (!h) {
+        const open = !!id && projectSessions(p).has(id);
+        return fail(
+          open ? "open" : "unavailable",
+          open ? refusalWords.sessionOpen : id ? undefined : refusalWords.noneEnded,
+        );
+      }
+      const { items } = workspace(p);
+      const numbers = itemNumbers(p);
+      const sentBack = returned(p);
+      const last = lastLeaseEvents(p);
+      const rows = h.rows.slice(offset, offset + closingPage);
+      const named = (item: Item) => ({
+        id: item.id,
+        key: keyOf(p, item.id),
+        title: item.title,
+        stage: item.stage,
+      });
+      return {
+        ok: true,
+        requestId,
+        revision: p.revision,
+        title: p.title,
+        workSession: {
+          id: h.session.id,
+          state: h.phase,
+          start: h.session.start,
+          end: h.session.end,
+          ended: h.ended,
+          timeZone: h.session.timeZone,
+          objectives: h.session.objectives.map(masked),
+          coordinator: h.session.coordinator,
+        },
+        counts: h.counts,
+        updated: h.updated,
+        // No entry says that work was merged, released or installed.
+        publication: "notRecorded",
+        items: rows.map((r) => closingRow(p, r)),
+        triage: h.triage.slice(0, closingPage).map(named),
+        // As they are now. The session is over, so timed work needs a new assignment.
+        next: h.next.slice(0, closingPage).map((item) => {
+          const state = readiness(p, item, items, numbers, sentBack);
+          const { holder } = holding(item, client, last);
+          return {
+            ...named(item),
+            ready:
+              !holder && !state.blockedBy && !state.hold && !state.reservedBy && !state.timeGate,
+            holder,
+            ...state,
+            ...(state.hold ? { hold: masked(state.hold) } : {}),
+          };
+        }),
+        nextOffset: offset + rows.length < h.rows.length ? offset + rows.length : null,
+      };
+    }
+    if (operation === "discussions") {
+      // Any grant for the project reads them: that is the audience the owner is
+      // told of before writing (ADR 0052, PH-13).
+      const { id, from, after, item, ...query } = operations.discussions.parse(payload);
+      const p = db.get(projectId);
+      if (!p || !db.discussions || !db.discussedSince) return fail("unavailable");
+      const thread = seat(projectId);
+      const one = id ? namedMessage(id) : undefined;
+      // One that is not for this reader is answered as one that does not exist (PH-14).
+      if (one && !thread(one.discussion)) return fail("unavailable");
+      const cursor = cursorOf(db, projectId, reader.name);
+      if (after) {
+        const from = after === "start" ? null : after;
+        const log = entriesSince(db, projectId, reader.name, from, one?.discussion, thread);
+        if (!log) return { ...fail("conflict", refusalWords.rewoundTalk), cause: "rewound" };
+        const news = changedDiscussions(p, log, thread, reader, place);
+        for (const { t, entry } of news.given) handOver(db, t, reader, [entry]);
+        const { changes, last, more } = news;
+        // Everything up to `cursor` was looked at. In one discussion that says nothing of the
+        // others, so the place stays at what was given here.
+        const at = more || one ? (last ?? after) : cursor;
+        return { ok: true, requestId, changes, cursor: at, more };
+      }
+      const about = talk(db, p, reader, open, place);
+      const t = one && about.thread(one.discussion);
+      if (t) {
+        const { view } = about;
+        const whole = wholeDiscussion(p, t, from ?? one.message, reader, view, place);
+        if (!whole) return fail("unavailable");
+        handOver(db, t, reader, whole.given);
+        // No cursor: following on from here would pass over what others got meanwhile.
+        return { ok: true, requestId, discussion: whole.discussion };
+      }
+      const work = item ? resolveItem(db, projectId, item) : undefined;
+      const filter = { ...query, item: work };
+      const rows = listDiscussions(p, about.threads, filter, reader, about.view, place);
+      return { ok: true, requestId, cursor, ...rows };
+    }
+    if (operation === "discuss") {
+      if (!grant.write) return readOnly();
+      const { discussion = null, action } = operations.discuss.parse(payload);
+      if (!db.get(projectId) || !db.discuss || !db.discussions) return fail("unavailable");
+      if ((action.type === "start") !== (discussion === null)) return fail("invalid");
+      // Whoever shares has to be allowed in both projects (PH-14).
+      if ((action.type === "share" || action.type === "unshare") && !grant.full)
+        return fail("forbidden", refusalWords.sharing);
+      if (action.type === "watch") {
+        // A setting of the caller's name, not an entry: nobody else sees it (PH-15).
+        const about = discussion ? seat(projectId)(discussion) : undefined;
+        if (!about || !db.watch) return fail("unavailable");
+        const key = readerKey({ ...reader, project: about.project });
+        db.watch(about.home, key, about.d.id, action.how);
+        return { ok: true, requestId, discussion, watch: action.how };
+      }
+      const [, session] = client.split("/");
+      const by: Voice = {
+        kind: "Agent",
+        name: creator.name,
+        grant: grantOf(client),
+        ...(session ? { session } : {}),
+      };
+      const write =
+        action.type === "link"
+          ? { ...action, item: resolveItem(db, projectId, action.item) }
+          : action;
+      try {
+        const { entry } = db.discuss(
+          { requestId, projectId, discussion, action: write },
+          client,
+          by,
+        );
+        const now = seat(projectId)(discussion ?? entry.id);
+        if (!now) return fail("unavailable");
+        return { ok: true, requestId, ...afterWrite(now, entry, place) };
+      } catch (e) {
+        // One that is not in this project, whether or not it is in another.
+        if (e instanceof Conflict && e.why === "unknown") return fail("unavailable");
+        throw e;
+      }
+    }
+    if (operation === "acknowledge") {
+      if (!grant.write) return readOnly();
+      const { id: ref, event } = operations.acknowledge.parse(payload);
+      const id = resolveItem(db, projectId, ref);
+      const p = db.get(projectId);
+      const noticed = noticeName.safeParse(event).data;
+      if (noticed) {
+        const id = ref.toLowerCase();
+        const about = p && talk(db, p, reader, open, place);
+        if (!p || !about?.thread(id)) return fail("unavailable");
+        // Something in a discussion (PH-15). As with an alert, one that is over
+        // needs no record, and one dealt with keeps its first.
+        const holds = about.notices().some((n) => n.event === noticed && n.discussion.id === id);
+        const before = db
+          .alertAcknowledgements?.(projectId)
+          .some((k) => k.id === id && k.event === noticed && k.agent === creator.name);
+        const done =
+          (holds || before) &&
+          db.acknowledgeAlert?.({ requestId, projectId, id, event: noticed }, client, creator.name);
+        return {
+          ok: true,
+          requestId,
+          id,
+          event: noticed,
+          ...(done ? { acknowledged: { by: done.agent, at: done.at } } : {}),
+          state: holds ? "waiting" : "settled",
+          revision: p.revision,
+        };
+      }
+      if (typeof event === "string") {
+        const item = p && workspace(p).items.get(id);
+        if (!p || !db.acknowledgeAlert || !(item || projectSessions(p).has(id)))
+          return fail("unavailable");
+        const holds = alertsOf(p, new Date(), Number.POSITIVE_INFINITY).some(
+          (a) => a.id === id && a.event === event,
+        );
+        const before = db
+          .alertAcknowledgements?.(projectId)
+          .some((k) => k.id === id && k.event === event && k.agent === creator.name);
+        // One that is over needs no record, and one dealt with keeps its first.
+        const done =
+          holds || before
+            ? db.acknowledgeAlert({ requestId, projectId, id, event }, client, creator.name)
+            : undefined;
+        return {
+          ok: true,
+          requestId,
+          id,
+          key: item ? keyOf(p, id) : null,
+          event,
+          ...(done ? { acknowledged: { by: done.agent, at: done.at } } : {}),
+          state: holds ? "waiting" : "settled",
+          revision: p.revision,
+        };
+      }
+      const e = p && feedEvents(p).find((one) => one.event === event && one.about === id);
+      if (!p || !e || !db.acknowledge) return fail("unavailable");
+      const { agent, at } = db.acknowledge({ requestId, projectId, event }, client, creator.name);
+      const view = e.type === "requirement" ? requirements(p).get(id) : undefined;
+      return {
+        ok: true,
+        requestId,
+        id,
+        key: view ? requirementKey(p, view) : keyOf(p, id),
+        event,
+        acknowledged: { by: agent, at },
+        // It may be over already: a newer candidate was delivered, say.
+        state: e.state,
+        ...(e.settled ? { settled: e.settled } : {}),
+        revision: p.revision,
       };
     }
     if (!grant.write) return readOnly();
@@ -1097,10 +1818,16 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
       undefined,
       images,
     );
+    const now = db.get(projectId) ?? result;
+    const lost = operation === "claim" ? claimLost(now, id, client) : null;
+    if (lost) return fail(lost.reason, lost.why);
     // A claim, renewal or review says when the lease ends (B51), and every write the stage,
     // so a review shows whether it closed a task or waits on its reviewer, or on the owner
     // when none is named (B59).
-    const lease = workspace(result).items.get(id)?.lease;
+    // A write that is sent again gets its first result, but its time as it is now: the
+    // claim may have been renewed since, or be somebody else's (PH-6).
+    const current = workspace(now).items.get(id);
+    const lease = current?.lease;
     // A review of the owner's work says which check it opened: the owner's Verify,
     // or the named agent's Review first (B60).
     const opened = operation === "review" ? requests(result).get(requestId) : undefined;
@@ -1108,7 +1835,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
       ok: true,
       requestId,
       ...written(result, id),
-      claimedUntil: lease?.until ?? null,
+      claimedUntil: lease?.client === client ? lease.until : null,
+      // Why this write renewed nothing, when its time is over or paused (PH-4).
+      ...closedGate(now, current),
+      // A renewed claim is not more time: the cutoff comes with every write (PH-3).
+      ...(operation === "claim" ? wholeAssignment(now, current) : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
       // What the work is linked to now, or that nobody reads what the review said of it (B62).
       ...(reports
@@ -1119,6 +1850,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
     };
   } catch (error) {
     if (error instanceof Unresolved) return fail("unavailable", error.why);
+    if (error instanceof DiscussionError) return fail(error.reason, discussionWords[error.reason]);
     // Say what conflicted and where the project is now, so a retry needs no guesswork (B50).
     if (error instanceof Conflict)
       return {
@@ -1145,6 +1877,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
           }
         : {}),
       ...(error.hold ? { hold: error.hold } : {}),
+      ...(error.gate ? { timeGate: error.gate } : {}),
       ...(heldFor ? { request: { id: heldFor, kind: "decide", for: "owner" } } : {}),
       ...(error.conflicts && p && items && numbers
         ? { reservedBy: reservations(p, error.conflicts, items, numbers) }

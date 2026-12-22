@@ -1,13 +1,16 @@
 import { lstatSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Project } from "../contracts";
+import type { DiscussionEntry, Voice } from "../contracts/discussions";
 import type { Outcome } from "../contracts/requests";
 import { author, list } from "../core";
+import { readDiscussion, whoFrom } from "../core/discussions";
 import { itemKeys } from "../core/keys";
 import { launches } from "../core/launches";
 import { type Request, requests } from "../core/requests";
 import { hubKey, type RequirementStatus, requirements } from "../core/requirements";
 import { workspace } from "../core/work";
+import { projectSessions } from "../core/workSession";
 import { openCatalog } from "./index";
 import { stage } from "./recovery";
 
@@ -106,6 +109,38 @@ function requirementLines(p: Project) {
   });
 }
 
+/** One discussion in plain words, every line indented as literal Markdown (PH-12). */
+function discussionLines(
+  entries: DiscussionEntry[],
+  key: (id: string) => string,
+  title: (project: string) => string | undefined,
+) {
+  const by = (v: Voice) => whoFrom(v, title);
+  const d = readDiscussion(entries);
+  const state = d.state === "none" ? "" : ` · ${d.state}`;
+  const lines = [`${d.kind} · ${d.subject}${state}`];
+  for (const m of d.messages) {
+    const to = m.to === null ? "" : ` · to #${d.messages.find((x) => x.id === m.to)?.number}`;
+    lines.push(`  #${m.number} · ${by(m.by)} · ${m.at}${to}${m.answer ? " · answer" : ""}`, m.body);
+  }
+  for (const r of d.resolutions) {
+    const ended = r.ended ? ` · ${r.ended.how} by ${by(r.ended.by)}` : "";
+    lines.push(`  outcome · ${by(r.by)} · ${r.at}${ended}`, r.text, `why · ${r.rationale}`);
+    if (r.ended?.reason) lines.push(`${r.ended.how} · ${r.ended.reason}`);
+  }
+  for (const i of d.items) {
+    const of = i.project ? ` · of ${title(i.project) ?? "another project"}` : "";
+    lines.push(`  ${i.created ? "follow-up" : "linked"} · ${key(i.id)}${of}`);
+  }
+  for (const s of d.shares) {
+    const first = d.messages.find((m) => m.revision >= s.since)?.number;
+    const what = first ? `from #${first}` : "from then on";
+    const until = s.ended ? ` · until ${s.ended.at}` : "";
+    const who = `${title(s.project) ?? "another project"}${s.name ? `, ${s.name} only` : ""}`;
+    lines.push(`  shared with ${who}, ${what} · ${by(s.by)} · ${s.at}${until}`);
+  }
+  return lines.flatMap((text) => text.split(/\r\n?|\n/)).map((text) => `    ${text}`);
+}
 export async function exportCatalog(profile: string, destination: string) {
   const file = join(profile, "catalog.sqlite");
   if (!lstatSync(file).isFile()) throw Error("Expected an existing local catalog");
@@ -123,6 +158,26 @@ export async function exportCatalog(profile: string, destination: string) {
         .map((p) => ({ projectId: p.id, ...store.readOperations(p.id) }))
         .filter((r) => r.revision > 0);
       writeFileSync(join(dir, "operations.json"), JSON.stringify({ version: 1, records }, null, 2));
+      const discussions = data.projects.flatMap((p) =>
+        store.discussions(p.id).map((entries) => ({ projectId: p.id, entries })),
+      );
+      writeFileSync(
+        join(dir, "discussions.json"),
+        // With what was given to whom, and who follows or mutes what (PH-15).
+        JSON.stringify({ version: 1, discussions, ...store.readers() }, null, 2),
+      );
+      const acknowledgements = data.projects.flatMap((p) =>
+        store.acknowledgements(p.id).map((a) => ({ projectId: p.id, ...a })),
+      );
+      const alerts = data.projects.flatMap((p) =>
+        store.alertAcknowledgements(p.id).map((a) => ({ projectId: p.id, ...a })),
+      );
+      writeFileSync(
+        join(dir, "acknowledgements.json"),
+        JSON.stringify({ version: 1, acknowledgements, alerts }, null, 2),
+      );
+      const titles = new Map(data.projects.map((p) => [p.id, p.title]));
+      const titleOf = (id: string) => titles.get(id);
       const lines = ["# Project Hub", ""];
       for (const [i, p] of data.projects.entries()) {
         // Indent every user line as literal Markdown, including embedded newlines.
@@ -151,10 +206,22 @@ export async function exportCatalog(profile: string, destination: string) {
         for (const doc of documents.values()) lines.push(`    knowledge · ${JSON.stringify(doc)}`);
         lines.push(...requirementLines(p));
         lines.push(...requestLines(p));
+        const keys = itemKeys(p);
+        for (const d of discussions)
+          if (d.projectId === p.id)
+            lines.push(
+              ...discussionLines(d.entries, (id) => keys.get(id) ?? id.slice(0, 8), titleOf),
+            );
+        for (const s of projectSessions(p).values())
+          lines.push(`    work session · ${JSON.stringify(s)}`);
         for (const { revision, work } of p.history)
           if (work && "item" in work && (work.note || work.attachment))
             lines.push(
               `    v${revision} · ${JSON.stringify(work.item.title)} · ${JSON.stringify(work.note ?? work.attachment)}`,
+            );
+          else if (work?.type === "session" && work.note)
+            lines.push(
+              `    v${revision} · work session ${work.act} · ${JSON.stringify(work.note)}`,
             );
         lines.push("");
       }

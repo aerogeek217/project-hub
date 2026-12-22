@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { allowance, assignment, assignmentTerms } from "./assignment";
 import {
   agentNamed,
   check,
@@ -24,6 +25,7 @@ import {
   requirementLimits,
   settleAction,
 } from "./requirements";
+import { sessionAction, sessionEvent } from "./workSession";
 
 const id = z.uuid();
 /**
@@ -140,6 +142,8 @@ const item = workFields.extend({
   found: id.optional(),
   /** The owner checks it themselves: no agent may close it. Only the owner sets it (B60). */
   ownerCheck: z.literal(true).optional(),
+  /** What it is to deliver in a work session, and how long that may take (PH-3). */
+  assignment: assignment.optional(),
   /** The requirements it serves. Kept beside the hold, so an edit can't drop them (B62). */
   cites: cited.optional(),
   /** Its ID in the owner's own documents. No action takes it yet, so nothing writes it (B69). */
@@ -223,6 +227,41 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
   /** `note` is a checkpoint recorded with the release. The stage does not move (B73). */
   z.strictObject({ type: z.literal("release"), id, note: text.optional() }),
+  /**
+   * Move one retest of an item that has not started to another candidate. `was`
+   * is the candidate the caller read, `null` for an ordinary prerequisite, and
+   * the write is refused if it is no longer current. A `null` candidate makes
+   * the prerequisite ordinary again. No other field changes (B75).
+   */
+  z.strictObject({
+    type: z.literal("retest"),
+    id,
+    dependency: id,
+    was: candidate.nullable(),
+    candidate: candidate.nullable(),
+    note: text.optional(),
+  }),
+  /** Set what an item writes, or `null` for unknown. No other field changes (B75). */
+  z.strictObject({
+    type: z.literal("writes"),
+    id,
+    resources: resources.nullable(),
+    note: text.optional(),
+  }),
+  /**
+   * Give an item to a worker for a work session, with a time limit (PH-3). `to`
+   * becomes its assignee. `was` is the time allowed the caller read, `null` for
+   * none, and the write is refused if that has changed. `terms: null` takes away
+   * an assignment that has not started. Stage, claim and reservation stay.
+   */
+  z.strictObject({
+    type: z.literal("assign"),
+    id,
+    to: actor.nullable(),
+    was: allowance.shape.from,
+    terms: assignmentTerms.nullable(),
+    note: text.optional(),
+  }),
   /**
    * Send work in Review back to Doing for corrections, with the reason (B73).
    * With `request` it is the verdict on that check: a failed Verify, which can
@@ -338,6 +377,8 @@ const action = z.discriminatedUnion("type", [
   citeAction,
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
+  /** The owner starts, pauses, resumes, extends or finishes a work session (PH-2). */
+  z.strictObject({ type: z.literal("session"), action: sessionAction }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
   z.strictObject({ type: z.literal("document"), id: id.optional(), fields: docFields }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
@@ -355,6 +396,7 @@ export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
+  sessionEvent,
   requirementEvent,
   /** A review level, for the project or for one capability. Room for B63: no action writes it. */
   z.strictObject({
@@ -385,6 +427,9 @@ export const workEvent = z.discriminatedUnion("type", [
         "answer",
         "ownerCheck",
         "keep",
+        "retest",
+        "writes",
+        "assign",
         "cite",
       ]),
       item,
@@ -400,6 +445,12 @@ export const workEvent = z.discriminatedUnion("type", [
       unchecked: z.literal(true).optional(),
       /** An image the owner kept from a request (B61). */
       kept: kept.optional(),
+      /** For `retest`: the prerequisite, and its candidate before and after (B75). */
+      retest: z
+        .strictObject({ dependency: id, from: candidate.nullable(), to: candidate.nullable() })
+        .optional(),
+      /** For `assign`: the minutes allowed before and after (PH-3). */
+      assigned: allowance.optional(),
       /**
        * Links an agent had made or brought back into play that the owner added
        * again, which makes them the owner's (B62).

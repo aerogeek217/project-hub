@@ -10,16 +10,23 @@ import { Help } from "./Help";
 export function useActivity(open: boolean) {
   const [state, set] = useState<AccessState>({ grants: [], events: [], changes: 0 });
   const [error, report] = useState(false);
+  /** When Hub last answered (PH-5). */
+  const [at, setAt] = useState<number | null>(null);
+  /** Since when a question to Hub is without an answer. A clock that slept says nothing of that. */
+  const [asked, setAsked] = useState<number | null>(null);
   const seq = useRef(0);
   useEffect(() => {
     if (!window.portfolio?.access) return;
     let active = true;
     const refresh = async () => {
       const id = ++seq.current;
+      setAsked((since) => since ?? Date.now());
       try {
         const next = await window.portfolio?.access({ type: "status" });
+        if (active) setAsked(null);
         if (active && id === seq.current && next) {
           set(next);
+          setAt(Date.now());
           report(false);
         }
       } catch {
@@ -36,6 +43,8 @@ export function useActivity(open: boolean) {
   return {
     state,
     error,
+    at,
+    asked,
     update: (next: AccessState) => {
       seq.current++;
       set(next);
@@ -169,7 +178,7 @@ export function ClientAccess({
                 <strong>{g.name}</strong>
                 <small>
                   {g.scope
-                    ? `${titles.get(g.scope.projectId) ?? "Project"} · ${g.scope.write ? "Issue updates" : "Read issues"} until ${time(g.scope.expires)}`
+                    ? `${titles.get(g.scope.projectId) ?? "Project"} · ${g.scope.write ? "Issue updates and discussions" : "Reads issues and discussions"} until ${time(g.scope.expires)}`
                     : g.grantFile
                       ? "Full access · Remembered until revoked"
                       : "Full access · Until Hub closes"}
@@ -225,8 +234,8 @@ export function ClientAccess({
                 <option value="remember">Full access, remembered · for desktop apps</option>
                 {projects.length > 0 && (
                   <>
-                    <option value="read">Read issues · 1 hour</option>
-                    <option value="write">Update issues · 1 hour</option>
+                    <option value="read">Read issues and discussions · 1 hour</option>
+                    <option value="write">Update issues, post in discussions · 1 hour</option>
                   </>
                 )}
               </select>

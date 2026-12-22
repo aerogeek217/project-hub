@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Activity } from "../contracts/clients";
 import type { DroppedNote } from "../contracts/context";
+import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
@@ -34,6 +35,7 @@ export type NeedKind =
   | "approve"
   | "session"
   | "decide"
+  | "discuss"
   | "verify"
   | "review"
   | "triage"
@@ -44,6 +46,7 @@ export const needWords: Record<NeedKind, string> = {
   approve: "Approve",
   session: "Session",
   decide: "Decide",
+  discuss: "Discussion",
   verify: "Verify",
   review: "Review",
   triage: "Triage",
@@ -60,6 +63,8 @@ export type NeedRow = {
   projectId: string | null;
   project: string | null;
   itemId?: string;
+  /** The message it is about, for a discussion (PH-15). */
+  message?: { discussion: string; id: string };
   /** The requirement a Triage row proposes, or proposes to change (B62). */
   requirement?: string;
   /** The requirement a piece to check counts toward, while others are still to come (B62). */
@@ -83,6 +88,8 @@ export type NeedsInput = {
   drops?: DroppedNote[];
   /** Harness sessions as `sessionRows` gives them: the desktop only. */
   sessions?: SessionRow[];
+  /** What waits on the owner in discussions: the desktop only. */
+  discussions?: DiscussionsWaiting;
 };
 
 const firstLine = (text: string | undefined) =>
@@ -103,7 +110,7 @@ const oldest = (a: NeedRow, b: NeedRow) =>
 
 /**
  * Everything waiting on the owner: approvals, sessions that need you, agents'
- * questions, work to check, older reviews, agents' ideas and proposed
+ * questions, discussions, work to check, older reviews, agents' ideas and proposed
  * requirements to triage (B62), handoffs and
  * dropped notes, then due revisits. Oldest first within each kind, except that
  * questions that stop work come before the rest (B60).
@@ -210,12 +217,24 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     who: "Author unverified",
     since: n.receivedAt,
   }));
+  const asked: NeedRow[] = (input.discussions ?? []).map((w) => ({
+    kind: "discuss",
+    id: `discuss:${w.projectId}:${w.event}`,
+    title: w.subject,
+    projectId: w.projectId,
+    project: byId.get(w.projectId)?.title ?? null,
+    message: { discussion: w.discussion, id: w.message },
+    line: w.line,
+    who: w.who,
+    since: Date.parse(w.since),
+  }));
   const of = (kind: OwnerRow["kind"]) => owner.filter((r) => r.kind === kind).map(fromOwner);
   return [
     ...approvals.sort(oldest),
     ...sessions.sort(oldest),
     // Questions keep the owner rows' order: those that stop work first.
     ...of("decide"),
+    ...asked.sort(oldest),
     ...of("verify").sort(oldest),
     ...of("review").sort(oldest),
     ...triage.sort(oldest),
@@ -228,6 +247,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
 export const needFilters = [
   { id: "all", label: "All" },
   { id: "decide", label: "Decide" },
+  { id: "discuss", label: "Discussion" },
   { id: "verify", label: "Verify" },
   { id: "approve", label: "Approve" },
   { id: "review", label: "Review" },
@@ -241,6 +261,7 @@ const filterOf: Record<NeedKind, NeedFilter> = {
   approve: "approve",
   session: "session",
   decide: "decide",
+  discuss: "discuss",
   verify: "verify",
   review: "review",
   triage: "triage",
@@ -253,8 +274,9 @@ export function inFilter(row: NeedRow, filter: NeedFilter) {
 }
 /**
  * The filters with their counts. Approve and Session appear only where the
- * desktop supplies held requests and harness sessions, and Review only while a
- * review with no request waits, as from before B60.
+ * desktop supplies held requests and harness sessions, Review only while a
+ * review with no request waits, as from before B60, and Discussion only while
+ * something in one does.
  */
 export function needFilterCounts(
   rows: NeedRow[],
@@ -265,7 +287,7 @@ export function needFilterCounts(
       (f) => (f.id !== "approve" || bridge.approvals) && (f.id !== "session" || bridge.sessions),
     )
     .map((f) => ({ ...f, count: rows.filter((r) => inFilter(r, f.id)).length }))
-    .filter((f) => f.id !== "review" || f.count > 0);
+    .filter((f) => (f.id !== "review" && f.id !== "discuss") || f.count > 0);
 }
 
 /** How a piece of work stands. Only waiting is amber. */

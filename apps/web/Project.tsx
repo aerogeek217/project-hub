@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { AccessState } from "../../packages/contracts/clients";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
@@ -37,6 +38,7 @@ import { useAnswerDesk } from "./Answers";
 import { Artwork } from "./Artwork";
 import { demo } from "./catalog";
 import { CoverDesigner, Repository } from "./Discovery";
+import { DiscussionsPage } from "./Discussions";
 import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import {
@@ -72,6 +74,8 @@ import {
   spot,
   useSend,
 } from "./Requirements";
+import { SessionPanel } from "./Session";
+import { ItemSession, type Sync } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
 import {
   AgentWorkSwitch,
@@ -111,6 +115,8 @@ export function ProjectPage({
   needs,
   now,
   openNeed,
+  projects,
+  sync,
   agentWork,
   showAgentWork,
   agents,
@@ -118,6 +124,7 @@ export function ProjectPage({
   showPlanning,
   edit,
   update,
+  access,
 }: {
   project: Project;
   page: ProjectPageState;
@@ -128,6 +135,10 @@ export function ProjectPage({
   /** The clock the header and Now share. */
   now: number;
   openNeed: (row: NeedRow) => void;
+  /** All of them, for a discussion shared between two (PH-14). */
+  projects: readonly Project[];
+  /** When Hub last answered this window, in the app (PH-5). */
+  sync?: Sync | undefined;
   /** Show agent work: off by default, kept for the session. */
   agentWork: boolean;
   showAgentWork: (shown: boolean) => void;
@@ -136,6 +147,8 @@ export function ProjectPage({
   showPlanning: (dest: Destination) => void;
   edit: () => void;
   update: (p: Project) => void;
+  /** Open grants, and a count of agents' writes, for what is kept outside the project (PH-13). */
+  access?: AccessState;
 }) {
   const prefs = useContext(Config);
   const view = page.view;
@@ -181,7 +194,23 @@ export function ProjectPage({
         selected={page.item}
         agentWork={agentWork}
         showAgentWork={showAgentWork}
+        openDiscussion={(discussion) =>
+          nav.go({ kind: "project", id: project.id, view: "discussions", discussion })
+        }
         update={update}
+      />
+    );
+  else if (view === "discussions")
+    sub = (
+      <DiscussionsPage
+        key="discussions"
+        project={project}
+        projects={projects}
+        discussion={page.discussion}
+        message={page.message}
+        nav={nav}
+        update={update}
+        access={access}
       />
     );
   else if (view === "docs")
@@ -242,6 +271,7 @@ export function ProjectPage({
           now={now}
           openNeed={openNeed}
           openItem={openItem}
+          sync={sync}
           agentWork={agentWork}
           showAgentWork={showAgentWork}
           update={update}
@@ -260,6 +290,7 @@ function Overview({
   now,
   openNeed,
   openItem,
+  sync,
   agentWork,
   showAgentWork,
   update,
@@ -272,6 +303,7 @@ function Overview({
   now: number;
   openNeed: (row: NeedRow) => void;
   openItem: (item: string) => void;
+  sync?: Sync | undefined;
   agentWork: boolean;
   showAgentWork: (shown: boolean) => void;
   update: (p: Project) => void;
@@ -417,6 +449,15 @@ function Overview({
           </p>
         )}
       </div>
+      <SessionPanel
+        project={project}
+        keys={keys}
+        now={now}
+        sync={sync}
+        waits={here.length}
+        openItem={openItem}
+        update={update}
+      />
       {here.length > 0 && (
         <section className="project-needs" data-tone="wait" aria-labelledby="project-needs">
           <h2 id="project-needs">
@@ -913,6 +954,7 @@ function WorkDetail({
           </button>
         </p>
       ))}
+      <ItemSession project={project} item={item} now={now} keys={keys} />
       {item.description.trim() ? (
         <Markdown className="description" text={item.description} />
       ) : (
@@ -1079,6 +1121,7 @@ function ProjectLinks({
         {top && link(undefined, "Overview")}
         {link("docs", counts.linked ? "Docs" : `Docs (${counts.docs})`)}
         {link("work", `All work (${counts.work})`)}
+        {link("discussions", "Discussions")}
         {link("history", "History")}
         {link("details", "Details and locations")}
         <li>

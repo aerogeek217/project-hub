@@ -139,90 +139,93 @@ test("desktop write replies carry a summary, not the project's history (B47)", a
   }
 });
 
-test.each([18, 19, 20, 21, 22, 23])("schema 24 backs up schema %i for rollback", async (from) => {
-  const dir = temp();
-  const path = join(dir, "catalog.sqlite");
-  try {
-    const db = await openCatalog(path);
-    const p = db.save({
-      version: 2,
-      requestId: crypto.randomUUID(),
-      expectedRevision: 0,
-      fields: { title: "A" },
-    });
-    const write = (action: object, requestId = crypto.randomUUID()) =>
-      db.work(
-        { projectId: p.id, requestId, expectedRevision: db.get(p.id)?.revision, action },
-        "desktop",
-      );
-    const issue = (title: string, more: object = {}) => {
-      const id = crypto.randomUUID();
-      write({ type: "create", fields: { kind: "Issue", title, ...more } }, id);
-      return id;
-    };
-    const worker = { kind: "Human", name: "Owner" };
-    // B72: the scope rule and declared resources, released by hand in Review.
-    write({ type: "scope", required: false });
-    const built = issue("Garage selection", { resources: ["src/garage"] });
-    // B73 and B74: a review in one write with the candidate it delivers.
-    write({ type: "claim", id: built, worker, note: "dev/garage" });
-    write({ type: "review", id: built, note: "Ready", candidate: "8c1941c", release: true });
-    write({ type: "unreserve", id: built });
-    // B70: a retest of that candidate, and a hold.
-    issue("Retest the garage", {
-      dependencies: [built],
-      retests: [{ dependency: built, candidate: "8c1941c" }],
-    });
-    write({ type: "hold", id: issue("Wiring"), reason: "Waiting for parts" });
-    // B73: sent back, then closed.
-    const sent = issue("Battery");
-    write({ type: "claim", id: sent, worker });
-    write({ type: "review", id: sent, note: "Ready", release: true });
-    write({ type: "return", id: sent, note: "Add a test" });
-    write({ type: "claim", id: sent, worker });
-    write({ type: "review", id: sent, note: "Added", release: true });
-    write({ type: "close", id: sent, note: "Merged" });
-    const original = db.get(p.id);
-    db.close();
-    if (!original) throw Error("Missing project");
-    expect(
-      [...workspace(original).items.values()].map((i) => [
-        i.title,
-        i.stage,
-        i.hold ?? i.candidate ?? i.retests[0]?.candidate ?? null,
-        i.resources ?? null,
-        i.unreserved ?? false,
-      ]),
-    ).toEqual([
-      ["Garage selection", "Review", "8c1941c", ["src/garage"], true],
-      ["Retest the garage", "To do", "8c1941c", null, false],
-      ["Wiring", "To do", "Waiting for parts", null, false],
-      ["Battery", "Done", null, null, false],
-    ]);
-    expect(original.history.flatMap((e) => (e.work ? [e.work.type] : []))).toEqual(
-      expect.arrayContaining(["scope", "unreserve", "hold", "return", "close"]),
-    );
-    const old = new DatabaseSync(path);
-    old.exec(`PRAGMA user_version=${from}`);
-    old.close();
-    (await openCatalog(path)).close();
-    const check = new DatabaseSync(path);
-    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(24);
-    check.close();
-    const [backup] = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
-    const restored = join(dir, "restored");
-    restoreBackup(join(`${path}.backups`, backup as string), restored);
-    const previous = new DatabaseSync(join(restored, "catalog.sqlite"));
-    expect(previous.prepare("PRAGMA user_version").get()?.user_version).toBe(from);
-    previous.close();
-    // The restored catalog opens again, with every B70–B74 record as it was.
-    const reopened = await openCatalog(join(restored, "catalog.sqlite"));
+test.each([18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32])(
+  "the current schema backs up %i for rollback",
+  async (from) => {
+    const dir = temp();
+    const path = join(dir, "catalog.sqlite");
     try {
-      expect(reopened.get(p.id)).toEqual(original);
+      const db = await openCatalog(path);
+      const p = db.save({
+        version: 2,
+        requestId: crypto.randomUUID(),
+        expectedRevision: 0,
+        fields: { title: "A" },
+      });
+      const write = (action: object, requestId = crypto.randomUUID()) =>
+        db.work(
+          { projectId: p.id, requestId, expectedRevision: db.get(p.id)?.revision, action },
+          "desktop",
+        );
+      const issue = (title: string, more: object = {}) => {
+        const id = crypto.randomUUID();
+        write({ type: "create", fields: { kind: "Issue", title, ...more } }, id);
+        return id;
+      };
+      const worker = { kind: "Human", name: "Owner" };
+      // B72: the scope rule and declared resources, released by hand in Review.
+      write({ type: "scope", required: false });
+      const built = issue("Garage selection", { resources: ["src/garage"] });
+      // B73 and B74: a review in one write with the candidate it delivers.
+      write({ type: "claim", id: built, worker, note: "dev/garage" });
+      write({ type: "review", id: built, note: "Ready", candidate: "8c1941c", release: true });
+      write({ type: "unreserve", id: built });
+      // B70: a retest of that candidate, and a hold.
+      issue("Retest the garage", {
+        dependencies: [built],
+        retests: [{ dependency: built, candidate: "8c1941c" }],
+      });
+      write({ type: "hold", id: issue("Wiring"), reason: "Waiting for parts" });
+      // B73: sent back, then closed.
+      const sent = issue("Battery");
+      write({ type: "claim", id: sent, worker });
+      write({ type: "review", id: sent, note: "Ready", release: true });
+      write({ type: "return", id: sent, note: "Add a test" });
+      write({ type: "claim", id: sent, worker });
+      write({ type: "review", id: sent, note: "Added", release: true });
+      write({ type: "close", id: sent, note: "Merged" });
+      const original = db.get(p.id);
+      db.close();
+      if (!original) throw Error("Missing project");
+      expect(
+        [...workspace(original).items.values()].map((i) => [
+          i.title,
+          i.stage,
+          i.hold ?? i.candidate ?? i.retests[0]?.candidate ?? null,
+          i.resources ?? null,
+          i.unreserved ?? false,
+        ]),
+      ).toEqual([
+        ["Garage selection", "Review", "8c1941c", ["src/garage"], true],
+        ["Retest the garage", "To do", "8c1941c", null, false],
+        ["Wiring", "To do", "Waiting for parts", null, false],
+        ["Battery", "Done", null, null, false],
+      ]);
+      expect(original.history.flatMap((e) => (e.work ? [e.work.type] : []))).toEqual(
+        expect.arrayContaining(["scope", "unreserve", "hold", "return", "close"]),
+      );
+      const old = new DatabaseSync(path);
+      old.exec(`PRAGMA user_version=${from}`);
+      old.close();
+      (await openCatalog(path)).close();
+      const check = new DatabaseSync(path);
+      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(33);
+      check.close();
+      const [backup] = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
+      const restored = join(dir, "restored");
+      restoreBackup(join(`${path}.backups`, backup as string), restored);
+      const previous = new DatabaseSync(join(restored, "catalog.sqlite"));
+      expect(previous.prepare("PRAGMA user_version").get()?.user_version).toBe(from);
+      previous.close();
+      // The restored catalog opens again, with every B70–B74 record as it was.
+      const reopened = await openCatalog(join(restored, "catalog.sqlite"));
+      try {
+        expect(reopened.get(p.id)).toEqual(original);
+      } finally {
+        reopened.close();
+      }
     } finally {
-      reopened.close();
+      rmSync(dir, { recursive: true, force: true });
     }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+  },
+);

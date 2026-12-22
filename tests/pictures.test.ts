@@ -1260,7 +1260,9 @@ test("the export names a request's images and what was kept, and holds no pictur
     `    kept image · "DE-1-a.png" on DE-1 · kept by Owner at v5 · png · ${sha(bytes)}`,
   );
   expect(readdirSync(join(c.dir, "export")).sort()).toEqual([
+    "acknowledgements.json",
     "definitions.json",
+    "discussions.json",
     "keys.json",
     "operations.json",
     "planning.json",
