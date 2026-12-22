@@ -61,7 +61,7 @@ import {
   withChange,
 } from "../../packages/core/requirements";
 import { facts } from "../../packages/core/rollup";
-import { Sends, type Sent } from "../../packages/core/sends";
+import { type SendDesk, Sends, type Sent } from "../../packages/core/sends";
 import { type AnswersApi, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Avatar, firstClick } from "./Focus";
@@ -102,8 +102,15 @@ function refusal({ reason, why }: { reason: keyof typeof messages; why?: string 
   const conflict = "The project changed just now, so nothing was saved. Try again.";
   return refusedWords(why ?? "") || (reason === "conflict" ? conflict : messages[reason]);
 }
-/** The page's one way to write about requirements: each write after the one before it. */
-export function useSend(project: Project, update: (p: Project) => void): Sends {
+/**
+ * One way to write from a project's page: each write after the one before it. `words` says
+ * why one was refused, which is about requirements when it isn't given.
+ */
+export function useSend(
+  project: Project,
+  update: (p: Project) => void,
+  words: SendDesk["words"] = refusal,
+): Sends {
   const show = useRef(update);
   show.current = update;
   const { id } = project;
@@ -115,9 +122,9 @@ export function useSend(project: Project, update: (p: Project) => void): Sends {
         submit: submitWork,
         read: async () => (await load()).find((p) => p.id === id),
         show: (p) => show.current(p),
-        words: refusal,
+        words,
       }),
-    [id],
+    [id, words],
   );
   sends.see(project);
   return sends;
@@ -253,11 +260,14 @@ function Chips({
  */
 export function RequirementLine({
   row,
+  checks,
   chosen,
   area,
   choose,
 }: {
   row: RequirementRow;
+  /** What the owner checks here, when the area has its own setting (B63). */
+  checks?: string;
   chosen?: string;
   /** The area that is open beside the map. */
   area?: string;
@@ -294,6 +304,7 @@ export function RequirementLine({
             {counts.verified} of {counts.total} verified
           </small>
         )}
+        {checks && <small>{checks}</small>}
       </div>
       <div className="map-reqs">
         {row.open.length > 0 && (

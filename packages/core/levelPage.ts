@@ -1,0 +1,441 @@
+import type { Project, WorkResult } from "../contracts";
+import type { Preferences } from "../contracts/preferences";
+import { type Item, type ReviewLevel, type ReviewSetting, reviewLevels } from "../contracts/work";
+import { ownerRows } from "./attention";
+import { itemKeys } from "./keys";
+import {
+  checkComes,
+  levelNames,
+  levelOf,
+  levelsIn,
+  levelWords,
+  sameSetting,
+  stricter,
+} from "./levels";
+import { listed, ownersToClose, requests } from "./requests";
+import { lastPieceOf, requirementKey } from "./requirements";
+import type { Sends } from "./sends";
+import { agentTasks } from "./tiers";
+import { workspace } from "./work";
+
+/**
+ * What the screens say about how much the owner checks, and how a choice is saved
+ * (B63, ADR 0044). The rules themselves are in levels.ts. Nothing here says more than
+ * what is built: no plans until step 7, and no agent named to check until step 8.
+ */
+
+/** What each level means for the owner, after its name. */
+export const levelMeans: Record<ReviewLevel, string> = {
+  "hands-on":
+    "Nothing is finished until you've checked it, and work an agent wants to add waits for your yes.",
+  checkpoints:
+    "Finished work comes to you to check. An agent that coordinates others may close small things itself, and Hub shows you which.",
+  delegated:
+    "Agents check and finish each other's work. Until one does, it waits for you too. Of the pieces they finish, Hub picks about one in five for you to look at. With only one agent this saves you little, because no agent checks its own work.",
+};
+export const alwaysYours =
+  "Whatever you choose, these always come to you: agents' questions, work they report a problem with, the last piece of a User requirement, changes to your requirements, actions that need your approval, and anything you marked “I'll check this myself”.";
+/** What following the other projects comes to, as the default is now. */
+export const sameMeans = (standard: ReviewSetting | undefined) =>
+  `That is ${levelNames[standard?.level ?? "checkpoints"]} now.`;
+
+/** The levels a project and its areas have of their own, as the owner chose or is choosing them. */
+export type Chosen = {
+  own: ReviewLevel | null;
+  areas: Readonly<Record<string, ReviewLevel>>;
+};
+export function chosenIn(p: Project): Chosen {
+  const { own, areas } = levelsIn(p);
+  return {
+    own: own?.level ?? null,
+    areas: Object.fromEntries([...areas].map(([id, set]) => [id, set.level])),
+  };
+}
+const levelAt = (c: Chosen, area?: string) =>
+  area === undefined ? c.own : (c.areas[area] ?? null);
+/** The same with one level changed: the project's, or an area's. */
+export function setIn(c: Chosen, area: string | undefined, level: ReviewLevel | null): Chosen {
+  if (area === undefined) return { ...c, own: level };
+  const { [area]: _was, ...areas } = c.areas;
+  return { ...c, areas: level ? { ...areas, [area]: level } : areas };
+}
+/** Where two choices differ, the project first. */
+function differing(a: Chosen, b: Chosen): (string | undefined)[] {
+  const areas = new Set([...Object.keys(a.areas), ...Object.keys(b.areas)]);
+  return [undefined, ...areas].filter((area) => levelAt(a, area) !== levelAt(b, area));
+}
+export const sameChosen = (a: Chosen, b: Chosen) => !differing(a, b).length;
+/** The level that holds for a project where no area has its own. */
+export const applying = ({ own }: Chosen, standard: ReviewSetting | undefined): ReviewLevel =>
+  own ?? standard?.level ?? "checkpoints";
+
+/** What an area can have its own level for: a top-level epic the owner has taken in, as in `levelWrong`. */
+const isArea = (item: Item | undefined) =>
+  item?.kind === "Epic" &&
+  !item.parent &&
+  (item.suggestion === undefined || item.suggestion === "accepted");
+const titleOf = (p: Project, area: string) => workspace(p).items.get(area)?.title ?? "An area";
+export type AreaChoice = {
+  id: string;
+  title: string;
+  /** It is no area any more, but still has a level, which can only be taken away. */
+  gone?: true;
+};
+/** The areas the dialog lists, in the order of the map. Two of a name are told apart by their keys. */
+export function areaChoices(p: Project, { areas }: Chosen): AreaChoice[] {
+  const { items } = workspace(p);
+  const list = [...items.values()].filter((item) => isArea(item) || areas[item.id]);
+  const keys = itemKeys(p);
+  return list.map((item) => {
+    const twin = list.some((one) => one !== item && one.title === item.title);
+    const title = twin ? `${item.title} (${keys.get(item.id) ?? item.id.slice(0, 8)})` : item.title;
+    return { id: item.id, title, ...(isArea(item) ? {} : { gone: true as const }) };
+  });
+}
+/** Choices for what stopped being an area since: none of them can be saved. */
+const lost = (p: Project, was: Chosen, next: Chosen) =>
+  differing(was, next).filter(
+    (area): area is string =>
+      area !== undefined && !!levelAt(next, area) && !isArea(workspace(p).items.get(area)),
+  );
+/** What of a choice can still be saved. */
+export const settable = (p: Project, was: Chosen, next: Chosen): Chosen =>
+  lost(p, was, next).reduce((c, area) => setIn(c, area, levelAt(was, area)), next);
+export function lostWords(p: Project, was: Chosen, next: Chosen) {
+  const titles = lost(p, was, next).map((area) => titleOf(p, area));
+  if (!titles.length) return undefined;
+  return titles.length === 1
+    ? `${titles[0]} isn't an area of this project any more, so it can't have its own setting.`
+    : `${listed(titles)} aren't areas of this project any more, so they can't have their own settings.`;
+}
+
+/** The button on the project's page: "Your checks: Checkpoints, 2 areas differ". */
+export function checksLabel(p: Project, standard: ReviewSetting | undefined) {
+  const chosen = chosenIn(p);
+  const level = applying(chosen, standard);
+  const n = Object.values(chosen.areas).filter((own) => own !== level).length;
+  const differ = n ? `, ${n} ${n === 1 ? "area differs" : "areas differ"}` : "";
+  return `Your checks: ${levelNames[level]}${differ}`;
+}
+/** The line under an area on the map, when it has a level of its own. */
+export function areaLine(p: Project, area: string) {
+  const own = levelsIn(p).areas.get(area);
+  return own && `Your checks: ${levelNames[own.level]}`;
+}
+/** Areas named in one line of Settings before they are counted. */
+const areasShown = 3;
+/** The projects with a level of their own, or with an area that has one, for Settings. */
+export function ownSettings(projects: readonly Project[]) {
+  return projects.flatMap((p) => {
+    const { own, areas } = chosenIn(p);
+    const parts = reviewLevels.flatMap((level) => {
+      const at = Object.keys(areas).filter((area) => areas[area] === level);
+      if (!at.length) return [];
+      const named =
+        at.length > areasShown ? `${at.length} areas` : listed(at.map((a) => titleOf(p, a)));
+      return [`${levelNames[level]} for ${named}`];
+    });
+    if (own) parts.unshift(levelNames[own]);
+    return parts.length ? [{ id: p.id, title: p.title, text: parts.join(", ") }] : [];
+  });
+}
+
+/**
+ * A stand-in for the project with other levels, so that a choice is judged by the same
+ * rule as every write. It goes by an ID of its own: what Hub works out of a project is
+ * kept by its ID, and a choice nobody saved must never answer for the project.
+ */
+function asIf(p: Project, chosen: Chosen): Project {
+  const last = p.history.at(-1);
+  if (!last) return p;
+  const entry = (level: ReviewLevel, capability?: string) => ({
+    ...last,
+    actor: "Owner" as const,
+    work: { type: "level" as const, level, ...(capability ? { capability } : {}) },
+  });
+  return {
+    ...p,
+    id: `${p.id}:${JSON.stringify(chosen)}`,
+    history: [
+      ...(chosen.own ? [entry(chosen.own)] : []),
+      ...Object.entries(chosen.areas).map(([area, level]) => entry(level, area)),
+    ],
+  };
+}
+/**
+ * What a choice means for the work that waits for the owner now, the same work Needs
+ * you lists, or undefined when it changes nothing for any of it. It all stays with
+ * them, so what differs is who may close it first.
+ */
+export function waitingLine(
+  p: Project,
+  next: Chosen,
+  standard: ReviewSetting | undefined,
+  now: Date,
+) {
+  const { items } = workspace(p);
+  const ids = ownerRows([p], now).flatMap((row) =>
+    row.check
+      ? row.check.requests.map((r) => r.on)
+      : row.kind === "review" && row.item
+        ? [row.item.id]
+        : [],
+  );
+  const waiting = [...new Set(ids)].flatMap((id) => items.get(id) ?? []);
+  const then = asIf(p, next);
+  const level = (of: Project, item: Item) => levelOf(of, item, items, standard).level;
+  if (waiting.every((item) => level(p, item) === level(then, item))) return undefined;
+  const open = waiting.filter((item) => !ownersToClose(p, item)).map((item) => level(then, item));
+  const any = open.filter((l) => l === "delegated").length;
+  const small = open.filter((l) => l === "checkpoints").length;
+  const n = waiting.length;
+  if (n === 1)
+    return `The piece waiting for you stays with you, ${
+      any
+        ? "but another agent may close it first"
+        : small
+          ? "but another agent may close it first if it's small"
+          : "and no agent can close it"
+    }.`;
+  const stay = `The ${n} pieces waiting for you stay with you`;
+  if (!any && !small) return `${stay}, and no agent can close them.`;
+  const which =
+    any === n ? "them" : small === n ? "small ones" : small ? "some of them" : `${any} of them`;
+  return `${stay}, but another agent may close ${which} first.`;
+}
+/**
+ * Once any part of a project is Delegated, agents' closes everywhere in it may be picked
+ * (`pickable`). Only said where agents close anything outside that part.
+ */
+export function mixedLine(chosen: Chosen, standard: ReviewSetting | undefined) {
+  const held = [applying(chosen, standard), ...Object.values(chosen.areas)];
+  return held.includes("delegated") && held.includes("checkpoints")
+    ? "Because part of this project is Delegated, Hub also picks some of what agents close in the rest of it for you to look at."
+    : undefined;
+}
+const monthMs = 30 * 24 * 60 * 60_000;
+/**
+ * What agents closed in the last 30 days without the owner's check, each piece once, and
+ * what the owner did about it since: something to choose a level by (ADR 0044). "Looked
+ * at" is only what they answered, since Hub can't tell what they read.
+ */
+export function closedLine(p: Project, now: number) {
+  const known = requests(p);
+  const pieces = new Map<string, "closed" | "looked" | "back">();
+  const stages = new Map<string, Item["stage"]>();
+  for (const { work: w, actor, at } of p.history) {
+    if (!w || !("item" in w)) continue;
+    const { id, stage } = w.item;
+    const was = stages.get(id);
+    stages.set(id, stage);
+    const time = Date.parse(at);
+    if (w.unchecked && time > now - monthMs && time <= now) {
+      if (!pieces.has(id)) pieces.set(id, "closed");
+    } else if (actor === "Owner" && pieces.has(id)) {
+      const passed = w.resolve?.some((r) => r.outcome === "passed" && known.get(r.id)?.raise.spot);
+      if (was === "Done" && stage !== "Done") pieces.set(id, "back");
+      else if (passed && pieces.get(id) === "closed") pieces.set(id, "looked");
+    }
+  }
+  const n = pieces.size;
+  if (!n) return undefined;
+  const closed = `In the last 30 days agents closed ${n} ${n === 1 ? "piece" : "pieces"} without your check.`;
+  const back = [...pieces.values()].filter((what) => what === "back").length;
+  const looked = back + [...pieces.values()].filter((what) => what === "looked").length;
+  if (!looked) return closed;
+  const which = n === 1 ? "it" : looked;
+  if (looked === 1) return `${closed} You looked at ${which}${back ? " and sent it back" : ""}.`;
+  return `${closed} You looked at ${which} and sent ${back || "none"} back.`;
+}
+
+/**
+ * Under "I'll check this myself": who may close this piece of work as things stand.
+ * Undefined where that tick says it already, and for anything but open work of the
+ * owner's: an area, an idea or an agent's own step.
+ */
+export function itemLine(
+  p: Project,
+  item: Item,
+  items: Map<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  const planned = item.suggestion === undefined || item.suggestion === "accepted";
+  if ((item.kind !== "Issue" && item.kind !== "Subtask") || !planned) return undefined;
+  if (item.stage === "Done" || item.ownerCheck || agentTasks(p).has(item.id)) return undefined;
+  const last = lastPieceOf(p, item.id).map((view) => requirementKey(p, view));
+  if (last.length)
+    return `Only you can finish this, since it may be the last piece of ${listed(last)}.`;
+  if (ownersToClose(p, item))
+    return "Only you can finish this, since an agent reported a problem with it.";
+  const { level } = levelOf(p, item, items, standard);
+  // A bug a failed check filed closes with its own review, unless nobody would see the fix.
+  if (item.found && (level !== "hands-on" || checkComes(p, item, items, standard)))
+    return "This closes once an agent says it's fixed.";
+  if (level === "hands-on") return "Only you can finish work here.";
+  return `Another agent may close this${level === "delegated" ? "" : " if it's small"}.`;
+}
+
+export type LevelChange = { area?: string; level: ReviewLevel | null };
+/**
+ * The writes a choice takes, one for the project and one for each area. In an order that
+ * never leaves any work where the owner checks less than both before and after them all,
+ * since agents write in between and a later one may fail: the project first when it gets
+ * stricter and last when it doesn't, and areas get a level before others lose theirs.
+ */
+export function changesIn(
+  was: Chosen,
+  next: Chosen,
+  standard: ReviewSetting | undefined,
+): LevelChange[] {
+  const all = differing(was, next);
+  const areas = all.flatMap((area) =>
+    area === undefined ? [] : { area, level: levelAt(next, area) },
+  );
+  const project = all.includes(undefined) ? [{ level: next.own }] : [];
+  const [from, to] = [applying(was, standard), applying(next, standard)];
+  const first = from !== to && stricter(from, to) === to;
+  return [
+    ...(first ? project : []),
+    ...areas.filter((change) => change.level),
+    ...areas.filter((change) => !change.level),
+    ...(first ? [] : project),
+  ];
+}
+
+/** Why Hub refused to change a level, for `saveLevels` to say with what was saved. */
+export function levelRefusal({ reason, why }: Extract<WorkResult, { ok: false }>) {
+  if (reason === "conflict") return "The project changed just now.";
+  return why === levelWords.area ? gone : (why ?? "");
+}
+const gone = "Not an area any more.";
+export type LevelsSaved = {
+  ok: boolean;
+  /** The levels as they are now, as far as this save knows: what the rest of the choice differs from. */
+  base: Chosen;
+  /** What was saved and what wasn't, when something wasn't. */
+  text?: string;
+  /** Some of it was saved before the rest failed. */
+  partly?: true;
+};
+/**
+ * Saves a choice, each level in a write of its own, and stops at the first that fails.
+ * A write goes again on a newer project only while its levels are what the owner chose
+ * from, so a level another window set is never overwritten unseen.
+ */
+export async function saveLevels(
+  p: Project,
+  was: Chosen,
+  next: Chosen,
+  standard: ReviewSetting | undefined,
+  send: Sends["send"],
+): Promise<LevelsSaved> {
+  let base = was;
+  const changes = changesIn(was, next, standard);
+  for (const [i, change] of changes.entries()) {
+    const { area, level } = change;
+    const from = base;
+    const to = setIn(base, area, level);
+    const sent = await send(
+      (now) =>
+        levelAt(chosenIn(now), area) === level
+          ? undefined
+          : { action: { type: "level", level, ...(area ? { capability: area } : {}) } },
+      (now) => sameChosen(chosenIn(now), from) || sameChosen(chosenIn(now), to),
+    );
+    if (!sent.ok) {
+      const name = (one: LevelChange) => (one.area ? titleOf(p, one.area) : "the project");
+      const [saved, rest] = [changes.slice(0, i).map(name), changes.slice(i + 1).map(name)];
+      const text = failedWords(saved, name(change), rest, sent);
+      return { ok: false, base, text, ...(i ? { partly: true } : {}) };
+    }
+    base = to;
+  }
+  return { ok: true, base };
+}
+function failedWords(
+  saved: string[],
+  failed: string,
+  rest: string[],
+  { text, unsure }: { text: string; unsure?: string },
+) {
+  if (unsure !== undefined) {
+    if (!saved.length && !rest.length)
+      return "Hub couldn't confirm that this was saved. Try again.";
+    const before = saved.length ? `Saved for ${listed(saved)}. ` : "";
+    const after = rest.length ? `, and it isn't saved for ${listed(rest)} yet` : "";
+    return `${before}Hub couldn't confirm it for ${failed}${after}. Try again.`;
+  }
+  const what = saved.length
+    ? `Saved for ${listed(saved)}, but not for ${listed([failed, ...rest])}.`
+    : "Nothing was saved.";
+  const why = text === gone ? `${failed} isn't an area of this project any more.` : text;
+  return [what, why, "Try again."].filter(Boolean).join(" ");
+}
+
+/** What changed about the levels elsewhere while the owner was choosing. */
+export function movedWords(p: Project, was: Chosen, now: Chosen) {
+  const parts = differing(was, now).map((area) => {
+    const level = levelAt(now, area);
+    if (area === undefined)
+      return `the project is ${level ? levelNames[level] : "the same as your other projects"} now`;
+    const title = titleOf(p, area);
+    return level
+      ? `${title} is ${levelNames[level]} now`
+      : `${title} no longer has its own setting`;
+  });
+  const said = listed(parts);
+  return `How much you check here changed while you had this open. ${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
+}
+/** The owner's own choices on top of the levels as they are now. */
+export const rebased = (was: Chosen, mine: Chosen, now: Chosen): Chosen =>
+  differing(was, mine).reduce((c, area) => setIn(c, area, levelAt(mine, area)), now);
+
+/** Where the definitions are kept. Either can fail, and a refused write says no reason. */
+export type DefinitionsDesk = {
+  read: () => Promise<Preferences>;
+  write: (p: Preferences) => Promise<Preferences>;
+};
+export type DefaultSaved =
+  | { ok: true; stored: Preferences }
+  /** With the definitions as they are now, when the default there isn't what the owner chose from. */
+  | { ok: false; text: string; stored?: Preferences };
+/**
+ * Saves the default for every project without its own, and nothing else: it goes on top
+ * of the definitions as they are stored now. `was` is the default the owner chose from,
+ * so one another window set is shown and never overwritten unseen.
+ */
+export async function saveDefault(
+  desk: DefinitionsDesk,
+  was: ReviewSetting | undefined,
+  level: ReviewLevel,
+): Promise<DefaultSaved> {
+  const read = () => desk.read().catch(() => undefined);
+  const elsewhere = (stored: Preferences): DefaultSaved => ({
+    ok: false,
+    stored,
+    text: `Nothing was saved. This changed to ${levelNames[stored.review?.level ?? "checkpoints"]} in another window while you had it open. Save again to change it to ${levelNames[level]}.`,
+  });
+  let stored = await read();
+  if (!stored)
+    return {
+      ok: false,
+      text: "Hub couldn't read your settings, so nothing was saved. Try again.",
+    };
+  // Once more when other definitions moved between the read and the write.
+  for (let again = true; ; again = false) {
+    if (stored.review?.level === level) return { ok: true, stored };
+    if (!sameSetting(stored.review, was)) return elsewhere(stored);
+    try {
+      return { ok: true, stored: await desk.write({ ...stored, review: { level } }) };
+    } catch {
+      const now = await read();
+      if (!now) return { ok: false, text: "Hub couldn't confirm that this was saved. Try again." };
+      const moved = now.revision !== stored.revision;
+      stored = now;
+      // The answer was lost, or another window was first: the start of the loop tells which.
+      if (moved && again) continue;
+      if (stored.review?.level === level) return { ok: true, stored };
+      return { ok: false, text: "Nothing was saved. Try again." };
+    }
+  }
+}

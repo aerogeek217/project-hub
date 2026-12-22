@@ -60,6 +60,7 @@ import "./pictures.css";
 import "./pulls.css";
 import "./docs.css";
 import "./requirements.css";
+import "./levels.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";

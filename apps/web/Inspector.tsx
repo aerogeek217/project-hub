@@ -7,6 +7,7 @@ import { fieldsOf } from "../../packages/core/control";
 import { awaitingDecision } from "../../packages/core/focus";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
+import { itemLine } from "../../packages/core/levelPage";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy } from "../../packages/core/project";
 import { requirementKey } from "../../packages/core/requirements";
@@ -73,6 +74,8 @@ export function Inspector({
   const blocked = blockedBy(item, items);
   // An agent's task says so, wherever it opens (B59).
   const mark = agentMark(project, item);
+  // Who may close it as things stand, by how much the owner checks here (B63).
+  const checks = itemLine(project, item, items, prefs.review);
   // Other items in Doing or Review that write the same files (B72).
   const taken =
     item.stage === "Done" ? [] : reservedBy(item, items, sharing(project, Date.now(), true));
@@ -268,7 +271,10 @@ export function Inspector({
             />
             I'll check this myself
           </label>
-          <small id={`${id}-owner-check`}>Agents can't close it.</small>
+          <small id={`${id}-owner-check`}>
+            {item.ownerCheck ? "Agents can't close it." : "Then agents can't close it."}
+          </small>
+          {checks && <p>{checks}</p>}
         </div>
       )}
       {awaitingDecision(item) ? null : item.hold ? (

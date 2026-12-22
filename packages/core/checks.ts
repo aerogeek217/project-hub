@@ -5,6 +5,7 @@ import type { Item, WorkEvent } from "../contracts/work";
 import { inAgentReview, reviewersOf } from "./focus";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
+import { levelNames } from "./levels";
 import {
   concernsOf,
   concernText,
@@ -511,8 +512,21 @@ export function wentWords(p: Project, r: Request, first = false): { text: string
   }[s.why ?? "moved"];
   return { text };
 }
-/** What a history entry is called where the owner reads the activity: requests in words, the rest by type. */
-export function entryWords(work: WorkEvent): string {
+/** A level the owner set or cleared, for the project or an area, which goes by its title now (B63). */
+function levelSet(
+  { level, capability }: Extract<WorkEvent, { type: "level" }>,
+  items?: ReadonlyMap<string, Item>,
+) {
+  const area = capability && (items?.get(capability)?.title ?? "an area");
+  const own = level && `${levelNames[level]}${area ? ` for ${area}` : ""}`;
+  const cleared = area ? `${area} no longer has its own setting` : "same as your other projects";
+  return `You set how much you check: ${own ?? cleared}`;
+}
+/**
+ * What a history entry is called where the owner reads the activity: requests in words, the
+ * rest by type. `items` has the titles, for an entry about an area.
+ */
+export function entryWords(work: WorkEvent, items?: ReadonlyMap<string, Item>): string {
   if (work.type === "ask") return work.raise?.kind === "review" ? "Review request" : "Question";
   if (work.type === "answer") {
     const outcome = work.resolve?.[0]?.outcome;
@@ -524,6 +538,6 @@ export function entryWords(work: WorkEvent): string {
     return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";
   if (work.type === "cite") return "Requirement links";
   if (work.type === "requirement") return requirementWords(work);
-  if (work.type === "level") return "Review level";
+  if (work.type === "level") return levelSet(work, items);
   return work.type;
 }

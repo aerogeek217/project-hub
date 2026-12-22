@@ -116,7 +116,9 @@ header .wrap{flex-wrap:wrap;min-height:72px;height:auto;padding:10px 0}
 .definition-add button{display:flex;align-items:center;gap:4px}
 .settings .plan-index button{font-weight:570;padding:14px}
 .settings .plan-index button[aria-pressed=true]{background:#e5f2ec;color:#155747}
-.settings footer{margin-top:18px}
+/* Over the dialog's padding below it as well, or what scrolls by would show there. */
+.studio.settings footer{bottom:-24px;margin:18px 0 -24px;padding-bottom:24px}
+@media(max-width:700px){.studio.settings footer{bottom:-16px;margin-bottom:-16px;padding-bottom:16px}}
 .settings-open{display:grid;gap:9px;min-width:0;margin:6px 0 0;padding:0;border:0}
 .settings-open legend{padding:0 0 8px;font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
 .settings-backup .actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}

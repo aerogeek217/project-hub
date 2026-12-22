@@ -7,6 +7,7 @@ import { author } from "../../packages/core";
 import { sentBy } from "../../packages/core/checks";
 import { awaitingDecision, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
+import { areaLine } from "../../packages/core/levelPage";
 import { type NeedRow, needWords } from "../../packages/core/now";
 import {
   type AreaRow,
@@ -52,8 +53,9 @@ import {
   useFocus,
 } from "./Focus";
 import { SessionsPanel } from "./Harness";
-import { summary } from "./Knowledge";
+import { entryLine } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
+import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
 import { ago } from "./Now";
@@ -227,6 +229,7 @@ export function ProjectPage({
             <Mark rows={prefs.statuses} id={project.status} />
           </small>
         </Crumbs>
+        <ChecksButton project={project} standard={prefs.review} update={update} />
       </div>
       {view ? (
         <>
@@ -484,6 +487,7 @@ function Overview({
                     <RequirementLine
                       key={row.id}
                       row={row}
+                      checks={areaLine(project, row.id)}
                       chosen={view?.record.id}
                       area={chosenArea?.id}
                       choose={(pick) => (pick.requirement || pick.area ? choose(pick) : clear())}
@@ -497,6 +501,7 @@ function Overview({
                   <AreaLine
                     key={row.area.id}
                     row={row}
+                    checks={areaLine(project, row.area.id)}
                     items={items}
                     keys={keys}
                     item={chosenItem?.id}
@@ -657,6 +662,7 @@ function Overview({
 /** One area: its name, how much is done and its open work as chips with the stage in words. */
 function AreaLine({
   row,
+  checks,
   items,
   keys,
   item,
@@ -665,6 +671,8 @@ function AreaLine({
   clear,
 }: {
   row: AreaRow;
+  /** What the owner checks here, when the area has its own setting (B63). */
+  checks?: string;
   items: Map<string, Item>;
   keys: Map<string, string>;
   item?: string;
@@ -688,6 +696,7 @@ function AreaLine({
           {a.title}
         </button>
         <small>{done} done</small>
+        {checks && <small>{checks}</small>}
       </div>
       {chips.length ? (
         <ul className="chips" aria-label={`${a.title}: open work`}>
@@ -1100,6 +1109,7 @@ function History({ project }: { project: Project }) {
   const prefs = useContext(Config);
   const [limit, setLimit] = useState(historyShown);
   const entries = project.history.slice().reverse();
+  const { items } = workspace(project);
   return (
     <section className="project-history" aria-labelledby="project-history">
       <h2 id="project-history">Change history ({project.history.length})</h2>
@@ -1111,7 +1121,7 @@ function History({ project }: { project: Project }) {
           {item.github !== undefined && (
             <p>{item.github ? `GitHub · ${item.github.repo}` : "GitHub unlinked"}</p>
           )}
-          {item.work && <p>{summary(item)}</p>}
+          {item.work && <p>{entryLine(item, items)}</p>}
           {item.after.key && item.before?.key !== item.after.key && (
             <p>Key prefix · {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}</p>
           )}

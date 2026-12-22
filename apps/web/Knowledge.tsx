@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { type DocumentEntry, topics } from "../../packages/contracts/work";
+import { type DocumentEntry, type Item, topics } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
 import { entryWords } from "../../packages/core/checks";
 import { madeFrom } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
+import { workspace } from "../../packages/core/work";
 import { Markdown } from "./Markdown";
 import type { Send } from "./WorkForm";
 
@@ -23,16 +24,19 @@ export function summary(e: Entry) {
   if (w.type === "scope")
     return w.required ? "Work must declare what it writes" : "Work may start without a scope";
   if (w.type === "requirement") return `${entryWords(w)} · ${w.requirement.title}`;
-  if (w.type === "level") return `${entryWords(w)} · ${w.level}`;
+  if (w.type === "level") return entryWords(w);
   return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}`;
 }
-function Source({ entry }: { entry?: Entry }) {
+/** The same with the titles at hand, so that a level names its area (B63). */
+export const entryLine = (e: Entry, items: ReadonlyMap<string, Item>) =>
+  e.work?.type === "level" ? entryWords(e.work, items) : summary(e);
+function Source({ entry, items }: { entry?: Entry; items: ReadonlyMap<string, Item> }) {
   if (!entry) return <p>Source unavailable</p>;
   const w = entry.work;
   return (
     <details>
       <summary>
-        Source · v{entry.revision} · {summary(entry)}
+        Source · v{entry.revision} · {entryLine(entry, items)}
       </summary>
       <small>
         {author(entry)} · {new Date(entry.at).toLocaleString()}
@@ -86,6 +90,7 @@ export function Knowledge({
   );
   const doc = docs.find((d) => d.id === selected) ?? docs[0];
   const history = project.history.slice().reverse();
+  const { items } = workspace(project);
   const editing = mode === "create" ? undefined : mode;
   const before = editing?.doc;
   if (mode)
@@ -131,7 +136,7 @@ export function Knowledge({
           <select name="source" required defaultValue={before?.revision}>
             {history.map((e) => (
               <option value={e.revision} key={e.revision}>
-                v{e.revision} · {summary(e)}
+                v{e.revision} · {entryLine(e, items)}
               </option>
             ))}
           </select>
@@ -219,7 +224,7 @@ export function Knowledge({
               </div>
             )}
             <Markdown text={doc.body} />
-            <Source entry={history.find((e) => e.revision === doc.source)} />
+            <Source entry={history.find((e) => e.revision === doc.source)} items={items} />
             <h3>Document activity</h3>
             {history
               .filter((e) => e.work?.type === "document" && e.work.document.id === doc.id)
@@ -240,7 +245,10 @@ export function Knowledge({
                         v{revision} · {w.document.title}
                       </b>
                       <Markdown text={w.document.body} />
-                      <Source entry={history.find((e) => e.revision === w.document.source)} />
+                      <Source
+                        entry={history.find((e) => e.revision === w.document.source)}
+                        items={items}
+                      />
                     </article>
                   ),
               )}
