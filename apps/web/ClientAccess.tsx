@@ -169,7 +169,7 @@ export function ClientAccess({
                 <strong>{g.name}</strong>
                 <small>
                   {g.scope
-                    ? `${titles.get(g.scope.projectId) ?? "Project"} · ${g.scope.write ? "Issue updates" : "Read issues"} until ${time(g.scope.expires)}`
+                    ? `${titles.get(g.scope.projectId) ?? "Project"} · ${g.scope.write ? "Issue updates and discussions" : "Reads issues and discussions"} until ${time(g.scope.expires)}`
                     : g.grantFile
                       ? "Full access · Remembered until revoked"
                       : "Full access · Until Hub closes"}
@@ -225,8 +225,8 @@ export function ClientAccess({
                 <option value="remember">Full access, remembered · for desktop apps</option>
                 {projects.length > 0 && (
                   <>
-                    <option value="read">Read issues · 1 hour</option>
-                    <option value="write">Update issues · 1 hour</option>
+                    <option value="read">Read issues and discussions · 1 hour</option>
+                    <option value="write">Update issues, post in discussions · 1 hour</option>
                   </>
                 )}
               </select>

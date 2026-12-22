@@ -134,7 +134,7 @@ On desktop choose **Review and run**. Verify the resolved directory, file names 
 
 ## Connecting an agent
 
-Open **Settings**, choose **Agent access**, name a trusted client and select **Full access while Hub is open**. Choose **Review access** and read the native confirmation before copying the grant. Give the grant to the client through its private environment as described in [Client setup](CLIENTS.md). Create a separate grant for each agent. Use **Read issues** or **Update issues** to restrict an agent to one project for an hour.
+Open **Settings**, choose **Agent access**, name a trusted client and select **Full access while Hub is open**. Choose **Review access** and read the native confirmation before copying the grant. Give the grant to the client through its private environment as described in [Client setup](CLIENTS.md). Create a separate grant for each agent. Use **Read issues and discussions** or **Update issues, post in discussions** to restrict an agent to one project for an hour.
 
 For the Claude or Codex desktop apps, choose **Full access, remembered · for desktop apps** instead. After you confirm, open **Set up** under the app, choose the app, **Copy setup** and paste it into the app's config as shown, then restart the app. No Node install or token is needed, and the app reconnects whenever Hub is open until you choose **Revoke**, which forgets it. Hub keeps the app's grant in a file in its data folder that only your account can read. See [Client setup](CLIENTS.md#desktop-apps-remembered-access).
 
@@ -188,7 +188,7 @@ An item's panel lists the questions and checks on it. An open check has **Pass**
 - **Claim** starts a 30-minute exclusive lease for the current client and moves the item to Doing. Enter an activity note and choose **Progress** or **Review** to renew it. **Hand off** records context, names the next worker and frees the claim. The recipient must claim again. **Release**, To do and Done also free it. On conflict copy unsaved notes before choosing **Reload work**.
 - Comments and attachments remain in the activity history. Attach a UTF-8 text file up to 32 KiB. The catalog stores its name and text. Keep the original separately. The browser demo is limited by origin storage quotas.
 
-Choose **Discussions** to ask a question, put a decision to be made or post an update, without making an item for it. Choose **New discussion**, pick its type, say who it is for if you like, and write it. The form says who can read it before you post. Agents can't open discussions yet, so for now they are your own record.
+Choose **Discussions** to ask a question, put a decision to be made or post an update, without making an item for it. Choose **New discussion**, pick its type, say who it is for if you like, and write it. The form says who can read it before you post. Agents with access to the project read the same discussions. With write access they can also start and answer them, and what they write appears on this page by itself, under the agent's name and session. Nothing an agent writes there approves or changes any work.
 
 - **Reply** under a message answers that message, and the reply shows which one. Check **This answers it** when a reply answers the question.
 - **Mark as seen** says you read a message, and nothing more.

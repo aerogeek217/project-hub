@@ -57,7 +57,7 @@ function addressee(to: Discussion["to"]) {
 type Command = Extract<DiscussionRequest, { type: "write" }>["command"];
 type Write = (command: Omit<Command, "projectId">) => Promise<string | undefined>;
 /** A project's discussions: undefined while they are read, null when they can't be. */
-function useDiscussions(project: Project, update?: (p: Project) => void) {
+function useDiscussions(project: Project, update?: (p: Project) => void, changes = 0) {
   const { id, revision } = project;
   const [all, setAll] = useState<Discussion[] | null>();
   /** Counts what was shown, so a slow read never puts back what a write has replaced. */
@@ -75,8 +75,9 @@ function useDiscussions(project: Project, update?: (p: Project) => void) {
     shown.current++;
     setAll(next);
   }, [id]);
-  // A changed project is read again.
-  useEffect(() => void read(), [read, revision]);
+  // Read again when the project changed or an agent has written (PH-13). What is
+  // being typed stays: the forms keep their own text.
+  useEffect(() => void read(), [read, revision, changes]);
   /** Writes, and says why when it was refused. */
   const write: Write = async (command) => {
     const result = await discuss({ type: "write", command: { projectId: id, ...command } });
@@ -689,6 +690,7 @@ export function DiscussionsPage({
   message,
   nav,
   update,
+  changes,
 }: {
   project: Project;
   /** The one that is open. */
@@ -696,8 +698,10 @@ export function DiscussionsPage({
   message?: string;
   nav: Navigation;
   update: (p: Project) => void;
+  /** Rises with each write by an agent. */
+  changes?: number;
 }) {
-  const { all, read, write } = useDiscussions(project, update);
+  const { all, read, write } = useDiscussions(project, update, changes);
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<"" | "open" | "resolved">("");
   const [kind, setKind] = useState<"" | DiscussionKind>("");

@@ -1,11 +1,21 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, operations, release } from "../contracts/clients";
+import type { DiscussionCommand, DiscussionEntry, Voice } from "../contracts/discussions";
 import { hiddenText, inert } from "../contracts/requests";
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
 import { type Alert, alertsOf } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
+import { DiscussionError, discussionWords } from "./discussions";
+import {
+  afterWrite,
+  changedDiscussions,
+  changePage,
+  listDiscussions,
+  named as namedMessage,
+  wholeDiscussion,
+} from "./discussionTools";
 import { cursorAt, type FeedEvent, feedEvents, placeOf } from "./feed";
 import { agentGuide } from "./guide";
 import { author, brief, Conflict, list } from "./index";
@@ -60,6 +70,18 @@ export interface Owner {
     client: string,
     agent: string,
   ): AlertAcknowledgement;
+  /** A project's discussions, or one of them, each as its entries in order (PH-12). */
+  discussions?(projectId: string, only?: string): DiscussionEntry[][];
+  /** The ID of the last entry in them, or null before the first (PH-13). */
+  lastDiscussed?(projectId: string): string | null;
+  /** The next entries stored after one of them, or undefined when this project has no such entry. */
+  discussedSince?(
+    projectId: string,
+    after: string | null,
+    limit: number,
+    only?: string,
+  ): { discussion: string; entry: DiscussionEntry }[] | undefined;
+  discuss?(command: DiscussionCommand, client: string, by: Voice): { entry: DiscussionEntry };
 }
 export type Acknowledgement = { event: number; agent: string; at: string };
 export type AlertAcknowledgement = { id: string; event: string; agent: string; at: string };
@@ -83,6 +105,8 @@ export const refusalWords = {
     "This place is not in the project's history. Its catalog was probably restored from a backup. Read again from the start, without after.",
   sessionOpen:
     "This work session is still open. Its closing handoff can be read once it is finished or its deadline has passed.",
+  rewoundTalk:
+    "This place is not in the project's discussions. Its catalog was probably restored from a backup. Read again from the start.",
   noneEnded: "No work session has ended in this project yet.",
   images: "Hub can't take images yet. Describe what to look at in words instead.",
 } as const;
@@ -123,6 +147,8 @@ export function resolveItem(db: Owner, projectId: string, ref: string) {
   if (!id) throw new Unresolved();
   return id;
 }
+/** The grant behind a client, whichever session it speaks for (ADR 0043). */
+const grantOf = (client: string) => client.split("/")[0] ?? client;
 export function keyOf(p: Project | undefined, id: string) {
   return formatKey(p?.key, p ? itemNumbers(p).get(id) : undefined, id);
 }
@@ -1111,6 +1137,69 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
         nextOffset: offset + rows.length < h.rows.length ? offset + rows.length : null,
       };
     }
+    if (operation === "discussions") {
+      // Any grant for the project reads them: that is the audience the owner is
+      // told of before writing (ADR 0052, PH-13).
+      const { id, from, after, item, ...query } = operations.discussions.parse(payload);
+      const p = db.get(projectId);
+      if (!p || !db.discussions || !db.discussedSince) return fail("unavailable");
+      const reader = { name: creator.name, grant: grantOf(client) };
+      const cursor = db.lastDiscussed?.(projectId) ?? "start";
+      const one = id ? namedMessage(id) : undefined;
+      const entries = one && db.discussions(projectId, one.discussion)[0];
+      if (one && !entries) return fail("unavailable");
+      if (after) {
+        const place = after === "start" ? null : after;
+        // One more than a page, to know whether there is another.
+        const log = db.discussedSince(projectId, place, changePage + 1, one?.discussion);
+        if (!log) return { ...fail("conflict", refusalWords.rewoundTalk), cause: "rewound" };
+        const { last, more, changes } = changedDiscussions(
+          p,
+          log,
+          (discussion) => db.discussions?.(projectId, discussion)[0] ?? [],
+          reader,
+        );
+        // Everything up to `cursor` was looked at, also what another discussion got.
+        return { ok: true, requestId, changes, cursor: more && last ? last : cursor, more };
+      }
+      if (entries) {
+        const discussion = wholeDiscussion(p, entries, from ?? one?.message, reader);
+        return discussion ? { ok: true, requestId, cursor, discussion } : fail("unavailable");
+      }
+      const about = item ? resolveItem(db, projectId, item) : undefined;
+      const rows = listDiscussions(p, db.discussions(projectId), { ...query, item: about }, reader);
+      return { ok: true, requestId, cursor, ...rows };
+    }
+    if (operation === "discuss") {
+      if (!grant.write) return readOnly();
+      const { discussion = null, action } = operations.discuss.parse(payload);
+      if (!db.get(projectId) || !db.discuss || !db.discussions) return fail("unavailable");
+      if ((action.type === "start") !== (discussion === null)) return fail("invalid");
+      const [, session] = client.split("/");
+      const by: Voice = {
+        kind: "Agent",
+        name: creator.name,
+        grant: grantOf(client),
+        ...(session ? { session } : {}),
+      };
+      const write =
+        action.type === "link"
+          ? { ...action, item: resolveItem(db, projectId, action.item) }
+          : action;
+      try {
+        const { entry } = db.discuss(
+          { requestId, projectId, discussion, action: write },
+          client,
+          by,
+        );
+        const now = db.discussions(projectId, discussion ?? entry.id)[0] ?? [entry];
+        return { ok: true, requestId, ...afterWrite(now, entry) };
+      } catch (e) {
+        // One that is not in this project, whether or not it is in another.
+        if (e instanceof Conflict && e.why === "unknown") return fail("unavailable");
+        throw e;
+      }
+    }
     if (operation === "acknowledge") {
       if (!grant.write) return readOnly();
       const { id: ref, event } = operations.acknowledge.parse(payload);
@@ -1302,6 +1391,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
     };
   } catch (error) {
     if (error instanceof Unresolved) return fail("unavailable");
+    if (error instanceof DiscussionError) return fail(error.reason, discussionWords[error.reason]);
     // Say what conflicted and where the project is now, so a retry needs no guesswork (B50).
     if (error instanceof Conflict)
       return {

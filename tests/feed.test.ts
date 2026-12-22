@@ -549,7 +549,7 @@ test("a v26 catalog upgrades after a backup, and acknowledgements are kept (PH-7
     expect(b.feed(p, { waiting: true }).events).toMatchObject([{ event }]);
     b.ask(p, "acknowledge", { id, event });
     b.store.close();
-    expect(version(path)).toBe(29);
+    expect(version(path)).toBe(30);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));

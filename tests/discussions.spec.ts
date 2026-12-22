@@ -266,3 +266,82 @@ test("a narrow window shows the open discussion first (PH-12)", async ({ page })
   expect(wide).toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/discussion-narrow.png", fullPage: true });
 });
+
+test("what an agent writes appears while the page is open, and a draft stays (PH-13)", async ({
+  page,
+}) => {
+  const { defaults } = await import("../packages/contracts/preferences");
+  const id = "a1300000-0000-4000-8000-000000000001";
+  const at = "2026-12-21T14:00:00.000Z";
+  const fields = { title: "Radio", categories: [], tags: [], status: "Active", brief: "" };
+  const project = {
+    ...fields,
+    id: "radio",
+    key: "RA",
+    revision: 1,
+    priority: "Normal",
+    locations: [],
+    history: [{ revision: 1, at, actor: "Owner", before: null, after: fields }],
+  };
+  const start = {
+    id,
+    revision: 1,
+    at,
+    by: { kind: "Owner" },
+    type: "start",
+    kind: "question",
+    subject,
+    body: "Which units?",
+    to: null,
+    audience: "project",
+  };
+  await page.addInitScript(
+    ({ project, start, prefs }) => {
+      const entries: unknown[] = [start];
+      let changes = 0;
+      Object.assign(window, {
+        agentWrites: (entry: unknown) => {
+          entries.push(entry);
+          changes++;
+        },
+        portfolio: {
+          list: async () => ({ version: 2, projects: [project] }),
+          planning: async () => [],
+          preferences: async () => prefs,
+          checkLocations: async () => ({}),
+          usage: async () => 0,
+          discover: async () => ({ kind: "watches", roots: [] }),
+          inbox: async () => ({ state: { pending: [] } }),
+          access: async () => ({ grants: [], events: [], changes }),
+          discuss: async () => ({ ok: true, discussions: [[...entries]] }),
+        },
+      });
+    },
+    { project, start, prefs: defaults() },
+  );
+  await page.goto("/");
+  await openFromNow(page, "Radio");
+  await visit(page, "Discussions");
+  await view(page).getByRole("list", { name: "Discussions" }).getByRole("button").click();
+  const t = thread(page, subject);
+  await t.getByRole("button", { name: "Reply" }).first().click();
+  const draft = t.getByRole("textbox", { name: "Reply" });
+  await draft.fill("I think it is");
+  await page.evaluate(
+    (entry) => (window as unknown as { agentWrites(e: unknown): void }).agentWrites(entry),
+    {
+      id: "a1300000-0000-4000-8000-000000000002",
+      revision: 2,
+      at,
+      by: agent("Systems"),
+      type: "reply",
+      body: "Knots, twice a second.",
+      to: id,
+      answer: true,
+    },
+  );
+  await expect(message(page, 2)).toContainText("Knots, twice a second.", { timeout: 15_000 });
+  await expect(message(page, 2)).toContainText("Systems (agent, s1)");
+  await expect(draft).toHaveValue("I think it is");
+  await expect(draft).toBeFocused();
+});

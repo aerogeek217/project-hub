@@ -666,6 +666,7 @@ function App() {
               project={current}
               update={put}
               edit={() => setEditing("current")}
+              changes={changes}
             />
           ) : (
             <section className="page" aria-label="Project not found">

@@ -43,9 +43,17 @@ export async function bench(path = ":memory:") {
     more: Reply = {},
   ) => {
     const { requestId = uuid(), ...grant } = more;
-    const reads = ["list", "inspect", "queue", "feed", "acknowledge", "closing"].includes(
-      operation,
-    );
+    // These take no project revision.
+    const reads = [
+      "list",
+      "inspect",
+      "queue",
+      "feed",
+      "acknowledge",
+      "closing",
+      "discussions",
+      "discuss",
+    ].includes(operation);
     return dispatch(
       store,
       { client: `g-${who}`, projectId, write: true, name: who.split("/")[0], full: true, ...grant },

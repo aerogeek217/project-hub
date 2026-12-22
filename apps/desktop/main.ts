@@ -752,8 +752,8 @@ app
               : action.type === "remember"
                 ? "Remember full access for this app?"
                 : action.write
-                  ? "Allow issue updates for one hour?"
-                  : "Allow issue listing for one hour?",
+                  ? "Allow issue updates and discussion posts for one hour?"
+                  : "Allow issue listing and reading discussions for one hour?",
           detail: [
             `Agent · ${action.name}`,
             action.type === "session"
@@ -763,8 +763,8 @@ app
                 : [
                     JSON.stringify(p?.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
                     action.write
-                      ? "Share work descriptions and recent activity. Allow issue creation, claims, progress, review, handoff and release."
-                      : "Share the project title and work list, including titles and dependency IDs.",
+                      ? "Share work descriptions, recent activity and discussions. Allow issue creation, claims, progress, review, handoff and release, and writing in discussions."
+                      : "Share the project title, the work list, including titles and dependency IDs, and the project's discussions, which it can read and not write in.",
                   ].join("\n"),
             action.type === "remember"
               ? "Use only with an app you trust. A connected model may receive returned data."

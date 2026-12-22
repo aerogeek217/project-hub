@@ -46,9 +46,9 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=30");
+      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=31");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(30);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(31);
     } finally {
       db.close();
     }
@@ -160,7 +160,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 29 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 30 : 1);
         if (valid)
           expect(
             check

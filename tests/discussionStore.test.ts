@@ -398,8 +398,7 @@ test("the window writes as the owner and is told why it was refused (PH-12)", as
       },
     ),
   ).toEqual(refused("invalid"));
-  // Agents get no way in here: neither a tool nor a desktop method (PH-13).
-  expect(Object.keys(tools).filter((name) => /discuss/i.test(name))).toEqual([]);
+  // Agents have tools of their own (PH-13). This way in writes as the owner, so it is no desktop method.
   expect(tools.desktop.safeParse({ method: "discuss" }).success).toBe(false);
   store.close();
 });
@@ -421,7 +420,7 @@ test("a v25 catalog upgrades after a backup, and rolls back whole (PH-12)", asyn
     expect(upgraded.store.discussions(p)).toEqual([]);
     upgraded.act(p, null, question);
     upgraded.store.close();
-    expect(version(path)).toBe(29);
+    expect(version(path)).toBe(30);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
@@ -444,7 +443,7 @@ test("a backup and an export keep every discussion (PH-12)", async () => {
     made.store.close();
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
-    expect(manifest).toMatchObject({ schema: 29 });
+    expect(manifest).toMatchObject({ schema: 30 });
     restoreBackup(saved, join(dir, "restored"));
     const restored = await bench(join(dir, "restored", "catalog.sqlite"));
     expect(restored.store.discussions(p)).toEqual(all);

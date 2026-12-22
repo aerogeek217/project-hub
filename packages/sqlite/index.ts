@@ -80,6 +80,10 @@ const discussionTable = `CREATE TABLE IF NOT EXISTS discussion(
  UNIQUE(discussionId,revision)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS discussion_project ON discussion(projectId,discussionId,revision);`;
+/** The order entries were stored in, over the whole catalog (PH-13). Rows are never removed or moved. */
+const discussionPlaces = `ALTER TABLE discussion ADD COLUMN place INTEGER NOT NULL DEFAULT 0;
+UPDATE discussion SET place=rowid;
+CREATE UNIQUE INDEX discussion_place ON discussion(place);`;
 /**
  * Which agent has dealt with which event of a project's feed, by name (PH-7,
  * ADR 0053). Apart from project history for the same reason. `event` is the
@@ -263,10 +267,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 29)
+    if (typeof initial === "number" && initial >= 1 && initial < 30)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 29)
+    if (typeof initial !== "number" || initial < 13 || initial > 30)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -296,7 +300,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 26 &&
         v !== 27 &&
         v !== 28 &&
-        v !== 29
+        v !== 29 &&
+        v !== 30
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -336,7 +341,12 @@ export async function openCatalog(path: string, platform: string = process.platf
       // Schema 28 adds assignments on items and their assign event (PH-3, ADR 0054).
       // No table changes: the bump keeps older binaries from rejecting those entries.
       // Schema 29 adds the table of alerts dealt with (PH-8, ADR 0056). Nothing is converted.
-      if (v !== 29) db.exec("PRAGMA user_version=29");
+      // Schema 30 numbers discussion entries in the order they were stored, so an
+      // agent can read what is new (PH-13, ADR 0058).
+      // SQLite has no ADD COLUMN IF NOT EXISTS, so look first, as the tables above do.
+      const placed = db.prepare("SELECT 1 FROM pragma_table_info('discussion') WHERE name='place'");
+      if (typeof v === "number" && v < 30 && !placed.get()) db.exec(discussionPlaces);
+      if (v !== 30) db.exec("PRAGMA user_version=30");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -617,19 +627,55 @@ export async function openCatalog(path: string, platform: string = process.platf
           return next;
         });
       },
-      /** A project's discussions, each as its entries in order (PH-12). */
-      discussions(projectId: string) {
+      /** A project's discussions, each as its entries in order (PH-12), or `only` one of them. */
+      discussions(projectId: string, only: string | null = null) {
         const all = new Map<string, DiscussionEntry[]>();
         for (const row of db
           .prepare(
-            "SELECT discussionId,record FROM discussion WHERE projectId=? ORDER BY discussionId,revision",
+            "SELECT discussionId,record FROM discussion WHERE projectId=?1 AND (?2 IS NULL OR discussionId=?2) ORDER BY discussionId,revision",
           )
-          .all(projectId)) {
+          .all(projectId, only)) {
           const id = String(row.discussionId);
           const entry = discussionEntry.parse(JSON.parse(String(row.record)));
           all.set(id, [...(all.get(id) ?? []), entry]);
         }
         return [...all.values()];
+      },
+      /** The ID of the last entry in a project's discussions, or null before the first (PH-13). */
+      lastDiscussed(projectId: string) {
+        const row = db
+          .prepare("SELECT requestId FROM discussion WHERE projectId=? ORDER BY place DESC LIMIT 1")
+          .get(projectId);
+        return row ? String(row.requestId) : null;
+      },
+      /**
+       * The first `limit` entries of a project's discussions stored after one of
+       * them, or from the start for null, in that order. `only` leaves out other
+       * discussions. Undefined when this project has no such entry, as after a
+       * restore (PH-13).
+       */
+      discussedSince(
+        projectId: string,
+        after: string | null,
+        limit: number,
+        only: string | null = null,
+      ) {
+        const from =
+          after === null
+            ? 0
+            : db
+                .prepare("SELECT place FROM discussion WHERE projectId=? AND requestId=?")
+                .get(projectId, after)?.place;
+        if (from === undefined) return undefined;
+        return db
+          .prepare(
+            "SELECT discussionId,record FROM discussion WHERE projectId=?1 AND place>?2 AND (?4 IS NULL OR discussionId=?4) ORDER BY place LIMIT ?3",
+          )
+          .all(projectId, from, limit, only)
+          .map((row) => ({
+            discussion: String(row.discussionId),
+            entry: discussionEntry.parse(JSON.parse(String(row.record))),
+          }));
       },
       /**
        * Writes one entry, with a follow-up's item in the same transaction. A
@@ -660,7 +706,9 @@ export async function openCatalog(path: string, platform: string = process.platf
           if (cmd.item) checkItem(readPreferences(), cmd.item.fields);
           const written = applyDiscussion(current, entries, cmd, { client, by, now: new Date() });
           const { entry, project: next } = written;
-          db.prepare("INSERT INTO discussion VALUES(?,?,?,?,?,?)").run(
+          db.prepare(
+            "INSERT INTO discussion VALUES(?,?,?,?,?,?,(SELECT COALESCE(MAX(place),0)+1 FROM discussion))",
+          ).run(
             cmd.requestId,
             cmd.discussion ?? cmd.requestId,
             cmd.projectId,

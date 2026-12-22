@@ -82,7 +82,7 @@ function same(a: Voice, b: Voice) {
   return a.kind === "Agent" && b.kind === "Agent" ? a.grant === b.grant : a.kind === b.kind;
 }
 /** Names and search text compare without regard to case or Unicode form. */
-const fold = (text: string) => text.normalize("NFC").toLowerCase();
+export const fold = (text: string) => text.normalize("NFC").toLowerCase();
 
 /** Who wrote something, as project history names them. */
 export function voiceName(v: Voice) {

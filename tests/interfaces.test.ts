@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(21);
+        expect(rows[1].result.tools).toHaveLength(23);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {
@@ -258,6 +258,41 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           why: expect.stringContaining("No work session has ended"),
         });
         expect(await run(read.secret, "closing", {})).toMatchObject({ reason: "forbidden" });
+        // One agent asks, another answers, and a reading grant follows along (PH-13).
+        const asked = await run(write.secret, "discuss", {
+          requestId: crypto.randomUUID(),
+          action: {
+            type: "start",
+            kind: "question",
+            subject: "Unit?",
+            body: "Knots or metres?",
+            to: { kind: "Agent", name: mode },
+            audience: "project",
+          },
+        });
+        expect(asked).toMatchObject({ ok: true, message: { number: 1 }, state: "open" });
+        const reply = {
+          projectId: p.id,
+          requestId: crypto.randomUUID(),
+          discussion: asked.discussion,
+          action: { type: "reply", to: null, body: "Knots", answer: true },
+        };
+        for (let i = 0; i < 2; i++)
+          expect(await run(full.secret, "discuss", reply)).toMatchObject({
+            ok: true,
+            message: { id: reply.requestId, number: 2 },
+            answered: true,
+          });
+        expect(await run(read.secret, "discussions", { after: asked.discussion })).toMatchObject({
+          changes: [
+            { type: "reply", body: "Knots", by: { name: mode, session: `interfaces-${mode}` } },
+          ],
+          more: false,
+        });
+        expect(await run(read.secret, "discuss", { ...reply, projectId: undefined })).toMatchObject(
+          { reason: "forbidden" },
+        );
+        expect(db.get(p.id)?.revision).toBe(5);
         // While the owner has paused agents the feed answers, and acknowledging waits.
         sessions.pause(true);
         expect(await run(write.secret, "feed", {})).toMatchObject({ ok: true });

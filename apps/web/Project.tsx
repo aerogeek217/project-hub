@@ -92,6 +92,7 @@ export function ProjectPage({
   showPlanning,
   edit,
   update,
+  changes,
 }: {
   project: Project;
   page: ProjectPageState;
@@ -110,6 +111,8 @@ export function ProjectPage({
   showPlanning: (dest: Destination) => void;
   edit: () => void;
   update: (p: Project) => void;
+  /** Rises with each write by an agent, for what is kept outside the project (PH-13). */
+  changes?: number;
 }) {
   const prefs = useContext(Config);
   const view = page.view;
@@ -170,6 +173,7 @@ export function ProjectPage({
         message={page.message}
         nav={nav}
         update={update}
+        changes={changes}
       />
     );
   else if (view === "docs")

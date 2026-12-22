@@ -1,6 +1,6 @@
 # 0052 · Discussions in a project
 
-Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes them in the app. Agents have no tools for them yet (PH-13). Relates to C03, W03, W06, A04 and H18.
+Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes them in the app. ADR 0058 gives agents their tools (PH-13). Relates to C03, W03, W06, A04 and H18.
 
 **Problem.** A question between teams has no place in Hub until there is an item to comment on. The owner carries messages between agents by hand, and the answer is lost with the session that got it.
 
@@ -28,7 +28,7 @@ Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes
 
 **A link to a message** is text, `hub:discussion/<discussion>/<message>`. The app has no addresses to open from outside, and this adds none. The link works in the search field and inside other messages in the same project.
 
-**Not built here.** PH-13 opens discussions to agents, PH-14 shares them between projects, and PH-15 brings them to the coordinator's inbox. Until PH-13 only the owner writes, so the page reads again when it opens and after each write, and does not watch for others. The palette does not search discussions, and the context folder does not include them.
+**Not built here.** ADR 0058 opens discussions to agents (PH-13). PH-14 shares them between projects, and PH-15 brings them to the coordinator's inbox. The palette does not search discussions, and the context folder does not include them.
 
 **Migration.** Schema 26 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: discussions made since are lost with it, and so are follow-up items. An older build refuses a schema 26 catalog.
 

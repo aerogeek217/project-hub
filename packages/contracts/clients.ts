@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { discussionKinds, discussionWrites } from "./discussionActions";
 import { concernList, line, option, prose, requestLimits, textLimits } from "./requests";
 import { candidate, resources } from "./work";
 
@@ -7,6 +8,8 @@ const id = z.uuid();
 const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)]);
 const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
+/** A link to a message, as Hub writes it. */
+const messageAddress = /^hub:discussion\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
 /** The name of an alert: its kind, and the time it is about or the revision that freed the work (PH-8). */
 const alertName = z
   .string()
@@ -146,6 +149,34 @@ export const operations = {
     session: id.optional(),
     offset: z.int().nonnegative().optional(),
   }),
+  /**
+   * Find, read and follow a project's discussions (PH-13, ADR 0058). `id` reads
+   * one, from a message on. `after`, a cursor from an earlier reply, gives what
+   * was written since. Otherwise it lists. Read-only.
+   */
+  discussions: z.strictObject({
+    id: z.union([id, z.string().regex(messageAddress)]).optional(),
+    from: z.int().positive().optional(),
+    after: z.union([id, z.literal("start")]).optional(),
+    text: z.string().trim().min(1).max(200).optional(),
+    show: z.enum(["open", "resolved"]).optional(),
+    kind: z.enum(discussionKinds).optional(),
+    /** Discussions this item is linked to. */
+    item: ref.optional(),
+    /** Discussions put to this name, or to `owner`. */
+    to: z.string().trim().min(1).max(50).optional(),
+    /** Open, without an answer, and put to the caller's name or to nobody. */
+    waiting: z.boolean().optional(),
+    offset: z.int().nonnegative().optional(),
+  }),
+  /** Write in a discussion, or start one by leaving `discussion` out (PH-13). */
+  discuss: z.strictObject({
+    discussion: id.optional(),
+    action: z.discriminatedUnion("type", [
+      ...discussionWrites,
+      z.strictObject({ type: z.literal("link"), item: ref }),
+    ]),
+  }),
 };
 /** Operations that change nothing; they stay answered while agents are paused. */
 export const reads = new Set<string>([
@@ -156,6 +187,7 @@ export const reads = new Set<string>([
   "requests",
   "feed",
   "closing",
+  "discussions",
 ]);
 export const envelope = z.strictObject({
   schemaVersion: z.literal(1),
@@ -216,7 +248,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 12;
+export const toolsLevel = 13;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
