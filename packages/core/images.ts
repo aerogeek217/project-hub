@@ -374,17 +374,29 @@ const { keepDays } = evaluationLimits;
 /**
  * What stands in place of a picture that can't show. `broken` is one the window
  * could not decode. With `ask` the agent can still send it again, and with
- * `retry` another try may work.
+ * `retry` another try may work. `spot` is the spot check it came with, while that
+ * is open: its work is closed, so nothing is sent again, and in the end Hub deletes
+ * its pictures without an answer (B63).
  */
 export function pictureWords(
   problem: PictureProblem | "broken",
   answered: boolean,
+  spot?: Pick<Request, "at">,
+  now = Date.now(),
 ): { text: string; ask?: true; retry?: true } {
   switch (problem) {
     case "gone":
-      return answered
-        ? { text: `This picture is gone. Hub deletes pictures ${keepDays} days after an answer.` }
-        : { text: "This picture is gone.", ask: true };
+      if (answered)
+        return {
+          text: `This picture is gone. Hub deletes pictures ${keepDays} days after an answer.`,
+        };
+      if (!spot) return { text: "This picture is gone.", ask: true };
+      return {
+        text:
+          now >= spotUntil(spot) + keepDays * 86_400_000
+            ? `This picture is gone. Hub deletes the pictures of a spot check ${spotDays + keepDays} days after the work was closed.`
+            : "This picture is gone.",
+      };
     case "lost":
       return {
         text: "Hub's kept copy of this picture is missing or damaged, and the original is gone. An older backup may still have it.",

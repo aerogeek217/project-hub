@@ -299,7 +299,8 @@ export function changesSince(p: Project, read: Read): Change[] {
     const key = nameOf(p, id);
     const bug = items.get(id);
     if (is === "fixed") {
-      if (was) say(`${key} is closed already.`);
+      // One the page only counted, beyond those a Pass closes, comes into its list that way.
+      if (!pieces.has(id)) say(`${key} is closed already.`);
     } else if (was === "fixed") {
       const by = reopener(p, id);
       say(by ? `${by} reopened ${key}.` : `${key} is open again.`, "pass");
@@ -509,6 +510,23 @@ export function criteriaOf(p: Project, check: Check, view: RequirementView): Cri
         ? { untested: `${names(nobody.map((one) => one.who))} didn't test this` }
         : {}),
     };
+  });
+}
+
+/**
+ * What the agent that sent one piece of work says of the requirements it is for, with only
+ * the criteria it reported on. For a spot check, which is never part of a whole one (B63).
+ */
+export function reportedIn(p: Project, r: Request) {
+  const said = checkText(p, r).criteria ?? [];
+  const check: Check = { requests: [r], requirements: [], closes: [] };
+  return [...requirements(p).values()].flatMap((view) => {
+    const { id } = view.record;
+    const told = said.filter((one) => one.requirement === id).map((one) => one.criterion);
+    if (!accepted(view) || !told.length || !view.work.includes(r.on)) return [];
+    const mine = criteriaOf(p, check, { ...view, work: [r.on] });
+    const criteria = mine.filter(({ n }) => told.includes(n));
+    return criteria.length ? [{ view, criteria }] : [];
   });
 }
 

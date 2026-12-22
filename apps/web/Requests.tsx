@@ -49,7 +49,13 @@ import {
   requests,
 } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
-import { endedCheck, partsOf, shares } from "../../packages/core/wholeCheck";
+import {
+  type Criterion,
+  endedCheck,
+  partsOf,
+  reportedIn,
+  shares,
+} from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
 import { aboutOf, useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
@@ -122,10 +128,11 @@ export function CopyText({ text, label }: { text: string; label: string }) {
 }
 
 /** One request asked by itself: a question, or a piece of work on its own. */
-const alone = (r: Request): Check => ({ requests: [r], requirements: [], closes: [] });
+export const alone = (r: Request): Check => ({ requests: [r], requirements: [], closes: [] });
 /**
  * The draft for a question or a check: this pane's copy, kept by the window as it changes. The
  * last function takes up what there is for another check, for a pane that goes on with that.
+ * With `kept` it reads what the window kept again, and not this copy, which can be only a part.
  */
 export function useDraft(p: Project, check: Check) {
   const answers = useAnswerDesk();
@@ -137,8 +144,9 @@ export function useDraft(p: Project, check: Check) {
       set(next);
       answers.keep(aboutOf(check).request, next);
     },
-    (next: Check) => {
-      const taken = answers.draft(p, next, { request: aboutOf(check).request, draft });
+    (next: Check, kept = false) => {
+      const now = kept ? undefined : { request: aboutOf(check).request, draft };
+      const taken = answers.draft(p, next, now);
       set(taken);
       return taken;
     },
@@ -384,6 +392,62 @@ export function Section({ title, children }: { title: string; children: ReactNod
   );
 }
 
+/** What agents say of a criterion. Their word is told as theirs, and never looks like a result. */
+export function Reports({ criterion, keyed }: { criterion: Criterion; keyed: boolean }) {
+  const { reports, untested } = criterion;
+  if (!reports.length && !untested) return null;
+  return (
+    <div className="whole-reports">
+      {untested && (
+        <small data-said="untested">
+          <bdi>{untested}</bdi>
+        </small>
+      )}
+      {reports.map((one) => (
+        <div key={`${one.key}:${one.who}`}>
+          <small data-said={one.said}>
+            <bdi>{one.who}</bdi>
+            {one.text.slice(one.who.length)}
+            {keyed && (
+              <>
+                {" · "}
+                <Said text={one.key} />
+              </>
+            )}
+          </small>
+          {one.evidence && <PlainText text={one.evidence} max={[220, 4]} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** What the worker says of each criterion its work is for, in a spot check. In a whole one they are the check itself. */
+function Reported({
+  project,
+  request: r,
+  who,
+}: {
+  project: Project;
+  request: Request;
+  who: string;
+}) {
+  return reportedIn(project, r).map(({ view, criteria }) => (
+    <Section key={view.record.id} title={`What ${who} says of ${requirementKey(project, view)}`}>
+      <ol className="whole-criteria">
+        {criteria.map((one) => (
+          <li key={one.n} value={one.n}>
+            <div className="whole-criterion">
+              <p>{one.text}</p>
+              <Reports criterion={one} keyed={false} />
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Section>
+  ));
+}
+
 /**
  * What a check says: what changed, how to try it and what to expect. Then what
  * Hub can show of the work itself, always in this order: its `pictures` (B61),
@@ -457,9 +521,18 @@ export function CheckBody({
 }
 
 const wholeLabel = "Check it whole";
-/** The check of whole requirements that has this work in it, once one is ready (B62). */
-const wholeWith = (p: Project, check: Check) =>
-  checksOf(p).find((one) => one.requirements.length > 0 && shares(one, check));
+/**
+ * The check of whole requirements that has this work in it, once one is ready (B62). Work with
+ * a spot check is Done, so the whole only counts it (B63).
+ */
+const wholeWith = (p: Project, check: Check) => {
+  const done = check.requests.filter(isSpot).map((r) => r.on);
+  const counts = (one: Check) =>
+    one.requirements.some((view) => view.work.some((id) => done.includes(id)));
+  return checksOf(p).find(
+    (one) => one.requirements.length > 0 && (shares(one, check) || counts(one)),
+  );
+};
 /**
  * What the work of a check is part of and the check doesn't ask about (B62), each
  * with a way there: to the whole of it once all its pieces are ready. That can
@@ -521,22 +594,38 @@ export function PartOfLines({
   );
 }
 
-/** Work to check: what an agent delivered, how to try it, and Pass or Fail. */
+/**
+ * Work to check: what an agent delivered, how to try it, and Pass or Fail. A spot check is the
+ * same for work an agent closed, and says first that it can be left (B63).
+ */
 export function VerifyPane({ project, request: r, item, when, now, open }: PaneProps) {
   const who = sentBy(project, r) ?? "An agent";
+  const text = checkText(project, r);
   const key = itemKeys(project).get(item.id);
   const concerns = concernSentence(project, r);
   return (
     <div className="req">
-      <p className="req-kind">Check this work</p>
+      <p className="req-kind">{text.closed ? "Spot check" : "Check this work"}</p>
       <h2 tabIndex={-1}>
         {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
       </h2>
       <Meta parts={[who, project.title, ago(when)]} />
+      {text.closed && (
+        <p className="req-spot">
+          <bdi>{r.by.agent ?? "An agent"}</bdi> closed this without your check. Hub picked it for
+          you to look at. If you leave it, it stays closed.
+        </p>
+      )}
+      {text.closed?.note && (
+        <Section title={`${text.closed.by}'s note`}>
+          <PlainText text={text.closed.note} />
+        </Section>
+      )}
       <PartOfLines project={project} check={alone(r)} />
       {concerns && <p className="req-concerns">{concerns}</p>}
+      {text.closed && <Reported project={project} request={r} who={who} />}
       <CheckBody
-        text={checkText(project, r)}
+        text={text}
         who={who}
         pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[item.id]} check now={now} />}
@@ -852,12 +941,14 @@ export function EndedPane({
   project,
   request: r,
   check,
+  now,
   open,
 }: {
   project: Project;
   request: Request;
   /** The check of whole requirements it was in, as the owner had it open (B62). */
   check?: Check | undefined;
+  now: number;
   open: () => void;
 }) {
   const answers = useAnswerDesk();
@@ -865,7 +956,7 @@ export function EndedPane({
   const whole = check?.requirements.length ? check : undefined;
   const [view] = whole?.requirements ?? [];
   const key = view ? requirementKey(project, view) : itemKeys(project).get(r.on);
-  const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r);
+  const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r, false, now);
   const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
   const kept = [draft?.why, draft?.dismissal, draft?.wrong, draft?.followUps]
     .map((one) => cleaned(one ?? ""))
@@ -883,7 +974,9 @@ export function EndedPane({
   }, [under]);
   return (
     <div className="req">
-      <p className="req-kind">{r.kind === "decide" ? "Question" : "Check"}</p>
+      <p className="req-kind">
+        {r.kind === "decide" ? "Question" : isSpot(r) ? "Spot check" : "Check"}
+      </p>
       <h2 tabIndex={-1} ref={heading}>
         {r.raise.decide?.question ?? (
           <>
@@ -989,7 +1082,12 @@ export function ItemRequests({
     .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));
   if (!open.length && !settled.length) return null;
   const row = (r: Request) => {
-    const who = r.kind === "decide" ? r.by.agent : sentBy(project, r);
+    const spot = !r.resolution && isSpot(r);
+    const who = spot
+      ? `Closed by ${r.by.agent ?? "an agent"}`
+      : r.kind === "decide"
+        ? r.by.agent
+        : sentBy(project, r);
     const when = ago(age(Date.parse(r.resolution?.at ?? r.at), now));
     const concerns = r.kind === "verify" && !r.resolution && concernSentence(project, r);
     return (
@@ -1000,18 +1098,17 @@ export function ItemRequests({
             {r.raise.decide && <PlainText text={r.raise.decide.question} />}
             <small>
               <Parts parts={[who, when]} /> ·{" "}
-              <span data-tone={!r.resolution && !r.for && !isSpot(r) ? "wait" : undefined}>
+              <span data-tone={!r.resolution && !r.for && !spot ? "wait" : undefined}>
                 <Said text={settledWords(r)} />
               </span>
             </small>
           </div>
-          {/* A spot check is answered here. It is in no list to open yet (B63). */}
-          {!r.resolution && !isSpot(r) && (
+          {!r.resolution && (
             <button
               type="button"
               className="soft"
               data-nav={`request:${r.id}`}
-              aria-label={`Open the ${kindWords[r.kind].toLowerCase()}`}
+              aria-label={`Open the ${kindName(r).toLowerCase()}`}
               onClick={() => answers.open(project.id, { request: r.id, label: "Open" })}
             >
               Open
@@ -1023,12 +1120,12 @@ export function ItemRequests({
           <>
             {/* As on its own page: why it came to the owner, before the buttons that settle it. */}
             {concerns && <p className="req-concerns">{concerns}</p>}
-            <PartOfLines project={project} check={alone(r)} main />
+            <PartOfLines project={project} check={alone(r)} main={!spot} />
             <VerifyAnswer
               project={project}
               request={r}
               item={item}
-              aside={!!wholeWith(project, alone(r))}
+              aside={!spot && !!wholeWith(project, alone(r))}
             />
           </>
         )}

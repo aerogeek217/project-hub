@@ -37,7 +37,7 @@ import {
   tooBigToKeep,
 } from "../../packages/core/images";
 import { itemKeys } from "../../packages/core/keys";
-import { quoted, type Request } from "../../packages/core/requests";
+import { isSpot, quoted, type Request } from "../../packages/core/requests";
 import { AnswerLine, focusPlace, useAnswerDesk } from "./Answers";
 import { askPicture } from "./catalog";
 import { Said } from "./Said";
@@ -289,24 +289,28 @@ function paint(
 /** A name inside a sentence or a button: "Open before, …". */
 const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
 
+/** Why a request's picture can't show. */
+const wordsFor = (r: Request, problem: Parameters<typeof pictureWords>[0]) =>
+  pictureWords(problem, !!r.resolution, isSpot(r) ? r : undefined);
+
 /** What stands in a picture's place while it is read, and when it can't show. */
 function Words({
   view,
   who,
-  answered,
+  request,
   name,
   retry,
   live,
 }: {
   view: View;
   who: string;
-  answered: boolean;
+  request: Request;
   name: string;
   retry: () => void;
   /** Whether a screen reader hears it change. The dialog says it in a place of its own. */
   live?: boolean;
 }) {
-  const failed = view.state === "failed" ? pictureWords(view.problem, answered) : undefined;
+  const failed = view.state === "failed" ? wordsFor(request, view.problem) : undefined;
   return (
     <div className="picture-words" hidden={view.state === "shown"}>
       <p role={live ? "status" : undefined}>
@@ -408,7 +412,7 @@ function Small({ project, request: r, image, named, who }: Ask & { named: Image;
         >
           <canvas ref={canvas} />
         </button>
-        <Words view={view} who={who} answered={!!r.resolution} name={name} live retry={again} />
+        <Words view={view} who={who} request={r} name={name} live retry={again} />
       </div>
       <div>
         {facts?.changed && <p className="picture-note">{changedWords}</p>}
@@ -528,7 +532,7 @@ function Half({
   full: boolean;
   report: (image: number, view: View) => void;
   who: string;
-  answered: boolean;
+  request: Request;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -606,7 +610,7 @@ function Large({ project, request: r, image: start, close }: Ask & { close: () =
   if (!image) return null;
   const view = views.get(at) ?? { state: "reading" };
   const facts = view.state === "shown" ? view.facts : undefined;
-  const failed = view.state === "failed" ? pictureWords(view.problem, !!r.resolution) : undefined;
+  const failed = view.state === "failed" ? wordsFor(r, view.problem) : undefined;
   // The small pictures have told both sizes already, unless this pair has never shown.
   const span = pictureSpan(
     here.flatMap((one) => {
@@ -738,7 +742,7 @@ function Large({ project, request: r, image: start, close }: Ask & { close: () =
                   image={half}
                   current={one === at}
                   who={who}
-                  answered={!!r.resolution}
+                  request={r}
                   report={(which, now) => {
                     setViews((all) => new Map(all).set(which, now));
                     if (now.state !== "shown") return;

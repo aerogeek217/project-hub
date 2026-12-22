@@ -92,7 +92,7 @@ form.req-form{padding:0;gap:12px}
 @media(max-width:900px){.inbox-body[data-request]{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:650px){.inbox-keys{display:none}.inbox-body{padding:10px 12px 14px}.inbox-body[data-request] .inbox-detail{padding:14px}.req h2{font-size:19px}.req-side{grid-template-columns:minmax(0,1fr);gap:0}}
 .inbox-part,.now-part{display:block;font-size:12.5px;color:#53635e;overflow-wrap:anywhere}
-.req .req-part-of,.item-requests .req-part-of{margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
+.req .req-spot,.req .req-part-of,.item-requests .req-part-of{margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
 .req-part-of .text-link{display:inline;padding:0;font-size:13.5px}
 /* A check of whole requirements (B62). A column, so that the answer can stay in sight at the bottom. */
 form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -114,7 +114,9 @@ form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
 .whole-criteria{padding:0;list-style-position:outside;display:grid;gap:10px;padding-left:22px}
 .whole-criteria>li{padding-left:2px;font-weight:600;color:#40534e}
 .whole-criterion{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:start;font-weight:400;color:#22332f}
-.whole-criterion>p{font-size:14px;font-weight:600;line-height:1.45}
+.whole-criterion>p{font-size:14px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+/* A spot check lists what its worker said of the criteria, outside a whole check. */
+.req .whole-criteria{margin:0}
 .whole-reports{grid-column:1/-1;display:grid;gap:4px;font-size:13px}
 .whole-reports small{font-size:12.5px;color:#53635e}
 /* An agent's yes is its own word, and stays quiet. What speaks against a pass stands out by its weight. */

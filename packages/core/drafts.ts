@@ -149,6 +149,32 @@ export function splitWords(p: Project, { ticks, words }: Went): string {
   ].join(" ");
 }
 
+/**
+ * What became of ticks and words that aren't in a check any more, a line each: what is cleared
+ * and what went to another check. `wrote` says that the owner's words are here still. When some
+ * ticks went and others are cleared, one line says both, or each would seem to tell of them all.
+ */
+export function goneWords(
+  p: Project,
+  { cleared, went }: Pick<Draft, "cleared" | "went">,
+  wrote = false,
+): string[] {
+  const why = "since it was about something that changed.";
+  const kept = wrote ? " What you wrote is kept." : "";
+  const { ticks, words } = went ?? {};
+  if (!cleared) return went ? [splitWords(p, went)] : [];
+  if (!ticks)
+    return [
+      `${cleared === "all" ? "What" : "Some of what"} you ticked is cleared, ${why}${kept}`,
+      ...(words ? [splitWords(p, { words })] : []),
+    ];
+  const some = splitWords(p, { ticks: { ...ticks, all: false } }).replace(/\.$/, "");
+  return [
+    `${some}${cleared === "all" ? ". The rest is cleared" : ", and some is cleared"}, ${why}${kept}`,
+    ...(words ? [splitWords(p, { words })] : []),
+  ];
+}
+
 export class Drafts {
   private kept = new Map<string, Draft>();
   /**
@@ -201,8 +227,12 @@ export class Drafts {
 
   private ofWhole(p: Project, check: Check): Draft {
     const key = draftKey(check);
-    // While it is being answered nothing goes in or out, so Undo gives back what was there.
-    if (this.sent(key)) return fitted(p, check, this.kept.get(key) ?? {});
+    // While it is being answered nothing goes in or out, so Undo gives back what was there. All
+    // of it was sent, so nothing is said to be cleared.
+    if (this.sent(key)) {
+      const { cleared: _sent, ...draft } = fitted(p, check, this.kept.get(key) ?? {});
+      return draft;
+    }
     const asked = new Set(check.requirements.map((view) => view.record.id));
     /** The other requirements the owner can answer now, each with what its check goes by. */
     const elsewhere = new Map(

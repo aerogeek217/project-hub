@@ -20,23 +20,34 @@ import {
   agentReviews,
   type Check,
   picturesIn,
+  type SpotCheckRow,
+  spotChecks,
 } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
 import { pictureCount } from "../../packages/core/images";
-import { quoted, requests } from "../../packages/core/requests";
+import {
+  isSpot,
+  quoted,
+  type Request,
+  requests,
+  uncheckedWords,
+} from "../../packages/core/requests";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
 import { focusPlace, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
 import { OwnerOpened } from "./Pulls";
-import { AgentReviewPane, DecidePane, EndedPane, VerifyPane } from "./Requests";
+import { AgentReviewPane, alone, DecidePane, EndedPane, VerifyPane } from "./Requests";
 import { Parts } from "./Said";
 import { Config } from "./Settings";
 import { age } from "./time";
 import { WholeCheck } from "./WholeCheck";
 
-/** Agent reviews come last: they wait on nobody, so they have no count and are not in All (B60). */
+/**
+ * Agent reviews and spot checks come last: they wait on nobody, so they have no count and are
+ * not in All (B60, B63).
+ */
 export const inboxTabs = [
   { id: "decide", label: "Decide" },
   { id: "verify", label: "Verify" },
@@ -46,8 +57,13 @@ export const inboxTabs = [
   { id: "revisits", label: "Revisits" },
   { id: "all", label: "All" },
   { id: "agents", label: "Agent reviews" },
+  { id: "spots", label: "Spot checks" },
 ] as const;
 export type InboxTab = (typeof inboxTabs)[number]["id"];
+/** The tab that has a request to itself, or All. */
+export const tabFor = (r: Request | undefined) =>
+  !r ? "all" : r.kind === "review" ? "agents" : isSpot(r) ? "spots" : "all";
+const apart = (tab: InboxTab) => tab === "agents" || tab === "spots";
 const pollMs = 2000;
 
 /**
@@ -113,11 +129,14 @@ export function useOwnerRows(projects: Project[] | undefined) {
 }
 
 type AgentRow = { kind: "agents"; title: string; line: string } & AgentReviewRow;
+/** A close Hub picked for the owner to look at, answered like any check of one piece of work (B63). */
+type SpotRow = { kind: "spot"; title: string; line: string; check: Check } & SpotCheckRow;
 type Row =
   | { kind: "approval"; id: string; request: PendingRequest }
   | { kind: "drop"; id: string; note: DroppedNote }
   | OwnerRow
-  | AgentRow;
+  | AgentRow
+  | SpotRow;
 const tabOf: Record<Row["kind"], InboxTab> = {
   approval: "approvals",
   drop: "handoffs",
@@ -127,11 +146,13 @@ const tabOf: Record<Row["kind"], InboxTab> = {
   handoff: "handoffs",
   revisit: "revisits",
   agents: "agents",
+  spot: "spots",
 };
 /** A row that is a request with an ID of its own, answered in its pane (B60). */
 const typed = (row: Row | undefined) =>
-  row?.kind === "decide" || row?.kind === "verify" ? row : undefined;
-const checkOf = (row: Row | undefined) => (row?.kind === "verify" ? row.check : undefined);
+  row?.kind === "decide" || row?.kind === "verify" || row?.kind === "spot" ? row : undefined;
+const checkOf = (row: Row | undefined) =>
+  row?.kind === "verify" || row?.kind === "spot" ? row.check : undefined;
 /** Keys that scroll the page. */
 const scrollKeys = new Set([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"]);
 /** One column, where the pane is below the list. */
@@ -145,6 +166,7 @@ const kindLabel: Record<Row["kind"], string> = {
   handoff: "Handoff",
   revisit: "Revisit",
   agents: "In review",
+  spot: "Spot check",
 };
 
 function since(row: Row, now: number) {
@@ -247,8 +269,26 @@ export function Inbox({
     ...inbox.drops.map((note) => ({ kind: "drop" as const, id: `drop:${note.id}`, note })),
     ...owner,
   ];
-  // Older reviews have their tab only while there are any.
-  const tabs = inboxTabs.filter((t) => t.id !== "reviews" || all.some((r) => r.kind === "review"));
+  // One the owner has open stays past its two weeks, for as long as they are on it.
+  const onSpot = tab === "spots" ? selected : undefined;
+  const picked = useMemo<SpotRow[]>(
+    () =>
+      spotChecks(projects, now, onSpot).map((r) => ({
+        ...r,
+        kind: "spot",
+        title: r.item.title,
+        line: uncheckedWords(r.closer),
+        check: alone(r.request),
+      })),
+    [projects, now, onSpot],
+  );
+  // Older reviews and spot checks have their tab only while there are any. The owner can answer
+  // the last spot check there, and stays until they leave.
+  const some = {
+    reviews: all.some((r) => r.kind === "review"),
+    spots: picked.length > 0 || tab === "spots",
+  };
+  const tabs = inboxTabs.filter(({ id }) => (id === "reviews" || id === "spots" ? some[id] : true));
   const shown = tabs.some((t) => t.id === tab) ? tab : "all";
   const reviewing = useMemo<AgentRow[]>(
     () =>
@@ -265,9 +305,11 @@ export function Inbox({
   const rows: Row[] =
     shown === "agents"
       ? reviewing
-      : shown === "all"
-        ? all
-        : all.filter((r) => tabOf[r.kind] === shown);
+      : shown === "spots"
+        ? picked
+        : shown === "all"
+          ? all
+          : all.filter((r) => tabOf[r.kind] === shown);
   /**
    * The request the owner had open, once it has left the list without an answer
    * from this window: another request must not take its place under their hands.
@@ -290,9 +332,7 @@ export function Inbox({
       if (!selected.startsWith(`${project.id}:`)) continue;
       const request = requests(project).get(selected.slice(project.id.length + 1));
       if (!request || answers.savedHere(request.id) || savedAny(kept)) return undefined;
-      return (request.kind === "review") === (shown === "agents")
-        ? { project, request }
-        : undefined;
+      return tabFor(request) === (apart(shown) ? shown : "all") ? { project, request } : undefined;
     }
     return undefined;
   })();
@@ -550,7 +590,7 @@ export function Inbox({
               }}
             >
               {t.label}
-              {t.id !== "agents" && (
+              {!apart(t.id) && (
                 <>
                   {" "}
                   <span>{counts(t.id)}</span>
@@ -583,7 +623,9 @@ export function Inbox({
         <p className="empty">
           {shown === "agents"
             ? "No agent is reviewing anything."
-            : "Nothing is waiting on you here."}
+            : shown === "spots"
+              ? "There are no more spot checks."
+              : "Nothing is waiting on you here."}
         </p>
       ) : (
         <div
@@ -706,6 +748,7 @@ export function Inbox({
                 project={ended.project}
                 request={ended.request}
                 check={kept}
+                now={now}
                 open={() => open(ended.project, ended.request.on)}
               />
             </aside>
@@ -742,7 +785,7 @@ export function Inbox({
               </OwnerOpened.Provider>
             </aside>
           )}
-          {current && !asked && current.kind !== "agents" && (
+          {current && !asked && current.kind !== "agents" && current.kind !== "spot" && (
             <aside className="inbox-detail" aria-label="Details" ref={detail}>
               {current.kind === "approval" ? (
                 <>
@@ -944,7 +987,7 @@ function RequestPane({
   now,
   open,
 }: {
-  row: OwnerRow;
+  row: OwnerRow | SpotRow;
   check: Check | undefined;
   /** What the owner had read of it when they picked it again. */
   was: Read | undefined;

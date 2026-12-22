@@ -1,9 +1,12 @@
 import { defaults } from "../../packages/contracts/preferences";
+import { fieldsOf } from "../../packages/core/control";
 import { configure } from "../../packages/core/preferences";
+import { workspace } from "../../packages/core/work";
 import { RequirementDesk } from "./requirements-desk";
+import { WholeCheckDesk } from "./whole-check-desk";
 
 /** The same desk with a second project, and with definitions it keeps as the desktop does (B63). */
-export class LevelsDesk extends RequirementDesk {
+export class LevelsDesk extends WholeCheckDesk {
   prefs = defaults();
   /** How many of the next writes to the definitions never get there. */
   refuses = 0;
@@ -27,6 +30,31 @@ export class LevelsDesk extends RequirementDesk {
     }
     this.prefs = configure(this.prefs, input, this.projects(), () => {}, undefined);
     return this.prefs;
+  }
+  /** The owner leaves the project to agents. */
+  delegate(minutes = -290) {
+    this.act({ type: "level", level: "delegated" }, minutes);
+  }
+  /**
+   * Work that Builder sent and Coordinator closed, which Hub picked for the owner to look at
+   * unless `pick` is false: the work and its spot check. The project has to be Delegated.
+   */
+  closed(title: string, minutes: number, verify: object = {}, cites: string[] = [], pick = true) {
+    const id = cites.length ? this.piece(title, cites) : this.issue(title);
+    this.send(id, "Builder", minutes - 5, verify);
+    this.judged = { ...this.judged, pick };
+    const note = "Played it for an hour, and it holds.";
+    const spot = this.act({ type: "close", id, note }, minutes, "Coordinator");
+    this.judged = { ...this.judged, pick: false };
+    return { id, spot };
+  }
+  /** An agent takes work out of Done and has it in hand again. */
+  reopen(id: string, agent: string, minutes = 1) {
+    const item = workspace(this.p).items.get(id);
+    if (!item) throw Error("No such work");
+    const fields = { ...fieldsOf(item), stage: "Doing" as const };
+    this.act({ type: "edit", id, fields }, minutes, agent);
+    this.act({ type: "claim", id, worker: { kind: "Agent", name: agent } }, minutes, agent);
   }
   /** Sound with three pieces that wait for the owner and one an agent closed, and Power with none. */
   levels() {

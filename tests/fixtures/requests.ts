@@ -1,5 +1,6 @@
 import { type Project, project } from "../../packages/contracts";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
+import type { Judged } from "../../packages/core/levels";
 import { applyWork } from "../../packages/core/work";
 import { noDefault } from "./levels";
 
@@ -11,6 +12,8 @@ const builder = { kind: "Agent" as const, name: "Builder" };
  */
 export class RequestDesk {
   p: Project;
+  /** How agents' writes are judged: the default for every project, and whether Hub picks a close (B63). */
+  judged: Judged = noDefault;
   constructor(private at: Date) {
     const fields = { title: "Synth", key: "SY", status: "Active" };
     this.p = project.parse({
@@ -37,7 +40,7 @@ export class RequestDesk {
       agent ? `${agent.toLowerCase()}/one` : "desktop-owner",
       new Date(this.time(minutes)),
       agent,
-      noDefault,
+      this.judged,
     );
     return requestId;
   }

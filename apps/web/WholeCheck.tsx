@@ -10,7 +10,7 @@ import {
   picturesIn,
   sentBy,
 } from "../../packages/core/checks";
-import { splitWords } from "../../packages/core/drafts";
+import { goneWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
 import { listed, type Request } from "../../packages/core/requests";
 import { type RequirementView, requirementKey } from "../../packages/core/requirements";
@@ -32,7 +32,6 @@ import {
 import {
   askedApart,
   type Change,
-  type Criterion,
   changesSince,
   checkNow,
   criteriaOf,
@@ -62,6 +61,7 @@ import {
   onlySpace,
   PartOfLines,
   PlainText,
+  Reports,
   saving,
   useDraft,
   useGive,
@@ -227,17 +227,21 @@ export function WholeCheck({
   const update = (patch: Partial<Draft>) => change({ ...patch, about: read });
   const { under, give, alert } = useGive(project, shown.check);
   // Words that go out with an answer on one of its pieces aren't taken from there. Once the owner
-  // takes that back they are free again.
+  // takes that back they are free again. An answer on this keeps all it says as well, also what
+  // is asked in another check since: when it isn't given after all, that goes there, and not
+  // with the first letter typed over it here.
   const { list } = answers;
   const about = aboutOf(shown.check);
   const ahead = answers.before(about);
-  const awaited = useRef<string>(undefined);
+  const awaited = useRef<{ id: string; own: boolean }>(undefined);
   useEffect(() => {
     const had = awaited.current;
-    awaited.current = ahead && ahead.request !== about.request ? ahead.id : undefined;
-    if (!had || ahead || list.some((e) => e.id === had)) return;
-    const taken = takeUp(shown.check);
+    awaited.current = ahead && { id: ahead.id, own: ahead.request === about.request };
+    const left = had && list.find((e) => e.id === had.id);
+    if (!had || ahead || (left && !(had.own && left.state === "refused"))) return;
+    const taken = takeUp(shown.check, had.own);
     if (taken.cleared) setCleared(taken.cleared);
+    if (taken.went) setWent(taken.went);
   });
   const [to, goTo] = useState<Place>();
   useEffect(() => {
@@ -274,6 +278,7 @@ export function WholeCheck({
   // With no piece left to check there is nothing to show, and each has its own check.
   const showing = !same && live.requirements.length > 0 && (live.requests.length > 0 || !page);
   const doubt = useMemo(() => doubts(then, current), [then, current]);
+  const gone = goneWords(project, { cleared, went }, !!(draft.wrong || draft.followUps));
   /** What a button that does nothing now is stopped by, and what speaks against a Pass. */
   const why = (stopped: boolean, pass = false) =>
     [stopped && `${id}-moved`, pass && doubt && `${id}-doubt`].filter(Boolean).join(" ") ||
@@ -380,24 +385,17 @@ export function WholeCheck({
           />
         </>
       )}
-      {(since.length > 0 || cleared || went) && (
+      {(since.length > 0 || gone.length > 0) && (
         <section className="whole-changed" aria-label="Changed since you read it">
           <h3 tabIndex={-1} data-place="moved">
             Changed since you read it
           </h3>
           <Changes list={since} />
-          {cleared && (
-            <p>
-              {cleared === "all" ? "What you ticked" : "Some of what you ticked"} is cleared, since
-              it was about something that changed.
-              {(draft.wrong || draft.followUps) && " What you wrote is kept."}
+          {gone.map((line) => (
+            <p key={line}>
+              <Said text={line} />
             </p>
-          )}
-          {went && (
-            <p>
-              <Said text={splitWords(project, went)} />
-            </p>
-          )}
+          ))}
         </section>
       )}
       {page && <PartOfLines project={project} check={current} />}
@@ -769,36 +767,6 @@ function Need({
         several && box(record.id, record.title)
       )}
     </section>
-  );
-}
-
-/** What agents say of a criterion. Their word is told as theirs, and never looks like a result. */
-function Reports({ criterion, keyed }: { criterion: Criterion; keyed: boolean }) {
-  const { reports, untested } = criterion;
-  if (!reports.length && !untested) return null;
-  return (
-    <div className="whole-reports">
-      {untested && (
-        <small data-said="untested">
-          <bdi>{untested}</bdi>
-        </small>
-      )}
-      {reports.map((one) => (
-        <div key={`${one.key}:${one.who}`}>
-          <small data-said={one.said}>
-            <bdi>{one.who}</bdi>
-            {one.text.slice(one.who.length)}
-            {keyed && (
-              <>
-                {" · "}
-                <Said text={one.key} />
-              </>
-            )}
-          </small>
-          {one.evidence && <PlainText text={one.evidence} max={[220, 4]} />}
-        </div>
-      ))}
-    </div>
   );
 }
 

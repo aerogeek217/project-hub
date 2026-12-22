@@ -10,7 +10,7 @@ import { DiscoveryView } from "./Discovery";
 import { docsBridge, searchDocs } from "./Docs";
 import { Harness, needsYouCount, useHarnessSource, useHoldsByProject } from "./Harness";
 import { Header, type MoreItem } from "./Header";
-import { Inbox, useInbox, useOwnerRows } from "./Inbox";
+import { Inbox, tabFor, useInbox, useOwnerRows } from "./Inbox";
 import { Issues } from "./Issues";
 import { MoveDialog } from "./Moves";
 import { Now, useNow, useNowData } from "./Now";
@@ -316,6 +316,14 @@ function App() {
     (id, github) => nav.go({ kind: "project", id, view: "details", github }),
     [nav.go],
   );
+  // A request opens where Requests has it: agents' reviews and spot checks in tabs of their own,
+  // since they are not in All.
+  const openRequest = (p: Project, request: string) => {
+    const id = rowOf(p, request);
+    const tab = tabFor(requests(p).get(request));
+    if (page.kind === "inbox") nav.replace({ kind: "inbox", tab, id, again: Date.now() });
+    else nav.go({ kind: "inbox", tab, id });
+  };
   // The owner's answers, with five seconds to undo each, on every page (B60).
   const answers = useAnswers({
     project: (id) => latest.current.find((p) => p.id === id),
@@ -331,13 +339,7 @@ function App() {
         if (form) nav.go({ kind: "project", id: p.id, ...form });
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
-      else {
-        const id = rowOf(p, target.request);
-        // An agent's review has a tab of its own, since it is not in All.
-        const tab = requests(p).get(target.request)?.kind === "review" ? "agents" : "all";
-        if (page.kind === "inbox") nav.replace({ kind: "inbox", tab, id, again: Date.now() });
-        else nav.go({ kind: "inbox", tab, id });
-      }
+      else openRequest(p, target.request);
     },
     restart: start,
   });
@@ -738,6 +740,7 @@ function App() {
             openProject={openProject}
             openItem={openItem}
             openRequirement={openRequirement}
+            openRequest={openRequest}
             openControl={() => nav.go({ kind: "agents", view: "control" })}
             newProject={() => setEditing("new")}
             allWork={() => nav.go({ kind: "issues" })}

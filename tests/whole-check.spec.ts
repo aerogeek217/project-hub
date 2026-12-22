@@ -574,6 +574,51 @@ test("a check that splits keeps each half's ticks, and says where the note went 
   await expect(unmet(page, "No hum")).toBeChecked();
 });
 
+test("an answer taken back after its check split leaves each half its tick (B62)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const [tune, quiet] = [
+    d.need("Stay in tune", { criteria: [{ text: "All day" }] }),
+    d.need("Quiet when idle", { criteria: [{ text: "No hum" }] }),
+  ];
+  const trim = d.piece("Trim it", [tune, quiet]);
+  d.send(trim, "Builder", -30);
+  d.send(d.piece("Tune it", [tune]), "Builder", -25);
+  d.send(d.piece("Shield it", [quiet]), "Third", -20);
+  await open(page, d);
+  await need(page, "Stay in tune").click();
+  await unmet(page, "All day").check();
+  await unmet(page, "No hum").check();
+  const note = pane(page).getByLabel("What went wrong");
+  await note.fill("Flat, and it hums");
+  // The five seconds go by only as the test says.
+  await page.clock.pauseAt(new Date(at.getTime() + 60_000));
+  await press(pane(page), "Fail and file a bug");
+  await expect(bar(page)).toContainText("SY-R1 and SY-R2 failed. Saving in 5 seconds.");
+  d.unlink(trim, quiet);
+  await page.evaluate(() => (window as unknown as { changed: () => void }).changed());
+  await page.clock.runFor(4500);
+  const half = rows(page).filter({ hasText: "Stay in tune" });
+  await expect(half).toContainText("2 pieces");
+  await half.click();
+  await expect(title(page)).toHaveText("SY-R1 Stay in tune");
+  await expect(pane(page)).toContainText("Your answer is being saved.");
+  // All of it was sent, so nothing is cleared yet.
+  await expect(pane(page)).not.toContainText("cleared");
+  await press(bar(page), "Undo");
+  await expect(changed(page)).toContainText("Some of what you ticked went with SY-R2.");
+  await expect(unmet(page, "All day")).toBeChecked();
+  await note.fill("Flat, and it hums a lot");
+  await rows(page).filter({ hasText: "Quiet when idle" }).click();
+  await expect(unmet(page, "No hum")).toBeChecked();
+  await expect(changed(page)).toContainText("What you wrote went with SY-R1.");
+  await rows(page).filter({ hasText: "Stay in tune" }).click();
+  await expect(unmet(page, "All day")).toBeChecked();
+  await expect(note).toHaveValue("Flat, and it hums a lot");
+  expect(d.sent).toEqual([]);
+});
+
 test("nothing fails that the owner didn't say, when what they ticked leaves the check (B62)", async ({
   page,
 }) => {

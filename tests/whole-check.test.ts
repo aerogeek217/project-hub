@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { Project, WorkResult } from "../packages/contracts";
+import { requestLimits } from "../packages/contracts/requests";
 import type { WorkInput } from "../packages/contracts/work";
 import {
   type AnswerInput,
@@ -9,11 +10,13 @@ import {
   type Entry,
   Outbox,
   undoMs,
+  type Went,
 } from "../packages/core/answers";
 import { ownerRows } from "../packages/core/attention";
 import { type Check, checksOf } from "../packages/core/checks";
 import { contextPages } from "../packages/core/context";
-import { Drafts, splitWords } from "../packages/core/drafts";
+import { Drafts, goneWords, splitWords } from "../packages/core/drafts";
+import { itemKeys } from "../packages/core/keys";
 import { landed, needsYou, projectLines, summary } from "../packages/core/now";
 import { requirements } from "../packages/core/requirements";
 import { requirementSearch } from "../packages/core/shell";
@@ -770,6 +773,29 @@ test("a bug the requirement doesn't wait for is said as well when it is opened a
   expect(same()).toBe(false);
 });
 
+test("a bug the page only counted is said as well once it is closed", () => {
+  const { b, tune, work, checks } = three();
+  const bugs: string[] = [];
+  // Eleven failed checks of one piece: one bug more than a Pass closes.
+  let last: string = checks[1];
+  for (let n = 0; n <= requestLimits.closes; n++) {
+    const bug = { id: crypto.randomUUID(), title: `Drifts ${n}` };
+    b.act({ type: "return", id: work[1], request: last, note: "It drifts", bug });
+    b.act({ type: "cite", id: bug.id, remove: [tune] });
+    bugs.push(bug.id);
+    last = b.deliver(work[1], third);
+  }
+  const p = () => b.state.p;
+  const check = only(b);
+  const read = readOf(p(), check);
+  expect(wholeBugs(p(), check)).toMatchObject({ more: 1, fixed: [] });
+  b.move(bugs.at(-1) as string, { stage: "Done" });
+  // It comes into the list as fixed, so the page offers to show that and has to say what it is.
+  expect(sameRead(readOf(p(), checkNow(p(), read)), read)).toBe(false);
+  const key = itemKeys(p()).get(bugs.at(-1) as string);
+  expect(changesSince(p(), read)).toEqual([{ text: `${key} is closed already.` }]);
+});
+
 test("a Fail says first which bug of another requirement it closes, and leaves one that is held (B62)", () => {
   const { b, quiet, tune } = shared();
   const shield = b.act(issue("Shield", {}, { cites: [quiet] }));
@@ -1415,6 +1441,54 @@ test("a draft that split goes with what is ticked in it (B62)", () => {
   const here = kept.of(b.state.p, about(quiet), now);
   expect(here.unmet).toEqual([`${quiet}:1`]);
   expect(splitWords(b.state.p, here.went ?? {})).toBe("Some of what you ticked went with PS-R2.");
+});
+
+test("a half read while the whole is on its way says nothing is cleared, and gets its own after Undo", () => {
+  const { b, quiet, tune, trim } = shared();
+  let sending = true;
+  const drafts = new Drafts(() => sending);
+  const ticks = [`${quiet}:1`, `${tune}:1`];
+  drafts.keep(quiet, typed(b, only(b), { form: "fail", unmet: ticks, wrong: "Flat, and it hums" }));
+  b.act({ type: "cite", id: trim, remove: [quiet] });
+  b.deliver(b.act(issue("Shield", {}, { cites: [quiet] })));
+  const of = (id: string) => {
+    const check = checksOf(b.state.p).find((one) => one.requirements[0]?.record.id === id);
+    return drafts.of(b.state.p, check as Check);
+  };
+  // All of it was sent, so nothing is lost while it is.
+  expect(of(quiet)).toMatchObject({ unmet: ticks.slice(0, 1), wrong: "Flat, and it hums" });
+  expect([of(quiet).cleared, of(quiet).went, of(tune)]).toEqual([undefined, undefined, {}]);
+  sending = false;
+  expect(of(quiet)).toMatchObject({ unmet: ticks.slice(0, 1), went: { ticks: { to: [tune] } } });
+  expect(of(tune)).toMatchObject({ form: "fail", unmet: ticks.slice(1), went: { words: quiet } });
+});
+
+test("ticks that are cleared and ticks that went elsewhere are told together (B62)", () => {
+  const { b, tune } = shared();
+  const said = (cleared: "some" | "all" | undefined, went: Went | undefined, wrote = false) =>
+    goneWords(b.state.p, { ...(cleared ? { cleared } : {}), ...(went ? { went } : {}) }, wrote);
+  const changed = "since it was about something that changed.";
+  const some = { ticks: { all: false, to: [tune] } };
+  expect(said(undefined, undefined, true)).toEqual([]);
+  expect(said("all", undefined, true)).toEqual([
+    `What you ticked is cleared, ${changed} What you wrote is kept.`,
+  ]);
+  expect(said("some", { words: tune })).toEqual([
+    `Some of what you ticked is cleared, ${changed}`,
+    "What you wrote went with PS-R2.",
+  ]);
+  expect(said(undefined, some, true)).toEqual(["Some of what you ticked went with PS-R2."]);
+  expect(said("all", some, true)).toEqual([
+    `Some of what you ticked went with PS-R2. The rest is cleared, ${changed} What you wrote is kept.`,
+  ]);
+  expect(said("some", some)).toEqual([
+    `Some of what you ticked went with PS-R2, and some is cleared, ${changed}`,
+  ]);
+  // Drafts that came together can have lost ticks beside the one that went whole.
+  expect(said("all", { ticks: { all: true, to: [tune] }, words: tune })).toEqual([
+    `Some of what you ticked went with PS-R2. The rest is cleared, ${changed}`,
+    "What you wrote went with PS-R2.",
+  ]);
 });
 
 test("a Fail never speaks for a requirement the owner didn't tick (B62)", () => {

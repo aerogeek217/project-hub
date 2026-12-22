@@ -731,7 +731,10 @@ function endedWords(e: Entry, p: Project, r: Request): Words {
   const kept = r.kind === "verify" && (a.type === "return" || !!followUpsOf(a));
   return {
     text: `${text.replace(/\.$/, "")}, so your answer wasn't saved.${kept ? " Your note is kept." : ""}`,
-    open: next ? { request: next, label: "Open the new check" } : { item: e.on, label: "Open" },
+    open: next
+      ? { request: next, label: "Open the new check" }
+      : // Where the owner can read what they wrote, and take it along.
+        { ...(kept ? { request: e.request } : { item: e.on }), label: "Open" },
     retry: false,
   };
 }

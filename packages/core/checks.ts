@@ -19,6 +19,7 @@ import {
   reportedOn,
   requests,
   spotDays,
+  spotOn,
   spotUntil,
   uncheckedWords,
 } from "./requests";
@@ -407,18 +408,21 @@ export type SpotCheckRow = {
  * The closes Hub picked for the owner to look at, oldest first (B63). They wait on
  * nobody: nothing counts them, and one that nobody answers leaves after `spotDays`. It
  * stays on its item, where it can still be answered. `now` alone says so: nothing is
- * written when it leaves. Agent tasks are left out, as everywhere (B59).
+ * written when it leaves. `open` is the row the owner has open, which stays for as long
+ * as they do, however late. Agent tasks are left out, as everywhere (B59).
  */
-export function spotChecks(projects: Project[], now: number): SpotCheckRow[] {
+export function spotChecks(projects: Project[], now: number, open?: string): SpotCheckRow[] {
   const rows: SpotCheckRow[] = [];
   for (const project of projects)
     for (const request of requests(project).values()) {
-      if (!isSpot(request) || request.resolution || now >= spotUntil(request)) continue;
+      if (!isSpot(request) || request.resolution) continue;
+      const id = requestRowId(project, request.id);
+      if (now >= spotUntil(request) && id !== open) continue;
       const item = workspace(project).items.get(request.on);
       if (!item || agentTasks(project).has(item.id)) continue;
       const key = itemKeys(project).get(item.id);
       rows.push({
-        id: requestRowId(project, request.id),
+        id,
         project,
         item,
         ...(key ? { key } : {}),
@@ -474,17 +478,25 @@ export const needName = (p: Project, view: RequirementView) =>
 
 /**
  * What became of a request the owner was on or had answered: who ended it and
- * how. `next` is a newer check of the same work, which is what to answer now.
+ * how. `next` is a newer check of the same work, which is what to answer now, or
+ * the spot check on it since an agent closed it. `now` is the time by which a spot
+ * check has left its list or not. Without it, it has.
  */
-export function wentWords(p: Project, r: Request, first = false): { text: string; next?: string } {
+export function wentWords(
+  p: Project,
+  r: Request,
+  first = false,
+  now = Number.POSITIVE_INFINITY,
+): { text: string; next?: string } {
   const item = workspace(p).items.get(r.on);
   const key = nameOf(p, r.on);
   const s = r.resolution;
   // It leaves the list by itself, and nothing else has happened to it (B63).
-  if (!s && isSpot(r))
-    return {
-      text: `${key} left this list after ${spotDays} days. You can still check it on the work itself.`,
-    };
+  if (!s && isSpot(r)) {
+    const left =
+      now >= spotUntil(r) ? `left this list after ${spotDays} days` : "isn't listed here";
+    return { text: `${key} ${left}. You can still check it on the work itself.` };
+  }
   if (!s)
     return {
       text: item?.heldFor
@@ -493,7 +505,8 @@ export function wentWords(p: Project, r: Request, first = false): { text: string
     };
   const by = s.by.agent ?? "You";
   // Sent again, by a new review or after taking the work back, there is a new check to answer.
-  const newer = openOn(p, r.on).find((one) => one.kind === "verify" && one.id !== r.id);
+  const newer =
+    openOn(p, r.on).find((one) => one.kind === "verify" && one.id !== r.id) ?? spotOn(p, r.on);
   const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
   // An agent's close is never told as a check, whichever request it settled.
   if (s.unchecked) return { text: `${uncheckedWords(by)}.`, ...to };
@@ -501,7 +514,12 @@ export function wentWords(p: Project, r: Request, first = false): { text: string
   if (s.outcome === "changes") return { text: `${by} sent ${key} back.`, ...to };
   if (s.outcome === "approved") return { text: `${by} approved ${key}.`, ...to };
   if (newer)
-    return { text: `${sentBy(p, newer) ?? "The agent"} sent ${key} for review again.`, ...to };
+    return {
+      text: isSpot(newer)
+        ? `${closerOf(newer)} closed ${key} again.`
+        : `${sentBy(p, newer) ?? "The agent"} sent ${key} for review again.`,
+      ...to,
+    };
   if (s.outcome !== "ended") return { text: `${key} was already checked.` };
   const soon = first ? " first" : "";
   const text = {
