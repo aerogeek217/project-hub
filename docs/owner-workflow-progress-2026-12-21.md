@@ -28,7 +28,10 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
 - **Finishing a user requirement** always goes to the owner (decided 21 December, for B62).
 - **Private GitHub repositories** are to be supported for pull request evidence (decided 21 December, for B67).
 - **In Delegated, agents decide what happens to the problems and ideas agents report** (decided 22 December, for B64). In the owner's words: "delegated means delegated, but preferably the coordinator would decide, not the agent."
-  - How B64 reads that: the agent named for the level (B63 step 8) decides, or another agent with full access. The one that reported it never decides on its own. When no such agent comes, it waits for the owner, as finished work does.
+  - The owner names no agent for this, not for findings and not for finished work. They added the same day: "a coordinator should be able to do this on its own, and should know to do it based on the documentation the mcp points it to."
+  - How B63 (step 8) and B64 read that: any agent that coordinates, which today means one with full access, finds what waits in Hub's `queue` and decides, because Hub's guide tells it to. The agent that did the work, or reported the finding, never decides on it.
+  - When no agent that could decide is connected, it comes to the owner. When one is but doesn't come within a day, Now shows the owner that something waits.
+  - Hub tells agents apart by their connection. A coordinator that shares one with its helpers counts as the same agent, so what they finish still comes to the owner. The owner hasn't been asked about that yet (question 3 in the B63 plan).
   - The owner hasn't been asked about, and this doesn't change, what comes to them at every level: what the product must do, gated actions and what they reserved for themselves.
 - **Ways of working:**
   - Work on this branch, because Hub is in daily use.
