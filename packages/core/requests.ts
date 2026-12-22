@@ -87,11 +87,24 @@ export const requests = perProject((p): ReadonlyMap<string, Request> => {
   return out;
 });
 
-/** The open requests on an item, oldest first. */
+/**
+ * The open requests on an item, oldest first. A spot check is none of them: they
+ * say that work waits, and it is on work that is Done and waits on nobody (B63).
+ */
 export function openOn(p: Project, item: Item | string) {
   const id = typeof item === "string" ? item : item.id;
-  return [...requests(p).values()].filter((r) => r.on === id && !r.resolution);
+  return [...requests(p).values()].filter((r) => r.on === id && !r.resolution && !isSpot(r));
 }
+/** A spot check: Hub picked an agent's close for the owner to look at, if they want to (B63). */
+export const isSpot = (r: Pick<Request, "raise">) => r.raise.spot === true;
+/** The spot check open on an item. Work has one at most, and only while it is Done. */
+export function spotOn(p: Project, id: string) {
+  return [...requests(p).values()].find((r) => r.on === id && !r.resolution && isSpot(r));
+}
+/** How long a spot check that nobody answers stays in the owner's list. */
+export const spotDays = 14;
+/** When it leaves that list. Worked out from when it was raised, so nothing is written for it. */
+export const spotUntil = (r: Pick<Request, "at">) => Date.parse(r.at) + spotDays * 86_400_000;
 /** A Verify or a Review: a check on work in Review, as against a question. */
 export const isCheck = (r: Request) => r.kind !== "decide";
 /** A request as rows name it: its ID, its kind and who it waits on, the owner or an agent. */
@@ -134,10 +147,11 @@ export function heldQuestion(p: Project, item: Item) {
 
 /**
  * Whether one more open request of this kind would pass a limit: the
- * project's, the agent's Decides, or the item's Decides or Reviews.
+ * project's, the agent's Decides, or the item's Decides or Reviews. Spot checks
+ * the owner ignores take no room, or they would stop agents from asking (B63).
  */
 export function crowded(p: Project, kind: "decide" | "review", agent: string, on: string) {
-  const open = [...requests(p).values()].filter((r) => !r.resolution);
+  const open = [...requests(p).values()].filter((r) => !r.resolution && !isSpot(r));
   const count = (f: (r: Request) => boolean) => open.filter(f).length;
   if (open.length >= requestLimits.open) return true;
   if (kind === "review")
@@ -314,14 +328,20 @@ function concernsWhy({ review, tasks }: Reported) {
   return `${parts.charAt(0).toUpperCase()}${parts.slice(1)}, so the owner checks it.`;
 }
 
-/** How work only the owner closes gets to them, for the agent that may not close it (B62, B63). */
-function toOwner({ check, cites }: Item) {
+/**
+ * How work only the owner closes gets to them, for the agent that may not close it (B62,
+ * B63). `free` says that it can be claimed, or that this agent holds it: work on hold can't.
+ */
+function toOwner({ check, cites }: Item, free: boolean) {
   if (check?.kind === "verify") return "It is already in Review for them.";
   if (check)
     return "If it's right, settle your review with answer and approved, which hands it to them.";
-  return cites?.length
-    ? "Send it to review, and say in criteria whether each criterion is met and how you know."
-    : "Send it to review.";
+  const criteria = cites?.length
+    ? ", and say in criteria whether each criterion is met and how you know."
+    : ".";
+  return free
+    ? `Send it to review${criteria}`
+    : `It is on hold. Once the hold is lifted, send it to review${criteria}`;
 }
 /**
  * Decision 2 of B60 (ADR 0044, "B60 notes"): may an agent close the owner's
@@ -331,7 +351,8 @@ function toOwner({ check, cites }: Item) {
  * agent did the work or was alone on it, nobody has worked on it at all, or the
  * latest review of it or of an agent task under it reported a concern. The first
  * three are the hard guarantees: concerns are the agent's own report. `level` is
- * how much the owner checks where the item is, which the caller has to say.
+ * how much the owner checks where the item is, and `claimed` whether the agent holds
+ * it with a live claim, both of which the caller has to say.
  * Covers every agent write that takes the owner's work to Done, whatever its
  * stage. A close it allows is recorded as not checked by the owner.
  */
@@ -341,21 +362,24 @@ export function agentMayClose(
   agent: string,
   client: string,
   level: ReviewLevel,
+  claimed: boolean,
 ): { ok: true } | { ok: false; why: string } {
   if (item.ownerCheck) return { ok: false, why: "The owner wants to check this item themselves." };
+  // A hold stops new claims, and leaves a live one to finish (B70).
+  const free = !item.hold || claimed;
   // Before the reasons that are about this agent, since no other may close it either. "May
   // be", as open work that only an agent linked is no reason to think that more is to come.
   const last = lastPieceOf(p, item.id).map((view) => requirementKey(p, view));
   if (last.length)
     return {
       ok: false,
-      why: `This may be the last piece of ${listed(last)}, so the owner checks it. ${toOwner(item)}`,
+      why: `This may be the last piece of ${listed(last)}, so the owner checks it. ${toOwner(item, free)}`,
     };
   // After those two, which hold at every level and so keep their own words (B63).
   if (level === "hands-on")
     return {
       ok: false,
-      why: `The owner checks everything here themselves, so no agent closes it. ${toOwner(item)}`,
+      why: `The owner checks everything here themselves, so no agent closes it. ${toOwner(item, free)}`,
     };
   const did = workedBy(p, item);
   if (did.names.has(agent) || did.grants.has(grantOf(client)))
@@ -379,6 +403,10 @@ export function agentMayClose(
 /** How a close that `agentMayClose` allowed reads to the owner. */
 export function uncheckedWords(agent: string) {
   return `Closed by ${agent}, not checked by you`;
+}
+/** The same once the owner has looked at it and passed it (B63). */
+export function checkedWords(agent: string) {
+  return `Closed by ${agent}, checked by you`;
 }
 /** Why an agent can't close work while a Review is open on it (B60). */
 export function reviewsOpenWords(names: string[]) {

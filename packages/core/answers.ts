@@ -3,7 +3,7 @@ import { type WorkInput, workCommand } from "../contracts/work";
 import { nameOf, needName, wentWords } from "./checks";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
-import { listed, optionTitle, quoted, type Request, requests } from "./requests";
+import { isSpot, listed, optionTitle, quoted, type Request, requests } from "./requests";
 import { requirements } from "./requirements";
 import { changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
 import { workspace } from "./work";
@@ -521,7 +521,9 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
         retry: false,
       };
     }
-    return { text: [`${key} passed and closed.`, ...besides(e)].join(" "), retry: false };
+    // Work an agent closed was closed already, and the owner has looked at it now (B63).
+    const how = r && isSpot(r) ? "passed. It stays closed." : "passed and closed.";
+    return { text: [`${key} ${how}`, ...besides(e)].join(" "), retry: false };
   }
   const { text, ...rest } = refusedWords(e, p, r, key);
   // The pane shows another answer now, so this one is not offered again.

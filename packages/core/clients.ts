@@ -8,7 +8,7 @@ import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { isCheck, openOn, type Request, requestRef, requests } from "./requests";
+import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import {
   citedKeys,
@@ -23,7 +23,7 @@ import {
   unmetAt,
   wholeRequirement,
 } from "./requirementTools";
-import { rollupOf, tasksOf } from "./rollup";
+import { facts, rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
 import {
   blockedBy,
@@ -422,6 +422,7 @@ function requestRow(p: Project, r: Request, items: Map<string, Item>) {
     at: r.at,
     ...(r.raise.decide ? { question: r.raise.decide.question } : {}),
     ...(r.raise.blocks ? { blocks: true } : {}),
+    ...(isSpot(r) ? { spotCheck: true } : {}),
     status: "open" as string,
     ...settled(p, r, items),
   };
@@ -485,23 +486,16 @@ function wholeRequest(
     ...(review && Object.keys(review).length ? { review } : {}),
     ...delivered(p, r),
     ...(r.from ? { from: r.from } : {}),
+    ...(isSpot(r) ? { spotCheck: true } : {}),
     status: "open" as string,
     ...settled(p, r, items, documents),
   };
 }
-/** Whether the last close of an item was an agent's, not checked by the owner (B60). */
+/** The last close of an item, when it was an agent's and the owner hasn't checked it since (B60, B63). */
 function closedUnchecked(p: Project, id: string) {
-  let stage: string | undefined;
-  let last: Project["history"][number] | undefined;
-  for (const entry of p.history) {
-    const w = entry.work;
-    if (!w || !("item" in w) || w.item.id !== id) continue;
-    if (w.item.stage === "Done" && stage !== "Done") last = entry;
-    stage = w.item.stage;
-  }
-  const w = last?.work;
-  return last && w && "unchecked" in w && w.unchecked
-    ? { by: author(last), at: last.at, revision: last.revision }
+  const close = facts(p).closed.get(id);
+  return close?.unchecked
+    ? { by: author(close), at: close.at, revision: close.revision }
     : undefined;
 }
 /** The Decide whose question holds an item or the work above it with this hold (B60). */
@@ -926,11 +920,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
           request: wholeRequest(p, r, items, documents),
         };
       }
-      // Open ones first, oldest first; then the settled, latest first.
-      const open = all.filter((r) => !r.resolution);
-      const done = all
-        .filter((r) => r.resolution)
-        .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));
+      // Open ones first, oldest first; then the settled, latest first. A spot check waits on
+      // nobody, so it isn't open here: it is among those, by when the work was closed (B63).
+      const open = all.filter((r) => !r.resolution && !isSpot(r));
+      const since = (r: Request) => r.resolution?.revision ?? r.revision;
+      const done = all.filter((r) => r.resolution || isSpot(r)).sort((a, b) => since(b) - since(a));
       const ordered = [...open, ...done];
       const rows = ordered.slice(offset, offset + requestPage).map((r) => requestRow(p, r, items));
       return {

@@ -39,6 +39,8 @@ export function Planning({
             invalid: "Check the required fields, citations and pinned versions.",
             conflict: "Planning history changed. Reload before saving again.",
             storage: "Unable to verify the save. Check storage and reload.",
+            // Only an agent is refused this, never the window (B63).
+            forbidden: result.why ?? "That isn't allowed.",
           }[result.reason],
         );
         return;

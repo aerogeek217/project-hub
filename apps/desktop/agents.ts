@@ -20,7 +20,11 @@ import { launchAction } from "../../packages/contracts/launches";
 import { locationAction } from "../../packages/contracts/locations";
 import { moveCommand } from "../../packages/contracts/moves";
 import { operationRequest } from "../../packages/contracts/operations";
-import { planningCommand } from "../../packages/contracts/planning";
+import {
+  type PlanningEntry,
+  type PlanningResult,
+  planningCommand,
+} from "../../packages/contracts/planning";
 import { type Preferences, preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
@@ -40,7 +44,8 @@ import {
 } from "../../packages/core/clients";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
-import { requests } from "../../packages/core/requests";
+import { InvalidPlan } from "../../packages/core/planning";
+import { isSpot, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { WorkError, workspace } from "../../packages/core/work";
@@ -131,6 +136,36 @@ export function definitionsReply(caller: Caller, store: Definitions, input: unkn
     throw Error("Invalid or protected definitions");
   }
 }
+/** Where ideas and plans are kept, as far as `planReply` needs to know. */
+type Plans = {
+  plan: (
+    input: unknown,
+    agent: string | undefined,
+    authorize: () => void,
+  ) => Promise<PlanningEntry>;
+};
+/**
+ * What came of a write to the ideas and plans, by whoever calls. An agent that may not
+ * make a project of an idea is told why, as for any refused write (B63).
+ */
+export async function planReply(
+  caller: Caller,
+  store: Plans,
+  input: unknown,
+): Promise<PlanningResult> {
+  const parsed = planningCommand.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "invalid" };
+  try {
+    const entry = await store.plan(parsed.data, agentName(caller), caller.authorize);
+    return { ok: true, entry };
+  } catch (e) {
+    if (e instanceof WorkError && e.reason === "forbidden" && e.why)
+      return { ok: false, reason: "forbidden", why: e.why };
+    const reason =
+      e instanceof Conflict ? "conflict" : e instanceof InvalidPlan ? "invalid" : "storage";
+    return { ok: false, reason };
+  }
+}
 /**
  * An agent gets a summary of the project it changed and the item it touched,
  * not the whole project and its history; `project` reads the rest (B47). A
@@ -144,7 +179,9 @@ function compact(result: unknown, itemId?: string, requestId?: string, criteria 
   if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
   const changed = p as Project;
   const item = itemId ? workspace(changed).items.get(itemId) : undefined;
-  const opened = requestId ? requests(changed).get(requestId) : undefined;
+  const raised = requestId ? requests(changed).get(requestId) : undefined;
+  // It isn't told that Hub picked its close for the owner to look at. `requests` shows it (B63).
+  const opened = raised && !isSpot(raised) ? raised : undefined;
   const last = changed.history.at(-1)?.work;
   const about =
     requestId && last?.type === "requirement"

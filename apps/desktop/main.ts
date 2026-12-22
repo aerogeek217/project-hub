@@ -35,7 +35,7 @@ import { inboxRequest } from "../../packages/contracts/inbox";
 import { draftRequest } from "../../packages/contracts/inference";
 import { moveCommand } from "../../packages/contracts/moves";
 import { operationRequest } from "../../packages/contracts/operations";
-import { type PlanningResult, planningCommand } from "../../packages/contracts/planning";
+import type { PlanningResult } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
 import { connectSetup } from "../../packages/core/connect";
@@ -44,7 +44,6 @@ import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
 import { PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
-import { InvalidPlan } from "../../packages/core/planning";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
@@ -62,6 +61,7 @@ import {
   type Caller,
   definitionsReply,
   type Handler,
+  planReply,
   Sessions,
   workFailure,
 } from "./agents";
@@ -594,21 +594,8 @@ app
     });
     register("plan", async (event, ...args): Promise<PlanningResult> => {
       event.authorize();
-      const parsed = planningCommand.safeParse(args[0]);
-      if (args.length !== 1 || !parsed.success) return { ok: false, reason: "invalid" };
-      try {
-        return { ok: true, entry: await store.plan(parsed.data, event.authorize) };
-      } catch (error) {
-        return {
-          ok: false,
-          reason:
-            error instanceof Conflict
-              ? "conflict"
-              : error instanceof InvalidPlan
-                ? "invalid"
-                : "storage",
-        };
-      }
+      if (args.length !== 1) return { ok: false, reason: "invalid" };
+      return planReply(event, store, args[0]);
     });
     register("usage", (event, ...args) => {
       event.authorize();

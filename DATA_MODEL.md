@@ -4,7 +4,9 @@
 
 Schema 25 changes no tables. It stores how much the owner checks (B63). A `level` entry in the project's history sets it for the project, or for one area when it names a `capability`, a top-level epic. `level` is hands-on, checkpoints or delegated, or null to follow the level above again, and the newest entry counts. The default for every project without its own is `review` in the definitions record, and absent means Checkpoints. Which level a piece of work has is worked out from the nearest epic above it and never stored.
 
-Three fields are there so that the schema changes once, and Hub refuses a write that uses one until its step of B63 is built: `reviewer`, the agent who checks, on a delegated level or default; `spot` on a Verify an agent's close raised, for a spot check; and `plan` on a Decide, for a plan.
+An agent's close may raise a Verify with `spot`: a spot check, on work that is Done and waits on nobody. Only Hub sets the marker. The close entry holds it, so replay, backup and restore keep what was drawn. When it leaves the owner's list is worked out from its time, and what is still owed to the owner from the entries after it. Neither is stored.
+
+Two more fields are there so that the schema changes once, and Hub refuses a write that uses one until its step of B63 is built: `reviewer`, the agent who checks, on a delegated level or default; and `plan` on a Decide, for a plan.
 
 Nothing is converted. Backups need no new check. The export has the entries and the default in its JSON files, and projects.md names the levels a project has. Upgrade backs up schemas 1–24 first. To roll back: a v24 build refuses a v25 catalog, since it would skip a Hands-on level it found, so restore the pre-upgrade backup with the old build. Levels are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
 

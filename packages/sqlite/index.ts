@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { change, fields, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
@@ -14,6 +14,7 @@ import { imported, recordRemote } from "../core/discovery";
 import { keptOf } from "../core/images";
 import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
+import { promoteWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
 import { preparePlan, replayPlan } from "../core/planning";
@@ -25,6 +26,8 @@ import { budget, ledgerSchema } from "./ledger";
 import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 
+/** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
+export const drawn = () => randomInt(spotEvery) === 0;
 function transaction<T>(db: DatabaseSync, run: () => T) {
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -471,7 +474,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         });
       },
       planning,
-      async plan(input: unknown, authorize?: () => void) {
+      /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
+      async plan(input: unknown, agent: string | undefined, authorize?: () => void) {
         const cmd = planningCommand.parse(input);
         const entries = planning();
         const prior = replayPlan(entries, cmd);
@@ -482,6 +486,11 @@ export async function openCatalog(path: string, platform: string = process.platf
         return transaction(db, () => {
           const replayed = replayPlan(planning(), cmd);
           if (replayed) return replayed;
+          // The default is read in this transaction, so none can change between (B63).
+          if (agent !== undefined && cmd.action.type === "promote") {
+            const wrong = promoteWrong(readPreferences().review);
+            if (wrong) throw refused("forbidden", wrong);
+          }
           if (entry.projectId && get(entry.projectId)) throw new Conflict();
           if (versions[0]) checkFields(readPreferences(), versions[0]);
           for (const p of versions) persist(db, p, null, null);
@@ -567,9 +576,12 @@ export async function openCatalog(path: string, platform: string = process.platf
           const prefs = readPreferences();
           if (cmd.action.type === "create" || cmd.action.type === "edit")
             checkItem(prefs, cmd.action.fields);
-          // The default is read in this transaction, so none can change between (B63).
+          // The default is read in this transaction, so none can change between, and the draw
+          // is made in it for every agent's write, whatever it is: by now the agent has sent
+          // it, and sent again it gets its first result (B63).
           const next = applyWork(current, cmd, client, new Date(), agent, {
             standard: prefs.review,
+            pick: agent !== undefined && drawn(),
           });
           // A composed write stores every entry, and the items it creates ahead
           // of its own, a Fail's bug or a Pass's follow-ups, meet the same

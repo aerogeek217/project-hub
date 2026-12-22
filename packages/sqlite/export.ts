@@ -6,7 +6,7 @@ import { author, list } from "../core";
 import { itemKeys } from "../core/keys";
 import { launches } from "../core/launches";
 import { levelNames, levelsIn } from "../core/levels";
-import { type Request, requests } from "../core/requests";
+import { isSpot, type Request, requests } from "../core/requests";
 import { hubKey, type RequirementStatus, requirements } from "../core/requirements";
 import { workspace } from "../core/work";
 import { openCatalog } from "./index";
@@ -36,16 +36,16 @@ const endingWords = {
 function requestLine(r: Request, key: (id: string) => string) {
   const d = r.raise.decide;
   const parts = [
-    `request · ${kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.name}` : ""}`,
+    `request · ${isSpot(r) ? "Spot check" : kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.name}` : ""}`,
     `raised by ${author(r.by)} at v${r.revision}${r.from ? " on approving a Review" : ""}`,
   ];
   if (d) parts.push(`asks ${JSON.stringify(d.question)}`);
   const images = r.raise.images?.map((i) => JSON.stringify(i.name));
   if (images?.length) parts.push(`images ${images.join(", ")}`);
   const s = r.resolution;
-  if (!s) return [...parts, "open"].join(" · ");
+  if (!s) return [...parts, isSpot(r) ? "not answered, waits on nobody" : "open"].join(" · ");
   let settled = `${outcomeWords[s.outcome]} by ${author(s.by)} at v${s.revision}`;
-  if (s.why) settled += `: ${endingWords[s.why]}`;
+  if (s.why) settled += `: ${isSpot(r) ? "the work was reopened" : endingWords[s.why]}`;
   const chosen = d && s.choice !== undefined ? d.options[s.choice] : undefined;
   const more = [
     ...(s.unchecked ? ["not checked by the owner"] : []),

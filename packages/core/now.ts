@@ -510,11 +510,16 @@ export type LandedRow = {
   by: string;
   /** The agent that closed it before you checked it, by its plain name (B60). */
   unchecked?: string;
+  /** The agent that closed it, when you have looked at it since and passed it (B63). */
+  checked?: string;
+  /** The spot check on that close, by its request, while you haven't answered it (B63). */
+  spot?: string;
 };
 /**
  * Top-level work moved to Done in the last seven days, newest first, after any
  * work an agent closed before you checked it, subtasks and epics included, so
- * the limit never hides one behind work you closed yourself (B60). A requirement
+ * the limit never hides one behind work you closed yourself (B60). The closes Hub
+ * picked for you to look at come before the rest of those (B63). A requirement
  * you verified has one row, which stands for the work that answer closed too
  * (B62). `work` counts every piece and `verified` those requirements. Each
  * project's closures are cached newest first, so a project with nothing in the
@@ -554,11 +559,14 @@ export function landed(projects: Project[], now: number, shown = landedShown) {
         at: close.at,
         by: close.actor === "Agent" ? author(close) : "you",
         ...(close.unchecked ? { unchecked: close.agent ?? "an agent" } : {}),
+        ...(close.checked ? { checked: close.agent ?? "an agent" } : {}),
+        ...(close.spot ? { spot: close.spot } : {}),
       });
     }
   }
   all.sort(
     (a, b) =>
+      Number(!!b.spot) - Number(!!a.spot) ||
       Number(!!b.unchecked) - Number(!!a.unchecked) ||
       b.at.localeCompare(a.at) ||
       a.project.title.localeCompare(b.project.title),

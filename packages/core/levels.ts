@@ -19,11 +19,14 @@ import { agentTasks, perProject } from "./tiers";
 
 type Action = WorkCommand["action"];
 /**
- * What an agent's write is judged by, beside the project: `standard` is the
+ * What an agent's write is judged by, beside the project. `standard` is the
  * default for every project without its own level, or undefined when the owner
- * has set none. Whoever names an agent has to say which.
+ * has set none. `pick` is the draw for this write: whether a close that may be
+ * picked for the owner to look at is. Whoever names an agent has to say both.
  */
-export type Judged = { standard: ReviewSetting | undefined };
+export type Judged = { standard: ReviewSetting | undefined; pick: boolean };
+/** One close in this many is picked, by a draw nobody can foresee. */
+export const spotEvery = 5;
 /** The level of some work, the agent who checks there, and whose setting decides it. */
 export type Standing = ReviewSetting & {
   from: "area" | "project" | "default" | "hub";
@@ -46,8 +49,15 @@ export const levelWords = {
   noPlans: "Hub doesn't take plans yet. Ask a question with options instead.",
   add: "Only the owner adds work here. Send it to their triage with issue.",
   triage: "Only the owner takes in or puts away work here. Leave it in their triage.",
+  dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
+  restore:
+    "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
+  promote:
+    "The owner checks everything, so only they make a project of an idea. Add what you have to the idea as a turn, and leave the rest to them.",
   closeWithNote: "Close this with close and a note, once it is in Review.",
   note: "Say in note what you checked and how. It may be all the owner sees.",
+  spot: "Only the owner answers a spot check.",
+  putAway: "Hub picked this work for the owner to look at, so only they put it away.",
 } as const;
 
 /**
@@ -125,23 +135,77 @@ export function levelWrong(
 }
 
 /**
- * Whether the work a bug was found in is still open, so that the owner's next
- * check of it lists the bug. In Hands-on a bug closes on its own review only
- * then: once that work is Done or put away, nobody would look at the fix.
+ * Whether the owner's next check of the work a bug was found in is sure to come and to
+ * list the bug. In Hands-on a bug closes on its own review only then, or nobody would
+ * look at the fix. So that work hasn't been put away, nor been Done at any time since the
+ * bug was filed: once the owner has accepted it, an agent could reopen it for the bug to
+ * close and never send it to them again. And it is theirs to check, in Hands-on as well,
+ * or an agent could close it.
  */
-export function foundOpen(p: Project, bug: Item, items: ReadonlyMap<string, Item>) {
+export function checkComes(
+  p: Project,
+  bug: Item,
+  items: Map<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
   const failed = items.get(requests(p).get(bug.found ?? "")?.on ?? "");
-  return !!failed && failed.stage !== "Done" && failed.suggestion !== "dismissed";
+  if (!failed || failed.suggestion === "dismissed" || agentTasks(p).has(failed.id)) return false;
+  if (levelOf(p, failed, items, standard).level !== "hands-on") return false;
+  const since = p.history.findIndex(({ work: w }) => w && "item" in w && w.item.id === bug.id);
+  return !p.history
+    .slice(since)
+    .some(({ work: w }) => w && "item" in w && w.item.id === failed.id && w.item.stage === "Done");
 }
 
 /**
- * What an agent's close of the owner's work still lacks where the owner leaves the
- * checking to agents, or undefined. The note is all the owner has for work they
- * don't look at, so it says something and hides nothing, and only `close` asks for
- * one. Epics and milestones close as in Checkpoints.
+ * Refuses an agent that makes a project of an idea while the owner checks everything by
+ * default. The new project starts with work, recorded as the owner's, and has no level of
+ * its own yet, so the default is the one that holds.
  */
-export function noteMissing(level: ReviewLevel, { kind }: Item, a: Action) {
-  if (level !== "delegated" || (kind !== "Issue" && kind !== "Subtask")) return undefined;
+export function promoteWrong(standard: ReviewSetting | undefined) {
+  return standard?.level === "hands-on" ? levelWords.promote : undefined;
+}
+
+/**
+ * Whether an agent's close of this work needs a note and may be picked for the owner
+ * to look at: an issue or a subtask, in a project where any part is Delegated. Not
+ * only in that part, or an agent could move work to where neither is asked and close
+ * it there. Epics and milestones close as in Checkpoints.
+ */
+export function pickable(p: Project, { kind }: Item, standard: ReviewSetting | undefined) {
+  if (kind !== "Issue" && kind !== "Subtask") return false;
+  const { own, areas } = levelsIn(p);
+  return [own ?? standard, ...areas.values()].some((set) => set?.level === "delegated");
+}
+
+/**
+ * What is still owed to the owner on some work, so that the next close that may be
+ * picked is: `look` when a spot check on it ended before they answered, `again` when
+ * they sent it back or reopened it. Nothing once they pass or close it themselves.
+ */
+export function owed(p: Project, id: string): "look" | "again" | undefined {
+  const known = requests(p);
+  let due: "look" | "again" | undefined;
+  let stage: Item["stage"] | undefined;
+  for (const { work: w, actor } of p.history) {
+    if (!w || !("item" in w) || w.item.id !== id) continue;
+    const was = stage;
+    stage = w.item.stage;
+    const owner = actor === "Owner";
+    const spot = w.resolve?.find((r) => known.get(r.id)?.raise.spot)?.outcome;
+    if (owner && (w.type === "return" || (was === "Done" && stage !== "Done"))) due = "again";
+    else if (spot === "ended") due = "look";
+    else if (owner && stage === "Done" && (was !== "Done" || spot === "passed")) due = undefined;
+  }
+  return due;
+}
+
+/**
+ * What an agent's close that may be picked still lacks, or undefined. The note is all
+ * the owner has for work they don't look at, so it says something and hides nothing,
+ * and only `close` asks for one.
+ */
+export function noteMissing(a: Action) {
   if (a.type !== "close") return { reason: "forbidden" as const, words: levelWords.closeWithNote };
   if (!a.note || drawsNothing(a.note))
     return { reason: "invalid" as const, words: levelWords.note };

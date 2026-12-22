@@ -58,6 +58,8 @@ class Desk {
   left: string[] = [];
   changes = 0;
   written = new Map<string, Project>();
+  /** How agents' writes are judged. */
+  judged = noDefault;
   outbox: Outbox;
   constructor() {
     const fields = { title: "Synth", key: "SY", status: "Active" };
@@ -96,7 +98,7 @@ class Desk {
       expectedRevision: this.p.revision,
       action,
     });
-    this.p = applyWork(this.p, cmd, as.client, new Date(), as.agent, noDefault);
+    this.p = applyWork(this.p, cmd, as.client, new Date(), as.agent, this.judged);
     return id;
   }
   look() {
@@ -204,6 +206,46 @@ test("nothing is sent before five seconds, and Undo sends nothing (B60)", async 
   expect(d.changes).toBe(changes + 1);
   // It stays known as saved here, so the page can move on to the next request.
   expect(d.outbox.savedHere(ask)).toBe(true);
+});
+
+test("a spot check waits five seconds, is undone and is answered as any check is (B63)", async () => {
+  const d = new Desk();
+  d.judged = { standard: { level: "delegated" }, pick: true };
+  const checker: As = { client: "c/one", agent: "Checker" };
+  const picked = (title: string) => {
+    const id = d.issue(title);
+    d.deliver(id);
+    return { id, spot: d.act({ type: "close", id, note: "Tried it" }, checker) };
+  };
+  const [one, two, three] = ["Map the encoder", "Tune it", "Label it"].map(picked) as [
+    ReturnType<typeof picked>,
+    ReturnType<typeof picked>,
+    ReturnType<typeof picked>,
+  ];
+  d.look();
+  expect(d.pass(one.spot)).toBe("posted");
+  await vi.advanceTimersByTimeAsync(undoMs - 1);
+  expect(d.outbox.undo(one.spot)).toBe(true);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect([d.sent.length, d.verdicts(one.spot)]).toEqual([0, 0]);
+  // The work was closed already, so a Pass doesn't say that it closed it.
+  d.pass(one.spot);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect([d.verdicts(one.spot), d.state(one.spot)]).toEqual([1, "saved"]);
+  expect(d.words(one.spot)).toEqual({ text: "SY-1 passed. It stays closed.", retry: false });
+  d.fail(two.spot);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.request(two.spot).resolution).toMatchObject({ outcome: "failed" });
+  expect(d.words(two.spot)?.text).toBe("SY-2 is back with Builder, with bug SY-4.");
+  // Reopened by an agent while the answer waits, it is told as that, and nothing is lost.
+  d.fail(three.spot);
+  d.act(
+    { type: "edit", id: three.id, fields: { kind: "Issue", title: "Label it", stage: "Doing" } },
+    builder,
+  );
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.state(three.spot)).toBe("refused");
+  expect(d.words(three.spot)?.text).toMatch(/^Builder reopened SY-3 first, so your /);
 });
 
 test("a second answer sends the first at once, in order (B60)", async () => {

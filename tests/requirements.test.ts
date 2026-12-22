@@ -743,11 +743,20 @@ test("neither a promoted plan nor a published team draft carries a requirement o
   const c = await catalog();
   try {
     const ideaId = crypto.randomUUID();
-    await c.store.plan({
-      requestId: ideaId,
-      expected: 0,
-      action: { type: "idea", title: "Garden", category: "Design", prompt: "", text: "A planter" },
-    });
+    await c.store.plan(
+      {
+        requestId: ideaId,
+        expected: 0,
+        action: {
+          type: "idea",
+          title: "Garden",
+          category: "Design",
+          prompt: "",
+          text: "A planter",
+        },
+      },
+      undefined,
+    );
     const draft = preview(c.store.planning(), ideaId);
     const promote = (more: object) => ({
       requestId: crypto.randomUUID(),
@@ -760,9 +769,9 @@ test("neither a promoted plan nor a published team draft carries a requirement o
       { issues: [{ title: "Build it", lane: "Now", cites }] },
     ]) {
       expect(planningCommand.safeParse(promote(more)).success).toBe(false);
-      await expect(c.store.plan(promote(more))).rejects.toThrow();
+      await expect(c.store.plan(promote(more), undefined)).rejects.toThrow();
     }
-    const { projectId } = await c.store.plan(promote({}));
+    const { projectId } = await c.store.plan(promote({}), undefined);
     const made = c.store.get(projectId ?? "") as Project;
     expect(workspace(made).documents.size).toBe(3);
     expect(requirements(made).size).toBe(0);

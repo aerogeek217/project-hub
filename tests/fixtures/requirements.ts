@@ -99,8 +99,11 @@ function writes(act: Act, get: () => Project) {
   return { need, change, set, propose, cite, move, deliver, settle, verify };
 }
 export function bench(key?: string) {
-  /** `standard` is the default for every project, which the owner may change at any time (B63). */
-  const state = { p: fixture(key), standard: noDefault.standard };
+  /**
+   * `standard` is the default for every project, which the owner may change at any time,
+   * and `pick` the draw for the writes to come: whether a close may be a spot check (B63).
+   */
+  const state = { p: fixture(key), ...noDefault };
   const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
     const cmd = workCommand.parse({
       projectId: state.p.id,
@@ -108,8 +111,8 @@ export function bench(key?: string) {
       expectedRevision: state.p.revision,
       action,
     });
-    const { standard } = state;
-    state.p = applyWork(state.p, cmd, as.client, now, as.agent, { standard });
+    const { standard, pick } = state;
+    state.p = applyWork(state.p, cmd, as.client, now, as.agent, { standard, pick });
     return cmd.requestId;
   };
   const read = reads(() => state.p);

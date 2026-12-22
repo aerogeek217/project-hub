@@ -41,6 +41,7 @@ import { decisionWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import {
   heldQuestion,
+  isSpot,
   openOn,
   optionTitle,
   quoted,
@@ -924,6 +925,8 @@ export function EndedPane({
 /** Settled requests shown in an item's panel before Show all. */
 const settledShown = 5;
 const kindWords = { decide: "Question", verify: "Check", review: "Agent review" } as const;
+/** A spot check has its own name, since it asks for nothing (B63). */
+const kindName = (r: Request) => (isSpot(r) ? "Spot check" : kindWords[r.kind]);
 
 /** A question that holds work: said in amber, asked in the agent's words, with a way to answer. */
 export function DecisionHold({
@@ -993,16 +996,17 @@ export function ItemRequests({
       <li key={r.id}>
         <div className="item-request">
           <div>
-            <span className="req-kind">{kindWords[r.kind]}</span>
+            <span className="req-kind">{kindName(r)}</span>
             {r.raise.decide && <PlainText text={r.raise.decide.question} />}
             <small>
               <Parts parts={[who, when]} /> ·{" "}
-              <span data-tone={!r.resolution && !r.for ? "wait" : undefined}>
+              <span data-tone={!r.resolution && !r.for && !isSpot(r) ? "wait" : undefined}>
                 <Said text={settledWords(r)} />
               </span>
             </small>
           </div>
-          {!r.resolution && (
+          {/* A spot check is answered here. It is in no list to open yet (B63). */}
+          {!r.resolution && !isSpot(r) && (
             <button
               type="button"
               className="soft"

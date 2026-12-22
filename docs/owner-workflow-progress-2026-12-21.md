@@ -6,7 +6,7 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
 
 - **The development branch** is `claude/hopeful-ride-4rpxq9`.
 - **Already merged into main:** B62, requirements (PR #44), B61, pictures in checks, and B67, pull request evidence (PR #43), B60 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
-- **On the branch, going into the next pull request:** B63, review settings, which is being built. Its plan is [b63-plan-2026-12-22.md](b63-plan-2026-12-22.md): nine steps, schema 25, tools level 9. Steps 1 and 2 are built: the levels, who may set them, and what Hands-on and Delegated refuse. Nothing sets a level on screen before step 5.
+- **On the branch, going into the next pull request:** B63, review settings, which is being built. Its plan is [b63-plan-2026-12-22.md](b63-plan-2026-12-22.md): nine steps, schema 25, tools level 9. Steps 1 to 3 are built: the levels, who may set them, what Hands-on and Delegated refuse, and spot checks in core. Nothing sets a level on screen before step 5, and step 6 gives spot checks their place there.
 - **Still to build:** B63, B64, B65, B68 and B69, in that order (see After B62).
 - **CI on GitHub** runs only on pull requests, on Ubuntu, macOS and Windows. The Release workflow isn't run for each pull request, by the owner's choice.
 

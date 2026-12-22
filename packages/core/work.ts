@@ -25,13 +25,15 @@ import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
-  foundOpen,
+  checkComes,
   type Judged,
   levelOf,
   levelWords,
   levelWrong,
   loosened,
   noteMissing,
+  owed,
+  pickable,
   stricter,
 } from "./levels";
 import {
@@ -42,6 +44,7 @@ import {
   grantOf,
   heldWords,
   isCheck,
+  isSpot,
   listed,
   mayReview,
   openOn,
@@ -49,6 +52,7 @@ import {
   reportedOn,
   requests,
   reviewsOpenWords,
+  spotOn,
   workedBy,
   yourReviewWords,
 } from "./requests";
@@ -738,6 +742,26 @@ function requirementWrite(
     a,
   );
 }
+/**
+ * A Verify for the owner once another agent has looked at the work: as the worker's
+ * request, with what its review said and showed. Only the review that sent the work
+ * into Review this time counts: with none, as after a move by hand, the Verify carries
+ * no build and no worker, and is the other agent's (B60).
+ */
+function verifyAfter(p: Project, on: string, id: string, client: string): Raise {
+  const delivered = deliveredNow(p, on);
+  const candidate = delivered?.raise.review?.candidate ?? delivered?.raise.verify?.candidate;
+  return {
+    id,
+    kind: "verify",
+    for: null,
+    grant: delivered?.raise.grant ?? grantOf(client),
+    ...(delivered
+      ? { verify: { ...delivered.raise.verify, ...(candidate ? { candidate } : {}) } }
+      : {}),
+    ...(delivered?.raise.images ? { images: delivered.raise.images } : {}),
+  };
+}
 /** What a write that composes several entries needs for each: its revision, and the checks any entry meets. */
 type Composing = {
   items: Map<string, Item>;
@@ -893,7 +917,8 @@ function checkWhole(
   const pieces = a.requests.map((id) => {
     const r = requests(p).get(id);
     const work = r && items.get(r.on);
-    if (r?.kind !== "verify" || !work) throw invalid(why.noCheck);
+    // A spot check is on a piece that is done already. It holds up no whole, and counts for none.
+    if (r?.kind !== "verify" || isSpot(r) || !work) throw invalid(why.noCheck);
     if (r.resolution || work.stage !== "Review")
       throw invalid(`The check on ${key(work.id)} was already settled.`);
     if (!answers.some(({ view }) => view.work.includes(work.id)))
@@ -1171,6 +1196,12 @@ function update(
     if (!r || r.on !== current.id || !isCheck(r)) throw new WorkError("invalid");
     return r;
   };
+  // The spot check open on work that is Done, and whether this write is the owner's answer
+  // to it. No agent gives one, whatever has become of it (B63).
+  const spot = spotOn(p, current.id);
+  const about = "request" in a && a.request ? known.get(a.request) : undefined;
+  if (!owner && about && isSpot(about)) throw refused("forbidden", levelWords.spot);
+  const looked = !!spot && about?.id === spot.id;
   /** Entries composed ahead of this write's own. */
   const before: WorkEvent[] = [];
   const resolve: Resolution[] = [];
@@ -1388,29 +1419,15 @@ function update(
             resolve: [{ id: r.id, outcome: "approved" }],
           },
         ];
-      // The last approval passes the work on to the owner's Verify, in the same entry,
-      // as the worker's request with what its review said and showed. Only the review that sent
-      // the work into Review this time counts: with none, as after a move by hand, the
-      // Verify carries no build and no worker, and is the approver's (B60).
+      // The last approval passes the work on to the owner's Verify, in the same entry (B60).
       fresh(requestId);
-      const delivered = deliveredNow(p, current.id);
-      const candidate = delivered?.raise.review?.candidate ?? delivered?.raise.verify?.candidate;
       return [
         {
           type: a.type,
           item: { ...item, check: { kind: "verify" as const } },
           note: a.note,
           resolve: [{ id: r.id, outcome: "approved", next: requestId }],
-          raise: {
-            id: requestId,
-            kind: "verify",
-            for: null,
-            grant: delivered?.raise.grant ?? grantOf(client),
-            ...(delivered
-              ? { verify: { ...delivered.raise.verify, ...(candidate ? { candidate } : {}) } }
-              : {}),
-            ...(delivered?.raise.images ? { images: delivered.raise.images } : {}),
-          },
+          raise: verifyAfter(p, current.id, requestId, client),
         },
       ];
     }
@@ -1424,8 +1441,8 @@ function update(
     case "return":
       // Corrections are wanted. The item goes back to Doing with nobody holding
       // it, also when the reviewer's lease was live: the next claim is how the
-      // return is delivered (B73).
-      if (current.stage !== "Review") throw new WorkError("invalid");
+      // return is delivered (B73). A Fail on a spot check takes Done work back the same way (B63).
+      if (current.stage !== "Review" && !looked) throw new WorkError("invalid");
       if (a.request) {
         // A verdict: the owner fails a Verify, or the owner or the named agent
         // asks for changes on a Review (B60).
@@ -1458,12 +1475,15 @@ function update(
       item.stage = "Doing";
       delete item.stageId;
       item.lease = null;
+      // Others may have taken its files since it was closed. It holds none until it is claimed.
+      if (looked) item.unreserved = true;
       break;
     case "close":
       // The review is accepted. Only the stage moves, so nothing has to be resent.
       // As with an edit, not over another client's live claim, except the owner's
-      // Pass, which ends the claim as a return does (B60, B73).
-      if (current.stage !== "Review") throw new WorkError("invalid");
+      // Pass, which ends the claim as a return does (B60, B73). A Pass on a spot check leaves
+      // the work Done and says that the owner has looked (B63).
+      if (current.stage !== "Review" && !looked) throw new WorkError("invalid");
       if (active && active.client !== client && !(owner && a.request))
         throw new WorkError("claimed");
       if (a.request) {
@@ -1541,7 +1561,11 @@ function update(
       // Taken in, linked work counts for its requirements. Finished, it was nobody's last piece,
       // and open, it would keep the owner from checking the whole (B62).
       if (!owner && current.cites) throw refused("forbidden", why.acceptLinked);
-      if (handsOn(current)) throw refused("forbidden", levelWords.triage);
+      if (handsOn(current))
+        throw refused(
+          "forbidden",
+          levelWords[current.suggestion === "open" ? "triage" : "restore"],
+        );
       item.suggestion = "accepted";
       break;
     case "dismiss":
@@ -1557,9 +1581,15 @@ function update(
         current.suggestion !== "dismissed"
       )
         throw refused("forbidden", why.dismissLinked);
-      if (!own && handsOn(current)) throw refused("forbidden", levelWords.triage);
       if (current.stage !== "To do" || current.suggestion === "dismissed")
         throw new WorkError("invalid");
+      if (!own && handsOn(current))
+        throw refused(
+          "forbidden",
+          levelWords[current.suggestion === "open" ? "triage" : "dismiss"],
+        );
+      // Reopened under a spot check, it could else be put away where the owner never sees it (B63).
+      if (!owner && owed(p, current.id) === "look") throw refused("forbidden", levelWords.putAway);
       item.suggestion = "dismissed";
       item.lease = null;
       break;
@@ -1607,8 +1637,9 @@ function update(
       // filed closes the same way, unless the owner marked it to check, its review
       // or a task under it reports a concern, a check is already open on it, or it is
       // the last piece of a user requirement (B62), or the owner checks everything here
-      // and the work it was found in is no longer open (B63): then it goes to a check like
-      // the owner's work, from its own claim (B60).
+      // and no check of the work it was found in is sure to show them the fix, or they are
+      // still owed a look at it where agents check each other (B63): then it goes to a check
+      // like the owner's work, from its own claim (B60).
       if (
         a.type === "review" &&
         (own ||
@@ -1618,7 +1649,8 @@ function update(
             !reportedOn(p, current.id).tasks.length &&
             !checks.length &&
             !lastPieceOf(p, current.id).length &&
-            !(handsOn(current) && !foundOpen(p, current, items))))
+            !(handsOn(current) && !checkComes(p, current, items, judged?.standard)) &&
+            !(pickable(p, current, judged?.standard) && owed(p, current.id))))
       ) {
         const claim = active ?? (above ? coveringClaim(above, items, now) : null);
         if (!claim) throw new WorkError("expired");
@@ -1711,6 +1743,9 @@ function update(
     for (const r of left) resolve.push({ id: r.id, outcome: "ended", why: ended });
     delete item.check;
   }
+  // So does work that leaves Done before the owner answered its spot check (B63).
+  if (spot && item.stage !== "Done" && !settled.has(spot.id))
+    resolve.push({ id: spot.id, outcome: "ended", why: "moved" });
   // An agent takes the owner's work to Done only under decision 2 of B60, and
   // the close is recorded as not checked by the owner. A Review comes first: no
   // agent closes past one still open, though the agent it names may close by
@@ -1724,7 +1759,7 @@ function update(
       );
       // Moved in the same write, it is judged by the stricter of the two places (B63).
       const level = stricter(levelAt(current), levelAt(item));
-      const may = agentMayClose(p, current, agent, client, level);
+      const may = agentMayClose(p, current, agent, client, level, !!active);
       const [first] = waiting;
       if (first) {
         // The agent the only open Review names closes by settling it, if it may close at all.
@@ -1737,9 +1772,16 @@ function update(
         throw refused("forbidden", may.ok ? yourReviewWords(first.id) : may.why);
       }
       if (!may.ok) throw refused("forbidden", may.why);
-      // In Delegated the close says what was checked (B63).
-      const missing = noteMissing(levelAt(current), current, a);
-      if (missing) throw refused(missing.reason, missing.words);
+      if (pickable(p, current, judged?.standard)) {
+        // The close says what was checked, and may be picked for the owner to look at. Nothing
+        // refused here depends on the draw, the write's ID included, or an agent could tell
+        // from a refusal, or send closes that only go through when they aren't picked (B63).
+        const missing = noteMissing(a);
+        if (missing) throw refused(missing.reason, missing.words);
+        fresh(requestId);
+        if (judged?.pick || owed(p, current.id))
+          raise = { ...verifyAfter(p, current.id, requestId, client), spot: true };
+      }
       unchecked = true;
     }
   }
@@ -1762,7 +1804,8 @@ function update(
  * `agent` names the agent that made the change; without it the owner did (B47).
  * Every entry of the write takes the next revision and the same author (B60).
  * Whoever names an agent also says what the default review level is, or that
- * there is none: left out, Hands-on would be Checkpoints without a sound (B63).
+ * there is none, and whether this write was drawn for a spot check: left out,
+ * Hands-on would be Checkpoints, and no close ever picked, without a sound (B63).
  */
 export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Date): Project;
 export function applyWork(

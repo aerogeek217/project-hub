@@ -217,8 +217,8 @@ const artifact = z.strictObject({ key: z.string().regex(/^[a-f0-9]{64}$/), type:
  * never shown to agents. `about` is the agent task a Decide was raised from.
  * `blocks` marks a Decide that holds the work. A Review keeps the worker's
  * `verify` for the owner's Verify that its approval opens. `spot` marks a Verify
- * as a spot check: a look at work an agent closed, which waits on nobody. Nothing
- * raises one until step 3 of B63.
+ * as a spot check: a look at work an agent closed, which is Done and waits on
+ * nobody. Only core sets it, on an agent's `close` (B63).
  */
 export const raise = z
   .strictObject({

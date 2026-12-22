@@ -89,6 +89,11 @@ export type Idea = Extract<Action, { type: "idea" }>;
 export type Turn = Extract<Action, { type: "turn" }>;
 export const planningResult = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), entry: planningEntry }),
-  z.strictObject({ ok: z.literal(false), reason: z.enum(["invalid", "conflict", "storage"]) }),
+  z.strictObject({
+    ok: z.literal(false),
+    // `forbidden` is an agent's only, with `why` in plain words (B63).
+    reason: z.enum(["invalid", "conflict", "storage", "forbidden"]),
+    why: z.string().optional(),
+  }),
 ]);
 export type PlanningResult = z.infer<typeof planningResult>;

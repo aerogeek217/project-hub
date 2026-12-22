@@ -6,7 +6,16 @@ import type { Item } from "../contracts/work";
 import { type ImageReference, imageNameRule, nameOf } from "./evaluation";
 import { clip } from "./index";
 import { folderKey, itemNumbers, prefixesOf } from "./keys";
-import { drawsNothing, isCheck, quoted, type Request, requests } from "./requests";
+import {
+  drawsNothing,
+  isCheck,
+  isSpot,
+  quoted,
+  type Request,
+  requests,
+  spotDays,
+  spotUntil,
+} from "./requests";
 import { agentTasks, ownerOf, perProject } from "./tiers";
 
 /**
@@ -212,14 +221,20 @@ export function imageFolders(p: Pick<Project, "id" | "key" | "history">) {
  * was last needed, or none while it still is. A request needs its images until
  * it is settled. A check on an item needs all that were ever named there: with
  * two Reviews open the first settles the request that names them, and the last
- * hands them to the owner's Verify.
+ * hands them to the owner's Verify. A spot check needs them until it leaves the
+ * owner's list, also when nobody has answered it by then: else one that the owner
+ * ignores would keep them for ever (B63).
  */
 export function imageReferences(projects: readonly Project[]): ImageReference[] {
   const out: ImageReference[] = [];
   for (const p of projects) {
     const all = [...requests(p).values()];
     const settledAt = (r: (typeof all)[number]) =>
-      r.resolution ? Date.parse(r.resolution.at) : Number.POSITIVE_INFINITY;
+      r.resolution
+        ? Date.parse(r.resolution.at)
+        : isSpot(r)
+          ? spotUntil(r)
+          : Number.POSITIVE_INFINITY;
     /** When each item's last check was settled: never, while one is open. */
     const checked = new Map<string, number>();
     for (const r of all)
@@ -413,8 +428,10 @@ const notKept: Record<KeepProblem, string> = {
 /** What came of a Keep that kept nothing. */
 export const keepRefused = (problem: KeepProblem) => `Nothing was kept: ${notKept[problem]}.`;
 /** When Hub deletes a request's pictures. */
-export function picturesGo(r: Pick<Request, "for" | "resolution">) {
-  const after = r.resolution ? "the answer" : r.for ? "the review ends" : "you answer";
+export function picturesGo(r: Pick<Request, "for" | "raise" | "resolution">) {
+  const waits = r.for ? "the review ends" : "you answer";
+  const spot = `you answer, or ${spotDays + keepDays} days after the work was closed`;
+  const after = r.resolution ? "the answer" : isSpot(r) ? spot : waits;
   return `Hub deletes these ${keepDays} days after ${after}, unless you keep them.`;
 }
 

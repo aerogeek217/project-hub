@@ -10,12 +10,15 @@ import {
   concernText,
   deliveredNow,
   drawsNothing,
+  isSpot,
   openOn,
   optionTitle,
   quoted,
   type Request,
   reportedOn,
   requests,
+  spotDays,
+  spotUntil,
   uncheckedWords,
 } from "./requests";
 import {
@@ -55,24 +58,30 @@ export const rowOf = (p: Project, id: string) =>
 /**
  * The round of work a check belongs to: the revision that raised it, once it has
  * ended or when it has pictures, since the work goes on and another agent may
- * have it by now (B61). Undefined for one that is about the work as it is.
+ * have it by now (B61). Undefined for one that is about the work as it is. A spot
+ * check is about the work as it was closed (B63).
  */
-const roundOf = (r: Request) => (r.resolution || r.raise.images ? r.revision : undefined);
-/** The review that delivered the work a check is about. */
+const roundOf = (r: Request) =>
+  r.resolution || r.raise.images || isSpot(r) ? r.revision : undefined;
+/** The review that delivered the work a check is about: for a spot check, what was in Review when it was closed. */
 export const deliveryOf = (p: Project, r: Request) =>
-  r.via === "review" ? r : deliveredNow(p, r.on, roundOf(r));
+  r.via === "review" ? r : deliveredNow(p, r.on, isSpot(r) ? r.revision - 1 : roundOf(r));
 /**
  * Who sent the work a check is about. An approval, or another agent's ask, opens
  * a check in its own name, so take the agent whose review delivered the work this
- * round, else the item's worker.
+ * round, else the item's worker. Never whoever closed it, for a spot check (B63).
  */
 export function sentBy(p: Project, r: Request): string | null {
   const round = roundOf(r);
   const then = round && p.history.find((entry) => entry.revision === round)?.work;
   const item = then && "item" in then ? then.item : workspace(p).items.get(r.on);
-  return deliveryOf(p, r)?.by.agent ?? item?.worker?.name ?? r.by.agent ?? null;
+  return (
+    deliveryOf(p, r)?.by.agent ?? item?.worker?.name ?? (isSpot(r) ? null : (r.by.agent ?? null))
+  );
 }
 
+/** The agent whose close a spot check is about (B63). */
+const closerOf = (r: Request) => r.by.agent ?? "an agent";
 export type CheckText = {
   /** What changed, in the words of the review that delivered it. */
   changed?: string;
@@ -90,6 +99,8 @@ export type CheckText = {
   concerns: Concern[];
   /** The review that passed the work on, by an agent or by you, with its note. */
   reviewed?: { by: string; note?: string };
+  /** The agent that closed the work, for a spot check, with what it says it checked (B63). */
+  closed?: { by: string; note?: string };
 };
 /**
  * What a Verify or a Review tells the owner. "What changed" falls back to the
@@ -111,6 +122,7 @@ export function checkText(p: Project, r: Request): CheckText {
           reviewed: { by: passed.by.agent ?? "you", ...(passed.note ? { note: passed.note } : {}) },
         }
       : {}),
+    ...(isSpot(r) ? { closed: { by: closerOf(r), ...(r.note ? { note: r.note } : {}) } } : {}),
   };
 }
 
@@ -217,11 +229,15 @@ export type Check = {
  * would make a check too large for a single answer is left out, so its other pieces
  * show on their own, and so does every piece of one that isn't ready: an agent's
  * late link can hold the whole back, but never a piece's own check. So does every
- * piece of new work on one the owner has verified, which they don't check again.
+ * piece of new work on one the owner has verified, which they don't check again. A
+ * spot check is on a piece that is Done, so it is in none of these, holds none up and
+ * makes none ready (B63).
  */
 const gathered = perProject((p): { checks: readonly Check[]; over: ReadonlySet<string> } => {
   const { items } = workspace(p);
-  const open = [...requests(p).values()].filter((r) => r.kind === "verify" && !r.resolution);
+  const open = [...requests(p).values()].filter(
+    (r) => r.kind === "verify" && !r.resolution && !isSpot(r),
+  );
   const byItem = new Map(open.map((r) => [r.on, r]));
   const singly = (r: Request): Group => ({
     requests: new Set([r]),
@@ -374,9 +390,50 @@ export function agentReviews(projects: Project[]): AgentReviewRow[] {
   return rows.sort((a, b) => (a.since ?? "").localeCompare(b.since ?? ""));
 }
 
+export type SpotCheckRow = {
+  id: string;
+  project: Project;
+  item: Item;
+  key?: string;
+  request: Request;
+  /** The agent that closed the work, and since when it is closed. */
+  closer: string;
+  since: string;
+  /** Who did the work. */
+  requester: string | null;
+};
+/**
+ * The closes Hub picked for the owner to look at, oldest first (B63). They wait on
+ * nobody: nothing counts them, and one that nobody answers leaves after `spotDays`. It
+ * stays on its item, where it can still be answered. `now` alone says so: nothing is
+ * written when it leaves. Agent tasks are left out, as everywhere (B59).
+ */
+export function spotChecks(projects: Project[], now: number): SpotCheckRow[] {
+  const rows: SpotCheckRow[] = [];
+  for (const project of projects)
+    for (const request of requests(project).values()) {
+      if (!isSpot(request) || request.resolution || now >= spotUntil(request)) continue;
+      const item = workspace(project).items.get(request.on);
+      if (!item || agentTasks(project).has(item.id)) continue;
+      const key = itemKeys(project).get(item.id);
+      rows.push({
+        id: requestRowId(project, request.id),
+        project,
+        item,
+        ...(key ? { key } : {}),
+        request,
+        closer: closerOf(request),
+        since: request.at,
+        requester: sentBy(project, request),
+      });
+    }
+  return rows.sort((a, b) => a.since.localeCompare(b.since));
+}
+
 /** How a request stands or ended, in the owner's words: who has it, or what became of it. */
 export function settledWords(r: Request): string {
   const s = r.resolution;
+  if (!s && isSpot(r)) return "picked for you to look at";
   if (!s) return r.for ? `with ${r.for.name}` : "waiting on you";
   const by = s.by.agent ?? "you";
   // An agent's close is never told as a check, whichever request it settled.
@@ -400,6 +457,7 @@ export function settledWords(r: Request): string {
     case "ended":
       if (s.why === "superseded") return "replaced by a newer check";
       if (s.why === "closed") return `${by} closed the work`;
+      if (isSpot(r)) return `${by} reopened the work`;
       return s.why === "returned" ? "the work was sent back" : "the work left Review";
   }
 }
@@ -421,6 +479,11 @@ export function wentWords(p: Project, r: Request, first = false): { text: string
   const item = workspace(p).items.get(r.on);
   const key = nameOf(p, r.on);
   const s = r.resolution;
+  // It leaves the list by itself, and nothing else has happened to it (B63).
+  if (!s && isSpot(r))
+    return {
+      text: `${key} left this list after ${spotDays} days. You can still check it on the work itself.`,
+    };
   if (!s)
     return {
       text: item?.heldFor
@@ -444,7 +507,7 @@ export function wentWords(p: Project, r: Request, first = false): { text: string
     superseded: `${by} sent ${key} for review again.`,
     closed: `${by} closed ${key}${soon}.`,
     returned: `${by} sent ${key} back${soon}.`,
-    moved: `${by} took ${key} out of review${soon}.`,
+    moved: isSpot(r) ? `${by} reopened ${key}${soon}.` : `${by} took ${key} out of review${soon}.`,
   }[s.why ?? "moved"];
   return { text };
 }

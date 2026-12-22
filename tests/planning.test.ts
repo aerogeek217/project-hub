@@ -20,18 +20,21 @@ test("preview has no effects and promotion is atomic and replayable", async () =
   const db = await openCatalog(":memory:");
   try {
     const id = crypto.randomUUID();
-    await db.plan({ requestId: id, expected: 0, action: idea });
-    await db.plan({
-      requestId: crypto.randomUUID(),
-      expected: 1,
-      action: {
-        type: "turn",
-        ideaId: id,
-        kind: "Research",
-        text: "Clay dries out",
-        source: "Field notes",
+    await db.plan({ requestId: id, expected: 0, action: idea }, undefined);
+    await db.plan(
+      {
+        requestId: crypto.randomUUID(),
+        expected: 1,
+        action: {
+          type: "turn",
+          ideaId: id,
+          kind: "Research",
+          text: "Clay dries out",
+          source: "Field notes",
+        },
       },
-    });
+      undefined,
+    );
     const draft = preview(db.planning(), id);
     expect(db.all()).toEqual([]);
     expect(db.planning()).toHaveLength(2);
@@ -40,11 +43,11 @@ test("preview has no effects and promotion is atomic and replayable", async () =
       expected: 2,
       action: { type: "promote", ideaId: id, draft },
     };
-    const out = await db.plan(request);
-    expect(await db.plan(request)).toEqual(out);
+    const out = await db.plan(request, undefined);
+    expect(await db.plan(request, undefined)).toEqual(out);
     expect(db.all()).toHaveLength(1);
     await expect(
-      db.plan({ ...request, expected: 3, requestId: crypto.randomUUID() }),
+      db.plan({ ...request, expected: 3, requestId: crypto.randomUUID() }, undefined),
     ).rejects.toThrow();
     const project = db.get(out.projectId ?? "");
     if (!project) throw Error("Missing project");
@@ -64,7 +67,7 @@ test("a late failure rolls back every project row, and concurrent promotions hav
   const raw = new DatabaseSync(file);
   try {
     const ideaId = crypto.randomUUID();
-    await db.plan({ requestId: ideaId, expected: 0, action: idea });
+    await db.plan({ requestId: ideaId, expected: 0, action: idea }, undefined);
     const draft = preview(db.planning(), ideaId);
     const cmd = {
       requestId: crypto.randomUUID(),
@@ -74,13 +77,13 @@ test("a late failure rolls back every project row, and concurrent promotions hav
     raw.exec(
       "CREATE TRIGGER interrupt BEFORE INSERT ON planning BEGIN SELECT RAISE(ABORT,'stop'); END",
     );
-    await expect(db.plan(cmd)).rejects.toThrow("stop");
+    await expect(db.plan(cmd, undefined)).rejects.toThrow("stop");
     expect(db.all()).toEqual([]);
     expect(db.planning()).toHaveLength(1);
     raw.exec("DROP TRIGGER interrupt");
     const results = await Promise.allSettled([
-      db.plan(cmd),
-      second.plan({ ...cmd, requestId: crypto.randomUUID() }),
+      db.plan(cmd, undefined),
+      second.plan({ ...cmd, requestId: crypto.randomUUID() }, undefined),
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const promotion = conversation(db.planning(), ideaId).promotion;
@@ -96,11 +99,14 @@ test("a late failure rolls back every project row, and concurrent promotions hav
     expect([...items.values()].at(-1)?.dependencies).toEqual([[...items.keys()][2]]);
     expect(db.all()).toHaveLength(1);
     await expect(
-      db.plan({
-        requestId: crypto.randomUUID(),
-        expected: 2,
-        action: { type: "turn", ideaId, kind: "Note", text: "late", source: "" },
-      }),
+      db.plan(
+        {
+          requestId: crypto.randomUUID(),
+          expected: 2,
+          action: { type: "turn", ideaId, kind: "Note", text: "late", source: "" },
+        },
+        undefined,
+      ),
     ).rejects.toThrow("Conflict");
     const snapshot = await saveBackup(file);
     const recovered = join(dir, "copy");
@@ -130,7 +136,7 @@ test("pinned skills, human gates and evidence survive edits and refuse stale or 
   const step = { instruction: "Read notes", gate: true, evidence: "Signed review" };
   const content = { title: "Review", purpose: "Check quality", steps: [step] };
   const save = (action: unknown) =>
-    db.plan({ requestId: crypto.randomUUID(), expected: db.planning().length, action });
+    db.plan({ requestId: crypto.randomUUID(), expected: db.planning().length, action }, undefined);
   try {
     const skill = await save({ type: "publish", kind: "Skill", content });
     const workflow = {
