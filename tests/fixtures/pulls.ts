@@ -2,6 +2,7 @@ import { githubKeys } from "../../apps/desktop/githubKeys";
 import { project } from "../../packages/contracts";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { recordRemote } from "../../packages/core/discovery";
+import { requests } from "../../packages/core/requests";
 import { applyWork, workspace } from "../../packages/core/work";
 
 /* What the pull request tests share (B67): a synthetic project linked to a synthetic repository. */
@@ -58,15 +59,22 @@ export function bench(link: string | null = repo, id: string = crypto.randomUUID
   };
   const claim = (id: string, as: As = asBuilder) =>
     act({ type: "claim", id, worker: { kind: "Agent", name: as.agent ?? "" } }, as);
-  /** An agent claims the item and sends it to review with this evidence. */
+  /** An agent claims the item and sends it to review with this evidence: the check's ID. */
   const deliver = (id: string, evidence: string, more: object = {}, as: As = asBuilder) => {
     claim(id, as);
-    act(
+    return act(
       { type: "review", id, note: "Done", release: true, verify: { evidence }, ...more } as never,
       as,
     );
   };
-  return { state, act, file, claim, deliver, relink };
+  /** The owner passes the check that waits on the item. */
+  const pass = (id: string) => {
+    const open = [...requests(state.p).values()].find(
+      (r) => r.on === id && r.kind === "verify" && !r.resolution,
+    );
+    return act({ type: "close", id, request: open?.id });
+  };
+  return { state, act, file, claim, deliver, pass, relink };
 }
 /** The address an agent would write. */
 export const link = (number: number, name = repo) => `https://github.com/${name}/pull/${number}`;

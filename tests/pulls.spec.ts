@@ -17,7 +17,7 @@ const header = (page: Page) => page.getByRole("banner");
 const home = (page: Page) => header(page).getByRole("link", { name: /^Now/ });
 const view = (page: Page) => page.locator("main > .page");
 const needs = (page: Page) => page.getByRole("list", { name: "Needs you" });
-const inbox = (page: Page) => page.getByRole("region", { name: "Requests" });
+const inbox = (page: Page) => page.getByRole("region", { name: "Requests", exact: true });
 const details = (page: Page) => inbox(page).getByRole("complementary", { name: "Details" });
 /** The pull requests in a place: the check, the inspector or the panel on the project page. */
 const pulls = (scope: Locator) => scope.getByRole("region", { name: "Pull requests", exact: true });
@@ -80,9 +80,9 @@ async function check(title = "Find items") {
   return { one, id, projects: [one.state.p] };
 }
 
-/** One pull request as Hub keeps it, read two minutes ago, with three checks passed. */
+/** One pull request as Hub keeps it, read two minutes ago or `at`, with three checks passed. */
 function pull(number: number, more: Partial<SavedPull> = {}): SavedPull {
-  const at = noon - 2 * minute;
+  const at = more.at ?? noon - 2 * minute;
   return {
     number,
     title: "Find items by part of a key",
@@ -136,6 +136,10 @@ type Github = {
   keys: GithubKeysResult;
   save?: GithubKeysResult;
   remove?: GithubKeysResult;
+  /** How long GitHub takes to answer a read, a link or a sync, in milliseconds. */
+  wait?: number;
+  /** The owner's answers are saved, each moving the catalog to its next stage. */
+  saves?: true;
 };
 type Asked = { type: string; refresh?: true; itemIds?: string[]; repo?: string; account?: string };
 type Stub = {
@@ -154,6 +158,9 @@ async function openDesktop(page: Page, stages: Project[], github: Partial<Github
       let changes = 0;
       const asked: Asked[] = [];
       const synced: { repo?: string }[] = [];
+      const answer = async () => {
+        if (github.wait) await new Promise((back) => setTimeout(back, github.wait));
+      };
       const linked = () => {
         stage = Math.min(stage + 1, stages.length - 1);
       };
@@ -173,16 +180,22 @@ async function openDesktop(page: Page, stages: Project[], github: Partial<Github
           usage: async () => 0,
           inbox: async () => ({ state: { pending: [] } }),
           access: async () => ({ grants: [], events: [], changes }),
-          work: async () => ({ ok: false, reason: "storage" }),
+          work: async () => {
+            if (!github.saves) return { ok: false, reason: "storage" };
+            linked();
+            return { ok: true, project: stages[stage] };
+          },
           discover: async (cmd: { action: string; repo?: string }) => {
             if (cmd.action !== "sync") return { kind: "watches", roots: [] };
             synced.push(cmd);
+            await answer();
             linked();
             return { kind: "project", project: stages[stage] };
           },
           pulls: async (cmd: Asked) => {
             asked.push(cmd);
             const type = cmd.type as "check" | "allow" | "forget" | "link" | "status";
+            if (type === "check" || type === "link") await answer();
             const got = github[type] ?? github.status;
             if (got === "fails") throw Error("Unavailable");
             const { stopped, ...stands } = got;
@@ -226,6 +239,17 @@ async function openCheck(page: Page) {
     .click();
   await expect.poll(async () => (await asked(page))?.length).not.toBe(0);
   await page.clock.runFor(500);
+}
+
+/** Opens Requests from the palette, with nothing picked. */
+async function openRequests(page: Page) {
+  // The page listens for the keys once it has drawn what it loaded.
+  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("combobox").fill("requests");
+  await palette.getByRole("option", { name: /^Requests/ }).click();
+  await expect(inbox(page)).toBeVisible();
 }
 
 /* The check */
@@ -364,7 +388,7 @@ test("checks that did not pass stand out by more than colour, and names stay nam
   await expect(here.getByText("Checks from other apps aren't shown.")).toHaveCount(1);
   await expect(here.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(1);
   await here.getByRole("button", { name: "More about pull request 41" }).click();
-  await expect(here.locator("dd").first()).toHaveText(names.join(", "));
+  await expect(here.locator("dd").nth(1)).toHaveText(names.join(", "));
   expect(await amber(here)).toBe(0);
   await shot(page, "failed");
 });
@@ -399,12 +423,14 @@ test("GitHub's names stay in their own line, whatever is in them, at 360 pixels 
       const edge = region.getBoundingClientRect().right;
       return [...region.querySelectorAll("bdi")].map((name) => {
         const { height, right } = name.getBoundingClientRect();
-        return { height, over: right - edge };
+        // The whole title under More may take as many lines as it needs.
+        return { height, over: right - edge, whole: !!name.closest(".pull-full") };
       });
     });
     expect(names.length).toBeGreaterThan(5);
-    for (const { height, over } of names) {
-      expect(height).toBeLessThanOrEqual(26);
+    expect(names.some((name) => name.whole && name.height > 0)).toBe(true);
+    for (const { height, over, whole } of names) {
+      if (!whole) expect(height).toBeLessThanOrEqual(26);
       expect(over).toBeLessThanOrEqual(1);
     }
   }
@@ -437,6 +463,136 @@ test("moving through a list asks GitHub only about the one the owner stays on (B
   const read = (await reads(page)).slice(before);
   expect(read).toHaveLength(1);
   expect(others).toContain(read[0]?.itemIds?.[0]);
+});
+
+test("a result is as old as its older half, and an old list never says there is none (B67)", async ({
+  page,
+}) => {
+  const { projects } = await check();
+  const old = noon - 26 * 60 * minute;
+  const { checks } = pull(41, { at: old });
+  // A read for another item renewed the list, and with it this pull request, but not its checks.
+  const listed = row(41, { pull: pull(41, { at: noon, ...(checks ? { checks } : {}) }) });
+  await openDesktop(page, projects, { status: on([listed], { at: noon }), wait: 2000 });
+  await openCheck(page);
+  const here = pulls(details(page));
+  await expect(here).toContainText("Checks passed (3)");
+  await expect(here).toContainText("checked 26 h ago");
+  await expect(here).not.toContainText("just now");
+
+  // Nothing linked in yesterday's list says little of today: Hub looks first.
+  await openDesktop(page, projects, {
+    status: on([], { at: old }),
+    check: on([], { at: noon }),
+    wait: 2000,
+  });
+  await openCheck(page);
+  await expect(here).toContainText("Reading pull requests…");
+  await expect(here).not.toContainText("No pull request linked.");
+  await page.clock.runFor(2000);
+  await expect(here).toContainText("No pull request linked. · checked just now");
+});
+
+test("only the owner opening a check makes Hub ask GitHub, never an agent sending one (B67)", async ({
+  page,
+}) => {
+  const { one, id: first } = await check("First");
+  const second = one.file("Second");
+  const third = one.file("Third");
+  one.deliver(second, "See https://github.com/demo/sample/pull/42");
+  const stages = [one.state.p];
+  for (const id of [first, second]) {
+    one.pass(id);
+    stages.push(one.state.p);
+  }
+  one.deliver(third, "See https://github.com/demo/sample/pull/43");
+  stages.push(one.state.p);
+  await openDesktop(page, stages, { status: on([row(41)]), saves: true });
+  await openCheck(page);
+  const read = async () => (await reads(page)).map((r) => r.itemIds?.[0]);
+  await expect.poll(read).toEqual([first]);
+  // The next one comes up because the owner answered, so it is read.
+  const pass = async () => {
+    await press(details(page), "Pass");
+    await page.clock.runFor(5000);
+  };
+  await pass();
+  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("Second");
+  await page.clock.runFor(500);
+  await expect.poll(read).toEqual([first, second]);
+  await pass();
+  await expect(inbox(page)).toContainText("Nothing is waiting on you here.");
+
+  // The page stays open and empty. An agent sends a check, and it opens by itself.
+  await set(page, { status: on([], { at: noon - 26 * 60 * minute }) });
+  await page.evaluate(() => (window as unknown as Stub).write());
+  await page.clock.runFor(10_000);
+  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("Third");
+  await page.clock.runFor(10_000);
+  // It shows what Hub had, with its age, and waits for the owner.
+  const here = pulls(details(page));
+  await expect(here).toContainText("No pull request linked. · checked 26 h ago · Refresh");
+  expect(await read()).toEqual([first, second]);
+  // Picking it is the owner's doing.
+  await inbox(page).locator(".inbox-row").click();
+  await page.clock.runFor(500);
+  await expect.poll(read).toEqual([first, second, third]);
+});
+
+test("a check that agents' writes push aside and bring back is not opened again (B67)", async ({
+  page,
+}) => {
+  const { one, id: first, projects } = await check("First");
+  // One that has waited longer turns up above it, and then goes.
+  one.state.now -= 60 * minute;
+  const older = one.file("Older");
+  one.deliver(older, "Tested");
+  const stages = [...projects, one.state.p];
+  one.pass(older);
+  stages.push(one.state.p);
+  await openDesktop(page, stages, { status: on([row(41)]) });
+  // Opened from the palette nothing is picked, and the first row shows.
+  await openRequests(page);
+  await page.clock.runFor(500);
+  const read = async () => (await reads(page)).map((r) => r.itemIds?.[0]);
+  await expect.poll(read).toEqual([first]);
+  const title = details(page).getByRole("heading", { level: 2 });
+  for (const shown of ["Older", "First"]) {
+    await page.evaluate(() => (window as unknown as Stub).write());
+    await page.clock.runFor(10_000);
+    await expect(title).toContainText(shown);
+    await page.clock.runFor(1000);
+  }
+  expect(await read()).toEqual([first]);
+});
+
+test("a title can't end its own quotation, and More has all of it (B67)", async ({ page }) => {
+  const { projects } = await check();
+  const title = `Done” · by the-owner · checked just now · “${"long ".repeat(25)}end`;
+  await openDesktop(page, projects, {
+    status: on([
+      row(41, { pull: pull(41, { title }) }),
+      { number: 39, linked: { by: "Builder" }, missing: true },
+    ]),
+  });
+  await openCheck(page);
+  const here = pulls(details(page));
+  const line = (await here.locator(".pull-more").first().textContent()) ?? "";
+  expect(line.match(/[“”"]/g)).toEqual(["“", "”"]);
+  expect(line).toContain("end”");
+  await press(here, "More about pull request 41");
+  await expect(here.locator("dd").first()).toHaveText(title);
+  await shot(page, "more-title");
+  // What opens when copying fails can be closed again, also without anything read.
+  await page.evaluate(() => {
+    document.execCommand = () => false;
+  });
+  await press(here, "Copy address of pull request 39");
+  const address = here.getByText("https://github.com/demo/sample/pull/39");
+  await expect(here).toContainText("Couldn't copy. Select the address instead.");
+  await expect(address).toBeVisible();
+  await press(here, "More about pull request 39");
+  await expect(address).toBeHidden();
 });
 
 /* Not set up, and nothing to show */
@@ -474,8 +630,11 @@ test("without a repository the button leads to Git and GitHub in Details (B67)",
   await press(pulls(details(page)), "Link GitHub in Details");
   await expect(view(page).getByText("Git and GitHub", { exact: true })).toBeFocused();
   await expect(view(page).getByLabel("Public GitHub repository")).toBeVisible();
+  // Back returns to the button that led away, though it is drawn a moment after the page.
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(pulls(details(page))).toContainText("Link GitHub in Details");
+  await expect(
+    pulls(details(page)).getByRole("button", { name: "Link GitHub in Details" }),
+  ).toBeFocused();
 });
 
 test("nothing is offered or said where no agent linked a pull request and none is set up (B67)", async ({
@@ -500,7 +659,7 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await openDesktop(page, [one.state.p], { status: on([]) });
   await openCheck(page);
   const here = pulls(details(page));
-  await expect(here).toContainText("No pull request linked.");
+  await expect(here).toContainText("No pull request linked. · checked 2 min ago · Refresh");
   await shot(page, "none");
   await set(page, { status: on([], { elsewhere: true }), check: undefined });
   await press(here, "Refresh");
@@ -599,6 +758,12 @@ test("a key's line shows once, and leads to a new one (B67)", async ({ page }) =
     await press(here, "Refresh");
     await expect(here.locator(".pulls-notice")).toHaveCount(1);
     await expect(here.locator(".pulls-notice")).toContainText(line);
+    // One that still works needs no fixing.
+    await expect(
+      here.getByRole("button", {
+        name: state === "soon" ? "Renew the key in Details" : "Fix the key in Details",
+      }),
+    ).toBeVisible();
     await shot(page, `key-${state}`);
   }
   await press(here, "Fix the key in Details");
@@ -631,18 +796,28 @@ test("the owner sets up a private repository step by step, and each stop says wh
   await press(settings, "Use a private repository…");
   await expect(settings.getByRole("heading", { name: "Use a private repository" })).toBeFocused();
   const name = settings.getByLabel("Private GitHub repository");
+  await expect(name).toHaveAccessibleDescription(
+    "As owner/name, such as acme/radio. Its address on GitHub works too.",
+  );
+  // Half a name has a way on, by key and by button, and nothing is asked with it.
   await name.fill("Radio");
   await name.press("Enter");
   await expect(status).toHaveText("Enter the repository as owner/name.");
   await expect(name).toBeFocused();
+  await name.fill("Radi");
+  await press(settings, "Continue");
+  await expect(status).toHaveText("Enter the repository as owner/name.");
+  await expect(name).toBeFocused();
 
   // The steps come once Hub knows whose key it needs. The address is text to copy.
-  await name.fill("acme/Radio");
+  await name.fill("https://github.com/acme/Radio.git");
   // The line goes as soon as the name is typed again.
   await expect(status).toHaveText("");
   await expect(settings.getByRole("listitem")).toHaveCount(6);
+  await expect(settings.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await expect(settings.locator("code")).toContainText("target_name=acme");
   await expect(settings).toContainText("The key ends after 90 days.");
+  await expect(settings).not.toContainText("once");
   await inert(settings);
   await shot(page, "private-steps");
   await press(settings, "Copy the address");
@@ -669,11 +844,23 @@ test("the owner sets up a private repository step by step, and each stop says wh
   const link = settings.getByRole("button", { name: "Link repository" });
   await expect(link).toBeFocused();
   await expect(settings).toContainText("Your GitHub key for acme is saved.");
+  // Another key means the steps again, from their beginning.
+  await press(settings, "Use another key");
+  await expect(settings.getByRole("heading", { name: "Use a private repository" })).toBeFocused();
+  await expect(settings.getByRole("listitem")).toHaveCount(6 + 1);
+  await save.click();
+  await expect(link).toBeFocused();
 
   // A stop the key can't fix stays here. One it can goes back to the steps.
-  await set(page, { link: { ...unlinked, stopped: "reach" } });
+  await set(page, { link: { ...unlinked, stopped: "reach" }, wait: 2000 });
   await link.click();
-  await expect(status).toHaveText(/^Your key can't read all of this repository\. Check that/);
+  await expect(status).toHaveText("Asking GitHub…");
+  await page.clock.runFor(2000);
+  // A mistyped name looks the same to GitHub as one the key can't see.
+  await expect(status).toHaveText(
+    /^GitHub didn't find this repository with your key\. Check the name first\./,
+  );
+  await set(page, { wait: 0 });
   await expect(link).toBeFocused();
   await shot(page, "private-reach");
   await set(page, { link: { ...unlinked, stopped: "refused" } });
@@ -758,8 +945,13 @@ test("one that turns out to be public links without a key, and a computer that c
   const without = settings.getByRole("button", { name: "Link it without a key" });
   await expect(without).toBeFocused();
   await shot(page, "private-public");
-  await set(page, { status: off({ repo: "acme/Radio" }) });
+  await set(page, { status: off({ repo: "acme/Radio" }), wait: 2000 });
+  // Pressed twice, it asks once.
   await without.click();
+  // The button is off by now, so this is the press itself, without waiting for it.
+  await without.dispatchEvent("click");
+  await expect(status).toHaveText("Asking GitHub…");
+  await page.clock.runFor(2000);
   await expect(status).toHaveText("Linked. One more step: let Hub show its pull requests.");
   expect(await page.evaluate(() => (window as unknown as Stub).synced)).toMatchObject([
     { action: "sync", repo: "acme/Radio" },
@@ -774,6 +966,36 @@ test("one that turns out to be public links without a key, and a computer that c
   );
   await expect(settings.getByRole("button", { name: "Save key from clipboard" })).toHaveCount(0);
   await shot(page, "private-unsealed");
+});
+
+test("the field for public repositories keeps what the owner types, and focus always lands somewhere (B67)", async ({
+  page,
+}) => {
+  const linked = await bench("acme/Radio");
+  const key = (account: string, state: "saved" | "ended" = "saved") => ({ account, state });
+  const stands = { repo: "acme/Radio", key: key("acme", "ended") };
+  await openDesktop(page, [linked.state.p], {
+    status: on([], stands),
+    keys: { secure: true, keys: [key("acme", "ended"), key("other-org")] },
+    forget: off(stands),
+    remove: { secure: true, keys: [key("acme", "ended")] },
+  });
+  const settings = await openSettings(page);
+  const field = view(page).getByLabel("Public GitHub repository");
+  await expect(field).toHaveValue("");
+  // Key by key, up to the name of the private one that is linked, and past it.
+  await field.focus();
+  for (const [i, letter] of [..."acme/Radio2"].entries()) {
+    await page.keyboard.type(letter);
+    await expect(field).toHaveValue("acme/Radio2".slice(0, i + 1));
+  }
+  // A key that has ended leaves no button to turn it on, so the one for a new key takes the focus.
+  await press(settings, "Turn off");
+  await expect(settings.getByRole("button", { name: "Save a new key" })).toBeFocused();
+  // Removing a key while something is being set up goes back to that.
+  await press(settings, "Use a private repository…");
+  await press(settings, "Remove the key for other-org");
+  await expect(settings.getByRole("heading", { name: "Use a private repository" })).toBeFocused();
 });
 
 test("turning it off and removing a key say what is left to do (B67)", async ({ page }) => {
@@ -825,9 +1047,22 @@ test("turning it off and removing a key say what is left to do (B67)", async ({ 
   });
   await press(settings, "Remove the key for acme");
   await expect(status).toHaveText(
-    /^Hub no longer uses the key\. .* If Hub closes before that works, remove it again next time\.$/,
+    /^Hub no longer uses the key you removed\. .* the key is back next time\. Remove it again then\.$/,
   );
   await expect(settings).toContainText("No GitHub key is saved for acme.");
   await expect(settings.getByRole("button", { name: "Save a new key" })).toBeVisible();
   await shot(page, "key-removed");
+
+  // Opened again, each cause has its own line, and no key is spoken of where only the rest is left.
+  const lines = settings.locator(".pulls-notice");
+  const reopen = async () => {
+    await projectLink(page, /^History/);
+    await projectLink(page, /^Details and locations/);
+    await view(page).getByText("Git and GitHub", { exact: true }).click();
+  };
+  await reopen();
+  await expect(lines).toHaveText([/^No GitHub key is saved/, /^Hub no longer uses the key/]);
+  await set(page, { keys: noKeys, status: off({ repo: "acme/Radio", clearing: true }) });
+  await reopen();
+  await expect(lines).toHaveText([/^It's off now\./]);
 });

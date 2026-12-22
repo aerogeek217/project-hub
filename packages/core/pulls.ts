@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Project } from "../contracts";
+import { repoName } from "../contracts/discovery";
 import {
   type PullChecks,
   type PullReason,
@@ -43,6 +44,17 @@ export function repositoryLink(p: Project) {
   return link;
 }
 export const linkedRepo = (p: Project) => repositoryLink(p)?.repo;
+/**
+ * The repository someone typed or pasted: `owner/name`, or any address of it on
+ * github.com, with or without `.git`. Nothing else, so another host never passes.
+ */
+export function repositoryNamed(text: string) {
+  const typed = text.trim();
+  const address =
+    /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/\s]+\/[^/?#\s]+)(?:[/?#]\S*)?$/i;
+  const name = (address.exec(typed)?.[1] ?? typed.replace(/\/$/, "")).replace(/\.git$/i, "");
+  return repoName.safeParse(name).data;
+}
 
 const hidden = new RegExp(unseen.source, "gu");
 const piled = new RegExp(`(\\p{M}{${pullLimits.marks}})\\p{M}+`, "gu");
@@ -390,6 +402,13 @@ export function readActions(
   };
 }
 
+/**
+ * When Hub read a pull request, as it is shown: the older of the two halves. A
+ * read of the list renews every pull request in it, and the checks only of those
+ * it was for.
+ */
+export const readAt = ({ at, checks }: Pick<SavedPull, "at" | "checks">) =>
+  Math.min(at, checks?.at ?? at);
 /** What the checks come to. The one place that says passed, and only with nothing else in the way. */
 export function checkVerdict(checks: PullChecks | undefined) {
   if (!checks) return "unread";

@@ -10,10 +10,17 @@ import { problemWords, pullWords, quotable } from "./pulls";
 /** The account or organization a repository belongs to. A key covers one. */
 export const accountOf = (repo: string) => (repo.split("/")[0] ?? "").toLowerCase();
 
-/** GitHub's form for a new key, filled in: text to copy, never a link Hub opens. */
-export function keyAddress(account: string) {
+/** The longest name GitHub's form takes for a key. */
+const keyNameMax = 40;
+/**
+ * GitHub's form for a new key, filled in: text to copy, never a link Hub opens.
+ * The account and the month tell one key from the next in GitHub's own list.
+ */
+export function keyAddress(account: string, now: Date) {
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const room = keyNameMax - `Project Hub  ${month}`.length;
   const fields = new URLSearchParams({
-    name: "Project Hub",
+    name: `Project Hub ${account.slice(0, room)} ${month}`,
     description: "Lets Project Hub show pull requests and their checks",
     target_name: account,
     expires_in: "90",
@@ -34,7 +41,9 @@ export const keySteps = (account: string) => [
 ];
 /** What to know before making one. */
 export const keyNotes = [
+  "A key can't cover a repository you were only invited to. It has to be yours, or belong to an organization you are in.",
   "For an organization, one of its owners may have to approve the key first.",
+  "If GitHub says the name is taken, change it. Any name will do.",
   "The key ends after 90 days. Hub says so a week before, if GitHub gives it the date.",
 ];
 
@@ -107,7 +116,7 @@ export function keyWords({ account, state, endsAt }: GithubKey) {
 }
 /** Said after removing a key whose file can't be deleted just now. */
 export const keyClearing =
-  "Hub no longer uses the key. It couldn't delete its file yet, and keeps trying. If Hub closes before that works, remove it again next time.";
+  "Hub no longer uses the key you removed. It couldn't delete its file yet, and keeps trying. If Hub closes before that works, the key is back next time. Remove it again then.";
 /** Why nothing came of saving a key or linking a repository. */
 export const stopWords: Record<GithubStop, string> = {
   ...problemWords,
@@ -140,18 +149,26 @@ export function setupStep(stopped: GithubStop): "key" | "link" | "public" | "non
   const key = ["missing", "nokey", "older", "unsaved", "classic", "refused", "locked"];
   return key.includes(stopped) ? "key" : "link";
 }
+/** The same when Hub asked with a key, which a private repository needs anyway. */
+const keyedDenied = "GitHub won't show this repository. It may have been renamed or deleted.";
 /** The same line while setting up, with what to do when it isn't on screen already. */
 export function setupWords(stopped: GithubStop) {
   const said = stopWords[stopped];
+  // GitHub answers the same for a name that doesn't exist and one the key can't see.
+  if (stopped === "reach")
+    return "GitHub didn't find this repository with your key. Check the name first. Then check on GitHub that the key covers it, that it can read pull requests, Actions and commit statuses, and that it has been approved.";
   if (stopped === "limited") return `${said} Try again in an hour.`;
   if (stopped === "blocked") return `${said} Try again in a few minutes.`;
-  if (stopped === "denied") return `${said} Check its name.`;
+  if (stopped === "denied") return `${keyedDenied} Check its name.`;
   if (stopped === "unsealed") return `${said} Public repositories work without one.`;
   return ["offline", "slow", "unreadable"].includes(stopped) ? `${said} Try again.` : said;
 }
 
-/** The way on from a notice: allow reading, link a repository, see to the key, or set it up as private. */
-export type PullsNext = "allow" | "link" | "key" | "private";
+/**
+ * The way on from a notice: allow reading, link a repository, fix the key, renew
+ * one that still works, or set the repository up as private.
+ */
+export type PullsNext = "allow" | "link" | "key" | "renew" | "private";
 /** The project's key is one GitHub can't be asked with. */
 const useless = ({ key }: PullsResult) =>
   !!key && ["missing", "ended", "refused"].includes(key.state);
@@ -178,12 +195,12 @@ export function pullsNotice(r: PullsResult): { text?: string; next?: PullsNext }
     const { reason, until } = problem;
     const text = problemWords[reason];
     if (until !== undefined) return { text: `${text} Try again after ${timeOf(until)}.` };
-    if (reason === "denied" && !key) return { text, next: "private" };
+    if (reason === "denied") return key ? { text: keyedDenied } : { text, next: "private" };
     return ["refused", "reach", "classic", "locked"].includes(reason)
       ? { text, next: "key" }
       : { text };
   }
-  return key?.state === "soon" ? { text: keyWords(key), next: "key" } : undefined;
+  return key?.state === "soon" ? { text: keyWords(key), next: "renew" } : undefined;
 }
 /** The last read fell short, so what shows may be old. */
 export const fellShort = (r: PullsResult) => !!r.problem || !!r.stopped || useless(r);

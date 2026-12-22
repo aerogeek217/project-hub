@@ -264,7 +264,7 @@ export const githubKeysResult = z.strictObject({
   secure: z.boolean(),
   /** Those with a file here. One that can't be read is `missing`, and can be removed. */
   keys: githubKey.array(),
-  /** Something removed is still on disk, because its file is in use. Hub no longer uses it. */
+  /** A removed key is still on disk, because its file is in use. Hub no longer uses it. */
   clearing: z.literal(true).optional(),
   stopped: githubStop.optional(),
 });

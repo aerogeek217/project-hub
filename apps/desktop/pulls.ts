@@ -77,9 +77,10 @@ type Kept = {
 /**
  * The permissions and what was last read, in one file of the profile only the
  * owner can read. It is read afresh each time, and one Hub can't read in full
- * allows nothing. Memory can only take away: a permission that ended while the
- * file could not be changed is refused at every use, and each use tries again to
- * bring the file in line.
+ * allows nothing. While it can't be changed, memory stands in for this session:
+ * what ended is refused at every use, and what was read or learned stays. Each
+ * use tries again to bring the file in line. A permission comes only from the
+ * file, so one that could not be written is none, and deleting it ends them all.
  */
 function permissionFile(profile: string, readOnly: boolean) {
   const path = join(profile, pullsFileName);
@@ -88,6 +89,10 @@ function permissionFile(profile: string, readOnly: boolean) {
    * write that succeeds clears it, so one still here is never about a newer yes.
    */
   const ended = new Set<string>();
+  /** What the file should say, when only that failed to be written, and what it said then. */
+  let unwritten: { kept: Kept; over: string | undefined } | undefined;
+  /** The file's text as last read. */
+  let said: string | undefined;
   /** Results of another repository are dropped, and a wait ends within the hour GitHub may ask for. */
   function trusted({ saved, ...allowed }: PullsPermission): PullsPermission {
     if (!saved || !sameRepo(saved.repo, allowed.repo)) return allowed;
@@ -100,16 +105,19 @@ function permissionFile(profile: string, readOnly: boolean) {
   function read(): Kept {
     const nothing: Kept = { projects: new Map(), private: new Set() };
     if (readOnly) return nothing;
-    let text: string;
     try {
       const info = lstatSync(path, { throwIfNoEntry: false });
-      if (!info?.isFile() || info.size > fileBytes) return nothing;
-      text = readFileSync(path, "utf8");
+      const whole = info?.isFile() && info.size <= fileBytes;
+      said = whole ? readFileSync(path, "utf8") : undefined;
     } catch {
       return { ...nothing, unread: true };
     }
+    // Changed or deleted by someone else since: then it alone counts again.
+    if (unwritten && unwritten.over !== said) unwritten = undefined;
+    if (unwritten) return copyOf(unwritten.kept);
+    if (said === undefined) return nothing;
     try {
-      const file = pullsFile.parse(JSON.parse(text));
+      const file = pullsFile.parse(JSON.parse(said));
       return {
         projects: new Map(Object.entries(file.projects).map(([id, one]) => [id, trusted(one)])),
         private: new Set(file.private),
@@ -122,20 +130,31 @@ function permissionFile(profile: string, readOnly: boolean) {
   function load(): Kept {
     const kept = read();
     for (const id of ended) kept.projects.delete(id);
-    if (ended.size && !kept.unread) settle(kept);
+    if ((ended.size || unwritten) && !kept.unread) settle(copyOf(kept));
     return kept;
   }
-  /** Brings the file in line. One that can't be rewritten is deleted, and one that can't be either is left for the next use. */
-  function settle(kept: Kept) {
+  const copyOf = ({ projects, private: hidden }: Kept): Kept => ({
+    projects: new Map(projects),
+    private: new Set(hidden),
+  });
+  /**
+   * Brings the file in line. When something ended and it can't be rewritten, it
+   * is deleted, and one that can't be either is left for the next use. Otherwise
+   * what it should say is kept in memory, and nobody loses a permission for it.
+   */
+  function settle(kept: Kept, current?: string) {
     try {
-      save(kept);
+      return save(copyOf(kept), current);
     } catch {
-      try {
-        clear();
-      } catch {
-        // In use, as by an antivirus or a sync. `ended` stands until it can be changed.
-      }
+      // In use, as by an antivirus or a sync, or the disk is full.
     }
+    if (ended.size)
+      try {
+        return clear();
+      } catch {
+        // `ended` stands until it can be changed.
+      }
+    if (!kept.unread) unwritten = { kept: copyOf(kept), over: said };
   }
   /** Ends permissions, with what was read. Never throws, and they are off from here on. */
   function end(kept: Kept, ids: readonly string[]) {
@@ -147,6 +166,7 @@ function permissionFile(profile: string, readOnly: boolean) {
   function clear() {
     rmSync(path, { force: true });
     ended.clear();
+    unwritten = undefined;
     rmSync(`${path}.tmp`, { force: true, recursive: true });
   }
   /** Writes it whole. Too much to hold drops the oldest results first. */
@@ -174,10 +194,14 @@ function permissionFile(profile: string, readOnly: boolean) {
     }
     writePrivate(path, next);
     ended.clear();
+    unwritten = undefined;
   }
   return {
     load,
+    /** Throws when it can't, for a yes that would then be none. */
     save,
+    /** The same for what was only read: kept for the session when it can't be written. */
+    note: settle,
     end,
     /** What ended, for this project or any, may still be in the file. */
     clearing: (id?: string) => (id === undefined ? ended.size > 0 : ended.has(id)),
@@ -357,14 +381,21 @@ export function pullsSource(o: PullsSourceOptions) {
     return next;
   }
 
-  function view(projectId: string, itemIds: string[] = [], stopped?: GithubStop): PullsResult {
+  /** What stands for these items. `fresh` when it was read just now, so no wait is told. */
+  function view(
+    projectId: string,
+    itemIds: string[] = [],
+    stopped?: GithubStop,
+    fresh = false,
+  ): PullsResult {
     const p = projectOf(projectId);
     const link = repositoryLink(p);
     const kept = file.load();
     if (kept.projects.has(p.id) && !permission(p, kept)) end([p.id], kept);
     const allowed = kept.projects.get(p.id);
     const { rows, more, linked, elsewhere } = pullRows(p, itemIds, allowed?.saved);
-    const problem = allowed && (waiting(kept, wayOf(allowed)) ?? allowed.saved?.problem);
+    const wait = allowed && !fresh ? waiting(kept, wayOf(allowed)) : undefined;
+    const problem = wait ?? allowed?.saved?.problem;
     return pullsResult.parse({
       access: !link ? "unlinked" : allowed ? "on" : "off",
       ...(link ? { repo: link.repo } : {}),
@@ -556,19 +587,21 @@ export function pullsSource(o: PullsSourceOptions) {
     const kept = file.load();
     if (!isDeepStrictEqual(got.saved, saved)) {
       kept.projects.set(projectId, { ...allowed, saved: got.saved });
-      file.save(kept, projectId);
+      file.note(kept, projectId);
     }
-    return view(projectId, itemIds);
+    // It worked. That it used up GitHub's limit is for the next read to say.
+    return view(projectId, itemIds, undefined, !problem);
   }
 
   /** The saved keys, as the window may know them. */
   function known(stopped?: GithubStop): GithubKeysResult {
     const list = keys.list();
+    // A use like any other, so what a permission left behind is tried again too.
     if (file.clearing()) file.load();
     return githubKeysResult.parse({
       secure: keys.secure(),
       keys: list,
-      ...(keys.clearing() || file.clearing() ? { clearing: true } : {}),
+      ...(keys.clearing() ? { clearing: true } : {}),
       ...(stopped ? { stopped } : {}),
     });
   }

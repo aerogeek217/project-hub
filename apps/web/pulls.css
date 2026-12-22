@@ -16,6 +16,8 @@
 /* A name with Hub's own mark or word beside it, which stay on the same line. */
 .pull-said{display:inline-flex;align-items:baseline;max-width:100%;white-space:pre}
 .pull-said bdi{min-width:0}
+/* The whole title under More: as many lines as it needs, and nothing reaches out of them. */
+.pulls .pull-full bdi{display:block;white-space:normal;overflow-wrap:anywhere}
 .pull-name{background:#f1f4f2;border-radius:5px;padding:0 5px;color:#22332f}
 .pull-title{color:#22332f}
 .pulls dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin-top:4px;font-size:12.5px}

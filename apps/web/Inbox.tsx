@@ -20,9 +20,10 @@ import { changesRequested } from "../../packages/core/control";
 import { pictureCount } from "../../packages/core/images";
 import { quoted, requests } from "../../packages/core/requests";
 import { localDay } from "../../packages/core/work";
-import { focusPlace, useAnswerDesk } from "./Answers";
+import { focusPlace, placingFocus, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
+import { OwnerOpened } from "./Pulls";
 import { AgentReviewPane, DecidePane, EndedPane, VerifyPane } from "./Requests";
 import { Parts } from "./Said";
 import { Config } from "./Settings";
@@ -207,6 +208,14 @@ export function Inbox({
   /** Focus is on this page, and the selected row's place in the list, for when either goes. */
   const within = useRef(false);
   const place = useRef(0);
+  /**
+   * The row the owner brought up, by opening the page or a tab, picking it or
+   * settling the one before. An agent can put another in the pane, and Hub then
+   * asks GitHub nothing about it (B67).
+   */
+  const [mine, setMine] = useState(id);
+  const turned = useRef(true);
+  const settling = useRef<string>(undefined);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
@@ -265,6 +274,23 @@ export function Inbox({
   useEffect(() => {
     if (selected && here && here !== selected) select(here);
   }, [selected, here]);
+  // What comes up because of the owner is theirs. What was up before says whether it was.
+  const last = useRef<Row>(undefined);
+  useEffect(() => {
+    const before = last.current;
+    last.current = current;
+    const request = before && "request" in before ? before.request?.id : undefined;
+    const settled =
+      before && (settling.current === before.id || (request && answers.savedHere(request)));
+    if (turned.current || (before?.id !== here && settled)) setMine(here);
+    // Pushed aside by an agent's write, and back by another: that is not opening it again.
+    else if (mine !== here) setMine(undefined);
+    turned.current = false;
+  }, [here, shown]);
+  // Approving, denying or snoozing it came to nothing, so whatever takes its place is not theirs.
+  useEffect(() => {
+    if (!busy && rows.some((r) => r.id === settling.current)) settling.current = undefined;
+  });
   // A row or a button that goes takes focus with it, without a blur: put it where the owner is.
   useEffect(() => {
     if (!within.current) return;
@@ -282,6 +308,7 @@ export function Inbox({
         detail.current?.querySelector("h2")?.setAttribute("data-initial-focus", "");
     } else if (id) {
       select(id);
+      setMine(id);
       setTurn((n) => n + 1);
     }
   }, [id, again]);
@@ -333,6 +360,7 @@ export function Inbox({
   }
   async function approve(row: Row) {
     if (busy) return;
+    settling.current = row.id;
     if (row.kind === "drop") await handleNote(row, true);
     else if (row.kind === "approval") {
       setBusy(true);
@@ -351,6 +379,7 @@ export function Inbox({
   }
   function startDeny(row: Row) {
     if (row.kind === "drop") {
+      settling.current = row.id;
       void handleNote(row, false);
       return;
     }
@@ -360,6 +389,7 @@ export function Inbox({
   }
   async function deny(row: Row) {
     if (busy) return;
+    settling.current = row.id;
     if (row.kind === "approval") {
       setBusy(true);
       const result = await inbox.send({
@@ -384,6 +414,7 @@ export function Inbox({
   }
   async function snooze(row: Row) {
     if (row.kind !== "revisit" || busy) return;
+    settling.current = row.id;
     const p = row.project;
     const today = localDay(new Date());
     const from =
@@ -434,6 +465,7 @@ export function Inbox({
               onClick={() => {
                 if (ended) select(undefined);
                 place.current = 0;
+                turned.current = t.id !== shown;
                 choose(t.id);
               }}
             >
@@ -497,10 +529,16 @@ export function Inbox({
                     data-initial-focus={(row.id === id && !narrow()) || undefined}
                     aria-current={current?.id === row.id ? "true" : undefined}
                     onClick={() => {
-                      flushSync(() => select(row.id));
+                      flushSync(() => {
+                        select(row.id);
+                        setMine(row.id);
+                      });
                       if (narrow()) toPane();
                     }}
-                    onFocus={() => select(row.id)}
+                    onFocus={() => {
+                      select(row.id);
+                      if (!placingFocus()) setMine(row.id);
+                    }}
                     onKeyDown={(event) => {
                       if (event.ctrlKey || event.metaKey || event.altKey) return;
                       const k = event.key;
@@ -577,24 +615,28 @@ export function Inbox({
           )}
           {current?.kind === "agents" && (
             <aside className="inbox-detail" aria-label="Details" ref={detail}>
-              <AgentReviewPane
-                key={current.id}
-                row={current}
-                when={waited(current.since)}
-                now={now}
-                open={() => openRow(current)}
-              />
+              <OwnerOpened.Provider value={mine === here}>
+                <AgentReviewPane
+                  key={current.id}
+                  row={current}
+                  when={waited(current.since)}
+                  now={now}
+                  open={() => openRow(current)}
+                />
+              </OwnerOpened.Provider>
             </aside>
           )}
           {asked && (
             <aside className="inbox-detail" aria-label="Details" ref={detail}>
-              <RequestPane
-                key={asked.id}
-                row={asked}
-                when={waited(asked.since)}
-                now={now}
-                open={() => openRow(asked)}
-              />
+              <OwnerOpened.Provider value={mine === here}>
+                <RequestPane
+                  key={asked.id}
+                  row={asked}
+                  when={waited(asked.since)}
+                  now={now}
+                  open={() => openRow(asked)}
+                />
+              </OwnerOpened.Provider>
             </aside>
           )}
           {current && !asked && current.kind !== "agents" && (

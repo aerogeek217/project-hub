@@ -170,13 +170,18 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   );
 }
 
+let placing = false;
+/** Whether Hub is moving the focus itself, so that it doesn't count as the owner picking something. */
+export const placingFocus = () => placing;
 /** The request the owner is on, else the page's heading: where focus goes when its place is gone. */
 export function focusPlace() {
   const place =
     document.querySelector<HTMLElement>('.inbox-row[aria-current="true"]') ??
     document.querySelector<HTMLElement>(".inbox-detail h2, .inspector h2") ??
     document.querySelector<HTMLElement>("[data-page-focus]");
+  placing = true;
   place?.focus({ preventScroll: true });
+  placing = false;
 }
 
 /**

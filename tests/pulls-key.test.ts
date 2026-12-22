@@ -62,7 +62,9 @@ import {
   problemWords,
   pullWords,
   readActions,
+  readAt,
   repositoryLink,
+  repositoryNamed,
 } from "../packages/core/pulls";
 import {
   mostRequests,
@@ -85,6 +87,8 @@ beforeEach(() => {
 });
 /** Files another program holds, as an antivirus or a sync can on Windows: neither replaced nor deleted. */
 const stuck = vi.hoisted(() => new Set<string>());
+/** Files that can be deleted but not replaced, as when the disk is full. */
+const frozen = vi.hoisted(() => new Set<string>());
 /** Files that can't even be read just now. */
 const blind = vi.hoisted(() => new Set<string>());
 vi.mock("node:fs", async (original) => {
@@ -100,6 +104,7 @@ vi.mock("node:fs", async (original) => {
     },
     renameSync: (from: string, to: string) => {
       free(to);
+      if (frozen.has(to)) throw Object.assign(Error("ENOSPC: no space"), { code: "ENOSPC" });
       real.renameSync(from, to);
     },
     rmSync: (path: string, options?: object) => {
@@ -116,6 +121,7 @@ const folders: string[] = [];
 const closers: (() => void)[] = [];
 afterEach(() => {
   stuck.clear();
+  frozen.clear();
   blind.clear();
   for (const close of closers.splice(0)) close();
   for (const f of folders.splice(0)) rmSync(f, { recursive: true, force: true });
@@ -1320,13 +1326,13 @@ test("the window can't send a key, an address or an account of its own making", 
 });
 
 test("the owner's words are short, plain and hold no key", () => {
-  const url = new URL(keyAddress("demo-org"));
+  const url = new URL(keyAddress("demo-org", new Date(2026, 11, 22)));
   expect(`${url.origin}${url.pathname}`).toBe(
     "https://github.com/settings/personal-access-tokens/new",
   );
   // Reading, and nothing else.
   expect(Object.fromEntries(url.searchParams)).toEqual({
-    name: "Project Hub",
+    name: "Project Hub demo-org 2026-12",
     description: "Lets Project Hub show pull requests and their checks",
     target_name: "demo-org",
     expires_in: "90",
@@ -1425,13 +1431,14 @@ test("the owner reads one notice at a time, with the way on", () => {
   expect(notice({ ...mine("soon"), ...problem("offline") })).toEqual({
     text: "Couldn't reach GitHub.",
   });
-  expect(notice(mine("soon"))).toMatchObject({ next: "key" });
+  // One that still works is renewed, not fixed.
+  expect(notice(mine("soon"))).toMatchObject({ next: "renew" });
   expect(notice({ ...mine("saved"), ...problem("reach") })).toMatchObject({ next: "key" });
   expect(notice({ ...mine("saved"), ...problem("locked") })).toMatchObject({ next: "key" });
   // Without a key, a repository GitHub won't show may be a private one.
   expect(notice(problem("denied"))).toMatchObject({ next: "private" });
   expect(notice({ ...mine("saved"), ...problem("denied") })).toEqual({
-    text: problemWords.denied,
+    text: "GitHub won't show this repository. It may have been renamed or deleted.",
   });
   expect(notice(problem("limited"))).toEqual({ text: problemWords.limited });
   const until = new Date(2026, 11, 22, 14, 20).getTime();
@@ -1573,7 +1580,9 @@ test("a removed key is never sent again, even while no file can be changed", asy
   stuck.clear();
   expect(await d.keyAsk({ type: "list" })).toEqual({ secure: true, keys: [] });
   expect(existsSync(d.keyFile)).toBe(false);
-  expect(keyClearing).toMatch(/^Hub no longer uses the key\..*closes before.*remove it again/);
+  expect(keyClearing).toMatch(
+    /^Hub no longer uses the key you removed\..*closes before.*Remove it again then\.$/,
+  );
   // The permission ends first, so a key that can't be deleted has nothing left to read.
   const e = await allowed();
   stuck.add(e.keyFile);
@@ -1979,4 +1988,173 @@ test("the prompts say what a link replaces, and what the key is for", () => {
   expect(save).toMatch(/only to GitHub/);
   // No promise that hangs on a date GitHub may not give.
   expect(keyNotes.join(" ")).toMatch(/if GitHub gives/);
+});
+
+/* What the review of the screens found */
+
+test("a pull request is as old as the older half of what was read", () => {
+  const checks = { at: noon - 26 * hour } as PullChecks;
+  // One read of the list renews every pull request in it, and the checks only of those shown.
+  expect(readAt({ at: noon, checks })).toBe(noon - 26 * hour);
+  expect(readAt({ at: noon - 27 * hour, checks })).toBe(noon - 27 * hour);
+  expect(readAt({ at: noon })).toBe(noon);
+});
+
+test("a repository is taken from its name or its address on GitHub, and nothing else", () => {
+  for (const text of [
+    "acme/Radio",
+    "  acme/Radio  ",
+    "acme/Radio.git",
+    "acme/Radio/",
+    "https://github.com/acme/Radio",
+    "https://github.com/acme/Radio/",
+    "https://github.com/acme/Radio.git",
+    "https://github.com/acme/Radio/pull/41/files?x=1#top",
+    "https://www.github.com/acme/Radio#readme",
+    "http://github.com/acme/Radio",
+    "github.com/acme/Radio",
+    "git@github.com:acme/Radio.git",
+    "ssh://git@github.com/acme/Radio.git",
+  ])
+    expect(repositoryNamed(text), text).toBe("acme/Radio");
+  for (const text of [
+    "",
+    "acme",
+    "acme/",
+    "/Radio",
+    "acme/..",
+    "acme/.git",
+    "acme/Radio/pull/41",
+    "https://github.com/acme",
+    "https://github.com.evil.invalid/acme/Radio",
+    "https://evil.invalid/github.com/acme/Radio",
+    "https://user@github.com/acme/Radio",
+    "https://gitlab.com/acme/Radio",
+    "git@evil.invalid:acme/Radio.git",
+    "acme/Radio two",
+  ])
+    expect(repositoryNamed(text), text).toBeUndefined();
+});
+
+test("each key has a name of its own on GitHub, within its 40 characters", () => {
+  const name = (account: string, at: string) =>
+    new URL(keyAddress(account, new Date(at))).searchParams.get("name");
+  expect(name("acme", "2026-12-22T12:00:00")).toBe("Project Hub acme 2026-12");
+  expect(name("acme", "2027-03-01T12:00:00")).toBe("Project Hub acme 2027-03");
+  expect(name("other", "2026-12-22T12:00:00")).toBe("Project Hub other 2026-12");
+  const long = name("a".repeat(39), "2026-12-22T12:00:00") ?? "";
+  expect(long).toHaveLength(40);
+  expect(long).toMatch(/ 2026-12$/);
+  // GitHub doesn't say whether two may share one, so the steps do.
+  expect(keyNotes.join(" ")).toMatch(/says the name is taken, change it/);
+  expect(keyNotes.join(" ")).toMatch(/you were only invited to/);
+});
+
+test("while setting up, a repository GitHub doesn't show starts with its name", () => {
+  expect(setupWords("reach")).toMatch(
+    /^GitHub didn't find this repository with your key\. Check the name first\./,
+  );
+  expect(setupWords("denied")).toMatch(/Check its name\.$/);
+  // With a key, being private is no reason not to show it.
+  expect(setupWords("denied")).not.toContain("private");
+  const key = { account: "demo", state: "saved" };
+  const said = (reason: string, more: object = {}) =>
+    pullsNotice(
+      pullsResult.parse({
+        ...{ access: "on", repo, rows: [], more: 0, problem: { reason, at: noon } },
+        ...more,
+      }),
+    )?.text;
+  expect(said("denied", { key })).not.toContain("private");
+  expect(said("denied")).toContain("private");
+  // Later on the name was right once, so the key is what to look at.
+  expect(said("reach", { key })).toBe(problemWords.reach);
+});
+
+test("what could not be deleted is told of the permission or of the key, never of the other", async () => {
+  const d = await allowed();
+  await d.check();
+  const file = join(d.profile, pullsFileName);
+  stuck.add(file);
+  expect(await d.forget()).toMatchObject({ access: "off", clearing: true });
+  // No key was removed.
+  expect(await d.keyAsk({ type: "list" })).toEqual({
+    secure: true,
+    keys: [{ account: "demo", state: "saved" }],
+  });
+  // The key goes, and only the permission is left behind.
+  const e = await allowed();
+  stuck.add(join(e.profile, pullsFileName));
+  expect(await e.keyAsk({ type: "remove", account: "demo" }, yes)).toEqual({
+    secure: true,
+    keys: [],
+  });
+  expect(await e.status()).toMatchObject({ access: "off", clearing: true });
+  // And the other way round. It is back in the list next time, which is when to remove it.
+  const f = await allowed();
+  stuck.add(f.keyFile);
+  expect(await f.keyAsk({ type: "remove", account: "demo" }, yes)).toMatchObject({
+    keys: [],
+    clearing: true,
+  });
+  expect(await f.status()).not.toHaveProperty("clearing");
+  expect(keyClearing).toMatch(/the key is back next time/);
+});
+
+test("what was read shows and lasts for the session when the file can't be replaced", async () => {
+  const d = await allowed();
+  const file = join(d.profile, pullsFileName);
+  const before = readFileSync(file, "utf8");
+  frozen.add(file);
+  const got = await d.check();
+  expect(got).toMatchObject({
+    access: "on",
+    rows: [{ number: 41, pull: { checks: { passed: 1 } } }],
+  });
+  expect(d.calls()).toEqual(every);
+  // It is not asked for again while it is fresh, nor lost by a status or a Refresh.
+  expect(await d.check()).toMatchObject({ rows: [{ number: 41 }] });
+  expect(await d.status()).toMatchObject({ at: noon, rows: [{ number: 41 }] });
+  expect(d.calls()).toEqual([]);
+  expect(readFileSync(file, "utf8")).toBe(before);
+  // The same goes for what else is noted there, such as a second private repository.
+  const other = d.project("PT");
+  const name = "demo/two";
+  d.hub(name, secret);
+  expect(await d.linkTo(other.projectId, name)).toMatchObject({ key: { state: "saved" } });
+  expect(await d.status()).toMatchObject({ access: "on", rows: [{ number: 41 }] });
+  // A yes that can't be kept is still none.
+  const allow = { type: "allow", projectId: other.projectId };
+  await expect(d.ask(allow, yes)).rejects.toThrow();
+  expect(await d.ask({ type: "status", ...other })).toMatchObject({ access: "off" });
+  // Freed, the next use writes it all.
+  frozen.clear();
+  await d.status();
+  expect(readFileSync(file, "utf8")).toContain("PS-1");
+  expect(readFileSync(file, "utf8")).toContain(name);
+  // What is only in memory goes with the permission, and with the file.
+  for (const end of [d.forget, async () => rmSync(file)]) {
+    await d.ask({ type: "allow", projectId: d.projectId }, yes);
+    frozen.add(file);
+    d.pass(hour);
+    await d.check();
+    frozen.clear();
+    await end();
+    expect(await d.check(true)).toMatchObject({ access: "off", rows: [] });
+    d.calls();
+    await d.linkTo(d.projectId);
+    d.calls();
+  }
+});
+
+test("a read that used the last request worked, and the wait shows from the next one", async () => {
+  const d = await allowed();
+  d.github.left = every.length;
+  const got = await d.check(true);
+  expect(got).toMatchObject({ rows: [{ number: 41, pull: { checks: { passed: 1 } } }] });
+  expect(got).not.toHaveProperty("problem");
+  expect(d.calls()).toEqual(every);
+  d.clock.now += minute;
+  expect(await d.check(true)).toMatchObject({ problem: { reason: "limited" } });
+  expect(d.calls()).toEqual([]);
 });

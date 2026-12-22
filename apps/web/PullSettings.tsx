@@ -1,6 +1,5 @@
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { repoName } from "../../packages/contracts/discovery";
 import type { GithubKey, GithubKeysResult, PullsResult } from "../../packages/contracts/pulls";
 import {
   accountOf,
@@ -13,11 +12,12 @@ import {
   setupStep,
   setupWords,
 } from "../../packages/core/githubKey";
-import { pullWords } from "../../packages/core/pulls";
+import { pullWords, repositoryNamed } from "../../packages/core/pulls";
 import { demo, githubKeys, load, pullsReady, readPulls } from "./catalog";
 import { CopyText } from "./Requests";
 
 const failed = "Hub couldn't finish that. Try again.";
+const askingGitHub = "Asking GitHub…";
 /** The states of a key GitHub can still be asked with. */
 const saved = new Set<GithubKey["state"]>(["saved", "soon"]);
 
@@ -102,23 +102,28 @@ export function useGitHub(project: Project, update: (p: Project) => void) {
 export type GitHub = NonNullable<ReturnType<typeof useGitHub>>;
 
 /**
- * Moves the focus to a named control once it is drawn, so pressing a button that
- * then goes away leaves it somewhere useful. Not once the owner has moved on.
+ * Moves the focus to the first of some named controls that is drawn, so pressing
+ * a button that then goes away leaves it somewhere useful. Not once the owner
+ * has moved on.
  */
 function useNextFocus(root: RefObject<HTMLElement | null>) {
-  const want = useRef<string>(undefined);
+  const want = useRef<string[]>(undefined);
+  const [, draw] = useState(0);
   useEffect(() => {
     if (!want.current) return;
     const at = document.activeElement;
-    const found = root.current?.querySelector<HTMLElement>(`[data-focus="${want.current}"]`);
+    const named = (name: string) =>
+      root.current?.querySelector<HTMLElement>(`[data-focus="${name}"]`);
+    const found = want.current.map(named).find((one) => !!one);
     if (at !== document.body && !root.current?.contains(at)) want.current = undefined;
     else if (found) {
       want.current = undefined;
       found.focus();
     }
   });
-  return (name: string) => {
-    want.current = name;
+  return (...names: string[]) => {
+    want.current = names;
+    draw((n) => n + 1);
   };
 }
 
@@ -162,7 +167,7 @@ export function PullSettings({
   }
   function close(words: string, then: string) {
     setOpen(undefined);
-    focus(then);
+    focus(then, "key", "private");
     say(words);
   }
   async function allow() {
@@ -178,7 +183,8 @@ export function PullSettings({
     if (busy) return;
     const now = await github.forget();
     if (!now) return say(failed);
-    focus("allow");
+    // A key that has ended leaves only a new one to save.
+    focus("allow", "key", "private");
     say(now.clearing ? pullWords.clearing : "Off. What Hub read from GitHub is deleted.");
   }
   async function removeKey(account: string) {
@@ -187,7 +193,8 @@ export function PullSettings({
     const now = await github.removeKey(account);
     if (!now) return say(failed);
     if (now.stopped) return say(setupWords(now.stopped));
-    focus("private");
+    // Something being set up stays open, and goes on.
+    focus("private", "setup");
     say(
       now.clearing
         ? keyClearing
@@ -218,9 +225,7 @@ export function PullSettings({
       {result?.clearing && message !== pullWords.clearing && (
         <p className="pulls-notice">{pullWords.clearing}</p>
       )}
-      {!result?.clearing && keys?.clearing && message !== keyClearing && (
-        <p className="pulls-notice">{keyClearing}</p>
-      )}
+      {keys?.clearing && message !== keyClearing && <p className="pulls-notice">{keyClearing}</p>}
       {!open && result && (
         <div className="actions">
           {notice && notice.next === "allow" && (
@@ -234,8 +239,8 @@ export function PullSettings({
               Show pull requests from GitHub
             </button>
           )}
-          {notice && (notice.next === "key" || notice.next === "private") && (
-            <button type="button" onClick={() => begin(about(result))}>
+          {notice && ["key", "renew", "private"].includes(notice.next ?? "") && (
+            <button type="button" data-focus="key" onClick={() => begin(about(result))}>
               {result.key ? "Save a new key" : "It is private: use a key"}
             </button>
           )}
@@ -351,12 +356,12 @@ function KeySteps({
   }
   return (
     <>
-      <p>Hub needs a key from GitHub that can only read. You make it once:</p>
+      <p>Hub needs a key from GitHub that can only read. This is how to make one:</p>
       <ol>
         {keySteps(account).map((step, i) => (
           <li key={step}>
             {step}
-            {i === 0 && <CopyText text={keyAddress(account)} label="the address" />}
+            {i === 0 && <CopyText text={keyAddress(account, new Date())} label="the address" />}
           </li>
         ))}
       </ol>
@@ -405,10 +410,15 @@ function PrivateRepository({
   const [again, setAgain] = useState(false);
   /** GitHub says this one is public. */
   const [open, setOpen] = useState<string>();
-  const { keys, busy, link } = github;
-  const repo = text.trim();
-  const valid = repoName.safeParse(repo).success;
-  const account = valid ? accountOf(repo) : "";
+  const { keys, link } = github;
+  /** Linking without a key goes another way, so that has its own turn. */
+  const [asking, setAsking] = useState(false);
+  const turn = useRef(false);
+  const busy = github.busy || asking;
+  const hint = useId();
+  const repo = repositoryNamed(text) ?? "";
+  const valid = !!repo;
+  const account = accountOf(repo);
   const ready = !again && !!keys?.keys.some((k) => k.account === account && saved.has(k.state));
   const nowPublic = open !== undefined && open === repo;
 
@@ -423,6 +433,7 @@ function PrivateRepository({
       focus("save");
       return say(setupWords("missing"));
     }
+    say(askingGitHub);
     const now = await link(repo);
     if (!now) return say(failed);
     if (!now.stopped)
@@ -441,9 +452,13 @@ function PrivateRepository({
   }
   const cancel = () => close("", "private");
   async function withoutKey() {
-    if (busy) return;
-    say("");
+    if (busy || turn.current) return;
+    turn.current = true;
+    setAsking(true);
+    say(askingGitHub);
     const wrong = await linkPublic(repo);
+    turn.current = false;
+    setAsking(false);
     if (wrong) say(wrong);
     else close("Linked. One more step: let Hub show its pull requests.", "allow");
   }
@@ -463,7 +478,8 @@ function PrivateRepository({
         <input
           data-focus="repo"
           placeholder="owner/name"
-          maxLength={140}
+          aria-describedby={hint}
+          maxLength={300}
           value={text}
           onChange={(e) => {
             // What was said of the name before no longer fits what is typed.
@@ -473,6 +489,7 @@ function PrivateRepository({
           }}
         />
       </label>
+      <small id={hint}>As owner/name, such as acme/radio. Its address on GitHub works too.</small>
       {valid && ready && (
         <p>
           Your GitHub key for <b>{account}</b> is saved.
@@ -509,11 +526,22 @@ function PrivateRepository({
                 <button type="submit" className="primary" data-focus="link" aria-disabled={busy}>
                   Link repository
                 </button>
-                <button type="button" onClick={() => setAgain(true)}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAgain(true);
+                    focus("setup");
+                  }}
+                >
                   Use another key
                 </button>
               </>
             )
+          )}
+          {!valid && (
+            <button type="submit" className="primary">
+              Continue
+            </button>
           )}
           <button type="button" onClick={cancel}>
             Cancel

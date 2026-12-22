@@ -2,18 +2,19 @@ import { FolderSearch, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { DiscoveryResult, Project } from "../../packages/contracts";
 import { change } from "../../packages/contracts";
-import type { AIState, Provider } from "../../packages/contracts/discovery";
-import {
-  type Candidate,
-  type Discovery,
-  type Report,
-  repoName,
-  type Status,
+import type {
+  AIState,
+  Candidate,
+  Discovery,
+  Provider,
+  Report,
+  Status,
 } from "../../packages/contracts/discovery";
 import { display } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
 import { cached, classify } from "../../packages/core/discovery";
 import { setupWords } from "../../packages/core/githubKey";
+import { repositoryNamed } from "../../packages/core/pulls";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { type Assignment, Attributes, Collection, metadata } from "./Collection";
 import { demo, discover, submit } from "./catalog";
@@ -341,19 +342,20 @@ export function Repository({
   update: (p: Project) => void;
 }) {
   const saved = cached(project);
-  const [repo, setRepo] = useState(saved?.repo ?? "");
+  /** What the owner has typed since the last answer. */
+  const [typed, setTyped] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [states, setStates] = useState<Record<string, Status>>({});
   const target = { revision: project.revision, projectId: project.id };
   function update(p: Project) {
-    setRepo(cached(p)?.repo ?? "");
+    setTyped(undefined);
     changed(p);
   }
   const github = useGitHub(project, update);
   // A private repository is read with its key and never in the field for public ones.
   const hidden = saved && github?.result?.key ? saved.repo : undefined;
-  const shown = repo === hidden ? "" : repo;
+  const shown = typed ?? (hidden ? "" : (saved?.repo ?? ""));
   /** Hub never reads a private repository without its key, so say where that is done. */
   const why = (result: DiscoveryResult) =>
     github && result.kind === "error" && result.reason === "denied"
@@ -469,9 +471,9 @@ export function Repository({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!repoName.safeParse(shown).success)
-              return setError("Enter a public repository as owner/name.");
-            void request({ ...target, action: "sync", repo: shown });
+            const repo = repositoryNamed(shown);
+            if (!repo) return setError("Enter a public repository as owner/name.");
+            void request({ ...target, action: "sync", repo });
           }}
         >
           <label>
@@ -479,14 +481,12 @@ export function Repository({
             <input
               required
               placeholder="owner/name"
-              maxLength={140}
+              maxLength={300}
               value={shown}
-              onChange={(e) => setRepo(e.target.value)}
+              onChange={(e) => setTyped(e.target.value)}
             />
           </label>
-          <small>
-            Only the repository name is sent to GitHub on confirmation. Each refresh is manual.
-          </small>
+          <small>Only the repository name is sent to GitHub, and you confirm it each time.</small>
           <div className="actions">
             <button type="submit">
               {saved?.repo === shown ? "Refresh GitHub" : "Link GitHub"}
