@@ -5,8 +5,8 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
 ## Where things stand
 
 - **The development branch** is `claude/hopeful-ride-4rpxq9`.
-- **Already merged into main:** B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
-- **On the branch, going into the B60 pull request:** all of B60 (core rules, schema 23, agent tools, the owner's screens and these records), and steps 1 and 2 of B67, a pull request reader that nothing calls yet.
+- **Already merged into main:** B60 with steps 1 and 2 of B67 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
+- **Being built on the branch:** B61, pictures in checks, and B67 step 3, the permission to read pull requests. Nothing calls the B67 reader yet.
 - **CI on GitHub** runs only on pull requests, on Ubuntu, macOS and Windows. The Release workflow isn't run for each pull request, by the owner's choice.
 
 ## What the owner has decided
@@ -33,7 +33,7 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
 
 ## B60
 
-All five steps are built. The B60 row in BACKLOG.md has the counts, and ADR 0044's B60 notes have the decisions, departures and fixes. The plan for the screens is [b60-step4-plan-2026-12-21.md](b60-step4-plan-2026-12-21.md).
+Done and merged in PR #42 on 22 December. The B60 row in BACKLOG.md has the counts, and ADR 0044's B60 notes have the decisions, departures and fixes. The plan for the screens is [b60-step4-plan-2026-12-21.md](b60-step4-plan-2026-12-21.md).
 
 Known gaps to keep in mind (recorded in SECURITY and ADR 0044):
 
