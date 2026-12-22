@@ -10,7 +10,8 @@ import { awaitingDecision, counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
-import { levelFor } from "./levels";
+import { levelFor, planOn } from "./levels";
+import type { PlanState } from "./plans";
 import { deliveredNow, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
@@ -144,6 +145,8 @@ export type QueueRow = {
   lane: string;
   /** How much the owner checks there (B63). None on an agent's own task. */
   level?: ReviewLevel;
+  /** Whether the owner has approved a plan for it, where they do that before work starts (B63). */
+  plan?: PlanState;
   blocked: number;
   /** The owner's reason when the item is on hold (B70), and the question that holds it (B60). */
   hold?: string;
@@ -174,6 +177,8 @@ export type Answered = {
   at: string;
   /** The task it was asked from, when it was. */
   about?: string;
+  /** It was a plan: "Go ahead" means that the work may start (B63). */
+  plan?: true;
   /** The title of the option the owner chose. */
   choice?: string;
   note?: string;
@@ -234,6 +239,7 @@ function answeredFor(p: Project, agent: string) {
       outcome: s.outcome as Answered["outcome"],
       at: s.at,
       ...(r.raise.about ? { about: keys.get(r.raise.about) ?? r.raise.about } : {}),
+      ...(d.plan ? { plan: true as const } : {}),
       ...(s.choice !== undefined && d.options[s.choice]
         ? { choice: d.options[s.choice]?.title }
         : {}),
@@ -304,6 +310,7 @@ export function queueFor(
       const question = item?.heldFor ? requests(p).get(item.heldFor) : undefined;
       if (!item || item.stage === "Done" || item.suggestion === "dismissed") continue;
       const level = levelFor(p, item, items, standard);
+      const plan = planOn(p, item, items, standard);
       rows.push({
         projectId: p.id,
         project: p.title,
@@ -314,6 +321,7 @@ export function queueFor(
         stage: item.stage,
         lane: item.lane,
         ...(level ? { level } : {}),
+        ...(plan ? { plan: plan.state } : {}),
         blocked: blockedBy(item, items).length,
         ...(item.hold ? { hold: item.hold } : {}),
         ...(question ? { request: requestRef(question) } : {}),

@@ -11,7 +11,7 @@ import {
 } from "../apps/desktop/agents";
 import { type Project, project } from "../packages/contracts";
 import { defaults, preferences } from "../packages/contracts/preferences";
-import { decide, hiddenText, raise } from "../packages/contracts/requests";
+import { hiddenText, raise } from "../packages/contracts/requests";
 import {
   type ReviewLevel,
   type ReviewSetting,
@@ -22,8 +22,10 @@ import {
 } from "../packages/contracts/work";
 import { details } from "../packages/core";
 import { foundBugs } from "../packages/core/checks";
+import { itemKeys } from "../packages/core/keys";
 import { levelOf, levelsIn } from "../packages/core/levels";
 import { preview } from "../packages/core/planning";
+import { planAsk, planChoice } from "../packages/core/plans";
 import { configure } from "../packages/core/preferences";
 import { openOn, requests } from "../packages/core/requests";
 import { isAgentTask } from "../packages/core/tiers";
@@ -64,6 +66,7 @@ const words = {
   withNote: "Close this with close and a note, once it is in Review.",
   did: "Work can't be closed by the agent that did it.",
 };
+const keyOf = (b: Bench, id: string) => itemKeys(b.state.p).get(id) ?? id;
 const no = (why: string) => ({ reason: "forbidden", why });
 /** An agent's own step reports a concern under work the owner is done with. */
 const unseen = (key: string, how: string) =>
@@ -101,6 +104,29 @@ function bugIn(b: Bench, id: string, title = "Drifts") {
   b.act({ type: "return", id, note: title, request, bug: { id: bug, title } });
   return bug;
 }
+
+/** An agent sends a plan for some work: its ID. */
+const plan = (b: Bench, id: string, as = asBuilder, line = "Swap the op-amp") =>
+  b.act(
+    { type: "ask", id, kind: "decide", decide: planAsk(line, "A TL072 for the 741.") } as WorkInput,
+    as,
+  );
+/** The owner says go ahead to a plan, or not like this with a note. */
+const say = (b: Bench, id: string, request: string, said: keyof typeof planChoice = "go") =>
+  b.act({
+    type: "answer",
+    id,
+    request,
+    outcome: "answered",
+    choice: planChoice[said],
+    ...(said === "no" ? { note: "Keep the 741" } : {}),
+  });
+const approve = (b: Bench, id: string, as = asBuilder) => say(b, id, plan(b, id, as));
+/** Work an agent may start: where the owner approves plans, they have. */
+const ready = (b: Bench, id: string) => {
+  if (standing(b, id).startsWith("hands-on")) approve(b, id);
+  return id;
+};
 
 /* Nothing changes until the owner chooses */
 
@@ -147,27 +173,27 @@ function closeCases(set: (b: Bench, area: string) => void) {
 
   run("another agent closes it, with no note", (b, area) => {
     const id = made(b, area);
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => close(b, id);
   });
   run("another agent closes it by an edit", (b, area) => {
     const id = made(b, area);
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => done(b, id);
   });
   run("it has the owner's mark", (b, area) => {
     const id = made(b, area, {}, { ownerCheck: true });
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => close(b, id);
   });
   run("by the agent that did it", (b, area) => {
     const id = made(b, area);
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => close(b, id, { client: "h/one", agent: "Builder" });
   });
   run("by its worker's grant under another name", (b, area) => {
     const id = made(b, area);
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => done(b, id, { client: "g/two", agent: "Coordinator" });
   });
   run("by the agent that filed it", (b, area) => {
@@ -185,14 +211,14 @@ function closeCases(set: (b: Bench, area: string) => void) {
   });
   run("its review reports a concern", (b, area) => {
     const id = made(b, area);
-    claim(b, id);
+    claim(b, ready(b, id));
     const review = { type: "review", id, note: "Ready", release: true } as const;
     b.act({ ...review, concerns: ["failed-tests"] }, asBuilder);
     return () => close(b, id);
   });
   run("a task under it reports a concern", (b, area) => {
     const id = made(b, area);
-    claim(b, id);
+    claim(b, ready(b, id));
     const task = b.act(step("Store the token", id), asBuilder);
     b.act({ type: "review", id: task, note: "Done", concerns: ["security"] }, asBuilder);
     b.act({ type: "review", id, note: "Ready", release: true }, asBuilder);
@@ -201,22 +227,22 @@ function closeCases(set: (b: Bench, area: string) => void) {
   const reviewer = { kind: "Agent", name: "Coordinator" };
   run("another agent's review is open", (b, area) => {
     const id = made(b, area, { reviewer });
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => close(b, id, third);
   });
   run("its named reviewer forgets the request", (b, area) => {
     const id = made(b, area, { reviewer });
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => close(b, id);
   });
   run("its named reviewer closes it", (b, area) => {
     const id = made(b, area, { reviewer });
-    const request = b.deliver(id);
+    const request = b.deliver(ready(b, id));
     return () => close(b, id, asCoordinator, { request });
   });
   run("it is the last piece of a user requirement", (b, area) => {
     const id = made(b, area, {}, { cites: [b.need("Stay in tune")] });
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => close(b, id);
   });
   run("it is that and has yet to be reviewed", (b, area) => {
@@ -227,17 +253,17 @@ function closeCases(set: (b: Bench, area: string) => void) {
     const need = b.need("Stay in tune");
     b.verify([need]);
     const id = made(b, area, {}, { cites: [need] });
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => close(b, id);
   });
   run("it is the last piece of a technical one", (b, area) => {
     const id = made(b, area, {}, { cites: [b.need("One build", { for: "technical" })] });
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return () => close(b, id);
   });
   const found = (b: Bench, area: string, more: object = {}, extra: object = {}) => {
     const id = made(b, area, more, extra);
-    b.deliver(id);
+    b.deliver(ready(b, id));
     return { id, bug: bugIn(b, id) };
   };
   run("a bug a check found is fixed", (b, area) => {
@@ -260,7 +286,7 @@ function closeCases(set: (b: Bench, area: string) => void) {
   });
   run("an agent's own task is done", (b, area) => {
     const id = made(b, area);
-    claim(b, id);
+    claim(b, ready(b, id));
     const task = b.act(step("Measure it", id), asBuilder);
     return () => b.act({ type: "review", id: task, note: "Done" }, asBuilder);
   });
@@ -298,6 +324,23 @@ function closeCases(set: (b: Bench, area: string) => void) {
     const id = made(b, area);
     return () => b.act({ type: "dismiss", id }, asCoordinator);
   });
+  const reports = (b: Bench, id: string) =>
+    b.act({ type: "review", id, note: "Ready", concerns: ["failed-tests"] }, asBuilder);
+  run("an agent puts away work that reported a concern itself", (b, area) => {
+    const id = made(b, area);
+    claim(b, ready(b, id));
+    reports(b, id);
+    b.act({ type: "release", id, note: "Later" }, asBuilder);
+    b.move(id, { stage: "To do" }, asBuilder);
+    return () => b.act({ type: "dismiss", id }, asCoordinator);
+  });
+  run("an agent puts away work with a concern of a task under it", (b, area) => {
+    const id = made(b, area);
+    const task = b.act(step("Measure it", id), asBuilder);
+    claim(b, task);
+    reports(b, task);
+    return () => b.act({ type: "dismiss", id }, asCoordinator);
+  });
   run("an agent restores it", (b, area) => {
     const id = made(b, area);
     b.act({ type: "dismiss", id });
@@ -305,7 +348,7 @@ function closeCases(set: (b: Bench, area: string) => void) {
   });
   run("an agent makes its task the owner's work", (b, area) => {
     const id = made(b, area);
-    claim(b, id);
+    claim(b, ready(b, id));
     const task = b.act(step("Measure it", id), asBuilder);
     return () => b.move(task, { parent: area }, asBuilder);
   });
@@ -372,7 +415,8 @@ test("a project without a level behaves as before", () => {
     ["a bug on work with the owner's mark is fixed", "review Review for verify"],
     ["a bug that is a last piece is fixed", "review Review for verify"],
     ["an agent's own task is done", "review Done"],
-    // The one case here that isn't as before B63: it closed, and nobody saw the concern.
+    // Three cases here aren't as before B63: this one closed and nobody saw the concern, and
+    // the two after it were put away with one.
     [
       "an agent's own task under finished work reports a concern",
       { reason: "invalid", why: unseen("PS-2", "is already Done") },
@@ -389,6 +433,18 @@ test("a project without a level behaves as before", () => {
     ["an agent takes in a finding", "accept To do"],
     ["an agent dismisses a finding", "dismiss To do"],
     ["an agent dismisses the owner's work", "dismiss To do"],
+    [
+      "an agent puts away work that reported a concern itself",
+      no(
+        "The last review of PS-2 reported failed tests, so only the owner puts it away. Send it to review, or ask them with decide.",
+      ),
+    ],
+    [
+      "an agent puts away work with a concern of a task under it",
+      no(
+        "A step under PS-2 reported failed tests, so only the owner puts it away. Send it to review, or ask them with decide.",
+      ),
+    ],
     ["an agent restores it", "accept To do"],
     ["an agent makes its task the owner's work", "edit To do"],
     ["an agent starts the owner's work", "claim Doing"],
@@ -839,7 +895,7 @@ test("no agent closes the owner's work in Hands-on", () => {
   ];
   // Whoever did it, and before the reasons that are about this agent.
   const id = make();
-  b.deliver(id);
+  b.deliver(ready(b, id));
   for (const as of [asCoordinator, asBuilder])
     for (const write of closes(id, as)) expect(refusal(write)).toEqual(handsOn());
   const request = openOn(b.state.p, id)[0]?.id;
@@ -866,7 +922,7 @@ test("no agent closes the owner's work in Hands-on", () => {
   }
   // A named reviewer passes it on or sends it back, and doesn't close it.
   const reviewed = make({ reviewer: { kind: "Agent", name: "Coordinator" } });
-  const first = b.deliver(reviewed);
+  const first = b.deliver(ready(b, reviewed));
   const settle = handsOn(
     "If it's right, settle your review with answer and approved, which hands it to them.",
   );
@@ -880,7 +936,7 @@ test("no agent closes the owner's work in Hands-on", () => {
   expect(b.item(reviewed)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
   // An agent's own task closes as everywhere.
   const held = make();
-  claim(b, held);
+  claim(b, ready(b, held));
   const task = b.act(step("Measure it", held), asBuilder);
   b.act({ type: "review", id: task, note: "Done" }, asBuilder);
   expect(b.item(task).stage).toBe("Done");
@@ -922,7 +978,7 @@ test("an agent that can't close work on hold is told what to do once it can", ()
     expect(refusal(() => b.deliver(id))).toMatchObject({ reason: "held" });
     b.act({ type: "unhold", id });
     // Whoever holds it already goes on under a hold, and is told to.
-    claim(b, id);
+    claim(b, ready(b, id));
     b.act({ type: "hold", id, reason: "Not yet" });
     expect(close(asBuilder)).toEqual(no(`${reason} Send it to review${rest}`));
     b.act({ type: "review", id, note: "Ready", release: true }, asBuilder);
@@ -993,7 +1049,7 @@ test("only the owner takes in, puts away or adds work in Hands-on", () => {
   );
   // Its own step it adds and dismisses, but doesn't restore as the owner's work or move among it.
   const held = b.act(issue("Write the manual"));
-  claim(b, held);
+  claim(b, ready(b, held));
   const task = b.act(step("Draw it", held), asBuilder);
   expect(refusal(() => b.move(task, { parent: audio }, asBuilder))).toEqual(add);
   b.act({ type: "dismiss", id: task }, asBuilder);
@@ -1008,7 +1064,7 @@ test("a bug a check found closes itself only when the next check of the failed w
   const b = bench();
   b.act(level("hands-on"));
   const id = b.act(issue("Trim the oscillator"));
-  b.deliver(id);
+  b.deliver(ready(b, id));
   const [first, second, late, put] = ["Drifts", "Hums", "Clicks", "Pops"].map((title) => {
     const bug = bugIn(b, id, title);
     if (title !== "Pops") b.deliver(id);
@@ -1029,7 +1085,8 @@ test("a bug a check found closes itself only when the next check of the failed w
   expect(refusal(() => b.act({ type: "close", id: late }, asCoordinator))).toEqual(handsOn());
   b.act({ type: "close", id: late, request: check });
   // Nor does it help that an agent reopens the work: it need never send it to a check again.
-  b.move(id, { stage: "Doing" }, asCoordinator);
+  b.move(id, { stage: "To do" }, asCoordinator);
+  b.move(ready(b, id), { stage: "Doing" }, asCoordinator);
   b.deliver(put, third);
   expect(b.item(put)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
   // One found since comes with a check that has to come, and is listed there.
@@ -1069,6 +1126,7 @@ test("a bug closes itself in Hands-on only when the failed work is the owner's t
   const next = bugIn(b, other);
   b.move(next, { parent: audio });
   b.act(level("hands-on"));
+  // Its go-ahead is the owner's Fail, which their own move and their new level leave standing.
   b.deliver(next, third);
   expect(b.item(next).stage).toBe("Done");
   // An agent's task closes with no check of the owner's, so a bug on one has its own.
@@ -1076,7 +1134,7 @@ test("a bug closes itself in Hands-on only when the failed work is the owner's t
     ...step("Measure it", audio),
     creator: { kind: "Agent", name: "Third" },
   } as WorkInput);
-  b.deliver(task);
+  b.deliver(ready(b, task));
   const found = bugIn(b, task);
   b.move(task, { parent: b.act(issue("Write the manual")) });
   expect(isAgentTask(b.state.p, task)).toBe(true);
@@ -1089,7 +1147,7 @@ test("a bug on a bug gets its own check in Hands-on, whatever is marked", () => 
     const b = bench();
     b.act(level("hands-on"));
     const id = b.act(issue("Trim the oscillator", {}, marked ? { ownerCheck: true } : {}));
-    b.deliver(id);
+    b.deliver(ready(b, id));
     const bug = bugIn(b, id);
     // Something in the fix sends it to the owner, who finds a bug in that.
     claim(b, bug, third);
@@ -1121,6 +1179,7 @@ test("a bug on a step an agent made gets its own check in Hands-on, marked or no
   // The owner's own work here, by where it is, and by the mark under the issue.
   const bugs = [area, id].map((parent, i) => {
     if (i) b.act({ type: "ownerCheck", id: made, on: true });
+    else ready(b, made);
     b.move(made, { parent });
     b.deliver(made);
     const bug = bugIn(b, made);
@@ -1134,7 +1193,7 @@ test("a bug on a step an agent made gets its own check in Hands-on, marked or no
   // An issue an agent filed is no step, wherever it goes, so a bug on it closes itself.
   const finding = b.act(issue("It hums", {}, { suggest: true }), third);
   b.act({ type: "accept", id: finding });
-  b.deliver(finding);
+  b.deliver(ready(b, finding));
   const fix = bugIn(b, finding);
   b.deliver(fix, third);
   expect(b.item(fix).stage).toBe("Done");
@@ -1150,7 +1209,7 @@ test("a fix never slips past an answer that is on its way", () => {
     const b = bench();
     b.act(level("hands-on"));
     const id = b.act(issue("Trim the oscillator"));
-    b.deliver(id);
+    b.deliver(ready(b, id));
     const bug = bugIn(b, id);
     const request = b.deliver(id);
     expect(foundBugs(b.state.p, b.request(request)).open.map((i) => i.id)).toEqual([bug]);
@@ -1164,7 +1223,7 @@ test("a fix never slips past an answer that is on its way", () => {
   const b = bench();
   b.act(level("hands-on"));
   const id = b.act(issue("Trim the oscillator"));
-  b.deliver(id);
+  b.deliver(ready(b, id));
   const bug = bugIn(b, id);
   b.move(id, { stage: "Review" });
   b.deliver(bug, third);
@@ -1181,17 +1240,18 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
   };
   const claimed = (b: Bench) => {
     const id = b.act(issue("Trim the oscillator"));
-    claim(b, id);
+    claim(b, ready(b, id));
     return id;
   };
-  const reopened = (b: Bench, id: string) => b.move(id, { stage: "Doing" }, asBuilder);
+  const approved = (b: Bench) => ready(b, b.act(issue("Trim it")));
+  const reopened = (b: Bench, id: string) => b.move(id, { stage: "To do" }, asBuilder);
   const free = (b: Bench, id: string) => b.act({ type: "unhold", id });
   const send = (b: Bench, id: string) =>
     b.act({ type: "review", id, note: "Ready", release: true }, asBuilder);
   type Step = (b: Bench, id: string) => unknown;
   /** Where it stands, what an agent is told there, and what that comes to. */
   const states: [string, (b: Bench) => string, string, Step[]][] = [
-    ["To do", (b) => b.act(issue("Trim it")), "Claim it, then send it with review.", [claim, send]],
+    ["To do", approved, "Claim it, then send it with review.", [claim, send]],
     ["Doing", doing, "Claim it, then send it with review.", [claim, send]],
     ["claimed", claimed, "Send it with review instead.", [send]],
     [
@@ -1204,18 +1264,46 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
       "Send it with review instead.",
       [send],
     ],
-    ...[doing, (b: Bench) => b.act(issue("Trim it"))].map(
-      (make, i): [string, (b: Bench) => string, string, Step[]] => [
-        `on hold ${i}`,
-        (b) => {
-          const id = make(b);
-          b.act({ ...hold, id });
-          return id;
-        },
-        "It is on hold. Once the hold is lifted, claim it, then send it with review.",
-        [free, claim, send],
-      ],
-    ),
+    ...[doing, approved].map((make, i): [string, (b: Bench) => string, string, Step[]] => [
+      `on hold ${i}`,
+      (b) => {
+        const id = make(b);
+        b.act({ ...hold, id });
+        return id;
+      },
+      "It is on hold. Once the hold is lifted, claim it, then send it with review.",
+      [free, claim, send],
+    ]),
+    ["an epic", (b) => b.act(epic("Audio")), "Claim it, then send it with review.", [claim, send]],
+    [
+      "a Done epic",
+      (b) => {
+        const id = b.act(epic("Audio"));
+        b.move(id, { stage: "Done" });
+        return id;
+      },
+      "Move it back to Doing and claim it, then send it with review.",
+      [(b, id) => b.move(id, { stage: "Doing" }, asBuilder), claim, send],
+    ],
+  ];
+  /** The same where a plan comes first. Then the words are about that, and not about the review. */
+  const unready: typeof states = [
+    [
+      "no plan",
+      (b) => b.act(issue("Trim it")),
+      "The owner approves plans here first. Send yours for PS-1 with decide and plan: true, and claim it once they say go ahead. If they've already told you to start, ask them to move it to Doing. If your decide has no plan, restart your Hub connector.",
+      [ready, claim, send],
+    ],
+    [
+      "no plan, on hold",
+      (b) => {
+        const id = b.act(issue("Trim it"));
+        b.act({ ...hold, id });
+        return id;
+      },
+      "The owner approves plans here first. Send yours for PS-1 with decide and plan: true, and claim it once they say go ahead. If they've already told you to start, ask them to move it to Doing. If your decide has no plan, restart your Hub connector. It is on hold too, so that has to be lifted first.",
+      [free, ready, claim, send],
+    ],
     [
       "Done",
       (b) => {
@@ -1223,24 +1311,27 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
         b.move(id, { stage: "Done" });
         return id;
       },
-      "Move it back to Doing and claim it, then send it with review.",
-      [reopened, claim, send],
+      "PS-1 is Done, and the owner approves plans here before work starts again. Move it back to To do, then send a plan with decide and plan: true, and claim it once they say go ahead.",
+      [reopened, ready, claim, send],
     ],
-    ["an epic", (b) => b.act(epic("Audio")), "Claim it, then send it with review.", [claim, send]],
     [
       "a finding in triage",
       (b) => b.act(issue("It hums", {}, { suggest: true }), asBuilder),
-      "Claim it, then send it with review.",
-      [claim, send],
+      words.triage,
+      [(b, id) => b.act({ type: "accept", id }), ready, claim, send],
     ],
   ];
-  for (const [name, make, advice, steps] of states) {
+  const all = [
+    ...states.map(([name, make, advice, steps]) => [name, make, `${by} ${advice}`, steps] as const),
+    ...unready,
+  ];
+  for (const [name, make, advice, steps] of all) {
     const b = bench();
     b.act(level("hands-on"));
     const id = make(b);
     const before = b.state.p;
     const byHand = refusal(() => b.move(id, { stage: "Review" }, asBuilder));
-    expect(byHand, name).toEqual(no(`${by} ${advice}`));
+    expect(byHand, name).toEqual(no(advice));
     expect(b.state.p).toBe(before);
     for (const one of steps) one(b, id);
     expect(b.item(id), name).toMatchObject({ stage: "Review", check: { kind: "verify" } });
@@ -1271,7 +1362,7 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
       (b) => {
         const id = doing(b, { resources: ["src/audio"] });
         b.act({ type: "unreserve", id, note: "Reconciled" });
-        claim(b, b.act(issue("Tune it", { resources: ["src/audio"] })), third);
+        claim(b, ready(b, b.act(issue("Tune it", { resources: ["src/audio"] }))), third);
         return id;
       },
     ],
@@ -1289,7 +1380,7 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
     b.act(level("hands-on"));
     const first = b.act(issue("Fit the jack"));
     const id = b.act(issue("Trim it", { dependencies: [first] }));
-    b.act({ ...hold, id });
+    b.act({ ...hold, id: ready(b, id) });
     const byHand = () => refusal(() => b.move(id, { stage: "Review" }, asBuilder));
     expect(byHand().reason).toBe("blocked");
     b.move(first, { stage: "Done" });
@@ -1307,7 +1398,8 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
     no(`${by} Claim it, then send it with review.`),
   );
   b.move(id, { stage: "Review" }, asBuilder);
-  b.move(id, { parent: area, title: "Trim it" }, asBuilder);
+  b.move(id, { parent: area, title: "Trim it" });
+  b.move(id, { title: "Trim it back" }, asBuilder);
   b.move(id, { stage: "Doing" });
   b.move(id, { stage: "Review" });
   const task = b.act(step("Measure it", id), asBuilder);
@@ -1319,7 +1411,7 @@ test("a bug on put-away work gets its own check in Hands-on", () => {
   const b = bench();
   b.act(level("hands-on"));
   const id = b.act(issue("Trim the oscillator"));
-  b.deliver(id);
+  b.deliver(ready(b, id));
   const bug = bugIn(b, id);
   b.move(id, { stage: "To do" });
   b.act({ type: "dismiss", id });
@@ -1346,7 +1438,7 @@ test("the last piece of a user requirement comes to the owner at every level", (
     const tell = (write: () => unknown) => ({ name, ...refusal(write) });
     const report =
       "Send it to review, and say in criteria whether each criterion is met and how you know.";
-    b.move(id, { stage: "Doing" }, asBuilder);
+    b.move(ready(b, id), { stage: "Doing" }, asBuilder);
     expect(tell(() => b.move(id, { stage: "Done" }, asCoordinator))).toEqual(piece(report));
     const inReview = piece("It is already in Review for them.");
     b.deliver(id);
@@ -1357,7 +1449,7 @@ test("the last piece of a user requirement comes to the owner at every level", (
     b.verify([tune], [b.deliver(id)], { closes: [bug] });
     expect(b.status(tune)).toBe("verified");
     b.move(bug, { stage: "To do" });
-    const fixed = b.deliver(bug, third);
+    const fixed = b.deliver(ready(b, bug), third);
     expect({ name, ...b.item(bug) }).toMatchObject({
       name,
       stage: "Review",
@@ -1375,7 +1467,7 @@ test("the owner's mark holds at every level", () => {
     const b = bench();
     set(b);
     const id = b.act(issue("Trim the oscillator", {}, { ownerCheck: true }));
-    b.deliver(id);
+    b.deliver(ready(b, id));
     const mine = { name, ...no(words.mark) };
     for (const write of [
       () => b.act({ type: "close", id, note: "Tried it" }, asCoordinator),
@@ -1395,7 +1487,7 @@ test("an agent never closes work it did, at any level", () => {
     const b = bench();
     set(b);
     const id = b.act(issue("Trim the oscillator"));
-    b.deliver(id);
+    b.deliver(ready(b, id));
     const own = name === "hands-on" ? handsOn() : no(words.did);
     for (const as of [
       asBuilder,
@@ -1424,7 +1516,7 @@ test("an agent can't move work to a looser area", () => {
   const deep = b.act(issue("Tune the filter", { parent: nested }));
   const middle = b.act(issue("Cut it", { parent: plain }));
   const held = b.act(issue("Measure it", { parent: strict }));
-  claim(b, held);
+  claim(b, ready(b, held));
   const task = b.act(step("Draw it", held), asBuilder);
   b.act(step("Check the drawing", task));
   const before = b.state.p;
@@ -1612,18 +1704,723 @@ test("closing in Delegated needs a note", () => {
   expect([area, other].map((one) => b.item(one).stage)).toEqual(["Done", "Done"]);
 });
 
+/* Plans */
+
+const planned = {
+  needed: (key: string) =>
+    `The owner approves plans here first. Send yours for ${key} with decide and plan: true, and claim it once they say go ahead. If they've already told you to start, ask them to move it to Doing. If your decide has no plan, restart your Hub connector.`,
+  lapsed: (key: string) =>
+    `The owner said go ahead for ${key}, but it has been changed, moved or finished since. Send a new plan with decide and plan: true, and claim it once they say go ahead.`,
+  uncovered: (key: string, on: string) =>
+    `The owner's go-ahead for ${on} doesn't cover ${key}: it was added, changed, moved or finished since, or ${on} was. Send a plan for ${key} with decide and plan: true, and claim it once they say go ahead.`,
+  waiting: (key: string, on = key) =>
+    `A plan for ${on} waits for the owner. Claim ${on === key ? "it" : key} once they say go ahead.`,
+  down: (on: string) =>
+    `The owner turned down the last plan for ${on}. Read why with requests, then send a new one.`,
+  movedIn: (key: string) =>
+    `The owner approves plans there before work starts. Leave ${key} where it is, or move it there as To do and then send a plan with decide and plan: true.`,
+};
+/** What an agent that claims some work hears, or nothing when it may start it. The claim isn't kept. */
+function starts(b: Bench, id: string, as = third) {
+  const before = b.state.p;
+  try {
+    claim(b, id, as);
+    expect(b.item(id).stage).toBe("Doing");
+    return undefined;
+  } catch {
+    return refusal(() => claim(b, id, as)).why;
+  } finally {
+    b.state.p = before;
+  }
+}
+
+test("no agent starts the owner's work in Hands-on without a plan they approved, by any route", () => {
+  /** Two areas, one of them Hands-on, with work in each. */
+  const setup = () => {
+    const b = bench();
+    const [audio, docs] = [b.act(epic("Audio")), b.act(epic("Docs"))];
+    b.act(level("hands-on", audio));
+    const inside = b.act(issue("Trim the oscillator", { parent: audio }));
+    const outside = b.act(issue("Write the manual", { parent: docs }));
+    return { b, audio, docs, inside, outside };
+  };
+  type Setup = ReturnType<typeof setup>;
+  const edit =
+    (which: "inside" | "outside", fields: (s: Setup) => object) =>
+    (s: Setup, as = asBuilder) =>
+      s.b.move(s[which], fields(s), as);
+  // In place: refused as it stands, and taken once a plan for it is approved.
+  for (const [name, write, key] of [
+    ["a claim", (s, as) => claim(s.b, s.inside, as), "PS-3"],
+    ["an edit to Doing", edit("inside", () => ({ stage: "Doing" })), "PS-3"],
+    ["an edit to Review", edit("inside", () => ({ stage: "Review" })), "PS-3"],
+  ] as [string, (s: Setup, as?: As) => unknown, string][]) {
+    const s = setup();
+    const before = s.b.state.p;
+    for (const as of [asBuilder, asCoordinator])
+      expect(
+        refusal(() => write(s, as)),
+        name,
+      ).toEqual(no(planned.needed(key)));
+    expect(s.b.state.p).toBe(before);
+    approve(s.b, s.inside, asCoordinator);
+    if (name.endsWith("Review"))
+      expect(refusal(() => write(s)).why).toMatch(/^Moved to Review by hand/);
+    else {
+      write(s);
+      expect(s.b.item(s.inside).stage, name).toBe("Doing");
+    }
+  }
+  // On the way in, whichever way round it is done, and whoever started it out there.
+  for (const by of [asBuilder, owner])
+    for (const [stage, steps] of [
+      ["Doing", [edit("outside", (s) => ({ parent: s.audio }))]],
+      ["Doing", [(s: Setup) => s.b.move(s.docs, { parent: s.audio }, asBuilder)]],
+      ["Review", [edit("outside", (s) => ({ parent: s.audio }))]],
+      ["Review", [(s: Setup) => s.b.move(s.docs, { parent: s.audio }, asBuilder)]],
+    ] as [string, ((s: Setup) => unknown)[]][]) {
+      const s = setup();
+      s.b.move(s.outside, { stage }, by);
+      const before = s.b.state.p;
+      for (const one of steps) expect(refusal(() => one(s))).toEqual(no(planned.movedIn("PS-4")));
+      expect(s.b.state.p).toBe(before);
+      // As it says: To do it may go in, and then it needs a plan there.
+      s.b.move(s.outside, { stage: "To do" }, asBuilder);
+      for (const one of steps) one(s);
+      expect(starts(s.b, s.outside)).toBe(planned.needed("PS-4"));
+      approve(s.b, s.outside);
+      expect(starts(s.b, s.outside)).toBeUndefined();
+    }
+  const s = setup();
+  // Both at once, from either side, and out of Done.
+  expect(
+    refusal(() => s.b.move(s.outside, { stage: "Doing", parent: s.audio }, asBuilder)),
+  ).toEqual(no(planned.movedIn("PS-4")));
+  s.b.move(s.inside, { stage: "Done" });
+  for (const stage of ["Doing", "Review"])
+    expect(refusal(() => s.b.move(s.inside, { stage }, asBuilder)).why).toMatch(
+      /^PS-3 is Done, and the owner approves plans here before work starts again\./,
+    );
+  // Put back and reworded, it isn't what the owner read, whoever had it.
+  const other = s.b.act(issue("Tune the filter", { parent: s.audio }));
+  claim(s.b, ready(s.b, other));
+  s.b.move(other, { stage: "To do", title: "Tune the filters" }, asBuilder);
+  expect(refusal(() => claim(s.b, other))).toEqual(no(planned.lapsed("PS-5")));
+  // An approval doesn't hold for what the same write makes of the work.
+  const late = ready(s.b, s.b.act(issue("Fit the jack", { parent: s.audio })));
+  for (const more of [{ title: "Fit two jacks" }, { description: "Both" }])
+    expect(refusal(() => s.b.move(late, { stage: "Doing", ...more }, asBuilder))).toEqual(
+      no(
+        "The owner said go ahead for PS-6 as it is. Claim it without changing its title, its description or where it is.",
+      ),
+    );
+});
+
+test("what an agent moved to Review by hand elsewhere comes into Hands-on only where it needs no plan", () => {
+  const b = bench();
+  const [audio, docs] = [b.act(epic("Audio")), b.act(epic("Docs"))];
+  b.act(level("hands-on", audio));
+  const id = b.act(issue("Write the manual", { parent: docs }));
+  b.deliver(id);
+  const bug = bugIn(b, id);
+  b.act({ type: "close", id, request: b.deliver(id) });
+  const other = b.act(issue("Draw the cover", { parent: docs }));
+  for (const one of [bug, other]) b.move(one, { stage: "Review" }, asBuilder);
+  // By itself or with its epic, the work comes in only as To do, for a plan.
+  const into = (one: string) => () => b.move(one, { parent: audio }, asBuilder);
+  for (const one of [other, docs]) expect(refusal(into(one))).toEqual(no(planned.movedIn("PS-5")));
+  // The bug itself, moved by an agent, isn't what the owner asked for as they read it.
+  expect(refusal(into(bug))).toEqual(no(planned.movedIn("PS-4")));
+  b.move(other, { stage: "To do" }, asBuilder);
+  // With its epic it is, and it waits for the owner without a check, as SECURITY says.
+  into(docs)();
+  expect(standing(b, bug)).toBe("hands-on by area");
+  expect([b.item(bug).stage, openOn(b.state.p, bug)]).toEqual(["Review", []]);
+  expect(refusal(() => b.act({ type: "close", id: bug }, asCoordinator)).reason).toBe("forbidden");
+});
+
+test("started work, bugs a check found, an agent's own steps and epics need no plan", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  // The owner starts it by hand, and any agent goes on with it. They answered nothing.
+  const id = b.act(issue("Trim the oscillator"));
+  b.move(id, { stage: "Doing" });
+  claim(b, id);
+  // A handoff is of work that is started, whoever takes it up.
+  const worker = { kind: "Agent", name: "Third" } as const;
+  b.act({ type: "handoff", id, worker, note: "Yours" }, asBuilder);
+  b.act({ type: "claim", id, worker }, third);
+  const task = b.act(step("Measure it", id), third);
+  claim(b, task, third);
+  b.act({ type: "review", id: task, note: "Done" }, third);
+  const request = b.act({ type: "review", id, note: "Ready", release: true }, third);
+  const bug = bugIn(b, id);
+  expect([starts(b, id), starts(b, bug)]).toEqual([undefined, undefined]);
+  expect(b.request(request).resolution?.outcome).toBe("failed");
+  // An agent's own step under work nobody has started, which stays To do.
+  const idle = b.act(issue("Tune the filter"));
+  const own = b.act(step("Draw it", idle), asBuilder);
+  claim(b, own);
+  expect([idle, own].map((one) => b.item(one).stage)).toEqual(["To do", "Doing"]);
+  // What only holds work.
+  for (const kind of ["Epic", "Milestone"])
+    expect(
+      starts(b, b.act({ type: "create", fields: { kind, title: "Beta" } } as WorkInput)),
+    ).toBeUndefined();
+  // A bug they file with a whole requirement, with no work to send back, is new work.
+  const need = b.need("Stay in tune");
+  const fresh = crypto.randomUUID();
+  b.verify([{ id: need, met: false }], [], {
+    note: "Drifts",
+    bug: { id: fresh, title: "Drifts" },
+  });
+  expect(b.item(fresh).stage).toBe("To do");
+  expect(starts(b, fresh)).toMatch(/^The owner approves plans here first\./);
+  // At the other levels nobody is asked for one.
+  for (const one of ["checkpoints", "delegated", null] as const) {
+    b.act(level(one));
+    expect(starts(b, idle)).toBeUndefined();
+  }
+});
+
+test("an approval is for the work as the owner read it, and ends when that changes", () => {
+  type Change = (b: Bench, id: string, other: string) => unknown;
+  const reopen: Change = (b, id) => b.move(id, { stage: "To do" });
+  const holds: [string, Change][] = [
+    ["nothing", () => {}],
+    ["the owner rewords it", (b, id) => b.move(id, { title: "Cut it", description: "Short" })],
+    ["the owner moves it", (b, id, other) => b.move(id, { parent: other })],
+    ["an agent ranks it", (b, id) => b.move(id, { lane: "Next" }, asCoordinator)],
+    ["an agent comments", (b, id) => b.act({ type: "comment", id, note: "Hm" }, asCoordinator)],
+    [
+      "it is started and put back",
+      (b, id) => {
+        claim(b, id);
+        b.act({ type: "release", id, note: "Later" }, asBuilder);
+        b.move(id, { stage: "To do" }, asBuilder);
+      },
+    ],
+    [
+      "the level is changed and changed back",
+      (b) => {
+        for (const one of ["delegated", "hands-on"] as const) b.act(level(one));
+      },
+    ],
+  ];
+  const ends: [string, Change][] = [
+    ["an agent changes the title", (b, id) => b.move(id, { title: "Cut it" }, asCoordinator)],
+    ["the description", (b, id) => b.move(id, { description: "All of it" }, asBuilder)],
+    ["the place", (b, id, other) => b.move(id, { parent: other }, asBuilder)],
+    [
+      "the place, and back again",
+      (b, id, other) => {
+        const { parent } = b.item(id);
+        b.move(id, { parent: other }, asBuilder);
+        b.move(id, { parent }, asBuilder);
+      },
+    ],
+    [
+      "the owner finishes it, and it is used again",
+      (b, id, other) => {
+        b.move(id, { stage: "Done" });
+        reopen(b, id, other);
+      },
+    ],
+    [
+      "it goes through a check and is used again",
+      (b, id, other) => {
+        b.act({ type: "close", id, request: b.deliver(id) });
+        reopen(b, id, other);
+      },
+    ],
+    [
+      "the owner puts it away and brings it back",
+      (b, id) => {
+        b.act({ type: "dismiss", id });
+        b.act({ type: "accept", id });
+      },
+    ],
+    [
+      "an agent changes it where they check less",
+      (b, id) => {
+        b.act(level("checkpoints"));
+        b.move(id, { title: "Cut it" }, asCoordinator);
+        b.act(level("hands-on"));
+      },
+    ],
+  ];
+  for (const [list, words] of [
+    [holds, undefined],
+    [ends, planned.lapsed("PS-2")],
+  ] as const)
+    for (const [name, change] of list) {
+      const b = bench();
+      const other = b.act(epic("Audio"));
+      b.act(level("hands-on"));
+      const id = ready(b, b.act(issue("Trim the oscillator")));
+      change(b, id, other);
+      expect(starts(b, id), name).toBe(words);
+      if (!words) continue;
+      // Another go-ahead is one for the work as it is now.
+      ready(b, id);
+      expect(starts(b, id), name).toBeUndefined();
+    }
+  // A bug a check found counts as asked for, by the same rule.
+  for (const [name, change] of [...holds.slice(0, 5), ...ends.slice(0, 5)]) {
+    const b = bench();
+    const other = b.act(epic("Audio"));
+    b.act(level("hands-on"));
+    const failed = ready(b, b.act(issue("Trim the oscillator")));
+    b.deliver(failed);
+    const bug = bugIn(b, failed);
+    change(b, bug, other);
+    const over = ends.some(([one]) => one === name);
+    // Away from the failed work, the go-ahead for that is out of sight too.
+    const words =
+      b.item(bug).parent === failed ? planned.uncovered("PS-3", "PS-2") : planned.needed("PS-3");
+    expect(starts(b, bug), name).toBe(over ? words : undefined);
+  }
+});
+
+test("an approval covers what is under the work, but nothing an agent puts there since", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const id = b.act(issue("Trim the oscillator"));
+  const other = b.act(issue("Tune the filter"));
+  const [early, deep] = [b.act(step("Cut it", id)), b.act(step("Move me", other))];
+  /** Work under some other that an agent filed and the owner took in, so it is theirs. */
+  const filed = (title: string, parent: string) => {
+    const one = b.act(step(title, parent, {}), owner);
+    b.act({ type: "dismiss", id: one });
+    const { fields } = step(title, parent) as Extract<WorkInput, { type: "create" }>;
+    const finding = b.act({ type: "create", suggest: true, fields } as WorkInput, asCoordinator);
+    b.act({ type: "accept", id: finding });
+    expect(isAgentTask(b.state.p, finding)).toBe(false);
+    return finding;
+  };
+  const before = filed("Known", id);
+  approve(b, id);
+  const nested = b.act(step("Sand it", early));
+  const since = filed("New", id);
+  const under = b.act(step("Under the new one", since));
+  b.move(deep, { parent: id }, asBuilder);
+  const key = (one: string) => keyOf(b, one);
+  // The owner's own additions are theirs to make. An agent's need a plan of their own.
+  for (const one of [id, early, nested, before]) expect(starts(b, one)).toBeUndefined();
+  for (const one of [since, under, deep])
+    expect(starts(b, one)).toBe(planned.uncovered(key(one), key(id)));
+  approve(b, since);
+  for (const one of [since, under]) expect(starts(b, one)).toBeUndefined();
+  expect(starts(b, deep)).toBe(planned.uncovered(key(deep), key(id)));
+  // What an agent does to one piece ends it for that one, and for what is under it.
+  b.move(early, { title: "Cut it short" }, asBuilder);
+  for (const one of [early, nested])
+    expect(starts(b, one)).toBe(planned.uncovered(key(one), key(id)));
+  expect([id, before].map((one) => starts(b, one))).toEqual([undefined, undefined]);
+  // An issue doesn't speak for the issue it is put under, nor for any work of an epic.
+  const area = b.act(epic("Audio"));
+  const inside = b.act(issue("Fit the jack", { parent: area }));
+  expect(refusal(() => plan(b, area))).toEqual({
+    reason: "invalid",
+    why: "A plan is for an issue or a subtask. Send one for the work you want to start.",
+  });
+  b.move(inside, { parent: before });
+  expect(starts(b, inside)).toBe(planned.needed(key(inside)));
+});
+
+test("the newest answer to a plan counts, whichever agent sent it, and one that waits comes first", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const id = b.act(issue("Trim the oscillator"));
+  const [low, high] = [b.act(step("Cut it", id)), b.act(step("Sand it", id))];
+  const [top, a, z] = [id, low, high].map((one) => keyOf(b, one)) as [string, string, string];
+  const all = () => [id, low, high].map((one) => starts(b, one));
+  expect(all()).toEqual([top, a, z].map(planned.needed));
+  // Two agents: the second waits its turn, on the work itself and under it.
+  const first = plan(b, id);
+  for (const [one, key] of [
+    [id, top],
+    [low, a],
+  ] as const)
+    expect(refusal(() => plan(b, one, asCoordinator))).toEqual({
+      reason: "invalid",
+      why: planned.waiting(key, top),
+    });
+  expect(all()).toEqual([planned.waiting(top), planned.waiting(a, top), planned.waiting(z, top)]);
+  say(b, id, first, "no");
+  expect(all()).toEqual([top, top, top].map(planned.down));
+  // Turned down, another agent sends one, and theirs counts for both.
+  say(b, id, plan(b, id, asCoordinator));
+  expect(all()).toEqual([undefined, undefined, undefined]);
+  expect(refusal(() => plan(b, low))).toEqual({
+    reason: "invalid",
+    why: `The owner already said go ahead for ${top}, which covers ${a}. Claim it, or ask a question with options.`,
+  });
+  // A no needs a newer yes, whatever becomes of the work.
+  b.move(low, { title: "Cut it short" }, asBuilder);
+  say(b, low, plan(b, low), "no");
+  expect(all()).toEqual([undefined, planned.down(a), undefined]);
+  b.move(low, { title: "Cut it shorter" }, asBuilder);
+  expect(starts(b, low)).toBe(planned.down(a));
+  // One for the work above, sent and approved since, is newer.
+  b.move(id, { title: "Trim both oscillators" }, asBuilder);
+  const wide = plan(b, id);
+  expect(all()).toEqual([planned.waiting(top), planned.waiting(a, top), planned.waiting(z, top)]);
+  say(b, id, wide);
+  expect(all()).toEqual([undefined, undefined, undefined]);
+  // One the owner dismisses says nothing: what they said before stands again.
+  b.move(high, { description: "Finely" }, asBuilder);
+  const gone = plan(b, high);
+  expect(starts(b, high)).toBe(planned.waiting(z));
+  b.act({ type: "answer", id: high, request: gone, outcome: "dismissed" });
+  expect(starts(b, high)).toBe(planned.uncovered(z, top));
+  // One for a part of it waits for its own answer, also when the owner says yes to the whole
+  // meanwhile, and starting that part is what would end it.
+  b.move(id, { title: "Trim them all" }, asBuilder);
+  const small = plan(b, low, asCoordinator);
+  const whole = plan(b, id);
+  say(b, id, whole);
+  expect(all()).toEqual([undefined, planned.waiting(a), undefined]);
+  say(b, low, small, "no");
+  expect(all()).toEqual([undefined, planned.down(a), undefined]);
+  // And one for the whole doesn't speak for a part an agent has changed since: that has its own.
+  b.move(id, { description: "Both of them" }, asBuilder);
+  const waits = plan(b, id);
+  const part = b.act(step("Oil it", id));
+  expect(starts(b, part)).toBe(planned.waiting(keyOf(b, part), top));
+  b.move(part, { title: "Oil it well" }, asBuilder);
+  expect(starts(b, part)).toBe(planned.uncovered(keyOf(b, part), top));
+  approve(b, part);
+  expect(starts(b, part)).toBeUndefined();
+  say(b, id, waits);
+  // Held for a question as well, both have to be out of the way.
+  b.act({ type: "hold", id, reason: "Not yet" });
+  expect(refusal(() => claim(b, id))).toMatchObject({ reason: "held" });
+});
+
+test("a plan nobody answered ends once there is nothing left to approve, and a late answer is refused", () => {
+  const cases: [string, (b: Bench, id: string) => unknown, string | undefined][] = [
+    ["the owner starts it", (b, id) => b.move(id, { stage: "Doing" }), "moved"],
+    ["the owner finishes it", (b, id) => b.move(id, { stage: "Done" }), "closed"],
+    ["the owner puts it away", (b, id) => b.act({ type: "dismiss", id }), "closed"],
+    [
+      "an agent rewords it",
+      (b, id) => b.move(id, { title: "Cut it" }, asCoordinator),
+      "superseded",
+    ],
+    [
+      "an agent moves it",
+      (b, id) => b.move(id, { parent: b.act(epic("Audio")) }, asBuilder),
+      "superseded",
+    ],
+    [
+      "an agent starts it where they check less now",
+      (b, id) => {
+        b.act(level("checkpoints"));
+        expect(b.request(openOn(b.state.p, id)[0]?.id as string).resolution).toBeUndefined();
+        claim(b, id);
+        b.act({ type: "release", id, note: "Later" }, asBuilder);
+      },
+      "moved",
+    ],
+    ["the owner rewords it", (b, id) => b.move(id, { title: "Cut it" }), undefined],
+    ["an agent ranks it", (b, id) => b.move(id, { lane: "Next" }, asBuilder), undefined],
+    ["the owner holds it", (b, id) => b.act({ type: "hold", id, reason: "Not yet" }), undefined],
+    ["the level goes", (b) => b.act(level(null)), undefined],
+  ];
+  for (const [name, change, ended] of cases) {
+    const b = bench();
+    b.act(level("hands-on"));
+    const id = b.act(issue("Trim the oscillator"));
+    const request = plan(b, id);
+    change(b, id);
+    const { resolution } = b.request(request);
+    if (!ended) {
+      expect(resolution, name).toBeUndefined();
+      say(b, id, request);
+      expect(b.request(request).resolution, name).toMatchObject({ outcome: "answered", choice: 0 });
+      continue;
+    }
+    expect(resolution, name).toMatchObject({ outcome: "ended", why: ended });
+    // Too late, and it approves nothing once the work is there to start again.
+    for (const said of ["go", "no"] as const)
+      expect(refusal(() => say(b, id, request, said)).reason, name).toBe("invalid");
+    if (standing(b, id) !== "hands-on by project") b.act(level("hands-on"));
+    if (b.item(id).suggestion === "dismissed") b.act({ type: "accept", id });
+    b.move(id, { stage: "To do" });
+    expect(starts(b, id), name).toMatch(/^The owner approves plans here first\./);
+  }
+  // A bug the owner closes with the check of the work it was found in.
+  const b = bench();
+  b.act(level("hands-on"));
+  const need = b.need("Stay in tune");
+  const id = b.act(issue("Trim the oscillator", {}, { cites: [need] }));
+  b.deliver(ready(b, id));
+  const bug = bugIn(b, id);
+  b.move(bug, { title: "Drifts a lot" }, asBuilder);
+  const request = plan(b, bug);
+  b.verify([need], [b.deliver(id)], { closes: [bug] });
+  expect(b.item(bug).stage).toBe("Done");
+  expect(b.request(request).resolution).toMatchObject({ outcome: "ended", why: "closed" });
+});
+
+test("a plan is Hub's own question, its answer changes nothing but that, and only the owner gives one", () => {
+  const b = bench();
+  const area = b.act(epic("Audio"));
+  const need = b.need("Stay in tune");
+  const id = b.act(issue("Trim the oscillator", { parent: area }, { cites: [need] }));
+  const invalid = (why: string) => ({ reason: "invalid", why });
+  // Where the owner doesn't ask for one they are not to be sent any.
+  const unasked =
+    "The owner doesn't ask for plans here. Claim the work, or ask a question with options.";
+  for (const one of [undefined, "checkpoints", "delegated"] as const) {
+    if (one) b.act(level(one));
+    expect(refusal(() => plan(b, id))).toEqual(invalid(unasked));
+  }
+  b.act(level("hands-on"));
+  // By whatever way it comes, nothing in it is the agent's own but what it plans.
+  const mine = planAsk("Swap the op-amp", "A TL072 for the 741.");
+  const send = (decide: object, more: object = {}) =>
+    refusal(() =>
+      b.act({ type: "ask", id, kind: "decide", decide, ...more } as WorkInput, asBuilder),
+    );
+  const answers =
+    "Hub writes the answers to a plan. Put the plan in question and why, with plan: true, and leave out options, recommend, default and blocks.";
+  const [go, not] = mine.options;
+  for (const [decide, more] of [
+    [{ ...mine, options: [not, go] }],
+    [{ ...mine, options: [{ title: "Yes" }, { title: "Sure" }] }],
+    [{ ...mine, options: [{ ...go, for: "Always right" }, not] }],
+    [{ ...mine, fallback: "I start on Monday" }],
+    [mine, { blocks: true }],
+  ] as [object, object?][])
+    expect(send(decide, more)).toEqual(invalid(answers));
+  const empty =
+    "Put the plan itself in why: what you'll change, how, and how the owner can tell that it works.";
+  const { why: _plan, ...bare } = mine;
+  expect(send(bare)).toEqual(invalid(empty));
+  // Nor is it for work that can't start, or that needs none.
+  const stands: [object | ((id: string) => unknown), string][] = [
+    [
+      (one) => b.move(one, { stage: "Doing" }),
+      "PS-3 is already started, so it needs no plan. Claim it, or ask a question with options.",
+    ],
+    [
+      (one) => b.move(one, { stage: "Done" }),
+      "PS-3 is Done. Move it back to To do before you send a plan for it.",
+    ],
+    [
+      (one) => {
+        b.move(one, { stage: "To do" });
+        b.act({ type: "dismiss", id: one });
+      },
+      words.restore,
+    ],
+  ];
+  const other = b.act(issue("Tune the filter"));
+  for (const [set, why] of stands) {
+    (set as (id: string) => unknown)(other);
+    expect(refusal(() => plan(b, other))).toEqual(invalid(why));
+  }
+  const finding = b.act(issue("It hums", {}, { suggest: true }), asBuilder);
+  expect(refusal(() => plan(b, finding))).toEqual(invalid(words.triage));
+  const failed = b.act(issue("Fit the jack"));
+  b.deliver(ready(b, failed));
+  const bug = bugIn(b, failed);
+  expect(refusal(() => plan(b, bug))).toEqual(
+    invalid(`${keyOf(b, bug)} is a bug the owner asked you to fix, so it needs no plan. Claim it.`),
+  );
+  // From its own step it is about the owner's work above it.
+  const task = b.act(step("Measure it", id), asBuilder);
+  const request = plan(b, task);
+  expect(b.request(request)).toMatchObject({ on: id, raise: { about: task } });
+  // No agent answers one, and the owner's no comes with what should be different.
+  const answer = (more: object, as = owner) =>
+    b.act({ type: "answer", id, request, outcome: "answered", ...more } as WorkInput, as);
+  for (const as of [asBuilder, asCoordinator])
+    for (const choice of [0, 1])
+      expect(refusal(() => answer({ choice, note: "Fine" }, as)).reason).toBe("forbidden");
+  for (const note of [undefined, "\u2800"])
+    expect(refusal(() => answer({ choice: 1, ...(note ? { note } : {}) }))).toEqual(
+      invalid("Say in note what should be different. It is all the agent has to go on."),
+    );
+  expect(refusal(() => answer({ choice: 0, decision: { id: crypto.randomUUID() } }))).toEqual(
+    invalid("A plan's answer writes no document, so leave decision out."),
+  );
+  for (const more of [{}, { choice: 2 }, { note: "Fine" }])
+    expect(refusal(() => answer(more)).reason).toBe("invalid");
+  // The answer is one entry, on the work as it was, and touches nothing else.
+  const before = { item: b.item(id), needs: b.view(need), revision: b.state.p.revision };
+  answer({ choice: 0, note: "Mind the noise, and drop the second criterion" });
+  const last = b.state.p.history.at(-1);
+  expect(last).toMatchObject({ revision: before.revision + 1, work: { type: "answer" } });
+  expect(workspace(b.state.p).documents.size).toBe(0);
+  const { revision: _was, ...item } = before.item;
+  expect(b.item(id)).toMatchObject(item);
+  expect(b.view(need)).toEqual(before.needs);
+  expect(starts(b, id)).toBeUndefined();
+});
+
+/* What an agent can't put away */
+
+test("no agent puts away or hides work a reported problem reaches the owner by, at any level", () => {
+  const said = "reported failed tests";
+  const keep = `Send it to review, or ask them with decide.`;
+  const concerns = ["failed-tests"];
+  for (const [name, set] of everywhere) {
+    if (name === "hands-on") continue;
+    const b = bench();
+    set(b);
+    const report = (id: string, more: object = { concerns }, as = asBuilder) =>
+      b.act({ type: "review", id, note: "Ready", ...more } as WorkInput, as);
+    const id = b.act(issue("Trim the oscillator"));
+    const task = b.act(step("Measure it", b.act(step("Set it up", id), asBuilder)), asBuilder);
+    claim(b, task);
+    report(task);
+    const tell = (write: () => unknown) => {
+      const before = b.state.p;
+      const out = refusal(write);
+      expect(b.state.p, name).toBe(before);
+      return out;
+    };
+    const put = (one: string, as = asCoordinator) =>
+      tell(() => b.act({ type: "dismiss", id: one }, as));
+    const kept = no(`A step under PS-1 ${said}, so only the owner puts it away. ${keep}`);
+    for (const as of [asBuilder, asCoordinator]) expect(put(id, as), name).toEqual(kept);
+    // Nor the step itself, nor is it moved to where the owner has finished.
+    const [done, gone, open] = ["Done", "Gone", "Open"].map((title) => b.act(issue(title))) as [
+      string,
+      string,
+      string,
+    ];
+    b.move(done, { stage: "Done" });
+    b.act({ type: "dismiss", id: gone });
+    b.act({ type: "accept", id: gone });
+    const stay = no(
+      `PS-3 ${said}, and the owner sees that on PS-1. Leave it there, or send its review again without that once it's settled.`,
+    );
+    b.move(task, { stage: "To do" }, asBuilder);
+    expect(put(task, asBuilder), name).toEqual(stay);
+    expect(
+      tell(() => b.move(task, { parent: done }, asBuilder)),
+      name,
+    ).toEqual(stay);
+    b.act({ type: "dismiss", id: gone });
+    expect(
+      tell(() => b.move(task, { parent: gone }, asBuilder)),
+      name,
+    ).toEqual(stay);
+    // Under other open work of the owner's it still reaches them, so that is left alone.
+    b.move(task, { parent: open }, asBuilder);
+    b.act({ type: "dismiss", id }, asCoordinator);
+    expect(b.item(id).suggestion).toBe("dismissed");
+    expect(put(open)).toEqual(
+      no(`A step under PS-6 ${said}, so only the owner puts it away. ${keep}`),
+    );
+    // The words hold: asking works, and so does a new review that has nothing to report.
+    const ask = { question: "May this go?", options: [], fallback: "It stays" };
+    b.act({ type: "ask", id: open, kind: "decide", decide: ask } as WorkInput, asCoordinator);
+    claim(b, task);
+    report(task, {});
+    b.act({ type: "dismiss", id: open }, asCoordinator);
+    expect(b.item(open).suggestion).toBe("dismissed");
+
+    // Work's own report, when its check ended before the owner answered.
+    const own = b.act(issue("Tune the filter"));
+    const back = (as = asBuilder) => b.move(own, { stage: "To do" }, as);
+    claim(b, own);
+    report(own, { concerns, release: true });
+    back();
+    const lost = keyOf(b, own);
+    expect(put(own), name).toEqual(
+      no(`The last review of ${lost} ${said}, so only the owner puts it away. ${keep}`),
+    );
+    // Once they have answered it they know, and the owner puts away what they like.
+    claim(b, own);
+    const request = report(own, { concerns, release: true });
+    b.act({ type: "return", id: own, request, note: "I know. Leave it" });
+    back();
+    b.act({ type: "dismiss", id: own }, asCoordinator);
+    expect(b.item(own).suggestion, name).toBe("dismissed");
+    // A later review with nothing to report says what holds then, as for a step. So a bug that
+    // reported one still closes with its next fix.
+    const failed = b.act(issue("Solder it"));
+    b.deliver(failed);
+    const bug = bugIn(b, failed);
+    claim(b, bug);
+    report(bug, { concerns, release: true });
+    b.move(bug, { stage: "Doing" }, asBuilder);
+    b.deliver(bug, third);
+    expect(b.item(bug).stage, name).toBe("Done");
+    const last = b.act(issue("Fit the jack"));
+    claim(b, last);
+    report(last, { concerns, release: true });
+    b.move(last, { stage: "To do" });
+    b.act({ type: "dismiss", id: last });
+    expect(b.item(last).suggestion, name).toBe("dismissed");
+  }
+});
+
+test("advice on held work says to wait for the hold", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const hold = (id: string) => b.act({ type: "hold", id, reason: "Not yet" });
+  const free = (id: string) => b.act({ type: "unhold", id });
+  const id = ready(b, b.act(issue("Trim the oscillator")));
+  b.deliver(id);
+  // A bug that closes with its review can't on hold, and its holder is told so.
+  const bug = bugIn(b, id);
+  claim(b, bug, third);
+  hold(bug);
+  const send = (one: string, as: As, more: object = {}) =>
+    b.act({ type: "review", id: one, note: "Ready", ...more } as WorkInput, as);
+  const byHand = () => refusal(() => b.move(bug, { stage: "Review" }, third));
+  const why = "Moved to Review by hand, this would wait for the owner with nothing to check.";
+  expect(byHand()).toEqual(
+    no(`${why} It is on hold. Once the hold is lifted, send it with review.`),
+  );
+  expect(refusal(() => send(bug, third)).reason).toBe("held");
+  free(bug);
+  expect(byHand()).toEqual(no(`${why} Send it with review instead.`));
+  // One that goes to a check of its own may be sent there on hold, and is told that.
+  b.move(id, { stage: "Done" });
+  hold(bug);
+  expect(byHand()).toEqual(no(`${why} Send it with review instead.`));
+  send(bug, third);
+  expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+  // A step's concern under finished work is refused, and its next review only once it's free.
+  const done = b.act(issue("Tune the filter"));
+  const task = b.act(step("Measure it", done), asBuilder);
+  b.move(done, { stage: "Done" });
+  claim(b, task);
+  const concern = { concerns: ["security"] };
+  const key = keyOf(b, done);
+  expect(refusal(() => send(task, asBuilder, concern)).why).toBe(unseen(key, "is already Done"));
+  hold(task);
+  expect(refusal(() => send(task, asBuilder, concern)).why).toBe(
+    unseen(key, "is already Done").replace(
+      ", then",
+      ". This is on hold as well, so once the hold is lifted,",
+    ),
+  );
+  expect(refusal(() => send(task, asBuilder)).reason).toBe("held");
+  free(task);
+  send(task, asBuilder);
+  expect(b.item(task).stage).toBe("Done");
+});
+
 /* What later steps use */
 
-test("nothing writes a plan or the agent who checks yet", () => {
-  // The history has room for both, and had it for a spot check, so the schema changes once.
+test("the history takes only Hub's own shape of a plan, and nothing writes the agent who checks yet", () => {
+  // The history has had room for all three since the first of them, so the schema changes once.
   const id = crypto.randomUUID();
   const verify = { id, kind: "verify", for: null, grant: "c", spot: true };
   expect(raise.safeParse(verify).success).toBe(true);
   expect(raise.safeParse({ ...verify, kind: "review", for: builder }).success).toBe(false);
-  const plan = { question: "Swap the op-amp?", fallback: "Nobody starts.", plan: true };
+  const own = { question: "Swap the op-amp?", fallback: "Nobody starts.", plan: true };
   const options = [{ title: "Go ahead" }, { title: "Not like this" }];
   const asked = (more: object) =>
-    raise.safeParse({ id, kind: "decide", for: null, grant: "g", decide: { ...plan, ...more } })
+    raise.safeParse({ id, kind: "decide", for: null, grant: "g", decide: { ...own, ...more } })
       .success;
   expect(asked({ options })).toBe(true);
   expect(asked({ options, recommend: 0 })).toBe(false);
@@ -1639,26 +2436,13 @@ test("nothing writes a plan or the agent who checks yet", () => {
   ).toBe(false);
   // Until its step is built a write that uses one is refused, and says why.
   const b = bench();
-  const work = b.act(issue("Trim the oscillator"));
   const before = b.state.p;
   const later = "Hub can't send work to an agent you name to check it yet. Leave the agent out.";
   expect(refusal(() => b.act(named as WorkInput))).toEqual({ reason: "invalid", why: later });
   expect(
     refusal(() => configure(defaults(), { ...defaults(), review }, [], () => {}, undefined)),
   ).toEqual({ reason: "invalid", why: later });
-  expect(
-    refusal(() =>
-      b.act({ type: "ask", id: work, kind: "decide", decide: decide.parse(plan) }, asBuilder),
-    ),
-  ).toEqual({
-    reason: "invalid",
-    why: "Hub doesn't take plans yet. Ask a question with options instead.",
-  });
   expect(b.state.p).toBe(before);
-  // Hands-on says nothing of plans and lets work start, as every level does.
-  b.act(level("hands-on"));
-  claim(b, work);
-  expect(b.item(work).stage).toBe("Doing");
 });
 
 /* Storage */
@@ -1724,6 +2508,11 @@ test("an export and a restore keep every level", async () => {
   const path = join(home, "catalog.sqlite");
   const c = await catalog(path);
   const { audio, video, inside } = setLevels(c);
+  // The owner's go-ahead for the work comes along too.
+  const decide = planAsk("Swap the op-amp", "A TL072 for the 741.");
+  const asked = { type: "ask", id: inside, kind: "decide", decide } as WorkInput;
+  const request = c.act(asked, asBuilder);
+  c.act({ type: "answer", id: inside, request, outcome: "answered", choice: planChoice.go });
   const original = c.get();
   const review = { level: "hands-on" };
   const levels = {
@@ -1762,6 +2551,10 @@ test("an export and a restore keep every level", async () => {
     const read = (name: string) => readFileSync(join(dir, "export", name), "utf8");
     expect(JSON.parse(read("projects.json")).projects).toEqual([original]);
     expect(JSON.parse(read("definitions.json")).review).toEqual(review);
+    // The plan is named as one, with what the owner said to it.
+    expect(read("projects.md")).toMatch(
+      /request · Plan on PS-\d+ · raised by Builder.* at v\d+ · says "Swap the op-amp" · answered by Owner at v\d+, chose "Go ahead"/,
+    );
     expect(
       read("projects.md")
         .split("\n")

@@ -122,6 +122,9 @@ export const operations = {
    * owner does not answer, and `recommend` the index of the option the agent
    * would pick. `blocks` holds the work until the owner answers, and needs the
    * caller's live claim on the item, or a question asked from the task it holds.
+   * With `plan` it is how the agent means to do the work, for the owner to approve
+   * before anyone starts: `question` in one line and `why` in full, and Hub writes
+   * the answers and the default. A question without `plan` needs a `default` (B63).
    */
   decide: z.strictObject({
     ...write,
@@ -133,8 +136,9 @@ export const operations = {
       .min(0)
       .max(requestLimits.options - 1)
       .optional(),
-    default: prose(textLimits.fallback),
+    default: prose(textLimits.fallback).optional(),
     blocks: z.boolean().optional(),
+    plan: z.boolean().optional(),
     images,
   }),
   /**

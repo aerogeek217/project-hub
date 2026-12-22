@@ -2,6 +2,7 @@ import { type Project, project } from "../contracts";
 import {
   agentNamed,
   type CriterionReport,
+  drawsNothing,
   hiddenText,
   inert,
   type Raise,
@@ -27,6 +28,7 @@ import { itemKeys } from "./keys";
 import {
   byHandWords,
   checkComes,
+  closesItself as closesByReview,
   type Judged,
   levelOf,
   levelWords,
@@ -35,10 +37,16 @@ import {
   noteMissing,
   owed,
   pickable,
+  planWrong,
+  startWords,
   stricter,
+  unplanned,
 } from "./levels";
+import { goAhead, isPlan, planChoice, planOver, planWords, takesPlans } from "./plans";
 import {
   agentMayClose,
+  concernLost,
+  concernText,
   crowded,
   decisionBody,
   deliveredNow,
@@ -438,8 +446,18 @@ const why = {
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
 /** Why an agent's step can't report a concern under work the owner is done with (B63). */
-const concernUnseen = (key: string, how: string) =>
-  `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, then send this review again without it.`;
+const concernUnseen = (key: string, how: string, held: boolean) =>
+  `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue${held ? ". This is on hold as well, so once the hold is lifted," : ", then"} send this review again without it.`;
+/** Why an agent can't put away or move what a reported problem reaches the owner by (B63). */
+function concernKept(p: Project, lost: NonNullable<ReturnType<typeof concernLost>>, away: boolean) {
+  const { on, step, concerns } = lost;
+  const keys = itemKeys(p);
+  const [key, said] = [keys.get(on.id) ?? on.id, concernText(concerns)];
+  if (!away)
+    return `${keys.get(step ?? on.id)} reported ${said}, and the owner sees that on ${key}. Leave it there, or send its review again without that once it's settled.`;
+  const who = step ? `A step under ${key}` : `The last review of ${key}`;
+  return `${who} reported ${said}, so only the owner puts it away. Send it to review, or ask them with decide.`;
+}
 /** A refusal that says why. */
 export const refused = (reason: "forbidden" | "limited" | "invalid" | "expired", words: string) =>
   new WorkError(reason, undefined, undefined, undefined, words);
@@ -775,8 +793,8 @@ type Composing = {
   fresh: (id: string) => void;
   /** Refuses an item that can't be as written, and has the later entries see it. */
   valid: (item: Item, previous?: Item) => void;
-  /** The checks open on an item. */
-  checks: (id: string) => Request[];
+  /** The checks open on an item, and a plan that waits on it: what ends when it is closed. */
+  ends: (id: string) => Request[];
   /** A new item's links to requirements, or why it can't have them (B62). */
   links: (add: string[]) => string[];
 };
@@ -871,7 +889,7 @@ function pass(
     const closed = { ...rest, revision: c.take(), stage: "Done" as const, lease: null };
     c.valid(closed, bug);
     const ended = c
-      .checks(id)
+      .ends(id)
       .map((r) => ({ id: r.id, outcome: "ended" as const, why: "closed" as const }));
     entries.push({ type: "close", item: closed, ...(ended.length ? { resolve: ended } : {}) });
   }
@@ -1081,7 +1099,7 @@ function update(
     take: () => next++,
     fresh,
     valid: (item, previous) => validate(item, items, required, share(), previous),
-    checks: (id) => openOn(p, id).filter(isCheck),
+    ends: (id) => openOn(p, id).filter((r) => isCheck(r) || isPlan(r)),
     links: (add) => linked(p, records, [], add, owner),
   };
   const live = (i: Item) => (i.lease && Date.parse(i.lease.until) > now.getTime() ? i.lease : null);
@@ -1284,8 +1302,6 @@ function update(
     case "ask": {
       // Agents ask; the owner answers (B60).
       if (agent === undefined) throw new WorkError("forbidden");
-      // Nothing gives a plan its effect until step 7 of B63.
-      if (a.decide?.plan) throw refused("invalid", levelWords.noPlans);
       fresh(requestId);
       plainText(a.note, a.for, ...(a.decide ? decideTexts(a.decide) : []));
       const grant = grantOf(client);
@@ -1293,6 +1309,9 @@ function update(
         if (!a.decide) throw new WorkError("invalid");
         // A question raised on an agent's task is on the owner's work above it (B59).
         const on = ownerOf(current, items, agentTasks(p));
+        // How it means to do the work, for the owner to approve before anyone starts (B63).
+        const wrong = a.decide.plan && planWrong(p, on, items, judged?.standard, a);
+        if (wrong) throw refused("invalid", wrong);
         if (on.stage === "Done") throw new WorkError("invalid");
         if (crowded(p, "decide", agent, on.id)) throw new WorkError("limited");
         let blocks = false;
@@ -1374,20 +1393,28 @@ function update(
           const picked = a.choice === undefined ? undefined : d.options[a.choice];
           if (d.options.length ? !picked : a.choice !== undefined || !a.note)
             throw new WorkError("invalid");
-          if (!a.decision) throw new WorkError("invalid");
-          fresh(a.decision.id);
-          const key = itemKeys(p).get(current.id) ?? current.id.slice(0, 8);
-          before.push({
-            type: "document",
-            document: {
-              kind: "Decision",
-              title: a.decision.title ?? clip(d.question, 160).trim(),
-              body: decisionBody(r, { key, title: current.title }, a.choice, a.note),
-              source: r.revision,
-              id: a.decision.id,
-              revision: next++,
-            },
-          });
+          if (d.plan) {
+            // One document for each piece of work would fill Docs. The plan and its answer stay
+            // on the work, and a no says what to do differently (B63).
+            if (a.decision) throw refused("invalid", planWords.document);
+            if (a.choice === planChoice.no && (!a.note || drawsNothing(a.note)))
+              throw refused("invalid", planWords.note);
+          } else {
+            if (!a.decision) throw new WorkError("invalid");
+            fresh(a.decision.id);
+            const key = itemKeys(p).get(current.id) ?? current.id.slice(0, 8);
+            before.push({
+              type: "document",
+              document: {
+                kind: "Decision",
+                title: a.decision.title ?? clip(d.question, 160).trim(),
+                body: decisionBody(r, { key, title: current.title }, a.choice, a.note),
+                source: r.revision,
+                id: a.decision.id,
+                revision: next++,
+              },
+            });
+          }
         } else if (a.outcome !== "dismissed" || a.choice !== undefined || a.decision)
           throw new WorkError("invalid");
         // The answer lifts the hold its question set, in the same entry (B70).
@@ -1680,7 +1707,7 @@ function update(
                 ? "is already Done"
                 : undefined;
           const key = itemKeys(p).get(above.id) ?? above.id.slice(0, 8);
-          if (how) throw refused("invalid", concernUnseen(key, how));
+          if (how) throw refused("invalid", concernUnseen(key, how, !!current.hold));
         }
         item.stage = "Done";
         delete item.stageId;
@@ -1760,9 +1787,15 @@ function update(
   // what was done and lists what was fixed. That counts where the write puts it (B63).
   const toReview = item.stage === "Review" && current.stage !== "Review" && a.type !== "review";
   if (toReview && !own && handsOn(item)) {
-    // What else bars the claim it is told to make comes first, also under a hold.
+    // What else bars the claim it is told to make comes first, also under a hold, and a plan
+    // where it needs one.
     if (!active) claimable(item);
-    throw refused("forbidden", byHandWords(current, !!active));
+    const idle = current.stage === "To do" || current.stage === "Done";
+    const standard = judged?.standard;
+    if (idle && takesPlans(current) && goAhead(p, current, items).state !== "approved")
+      throw refused("forbidden", startWords(p, current, items, standard));
+    const closes = closesByReview(p, current, items, standard);
+    throw refused("forbidden", byHandWords(current, { claimed: !!active, closes }));
   }
   // Work that leaves Review without a verdict ends its open checks (B60).
   const settled = new Set(resolve.map((r) => r.id));
@@ -1775,6 +1808,10 @@ function update(
   // So does work that leaves Done before the owner answered its spot check (B63).
   if (spot && item.stage !== "Done" && !settled.has(spot.id))
     resolve.push({ id: spot.id, outcome: "ended", why: "moved" });
+  // And a plan the owner hasn't answered, once nothing is left to approve (B63).
+  const plan = openOn(p, current.id).find(isPlan);
+  const over = plan && planOver(current, item, !owner);
+  if (over) resolve.push({ id: plan.id, outcome: "ended", why: over });
   // An agent takes the owner's work to Done only under decision 2 of B60, and
   // the close is recorded as not checked by the owner. A Review comes first: no
   // agent closes past one still open, though the agent it names may close by
@@ -1879,12 +1916,22 @@ export function applyWork(
     const names = listed(finished.map((view) => requirementKey(p, view)));
     throw refused("forbidden", `This would finish ${names}, and only the owner does that.`);
   }
-  // Nor may it leave the owner's work where they check less, by whatever way (B63).
+  // Nor may it leave the owner's work where they check less, begun without the plan they
+  // approve first, or with a reported problem they would no longer hear of, by whatever way (B63).
   if (agent !== undefined && judged) {
     const items = { before: workspace(p).items, after: workspace(next).items };
-    const wrote = "id" in cmd.action ? cmd.action.id : undefined;
+    const { action } = cmd;
+    const wrote = "id" in action ? action.id : undefined;
     const loose = loosened(p, items, judged, wrote);
     if (loose) throw refused("forbidden", loose);
+    const early = unplanned(p, next, items, judged, wrote);
+    if (early) throw refused("forbidden", early);
+    const lost = concernLost(p, items, action.type === "review" ? wrote : undefined);
+    if (lost)
+      throw refused(
+        "forbidden",
+        concernKept(p, lost, action.type === "dismiss" && wrote === lost.on.id),
+      );
   }
   return next;
 }

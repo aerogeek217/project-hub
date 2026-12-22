@@ -4,13 +4,11 @@ import { type Item, type ReviewLevel, type ReviewSetting, reviewLevels } from ".
 import { ownerRows } from "./attention";
 import { itemKeys } from "./keys";
 import {
-  checkComes,
+  closesItself,
   levelNames,
   levelOf,
   levelsIn,
   levelWords,
-  owed,
-  pickable,
   sameSetting,
   stricter,
 } from "./levels";
@@ -281,23 +279,6 @@ export function closedLine(p: Project, now: number) {
   return `${closed} You looked at ${which} and sent ${back || "none"} back.`;
 }
 
-/**
- * Whether a bug a failed check filed closes with the next review an agent sends of it, unless
- * that reports a problem. Not one in Review: that review has been sent, and it is at a check.
- * Nor one nobody would see the fix of, or that the owner is still owed a look at where agents
- * check each other. These are the conditions in `review` that `ownersToClose` doesn't cover.
- */
-function closesItself(
-  p: Project,
-  item: Item,
-  items: Map<string, Item>,
-  standard: ReviewSetting | undefined,
-) {
-  if (!item.found || item.stage === "Review") return false;
-  if (pickable(p, item, standard) && owed(p, item.id)) return false;
-  const { level } = levelOf(p, item, items, standard);
-  return level !== "hands-on" || checkComes(p, item, items, standard);
-}
 /**
  * Under "I'll check this myself": who may close this piece of work as things stand.
  * Undefined where that tick says it already, and for anything but open work of the

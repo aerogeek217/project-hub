@@ -121,8 +121,9 @@ export const option = z.strictObject({
  * A question for the owner. No options is an open question, answered in the
  * owner's note. `recommend` is the agent's pick, by index. `fallback` is what
  * happens if the owner does not answer. `plan` marks how an agent means to do
- * the work, for the owner to approve before anyone starts: Hub's own two
- * options, and no pick of the agent's. Hub refuses it until step 7 of B63.
+ * the work, for the owner to approve before anyone starts (B63): Hub's own two
+ * options, and no pick of the agent's. `question` is the plan in one line and
+ * `why` the plan itself.
  */
 export const decide = z
   .strictObject({
@@ -258,7 +259,12 @@ export const outcomes = [
   "ended",
 ] as const;
 export type Outcome = (typeof outcomes)[number];
-/** Why a check ended without a verdict. */
+/**
+ * Why a request ended without an answer. For a check: a later review replaced it, the work
+ * was closed or sent back, or it left Review otherwise. For a plan there was nothing left to
+ * approve: an agent changed the work (`superseded`), it was finished or put away (`closed`),
+ * or it was started (`moved`) (B63).
+ */
 export const endings = ["superseded", "closed", "returned", "moved"] as const;
 /**
  * Settles a request. The owner's note is the settling event's note. `decision`

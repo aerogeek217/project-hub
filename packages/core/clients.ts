@@ -8,7 +8,8 @@ import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { levelFor, levelSays } from "./levels";
+import { levelFor, levelSays, planOn } from "./levels";
+import { isPlan, planAsk, planWords } from "./plans";
 import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import {
@@ -128,6 +129,7 @@ export const refusalWords = {
     "Give images as a list of up to 12, each with name, and side and pair if you need them.",
   imagesInOption:
     "Name images in one list beside the question, not inside an option. Use the option's title, or a short form of it, as pair.",
+  noDefault: "Say in default what happens if the owner doesn't answer.",
   imagesElsewhere: "Only review and decide take images.",
   imagesInWork: "Name images with the review or decide tool, which checks them.",
   requirementList:
@@ -427,6 +429,7 @@ function requestRow(p: Project, r: Request, items: Map<string, Item>) {
     by: author(r.by),
     at: r.at,
     ...(r.raise.decide ? { question: r.raise.decide.question } : {}),
+    ...(isPlan(r) ? { plan: true } : {}),
     ...(r.raise.blocks ? { blocks: true } : {}),
     ...(isSpot(r) ? { spotCheck: true } : {}),
     status: "open" as string,
@@ -485,6 +488,7 @@ function wholeRequest(
           options: d.options,
           ...(d.recommend !== undefined ? { recommend: d.recommend } : {}),
           default: d.fallback,
+          ...(d.plan ? { plan: true } : {}),
         }
       : {}),
     ...(r.raise.blocks ? { blocks: true } : {}),
@@ -850,7 +854,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
       // How much the owner checks here, and what that means for this agent (B63).
       const { review: standard } = db.preferences();
       const level = levelFor(p, item, items, standard);
-      const reader = { agent: creator.name, client, full: !!grant.full };
+      const reader = { agent: creator.name, client, full: !!grant.full, now: Date.now() };
+      const plan = planOn(p, item, items, standard);
       return {
         ok: true,
         requestId,
@@ -862,6 +867,8 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         stage: item.stage,
         ...placing(p, item, numbers),
         ...(level ? { level, levelSays: levelSays(p, item, items, standard, reader) } : {}),
+        // How it stands with the plan the owner approves before work starts there (B63).
+        ...(plan ? { plan: plan.state } : {}),
         dependencies: item.dependencies,
         ...(item.retests.length
           ? {
@@ -974,14 +981,14 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
       // caller's live claim on the item, or on the task it asks from or the work above
       // that: core checks it inside the write, so a retry is answered from its first
       // attempt (B60).
-      const {
-        question,
-        why,
-        options = [],
-        recommend,
-        default: fallback,
-        blocks,
-      } = operations.decide.parse(payload);
+      const asked = operations.decide.parse(payload);
+      const { question, why, options = [], recommend, default: fallback, blocks } = asked;
+      if (asked.plan) {
+        // Hub writes what the owner can answer to a plan, and what holds until they do (B63).
+        const own = asked.options ?? recommend ?? fallback;
+        if (own !== undefined || blocks) return fail("invalid", planWords.answers);
+        if (!why) return fail("invalid", planWords.empty);
+      } else if (fallback === undefined) return fail("invalid", refusalWords.noDefault);
       if (recommend !== undefined && recommend >= options.length)
         return fail("invalid", "recommend is the number of one of your options, counting from 0.");
       const action: WorkInput = {
@@ -989,13 +996,16 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         id,
         kind: "decide",
         ...(blocks ? { blocks } : {}),
-        decide: {
-          question,
-          ...(why ? { why } : {}),
-          options,
-          ...(recommend !== undefined ? { recommend } : {}),
-          fallback,
-        },
+        decide:
+          asked.plan && why
+            ? planAsk(question, why)
+            : {
+                question,
+                ...(why ? { why } : {}),
+                options,
+                ...(recommend !== undefined ? { recommend } : {}),
+                fallback: fallback ?? "",
+              },
       };
       const updated = db.work(
         { projectId, requestId, expectedRevision, action },
@@ -1017,6 +1027,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
         // Whether this question holds the work, and the hold it is under: its own,
         // or one the owner set before, which stays (B70).
         ...(r?.raise.blocks ? { blocks: true } : {}),
+        ...(r && isPlan(r) ? { plan: true } : {}),
         ...(hold ? { hold } : {}),
       };
     }

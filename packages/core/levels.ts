@@ -8,8 +8,20 @@ import {
   type WorkCommand,
 } from "../contracts/work";
 import { itemKeys } from "./keys";
+import {
+  type GoAhead,
+  goAhead,
+  goAheadIn,
+  marks,
+  marksIn,
+  notYet,
+  type PlanState,
+  planAsk,
+  planWords,
+  takesPlans,
+} from "./plans";
 import { listed, ownersToClose, ownWork, requests, reviewsBefore } from "./requests";
-import { agentMade, agentTasks, perProject } from "./tiers";
+import { agentMade, agentTasks, madeIn, perProject, taskAmong } from "./tiers";
 
 /**
  * How much the owner checks (H36, ADR 0044, "B63 notes"). A level is judged at
@@ -46,7 +58,6 @@ export const levelWords = {
   same: "That changes nothing about how much you check here.",
   area: "Set how much you check for the project, or for one of its areas: a top-level epic you have taken in.",
   noChecker: "Hub can't send work to an agent you name to check it yet. Leave the agent out.",
-  noPlans: "Hub doesn't take plans yet. Ask a question with options instead.",
   add: "Only the owner adds work here. Send it to their triage with issue.",
   triage: "Only the owner takes in or puts away work here. Leave it in their triage.",
   dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
@@ -154,7 +165,7 @@ export function levelWrong(
 export function checkComes(
   p: Project,
   bug: Item,
-  items: Map<string, Item>,
+  items: ReadonlyMap<string, Item>,
   standard: ReviewSetting | undefined,
 ) {
   const failed = items.get(requests(p).get(bug.found ?? "")?.on ?? "");
@@ -168,20 +179,147 @@ export function checkComes(
 }
 
 /**
+ * Whether a bug a failed check filed closes with the next review an agent sends of it, unless
+ * that reports a problem. Not one in Review: that review has been sent, and it is at a check.
+ * Nor one nobody would see the fix of, or that the owner is still owed a look at where agents
+ * check each other. These are the conditions in `review` that `ownersToClose` doesn't cover.
+ */
+export function closesItself(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  if (!item.found || item.stage === "Review") return false;
+  if (pickable(p, item, standard) && owed(p, item.id)) return false;
+  const { level } = levelOf(p, item, items, standard);
+  return level !== "hands-on" || checkComes(p, item, items, standard);
+}
+
+/**
  * Why an agent can't move work to Review by hand where the owner checks everything: it
  * would wait for them with no check, and so with no word of what was done and fixed. It
  * says how to send it from where it is. `claimed` is when this agent has it, which a hold
- * doesn't stop. The caller looks first at what else bars a claim.
+ * doesn't stop, unless the review would close it, as it does a bug a check found (`closes`).
+ * The caller looks first at what else bars a claim, a missing plan included.
  */
-export function byHandWords({ stage, hold }: Item, claimed: boolean) {
+export function byHandWords(
+  { stage, hold }: Item,
+  { claimed, closes }: { claimed: boolean; closes: boolean },
+) {
+  const waits = "It is on hold. Once the hold is lifted,";
   const how = claimed
-    ? "Send it with review instead."
+    ? hold && closes
+      ? `${waits} send it with review.`
+      : "Send it with review instead."
     : hold
-      ? "It is on hold. Once the hold is lifted, claim it, then send it with review."
+      ? `${waits} claim it, then send it with review.`
       : stage === "Done"
         ? "Move it back to Doing and claim it, then send it with review."
         : "Claim it, then send it with review.";
   return `${levelWords.byHand} ${how}`;
+}
+
+/** Work somebody has begun and nobody has finished. */
+const begun = ({ stage }: Item) => stage === "Doing" || stage === "Review";
+/** Neither waiting in the owner's triage nor put away. */
+const takenIn = ({ suggestion }: Item) => suggestion === undefined || suggestion === "accepted";
+/**
+ * How it stands with the plan for an item, as agents read it: only for the owner's issues and
+ * subtasks that are still To do where they check everything, and not for a bug a check found,
+ * which needs none.
+ */
+export function planOn(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+): GoAhead | undefined {
+  if (item.stage !== "To do" || !takesPlans(item) || !takenIn(item)) return undefined;
+  if (levelFor(p, item, items, standard) !== "hands-on") return undefined;
+  const now = goAhead(p, item, items);
+  return now.bug ? undefined : now;
+}
+/**
+ * Why an agent's plan for `on` can't be asked, or undefined when it can. Whatever way it comes,
+ * the owner reads a plan with Hub's own answers and nothing else to choose.
+ */
+export function planWrong(
+  p: Project,
+  on: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+  { decide: d, blocks }: Pick<Extract<Action, { type: "ask" }>, "decide" | "blocks">,
+) {
+  const { options, fallback } = planAsk("", "");
+  const { recommend, options: given } = d ?? {};
+  const own = JSON.stringify(given) !== JSON.stringify(options) || d?.fallback !== fallback;
+  if (own || blocks || recommend !== undefined) return planWords.answers;
+  if (!d.why || drawsNothing(d.why)) return planWords.empty;
+  if (!takesPlans(on)) return planWords.kinds;
+  if (levelFor(p, on, items, standard) !== "hands-on") return planWords.unasked;
+  if (!takenIn(on)) return levelWords[on.suggestion === "open" ? "triage" : "restore"];
+  const key = itemKeys(p).get(on.id) ?? on.id;
+  if (on.stage === "Done") return planWords.finished(key);
+  if (begun(on)) return planWords.started(key);
+  const now = goAhead(p, on, items);
+  if (now.bug) return planWords.bug(key);
+  if (now.state === "approved") return planWords.approved(key, itemKeys(p).get(now.on));
+  return now.state === "waiting" ? notYet(p, on, now) : undefined;
+}
+/**
+ * Why an agent's write may not stand, when it leaves any of the owner's issues or subtasks begun
+ * where they approve plans first, and it wasn't before, or undefined. Like `loosened` it looks at
+ * every item and only at the result: a claim, an edit, work that is reopened, and begun work that
+ * is moved there or goes along with its epic. `next` is the project with the write, so what the
+ * write itself changed ends an approval too. Nothing about it is kept, as it may be refused.
+ */
+export function unplanned(
+  p: Project,
+  next: Project,
+  { before, after }: Record<"before" | "after", Map<string, Item>>,
+  { standard }: Judged,
+  wrote: string | undefined,
+) {
+  const strict = (item: Item, items: ReadonlyMap<string, Item>) =>
+    levelOf(p, item, items, standard).level === "hands-on";
+  const made = madeIn(next);
+  const there = (item: Item | undefined, items: Map<string, Item>) =>
+    !!item &&
+    begun(item) &&
+    takesPlans(item) &&
+    !taskAmong(item, items, made) &&
+    strict(item, items);
+  const began = [...after.values()].filter(
+    (item) => there(item, after) && !there(before.get(item.id), before),
+  );
+  if (!began.length) return undefined;
+  // The write may have ended a plan that waits, by starting the work. It still counts here.
+  const { plans } = marks(p);
+  const now = { ...marksIn(next), plans };
+  const wrong = began.filter((item) => goAheadIn(now, item, after).state !== "approved");
+  const named = wrong.find((item) => item.id === wrote) ?? wrong[0];
+  return named && startWords(p, before.get(named.id) ?? named, before, standard);
+}
+/**
+ * What an agent does instead of starting some work, as it is before the write: send a plan,
+ * from wherever it is, or wait for the owner's answer.
+ */
+export function startWords(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  const key = itemKeys(p).get(item.id) ?? item.id.slice(0, 8);
+  if (levelOf(p, item, items, standard).level !== "hands-on") return planWords.movedIn(key);
+  if (!takenIn(item)) return levelWords[item.suggestion === "open" ? "triage" : "restore"];
+  // Approved as it is, it is what the same write changes that ends that.
+  const why =
+    item.stage === "Done"
+      ? planWords.done(key)
+      : (notYet(p, item, goAhead(p, item, items)) ?? planWords.apart(key));
+  return item.hold ? `${why} ${planWords.held}` : why;
 }
 
 /**
@@ -301,6 +439,14 @@ export const agentWords = {
     "The owner checks everything here, so send this fix to review, and they see it in their next check.",
   handsOn:
     "The owner checks everything here, so no agent closes their work or decides on findings: send what you finish to review.",
+  planNeeded:
+    "The owner approves plans here first: send yours with decide and plan: true, and don't start until they say go ahead.",
+  planWaiting: "A plan for this waits for the owner, so nobody starts until they say go ahead.",
+  planApproved:
+    "The owner said go ahead to a plan for this. Read it with requests, claim the work and follow it, then send it to review for them to check.",
+  planTurnedDown:
+    "The owner turned down the last plan for this. Read why with requests, then send a new one with decide and plan: true.",
+  triage: "Only the owner takes in work here, so leave this until they do.",
   own: "You did or filed this yourself, so you can't close it: once it's in review, the owner or another agent does.",
   // A grant for one project has no tool that closes the owner's work.
   sendCheckpoints:
@@ -319,29 +465,49 @@ export const waitsWords = (names: string[]) =>
   names.length === 1
     ? `This waits for a review by ${names[0]}, so you can't close it before that is settled.`
     : `This waits for reviews by ${listed(names)}, so you can't close it before those are settled.`;
+/** The same for work somebody else has a live claim on. */
+export const claimedWords = (worker: Item["worker"]) => {
+  const owner = worker?.kind === "Human" && worker.name === "Owner";
+  const who = owner ? "The owner" : (worker?.name ?? "Somebody else");
+  return `${who} is working on this now, so you can't close it before they let go of it.`;
+};
+const planSays: Record<PlanState, string> = {
+  needed: agentWords.planNeeded,
+  waiting: agentWords.planWaiting,
+  approved: agentWords.planApproved,
+  "turned-down": agentWords.planTurnedDown,
+};
 /**
  * What the level of an item means for the agent that reads it (B63). It comes with the
  * item, so a connector with an older guide learns it as well. `full` is full access, the
- * only kind of grant that can close the owner's work. Undefined for an agent's task.
+ * only kind of grant that can close the owner's work, and `now` tells a live claim from one
+ * that has run out. Undefined for an agent's task.
  */
 export function levelSays(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: ReviewSetting | undefined,
-  { agent, client, full }: { agent: string; client: string; full: boolean },
+  { agent, client, full, now }: { agent: string; client: string; full: boolean; now: number },
 ) {
   const level = levelFor(p, item, items, standard);
   if (!level) return undefined;
   const open = item.stage !== "Done";
   if (open && item.hold) return agentWords.held;
+  // Before who closes it, since it can't be started yet.
+  const plan = planOn(p, item, items, standard);
+  if (plan) return planSays[plan.state];
+  if (level === "hands-on" && open && takesPlans(item) && !takenIn(item)) return agentWords.triage;
   if (open && ownersToClose(p, item)) return agentWords.owners;
-  if (open && item.found) return level === "hands-on" ? agentWords.bugHandsOn : agentWords.bug;
+  if (open && item.found && level === "hands-on") return agentWords.bugHandsOn;
+  if (closesItself(p, item, items, standard) && open) return agentWords.bug;
   if (level === "hands-on") return agentWords.handsOn;
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
   if (open && ownWork(p, item, agent, client)) return agentWords.own;
   const names = reviewsBefore(p, item, agent, client);
   if (names.length) return waitsWords(names);
+  // Another's, since work this agent has a claim on is its own.
+  if (item.lease && Date.parse(item.lease.until) > now) return claimedWords(item.worker);
   if (level === "delegated") return agentWords.delegated;
   return partDelegated(p, standard) ? agentWords.smallNote : agentWords.small;
 }

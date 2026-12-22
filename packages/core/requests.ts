@@ -4,7 +4,7 @@ import { drawsNothing, requestLimits } from "../contracts/requests";
 import type { Item, ReviewLevel } from "../contracts/work";
 import { clip } from "./index";
 import { lastPieceOf, requirementKey } from "./requirements";
-import { agentTasks, ownerOf, perProject } from "./tiers";
+import { agentMade, agentTasks, ownerOf, perProject, taskAmong } from "./tiers";
 
 /**
  * Typed requests (ADR 0044, B60), derived from the work history: a `raise` on
@@ -276,6 +276,13 @@ export function deliveredNow(p: Project, id: string, until = Number.POSITIVE_INF
 
 /** The concerns the latest review of an item reported, and those of agent tasks under it. */
 type Reported = { review: Concern[]; tasks: { id: string; concerns: Concern[] }[] };
+/** The concerns each item's latest review reported, where it reported any. */
+function latestConcerns(p: Project) {
+  const latest = new Map<string, Concern[]>();
+  for (const { work: w } of p.history)
+    if (w?.type === "review") latest.set(w.item.id, w.concerns ?? []);
+  return new Map([...latest].filter(([, concerns]) => concerns.length));
+}
 /**
  * What the latest reviews reported, by item. An agent's task closes on its own
  * review and nobody else looks at it, so its concerns count for the owner's
@@ -283,12 +290,7 @@ type Reported = { review: Concern[]; tasks: { id: string; concerns: Concern[] }[
  */
 const reported = perProject((p): ReadonlyMap<string, Reported> => {
   const items = new Map<string, Item>();
-  const latest = new Map<string, Concern[]>();
-  for (const { work: w } of p.history) {
-    if (!w || !("item" in w)) continue;
-    items.set(w.item.id, w.item);
-    if (w.type === "review") latest.set(w.item.id, w.concerns ?? []);
-  }
+  for (const { work: w } of p.history) if (w && "item" in w) items.set(w.item.id, w.item);
   const out = new Map<string, Reported>();
   const of = (id: string) => {
     const one = out.get(id) ?? { review: [], tasks: [] };
@@ -296,9 +298,9 @@ const reported = perProject((p): ReadonlyMap<string, Reported> => {
     return one;
   };
   const agent = agentTasks(p);
-  for (const [id, concerns] of latest) {
+  for (const [id, concerns] of latestConcerns(p)) {
     const item = items.get(id);
-    if (!item || !concerns.length) continue;
+    if (!item) continue;
     of(id).review = concerns;
     const on = agent.has(id) ? ownerOf(item, items, agent) : item;
     if (on.id !== id) of(on.id).tasks.push({ id, concerns });
@@ -312,6 +314,48 @@ export function reportedOn(p: Project, id: string): Reported {
 export function concernsOf(p: Project, id: string): Concern[] {
   const { review, tasks } = reportedOn(p, id);
   return [...new Set([...review, ...tasks.flatMap((t) => t.concerns)])];
+}
+/**
+ * Why an agent's write may not stand, when a problem an agent reported would no longer reach
+ * the owner, or undefined (B63). A step's concern counts for the owner's work above it, while
+ * that is open and not put away. Work's own counts until the owner has answered the check it
+ * came with. It looks at the result, so putting away the work or the step is refused, and so is
+ * moving the step under work the owner is done with. A new review of either says what holds
+ * then. `wrote` is what the write reviewed, if it is one.
+ */
+export function concernLost(
+  p: Project,
+  { before, after }: Record<"before" | "after", Map<string, Item>>,
+  wrote: string | undefined,
+) {
+  const latest = latestConcerns(p);
+  if (!latest.size) return undefined;
+  const made = agentMade(p);
+  /** The owner's work each concern counts for, unless they are done with it. */
+  const carriers = (items: Map<string, Item>) => {
+    const steps = [...items.values()].filter((i) => taskAmong(i, items, made));
+    const tasks = new Set(steps.map((i) => i.id));
+    return (id: string) => {
+      const item = items.get(id);
+      const on = item && ownerOf(item, items, tasks);
+      return on && on.stage !== "Done" && on.suggestion !== "dismissed" ? on : undefined;
+    };
+  };
+  const [was, is] = [carriers(before), carriers(after)];
+  /** Whether the owner has answered a check since the last review of some work. */
+  const answered = (id: string) => {
+    const asked = [...requests(p).values()].filter((r) => r.on === id && isCheck(r));
+    const from =
+      asked.filter((r) => r.via === "review").at(-1)?.revision ?? Number.POSITIVE_INFINITY;
+    return asked.some((r) => r.revision >= from && r.resolution?.by.actor === "Owner");
+  };
+  for (const [id, concerns] of latest) {
+    if (id === wrote) continue;
+    const on = was(id);
+    if (!on || is(id) || (on.id === id && answered(id))) continue;
+    return { on, step: on.id === id ? undefined : id, concerns };
+  }
+  return undefined;
 }
 const concernWords: Record<Concern, string> = {
   "failed-tests": "failed tests",

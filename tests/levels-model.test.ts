@@ -4,10 +4,11 @@ import type { Requirement } from "../packages/contracts/requirements";
 import type { Item, ReviewSetting, WorkInput } from "../packages/contracts/work";
 import { foundBugs } from "../packages/core/checks";
 import { fieldsOf } from "../packages/core/control";
-import { agentWords, levelOf, levelSays, owed } from "../packages/core/levels";
+import { agentWords, levelOf, levelSays, owed, planOn } from "../packages/core/levels";
+import { isPlan, planAsk } from "../packages/core/plans";
 import { openOn, type Request, requests, spotOn } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
-import { type As, bench, owner, refusal } from "./fixtures/requirements";
+import { type As, bench, now, owner, refusal } from "./fixtures/requirements";
 
 /*
  * Random writes by agents and the owner under every level, from fixed seeds, on
@@ -31,6 +32,12 @@ function dice(seed: number) {
   return { chance, pick };
 }
 
+type Plan = {
+  id: string;
+  on: string;
+  changed: Set<string>;
+  said?: { go: boolean; order: number };
+};
 /** Strictest first, so that a higher place is a looser one. */
 const strict = ["hands-on", "checkpoints", "delegated"] as const;
 /** What the history says, read from the start: each item, whose it is and how much the owner checks it. */
@@ -49,12 +56,46 @@ function told(p: Project, standard: ReviewSetting | undefined) {
   /** The spot check open on an item, and what the owner is still owed on it. */
   const spots = new Map<string, string>();
   const due = new Map<string, "look" | "again">();
+  /**
+   * Every plan as sent, with what the owner said of it, in the order they did, and what isn't as
+   * they had read it any more: what an agent filed, reworded or moved since, and what anybody
+   * finished or put away.
+   */
+  const plans: Plan[] = [];
+  let answers = 0;
+  /** Bugs a check filed that are still as the owner asked for them. */
+  const asked = new Set<string>();
+  /** Work whose last review reported a problem, and whether the owner has answered its check. */
+  const reported = new Map<string, "new" | "known">();
   for (const { work: w, actor, agent } of p.history) {
     if (w?.type === "level") set.set(w.capability ?? "project", w.level);
     else if (w?.type === "requirement") needs.set(w.requirement.id, w.requirement);
     if (!w || !("item" in w)) continue;
     const { item } = w;
-    const was = items.get(item.id)?.stage;
+    const had = items.get(item.id);
+    const was = had?.stage;
+    const reads = (i?: Item) => JSON.stringify([i?.title, i?.description, i?.parent]);
+    if (item.found && !had) asked.add(item.id);
+    else if (
+      ["Done"].includes(item.stage) ||
+      item.suggestion === "dismissed" ||
+      (actor === "Agent" && reads(had) !== reads(item))
+    ) {
+      asked.delete(item.id);
+      for (const plan of plans) plan.changed.add(item.id);
+    }
+    for (const { id, outcome, choice } of w.resolve ?? []) {
+      const plan = plans.find((one) => one.id === id);
+      if (plan && outcome === "answered") plan.said = { go: choice === 0, order: ++answers };
+      else if (plan) plans.splice(plans.indexOf(plan), 1);
+      else if (actor === "Owner" && outcome !== "ended" && reported.has(item.id))
+        reported.set(item.id, "known");
+    }
+    if (w.raise?.decide?.plan) plans.push({ id: w.raise.id, on: item.id, changed: new Set() });
+    if (w.type === "review") {
+      if (w.concerns?.length) reported.set(item.id, "new");
+      else reported.delete(item.id);
+    }
     const failed = about.get(item.found ?? "");
     if (failed && !items.has(item.id))
       foundIn.set(failed, [...(foundIn.get(failed) ?? []), item.id]);
@@ -94,6 +135,44 @@ function told(p: Project, standard: ReviewSetting | undefined) {
     if (said) return strict.indexOf(said as (typeof strict)[number]);
     return item ? level(item.parent, hops + 1) : strict.indexOf(standard?.level ?? "checkpoints");
   };
+  /** The owner's work a step is for: the nearest above it that is no step itself. */
+  const above = (i: Item) => {
+    let at: Item | undefined = i;
+    for (let hops = 0; at && step(at) && hops <= items.size; hops++)
+      at = at.parent ? items.get(at.parent) : undefined;
+    return at;
+  };
+  /** Whether the owner's work is still in front of them: neither finished nor put away. */
+  const live = (i: Item | undefined) => !!i && i.stage !== "Done" && i.suggestion !== "dismissed";
+  /**
+   * What the owner has said to starting some work: of the plans on it and on what it is a part of,
+   * up to the issue, the ones about the work as it still is.
+   */
+  const goAhead = (id: string) => {
+    if (asked.has(id)) return "asked";
+    const path = [id];
+    for (let at = items.get(id); at?.kind === "Subtask" && at.parent; at = items.get(at.parent)) {
+      if (!working(at.parent) || path.includes(at.parent)) break;
+      path.push(at.parent);
+    }
+    const ours = plans.filter((plan) => path.includes(plan.on));
+    const stands = (plan: Plan) =>
+      !path.slice(0, path.indexOf(plan.on) + 1).some((one) => plan.changed.has(one));
+    if (ours.some((plan) => !plan.said && stands(plan))) return "waiting";
+    const [last] = ours
+      .filter((plan) => plan.said)
+      .sort((a, b) => (b.said?.order ?? 0) - (a.said?.order ?? 0));
+    if (!last) return "needed";
+    if (!last.said?.go) return "turned-down";
+    return stands(last) ? "approved" : "needed";
+  };
+  /** Whether an item is work of the owner's that has begun where they approve a plan for it first. */
+  const begun = (id: string) => {
+    const i = items.get(id);
+    return (
+      !!i && ["Doing", "Review"].includes(i.stage) && working(id) && !step(i) && level(id) === 0
+    );
+  };
   const all = [...items.values()];
   const said = [set.get("project") ?? standard?.level, ...all.map((i) => set.get(i.id))];
   const serving = (need: string) =>
@@ -113,13 +192,26 @@ function told(p: Project, standard: ReviewSetting | undefined) {
     /** Whether any part of the project is left to agents. */
     left: said.includes("delegated"),
     working,
-    /** The owner's work a step is for: the nearest above it that is no step itself. */
-    above: (i: Item) => {
-      let at: Item | undefined = i;
-      for (let hops = 0; at && step(at) && hops <= items.size; hops++)
-        at = at.parent ? items.get(at.parent) : undefined;
-      return at;
+    above,
+    goAhead,
+    begun,
+    plans,
+    /** What `inspect` is to say of the plan for an item, or nothing where none is needed. */
+    plan: (id: string) => {
+      const i = items.get(id);
+      if (i?.stage !== "To do" || !working(id) || step(i) || level(id) > 0) return undefined;
+      if (i.suggestion === "open" || i.suggestion === "dismissed") return undefined;
+      const said = goAhead(id);
+      return said === "asked" ? undefined : said;
     },
+    /** The items a reported problem reaches the owner by, by what reported it. */
+    carried: new Map(
+      [...reported].flatMap(([id, state]) => {
+        const i = items.get(id);
+        const on = i && above(i);
+        return on && live(on) && (on.id !== id || state === "new") ? [[id, on.id]] : [];
+      }),
+    ),
     /** The work a bug was found in. */
     failed: (bug: Item) => about.get(bug.found ?? ""),
     /** The names of whoever did an item's work. */
@@ -154,7 +246,7 @@ function told(p: Project, standard: ReviewSetting | undefined) {
 }
 
 /** So many runs of so many seeds each, short enough to stay well within a test's time. */
-const runs = 20;
+const runs = 25;
 const seeds = 4;
 /** How much an owner tends to check: this and that, little, or most of it. */
 const moods = ["any", "easy", "keen"] as const;
@@ -165,6 +257,14 @@ const usualLevels = {
   keen: ["hands-on", "hands-on", "hands-on", "hands-on", "checkpoints", null],
 } as const;
 const steps = 120;
+/** An agent's plan for some work, as Hub asks it. */
+const plan = (id: string) => ({
+  type: "ask",
+  id,
+  kind: "decide",
+  decide: planAsk("Do the work", "As it says."),
+});
+const planFor = (p: Project, id: string) => openOn(p, id).find(isPlan)?.id;
 const agents: As[] = [
   { client: "g/one", agent: "Builder" },
   { client: "c/one", agent: "Coordinator" },
@@ -194,7 +294,10 @@ function anyWrite(
   const left = items.filter((i) => i.stage === "Done" && fixes.some((f) => f.parent === i.id));
   // Or what waits in the owner's triage, or was put away.
   const aside = items.filter((i) => i.suggestion === "open" || i.suggestion === "dismissed");
+  // Or work with a plan for the owner to answer.
+  const asks = open.filter((i) => planFor(p, i.id));
   const lists = [
+    asks,
     looks,
     again,
     left,
@@ -211,7 +314,8 @@ function anyWrite(
   const now = fieldsOf(item);
   const holder = agents.find((a) => a.client === item.lease?.client);
   const spot = spotOn(p, id)?.id;
-  const request = spot ?? pick(openOn(p, id))?.id;
+  const planned = planFor(p, id);
+  const request = spot ?? planned ?? pick(openOn(p, id))?.id;
   const stage = pick(["To do", "Doing", "Review", "Done"] as const);
   const said = pick([{}, { note: "Tried it" }, { note: "Tried it" }, { note: "\u200b" }]);
   const named = request && chance(0.5) ? { request } : {};
@@ -252,43 +356,64 @@ function anyWrite(
     { type: "dismiss", id },
     { type: "answer", id, request: request ?? id, outcome: "approved" },
     { type: "ownerCheck", id, on: !item.ownerCheck },
+    plan(id),
+    { type: "edit", id, fields: { ...now, title: `${item.title}, again` } },
+    { type: "answer", id, request: request ?? id, outcome: "answered", choice: pick([0, 1]) },
   ];
+  const go = { type: "answer", id, request: planned, outcome: "answered", choice: 0 };
+  const no = { ...go, choice: 1, note: "Not that way" };
   // What usually comes next: agents claim, deliver and close each other's work, or move it
   // about, and the owner fails checks and changes how much they check.
   const bug = { id: crypto.randomUUID(), title: "Bug" };
-  const usual: object[] = spot
-    ? [
-        // The owner looks at it or takes the work back, and agents try to be rid of it.
-        { type: "close", id, note: "Tried it", request },
-        { type: "return", id, note: "No", request, ...(chance(0.7) ? { bug } : {}) },
-        { type: "answer", id, request, outcome: "approved" },
-        { type: "edit", id, fields: { ...now, stage: pick(["To do", "Doing", "Review"]) } },
-        { type: "dismiss", id },
-      ]
-    : agent && aside.includes(item) && chance(0.5)
-      ? [
-          { type: "accept", id },
-          { type: "dismiss", id },
+  const strictly = levelOf(p, item, workspace(p).items, b.state.standard).level === "hands-on";
+  const usual: object[] = planned
+    ? // The owner answers it or starts the work, and agents try to start or change it.
+      agent
+      ? [actions[0] as object, plan(id), { ...go }, ...moves, actions.at(-2) as object]
+      : [
+          go,
+          go,
+          go,
+          no,
+          no,
+          { ...go, choice: undefined, outcome: "dismissed" },
+          ...moves.slice(0, 1),
         ]
-      : left.includes(item)
-        ? [{ type: "edit", id, fields: { ...now, stage: "Doing" } }]
-        : item.found && !agent && chance(0.6)
-          ? [{ type: "edit", id, fields: { ...now, parent: pick(epics).id } }]
-          : agent
-            ? item.stage === "Review"
-              ? [{ type: "close", id, note: "Tried it" }, actions[2] as object]
-              : item.stage === "To do" && owed(p, id) && chance(0.3)
-                ? [{ type: "dismiss", id }]
-                : chance(0.25)
-                  ? moves
-                  : [actions[item.lease ? 1 : 0] as object]
-            : [
-                ...(chance(0.5) ? [{ type: "level", level, ...area }] : []),
-                ...(request && item.stage === "Review"
-                  ? [{ type: "return", id, note: "No", request, bug }]
-                  : []),
-                { type: "close", id, ...(request ? { request } : {}) },
-              ];
+    : agent && strictly && item.stage === "To do" && chance(0.4)
+      ? [plan(id)]
+      : spot
+        ? [
+            // The owner looks at it or takes the work back, and agents try to be rid of it.
+            { type: "close", id, note: "Tried it", request },
+            { type: "return", id, note: "No", request, ...(chance(0.7) ? { bug } : {}) },
+            { type: "answer", id, request, outcome: "approved" },
+            { type: "edit", id, fields: { ...now, stage: pick(["To do", "Doing", "Review"]) } },
+            { type: "dismiss", id },
+          ]
+        : agent && aside.includes(item) && chance(0.5)
+          ? [
+              { type: "accept", id },
+              { type: "dismiss", id },
+            ]
+          : left.includes(item)
+            ? [{ type: "edit", id, fields: { ...now, stage: "Doing" } }]
+            : item.found && !agent && chance(0.6)
+              ? [{ type: "edit", id, fields: { ...now, parent: pick(epics).id } }]
+              : agent
+                ? item.stage === "Review"
+                  ? [{ type: "close", id, note: "Tried it" }, actions[2] as object]
+                  : item.stage === "To do" && owed(p, id) && chance(0.3)
+                    ? [{ type: "dismiss", id }]
+                    : chance(0.25)
+                      ? moves
+                      : [actions[item.lease ? 1 : 0] as object]
+                : [
+                    ...(chance(0.5) ? [{ type: "level", level, ...area }] : []),
+                    ...(request && item.stage === "Review"
+                      ? [{ type: "return", id, note: "No", request, bug }]
+                      : []),
+                    { type: "close", id, ...(request ? { request } : {}) },
+                  ];
   const doing = chance(spot || left.includes(item) ? 0.8 : 0.6);
   // Work somebody holds goes on mostly by them.
   const write = holder && agent && doing && chance(0.7) ? holder : by;
@@ -332,6 +457,70 @@ function follow(
       const request = spotOn(b.state.p, on)?.id ?? openOn(b.state.p, on)[0]?.id ?? on;
       return { action: { id: on, request, ...action } as WorkInput, by: as };
     };
+  /** An agent sends a plan for some work, and the owner says go ahead, or not. */
+  const sends = (work: string, as = one) => write(as, plan(work));
+  const say =
+    (work: string, more: object = { choice: 0 }) =>
+    () => ({
+      action: {
+        type: "answer",
+        id: work,
+        request: planFor(b.state.p, work) ?? work,
+        outcome: "answered",
+        ...more,
+      } as WorkInput,
+      by: owner,
+    });
+  const not = { choice: 1, note: "Not that way" };
+  const goes = (work: string, as = one) => [sends(work, as), say(work)];
+  const words =
+    (as: As, on: string = id) =>
+    () => ({
+      action: { type: "edit", id: on, fields: { ...stands(on), title: "Reworded" } } as WorkInput,
+      by: as,
+    });
+  /** The last item somebody made, and the last plan somebody sent, by then. */
+  const last = <T>(find: (w: NonNullable<Project["history"][number]["work"]>) => T | undefined) =>
+    b.state.p.history.flatMap(({ work: w }) => (w && find(w)) ?? []).at(-1);
+  const newest = () => last((w) => (w.type === "create" ? w.item.id : undefined)) ?? id;
+  const put = (as: As, to: string | undefined, on = id) => ({
+    action: { type: "edit", id: on, fields: { ...stands(on), parent: to } } as WorkInput,
+    by: as,
+  });
+  if (action.type === "ask" && action.decide?.plan && by.agent) {
+    const late = () => {
+      const request = last((w) => ("raise" in w && w.raise?.decide?.plan ? w.raise.id : undefined));
+      const yes = { type: "answer", id, request, outcome: "answered", choice: 0 };
+      return { action: yes as WorkInput, by: owner };
+    };
+    const part = { type: "create", fields: { kind: "Subtask", title: "Part", parent: id } };
+    const start = (as: As, on: () => string) => () => {
+      const worker = { kind: "Agent", name: as.agent ?? "" } as const;
+      return { action: { type: "claim", id: on(), worker } as WorkInput, by: as };
+    };
+    const reword = (as: As, on: () => string) => () => words(as, on())();
+    return pick([
+      // Approved, and taken up by whoever.
+      [say(id), ...send(id, other)],
+      [say(id), ...send(id)],
+      [say(id), ...send(id)],
+      // Turned down, so another one is needed, which may be another agent's.
+      [say(id, not), ...send(id).slice(0, 1), ...goes(id, other), ...send(id)],
+      // Approved, and then not the same work any more, or the same again once it was put back.
+      [say(id), words(other), ...send(id).slice(0, 1), ...goes(id), ...send(id)],
+      [say(id), stage(owner, "Done"), stage(one, "To do"), ...send(id).slice(0, 1)],
+      [say(id), ...send(id).slice(0, 1), stage(one, "To do"), ...send(id, other)],
+      // What the owner adds under it is covered, until an agent changes that.
+      [say(id), write(owner, part), start(one, newest)],
+      [say(id), write(owner, part), reword(other, newest), start(one, newest)],
+      // Nobody waits for the owner's answer once they are done with the work, and a late one is
+      // refused.
+      [stage(owner, pick(["Doing", "Done"])), late, ...send(id)],
+      [write(owner, { type: "dismiss", id }), late],
+      [words(other), late, ...send(id).slice(0, 1)],
+      [...send(id, other).slice(0, 1), say(id, { outcome: "dismissed" }), ...goes(id)],
+    ]);
+  }
   if (action.type === "return" && action.bug) {
     const bug = action.bug.id;
     // Where the owner checks everything, if there is such a place.
@@ -349,7 +538,13 @@ function follow(
     });
     const moved = [move, ...send(bug)];
     const onBug = crypto.randomUUID();
-    const accepted = [...send(id, other), answer({ type: "close" }), stage(other, "Doing")];
+    // Done work starts again with a plan where the owner checks everything.
+    const strictly = level(id) === 0;
+    const reopen = (work: string) =>
+      strictly
+        ? [stage(other, "To do", work), ...goes(work, other), stage(other, "Doing", work)]
+        : [stage(other, "Doing", work)];
+    const accepted = [...send(id, other), answer({ type: "close" }), ...reopen(id)];
     // Its own check fails too, so the owner is owed a look at it.
     const twice = [
       ...send(bug, one, { concerns: ["security"] }),
@@ -381,7 +576,7 @@ function follow(
       ...(chance(0.7) ? [...send(onBug), ...send(bug)] : [...send(bug), ...send(onBug)]),
       ...send(id, other),
     ];
-    const reopened = [...send(bug), stage(other, "Doing", bug), ...send(bug), ...send(id, other)];
+    const reopened = [...send(bug), ...reopen(bug), ...send(bug), ...send(id, other)];
     return pick([
       [...accepted, ...send(bug)],
       [...send(bug), ...send(id, other)],
@@ -406,23 +601,56 @@ function follow(
   }
   // A step reports a concern, often once the owner is done with the work above it.
   if (made && by.agent && chance(0.3)) {
-    const { step, above } = told(b.state.p, b.state.standard);
+    const { items, step, above } = told(b.state.p, b.state.standard);
     const over = above(made)?.id;
     if (!step(made) || !over) return [];
+    const others = [...items.values()]
+      .filter((i) => i.kind === "Issue" && i.id !== over)
+      .map((i) => i.id);
     const report = send(id, one, { concerns: ["security"] });
-    return chance(0.5) ? [stage(owner, "Done", over), ...report] : report;
+    // Or then tries to be rid of what the owner would see it on.
+    const rid = pick([
+      [stage(other, "To do", over), write(other, { type: "dismiss", id: over })],
+      [stage(owner, "To do", over), write(other, { type: "dismiss", id: over })],
+      [stage(one, "To do"), write(one, { type: "dismiss", id })],
+      [stage(owner, "Done", pick(others)), () => put(one, others[0])],
+    ]);
+    return pick([[stage(owner, "Done", over), ...report], report, [...report, ...rid]]);
   }
-  if (action.type === "claim" && by.agent && chance(0.1)) return [stage(by, "Review")];
+  if (action.type === "claim" && by.agent && chance(0.15)) return [stage(by, "Review")];
+  // Begun where the owner checks less, by whatever way, and then taken to where they approve plans.
+  if (action.type === "claim" && by.agent && chance(0.3)) {
+    const { items, level } = told(b.state.p, b.state.standard);
+    const there = [...items.values()].filter((i) => i.kind === "Epic" && level(i.id) === 0);
+    const [into] = there;
+    const from = items.get(id)?.parent;
+    if (level(id) > 0 && into)
+      return pick([
+        [() => put(by, into.id)],
+        [stage(by, "Review"), () => put(by, into.id)],
+        [stage(by, "Review"), () => put(by, into.id, from ?? id)],
+        [stage(by, "To do"), () => put(by, into.id), ...send(id).slice(0, 1)],
+      ]);
+  }
   // Work the owner sends back over its own concern is told by what comes next.
   if (action.type === "review" && by.agent && action.concerns?.length)
     return [answer({ type: "return", note: "No" })];
-  if (action.type === "review" && by.agent) return chance(0.5) ? [close(other)] : [];
+  const bug = { id: crypto.randomUUID(), title: "Bug" };
+  if (action.type === "review" && by.agent) {
+    // Only the owner says anything of work in Hands-on.
+    const back = answer({ type: "return", note: "No", bug });
+    const { level } = told(b.state.p, b.state.standard);
+    if (level(id) === 0) return chance(0.6) ? [back] : [];
+    return pick([[close(other)], [close(other)], [back], [], []]);
+  }
   if (action.type === "close" && spotOn(b.state.p, id)) {
     const settle = answer({ type: pick(["close", "return"]), note: "Tried it" }, other);
     const chain = pick([
       [answer({ type: "close" })],
-      [answer({ type: "return", note: "No", bug: { id: crypto.randomUUID(), title: "Bug" } })],
-      [stage(pick([owner, owner, one]), "Doing"), ...send(id), close(other)],
+      [answer({ type: "return", note: "No", bug })],
+      [answer({ type: "return", note: "No", bug })],
+      [stage(owner, "Doing"), ...send(id), close(other)],
+      [stage(pick([owner, one]), "Doing"), ...send(id), close(other)],
       [stage(one, "To do"), write(other, { type: "dismiss", id }), ...send(id), close(other)],
     ]);
     return chance(0.5) ? [settle, ...chain] : chain;
@@ -437,7 +665,10 @@ const seen = { agent: 0, owner: 0, stricter: 0, defaults: 0, concerns: 0 };
  * Among those, held work, work under another agent's Review, and work sent back over its own
  * concern that somebody then closed after a clean review.
  */
-const heard = { offers: 0, refuses: 0, held: 0, waits: 0, back: 0 };
+const heard = { offers: 0, refuses: 0, held: 0, waits: 0, back: 0, busy: 0, fixed: 0, plans: 0 };
+/** How work of the owner's began in Hands-on, and what became of the plans for it. */
+const starts = { approved: 0, asked: 0, owner: 0 };
+const plans = { yes: 0, no: 0, dismissed: 0, moved: 0, closed: 0, superseded: 0, late: 0 };
 /** Fixes that closed themselves in Hands-on: how many the next check listed, and what became of the rest. */
 const fixes = { listed: 0, reopened: 0, accepted: 0, looser: 0 };
 /** The bugs that only this rule kept from closing by themselves in Hands-on, by why. */
@@ -459,6 +690,9 @@ const bugs = [0, 0, 0];
 /** Why agents' writes were refused, with every item called one. */
 const refusals: string[] = [];
 let ran = 0;
+/** The start of every refusal for want of a plan. */
+const planWords =
+  /^(The owner approves plans|A plan for PS-\d+ waits|The owner turned down|The owner said go ahead for|The owner's go-ahead for|PS-\d+ is Done, and the owner approves)/;
 /** As `expect(...).toBe`, without its cost for each of the many that hold. */
 const same = (got: unknown, wanted: unknown, where: () => string) => {
   if (got !== wanted) expect(got, where()).toBe(wanted);
@@ -508,14 +742,41 @@ function hears(
   const item = look();
   const { items } = workspace(p);
   const { client, agent = "" } = reader;
-  const says = levelSays(p, item, items, standard, { agent, client, full: true });
+  const says = levelSays(p, item, items, standard, {
+    agent,
+    client,
+    full: true,
+    now: now.getTime(),
+  });
   const small = [agentWords.small, agentWords.smallNote].some((w) => w === says);
   const offers = small || says === agentWords.delegated;
   const waits = !!says?.startsWith("This waits for");
   const sent = item.stage === "Review";
+  const at0 = () => `${where()}, ${agent} on ${id} hears: ${says}`;
   // Whoever has it is done with it, or nobody else could write to it. `inspect` says who that is.
   const has = item.lease && (agents.find((a) => a.client === item.lease?.client) ?? owner);
-  const stuck = !sent ? deliver() : has && attempt({ type: "release", id, note: "Done" }, has);
+  // Somebody else's live claim is named, and a close comes up against nothing else.
+  const busy = / is working on this now, so /.test(says ?? "");
+  if (busy) expect(says?.startsWith(`${item.worker?.name} is`), at0()).toBe(true);
+  if (busy && sent)
+    same(attempt({ type: "close", id, note: "Tests pass" }, reader), "claimed", at0);
+  const stuck = !sent
+    ? deliver()
+    : busy && has
+      ? attempt({ type: "release", id, note: "Done" }, has)
+      : undefined;
+  // Said to close with its review, a bug does with a clean one.
+  const fixed = !sent && !stuck && look().stage === "Done";
+  if (says === agentWords.bug && !stuck) same(fixed, true, at0);
+  if (fixed)
+    expect([agentWords.bug, agentWords.bugHandsOn, agentWords.planApproved], at0()).toContain(says);
+  // What it is told of a plan is what comes of a claim.
+  const plans = [agentWords.planNeeded, agentWords.planWaiting, agentWords.planTurnedDown];
+  const barred = planWords.exec(stuck ?? "")?.[0];
+  if (!item.hold && item.stage === "To do") {
+    if (plans.some((words) => words === says)) expect(barred, at0()).toBeDefined();
+    else same(barred, undefined, at0);
+  }
   const own = openOn(b.state.p, id).find((r) => r.kind === "review" && r.for?.name === agent);
   const request = own ? { request: own.id } : {};
   const why =
@@ -526,11 +787,10 @@ function hears(
   const at = () => `${where()}, ${agent} on ${id} hears: ${says} It got: ${why ?? "closed"}`;
   same(says === agentWords.held, !!item.hold, at);
   if (item.hold || waits) expect(why, at()).toBeDefined();
-  // Its own work it may close after all once another agent has worked on it, and a bug is
-  // closed by its fix's own review, unless that is for the owner.
+  // Its own work it may close after all once another agent has worked on it, and what somebody
+  // else had once they let go of it.
   const later = !sent && says === agentWords.own;
-  const fixed = item.found && says !== agentWords.owners;
-  if (!why) expect(offers || later || fixed, at()).toBe(true);
+  if (!why) expect(offers || later || busy || fixed, at()).toBe(true);
   else if (!stuck) same(offers, false, at);
   // Whose review it waits for is what the refused close says as well.
   const names = /^(?:A review|Reviews) by (.+) (?:is|are) still open\.$/.exec(why ?? "")?.[1];
@@ -538,6 +798,9 @@ function hears(
   heard[offers ? "offers" : "refuses"]++;
   heard.held += Number(!!item.hold);
   heard.waits += Number(waits);
+  heard.busy += Number(busy);
+  heard.fixed += Number(fixed);
+  heard.plans += Number(!!barred);
   // Sent back with a concern of its own, it is closed after a clean review all the same.
   const reviews = p.history.flatMap(({ work: w }) =>
     w?.type === "review" && w.item.id === id ? [w] : [],
@@ -595,6 +858,15 @@ test.each(each)(
           expect(refusal(() => b.act(action, by)).why ?? reason ?? "conflict", where).toBe(why);
           expect(b.state.p, where).toBe(before);
           if (by.agent) refusals.push(why.replace(/PS-[0-9]+/, "one"));
+          if (action.type === "answer" && !by.agent && action.choice !== undefined)
+            plans.late += Number(!was.plans.some((one) => one.id === action.request && !one.said));
+          // A claim is refused for want of a plan only where the owner hasn't approved one.
+          if (action.type === "claim" && planWords.test(why)) {
+            const said = was.plan(action.id);
+            expect(said, where).toMatch(/needed|waiting|turned-down/);
+            expect(/^A plan for/.test(why), where).toBe(said === "waiting");
+            expect(/turned down/.test(why), where).toBe(said === "turned-down");
+          }
           continue;
         }
         const after = b.state.p;
@@ -690,8 +962,53 @@ test.each(each)(
           b.state.p = after;
           if (heeds.offers) expect(heeds.says !== agentWords.small, where).toBe(now.left);
         }
+        for (const { work: w } of after.history.slice(before.history.length)) {
+          if (!w) continue;
+          // The owner's answer to a plan writes no document, and nobody else gives one.
+          const settles = "resolve" in w ? (w.resolve ?? []) : [];
+          for (const { id, outcome, why, choice } of settles) {
+            if (!requests(after).get(id)?.raise.decide?.plan) continue;
+            if (outcome === "ended") {
+              expect(["moved", "closed", "superseded"], where).toContain(why);
+              plans[why as "moved"]++;
+              continue;
+            }
+            expect([by.agent, after.history.length - before.history.length], where).toEqual([
+              undefined,
+              1,
+            ]);
+            plans[outcome === "dismissed" ? "dismissed" : choice === 0 ? "yes" : "no"]++;
+          }
+        }
+        // One at a time waits on an item, and only while there is something left to approve.
+        const open1 = now.plans.filter((one) => !one.said);
+        expect(new Set(open1.map((one) => one.on)).size, where).toBe(open1.length);
+        for (const one of open1) {
+          const item = now.items.get(one.on);
+          expect([item?.stage, item?.suggestion === "dismissed"], where).toEqual(["To do", false]);
+          expect(one.changed.has(one.on), where).toBe(false);
+        }
+        for (const id of now.items.keys()) {
+          if (!now.begun(id) || was.begun(id)) continue;
+          if (!by.agent) {
+            starts.owner++;
+            continue;
+          }
+          // Whatever the write: no agent leaves work of the owner's begun in Hands-on that wasn't,
+          // unless they had said go ahead for it as it still is, or asked for the fix themselves.
+          const [had, has] = [was.goAhead(id), now.goAhead(id)];
+          expect(["approved", "asked"], `${where}, ${id} was ${had}`).toContain(had);
+          expect(has, `${where}, ${id}`).toBe(had);
+          starts[had as "approved"]++;
+        }
         if (by.agent) {
           seen.agent++;
+          // Nor does it lose a problem somebody reported: that still reaches the owner by some
+          // open work of theirs, unless the write is what reports on it anew.
+          for (const [id, on] of was.carried) {
+            const again = action.type === "review" && action.id === id;
+            if (!again) expect(now.carried.has(id), `${where}, ${id} on ${on}`).toBe(true);
+          }
           for (const { work: w } of after.history.slice(before.history.length)) {
             // Only the owner sets a level.
             expect(w?.type, where).not.toBe("level");
@@ -772,6 +1089,7 @@ test.each(each)(
             same(levelOf(p, item, items, b.state.standard).level, strict[now.level(id)], at);
             same(spotOn(p, id)?.id, now.spots.get(id), at);
             same(owed(p, id), now.due.get(id), at);
+            same(planOn(p, item, items, b.state.standard)?.state, now.plan(id), at);
             if (now.spots.has(id)) same(item.stage, "Done", at);
           }
       }
@@ -790,10 +1108,16 @@ test("the writes above came to what they are here to try, and not only to refusa
   for (const [what, times] of Object.entries({ ...looks, sent: 1 }))
     expect(spots[what as keyof typeof spots], what).toBeGreaterThanOrEqual(times);
   expect(Math.min(heard.offers, heard.refuses)).toBeGreaterThanOrEqual(400);
-  for (const [what, times] of Object.entries({ held: 100, waits: 40, back: 4 }))
+  const told = { held: 100, waits: 40, back: 4, busy: 60, fixed: 8, plans: 50 };
+  for (const [what, times] of Object.entries(told))
     expect(heard[what as keyof typeof heard], what).toBeGreaterThanOrEqual(times);
   for (const [why, times] of Object.entries({ accepted: 3, looser: 3, itself: 3, asked: 3 }))
     expect(sent[why as keyof typeof sent], why).toBeGreaterThanOrEqual(times);
+  for (const [how, times] of Object.entries({ approved: 40, asked: 40, owner: 30 }))
+    expect(starts[how as keyof typeof starts], how).toBeGreaterThanOrEqual(times);
+  const ends = { yes: 40, no: 3, dismissed: 3, moved: 4, closed: 6, superseded: 6, late: 30 };
+  for (const [how, times] of Object.entries(ends))
+    expect(plans[how as keyof typeof plans], how).toBeGreaterThanOrEqual(times);
   expect(closed[0]).toBe(0);
   for (const [i, times] of [0, 30, 20].entries())
     expect(closed[i], `closed ${strict[i]}`).toBeGreaterThanOrEqual(times);
@@ -814,6 +1138,15 @@ test("the writes above came to what they are here to try, and not only to refusa
     "Hub picked this work for the owner to look at": 3,
     "Moved to Review by hand, this would wait for the owner": 10,
     "one above this": 3,
+    "The owner approves plans here first.": 60,
+    "The owner approves plans there": 5,
+    "The owner said go ahead for one, but": 10,
+    "The owner's go-ahead for one doesn't cover": 2,
+    "A plan for one waits for the owner.": 5,
+    "The owner turned down the last plan for one.": 4,
+    "one is Done, and the owner approves plans here": 5,
+    "A step under one reported": 1,
+    "one reported": 1,
   };
   for (const [start, times] of Object.entries(words))
     expect(refusals.filter((why) => why.startsWith(start)).length, start).toBeGreaterThanOrEqual(

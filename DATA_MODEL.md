@@ -6,7 +6,9 @@ Schema 25 changes no tables. It stores how much the owner checks (B63). A `level
 
 An agent's close may raise a Verify with `spot`: a spot check, on work that is Done and waits on nobody. Only Hub sets the marker. The close entry holds it, so replay, backup and restore keep what was drawn. When it leaves the owner's list is worked out from its time, and what is still owed to the owner from the entries after it. Neither is stored.
 
-Two more fields are there so that the schema changes once, and Hub refuses a write that uses one until its step of B63 is built: `reviewer`, the agent who checks, on a delegated level or default; and `plan` on a Decide, for a plan.
+A Decide may carry `plan`: how an agent means to do some work, which the owner approves before anyone starts in Hands-on. It has Hub's own two options, and its answer no Decision document. Whether an approval still holds is worked out from the entries since the plan was sent, and never stored. A plan that has nothing left to approve ends with `superseded` (an agent changed or moved the work), `moved` (it was started) or `closed` (it was finished or put away).
+
+One more field is there so that the schema changes once, and Hub refuses a write that uses it until step 8 of B63 is built: `reviewer`, the agent who checks, on a delegated level or default.
 
 Nothing is converted. Backups need no new check. The export has the entries and the default in its JSON files, and projects.md names the levels a project has. Upgrade backs up schemas 1–24 first. To roll back: a v24 build refuses a v25 catalog, since it would skip a Hands-on level it found, so restore the pre-upgrade backup with the old build. Levels are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
 

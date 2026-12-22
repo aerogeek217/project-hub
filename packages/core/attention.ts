@@ -3,6 +3,7 @@ import type { Item } from "../contracts/work";
 import { type Check, checksOf, checkText, requestRowId, sentBy } from "./checks";
 import { holdWords, waiting } from "./focus";
 import { itemKeys } from "./keys";
+import { isPlan } from "./plans";
 import { listed, type Request, requests } from "./requests";
 import { requirementKey } from "./requirements";
 import { isTop } from "./rollup";
@@ -119,7 +120,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
           kind: "decide",
           title: question,
           requester: request.by.agent ?? null,
-          line: `${blocks ? "Blocks" : "About"} ${item.title}`,
+          line: `${isPlan(request) ? "Plan for" : blocks ? "Blocks" : "About"} ${item.title}`,
           blocks,
         });
       }
