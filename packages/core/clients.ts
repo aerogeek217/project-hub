@@ -3,6 +3,7 @@ import { envelope, type Grant, operations, release } from "../contracts/clients"
 import { hiddenText, inert } from "../contracts/requests";
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
 import { queueFor, returnedBug } from "./control";
+import { cursorAt, type FeedEvent, feedEvents, placeOf } from "./feed";
 import { agentGuide } from "./guide";
 import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
@@ -40,7 +41,16 @@ export interface Owner {
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
   all?(): unknown[];
+  /** Who has dealt with which events of a project's feed (PH-7). */
+  acknowledgements?(projectId: string): Acknowledgement[];
+  /** Records one, or gives the one this agent already has for the event. */
+  acknowledge?(
+    input: { requestId: string; projectId: string; event: number },
+    client: string,
+    agent: string,
+  ): Acknowledgement;
 }
+export type Acknowledgement = { event: number; agent: string; at: string };
 class Unresolved extends Error {}
 /**
  * Plain words for refusals an agent can't act on from the reason alone (B60).
@@ -55,6 +65,8 @@ export const refusalWords = {
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
   otherProject: "This grant is for another project.",
   fullAccess: "This needs full access.",
+  rewound:
+    "This place is not in the project's history. Its catalog was probably restored from a backup. Read again from the start, without after.",
   images: "Hub can't take images yet. Describe what to look at in words instead.",
 } as const;
 /** The plain reason for a `forbidden` or `limited` refusal, or nothing for the others (B60). */
@@ -374,6 +386,54 @@ function sessionNow(p: Project, now = new Date()) {
     },
   };
 }
+/** One event of the feed as a coordinator reads it (PH-7). Never the grant behind it. */
+function feedRow(
+  p: Project,
+  e: FeedEvent,
+  items: Map<string, Item>,
+  numbers: Map<string, number>,
+  acknowledged: Acknowledgement[],
+) {
+  const { work } = e;
+  const { id } = work.item;
+  const item = items.get(id);
+  const request = e.request ? requests(p).get(e.request) : undefined;
+  const outcome = e.type === "answer" ? request?.resolution?.outcome : undefined;
+  const { hold, blockedBy: unmet } =
+    e.kind === "blocker" && e.state === "waiting" && item
+      ? readiness(p, item, items, numbers, new Map())
+      : {};
+  return {
+    event: e.event,
+    at: e.at,
+    by: e.by,
+    ...(e.session ? { session: e.session } : {}),
+    kind: e.kind,
+    type: e.type,
+    id,
+    key: formatKey(p.key, numbers.get(id), id),
+    title: item?.title ?? work.item.title,
+    // As the entry left it. What the work is now is in list and inspect.
+    stage: work.item.stage,
+    ...(e.kind === "review" && work.item.candidate ? { candidate: work.item.candidate } : {}),
+    to: e.to,
+    ...(request ? { request: requestRef(request) } : {}),
+    ...(request?.raise.decide ? { question: request.raise.decide.question } : {}),
+    ...(work.raise?.blocks ? { blocks: true } : {}),
+    ...(outcome ? { outcome } : {}),
+    ...(work.concerns ? { concerns: work.concerns } : {}),
+    ...(work.unchecked ? { unchecked: true } : {}),
+    ...(work.note ? brief(work.note) : {}),
+    ...(hold ? { hold } : {}),
+    ...(unmet ? { blockedBy: unmet } : {}),
+    state: e.state,
+    ...(e.settled ? { settled: e.settled } : {}),
+    ...(acknowledged.length
+      ? { acknowledged: acknowledged.map(({ agent, at }) => ({ by: agent, at })) }
+      : {}),
+  };
+}
+const feedPage = 25;
 const requestPage = 25;
 /** History after a revision, one line per change, for the full-access `project` read (B51). */
 export function historySince(p: Project, since: number, limit = 50) {
@@ -725,6 +785,67 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         open: open.length,
         requests: rows,
         next: offset + rows.length < ordered.length ? offset + rows.length : null,
+      };
+    }
+    if (operation === "feed") {
+      // Read like inspect: a work grant in its own project, or full access (PH-7).
+      if (!grant.write) return noRead();
+      const { after = 0, waiting, mine, progress } = operations.feed.parse(payload);
+      const p = db.get(projectId);
+      if (!p) return fail("unavailable");
+      const from = placeOf(p, after);
+      if (from === undefined)
+        return {
+          ...fail("conflict", refusalWords.rewound),
+          cause: "rewound",
+          revision: p.revision,
+        };
+      const dealt = new Map<number, Acknowledgement[]>();
+      for (const a of db.acknowledgements?.(projectId) ?? [])
+        dealt.set(a.event, [...(dealt.get(a.event) ?? []), a]);
+      const by = (e: FeedEvent) => dealt.get(e.event) ?? [];
+      const found = feedEvents(p).filter(
+        (e) =>
+          e.event > from &&
+          (progress || e.kind !== "progress") &&
+          (!mine || e.to === creator.name) &&
+          (!waiting || (e.state === "waiting" && !by(e).some((a) => a.agent === creator.name))),
+      );
+      const page = found.slice(0, feedPage);
+      const more = found.length > page.length;
+      const { items } = workspace(p);
+      const numbers = itemNumbers(p);
+      return {
+        ok: true,
+        requestId,
+        revision: p.revision,
+        title: p.title,
+        ...sessionNow(p),
+        events: page.map((e) => feedRow(p, e, items, numbers, by(e))),
+        // Everything up to here is read: the last event of a full page, else now.
+        cursor: cursorAt(p, more ? (page.at(-1)?.event ?? from) : p.revision),
+        more,
+      };
+    }
+    if (operation === "acknowledge") {
+      if (!grant.write) return readOnly();
+      const { id: ref, event } = operations.acknowledge.parse(payload);
+      const id = resolveItem(db, projectId, ref);
+      const p = db.get(projectId);
+      const e = p && feedEvents(p).find((one) => one.event === event && one.work.item.id === id);
+      if (!p || !e || !db.acknowledge) return fail("unavailable");
+      const { agent, at } = db.acknowledge({ requestId, projectId, event }, client, creator.name);
+      return {
+        ok: true,
+        requestId,
+        id,
+        key: keyOf(p, id),
+        event,
+        acknowledged: { by: agent, at },
+        // It may be over already: a newer candidate was delivered, say.
+        state: e.state,
+        ...(e.settled ? { settled: e.settled } : {}),
+        revision: p.revision,
       };
     }
     if (!grant.write) return readOnly();

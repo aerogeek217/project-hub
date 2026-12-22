@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(18);
+        expect(rows[1].result.tools).toHaveLength(20);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {
@@ -227,6 +227,38 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           type: "handoff",
           item: { lease: null, worker: { name: "Sam" } },
         });
+        // The coordinator's feed (PH-7): who the work went to, and an acknowledgement
+        // that writes no history. A cursor reads on from a new process.
+        const feed = await run(full.secret, "feed", { projectId: p.id, waiting: true });
+        expect(feed).toMatchObject({
+          ok: true,
+          events: [{ event: 5, id, kind: "handoff", to: "Sam", state: "waiting", note: "Ready" }],
+        });
+        const dealt = { projectId: p.id, id, event: 5, requestId: crypto.randomUUID() };
+        for (let i = 0; i < 2; i++)
+          expect(await run(full.secret, "acknowledge", dealt)).toMatchObject({
+            ok: true,
+            revision: 5,
+            acknowledged: { by: mode },
+          });
+        expect(await run(full.secret, "feed", { projectId: p.id, waiting: true })).toMatchObject({
+          events: [],
+        });
+        expect(await run(write.secret, "feed", { waiting: true })).toMatchObject({
+          events: [{ event: 5, acknowledged: [{ by: mode }] }],
+        });
+        expect(await run(write.secret, "feed", { after: feed.cursor })).toMatchObject({
+          events: [],
+          more: false,
+        });
+        expect(await run(read.secret, "feed", {})).toMatchObject({ reason: "forbidden" });
+        // While the owner has paused agents the feed answers, and acknowledging waits.
+        sessions.pause(true);
+        expect(await run(write.secret, "feed", {})).toMatchObject({ ok: true });
+        expect(
+          await run(write.secret, "acknowledge", { id, event: 5, requestId: crypto.randomUUID() }),
+        ).toMatchObject({ reason: "paused" });
+        sessions.pause(false);
         now += 3600000;
         expect(await run(write.secret, "list", {})).toMatchObject({ reason: "unavailable" });
       } finally {

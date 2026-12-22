@@ -110,9 +110,27 @@ export const operations = {
     id: z.uuid().optional(),
     offset: z.int().nonnegative().optional(),
   }),
+  /**
+   * What happened to the work in a project, oldest first, for an agent that
+   * coordinates others (PH-7, ADR 0053). `after` is the last reply's cursor, or
+   * a revision. `waiting` leaves only what still waits and the caller has not
+   * acknowledged, `mine` only what waits on the caller, and `progress` adds
+   * claims, notes and other routine entries. Read-only.
+   */
+  feed: z.strictObject({
+    after: z.union([z.int().nonnegative(), z.string().regex(/^\d{1,15}:\d{1,15}$/)]).optional(),
+    waiting: z.boolean().optional(),
+    mine: z.boolean().optional(),
+    progress: z.boolean().optional(),
+  }),
+  /**
+   * Record that the caller has dealt with one event on an item (PH-7). It takes
+   * no project revision and changes nothing about the work.
+   */
+  acknowledge: z.strictObject({ id: ref, event: z.int().positive() }),
 };
 /** Operations that change nothing; they stay answered while agents are paused. */
-export const reads = new Set<string>(["list", "standard", "inspect", "queue", "requests"]);
+export const reads = new Set<string>(["list", "standard", "inspect", "queue", "requests", "feed"]);
 export const envelope = z.strictObject({
   schemaVersion: z.literal(1),
   requestId: id,
@@ -172,7 +190,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 7;
+export const toolsLevel = 8;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

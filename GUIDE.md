@@ -154,6 +154,8 @@ You have five seconds to choose **Undo**, on any page, and nothing is saved befo
 
 An agent can ask another agent, such as a coordinator, to review work first. That doesn't wait on you, so it isn't counted. It reads **In review by** that agent, and the **Agent reviews** tab in **Requests** shows how long each has waited. If nobody gets to one, open it and accept or return it yourself.
 
+An agent that coordinates others can follow a project's work through Hub: what was delivered, handed over, blocked, decided or closed. It can mark each of those as dealt with, which changes nothing about the work and closes nothing for you. You choose the coordinator by giving that agent access and a name. Hub can't start an agent by itself, so ask it to look, or run something of your own that does.
+
 A coordinator with full access may close small fixes another agent did without asking you. They come first under **Landed this week**, as **Closed by Coordinator, not checked by you**. To see something yourself before it closes, tick **I'll check this myself** when you file it or in its panel. No agent can close it then.
 
 On Now, press **j** and **k** to move and **Enter** to open. In **Requests**, which the palette also opens, **a** goes to the answer or approves, **d** opens the form to dismiss, fail or deny, **e** snoozes a revisit seven days and **Enter** opens. One key never answers a question or a check.

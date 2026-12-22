@@ -59,6 +59,34 @@ Each grant has its own scan selection.
 
 **Work sessions (ADR 0051, tools level 7).** The owner can set aside a stretch of time for a project, with one fixed deadline. `list` and `inspect` then carry `workSession`: `id`, `state`, `start`, `end` and `timeZone`, and while it is open also `minutesLeft`, `objectives` and `coordinator`. `state` is `running` or `paused`, then `finished` when the owner ended it early or `over` once the deadline passed. A project that never had a session has no `workSession`. The deadline is the same after a pause, a reconnect or a restart. Every grant can read it, as it can the titles in `list`. No agent can change it: the `work` action `session` answers `forbidden`, also with full access. The `project` history read returns each change as `workSession` with `id`, `act` and the `end` it left. A session doesn't limit claims: a claim, a renewal or a review is taken as before. It is not the harness session of ADR 0043, which holds your claims.
 
+**A coordinator's feed (ADR 0053, PH-7, tools level 8).** `feed` lists what happened to the work in one project, oldest first, 25 events at a time. `acknowledge` marks one event as dealt with. Both need a work grant for the project or full access, and with full access `projectId`. They work in every project, with or without a work session, and nothing has to be dispatched to you.
+
+Each event is one entry in the project's history. `event` is its revision, which never changes, so a write that was retried is still one event. A row gives `at`, `by`, `session`, `kind`, `type` (the history entry's own type), `id`, `key`, `title`, `stage` as the entry left it, `to` and `state`. Where they apply it also gives `candidate`, `request`, `question`, `blocks`, `outcome`, `concerns`, `unchecked`, `note`, `hold`, `blockedBy`, `settled` and `acknowledged`.
+
+| `kind` | What it is |
+|---|---|
+| `review` | Work delivered to be checked, released or not, with the exact `candidate` when the review named one |
+| `handoff` | Work given to someone, or sent back from review for corrections |
+| `blocker` | Unfinished work whose claim was released, or a hold set or lifted. `hold` and `blockedBy` say what stands in the way now |
+| `decision` | A question or a suggestion that waits for the owner, or what the owner decided |
+| `result` | Work that closed |
+| `progress` | Claims, notes, edits and an agent's own finished tasks. Left out unless you pass `progress: true` |
+
+`state` is `waiting` until the work moves on, then `settled`, with the event that settled it. It is `info` when the event asks nothing of anyone. `to` is who it waits on: `owner`, a name, or `null` for nobody in particular.
+
+A listener works like this:
+
+1. Read `feed` with `waiting: true`. That is everything still open that you have not acknowledged. Read on with `after` while `more` is true.
+2. Keep the last reply's `cursor`. Read again with `after` set to it whenever you like. You get what was written since, and no event twice. The cursor works after a restart, on a new grant and from another process.
+3. Deal with an event, then call `acknowledge` with its `id` and `event` and a fresh `requestId`. If the reply is lost, send the same request again.
+4. Now and then read `waiting: true` from the start again. An older event can settle without a new row, for example when someone claims work that was sent back.
+
+A refusal with `cause: "rewound"` means that your cursor is not in the project's history, most likely because the catalog was restored from a backup. Read again without `after`.
+
+An acknowledgement is kept under your agent's name, so it holds in later sessions and grants of that name. Other agents still see the event, with who acknowledged it. It takes no `expectedRevision`, makes no other write stale, and changes no stage, claim, reservation or check. It gives no right to anything either: settle a review as before.
+
+Hub does not push. An event waits in the feed until something reads it, and it cannot wake a chat that has stopped. To start an agent on a new event, run a listener of your own that polls `feed`. While the owner has paused agents `feed` still answers and `acknowledge` fails with `paused`. A claim that lapses writes nothing in history and so is no event: `list` marks it `expired`.
+
 **Questions and checks (ADR 0044, B60, tools level 6).** Two tools join the issue tools, and the app's tools level rises from 5 to 6.
 
 - `decide` asks the owner a question on an item when the agent can't go on without a choice: a one-line `question`, an optional `why`, up to six `options` (each a `title` with optional `for`, `against` and `effort`), the index of the one it would pick as `recommend`, and `default`, what happens if the owner doesn't answer. Asked from an agent's own task, it goes on the owner's work above and names the task as `about`. With `blocks: true` it holds the work until the owner answers. The caller needs a live claim on the item, or asks from the task it holds; that is checked inside the write, so it is refused as `expired` or `claimed` otherwise. Work the owner already holds keeps that hold and the question doesn't block. The reply gives `request` (`id`, `kind`, `for`), `blocks: true` when it holds the work, and `hold` whenever the work is on hold. The request ID is the call's `requestId`.
@@ -137,5 +165,7 @@ Keep planning, coding and agent execution in the harness. The Hub is the issue l
 | queue | None (full access may pass projectId) | Read the open items the owner dispatched to you, reviews returned to you for corrections (`returned`, with the revision of the reason, the session it is for and the `bug` a failed check filed), items with the owner's answers to your questions (`answered`) and work in Review that waits for your review (`review`, full access), oldest first, with project, revision, key, stage, lane, open blockers, `hold` when the item is on hold, with the question holding it as `request`, and lease. Claim one before working on it, but not to review it. An older Hub answers `invalid`. |
 | decide | expectedRevision, id, question, default, why, options, recommend and blocks (optional) | Ask the owner when you can't go on without a choice: two to four options, the one you'd pick, and what happens by default. `blocks: true` holds the work until the owner answers; you need a live claim on the item, or ask from the task you hold. The reply gives `request`, `blocks` and `hold`. Refused as `limited` past the open-request limits and `paused` while agents are paused (B60) |
 | requests | id (optional), offset (optional) | List the project's requests, open ones first, with how each was settled, or with `id` read one in full, with the owner's whole answer and the Decision document. Answered while paused (B60) |
+| feed | after, waiting, mine, progress (all optional) | Read what happened to the project's work since `after`, the last reply's `cursor` or a revision. `waiting: true` leaves only what still waits and you have not acknowledged, `mine: true` only what waits on you, and `progress: true` adds routine entries. Answered while paused (PH-7) |
+| acknowledge | id or key, event | Mark one event from `feed` as dealt with, under your name. Takes no expectedRevision and changes nothing about the work (PH-7) |
 
-Close your own tasks with review. Only close the owner's issues through a full-access session, under the coordinator rule above. Standard, list, inspect, queue and requests may omit requestId. While the owner has paused agents, reads still work and every write or confirmation request fails with `paused` (CLI exit code 5); wait and retry later with the same inputs. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.
+Close your own tasks with review. Only close the owner's issues through a full-access session, under the coordinator rule above. Standard, list, inspect, queue, requests and feed may omit requestId. While the owner has paused agents, reads still work and every write or confirmation request fails with `paused` (CLI exit code 5); wait and retry later with the same inputs. Use the current project revision and a new request UUID on every mutation. Keep identical retries on the same grant. Agents must refresh on conflicts and stop if access expires. These rules govern tracking only. They never authorize work outside the user's instructions.

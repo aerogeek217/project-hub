@@ -404,7 +404,7 @@ test("the window writes as the owner and is told why it was refused (PH-12)", as
   store.close();
 });
 
-test("a v25 catalog upgrades to 26 after a backup, and rolls back whole (PH-12)", async () => {
+test("a v25 catalog upgrades after a backup, and rolls back whole (PH-12)", async () => {
   const dir = folder();
   const path = join(dir, "catalog.sqlite");
   try {
@@ -421,7 +421,7 @@ test("a v25 catalog upgrades to 26 after a backup, and rolls back whole (PH-12)"
     expect(upgraded.store.discussions(p)).toEqual([]);
     upgraded.act(p, null, question);
     upgraded.store.close();
-    expect(version(path)).toBe(26);
+    expect(version(path)).toBe(27);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
@@ -444,7 +444,7 @@ test("a backup and an export keep every discussion (PH-12)", async () => {
     made.store.close();
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
-    expect(manifest).toMatchObject({ schema: 26 });
+    expect(manifest).toMatchObject({ schema: 27 });
     restoreBackup(saved, join(dir, "restored"));
     const restored = await bench(join(dir, "restored", "catalog.sqlite"));
     expect(restored.store.discussions(p)).toEqual(all);

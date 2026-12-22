@@ -110,6 +110,13 @@ export async function exportCatalog(profile: string, destination: string) {
         join(dir, "discussions.json"),
         JSON.stringify({ version: 1, discussions }, null, 2),
       );
+      const acknowledgements = data.projects.flatMap((p) =>
+        store.acknowledgements(p.id).map((a) => ({ projectId: p.id, ...a })),
+      );
+      writeFileSync(
+        join(dir, "acknowledgements.json"),
+        JSON.stringify({ version: 1, acknowledgements }, null, 2),
+      );
       const lines = ["# Project Hub", ""];
       for (const [i, p] of data.projects.entries()) {
         // Indent every user line as literal Markdown, including embedded newlines.

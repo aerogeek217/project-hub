@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v26
+## Implemented schema v27
+
+Schema 27 adds one table, `acknowledgement(requestId, projectId, event, agent, client, at)`, for the events of a project's feed that an agent has dealt with (PH-7, ADR 0053). `requestId` is the primary key, and `projectId` with `event` and `agent` is unique, so an agent has one record for each event and the first one stands. `event` is the revision of a history entry. `agent` is the name the owner gave the agent, and `client` is the grant and session that wrote the row, which no reply shows. The feed is not stored: it is worked out from history. An acknowledgement does not move the project's revision or change its record. A request ID used for one is refused for any other write, and the other way round. The table is in backups and in the export, as `acknowledgements.json`. Schemas 1 to 26 are backed up first and nothing is converted.
+
+## Schema v26
 
 Schema 26 adds one table, `discussion(requestId, discussionId, projectId, revision, record, command)`, for a project's discussions. It has one row for each entry, and rows are only added. `requestId` is the primary key, and `discussionId` with `revision` is unique. `record` is the entry: `id`, `revision`, `at`, `by` (the owner, or an agent's `name`, `grant` and `session`) and one of `start`, `reply`, `acknowledge`, `resolve`, `reopen`, `link` or `followUp` with its fields. `command` is the client and its request, which a retry is compared with. What a discussion shows, such as whether it is open and which outcome stands, is worked out from its entries and is not stored. An entry does not move the project's revision. A follow-up is the exception that also writes work: its item goes into project history as a `create` with the same request ID, in the same transaction. An item holds no link to a discussion; the link is in the discussion. A request ID is used once across discussions and history. Existing projects have no discussions, and nothing is converted. Backups include the table, and a restore checks it. The export writes `discussions.json` and adds each discussion to `projects.md`. Upgrade backs up schemas 1–25 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0052](docs/adr/0052-discussions.md).
 
