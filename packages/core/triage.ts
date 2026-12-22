@@ -55,13 +55,15 @@ export function decides(
 /**
  * The planned work that would wait for something put away once this item is, or, when it is
  * merged into other work, for itself: that work waits for it already, by way of something else.
- * Work that waits for what is merged into it just has that to do as well. The oldest first.
+ * Work that waits for what is merged into it just has that to do as well. Then entries count too,
+ * also parked and dropped ones, since they can be planned later and nobody asks again. The oldest
+ * first.
  */
 export function stranded(item: Item, items: Items, into?: string) {
   if (item.stage === "Done") return [];
   const needs = (i: Item) => i.dependencies.map((id) => landed(id, items));
   const waiting = [...items.values()].filter(
-    (i) => takenIn(i) && i.stage !== "Done" && needs(i).includes(item.id),
+    (i) => (into !== undefined || takenIn(i)) && i.stage !== "Done" && needs(i).includes(item.id),
   );
   if (into === undefined) return waiting;
   const seen = new Set<string>();
@@ -121,7 +123,8 @@ export const triageWords = {
   fullBack: "Only the owner or an agent with full access puts this back in triage.",
   ownBack:
     "This was reported from your session, so another agent or the owner puts it back. If a helper reported it, pass its name as doneBy.",
-  holdsBack: "Other work is in this or under it, so only the owner puts it back in triage.",
+  holdsBack:
+    "Other work is in this, under it or waits for it, so only the owner puts it back in triage.",
   ownersAnswer: "The owner decided on this or has written on it since, so only they change it.",
   text: "Only the agent that reported this changes its text while it waits. Add what you know with comment.",
   textAway:
@@ -299,7 +302,7 @@ export function agentTriage(
     if (!trail?.answer || !byAgent(trail.answer.by) || trail.touched)
       return forbidden(triageWords.ownersAnswer);
     if (item.cites || item.ownerCheck) return forbidden(triageWords.ownersBack);
-    if (mergedInto(item.id, items).length || hasBelow(item, items))
+    if (mergedInto(item.id, items).length || hasBelow(item, items) || waitedFor(item, items))
       return forbidden(triageWords.holdsBack);
     return own && doneBy === undefined ? forbidden(triageWords.ownBack) : { does: "settle" };
   }
@@ -333,6 +336,13 @@ export function agentTriage(
 /** Whether anything that wasn't put away is directly under an item. */
 const hasBelow = ({ id }: Item, items: Items) =>
   [...items.values()].some((i) => i.parent === id && i.suggestion !== "dismissed");
+/**
+ * Whether planned work depends on what was merged away. That waits for the other work now, and
+ * would wait for this again once it is back, maybe while this waits for it.
+ */
+const waitedFor = ({ id, into }: Item, items: Items) =>
+  !!into &&
+  [...items.values()].some((i) => takenIn(i) && i.stage !== "Done" && i.dependencies.includes(id));
 /** Why an answer a coordinator gives is the owner's to give, or undefined when it isn't. */
 function ownersAnswer(
   p: Project,

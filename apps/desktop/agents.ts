@@ -45,6 +45,7 @@ import {
   refusalWords,
   whyNot,
 } from "../../packages/core/clients";
+import { closedSays } from "../../packages/core/coordinators";
 import { fold } from "../../packages/core/discussions";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
@@ -52,7 +53,7 @@ import { InvalidPlan } from "../../packages/core/planning";
 import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
-import { triageReply } from "../../packages/core/triageTools";
+import { stageSaid, triageReply } from "../../packages/core/triageTools";
 import { WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 
@@ -242,7 +243,7 @@ function compact(
             id: itemId,
             key: keyOf(changed, itemId),
             title: item.title,
-            stage: item.stage,
+            ...stageSaid(item),
             lane: item.lane,
             ...citedKeys(changed, item),
           },
@@ -251,8 +252,8 @@ function compact(
     // An agent only proposes, so what it touched waits for the owner.
     ...(about ? { requirement: proposedReply(changed, about) } : {}),
     ...(opened ? { request: requestRef(opened) } : {}),
-    // Closed by this agent, not checked by the owner.
-    ...(last && "unchecked" in last && last.unchecked ? { unchecked: true } : {}),
+    // Closed by this agent, not checked by the owner. That its own check counts it is told too.
+    ...(last && "unchecked" in last && last.unchecked ? { unchecked: true, says: closedSays } : {}),
     ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
     ...triaged?.(changed),
   };

@@ -758,6 +758,14 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   expect((await page(d, hiss)({ outcome: "merge", into: mix })).text).toContain(
     `${nameOf(d.p, last)} and ${nameOf(d.p, mix)} now wait for each other.`,
   );
+  // By way of something nobody has planned yet, they will once somebody does.
+  const buzz = d.bug("Buzz at night");
+  const lamp = d.bug("The lamp blinks");
+  d.change(lamp, { dependencies: [buzz] });
+  const post = d.issue("Post it", { dependencies: [lamp] });
+  expect((await page(d, buzz)({ outcome: "merge", into: post })).text).toBe(
+    `Merged ${nameOf(d.p, buzz)} into ${nameOf(d.p, post)}. Once ${nameOf(d.p, lamp)} is planned, it and ${nameOf(d.p, post)} wait for each other.`,
+  );
 });
 
 test("what became of it, by whom, and whether it can go back", () => {

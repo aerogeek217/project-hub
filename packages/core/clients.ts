@@ -60,6 +60,7 @@ import {
   alsoReported,
   filed,
   reportsOf,
+  stageSaid,
   triagedIn,
   triageReply,
   wholeEntry,
@@ -383,11 +384,12 @@ function takesTasks(item: Item) {
 }
 /** What every write reply says of the item it touched: its key, the revision and its stage (B59). */
 function written(p: Project, id: string) {
+  const item = workspace(p).items.get(id);
   return {
     id,
     key: keyOf(p, id),
     revision: p.revision,
-    stage: workspace(p).items.get(id)?.stage ?? null,
+    ...(item ? stageSaid(item) : { stage: null }),
   };
 }
 /**

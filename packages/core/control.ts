@@ -172,7 +172,8 @@ export type QueueRow = {
   request?: ReturnType<typeof requestRef>;
   claimedUntil: string | null;
   mine: boolean;
-  dispatched: string | null;
+  /** Since when it is here. None for what is only here to be decided on: `triage` has `since`. */
+  dispatched?: string | null;
   /**
    * Sent back from review for this agent and not claimed since: where to read
    * why (B73), and the bug a failed check filed under it, while it is open (B60). A
@@ -190,9 +191,10 @@ export type QueueRow = {
   review?: { request: string; by: string | null } | WaitsFor;
   /**
    * How it stands with triage (B64). For an agent that can write also what it is, who reported it
-   * and what to do about it, unless `review` says that. `alike` is what looks like it, by key.
+   * and what to do about it, unless `review` says that. `since` is when it came into triage, and
+   * `alike` is what looks like it, by key.
    */
-  triage?: Standing & Partial<Entry> & { alike?: string[] };
+  triage?: Standing & Partial<Entry> & { since?: string; alike?: string[] };
   /** What was merged into it, by key: whoever does or checks this does that too (B64). */
   alsoReported?: string[];
 };
@@ -336,6 +338,8 @@ export function queueFor(
   }: { write?: boolean; full?: boolean; connected?: boolean } = {},
 ) {
   const rows: QueueRow[] = [];
+  /** Since when each is here, which puts them in order. */
+  const came = new Map<QueueRow, string>();
   /** Those here only to be decided on, or checked by who else may: the owner, any coordinator, or nobody. */
   const checks = {
     triage: new Set<QueueRow>(),
@@ -373,14 +377,15 @@ export function queueFor(
     }
     // And what waits in triage for an agent with full access, whatever its stage says (B64).
     const reader = { agent, client, full, connected };
-    const entries = new Map<string, Entry>();
+    const entries = new Map<string, Entry & { since: string }>();
     if (full)
       for (const item of items.values()) {
         const entry = entryOf(p, item, items, standard, reader);
         if (entry?.decides !== "coordinator") continue;
-        entries.set(item.id, entry);
+        const at = trailOf(p, item.id)?.at ?? "";
+        entries.set(item.id, { ...entry, since: at });
         if (since.has(item.id)) continue;
-        since.set(item.id, trailOf(p, item.id)?.at ?? "");
+        since.set(item.id, at);
         toCheck.set(item.id, "triage");
       }
     for (const [id, at] of since) {
@@ -390,6 +395,7 @@ export function queueFor(
       const review = reviews?.get(id)?.review;
       const question = item?.heldFor ? requests(p).get(item.heldFor) : undefined;
       const decide = entries.get(id);
+      const kind = toCheck.get(id);
       if (!item || (item.stage === "Done" && !decide)) continue;
       // Put away, but finished all the same: it waits for a check like any other (B63).
       if (item.suggestion === "dismissed" && !review) continue;
@@ -429,17 +435,17 @@ export function queueFor(
         ...(triage ? { triage: review ? unsaid(triage) : triage } : {}),
         claimedUntil: item.lease?.until ?? null,
         mine: item.lease?.client === client && live(item, now),
-        dispatched: at,
+        ...(kind === "triage" ? {} : { dispatched: at }),
       };
       rows.push(row);
-      const kind = toCheck.get(id);
+      came.set(row, at);
       if (kind) checks[kind].add(row);
     }
   }
   // Dispatches in the same millisecond keep a stable order: by project, then key.
   rows.sort(
     (a, b) =>
-      (a.dispatched ?? "").localeCompare(b.dispatched ?? "") ||
+      (came.get(a) ?? "").localeCompare(came.get(b) ?? "") ||
       a.project.localeCompare(b.project) ||
       a.key.localeCompare(b.key, undefined, { numeric: true }),
   );

@@ -95,6 +95,9 @@ export const saysTo = (
     ...(request ? [`Pass request: ${request}.`] : []),
     ...(late && !what.startsWith("own") ? [lateSays[late]] : []),
   ].join(" ");
+/** What the reply to a close by an agent says of `unchecked`, whether or not Hub picked it for the owner. */
+export const closedSays =
+  "Closed on your check, which counts. unchecked only means that the owner hasn't looked at it.";
 /** With these an agent hands on its own work, and has nothing to check. */
 const leaves = new Set<keyof typeof waitsSays>(["ownElsewhere", "ownHandOver"]);
 export function mergedSays([first, ...rest]: readonly string[]) {

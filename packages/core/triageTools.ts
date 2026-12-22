@@ -4,6 +4,7 @@ import { type Alike, alike } from "./alike";
 import { imagesNamed, picturesOn } from "./images";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
+import { setAside } from "./tiers";
 import { type Answer, mergedInto, trailOf } from "./trail";
 import {
   adviceOn,
@@ -100,19 +101,23 @@ export function reportsOf(projects: readonly Project[], agent: string, now: numb
     });
 }
 
-/** What was merged into some work: whoever does or checks it sees all of its text. */
+/**
+ * What was merged into some work: whoever does or checks it sees all of its text. The note is the
+ * word of whoever merged it, such as what of it isn't covered yet.
+ */
 const mergedLimit = 10;
 export function alsoReported(p: Project, item: Item) {
   const all = mergedInto(item.id, workspace(p).items);
   if (!all.length) return {};
   const rows = all.slice(0, mergedLimit).map((one) => {
-    const by = trailOf(p, one.id)?.by;
+    const { by, answer } = trailOf(p, one.id) ?? {};
     return {
       id: one.id,
       key: keyOf(p, one.id),
       title: one.title,
       ...(one.description ? { description: one.description } : {}),
       by: by ? (by.agent ?? "Agent") : "Owner",
+      ...(answer?.note ? { merged: { by: author(answer.by), ...brief(answer.note) } } : {}),
       ...imagesNamed(p, picturesOn(p, one.id)?.images),
     };
   });
@@ -159,6 +164,14 @@ export function triagedIn(p: Project, work: WorkEvent) {
   };
 }
 
+/** What the reply to an accept says besides, since it moves the item as well. */
+export const acceptedSays = "This is planned work now, in the Next lane.";
+/**
+ * The stage of an item as a reply gives it. What was put away before anybody began is in To do as
+ * the record has it, but nobody is going to do it, so a reply says nothing of that.
+ */
+export const stageSaid = (item: Item) =>
+  setAside(item) && item.stage === "To do" ? {} : { stage: item.stage };
 /** How the reply to an answer says that Hub kept it as advice. */
 export const savedSays = {
   owner: "Saved as advice. The owner decides here.",
@@ -176,14 +189,17 @@ export function triageReply(
   { agent, client, full, connected }: TriageReader,
   standard: ReviewSetting | undefined,
 ):
-  | { settled: true; outcome?: TriageOutcome; into?: string; under?: string }
+  | { settled: true; outcome?: TriageOutcome; into?: string; under?: string; says?: string }
   | { advice: true; left?: true; says: string }
   | undefined {
   const last = p.history.at(-1);
   const work = last?.work;
   if (work?.type !== "triage" || !work.triage) return undefined;
   const { outcome, into, under, advice, left } = work.triage;
-  if (!advice) return { settled: true, ...triagedIn(p, work).triage };
+  if (!advice) {
+    const next = outcome === "accept" && work.item.stage === "To do";
+    return { settled: true, ...triagedIn(p, work).triage, ...(next ? { says: acceptedSays } : {}) };
+  }
   const { items } = workspace(p);
   const item = items.get(work.item.id);
   if (!left) {

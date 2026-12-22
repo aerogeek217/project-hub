@@ -4,6 +4,7 @@ import { release } from "../packages/contracts/clients";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch, refusalWords } from "../packages/core/clients";
 import { queueFor } from "../packages/core/control";
+import { closedSays } from "../packages/core/coordinators";
 import { requests } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
@@ -840,7 +841,7 @@ test("the forbidden and limited refusals reach the agent with their plain reason
     const closed = await work(coordinator.secret, { type: "close", id, note: "Checked the diff" });
     expect(closed).toMatchObject({
       ok: true,
-      result: { item: { key: "DE-1", stage: "Done" }, unchecked: true },
+      result: { item: { key: "DE-1", stage: "Done" }, unchecked: true, says: closedSays },
     });
     const done = c.store.get(c.p.id);
     expect(done?.history.at(-1)?.work).toMatchObject({ type: "close", unchecked: true });

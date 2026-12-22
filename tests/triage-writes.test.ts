@@ -374,6 +374,36 @@ test("what an agent began before can be finished, and not begun again", () => {
   }
 });
 
+test("a bug the owner found in begun work is fixed where that is", () => {
+  for (const one of ["checkpoints", "delegated"] as const)
+    for (const above of ["put away", "in triage"] as const) {
+      const where = `${one}, ${above}`;
+      const b = at(one);
+      const id = above === "in triage" ? report(b, "Hum") : b.act(issue("Quiet the synth"));
+      const part = b.act(step("Shield it", id));
+      const idle = b.act(step("Write it up", id));
+      const request = b.early(id, () => b.deliver(part));
+      if (above === "put away") b.act({ type: "dismiss", id });
+      const bug = { id: crypto.randomUUID(), title: "It still hums" };
+      b.act({ type: "return", id: part, request, note: "Louder", bug });
+      expect(b.item(bug.id), where).toMatchObject({ found: expect.anything(), parent: part });
+      // Its worker finds it in the queue, so it can take it, with steps of its own.
+      claim(b, bug.id);
+      const more = b.act(step("Measure it", bug.id), asBuilder);
+      for (const each of [more, bug.id])
+        b.act({ type: "review", id: each, note: "Done", release: true }, asBuilder);
+      // A mark of the owner's only says who checks it.
+      const second = { id: crypto.randomUUID(), title: "It ticks" };
+      b.act({ type: "return", id: part, request: b.deliver(part), note: "Ticks", bug: second });
+      b.act({ type: "ownerCheck", id: second.id, on: true });
+      claim(b, second.id);
+      // Nothing else there is begun, nor what they file there themselves.
+      const own = b.act(step("Order a new one", part));
+      for (const other of [idle, own])
+        expect(refusal(() => claim(b, other)).reason, where).toBe("forbidden");
+    }
+});
+
 test("when the owner goes on with something in triage, that accepts it", () => {
   const starts: [string, (b: Bench, id: string) => unknown][] = [
     ["by hand", (b, id) => b.move(id, { stage: "Doing" })],
@@ -397,6 +427,15 @@ test("when the owner goes on with something in triage, that accepts it", () => {
         by: { actor: "Owner" },
       });
     }
+  // Also under another entry, where nothing else is accepted, and an agent can go on with it.
+  const under = at();
+  const outer = report(under, "Hiss");
+  const inner = report(under, "Hum", { parent: outer });
+  expect(refusal(() => triage(under, inner, { outcome: "accept" }, owner)).reason).toBe("invalid");
+  under.move(inner, { stage: "Doing" });
+  expect(under.item(inner)).toMatchObject({ suggestion: "accepted", parent: outer });
+  claim(under, inner);
+  under.act(step("Measure it", inner), asBuilder);
   // So does their answer to a check of work that began before.
   for (const type of ["close", "return"] as const) {
     const b = at();
@@ -847,6 +886,47 @@ test("two agents' work never waits for each other by way of a merge", () => {
   claim(b, first);
   waits();
   expect(blockedBy(b.item(second), items(b))).toEqual([id]);
+
+  // Nor by way of an entry that is planned only afterwards, whatever became of it until then.
+  for (const put of [undefined, "park", "drop"] as const) {
+    const c = at("delegated");
+    const work = c.act(issue("Wind the coil"));
+    const hum = report(c, "Hum");
+    const entry = report(c, "Hiss", { dependencies: [hum] });
+    if (put) triage(c, entry, { outcome: put });
+    c.move(work, { dependencies: [entry] }, asBuilder);
+    triage(c, hum, { outcome: "merge", into: work });
+    expect(c.item(hum).suggestion, put).toBe("open");
+    expect(last(c)?.work, put).toMatchObject({ triage: { advice: true, left: true } });
+    // What was only put away comes back all the same. Work waits for it as it did.
+    if (put) triage(c, entry, { outcome: "back" });
+    expect(c.item(entry).suggestion, put).toBe("open");
+    // Without that in between it is merged.
+    c.move(work, { dependencies: [] }, asBuilder);
+    const pop = report(c, "Pop");
+    report(c, "Click", { dependencies: [pop] });
+    triage(c, pop, { outcome: "merge", into: work });
+    expect(c.item(pop).suggestion, put).toBe("dismissed");
+  }
+
+  // Nor when that was merged somewhere else and comes back, whichever is said first.
+  for (const first of ["merge", "wait"]) {
+    const c = at("delegated");
+    const [work, other] = [c.act(issue("Wind the coil")), c.act(issue("Test the coil"))];
+    const hum = report(c, "Hum");
+    const entry = report(c, "Hiss", { dependencies: [hum] });
+    triage(c, entry, { outcome: "merge", into: other });
+    const into = () => triage(c, hum, { outcome: "merge", into: work });
+    const wait = () => c.move(work, { dependencies: [entry] }, asBuilder);
+    for (const go of first === "merge" ? [into, wait] : [wait, into]) go();
+    const back = () => triage(c, entry, { outcome: "back" });
+    expect(refusal(back), first).toEqual(no(triageWords.holdsBack));
+    // What is finished waits for nothing.
+    if (first === "merge") c.move(work, { dependencies: [] }, asBuilder);
+    else for (const id of [other, work]) c.move(id, { stage: "Done" });
+    back();
+    expect(c.item(entry).suggestion, first).toBe("open");
+  }
 
   // The owner may merge into what waits for it, and gets a circle that every other write of the
   // same work leaves alone, and that taking away what is waited for ends.

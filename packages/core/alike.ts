@@ -17,10 +17,20 @@ export type Alike = {
   why?: string;
 };
 
-/** Titles are compared by their words of four letters or more, whatever their case and accents. */
+/** English words that are in many titles and say nothing of what one is about. */
+const common = new Set(
+  "add all also and any are but can could did didn does doesn don for from get had has have how into isn its just may new not off one only our out should some than that the them then there they this too use was wasn were what when where which while who why will with won would you your".split(
+    " ",
+  ),
+);
+/** Titles are compared by their words of three letters or more, whatever their case and accents. */
 const fold = (title: string) => title.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 const wordsOf = (title: string) =>
-  new Set((fold(title).match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => [...word].length >= 4));
+  new Set(
+    (fold(title).match(/[\p{L}\p{N}]+/gu) ?? []).filter(
+      (word) => [...word].length >= 3 && !common.has(word),
+    ),
+  );
 /** The words of the owner's issues and subtasks, by item. An epic, a milestone or an agent's step is no report. */
 const titles = perProject((p): ReadonlyMap<string, ReadonlySet<string>> => {
   const tasks = agentTasks(p);
@@ -41,9 +51,10 @@ const stateOf = (item: Item): AlikeState => {
 
 /**
  * What in a project looks like an item, the best match first (B64). Two titles match when they
- * share at least two words of four letters or more, and those are at least half of the shorter
- * title's. It is only a hint, for whoever reports something and whoever decides on it, and it
- * can be explained. What became a requirement is left out, since nothing can be merged into it.
+ * share at least two words of three letters or more, and those are at least half of the shorter
+ * title's. Words that are common in English don't count. It is only a hint, for whoever reports
+ * something and whoever decides on it, and it can be explained. What became a requirement is left
+ * out, since nothing can be merged into it.
  */
 export function alike(p: Project, id: string, limit = 3): Alike[] {
   const { items } = workspace(p);

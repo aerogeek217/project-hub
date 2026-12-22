@@ -563,11 +563,17 @@ function stuckAfter(
     into,
   }: { waiting: readonly Item[]; under: readonly Item[]; into: string | undefined },
 ) {
-  const [first] = waiting;
+  const first = waiting.find(takenIn) ?? waiting[0];
   const told: string[] = [];
-  if (first && into !== undefined)
-    told.push(`${nameOf(p, first.id)} and ${nameOf(p, into)} now wait for each other.`);
-  else if (first)
+  if (first && into !== undefined) {
+    const [one, other] = [nameOf(p, first.id), nameOf(p, into)];
+    // An entry holds nothing up yet, so it isn't said as if it did.
+    told.push(
+      takenIn(first)
+        ? `${one} and ${other} now wait for each other.`
+        : `Once ${one} is planned, it and ${other} wait for each other.`,
+    );
+  } else if (first)
     told.push(
       `${several(p, waiting)} ${waiting.length === 1 ? "waits" : "wait"} for ${name}, and can't go on now.`,
     );

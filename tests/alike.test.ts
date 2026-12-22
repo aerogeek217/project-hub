@@ -22,17 +22,24 @@ function like(b: Bench, title: string) {
 test("two titles match by two shared words that are half of the shorter one's", () => {
   const pairs: [string, string, boolean][] = [
     ["Crash when the cable is pulled", "The cable was pulled and it hangs", true],
+    // Three letters are enough, since those are often just what it is about.
+    ["Hum from the supply at 50 Hz", "Quiet the power supply hum", true],
+    ["The LED is dim over USB", "USB LED flickers", true],
     // Whatever the case, the accents and what stands between the words.
     ["Panel: LÉGÈRE   vibration", "legere-vibration of the case", true],
-    // One word is not enough, however short the titles are, nor are short words or the same one twice.
+    // One word is not enough, however short the titles are, nor are words of two letters, words
+    // that are in many titles, or the same one twice.
     ["Cable", "Cable", false],
     ["The hum is in it", "The hum is in it", false],
+    ["No CV in at C4 or D4", "No CV in at C4 or D4", false],
+    ["This can only hum when that one does", "What will crackle when this one does that", false],
+    ["It hums from there with the cable", "It ticks with the knob from there", false],
     ["Cable, cable", "Cable to cable", false],
     // Part of a word isn't the word.
     ["Cables rattle loudly", "Cable rattles loudly", false],
     // Two of four are half, and two of five are not. The longer title may have any number.
-    ["Noise from cable shield", "Shield cable needs paint", true],
-    ["Noise from cable shield today", "Shield cable needs more paint", false],
+    ["Noise near cable shield", "Shield cable needs paint", true],
+    ["Noise near cable shield today", "Shield cable needs more paint", false],
     ["Cable shield", "Noise near both power inputs after moving that cable and shield", true],
     ["Rauschen bei Ölstand drei", "Ölstand prüfen, Rauschen messen", true],
     ["Шум в кабеле питания", "Нет питания в кабеле", true],

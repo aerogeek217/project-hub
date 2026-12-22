@@ -44,7 +44,7 @@ export const triageSays = {
   own: "This was reported from your session. If a helper of yours reported it, check it, then use triage with doneBy. If you reported it yourself and no other agent will look, pass leave: true.",
   /** Goes after the words for a report. */
   unsure:
-    "If it would change what the product must do, or you can't tell, pass leave: true and say why.",
+    "If accepting it would change what the product must do, or you can't tell, pass leave: true and say why.",
   /** Goes after the words for the owner's bug, which no agent parks or drops. */
   unsureBug: "If it should go, or you can't tell, pass leave: true and say why.",
   /** For whoever doesn't decide on it: the first is for what waits for the owner. */
