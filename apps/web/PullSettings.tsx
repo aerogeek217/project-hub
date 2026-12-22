@@ -480,6 +480,8 @@ function PrivateRepository({
           placeholder="owner/name"
           aria-describedby={hint}
           maxLength={300}
+          // What GitHub answers is about the name it was asked for.
+          readOnly={busy}
           value={text}
           onChange={(e) => {
             // What was said of the name before no longer fits what is typed.

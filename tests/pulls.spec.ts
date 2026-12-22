@@ -140,6 +140,10 @@ type Github = {
   wait?: number;
   /** The owner's answers are saved, each moving the catalog to its next stage. */
   saves?: true;
+  /** How long the reply to an answer takes, while the catalog has it already. */
+  late?: number;
+  /** An agent's request that waits for the owner's approval. */
+  pending?: object[];
 };
 type Asked = { type: string; refresh?: true; itemIds?: string[]; repo?: string; account?: string };
 type Stub = {
@@ -178,11 +182,15 @@ async function openDesktop(page: Page, stages: Project[], github: Partial<Github
           preferences: async () => prefs,
           checkLocations: async () => ({}),
           usage: async () => 0,
-          inbox: async () => ({ state: { pending: [] } }),
+          inbox: async () => ({ state: { pending: github.pending ?? [] } }),
           access: async () => ({ grants: [], events: [], changes }),
           work: async () => {
             if (!github.saves) return { ok: false, reason: "storage" };
             linked();
+            if (github.late) {
+              changes++;
+              await new Promise((back) => setTimeout(back, github.late));
+            }
             return { ok: true, project: stages[stage] };
           },
           discover: async (cmd: { action: string; repo?: string }) => {
@@ -473,8 +481,11 @@ test("a result is as old as its older half, and an old list never says there is 
   const { checks } = pull(41, { at: old });
   // A read for another item renewed the list, and with it this pull request, but not its checks.
   const listed = row(41, { pull: pull(41, { at: noon, ...(checks ? { checks } : {}) }) });
-  await openDesktop(page, projects, { status: on([listed], { at: noon }), wait: 2000 });
+  const lost = { number: 39, linked: { by: "Builder" }, missing: true as const };
+  await openDesktop(page, projects, { status: on([listed, lost], { at: old }), wait: 2000 });
   await openCheck(page);
+  // One GitHub didn't have says when that was, too.
+  await expect(pulls(details(page)).getByRole("listitem").nth(1)).toContainText("checked 26 h ago");
   const here = pulls(details(page));
   await expect(here).toContainText("Checks passed (3)");
   await expect(here).toContainText("checked 26 h ago");
@@ -564,6 +575,171 @@ test("a check that agents' writes push aside and bring back is not opened again 
     await page.clock.runFor(1000);
   }
   expect(await read()).toEqual([first]);
+});
+
+/** An empty Requests page, to which an agent then sends a check. */
+async function agentSends(page: Page, more: Partial<Github> = {}) {
+  const { one, id, projects } = await check("First");
+  const empty = await bench();
+  empty.file("First");
+  await openDesktop(page, [empty.state.p, ...projects], { status: on([row(41)]), ...more });
+  await openRequests(page);
+  const read = async () => (await reads(page)).map((r) => r.itemIds?.[0]);
+  const send = async () => {
+    await page.evaluate(() => (window as unknown as Stub).write());
+    await page.clock.runFor(10_000);
+    await expect(details(page).getByRole("heading", { level: 2 })).toContainText("First");
+    await page.clock.runFor(1000);
+    expect(await read()).toEqual([]);
+  };
+  return { one, id, read, send, row: inbox(page).locator(".inbox-row") };
+}
+
+test("focus that Hub or the window moves is not the owner picking a row (B67)", async ({
+  page,
+}) => {
+  const approval = {
+    id: "11111111-1111-4111-8111-111111111111",
+    message: "Builder wants to move a folder",
+    agent: "Builder",
+    action: "Move",
+    project: "Presets",
+    projectId: "presets",
+    created: noon,
+    expires: noon + 60 * minute,
+    detail: "Synthetic",
+    confirming: false,
+  };
+  const { id, read, row } = await agentSends(page, { pending: [approval] });
+  await row.click();
+  await expect(row).toBeFocused();
+  // The agent sends a check and takes its request back. Hub puts the focus on the row that is left.
+  await page.evaluate(() => (window as unknown as Stub).write());
+  await page.clock.runFor(10_000);
+  await expect(row).toHaveCount(2);
+  await set(page, { pending: [] });
+  await page.clock.runFor(10_000);
+  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("First");
+  await expect(row).toBeFocused();
+  await page.clock.runFor(1000);
+  expect(await read()).toEqual([]);
+  // The window comes back to the front, or the palette closes: the same row gets the focus again.
+  await row.dispatchEvent("focusin", { bubbles: true });
+  await row.evaluate((one: HTMLElement) => {
+    one.blur();
+    one.focus();
+  });
+  await page.clock.runFor(1000);
+  expect(await read()).toEqual([]);
+  await page.keyboard.press("Enter");
+  await page.clock.runFor(1000);
+  await expect.poll(read).toEqual([id]);
+});
+
+test("the keys for a row, and a tab pressed to move on, are the owner's doing (B67)", async ({
+  page,
+}) => {
+  for (const key of ["Enter", "a", "d"]) {
+    const { id, read, send, row } = await agentSends(page);
+    await send();
+    await row.focus();
+    await page.clock.runFor(1000);
+    expect(await read(), key).toEqual([]);
+    await page.keyboard.press(key);
+    await page.clock.runFor(1000);
+    await expect.poll(read, key).toEqual([id]);
+  }
+  // Builder picks the work up again, which ends the check the owner had open.
+  const { one, id: first } = await check("First");
+  const second = one.file("Second");
+  const third = one.file("Third");
+  one.deliver(second, "Tested");
+  const stages = [one.state.p];
+  one.claim(first);
+  stages.push(one.state.p);
+  one.claim(second);
+  stages.push(one.state.p);
+  one.deliver(third, "Tested");
+  stages.push(one.state.p);
+  await openDesktop(page, stages, { status: on([row(41)]) });
+  await openCheck(page);
+  const read = async () => (await reads(page)).map((r) => r.itemIds?.[0]);
+  await expect.poll(read).toEqual([first]);
+  const all = inbox(page)
+    .getByRole("navigation", { name: "Request filters" })
+    .getByRole("button", { name: /^All/ });
+  const next = async () => {
+    await page.evaluate(() => (window as unknown as Stub).write());
+    await page.clock.runFor(10_000);
+  };
+  const title = details(page).getByRole("heading", { level: 2 });
+  await next();
+  await expect(title).toContainText("First");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await all.click();
+  await expect(title).toContainText("Second");
+  await page.clock.runFor(1000);
+  await expect.poll(read).toEqual([first, second]);
+  // Pressed when nothing is left, it says nothing of what an agent sends later.
+  await next();
+  await all.click();
+  await expect(inbox(page)).toContainText("Nothing is waiting on you here.");
+  await next();
+  await expect(title).toContainText("Third");
+  await page.clock.runFor(1000);
+  expect(await read()).toEqual([first, second]);
+});
+
+test("what the owner is looking at stays, though they picked nothing (B67)", async ({ page }) => {
+  const { one, projects } = await check("First");
+  one.state.now -= 60 * minute;
+  one.deliver(one.file("Older"), "Tested");
+  const title = details(page).getByRole("heading", { level: 2 });
+  const more = details(page).getByRole("button", { name: "More about pull request 41" });
+  for (const [how, look] of [
+    ["focus", () => more.focus()],
+    ["open", () => more.click()],
+    // On text, which takes no focus.
+    ["click", () => details(page).getByText("Where to get it").click()],
+    ["wheel", () => page.mouse.wheel(0, 40)],
+    ["key", () => page.keyboard.press("PageDown")],
+  ] as const) {
+    await openDesktop(page, [...projects, one.state.p], { status: on([row(41)]) });
+    await openRequests(page);
+    await page.clock.runFor(1000);
+    await expect(title).toContainText("First");
+    await look();
+    // One that has waited longer turns up above it.
+    await page.evaluate(() => (window as unknown as Stub).write());
+    await page.clock.runFor(10_000);
+    await expect(inbox(page).locator(".inbox-row").first()).toContainText("Older");
+    await expect(title, how).toContainText("First");
+    // The very same pane: what was open in it, such as a picture, is open still.
+    await expect(more).toHaveAttribute("aria-expanded", how === "open" ? "true" : "false");
+    expect((await reads(page)).length, how).toBe(1);
+  }
+});
+
+test("the next check is read when the catalog had the answer before its reply came (B67)", async ({
+  page,
+}) => {
+  const { one, id: first } = await check("First");
+  const second = one.file("Second");
+  one.deliver(second, "Tested");
+  const stages = [one.state.p];
+  one.pass(first);
+  stages.push(one.state.p);
+  await openDesktop(page, stages, { status: on([row(41)]), saves: true, late: 20_000 });
+  await openCheck(page);
+  await press(details(page), "Pass");
+  await page.clock.runFor(5000);
+  await page.clock.runFor(10_000);
+  await page.clock.runFor(15_000);
+  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("Second");
+  await page.clock.runFor(1000);
+  await expect
+    .poll(async () => (await reads(page)).map((r) => r.itemIds?.[0]))
+    .toEqual([first, second]);
 });
 
 test("a title can't end its own quotation, and More has all of it (B67)", async ({ page }) => {
@@ -855,7 +1031,13 @@ test("the owner sets up a private repository step by step, and each stop says wh
   await set(page, { link: { ...unlinked, stopped: "reach" }, wait: 2000 });
   await link.click();
   await expect(status).toHaveText("Asking GitHub…");
+  // The name can't change under the question, so the answer is always about the one on screen.
+  await name.focus();
+  await page.keyboard.type("2");
+  await expect(name).toHaveValue("https://github.com/acme/Radio.git");
+  await link.focus();
   await page.clock.runFor(2000);
+  await expect(name).toBeEditable();
   // A mistyped name looks the same to GitHub as one the key can't see.
   await expect(status).toHaveText(
     /^GitHub didn't find this repository with your key\. Check the name first\./,

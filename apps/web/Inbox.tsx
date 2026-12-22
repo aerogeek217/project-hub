@@ -124,6 +124,8 @@ const tabOf: Record<Row["kind"], InboxTab> = {
 /** A row that is a request with an ID of its own, answered in its pane (B60). */
 const typed = (row: Row | undefined) =>
   row?.kind === "decide" || row?.kind === "verify" ? row : undefined;
+/** Keys that scroll the page. */
+const scrollKeys = new Set([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"]);
 /** One column, where the pane is below the list. */
 const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const kindLabel: Record<Row["kind"], string> = {
@@ -274,19 +276,45 @@ export function Inbox({
   useEffect(() => {
     if (selected && here && here !== selected) select(here);
   }, [selected, here]);
-  // What comes up because of the owner is theirs. What was up before says whether it was.
-  const last = useRef<Row>(undefined);
+  // With nothing picked the first row shows, and a write could put another there. Once the owner
+  // is on what shows, by focus, a click or scrolling, it is picked, and stays.
   useEffect(() => {
-    const before = last.current;
-    last.current = current;
-    const request = before && "request" in before ? before.request?.id : undefined;
+    if (selected || !here) return;
+    const hold = () => select(here);
+    const inPane = (e: Event) => {
+      if (detail.current?.contains(e.target as Node)) hold();
+    };
+    const byKey = (e: KeyboardEvent) => {
+      const typing = (e.target as Element).closest?.("input,textarea,select,button,dialog");
+      if (scrollKeys.has(e.key) && !typing) hold();
+    };
+    const listen = [
+      ["focusin", inPane],
+      ["pointerdown", inPane],
+      ["wheel", hold],
+      ["touchmove", hold],
+      ["keydown", byKey],
+    ] as [string, EventListener][];
+    for (const [type, act] of listen) window.addEventListener(type, act, { passive: true });
+    return () => {
+      for (const [type, act] of listen) window.removeEventListener(type, act);
+    };
+  }, [selected, here]);
+  // What comes up because of the owner is theirs. What was up before says whether it was, also
+  // while its pane still says that it ended, until the reply to the owner's answer is here.
+  const up = useRef<{ row?: string | undefined; request?: string | undefined }>({});
+  useEffect(() => {
+    const before = up.current;
+    const request = current && "request" in current ? current.request?.id : ended?.request.id;
+    up.current = { row: here, request };
     const settled =
-      before && (settling.current === before.id || (request && answers.savedHere(request)));
-    if (turned.current || (before?.id !== here && settled)) setMine(here);
+      (!!before.row && settling.current === before.row) ||
+      (!!before.request && answers.savedHere(before.request));
+    if (turned.current || (before.row !== here && settled)) setMine(here);
     // Pushed aside by an agent's write, and back by another: that is not opening it again.
-    else if (mine !== here) setMine(undefined);
+    else if (before.row !== here && mine !== here) setMine(undefined);
     turned.current = false;
-  }, [here, shown]);
+  });
   // Approving, denying or snoozing it came to nothing, so whatever takes its place is not theirs.
   useEffect(() => {
     if (!busy && rows.some((r) => r.id === settling.current)) settling.current = undefined;
@@ -465,7 +493,7 @@ export function Inbox({
               onClick={() => {
                 if (ended) select(undefined);
                 place.current = 0;
-                turned.current = t.id !== shown;
+                turned.current = t.id !== shown || !!ended;
                 choose(t.id);
               }}
             >
@@ -537,11 +565,14 @@ export function Inbox({
                     }}
                     onFocus={() => {
                       select(row.id);
-                      if (!placingFocus()) setMine(row.id);
+                      // Focus on the row that shows already can be Hub's, or the window's when it
+                      // comes back to the front. A click or a key on it says that the owner is there.
+                      if (!placingFocus() && row.id !== here) setMine(row.id);
                     }}
                     onKeyDown={(event) => {
                       if (event.ctrlKey || event.metaKey || event.altKey) return;
                       const k = event.key;
+                      if (k === "Enter" || k === "a" || k === "d") setMine(row.id);
                       if (k === "j" || k === "ArrowDown") move(event.currentTarget, 1);
                       else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
                       else if (k === "a") typed(row) ? reach("answer") : void approve(row);

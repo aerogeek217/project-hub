@@ -242,6 +242,7 @@ function Block({ project, items, check, now }: Props) {
               key={row.number}
               row={row}
               repo={result?.repo}
+              listed={listed}
               now={now}
               refresh={result && !several(result) && refresh}
             />
@@ -291,11 +292,14 @@ function Dots({ children }: { children: ReactNode[] }) {
 function Row({
   row: { number, pull, missing, changed, linked },
   repo,
+  listed,
   now,
   refresh,
 }: {
   row: PullRow;
   repo: string | undefined;
+  /** When the list was read, and with it that GitHub has none with this number. */
+  listed: number | undefined;
   now: number;
   refresh: ReactNode;
 }) {
@@ -318,6 +322,7 @@ function Row({
         </span>
       </Fragment>
     ));
+  const checked = pull ? readAt(pull) : missing ? listed : undefined;
   const unnamed = (shown: number) => {
     const rest = (pull?.checks?.failed ?? 0) - Math.min(failing.length, shown);
     return failing.length > 0 && rest > 0 ? ` and ${rest} more` : "";
@@ -357,7 +362,7 @@ function Row({
             </span>
           )}
           {pull?.fork && pullWords.fork}
-          {pull && `checked ${ago(age(readAt(pull), now))}`}
+          {checked !== undefined && `checked ${ago(age(checked, now))}`}
           {refresh}
           {address && (
             <button
