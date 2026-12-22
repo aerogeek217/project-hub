@@ -143,26 +143,35 @@ Limits:
 
 A requirement says what a project must do, with criteria someone can check (H33, ADR 0044, B62). It is the owner's record. Like a request it lives in the project's history, so it is plaintext in the catalog, backups and exports. Keep secrets out of it.
 
-Not live yet. The records, the links, the check of a whole requirement and the rules for all of them are built, and the rest is not:
+What is live, and what isn't yet:
 
-- No screen shows a requirement, and no agent tool sends one. A full-access agent can already propose one, add a link, or report on criteria in a review, through `desktop`, and the owner would see it only in the project's change history.
+- **The agents' tools are live.** An agent can list and read a project's requirements, propose one or a change to one, name the ones a finding serves, and say in a review which criteria its work meets. The guide tells agents to propose one once, only for what the product must do, and never for how the code works inside.
+- **No screen shows a requirement yet.** The owner sees a proposal, or anything else about requirements, only in the project's change history, and the window has nothing to accept, write or check one with. So proposals wait, up to the limits below. Until the owner accepts one, nothing asks for the last piece of it, so today's work closes as before.
+- The check a review opens for the owner doesn't show what the agent said of each criterion yet. Hub keeps it with the request, and an agent that may read requests gets it there.
 - No screen offers the check of a whole requirement, so in practice none reads Verified yet. Until one does, the owner checks each piece on its own, and a requirement whose work is all done reads Delivered.
 - History has room for a review level, which nothing writes (B63), and for a work item's own ID, which nothing writes (B69).
+
+Who may read what:
+
+- A grant that can only read gets what it gets of items: the list. That is each requirement's key, title and status, how many criteria it has and how much of its work is done. The project's list names the requirements each item is linked to.
+- The text, the linked work, the owner's checks and notes and what is proposed need a grant that can write, or full access, as `inspect` does. Full sessions can still read the whole catalog, as before.
+- A grant for one project finds only that project's requirements. A key with another project's prefix, an own ID nobody uses here and a key that was never given all get the same answer, `unavailable` in the same words, so a name can't be used to ask about another project.
+- Reads are answered while agents are paused. `propose` isn't.
 
 Who may do what:
 
 | | An agent that can write | A full-access agent | The owner |
 |---|---|---|---|
-| Propose a requirement, or a change to one | Yes, once it has the tool | Yes | Writes it instead |
-| Add a link from work to a requirement | When it files a finding or sends work to review, once the tools take one | Also on any open work | Yes |
+| Propose a requirement, or a change to one | Yes | Yes | Writes it instead |
+| Add a link from work to a requirement | When it files a finding or sends work to review | Also on any open work | Yes |
 | Remove a link | No | No | Yes |
 | Write, accept, defer or drop a requirement, or settle a proposed change | No | No | Yes |
 | Say whether it is a user or a technical one | Suggests it in a proposal | Suggests it in a proposal | Yes |
 | Verify or fail it | No | No | Yes |
 | Take the last piece of a user requirement to Done | No | No | Yes |
-| Say which criteria its work meets, in a review | As its own report, once the tool takes one | As its own report | Checks it |
+| Say which criteria its work meets, in a review | As its own report | As its own report | Checks it |
 
-Hub decides this inside the write, by who makes it and not by what the command says, so it holds for the agent tools, for `desktop` and for a retry. Refusals are `forbidden`, with the reason in plain words. Promoting a plan and publishing a team's draft write as the owner, but they create only ordinary issues, a milestone and notes. Neither takes a requirement or a link.
+Hub decides this inside the write, by who makes it and not by what the command says, so it holds for the agent tools, for `desktop` and for a retry. Refusals are `forbidden`, with the reason in plain words, and an agent refused the last piece of a requirement is told how it gets to the owner. A proposal or a report on criteria that breaks a limit below is refused with the limit and the number it was given. Promoting a plan and publishing a team's draft write as the owner, but they create only ordinary issues, a milestone and notes. Neither takes a requirement or a link.
 
 **The last piece of a user requirement always goes to the owner.** No agent takes it to Done: not by closing it, by an edit, by approving a Review or by a bug that closes on its own review. Work that finishes a user and a technical requirement at once goes to the owner too. Hub asks this of the piece and then, for every write an agent makes, of the result: a write that would leave all the work of a user requirement Done, when it wasn't before, is refused whatever kind of write it is. The last piece of a technical requirement follows the rules under Requests, so a coordinator may close it. The requirement then reads Delivered, never Verified.
 
@@ -192,6 +201,8 @@ What can still go wrong:
 - Evidence is the agent's own report, as for any review. What an agent says of a criterion changes no status, and nobody but the owner says that a criterion is met.
 - **Work can be finished while its requirement is only proposed, or deferred.** The last-piece rule covers accepted requirements, since nobody has asked for the others yet. Accepting one, or taking it up again, is the owner's own act. It then reads Delivered and never Verified, and Hub marks a user requirement whose work is all done and whose text nobody has checked, so that the screens can say so when the owner accepts it and on the map.
 - An agent can add a link to a requirement while the owner is checking it. That can hold a pass back until the owner takes the link off. The owner can still answer each piece on its own meanwhile.
+- Requirement text, the owner's notes on a failed check included, reaches every agent that may read it, and the model host behind it.
+- An agent reads a requirement as it is when it asks. `inspect` marks one whose text has changed since the work was last claimed, but an agent that doesn't look again builds and reports against the older text. The owner reads each report beside the text as it is now.
 - The names Hub shows for proposals are those of the grants, as everywhere (see External work clients). One agent with two grants under different names has two shares of the limits below.
 
 Requirement text follows the inert rule of requests: plain text with tabs and line breaks and nothing hidden. It is shown as text, never as Markdown or a link. A requirement's key, such as PS-R3, and the owner's own ID for it, such as H33, are names and not secrets. Neither can look like an item's key: a requirement's key has an R before the number, and an own ID has no hyphen. A key with another project's prefix is not found.
@@ -202,6 +213,7 @@ Limits:
 - A requirement has at most 20 criteria. Its title is one line of up to 160 characters, its statement is up to 4,000 and a criterion up to 1,000. An own ID is up to 16 letters, digits or dots, and can't read like the end of a requirement's key, such as R3. A title can't hold a line separator, and no text may be made only of characters that draw nothing.
 - An agent's proposal is shorter, because the owner reads it: at most 8 criteria written or rewritten, of up to 200 characters each, a statement of up to 1,000 and a reason of up to 1,000. Longer text that it leaves as it is doesn't count.
 - An item cites at most 16 requirements. An agent can bring an item to 8 at most, so there is always room for the owner's.
+- One `inspect` gives an agent at most 16,000 characters of requirement text. A requirement that doesn't fit comes with none of its text and is marked `cut`, so part of its criteria can't pass for all of them.
 - One check of whole requirements covers at most 10 pieces of work and 4 requirements. A review reports on at most 80 criteria, with up to 500 characters of evidence each.
 
 ## Offline inference

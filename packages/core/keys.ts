@@ -67,6 +67,12 @@ export function parseKey(value: string) {
   return { prefix: match[1].toUpperCase(), number: Number(match[2]) };
 }
 
+/** The project prefix in an item's key, or in a requirement's, such as PS-R3 (B62). */
+export function prefixIn(value: string) {
+  const match = /^([A-Za-z][A-Za-z0-9]{1,5})-R?[1-9][0-9]{0,5}$/i.exec(value.trim());
+  return match?.[1]?.toUpperCase();
+}
+
 /** Item ID for a number, or undefined. */
 export function itemByNumber(p: Pick<Project, "history">, number: number) {
   for (const [id, n] of itemNumbers(p)) if (n === number) return id;

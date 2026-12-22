@@ -381,7 +381,7 @@ What agents are told (step 5):
 
 ## B62 notes
 
-B62 records what a project must do, apart from the work on it, and says how far each part has come. Step 1 is storage: the contract, schema 24 and `packages/core/requirements.ts`, which only reads. Step 2 is the write rules for records and links. Step 3 is the check of a whole requirement. Nothing uses them yet: the agents' tools (step 4) and the screens (steps 5 and 6) follow. SECURITY has the rules, under Requirements, and says what isn't live. The plan is [b62-plan-2026-12-21.md](../b62-plan-2026-12-21.md).
+B62 records what a project must do, apart from the work on it, and says how far each part has come. Step 1 is storage: the contract, schema 24 and `packages/core/requirements.ts`, which only reads. Step 2 is the write rules for records and links. Step 3 is the check of a whole requirement. Step 4 is the agents' tools and the text agents read. The screens (steps 5 and 6) follow, so the owner can't yet answer a proposal or check a requirement in the window. SECURITY has the rules, under Requirements, and says what isn't live. The plan is [b62-plan-2026-12-21.md](../b62-plan-2026-12-21.md).
 
 The owner's decision of 21 December 2026: the last piece of a **user** requirement always goes to the owner, and no agent closes it. A requirement says whether it is for the user, about what the product does for the person using it, or technical, such as a refactoring or a build rule. It is a user one unless the owner says otherwise. The last piece of a technical one follows B60's ordinary rules, and the requirement then reads Delivered, never Verified, until the owner says it was checked. Work that finishes both kinds at once goes to the owner.
 
@@ -432,5 +432,20 @@ The check of a whole requirement (step 3), as built:
 - **Evidence for each criterion** is a list in a review's `verify`: the requirement, the number, yes, no or untested, and up to 500 characters. The plan gave no limit for that text. It is the agent's own report and changes no status. A report on a requirement the work isn't linked to links it, as the agent's link, and one on a criterion that isn't there is refused. Where the review opens no check, nothing is kept or linked.
 - **`checksOf` gathers the owner's open checks** by requirement. One is ready when the owner could say now that it is met. The pieces of a ready one form one check, joined with those of any other that shares a piece, up to 10 pieces, 4 requirements and the 10 bugs one answer closes. One that would make it larger is left out, and requirements the owner linked go before those an agent did. Today's screens still show one row for each piece, so nothing reads `checksOf` before step 6.
 - **A seeded model test** writes at random as agents and the owner, and holds two things worked out from the history alone: no agent's write finishes a user requirement, and nothing reads Verified without the owner's check of that text. It also passes every check `checksOf` gathers.
+
+The agents' tools (step 4), as built, in `packages/core/requirementTools.ts` and `clients.ts`:
+
+- **Two tools and two arguments:** `requirements`, `propose`, `requirements` on `issue` and `criteria` on `review`. The tools level is 8. An older connector works as before and hears that it is outdated.
+- **Names, never IDs.** Agents get and give a requirement's key or the owner's own ID for it. One that isn't found reads the same whether it never was or belongs to another project.
+- **A read-only grant gets the list and not the text,** as with items. The plan didn't say. Titles and status are what `list` already shows of work, and the text is what `inspect` keeps for grants that can write.
+- **The contract is loose and core gives the reason,** as for images (B61). An agent that breaks a limit is told which one and the number it gave. The limits themselves stay in one place, the write's own contract, which has the last word.
+- **A proposed change reads as now and proposed,** part by part, worked out by `withChange` as an accept would write it. What the owner has since changed to the same isn't shown as a change.
+- **`propose` names what it would remove.** A list of criteria replaces the list, so an agent that forgets to name one proposes to remove it. The reply gives those numbers in `removes`.
+- **`inspect` gives a requirement's text whole or not at all,** within 16,000 characters for the item. A list of criteria cut short would read like all of them. The rest is marked `cut` and read with `requirements`.
+- **`changed`** compares with the last claim by an agent of the caller's name, or by anyone when it has none: whoever built it built it to the older text. An owner's change of the wording only doesn't count.
+- **What wasn't met reaches the agent twice.** `returned` has it with the owner's note until somebody claims the work, and `lastCheck` on the requirement has it until the text changes or the owner checks again. The project's list has neither, since read-only grants see it.
+- **A report nobody would read is said to be one.** A review that closes an agent's own task or a small bug opens no check. Step 3 keeps nothing of its criteria then, so the reply says so and where to say it instead.
+- **The refusal of a last piece says how it gets to the owner:** through review with its criteria, through the agent's own open Review, or not at all when it waits there already.
+- **The guide gains three sentences,** one in its tools and two in the issue standard, since it is one text for every project. Agents propose once, only for what the product must do, and never for how the code works inside.
 
 Rollback: schema 24 changes no table and converts nothing. A v23 build refuses a v24 catalog, so restore the backup Hub made before the upgrade with the old build. Requirements, links and everything else written since are lost.

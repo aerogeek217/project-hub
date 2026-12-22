@@ -477,7 +477,8 @@ test("the bug of B60's Fail and a follow-up of its Pass serve the requirement to
 
 test("no agent closes the last piece of a user requirement (B62)", () => {
   const { b, tune, oscillator, warmUp, checks, state } = delivered();
-  const why = "This may be the last piece of PS-R1, so the owner checks it.";
+  const piece = "This may be the last piece of PS-R1, so the owner checks it.";
+  const why = `${piece} It is already in Review for them.`;
   // Not yet the last: a coordinator closes the first on its own judgment, as B60 has it.
   b.act({ type: "close", id: oscillator, request: checks[0] }, asCoordinator);
   expect(b.view(tune).status).toBe("delivered");
@@ -501,7 +502,10 @@ test("no agent closes the last piece of a user requirement (B62)", () => {
   expect(b.request(review).kind).toBe("review");
   expect(
     refusal(() => b.act({ type: "close", id: warmUp, request: review }, asCoordinator)),
-  ).toEqual({ reason: "forbidden", why });
+  ).toEqual({
+    reason: "forbidden",
+    why: `${piece} If it's right, settle your review with answer and approved, which hands it to them.`,
+  });
   const verify = b.act(
     { type: "answer", id: warmUp, request: review, outcome: "approved" },
     asCoordinator,
@@ -545,7 +549,7 @@ test("work that finishes both kinds goes to the owner (B62)", () => {
   const request = b.deliver(work);
   expect(refusal(() => b.act({ type: "close", id: work, request }, asCoordinator))).toEqual({
     reason: "forbidden",
-    why: "This may be the last piece of PS-R2, so the owner checks it.",
+    why: "This may be the last piece of PS-R2, so the owner checks it. It is already in Review for them.",
   });
   // Its check answers both, or either.
   expect(checksOf(b.state.p)).toMatchObject([{ requirements: [{ number: 1 }, { number: 2 }] }]);
@@ -595,7 +599,7 @@ test("an agent's late link never leaves the owner without an answer (B62)", () =
   // It may still be the last piece, so no agent closes it, and the whole can't pass yet.
   expect(finishes(b.state.p, work).map((v) => v.record.id)).toEqual([tune]);
   expect(refusal(() => b.act({ type: "close", id: work, request }, asCoordinator)).why).toBe(
-    "This may be the last piece of PS-R1, so the owner checks it.",
+    "This may be the last piece of PS-R1, so the owner checks it. It is already in Review for them.",
   );
   expect(refusal(() => b.verify([tune], [request])).why).toBe(
     "PS-R1 still has open work: PS-2. It can't be checked as met yet.",

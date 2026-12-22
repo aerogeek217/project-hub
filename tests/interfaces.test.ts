@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(19);
+        expect(rows[1].result.tools).toHaveLength(21);
         const pictures = rows[1].result.tools.find((t: { name: string }) => t.name === "images");
         expect(pictures.inputSchema.required ?? []).toEqual([]);
         // Where to save, what stays out, and what to do when the folder is out of reach (B61).
@@ -195,6 +195,11 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           why: expect.stringContaining("Describe what to look at in words"),
         });
         expect(await run(read.secret, "images", {})).toMatchObject({ reason: "forbidden" });
+        // Requirements (B62): the list needs no request ID, and a proposal is a write like any other.
+        expect(await run(read.secret, "requirements", {})).toMatchObject({ ok: true, total: 0 });
+        expect(await run(write.secret, "propose", { title: "New", why: "x" })).toMatchObject({
+          reason: "invalid",
+        });
         expect(await run(read.secret, "standard", {})).toMatchObject({
           standard: expect.stringContaining("Only the owner marks an issue Done"),
         });

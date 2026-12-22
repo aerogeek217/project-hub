@@ -314,6 +314,13 @@ function concernsWhy({ review, tasks }: Reported) {
   return `${parts.charAt(0).toUpperCase()}${parts.slice(1)}, so the owner checks it.`;
 }
 
+/** How the last piece of a requirement gets to the owner, for the agent that may not close it (B62). */
+function toOwner({ check }: Item) {
+  if (check?.kind === "verify") return "It is already in Review for them.";
+  return check
+    ? "If it's right, settle your review with answer and approved, which hands it to them."
+    : "Send it to review, and say in criteria whether each criterion is met and how you know.";
+}
 /**
  * Decision 2 of B60 (ADR 0044, "B60 notes"): may an agent close the owner's
  * work before the owner has checked it? On its own judgment, yes, unless the
@@ -338,7 +345,7 @@ export function agentMayClose(
   if (last.length)
     return {
       ok: false,
-      why: `This may be the last piece of ${listed(last)}, so the owner checks it.`,
+      why: `This may be the last piece of ${listed(last)}, so the owner checks it. ${toOwner(item)}`,
     };
   const did = workedBy(p, item);
   if (did.names.has(agent) || did.grants.has(grantOf(client)))
