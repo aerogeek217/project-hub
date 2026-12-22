@@ -45,22 +45,23 @@ function placedAsTask(item: Item, items: Map<string, Item>) {
   );
 }
 
-/** The items an agent made: its create entry is an agent's, or it names an agent as creator. */
-function madeIn(p: Project): ReadonlySet<string> {
+/**
+ * The items an agent made: its create entry is an agent's, or it names an agent as creator.
+ * Worked out anew and not kept, for a project as a write would leave it: a refused write's
+ * result would otherwise answer for the next one with its revision and time.
+ */
+export function madeIn(p: Project): ReadonlySet<string> {
   const made = new Set<string>();
   for (const { work: w, actor } of p.history)
     if (w?.type === "create" && (actor === "Agent" || w.item.creator?.kind === "Agent"))
       made.add(w.item.id);
   return made;
 }
-const agentMade = perProject(madeIn);
-function tasksIn(p: Project, made: ReadonlySet<string>): ReadonlySet<string> {
-  const items = new Map<string, Item>();
-  for (const { work: w } of p.history) if (w && "item" in w) items.set(w.item.id, w.item);
-  const agent = new Set<string>();
-  for (const item of items.values())
-    if (made.has(item.id) && !item.ownerCheck && placedAsTask(item, items)) agent.add(item.id);
-  return agent;
+/** The same for a project as it is, worked out once. */
+export const agentMade = perProject(madeIn);
+/** Whether an item is an agent's task beside the others as they are in `items`, now or at an earlier moment. */
+export function taskAmong(item: Item, items: Map<string, Item>, made: ReadonlySet<string>) {
+  return made.has(item.id) && !item.ownerCheck && placedAsTask(item, items);
 }
 
 /**
@@ -75,13 +76,12 @@ function tasksIn(p: Project, made: ReadonlySet<string>): ReadonlySet<string> {
  * including issues agents filed before B59, and so is an item the owner marked
  * to check themselves, wherever it sits (B60).
  */
-export const agentTasks = perProject((p) => tasksIn(p, agentMade(p)));
-/**
- * The same for a project as a write would leave it, worked out anew and not kept:
- * a refused write's result would otherwise answer for the next one with its
- * revision and time.
- */
-export const agentTasksIn = (p: Project) => tasksIn(p, madeIn(p));
+export const agentTasks = perProject((p): ReadonlySet<string> => {
+  const items = new Map<string, Item>();
+  for (const { work: w } of p.history) if (w && "item" in w) items.set(w.item.id, w.item);
+  const made = agentMade(p);
+  return new Set([...items.values()].filter((i) => taskAmong(i, items, made)).map((i) => i.id));
+});
 
 /**
  * The tier an edit moves an item an agent made into, by giving it another

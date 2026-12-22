@@ -1195,7 +1195,7 @@ test("a request, bug, follow-up or decision ID that names existing work is refus
         ],
       }),
     ),
-  ).toEqual({ reason: "invalid" });
+  ).toEqual({ reason: "invalid", why: "Two of these follow-ups have the same ID." });
   deliver(other);
 });
 

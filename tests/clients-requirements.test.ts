@@ -512,6 +512,45 @@ test("a review that closes without a check says that nobody reads its criteria (
   }
 });
 
+test("desktop says so as well of a bug that closes on its own review (B62)", async () => {
+  const c = await tools();
+  const sessions = bridge(c.store);
+  try {
+    const need = c.need("Presets", { criteria: texts("Loads") });
+    const id = c.work("Filter");
+    c.write("claim", { id });
+    const request = c.write("review", { id, ...c.report, release: true }).request?.id;
+    const bug = crypto.randomUUID();
+    const fail = { type: "return", id, request, note: "No", bug: { id: bug, title: "Hums" } };
+    c.act(fail as WorkInput);
+    const full = await sessions.open({ type: "session", name: "Coordinator" });
+    const work = (action: object) =>
+      call(full.secret, "desktop", {
+        method: "work",
+        input: {
+          requestId: crypto.randomUUID(),
+          projectId: c.id,
+          expectedRevision: c.get().revision,
+          action,
+        },
+      });
+    const verify = { criteria: [{ requirement: need, criterion: 1, met: "yes" }] };
+    await work({ type: "claim", id: bug, worker: { kind: "Agent", name: "Coordinator" } });
+    const closed = await work({ type: "review", id: bug, note: "Fixed", verify });
+    expect(closed).toMatchObject({ ok: true, result: { item: { stage: "Done" } } });
+    expect(closed.result).toMatchObject({ criteriaNote: refusalWords.criteriaNowhere });
+    expect(c.item(bug)).not.toHaveProperty("cites");
+    // One that opens a check keeps them, and has nothing to say.
+    await work({ type: "claim", id, worker: { kind: "Agent", name: "Coordinator" } });
+    const open = await work({ type: "review", id, note: "Ready", verify });
+    expect(open.result).toMatchObject({ item: { requirements: ["PS-R1"] } });
+    expect(open.result).not.toHaveProperty("criteriaNote");
+  } finally {
+    sessions.close();
+    c.store.close();
+  }
+});
+
 test("list, queue and inspect show requirements by key, and inspect their criteria (B62)", async () => {
   const c = await tools();
   try {
@@ -641,10 +680,39 @@ test("work that comes back from a failed check says which criteria weren't met, 
     expect(full).toMatchObject({ lastCheck: { met: false, unmet: [2, 3], note } });
     // The owner's note goes to whoever may read the text, and only them.
     expect(JSON.stringify(c.send("requirements", {}, reader))).not.toContain("It clicks");
+    // What the owner has taken out isn't asked for any more, and the rest still is. They say it
+    // is the same requirement, so the check stands.
+
+    c.change(need, { criteria: [{ n: 1 }, { n: 3 }] }, { same: true });
+    expect(c.send("requirements", { id: "H33" }).requirement).toMatchObject({
+      lastCheck: { met: false, unmet: [3], note },
+    });
     // New text has not been checked.
     c.change(need, { criteria: [{ n: 1 }] });
     expect(c.send("requirements", { id: "H33" }).requirement).not.toHaveProperty("lastCheck");
     expect(c.send("inspect", { id }).requirements?.[0]).not.toHaveProperty("lastCheck");
+  } finally {
+    c.store.close();
+  }
+});
+
+test("work that comes back is asked for no criterion the owner has taken out since (B62)", async () => {
+  const c = await tools();
+  try {
+    const need = c.need("Presets", { criteria: texts("Loads", "No click", "No hum") });
+    const id = c.work("Filter", need);
+    c.write("claim", { id });
+    const request = c.write("review", { id, ...c.report, release: true }).request?.id as string;
+    c.verify([{ id: need, met: false, unmet: [2, 3] }], [request], { note: "No", back: [request] });
+    const returned = () => c.send("queue").items?.[0]?.returned;
+    const back = { requirement: "PS-R1", criteria: [2, 3] };
+    expect(returned()).toMatchObject({ unmet: [back], note: "No" });
+    c.change(need, { criteria: [{ n: 1 }, { n: 3 }] }, { same: true });
+    expect(returned()).toMatchObject({ unmet: [{ ...back, criteria: [3] }], note: "No" });
+    // With none of them left it goes back like any other work.
+    c.change(need, { criteria: [{ n: 1 }] }, { same: true });
+    expect(returned()).toMatchObject({ session: "one" });
+    for (const field of ["unmet", "note"]) expect(returned()).not.toHaveProperty(field);
   } finally {
     c.store.close();
   }

@@ -116,10 +116,11 @@ export function workFailure(e: unknown): WorkResult {
  * An agent gets a summary of the project it changed and the item it touched,
  * not the whole project and its history; `project` reads the rest (B47). A
  * work write also says which request it opened, whether it closed the owner's
- * work without the owner's check (B60), what requirements the item serves and
- * which requirement it proposed or would change (B62).
+ * work without the owner's check (B60), what requirements the item serves,
+ * which requirement it proposed or would change, and that a review with
+ * `criteria` closed the item without a check, so nobody reads them (B62).
  */
-function compact(result: unknown, itemId?: string, requestId?: string) {
+function compact(result: unknown, itemId?: string, requestId?: string, criteria = false) {
   const p = field(result, "project");
   if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
   const changed = p as Project;
@@ -157,6 +158,7 @@ function compact(result: unknown, itemId?: string, requestId?: string) {
       : {}),
     // Closed by this agent, not checked by the owner.
     ...(last && "unchecked" in last && last.unchecked ? { unchecked: true } : {}),
+    ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
   };
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
@@ -489,7 +491,9 @@ export class Sessions {
           : cmd?.action.type === "create"
             ? cmd.requestId
             : undefined;
-      return { ok: true, requestId, result: compact(result, touched, cmd?.requestId) };
+      const criteria = cmd?.action.type === "review" && !!cmd.action.verify?.criteria?.length;
+      const reply = compact(result, touched, cmd?.requestId, criteria);
+      return { ok: true, requestId, result: reply };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return fail("unavailable");
       const why = hiddenIn(e);

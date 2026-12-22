@@ -6,7 +6,7 @@ Schema 24 changes no tables. It stores requirements and the links from work to t
 
 A review's request may carry `criteria` in its `verify`, up to 80, each a requirement, a criterion's number, `met` (yes, no or untested) and optional evidence of up to 500 characters. It is the agent's report, and no status is read from it.
 
-An item may carry `cites`, up to 16 requirement IDs. A new item event, `cite`, changes them and nothing else. An edit keeps them. An item's `ref`, its ID in the owner's documents, is reserved for B69, and a `level` entry, a review level for the project or one capability, for B63. Nothing writes either.
+An item may carry `cites`, up to 16 requirement IDs. A new item event, `cite`, changes them and nothing else. Its `confirms` names links an agent had put in play that the owner added too, which makes them the owner's. An edit keeps them. An item's `ref`, its ID in the owner's documents, is reserved for B69, and a `level` entry, a review level for the project or one capability, for B63. Nothing writes either.
 
 A requirement's number is its position among the project's first requirement entries, as for items, and its key puts an R before it: PS-R3. Status, which work counts, who last put a link in play, a failed check and work that is all done with nobody having checked it are read from history and never stored.
 

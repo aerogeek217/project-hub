@@ -220,8 +220,9 @@ export function servedBy(p: Project, item: Item, agent: string) {
 
 /**
  * What the owner said wasn't met when a check of whole requirements sent work
- * back at this revision, and the owner's note, which says why. Nothing for any
- * other return: its note is read as before.
+ * back at this revision, and the owner's note, which says why. A criterion the
+ * owner has taken out since is asked for no more. Nothing for any other return:
+ * its note is read as before.
  */
 export function unmetAt(p: Project, revision: number) {
   const back = p.history.find((e) => e.revision === revision)?.work;
@@ -232,7 +233,8 @@ export function unmetAt(p: Project, revision: number) {
     if (!w.check?.requests.some((id) => sent.has(id))) return [];
     const view = requirements(p).get(w.requirement.id);
     if (!view) return [];
-    const { unmet: criteria } = w.check;
+    const criteria = w.check.unmet?.filter((n) => view.record.criteria.some((c) => c.n === n));
+    if (criteria?.length === 0) return [];
     return [{ requirement: requirementKey(p, view), ...(criteria ? { criteria } : {}) }];
   });
   return unmet.length ? { unmet, ...(back.note ? brief(back.note) : {}) } : {};

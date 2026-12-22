@@ -273,8 +273,9 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
   );
   // The work isn't on it, or no such check.
   refused(() => b.verify([tune], [unrelated]), "PS-3 isn't work on what you checked.");
-  refused(() => b.verify([tune], [crypto.randomUUID()]));
-  refused(() => b.verify([tune], [tune]));
+  const noCheck = "One of these isn't a check that waits for you.";
+  refused(() => b.verify([tune], [crypto.randomUUID()]), noCheck);
+  refused(() => b.verify([tune], [tune]), noCheck);
   // An agent's Review of the work isn't the owner's check of it, nor is a question about it.
   const reviewer = { kind: "Agent", name: "Coordinator" };
   const named = b.act(issue("Calibrate it", { reviewer }, { cites: [tune] }));
@@ -284,7 +285,7 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
     { type: "ask", id: named, kind: "decide", decide } as unknown as WorkInput,
     asBuilder,
   );
-  for (const id of [review, question]) refused(() => b.verify([tune], [...checks, id]));
+  for (const id of [review, question]) refused(() => b.verify([tune], [...checks, id]), noCheck);
   b.act({ type: "cite", id: named, remove: [tune] });
   b.move(open, { stage: "Done" });
   // Bugs close with the piece they are under, when that is accepted.
@@ -292,8 +293,14 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
     type: "create",
     fields: { kind: "Subtask", title: "Solder", parent: oscillator },
   });
-  for (const closes of [[other], [plain], [oscillator], [crypto.randomUUID()]])
-    refused(() => b.verify([tune], checks, { closes }));
+  const notBug = "isn't an open bug under work you checked here, so it can't be closed with it.";
+  refused(() => b.verify([tune], checks, { closes: [other] }), `PS-3 ${notBug}`);
+  refused(() => b.verify([tune], checks, { closes: [plain] }), `PS-6 ${notBug}`);
+  refused(() => b.verify([tune], checks, { closes: [oscillator] }), `PS-1 ${notBug}`);
+  refused(
+    () => b.verify([tune], checks, { closes: [crypto.randomUUID()] }),
+    `One of these ${notBug}`,
+  );
   // The wording moved since the owner read it. One the owner calls only wording doesn't move it.
   const wording = b.view(tune).wording;
   b.change(tune, { title: "Stays in tune" }, { same: true });
@@ -301,6 +308,11 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
   b.change(tune, { title: "Holds its pitch" });
   refused(
     () => b.verify([{ id: tune, wording }], checks),
+    "PS-R1 has changed since you read it. Read it again before you check it.",
+  );
+  // Nor is one nobody has written yet the wording that was read.
+  refused(
+    () => b.verify([{ id: tune, wording: b.view(tune).wording + 1 }], checks),
     "PS-R1 has changed since you read it. Read it again before you check it.",
   );
   // Someone settled one of the checks first, or the work went back to an agent.
@@ -312,7 +324,10 @@ test("a check that doesn't hold is refused, and changes nothing at all (B62)", (
   const again = b.act({ type: "review", id: warmUp, note: "Ready", release: true }, asBuilder);
   b.act({ type: "hold", id: warmUp, reason: "Parts are late" });
   const held = JSON.stringify(state.p);
-  expect(refusal(() => b.verify([tune], [again]))).toMatchObject({ reason: "held" });
+  expect(refusal(() => b.verify([tune], [again]))).toEqual({
+    reason: "held",
+    why: "PS-2 is on hold, so it can't be accepted. Lift the hold first.",
+  });
   expect(JSON.stringify(state.p)).toBe(held);
   b.act({ type: "unhold", id: warmUp });
   b.verify([tune], [again]);
@@ -431,7 +446,15 @@ test("a bug or follow-up of a check takes no ID in use (B62)", () => {
     );
   }
   const followUps = [1, 2].map(() => ({ id: twice, title: "Next" }));
-  expect(refusal(() => b.verify([tune], checks, { followUps }))).toEqual({ reason: "invalid" });
+  expect(refusal(() => b.verify([tune], checks, { followUps }))).toEqual({
+    reason: "invalid",
+    why: "Two of these follow-ups have the same ID.",
+  });
+  // Also with nothing to go back, where the bug is an issue of its own.
+  const alone = { note: "So", bug: { id: tune, title: "Drifts" } };
+  expect(refusal(() => b.verify([{ id: tune, met: false, unmet: [1] }], [], alone))).toEqual({
+    conflict: "replayed",
+  });
   expect(state.p).toBe(before);
 });
 
@@ -471,6 +494,230 @@ test("the bug of B60's Fail and a follow-up of its Pass serve the requirement to
   const request = b.deliver(other);
   b.act({ type: "return", id: other, request, note: "Cracked", bug: { id: last, title: "Crack" } });
   expect(b.item(last).cites).toBeUndefined();
+});
+
+test("a check of one piece settles it just as its own Pass or Fail does (B62)", () => {
+  /** A piece in Review with the bug an earlier check of it found, once more ready for the owner. */
+  const start = (claimed: boolean) => {
+    const b = bench();
+    const tune = b.need("Stay in tune");
+    const epic = b.act({ type: "create", fields: { kind: "Epic", title: "Sound" } });
+    const more = { parent: epic, lane: "Next" };
+    const piece = b.act(issue("Trim the oscillator", more, { cites: [tune] }));
+    const bug = crypto.randomUUID();
+    const found = { note: "It drifts", bug: { id: bug, title: "Drifts" } };
+    b.act({ type: "return", id: piece, request: b.deliver(piece), ...found });
+    const resources = ["src/sound"];
+    b.act({ type: "claim", id: piece, worker: builder, resources }, asBuilder);
+    const review = { type: "review", id: piece, note: "Ready", release: !claimed } as const;
+    return { b, tune, piece, bug, request: b.act(review, asBuilder) };
+  };
+  type At = ReturnType<typeof start>;
+  const claimBug = ({ b, bug }: At) =>
+    b.act({ type: "claim", id: bug, worker: { kind: "Agent", name: "Third" } }, third);
+  const cases: [name: string, claimed: boolean, first: (at: At) => void][] = [
+    ["as it was delivered", false, () => {}],
+    ["while its agent still holds it", true, () => {}],
+    ["in a stage of the project's own", false, (at) => stages(at)],
+    ["with its reservation released by hand", false, (at) => unreserve(at)],
+    ["marked for the owner", false, ({ b, piece }) => mark(b, piece)],
+    ["on hold", false, ({ b, piece }) => hold(b, piece)],
+    ["with its bug on hold", false, ({ b, bug }) => hold(b, bug)],
+    ["with its bug in an agent's hands", false, claimBug],
+    ["with its bug in a check of its own", false, (at) => bugDelivered(at)],
+    ["with its bug under a claim and a check", true, (at) => bugDelivered(at)],
+  ];
+  const stages = ({ b, piece }: At) => b.move(piece, { stageId: crypto.randomUUID() });
+  const unreserve = ({ b, piece }: At) => b.act({ type: "unreserve", id: piece });
+  const mark = (b: Bench, id: string) => b.act({ type: "ownerCheck", id, on: true });
+  const hold = (b: Bench, id: string) => b.act({ type: "hold", id, reason: "Parts are late" });
+  const bugDelivered = (at: At) => {
+    const { b, bug } = at;
+    claimBug(at);
+    const concerns = ["skipped-tests" as const];
+    const request = b.act({ type: "review", id: bug, note: "Fixed", concerns }, third);
+    expect(b.request(request).kind).toBe("verify");
+  };
+  const seen = { settled: 0, held: 0 };
+  for (const [name, claimed, first] of cases) {
+    const at = start(claimed);
+    first(at);
+    const { b, tune, piece, bug, request } = at;
+    const from = b.state.p;
+    /** What a write adds beside the word on the requirement, tried on a copy with an ID of its own. */
+    const tried = (action: WorkInput) => {
+      b.state.p = { ...from, id: crypto.randomUUID() };
+      try {
+        b.act(action);
+      } catch (e) {
+        return { refused: (e as { reason?: string }).reason };
+      }
+      const added = b.state.p.history.slice(from.history.length);
+      return added.filter(({ work: w }) => w?.type !== "requirement");
+    };
+    const followUps = [
+      { id: crypto.randomUUID(), title: "Try it outdoors", cites: [tune] },
+      { id: crypto.randomUUID(), title: "Label the box" },
+    ];
+    const { wording } = b.view(tune);
+    const requests = [request];
+    for (const more of [{ closes: [bug] }, { closes: [bug], followUps, note: "All day" }]) {
+      const own = tried({ type: "close", id: piece, request, ...more });
+      const requirements = [{ id: tune, wording, met: true }];
+      expect(tried({ type: "verify", requests, requirements, ...more }), `Pass ${name}`).toEqual(
+        own,
+      );
+      seen["refused" in own ? "held" : "settled"]++;
+    }
+    const filed = { id: crypto.randomUUID(), title: "Still drifts" };
+    for (const more of [{}, { bug: filed }, { bug: { ...filed, note: "At 5 °C" } }]) {
+      const own = tried({ type: "return", id: piece, request, note: "It drifts", ...more });
+      const requirements = [{ id: tune, wording, met: false }];
+      const whole = { requests, back: requests, requirements, note: "It drifts", ...more };
+      expect(tried({ type: "verify", ...whole }), `Fail ${name}`).toEqual(own);
+      seen["refused" in own ? "held" : "settled"]++;
+    }
+  }
+  // Only a Pass over a hold is refused, and everything else is settled.
+  expect(seen).toEqual({ settled: 46, held: 4 });
+});
+
+test("one that is met waits for nothing when a piece of it goes back for another's sake (B62)", () => {
+  const b = bench();
+  const [sound, box] = ["Sound", "Case"].map((title) =>
+    b.act({ type: "create", fields: { kind: "Epic", title } }),
+  ) as [string, string];
+  const tune = b.need("Stay in tune", { capability: sound });
+  const quiet = b.need("Quiet when idle", { capability: box });
+  const work = b.act(issue("Oscillator"));
+  const piece = b.act({
+    type: "create",
+    fields: { kind: "Subtask", title: "Trim it", parent: work },
+    cites: [tune, quiet],
+  });
+  const open = b.act(issue("Warm-up test", {}, { cites: [tune] }));
+  const request = b.deliver(piece);
+  // Said on its own it would be refused for the open work.
+  expect(refusal(() => b.verify([tune], [request])).reason).toBe("invalid");
+  const [bug, next] = [crypto.randomUUID(), crypto.randomUUID()];
+  const failed = { id: quiet, met: false };
+  const at = b.state.p.history.length;
+  // New work goes beside the piece that goes back, and not to a capability.
+  b.verify([tune, failed], [request], {
+    note: "It hums",
+    back: [request],
+    followUps: [{ id: next, title: "Measure the hum" }],
+  });
+  expect(added(b, at)).toEqual([
+    "create Measure the hum",
+    "return Trim it",
+    "fail Quiet when idle",
+  ]);
+  expect(b.item(next)).toMatchObject({ kind: "Subtask", parent: work });
+  expect(b.view(tune)).toMatchObject({ status: "inWork", work: [piece, open] });
+  expect(b.view(tune).checked).toBeUndefined();
+  // With no piece at all it goes to the capability of the one that failed, wherever that stands.
+  b.act({ type: "dismiss", id: open });
+  b.act({ type: "close", id: piece, request: b.deliver(piece) });
+  b.verify([tune, failed], [], { note: "It hums", bug: { id: bug, title: "Hum" } });
+  expect(b.item(bug)).toMatchObject({ kind: "Issue", parent: box, cites: [quiet] });
+  expect(b.status(tune)).toBe("verified");
+});
+
+test("a check of a piece that has been delivered again is over (B62)", () => {
+  const b = bench();
+  const tune = b.need("Stay in tune");
+  const work = b.act(issue("Trim the oscillator", {}, { cites: [tune] }));
+  const first = b.deliver(work);
+  b.act({ type: "return", id: work, request: first, note: "Again" });
+  const second = b.deliver(work);
+  expect(b.item(work).stage).toBe("Review");
+  for (const list of [[first], [second, first]])
+    expect(refusal(() => b.verify([tune], list))).toEqual({
+      reason: "invalid",
+      why: "The check on PS-1 was already settled.",
+    });
+  b.verify([tune], [second]);
+  expect(b.status(tune)).toBe("verified");
+});
+
+test("a bug with a check of its own is settled there, ticked or not (B62)", () => {
+  // The owner marked the work, so its bugs come to them too, or the bug's agent had a concern.
+  for (const marked of [true, false]) {
+    const b = bench();
+    const tune = b.need("Stay in tune");
+    const work = b.act(issue("Trim the oscillator", {}, { cites: [tune] }));
+    if (marked) b.act({ type: "ownerCheck", id: work, on: true });
+    const [bug, small] = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const [id, title] of [
+      [bug, "Drifts"],
+      [small, "Rattles"],
+    ] as const)
+      b.act({ type: "return", id: work, request: b.deliver(work), note: "No", bug: { id, title } });
+    b.act({ type: "claim", id: bug, worker: { kind: "Agent", name: "Third" } }, third);
+    const concerns = marked ? {} : { concerns: ["skipped-tests" as const] };
+    const fixed = b.act(
+      { type: "review", id: bug, note: "Fixed", release: true, ...concerns },
+      third,
+    );
+    const request = b.deliver(work);
+    const [check, ...others] = checksOf(b.state.p);
+    expect(others).toEqual([]);
+    // Both are pieces, and only the other bug is left to close with them.
+    expect(check?.requests.map((one) => one.id).sort()).toEqual([fixed, request].sort());
+    expect(check?.closes).toEqual([small]);
+    const from = b.state.p;
+    const again = () => {
+      b.state.p = { ...from, id: crypto.randomUUID() };
+    };
+    // The owner's own Pass of the work takes the tick for either, and so does the whole, once
+    // or twice.
+    for (const closes of [[small], [small, bug], [small, small]]) {
+      again();
+      const at = b.state.p.history.length;
+      b.verify([tune], [request, fixed], { closes });
+      expect(added(b, at)).toEqual([
+        "close Rattles",
+        "close Trim the oscillator",
+        "close Drifts",
+        "verify Stay in tune",
+      ]);
+      expect(b.request(fixed).resolution).toMatchObject({ outcome: "passed" });
+      expect(b.request(request).resolution?.closes).toEqual([small]);
+    }
+    // One whose own check isn't among those answered closes as today's Pass closes it.
+    again();
+    b.verify([tune], [request], { closes: [small, bug] });
+    expect(b.request(fixed).resolution).toMatchObject({ outcome: "ended", why: "closed" });
+    expect(b.status(tune)).toBe("verified");
+    // Closed and sent back can't both be, and a bug of what goes back stays with it. Accepted on
+    // its own check, it may.
+    const failed = [{ id: tune, met: false }];
+    const refused = (closes: string[], back: string[], why: string) => {
+      again();
+      const more = { note: "No", closes, back };
+      expect(refusal(() => b.verify(failed, [request, fixed], more))).toEqual({
+        reason: "invalid",
+        why,
+      });
+    };
+    refused([bug], [fixed], "PS-2 goes back, so it can't be closed as well.");
+    refused(
+      [small],
+      [request],
+      "PS-3 is a bug of PS-1, which goes back, so it can't be closed yet.",
+    );
+    again();
+    b.verify(failed, [request, fixed], { note: "No", closes: [bug], back: [request] });
+    expect([b.item(bug).stage, b.item(work).stage]).toEqual(["Done", "Doing"]);
+    // A bug on hold can't be closed, as in a Pass.
+    again();
+    b.act({ type: "hold", id: small, reason: "Parts are late" });
+    expect(refusal(() => b.verify([tune], [request, fixed], { closes: [small] }))).toEqual({
+      reason: "held",
+      why: "PS-3 is on hold, so it can't be closed. Lift the hold first.",
+    });
+  }
 });
 
 /* The last piece */
@@ -513,10 +760,46 @@ test("no agent closes the last piece of a user requirement (B62)", () => {
   expect(b.request(verify)).toMatchObject({ kind: "verify", on: warmUp });
   b.verify([tune], [verify]);
   expect(b.status(tune)).toBe("verified");
-  // A later piece of one the owner has checked follows B60's own rules again.
-  const later = b.act(issue("Tidy the code", {}, { cites: [tune] }));
-  b.act({ type: "close", id: later, request: b.deliver(later) }, asCoordinator);
-  expect(b.view(tune)).toMatchObject({ status: "verified" });
+});
+
+test("new work on a requirement the owner has verified still ends with the owner (B62)", () => {
+  const { b, tune, checks, oscillator } = delivered();
+  b.verify([tune], checks);
+  const forbidden = (write: () => unknown) =>
+    expect(refusal(write)).toEqual({
+      reason: "forbidden",
+      why: "This may be the last piece of PS-R1, so the owner checks it. It is already in Review for them.",
+    });
+  // While other work is open, a coordinator closes one on its own judgment.
+  const [first, last] = [
+    b.act(issue("Tidy the code", {}, { cites: [tune] })),
+    b.act(issue("Label the pots", {}, { cites: [tune] })),
+  ];
+  b.act({ type: "close", id: first, request: b.deliver(first) }, asCoordinator);
+  const request = b.deliver(last);
+  forbidden(() => b.act({ type: "close", id: last, request }, asCoordinator));
+  // Its own check comes to the owner, and not the whole requirement again. Passed, that stands.
+  expect(checksOf(b.state.p)).toMatchObject([
+    { requests: [{ id: request }], requirements: [], closes: [] },
+  ]);
+  b.act({ type: "close", id: last, request });
+  expect(b.view(tune)).toMatchObject({ status: "verified", reopened: [] });
+  // A bug that would close itself goes to the owner as well.
+  const [found, bug] = [b.act(issue("Try it outdoors")), crypto.randomUUID()];
+  const fail = { note: "It drifts", bug: { id: bug, title: "Drifts in the sun" } };
+  b.act({ type: "return", id: found, request: b.deliver(found), ...fail });
+  b.cite(bug, [tune]);
+  const fixed = b.deliver(bug, third);
+  expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+  forbidden(() => b.act({ type: "close", id: bug }, asCoordinator));
+  b.act({ type: "close", id: bug, request: fixed });
+  expect(b.status(tune)).toBe("verified");
+  // A technical one is still an agent's to finish.
+  const tech = b.need("One build command", { for: "technical" });
+  b.verify([tech]);
+  const chore = b.act(issue("Merge the scripts", {}, { cites: [tech] }));
+  b.act({ type: "close", id: chore, request: b.deliver(chore) }, asCoordinator);
+  expect([b.status(tech), b.item(oscillator).stage]).toEqual(["verified", "Done"]);
 });
 
 test("a coordinator may close the last piece of a technical one, which then reads Delivered and unchecked (B62)", () => {
@@ -756,6 +1039,42 @@ test("a report on a criterion that isn't there, or that hides something, is refu
   expect(b.item(step).cites).toBeUndefined();
 });
 
+test("a report on criteria links only what an agent may link (B62)", () => {
+  const b = bench();
+  const tune = b.need("Stay in tune", { criteria: texts("At 15 °C") });
+  const [epic, milestone] = (["Epic", "Milestone"] as const).map((kind) =>
+    b.act({ type: "create", fields: { kind, title: kind } }),
+  ) as [string, string];
+  const [away, linked] = [
+    b.act(issue("Label the box")),
+    b.act(issue("Log the drift", {}, { cites: [tune] })),
+  ];
+  for (const id of [away, linked]) b.act({ type: "dismiss", id });
+  const criteria = [{ requirement: tune, criterion: 1, met: "yes" as const }];
+  const report = (id: string, verify?: object) =>
+    b.act(
+      { type: "review", id, note: "Ready", ...(verify ? { verify } : {}) } as WorkInput,
+      asBuilder,
+    );
+  for (const [id, reason] of [
+    [epic, "invalid"],
+    [milestone, "invalid"],
+    [away, "forbidden"],
+  ] as const) {
+    const cited = refusal(() => b.cite(id, [tune], asBuilder));
+    expect(cited).toEqual({ reason, why: expect.any(String) });
+    b.act({ type: "claim", id, worker: builder }, asBuilder);
+    // In the same words as the link itself, and the review without the report goes through.
+    expect(refusal(() => report(id, { criteria }))).toEqual(cited);
+    report(id);
+    expect(b.item(id)).not.toHaveProperty("cites");
+  }
+  // Work linked already takes the report wherever it is: no new link comes of it.
+  b.act({ type: "claim", id: linked, worker: builder }, asBuilder);
+  expect(b.request(report(linked, { criteria })).raise.verify?.criteria).toEqual(criteria);
+  expect(b.item(linked).cites).toEqual([tune]);
+});
+
 /* What the owner checks at once */
 
 test("several ready pieces make one check (B62)", () => {
@@ -852,6 +1171,55 @@ test("a check is never larger than one answer, and every open check is in it onc
   expect(all).toEqual(open);
 });
 
+test("a check closes no more bugs than one answer does (B62)", () => {
+  const b = bench();
+  const [tune, quiet] = [b.need("Stay in tune"), b.need("Quiet when idle")];
+  const shared = b.act(issue("Oscillator", {}, { cites: [tune, quiet] }));
+  const [first, second] = [
+    b.act(issue("Trim it", {}, { cites: [tune] })),
+    b.act(issue("Shield it", {}, { cites: [quiet] })),
+  ];
+  const find = (work: string) => {
+    const bug = { id: crypto.randomUUID(), title: "Bug" };
+    b.act({ type: "return", id: work, request: b.deliver(work), note: "No", bug });
+    return bug.id;
+  };
+  const bugs = [first, second].map((work) => Array.from({ length: 5 }, () => find(work)));
+  const [a, s, z] = [first, shared, second].map((work) => b.deliver(work));
+  const rows = () =>
+    checksOf(b.state.p).map((c) => ({
+      requests: c.requests.map((r) => r.id),
+      requirements: c.requirements.map((v) => v.record.id),
+      closes: c.closes,
+    }));
+  // Ten bugs, of both: one answer.
+  const [all] = rows();
+  expect(rows()).toHaveLength(1);
+  expect(all).toEqual({
+    requests: [a, s, z],
+    requirements: [tune, quiet],
+    closes: bugs.flat(),
+  });
+  // With an eleventh the second one waits its turn, and its other piece shows on its own.
+  b.act({ type: "return", id: second, request: z, note: "No" });
+  const more = find(second);
+  const later = b.deliver(second);
+  expect(b.view(quiet).work).toContain(more);
+  expect(rows()).toEqual([
+    { requests: [a, s], requirements: [tune], closes: bugs[0] },
+    { requests: [later], requirements: [], closes: [] },
+  ]);
+  b.verify([tune], [a, s] as string[], { closes: bugs[0] });
+  expect(b.status(tune)).toBe("verified");
+});
+
+test("the owner's checks are worked out once per project, also after a reload (B62)", () => {
+  const { state } = delivered();
+  const first = checksOf(state.p);
+  expect(checksOf(state.p)).toBe(first);
+  expect(checksOf(structuredClone(state.p))).toBe(first);
+});
+
 test("a gathered check can be answered as it stands (B62)", () => {
   // What `checksOf` offers is what `verify` takes: with the bugs a Pass closes, and in one go.
   const { b, tune, oscillator, warmUp, checks } = delivered();
@@ -876,10 +1244,11 @@ test("a gathered check can be answered as it stands (B62)", () => {
   b.deliver(warmUp);
   const [check, ...others] = checksOf(b.state.p);
   expect(others).toEqual([]);
+  expect(check?.closes).toEqual([bug]);
   b.verify(
     check?.requirements.map((v) => v.record.id) ?? [],
     check?.requests.map((r) => r.id),
-    { closes: [bug] },
+    { closes: check?.closes },
   );
   expect([tune, quiet].map(b.status)).toEqual(["verified", "verified"]);
   expect(checksOf(b.state.p)).toEqual([]);

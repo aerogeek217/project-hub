@@ -43,7 +43,6 @@ import {
   yourReviewWords,
 } from "./requests";
 import {
-  counts,
   finishedBy,
   lastPieceOf,
   ownIdHolder,
@@ -410,12 +409,15 @@ const why = {
     "An agent links only open work to a requirement. Only the owner links work that is done.",
   linkKind: "Link an issue or a subtask to a requirement, not an epic or a milestone.",
   linkTask: "Link the owner's work above an agent's task to a requirement, not the task.",
+  linkSame: "That changes nothing about its links.",
   noRequirement: "One of these is not a requirement in this project.",
   dismissLinked: "This work is linked to a requirement, so only the owner can dismiss it.",
-  acceptDone: "This work is done and linked to a requirement, so only the owner can take it in.",
+  acceptLinked: "This work is linked to a requirement, so only the owner can take it in.",
   linkedTask:
     "This task is linked to a requirement, so only the owner can move it among their work.",
   requirementCheck: "Only the owner says whether a requirement is met.",
+  noCheck: "One of these isn't a check that waits for you.",
+  sameFollowUp: "Two of these follow-ups have the same ID.",
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
@@ -435,6 +437,17 @@ function decideTexts(d: NonNullable<Raise["decide"]>) {
 function newFields(fields: Extract<WorkInput, { type: "create" }>["fields"]) {
   const { resources: _unknown, ...rest } = workFields.parse(fields);
   return rest;
+}
+/**
+ * Refuses a new link on work that can't have one: from an agent, work that is done or
+ * dismissed, since a link that finished a requirement at once would pass by the owner's
+ * check. From anyone, a kind that never counts, and an agent's `task` (B62).
+ */
+function linkable(item: Item, task: boolean, owner: boolean) {
+  if (!owner && (item.stage === "Done" || item.suggestion === "dismissed"))
+    throw refused("forbidden", why.linkOpen);
+  if (item.kind !== "Issue" && item.kind !== "Subtask") throw refused("invalid", why.linkKind);
+  if (task) throw refused("invalid", why.linkTask);
 }
 /** The links that `add` gives an item, on top of those it `keeps`, or why it can't have them (B62). */
 function linked(
@@ -464,15 +477,17 @@ function linked(
 }
 /**
  * The links of work after a review that reports on criteria: evidence for a
- * requirement links the work to it. Each report is on a criterion the
- * requirement has now, or the owner would read it beside another.
+ * requirement links the work to it, when an agent could link it there. Each report
+ * is on a criterion the requirement has now, or the owner would read it beside another.
  */
 function linksReported(
   p: Project,
   records: ReadonlyMap<string, RequirementView>,
-  had: string[],
+  item: Item,
+  task: boolean,
   reports: readonly CriterionReport[],
 ) {
+  const { cites: had = [] } = item;
   for (const { requirement, criterion } of reports) {
     const view = records.get(requirement);
     if (!view) throw refused("invalid", why.noRequirement);
@@ -480,7 +495,9 @@ function linksReported(
       throw refused("invalid", `${requirementKey(p, view)} has no criterion ${criterion}.`);
   }
   const add = [...new Set(reports.map((r) => r.requirement))].filter((id) => !had.includes(id));
-  return add.length ? linked(p, records, had, add, false) : had;
+  if (!add.length) return had;
+  linkable(item, task, false);
+  return linked(p, records, had, add, false);
 }
 /** All the owner says of a requirement, but for its state, to tell a change from none. */
 const factsOf = ({ title, statement, criteria, for: who, capability, ref }: Requirement) =>
@@ -654,6 +671,12 @@ function requirementWrite(
         throw invalid(`${key} has changed since you read it. Read it again before you accept.`);
       if (isNew) room();
       const taken = changed(withChange(view), a.fields ?? {});
+      // The owner has since written the same, or taken out what it was about. An entry that
+      // says they accepted a change would tell of one nobody made.
+      if (!isNew && factsOf(taken) === factsOf(record))
+        throw invalid(
+          `Accepting this changes nothing about ${key} any more. Keep its text as it is instead.`,
+        );
       // Nobody has checked a new one, so there is no check for `same` to keep.
       return isNew
         ? written("settle", { ...taken, state: "accepted" }, { note: a.note })
@@ -750,7 +773,7 @@ function followUpsOf(
 ): WorkEvent[] {
   const ids = new Set<string>();
   return followUps.map((f) => {
-    if (ids.has(f.id)) throw new WorkError("invalid");
+    if (ids.has(f.id)) throw refused("invalid", why.sameFollowUp);
     ids.add(f.id);
     c.fresh(f.id);
     const followUp = {
@@ -839,7 +862,7 @@ function checkWhole(
   const pieces = a.requests.map((id) => {
     const r = requests(p).get(id);
     const work = r && items.get(r.on);
-    if (r?.kind !== "verify" || !work) throw new WorkError("invalid");
+    if (r?.kind !== "verify" || !work) throw invalid(why.noCheck);
     if (r.resolution || work.stage !== "Review")
       throw invalid(`The check on ${key(work.id)} was already settled.`);
     if (!answers.some(({ view }) => view.work.includes(work.id)))
@@ -850,7 +873,39 @@ function checkWhole(
   const back = pieces.filter((piece) => piece.back);
   const goesBack = ({ view }: { view: RequirementView }) =>
     back.some(({ work }) => view.work.includes(work.id));
-  const settled = new Set([...pieces.map(({ work }) => work.id), ...(a.closes ?? [])]);
+  const pieceOn = new Map(pieces.map((piece) => [piece.work.id, piece]));
+  /** Refuses the whole check for a hold, which keeps any work from being accepted. */
+  const free = (item: Item, done: "accepted" | "closed") => {
+    if (item.hold)
+      throw new WorkError(
+        "held",
+        undefined,
+        item.hold,
+        undefined,
+        `${key(item.id)} is on hold, so it can't be ${done}. Lift the hold first.`,
+      );
+  };
+  // A bug is closed with the piece it is under, and only when that piece is accepted. One that
+  // is accepted here on a check of its own is closed by that, ticked or not, as a Pass of the
+  // piece alone would close it.
+  const closes = [...new Set(a.closes)].flatMap((id) => {
+    const bug = items.get(id);
+    const own = pieceOn.get(id);
+    const under = bug?.parent ? pieceOn.get(bug.parent) : undefined;
+    if (!bug?.found || bug.stage === "Done" || !(own ?? under))
+      throw invalid(
+        `${bug ? key(id) : "One of these"} isn't an open bug under work you checked here, so it can't be closed with it.`,
+      );
+    if (own?.back) throw invalid(`${key(id)} goes back, so it can't be closed as well.`);
+    if (own) return [];
+    if (under?.back)
+      throw invalid(
+        `${key(id)} is a bug of ${key(under.work.id)}, which goes back, so it can't be closed yet.`,
+      );
+    free(bug, "closed");
+    return [bug];
+  });
+  const settled = new Set([...pieceOn.keys(), ...closes.map((bug) => bug.id)]);
   for (const answer of answers) {
     if (!answer.met || goesBack(answer)) continue;
     const open = answer.view.work.filter(
@@ -861,16 +916,8 @@ function checkWhole(
         `${answer.name} still has open work: ${listed(open.map(key))}. It can't be checked as met yet.`,
       );
   }
-  // A bug is closed with the piece it is under, and only when that piece is accepted.
-  const bugsOf = (work: Item) => a.closes?.filter((id) => items.get(id)?.parent === work.id);
-  if (
-    a.closes?.some(
-      (id) =>
-        pieces.some(({ work }) => work.id === id) ||
-        !accepted.some(({ work }) => work.id === items.get(id)?.parent),
-    )
-  )
-    throw new WorkError("invalid");
+  for (const { work } of accepted) free(work, "accepted");
+  const bugsOf = (work: Item) => closes.filter((bug) => bug.parent === work.id).map(({ id }) => id);
   const failed = answers.filter((answer) => !answer.met);
   const entries: WorkEvent[] = [];
   // New work with no piece to go beside or under goes to the capability, while that is in use.
@@ -1125,21 +1172,30 @@ function update(
       return [{ type: a.type, item: a.on ? { ...rest, ownerCheck: true as const } : rest }];
     }
     case "cite": {
-      // Links are apart from an edit, which another's claim refuses. Agents add them
-      // to open work only: a link that finished a requirement at once, or one taken
-      // off, would pass by the owner's check (B62).
+      // Links are apart from an edit, which another's claim refuses. An agent adds
+      // them to open work and never takes one off, which would pass by the owner's
+      // check too (B62).
       if (!owner && a.remove) throw refused("forbidden", why.unlink);
-      if (!owner && a.add && (current.stage === "Done" || current.suggestion === "dismissed"))
-        throw refused("forbidden", why.linkOpen);
-      if (a.add && current.kind !== "Issue" && current.kind !== "Subtask")
-        throw refused("invalid", why.linkKind);
-      if (a.add && own) throw refused("invalid", why.linkTask);
+      if (a.add) linkable(current, own, owner);
       const { cites: had = [], ...rest } = item;
       const keeps = had.filter((id) => !a.remove?.includes(id));
       const add = (a.add ?? []).filter((id) => !had.includes(id));
-      if (keeps.length === had.length && !add.length) throw new WorkError("invalid");
+      // The owner adding a link an agent put in play makes it theirs, so its work is waited for.
+      const confirms = owner
+        ? (a.add ?? []).filter(
+            (id) => had.includes(id) && records.get(id)?.byAgent.includes(current.id),
+          )
+        : [];
+      if (keeps.length === had.length && !add.length && !confirms.length)
+        throw refused("invalid", why.linkSame);
       const cites = linked(p, records, keeps, add, owner);
-      return [{ type: a.type, item: cites.length ? { ...rest, cites } : rest }];
+      return [
+        {
+          type: a.type,
+          item: cites.length ? { ...rest, cites } : rest,
+          ...(confirms.length ? { confirms } : {}),
+        },
+      ];
     }
     case "ask": {
       // Agents ask; the owner answers (B60).
@@ -1435,17 +1491,23 @@ function update(
       // Accept an open idea into Next, or restore a dismissed item where it was.
       if (current.suggestion === "open") item.lane = "Next";
       else if (current.suggestion !== "dismissed") throw new WorkError("invalid");
-      // Work that didn't count when it was finished was nobody's last piece (B62).
-      if (!owner && current.cites && current.stage === "Done")
-        throw refused("forbidden", why.acceptDone);
+      // Taken in, linked work counts for its requirements. Finished, it was nobody's last piece,
+      // and open, it would keep the owner from checking the whole (B62).
+      if (!owner && current.cites) throw refused("forbidden", why.acceptLinked);
       item.suggestion = "accepted";
       break;
     case "dismiss":
       // Keep the item and its history, hidden from the project page and Plan. Only the
       // owner puts away work they marked to check themselves (B60).
       if (!owner && current.ownerCheck) throw refused("forbidden", why.dismissMarked);
-      // Nor does an agent take linked work out of a requirement that way (B62).
-      if (!owner && current.cites && counts(current, agentTasks(p)))
+      // Nor does an agent put away linked work, its own task included, unless it is a finding
+      // nobody has taken in yet (B62).
+      if (
+        !owner &&
+        current.cites &&
+        current.suggestion !== "open" &&
+        current.suggestion !== "dismissed"
+      )
         throw refused("forbidden", why.dismissLinked);
       if (current.stage !== "To do" || current.suggestion === "dismissed")
         throw new WorkError("invalid");
@@ -1562,7 +1624,7 @@ function update(
         const { criteria: reports, ...texts } = a.verify ?? {};
         plainText(a.note, ...Object.values(texts));
         // What it reports on criteria changes no status. It links the work to them, no more (B62).
-        if (reports) item.cites = linksReported(p, records, item.cites ?? [], reports);
+        if (reports) item.cites = linksReported(p, records, current, own, reports);
         for (const r of checks) resolve.push({ id: r.id, outcome: "ended", why: "superseded" });
         const grant = grantOf(client);
         const verify = { ...a.verify, ...(a.candidate ? { candidate: a.candidate } : {}) };

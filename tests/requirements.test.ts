@@ -14,7 +14,7 @@ import {
   requirementLimits,
 } from "../packages/contracts/requirements";
 import { teamCommand } from "../packages/contracts/team";
-import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { type WorkInput, workCommand, workEvent } from "../packages/contracts/work";
 import { applyChange, details } from "../packages/core";
 import { ownerRows } from "../packages/core/attention";
 import { dispatch, historySince } from "../packages/core/clients";
@@ -561,15 +561,16 @@ test("finishes names the last piece of each requirement, and nothing sooner (B62
   b.move(second, { stage: "Done" });
   expect([last(first), last(second)]).toEqual([[], []]);
   b.move(second, { stage: "Doing" });
-  // Nothing to finish while it is put aside, or once it is verified, until work is reopened.
+  // Nothing to finish while it is put aside. Once it is verified, new work can still be the last.
   b.set(user, "deferred");
   expect(last(second)).toEqual([["One build", "technical"]]);
   b.set(user, "accepted");
   b.move(second, { stage: "Done" });
   b.check(user);
   const bug = b.act(issue("Drifts when cold", {}, { cites: [user] }));
-  expect(last(bug)).toEqual([]);
+  expect([b.status(user), last(bug)]).toEqual(["verified", [["Stay in tune", "user"]]]);
   b.move(first, { stage: "Doing" });
+  expect(last(bug)).toEqual([]);
   b.move(bug, { stage: "Done" });
   expect(last(first)).toEqual([["Stay in tune", "user"]]);
   // Not a proposed one, nor work that doesn't count.
@@ -601,34 +602,31 @@ test("work only an agent linked never hides the last piece (B62)", () => {
   b.cite(padding, [id]);
   expect([b.view(id).byAgent, last(piece)]).toEqual([[more], false]);
   b.act({ type: "cite", id: padding, remove: [id] });
-  const finding = () =>
-    b.act(issue("Drifts when cold", {}, { suggest: true, cites: [id] }), asCoordinator);
-  const [accepted, slipped] = [finding(), finding()];
-  b.act({ type: "accept", id: slipped }, asCoordinator);
-  expect([b.view(id).byAgent, last(piece)]).toEqual([[more, accepted, slipped], true]);
-  b.act({ type: "accept", id: accepted });
-  expect([b.view(id).byAgent, last(piece)]).toEqual([[more, slipped], false]);
+  const finding = b.act(
+    issue("Drifts when cold", {}, { suggest: true, cites: [id] }),
+    asCoordinator,
+  );
+  expect([b.view(id).byAgent, last(piece)]).toEqual([[more, finding], true]);
+  b.act({ type: "accept", id: finding });
+  expect([b.view(id).byAgent, last(piece)]).toEqual([[more], false]);
 });
 
-test("work an agent reopens or restores never hides the last piece either (B62)", () => {
+test("work an agent reopens never hides the last piece either (B62)", () => {
   const b = bench();
   const id = b.need("Stay in tune");
   const last = (work: string) => finishes(b.state.p, work).length > 0;
-  const [piece, done, away] = [
+  const [piece, done] = [
     b.act(issue("Trim the oscillator", {}, { cites: [id] })),
     b.act(issue("Warm-up test", { stage: "Done" }, { cites: [id] })),
-    b.act(issue("Try another chip", {}, { cites: [id] })),
   ];
-  b.act({ type: "dismiss", id: away });
   expect(last(piece)).toBe(true);
   b.move(done, { stage: "To do" }, asCoordinator);
-  b.act({ type: "accept", id: away }, asCoordinator);
-  expect(b.view(id)).toMatchObject({ work: [piece, done, away], byAgent: [done, away] });
+  expect(b.view(id)).toMatchObject({ work: [piece, done], byAgent: [done] });
   expect(last(piece)).toBe(true);
   // The owner's own doing the same does stand in the way.
   b.move(done, { stage: "Done" });
   b.move(done, { stage: "Doing" });
-  expect([b.view(id).byAgent, last(piece)]).toEqual([[away], false]);
+  expect([b.view(id).byAgent, last(piece)]).toEqual([[], false]);
 });
 
 test("requirements are worked out once per project, also after a reload (B62)", () => {
@@ -921,13 +919,13 @@ test("an agent can't take linked work out of a requirement by putting it away (B
   b.act({ type: "dismiss", id: b.act(issue("Label the box")) }, asCoordinator);
 });
 
-test("an agent can't bring finished work into a requirement (B62)", () => {
+test("an agent can't take work into a requirement, finished or not (B62)", () => {
   const b = bench();
   const id = b.need("Stay in tune");
   const third: As = { client: "d/one", agent: "Third" };
-  const done = {
+  const taken = {
     reason: "forbidden",
-    why: "This work is done and linked to a requirement, so only the owner can take it in.",
+    why: "This work is linked to a requirement, so only the owner can take it in.",
   };
   // A finding nobody has accepted, and a piece the owner put away: neither counts, so neither
   // is the last piece while agents deliver and close it.
@@ -935,9 +933,11 @@ test("an agent can't bring finished work into a requirement (B62)", () => {
   const away = b.act(issue("Trim the oscillator", {}, { cites: [id] }));
   b.act({ type: "dismiss", id: away });
   for (const work of [finding, away]) {
+    const accept = () => b.act({ type: "accept", id: work }, asCoordinator);
+    expect(refusal(accept)).toEqual(taken);
     b.deliver(work, third);
     b.act({ type: "close", id: work }, asCoordinator);
-    expect(refusal(() => b.act({ type: "accept", id: work }, asCoordinator))).toEqual(done);
+    expect(refusal(accept)).toEqual(taken);
     expect(b.view(id)).toMatchObject({ status: "accepted", work: [] });
     expect(b.view(id).unchecked).toBeUndefined();
   }
@@ -974,13 +974,15 @@ test("what an agent's write would finish is judged by its outcome too (B62)", ()
   // From no work that counts to work that is done.
   b.act({ type: "cite", id: first, remove: [user] });
   expect(names(() => b.cite(first, [user]))).toEqual(["Stay in tune"]);
-  // Work put away can finish it as well. Not one the owner has checked, or nobody has accepted.
+  // Work put away can finish it as well, and so can new work once the owner has checked the
+  // whole. Not one nobody has accepted.
   b.cite(second, [user]);
   b.move(second, { stage: "To do" });
   expect(names(() => b.act({ type: "dismiss", id: second }))).toEqual(["Stay in tune"]);
   b.verify([user]);
   const bug = b.act(issue("Drifts when cold", {}, { cites: [user] }));
-  expect(names(() => b.move(bug, { stage: "Done" }))).toEqual([]);
+  expect(names(() => b.move(bug, { stage: "Done" }))).toEqual(["Stay in tune"]);
+  expect(b.status(user)).toBe("verified");
   const idea = b.propose({ title: "Quiet when idle" });
   const early = b.act(issue("Sleep mode", {}, { cites: [idea] }));
   expect(names(() => b.move(early, { stage: "Done" }))).toEqual([]);
@@ -1009,6 +1011,156 @@ test("an agent can't put a linked step of its own back in front of the last piec
   b.move(plain, { parent: epic }, asCoordinator);
   b.move(linked, { parent: epic });
   expect([b.view(id).work, last()]).toEqual([[piece, linked], 0]);
+});
+
+test("an agent can't bring a linked task of its own back by putting it away first (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune");
+  const piece = b.act(issue("Trim the oscillator", {}, { cites: [id] }));
+  const epic = b.act({ type: "create", fields: { kind: "Epic", title: "Sound" } });
+  const fields = { kind: "Subtask", title: "Log readings", parent: epic } as const;
+  const task = b.act({ type: "create", fields, cites: [id] }, asBuilder);
+  b.move(task, { parent: b.act(issue("Oscillator")) });
+  expect(isAgentTask(b.state.p, task)).toBe(true);
+  const request = b.deliver(piece);
+  // Dismissed it is a task no longer, and restored it would be the owner's open work.
+  for (const as of [asBuilder, asCoordinator])
+    expect(refusal(() => b.act({ type: "dismiss", id: task }, as))).toEqual({
+      reason: "forbidden",
+      why: "This work is linked to a requirement, so only the owner can dismiss it.",
+    });
+  b.act({ type: "dismiss", id: task });
+  for (const as of [asBuilder, asCoordinator])
+    expect(refusal(() => b.act({ type: "accept", id: task }, as))).toEqual({
+      reason: "forbidden",
+      why: "This work is linked to a requirement, so only the owner can take it in.",
+    });
+  // Dismissing it again is no more than a mistake.
+  expect(refusal(() => b.act({ type: "dismiss", id: task }, asBuilder)).reason).toBe("invalid");
+  expect(b.view(id)).toMatchObject({ work: [piece], others: [task] });
+  // So nothing the agent did keeps the owner from checking the whole.
+  b.verify([id], [request]);
+  expect(b.status(id)).toBe("verified");
+  // The owner may do both.
+  b.act({ type: "accept", id: task });
+  expect(b.view(id)).toMatchObject({ status: "verified", work: [piece, task] });
+});
+
+test("work that didn't count when it left Done leaves Verified alone (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune");
+  const epic = b.act({ type: "create", fields: { kind: "Epic", title: "Sound" } });
+  const under = b.act(issue("Oscillator"));
+  b.act(issue("Trim the oscillator", { stage: "Done" }, { cites: [id] }));
+  const step = (title: string) =>
+    b.act(
+      { type: "create", fields: { kind: "Subtask", title, parent: epic }, cites: [id] },
+      asBuilder,
+    );
+  // An agent's task, and a finding nobody has accepted, both closed by the agents themselves.
+  const [task, counted] = [step("Log readings"), step("Warm-up test")];
+  b.move(task, { parent: under });
+  b.deliver(task);
+  const finding = b.act(issue("Hiss", {}, { suggest: true, cites: [id] }), asBuilder);
+  b.deliver(finding);
+  b.act({ type: "close", id: finding }, asCoordinator);
+  b.move(counted, { stage: "Done" });
+  expect([task, finding].map((one) => b.item(one).stage)).toEqual(["Done", "Done"]);
+  b.verify([id]);
+  for (const one of [task, finding]) b.move(one, { stage: "Doing" }, asCoordinator);
+  expect(b.view(id)).toMatchObject({ status: "verified", reopened: [], others: [task, finding] });
+  // Taken in while it is open, the finding is new work beside the check.
+  b.move(finding, { stage: "To do" });
+  b.act({ type: "accept", id: finding });
+  expect(b.view(id)).toMatchObject({ status: "verified", reopened: [] });
+  // What counted when it left Done takes it away, though the same write hides it.
+  b.move(counted, { stage: "Doing", parent: under });
+  expect(isAgentTask(b.state.p, counted)).toBe(true);
+  expect(b.view(id)).toMatchObject({ status: "inWork", reopened: [counted] });
+});
+
+test("the owner adds a link an agent made, which makes it the owner's (B62)", () => {
+  const b = bench();
+  const [id, other, third] = [b.need("Stay in tune"), b.need("Quiet"), b.need("Bright")];
+  const piece = b.act(issue("Trim the oscillator", {}, { cites: [id] }));
+  const last = () => finishes(b.state.p, piece).length > 0;
+  const late = b.act(issue("Log the drift", {}, { cites: [id, other] }), asCoordinator);
+  expect([b.view(id).byAgent, last()]).toEqual([[late], true]);
+  // Not the agent's own word on it, and nothing for an agent to confirm.
+  expect(refusal(() => b.cite(late, [id], asBuilder)).reason).toBe("invalid");
+  const revision = b.state.p.revision;
+  b.cite(late, [id]);
+  expect(b.state.p.revision).toBe(revision + 1);
+  expect(b.state.p.history.at(-1)?.work).toMatchObject({ type: "cite", confirms: [id] });
+  expect(b.item(late).cites).toEqual([id, other]);
+  expect([b.view(id).byAgent, last()]).toEqual([[], false]);
+  // Only the one named. Once it is the owner's there is nothing left to add.
+  expect(b.view(other).byAgent).toEqual([late]);
+  expect(refusal(() => b.cite(late, [id]))).toEqual({
+    reason: "invalid",
+    why: "That changes nothing about its links.",
+  });
+  // One that is new comes along in the same write, and one taken off too.
+  b.cite(late, [other, third]);
+  expect(b.item(late).cites).toEqual([id, other, third]);
+  expect(b.view(other).byAgent).toEqual([]);
+  b.cite(late, [b.need("Loud")], asCoordinator);
+  // Work an agent took out of Done is the agent's doing too, until the owner says otherwise.
+  // That leaves the reopening as it is.
+  b.move(late, { stage: "Done" });
+  b.move(piece, { stage: "Done" });
+  b.verify([id]);
+  b.move(late, { stage: "Doing" }, asCoordinator);
+  expect(b.view(id)).toMatchObject({ byAgent: [late], reopened: [late], status: "inWork" });
+  b.cite(late, [id]);
+  expect(b.view(id)).toMatchObject({ byAgent: [], reopened: [late], status: "inWork" });
+  // An entry says so only of links, and only what the item has.
+  const entry = b.state.p.history.at(-1)?.work;
+  expect(workEvent.safeParse(entry).success).toBe(true);
+  expect(workEvent.safeParse({ ...entry, type: "comment" }).success).toBe(false);
+  expect(workEvent.safeParse({ ...entry, confirms: [piece] }).success).toBe(false);
+});
+
+test("a failed check stands until its work is done again, and names only criteria that are there (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune", { criteria: texts("Within 3 cents", "All day", "When cold") });
+  const [first, second] = [
+    b.act(issue("Trim the oscillator", {}, { cites: [id] })),
+    b.act(issue("Warm-up test", {}, { cites: [id] })),
+  ];
+  const checks = [b.deliver(first), b.deliver(second)];
+  b.verify([{ id, met: false, unmet: [2, 3] }], checks, { note: "It drifts", back: checks });
+  const failed = { revision: b.state.p.revision, at: now.toISOString() };
+  expect(b.view(id).failed).toEqual({ ...failed, unmet: [2, 3] });
+  // The owner takes one out and calls that wording, so the check stands, for what is left of it.
+  b.change(id, { criteria: [{ n: 1 }, { n: 3 }] }, { same: true });
+  expect(b.view(id).failed).toEqual({ ...failed, unmet: [3] });
+  // One piece passed on its own isn't all of them.
+  b.act({ type: "close", id: first, request: b.deliver(first) });
+  expect(b.view(id)).toMatchObject({ status: "inWork", failed: { unmet: [3] } });
+  expect(b.view(id).unchecked).toBeUndefined();
+  // With the last, the work it sent back is finished and nobody has looked at the whole since.
+  b.act({ type: "close", id: second, request: b.deliver(second) });
+  expect(b.view(id)).toMatchObject({ status: "delivered", unchecked: true });
+  expect(b.view(id)).not.toHaveProperty("failed");
+  // A failure that sends nothing back is still the last word.
+  b.verify([{ id, met: false, unmet: [1] }], [], { note: "Not in the hall" });
+  expect(b.view(id)).toMatchObject({ status: "delivered", failed: { unmet: [1] } });
+  expect(b.view(id).unchecked).toBeUndefined();
+  // Until what it was about is gone.
+  b.change(id, { criteria: [{ n: 3 }] }, { same: true });
+  expect(b.view(id)).not.toHaveProperty("failed");
+  expect(b.view(id).unchecked).toBe(true);
+  // One without criteria has nothing to lose, and a technical one asks nothing.
+  const bare = b.need("Quiet when idle", { for: "technical" });
+  const fan = b.act(issue("Quieter fan", {}, { cites: [bare] }));
+  const request = b.deliver(fan);
+  b.verify([{ id: bare, met: false }], [request], { note: "It hums", back: [request] });
+  b.change(bare, { title: "Quiet at rest" }, { same: true });
+  expect(b.view(bare).failed).toMatchObject({ unmet: [] });
+  b.act({ type: "close", id: fan, request: b.deliver(fan) });
+  expect(b.view(bare)).toMatchObject({ status: "delivered" });
+  for (const part of ["failed", "unchecked"]) expect(b.view(bare)).not.toHaveProperty(part);
 });
 
 test("an entry of a check never contradicts itself (B62)", () => {
@@ -1157,7 +1309,10 @@ test("accepting a change undoes nothing the owner changed since (B62)", () => {
   expect(b.record(id).pending).not.toHaveProperty("criteria");
   // One the agent rewrites and the owner takes out stays out.
   b.settle(id, "keep");
-  b.propose({ criteria: [{ n: 1 }, { n: 3, text: "At 0 °C" }, { n: 4 }, { n: 5 }] }, id);
+  b.propose(
+    { statement: "Always", criteria: [{ n: 1 }, { n: 3, text: "At 0 °C" }, { n: 4 }, { n: 5 }] },
+    id,
+  );
   b.change(id, { criteria: [{ n: 1 }, { n: 4 }, { n: 5 }] });
   b.settle(id, "accept");
   expect(b.record(id).criteria.map((c) => c.n)).toEqual([1, 4, 5]);
@@ -1173,6 +1328,106 @@ test("accepting a change undoes nothing the owner changed since (B62)", () => {
   ]);
 });
 
+test("a proposed change names what the owner has changed too (B62)", () => {
+  const b = bench();
+  const [sound, box] = ["Sound", "Case"].map((title) =>
+    b.act({ type: "create", fields: { kind: "Epic", title } }),
+  ) as [string, string];
+  const id = b.need("Stay in tune", {
+    statement: "As the room warms up",
+    criteria: texts("Within 3 cents", "All day", "When cold", "In the damp", "At 30 °C"),
+  });
+  const clashes = () => b.view(id).proposal?.clashes;
+  b.propose(
+    {
+      title: "Hold its pitch",
+      statement: "Always",
+      criteria: [
+        { n: 1, text: "Within 2 cents" },
+        { n: 2, text: "For a day" },
+        { n: 3, text: "At 5 °C" },
+        { n: 5 },
+        { text: "Outdoors" },
+      ],
+      for: "technical",
+      capability: sound,
+    },
+    id,
+  );
+  expect(b.record(id).pending).toMatchObject({ removes: [4] });
+  expect(clashes()).toBeUndefined();
+  // What the agent leaves alone is the owner's to change, and so is what they add.
+  b.change(id, {
+    criteria: [...[1, 2, 3, 4].map((n) => ({ n })), { n: 5, text: "At 35 °C" }, { text: "Loud" }],
+  });
+  expect(clashes()).toBeUndefined();
+  // The same parts, in other words: the agent's would stand. The one it removes would go.
+  b.change(id, {
+    title: "In tune",
+    statement: null,
+    capability: box,
+    criteria: [
+      { n: 1, text: "Within 1 cent" },
+      { n: 2 },
+      { n: 4, text: "In a wet tent" },
+      { n: 5 },
+      { n: 6 },
+    ],
+  });
+  // Not the one the owner took out, which stays out.
+  const all = { parts: ["title", "statement", "capability"], criteria: [1, 4] };
+  expect(clashes()).toEqual(all);
+  // It says what an accept does, and an accept still does it.
+  const read = withChange(b.view(id));
+  expect(read).toMatchObject({ title: "Hold its pitch", statement: "Always", capability: sound });
+  expect(read.criteria.map(({ n, text }) => `${n} ${text}`)).toEqual([
+    "1 Within 2 cents",
+    "2 For a day",
+    "5 At 35 °C",
+    "6 Loud",
+    "7 Outdoors",
+  ]);
+  // Changed back, or changed to what the agent proposed, there is nothing left to say.
+  b.change(id, { title: "Stay in tune", statement: "Always", criteria: [{ n: 1 }, { n: 5 }] });
+  expect(clashes()).toEqual({ parts: ["capability"], criteria: [1] });
+  b.change(id, { capability: sound, criteria: [{ n: 1, text: "Within 2 cents" }, { n: 5 }] });
+  expect(clashes()).toBeUndefined();
+  // The next change starts from the text it was made on, and a new requirement clashes with none.
+  b.settle(id, "accept");
+  b.propose({ title: "Pitch" }, id);
+  expect(clashes()).toBeUndefined();
+  b.change(id, { title: "Tuned" });
+  expect(clashes()).toEqual({ parts: ["title"], criteria: [] });
+  expect(b.view(b.propose({ title: "Quiet when idle" })).proposal).not.toHaveProperty("clashes");
+});
+
+test("an accept that would change nothing is refused, and the text can be kept (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune", { criteria: texts("Within 3 cents", "All day") });
+  b.propose({ criteria: [{ n: 1 }, { n: 2, text: "For a day" }] }, id);
+  // The one thing it would change is gone.
+  b.change(id, { criteria: [{ n: 1 }] });
+  const before = b.state.p;
+  const nothing = {
+    reason: "invalid",
+    why: "Accepting this changes nothing about PS-R1 any more. Keep its text as it is instead.",
+  };
+  expect(refusal(() => b.settle(id, "accept"))).toEqual(nothing);
+  expect(refusal(() => b.settle(id, "accept", { fields: { title: "Stay in tune" } }))).toEqual(
+    nothing,
+  );
+  expect(b.state.p).toBe(before);
+  // With words of the owner's own it changes something.
+  b.settle(id, "accept", { fields: { title: "Hold its pitch" } });
+  expect(b.view(id)).not.toHaveProperty("proposal");
+  // Or the owner had already written the same.
+  b.propose({ title: "Pitch" }, id);
+  b.change(id, { title: "Pitch" });
+  expect(refusal(() => b.settle(id, "accept"))).toEqual(nothing);
+  b.settle(id, "keep");
+  expect(b.view(id)).not.toHaveProperty("proposal");
+});
+
 test("an accepted change that would be too long is refused in words (B62)", () => {
   const b = bench();
   const many = (n: number) => Array.from({ length: n }, (_, i) => ({ text: `One ${i}` }));
@@ -1184,8 +1439,8 @@ test("an accepted change that would be too long is refused in words (B62)", () =
     reason: "limited",
     why: "A requirement has at most 20 criteria, and this would make 23.",
   });
-  b.settle(id, "accept", { fields: { criteria: numbers() } });
-  expect(b.record(id).criteria).toHaveLength(18);
+  b.settle(id, "accept", { fields: { criteria: [...numbers(), ...many(2)] } });
+  expect(b.record(id).criteria).toHaveLength(20);
 });
 
 test("a check never outlives a criterion that is new, whatever the owner says of it (B62)", () => {
@@ -1454,7 +1709,7 @@ test("a requirement belongs to a top-level epic and comes from what is here (B62
   const gone = b.act({ type: "create", fields: { kind: "Epic", title: "Case" } });
   const text = { title: "Survives a drop", capability: gone };
   const [fresh, change] = [b.propose(text), b.need("Feels solid")];
-  b.propose({ capability: gone }, change);
+  b.propose({ title: "Feels sturdy", capability: gone }, change);
   b.act({ type: "dismiss", id: gone }, asCoordinator);
   for (const one of [fresh, change]) {
     expect(refusal(() => b.settle(one, "accept"))).toEqual(wrong);

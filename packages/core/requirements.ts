@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Requirement, RequirementEvent } from "../contracts/requirements";
 import type { Item } from "../contracts/work";
 import { prefixesOf } from "./keys";
-import { agentTasks, agentTasksIn, perProject } from "./tiers";
+import { agentMade, madeIn, perProject, taskAmong } from "./tiers";
 
 /**
  * Requirements (ADR 0044, B62), read from the work history: the records, the
@@ -13,6 +13,16 @@ import { agentTasks, agentTasksIn, perProject } from "./tiers";
 
 export type RequirementStatus =
   "proposed" | "accepted" | "inWork" | "delivered" | "verified" | "deferred" | "dropped";
+/**
+ * Where a proposed change and the owner's own changes since it was made meet. The
+ * proposal's text wins there when it is accepted, so the owner is shown these first.
+ */
+export type Clashes = {
+  /** Parts both changed, each to something else. */
+  parts: ("title" | "statement" | "for" | "capability")[];
+  /** The numbers of criteria the owner has rewritten, and the change rewrites too or takes out. */
+  criteria: number[];
+};
 /** What waits for the owner: the requirement itself while it is proposed, or a change to it. */
 export type RequirementProposal = {
   /** The entry that made it. An answer names it, so it never settles another proposal. */
@@ -21,6 +31,8 @@ export type RequirementProposal = {
   /** The agent that proposed it, by name. */
   by: string;
   why: string;
+  /** What accepting it would undo of the owner's. Left out when that is nothing. */
+  clashes?: Clashes;
 };
 export type RequirementView = {
   record: Requirement;
@@ -39,23 +51,29 @@ export type RequirementView = {
   byAgent: string[];
   /** The owner's latest check of this text, if it passed. */
   checked?: { revision: number; at: string };
-  /** The same if it didn't, with the numbers of the criteria not met. */
+  /**
+   * The same if it didn't, with the numbers of the criteria not met, of those it still
+   * has. It stands until every one of them is gone, or until work finished since the
+   * check has left all of it Done: that is a new state nobody has checked.
+   */
   failed?: { revision: number; at: string; unmet: number[] };
-  /** Work that has left Done since that check while linked, which is why the check no longer counts. */
+  /** Work that counted and has left Done since that check while linked, which is why the check no longer counts. */
   reopened: string[];
   /**
-   * All the work of a user requirement is Done and the owner has never checked this
-   * text, whatever its state: finished before it was accepted, or piece by piece.
+   * All the work of a user requirement is Done and the owner hasn't checked this text,
+   * whatever its state: finished before it was accepted, or piece by piece, the first
+   * time or since a failed check. Not said of one they had checked: `reopened` tells
+   * why that check no longer counts.
    */
   unchecked?: true;
   proposal?: RequirementProposal;
 };
 
-/** Whether linked work counts: the owner's issues and subtasks, once they are planned. */
-export function counts(item: Item, agent: ReadonlySet<string>) {
+/** Whether linked work counts: the owner's issues and subtasks, once they are planned. `task` is an agent's. */
+function counts(item: Item, task: boolean) {
   return (
     (item.kind === "Issue" || item.kind === "Subtask") &&
-    !agent.has(item.id) &&
+    !task &&
     (item.suggestion === undefined || item.suggestion === "accepted")
   );
 }
@@ -95,6 +113,24 @@ export function withChange(view: Pick<RequirementView, "record" | "highest">): R
   return text ? { ...next, statement: text } : next;
 }
 
+/** What accepting a proposed change would undo, given the requirement as it was when that was made. */
+function clashesOf(
+  was: Requirement,
+  view: Pick<RequirementView, "record" | "highest">,
+): Clashes | undefined {
+  const { record: now } = view;
+  const next = withChange(view);
+  const text = (r: Requirement, n: number) => r.criteria.find((c) => c.n === n)?.text;
+  const parts = (["title", "statement", "for", "capability"] as const).filter(
+    (part) => now[part] !== was[part] && now[part] !== next[part],
+  );
+  // One the owner added is never the proposal's, and one they took out stays out.
+  const criteria = now.criteria
+    .filter(({ n, text: mine }) => mine !== text(was, n) && mine !== text(next, n))
+    .map(({ n }) => n);
+  return parts.length || criteria.length ? { parts, criteria } : undefined;
+}
+
 type All = {
   views: ReadonlyMap<string, RequirementView>;
   /** Items that are Done. */
@@ -105,17 +141,23 @@ const none: All = { views: new Map(), done: new Set() };
 type Link = {
   /** Whether an agent, and not the owner, last put the work in play for the requirement. */
   byAgent: boolean;
-  /** The revision the work last left Done at, while linked. */
+  /** The revision the work last left Done at, while linked and while it counted. */
   left?: number;
 };
 
-/** Works all of it out. `agent` are the project's agent tasks, which don't count. */
-function read(p: Project, agent: () => ReadonlySet<string>): All {
+/** Works all of it out. `madeByAgents` gives the items agents made, whose tasks don't count. */
+function read(p: Project, madeByAgents: () => ReadonlySet<string>): All {
   if (!p.history.some((e) => e.work?.type === "requirement")) return none;
+  const made = madeByAgents();
   const views = new Map<string, RequirementView>();
   const items = new Map<string, Item>();
+  const counted = (item: Item) => counts(item, taskAmong(item, items, made));
   /** By item, then by requirement. */
   const links = new Map<string, Map<string, Link>>();
+  /** The revision each item last became Done at. */
+  const finished = new Map<string, number>();
+  /** Each requirement as it was when the latest change to it was proposed. */
+  const proposedOn = new Map<string, Requirement>();
   for (const { work: w, actor, agent, revision, at } of p.history) {
     if (!w) continue;
     if (w.type === "requirement") {
@@ -139,6 +181,7 @@ function read(p: Project, agent: () => ReadonlySet<string>): All {
           : waits
             ? before?.proposal
             : undefined;
+      if (act === "propose") proposedOn.set(record.id, record);
       views.set(record.id, {
         record,
         number: before?.number ?? views.size + 1,
@@ -155,46 +198,64 @@ function read(p: Project, agent: () => ReadonlySet<string>): All {
       });
     } else if ("item" in w) {
       const { item } = w;
-      const reopened = items.get(item.id)?.stage === "Done" && item.stage !== "Done";
+      const was = items.get(item.id);
+      const reopened = was?.stage === "Done" && item.stage !== "Done";
+      // Judged as it stood: an agent's task or a finding nobody had taken was no part of what
+      // the owner checked, whatever becomes of it later.
+      const left = reopened && counted(was) ? revision : undefined;
+      if (item.stage === "Done" && was?.stage !== "Done") finished.set(item.id, revision);
       items.set(item.id, item);
       const had = links.get(item.id);
       links.delete(item.id);
       if (!item.cites) continue;
       // Whoever links work puts it in play, and so does whoever accepts it, restores
-      // it or takes it out of Done. The owner takes a finding with its links.
+      // it or takes it out of Done, and the owner by adding a link that is there. The
+      // owner takes a finding with its links.
       const played = reopened || w.type === "accept";
       const now = item.cites.map((id): [string, Link] => {
         const link = had?.get(id);
-        const left = reopened ? revision : link?.left;
-        const byAgent = link && !played ? link.byAgent : actor === "Agent";
-        return [id, { byAgent, ...(left ? { left } : {}) }];
+        const at = left ?? link?.left;
+        const same = link && !played && !w.confirms?.includes(id);
+        return [
+          id,
+          { byAgent: same ? link.byAgent : actor === "Agent", ...(at ? { left: at } : {}) },
+        ];
       });
       links.set(item.id, new Map(now));
     }
   }
-  const tasks = agent();
   const done = new Set<string>();
   for (const item of items.values()) {
     if (item.stage === "Done") done.add(item.id);
     for (const id of item.cites ?? []) {
       const view = views.get(id);
       if (!view) continue;
-      (counts(item, tasks) ? view.work : view.others).push(item.id);
+      (counted(item) ? view.work : view.others).push(item.id);
       const { byAgent, left = 0 } = links.get(item.id)?.get(id) ?? {};
       if (byAgent) view.byAgent.push(item.id);
       // Also when it no longer counts, or putting it away would undo its reopening.
-      if (view.checked && item.suggestion !== "open" && left > view.checked.revision)
-        view.reopened.push(item.id);
+      if (view.checked && left > view.checked.revision) view.reopened.push(item.id);
     }
   }
   for (const view of views.values()) {
-    if (view.record.state === "accepted") view.status = progress(view, items);
-    if (view.record.for === "user" && !view.checked && !view.failed && allDone(view, done))
+    const { record, failed, proposal } = view;
+    if (record.state === "accepted") view.status = progress(view, items);
+    if (failed) {
+      const unmet = failed.unmet.filter((n) => record.criteria.some((c) => c.n === n));
+      const redone =
+        allDone(view, done) && view.work.some((id) => (finished.get(id) ?? 0) > failed.revision);
+      if (redone || (failed.unmet.length && !unmet.length)) delete view.failed;
+      else view.failed = { ...failed, unmet };
+    }
+    const base = record.pending && proposedOn.get(record.id);
+    const clashes = base && clashesOf(base, view);
+    if (proposal && clashes) view.proposal = { ...proposal, clashes };
+    if (record.for === "user" && !view.checked && !view.failed && allDone(view, done))
       view.unchecked = true;
   }
   return { views, done };
 }
-const all = perProject((p) => read(p, () => agentTasks(p)));
+const all = perProject((p) => read(p, () => agentMade(p)));
 /** Whether a requirement has work and all of it is Done. */
 const allDone = ({ work }: RequirementView, done: ReadonlySet<string>) =>
   work.length > 0 && work.every((id) => done.has(id));
@@ -211,11 +272,12 @@ function progress(view: RequirementView, items: Map<string, Item>): RequirementS
 export const requirements = (p: Project) => all(p).views;
 
 /**
- * The requirements this work would finish if it went to Done: accepted and not
- * verified, with every other piece of it Done. Open work that is in play only
- * through an agent is no such piece, or an agent could link or reopen something
- * and then close the owner's last one. Both kinds are named; the owner checks the
- * last piece of a user requirement (decision of 21 December 2026).
+ * The requirements this work would finish if it went to Done: accepted, with
+ * every other piece of it Done. Open work that is in play only through an agent
+ * is no such piece, or an agent could link or reopen something and then close
+ * the owner's last one. Both kinds are named; the owner checks the last piece of
+ * a user requirement (decision of 21 December 2026). One the owner has verified is
+ * no exception: they check the new work, and passing it leaves Verified as it is.
  */
 export function finishes(p: Project, item: string): RequirementView[] {
   const { views, done } = all(p);
@@ -223,7 +285,6 @@ export function finishes(p: Project, item: string): RequirementView[] {
   return [...views.values()].filter(
     (view) =>
       view.record.state === "accepted" &&
-      view.status !== "verified" &&
       view.work.includes(item) &&
       view.work.every((id) => id === item || done.has(id) || view.byAgent.includes(id)),
   );
@@ -237,20 +298,19 @@ export const lastPieceOf = (p: Project, item: string) =>
   finishes(p, item).filter((view) => view.record.for === "user");
 /**
  * The user requirements a write leaves with all their work Done that weren't so
- * before it, and that the owner hasn't checked: what no agent's write may do,
- * whichever write it is and however it got there. `after` may never be saved, so
- * nothing about it is kept.
+ * before it, verified ones included: what no agent's write may do, whichever write
+ * it is and however it got there. `after` may never be saved, so nothing about it
+ * is kept.
  */
 export function finishedBy(before: Project, after: Project): RequirementView[] {
   const was = all(before);
   if (!was.views.size) return [];
-  const { views, done } = read(after, () => agentTasksIn(after));
+  const { views, done } = read(after, () => madeIn(after));
   return [...views.values()].filter((view) => {
     const old = was.views.get(view.record.id);
     return (
       view.record.for === "user" &&
       view.record.state === "accepted" &&
-      view.status !== "verified" &&
       allDone(view, done) &&
       !(old && allDone(old, was.done))
     );

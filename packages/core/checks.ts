@@ -18,7 +18,7 @@ import {
   uncheckedWords,
 } from "./requests";
 import { type RequirementView, requirements, requirementWords } from "./requirements";
-import { agentTasks } from "./tiers";
+import { agentTasks, perProject } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -118,19 +118,18 @@ export type FoundBugs = {
   /** How many more a Pass could close than one Pass takes. */
   more: number;
 };
-/**
- * The bugs earlier checks of this work filed, oldest first. A bug is known by
- * the check that found it, so one moved under other work still shows. A Pass is
- * one write, and a bug on hold, blocked or moved would refuse the whole of it,
- * so those are named as staying open instead of offered.
- */
-export function foundBugs(p: Project, r: Request): FoundBugs {
+/** Every bug a check filed by the work that check was on, when each was last closed and that work last failed. */
+const allFound = perProject((p) => {
   const { items } = workspace(p);
+  const found = new Map<string, Item[]>();
+  const failed = new Map<string, number>();
   const asked = requests(p);
-  const found = [...items.values()].filter((i) => i.found && asked.get(i.found)?.on === r.on);
-  const failed = [...asked.values()]
-    .filter((q) => q.on === r.on && q.resolution?.outcome === "failed")
-    .at(-1)?.resolution?.revision;
+  for (const item of items.values()) {
+    const on = item.found && asked.get(item.found)?.on;
+    if (on) found.set(on, [...(found.get(on) ?? []), item]);
+  }
+  for (const { on, resolution } of asked.values())
+    if (resolution?.outcome === "failed") failed.set(on, resolution.revision);
   const closed = new Map<string, number>();
   const stage = new Map<string, Item["stage"]>();
   for (const { work, revision } of p.history) {
@@ -139,6 +138,18 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
     if (now === "Done" && stage.get(id) !== "Done") closed.set(id, revision);
     stage.set(id, now);
   }
+  return { items, found, failed, closed };
+});
+/**
+ * The bugs earlier checks of this work filed, oldest first. A bug is known by
+ * the check that found it, so one moved under other work still shows. A Pass is
+ * one write, and a bug on hold, blocked or moved would refuse the whole of it,
+ * so those are named as staying open instead of offered.
+ */
+export function foundBugs(p: Project, r: Request): FoundBugs {
+  const { items, closed, ...all } = allFound(p);
+  const found = all.found.get(r.on) ?? [];
+  const failed = all.failed.get(r.on);
   const open: Item[] = [];
   const stays: FoundBugs["stays"] = [];
   for (const item of found) {
@@ -169,6 +180,11 @@ export type Check = {
   requests: Request[];
   /** Requirements this check can answer whole, at most four. None when it is about one piece only. */
   requirements: RequirementView[];
+  /**
+   * Bugs those requirements wait for that have no check here: they are met only if the
+   * answer closes these as well, in its `closes`. Never the work of one of `requests`.
+   */
+  closes: string[];
 };
 /**
  * The owner's open checks, gathered by requirement (B62): every open Verify once,
@@ -178,9 +194,11 @@ export type Check = {
  * one are one check, joined with those of any other it shares a piece with. One that
  * would make a check too large for a single answer is left out, so its other pieces
  * show on their own, and so does every piece of one that isn't ready: an agent's
- * late link can hold the whole back, but never a piece's own check.
+ * late link can hold the whole back, but never a piece's own check. So does every
+ * piece of new work on one the owner has verified, which they don't check again.
+ * Worked out once per project, so read it and don't change it.
  */
-export function checksOf(p: Project): Check[] {
+export const checksOf = perProject((p): readonly Check[] => {
   const { items } = workspace(p);
   const open = [...requests(p).values()].filter((r) => r.kind === "verify" && !r.resolution);
   const byItem = new Map(open.map((r) => [r.on, r]));
@@ -196,10 +214,12 @@ export function checksOf(p: Project): Check[] {
     const pieces = view.work.flatMap((id) => byItem.get(id) ?? []);
     if (!pieces.length || pieces.some((r) => items.get(r.on)?.hold)) return [];
     const left = view.work.filter((id) => items.get(id)?.stage !== "Done" && !byItem.has(id));
-    const closable = left.length
-      ? new Set(pieces.flatMap((r) => foundBugs(p, r).open.map((bug) => bug.id)))
-      : undefined;
-    if (left.some((id) => !closable?.has(id))) return [];
+    // Most open work is no bug, which settles it without a look at any other.
+    if (left.some((id) => !items.get(id)?.found)) return [];
+    const parents = new Set(left.map((id) => items.get(id)?.parent));
+    const under = pieces.filter((r) => parents.has(r.on));
+    const closable = new Set(under.flatMap((r) => foundBugs(p, r).open.map((bug) => bug.id)));
+    if (left.some((id) => !closable.has(id))) return [];
     return [{ requests: new Set(pieces), requirements: [view], bugs: new Set(left) }];
   });
   // Those the owner linked come first, so an agent's links can't crowd one out.
@@ -220,12 +240,21 @@ export function checksOf(p: Project): Check[] {
       continue;
     for (const r of whole.requests) groups.set(r, whole);
   }
-  const inOrder = [...requirements(p).values()];
-  return [...new Set(open.map((r) => groups.get(r) ?? singly(r)))].map((group) => ({
-    requests: open.filter((r) => group.requests.has(r)),
-    requirements: inOrder.filter((view) => group.requirements.includes(view)),
-  }));
-}
+  // Each check where its oldest Verify is, with everything in it oldest first.
+  const checks = new Map<Group, Check>();
+  for (const r of open) {
+    const group = groups.get(r) ?? singly(r);
+    const check = checks.get(group);
+    if (check) check.requests.push(r);
+    else
+      checks.set(group, {
+        requests: [r],
+        requirements: group.requirements.sort((a, b) => a.number - b.number),
+        closes: group.bugs.size ? [...items.keys()].filter((id) => group.bugs.has(id)) : [],
+      });
+  }
+  return [...checks.values()];
+});
 
 /**
  * What shows of an agent's text before Show all, or undefined when all of it

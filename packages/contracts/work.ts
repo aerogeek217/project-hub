@@ -400,8 +400,15 @@ export const workEvent = z.discriminatedUnion("type", [
       unchecked: z.literal(true).optional(),
       /** An image the owner kept from a request (B61). */
       kept: kept.optional(),
+      /**
+       * Links an agent had made or brought back into play that the owner added
+       * again, which makes them the owner's (B62).
+       */
+      confirms: cited.optional(),
     })
-    .refine((e) => (e.type === "keep") === (e.kept !== undefined)),
+    .refine((e) => (e.type === "keep") === (e.kept !== undefined))
+    .refine((e) => !e.confirms || e.type === "cite")
+    .refine((e) => e.confirms?.every((id) => e.item.cites?.includes(id)) ?? true),
 ]);
 export type WorkCommand = z.infer<typeof workCommand>;
 export type WorkInput = z.input<typeof action>;
