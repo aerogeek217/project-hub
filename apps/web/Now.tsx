@@ -33,6 +33,7 @@ import { servedBy } from "../../packages/core/project";
 import { checkedWords, uncheckedWords } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { rollupWords } from "../../packages/core/rollup";
+import { type EntryRow, triageRows, waitedLong } from "../../packages/core/triagePage";
 import type { useActivity } from "./ClientAccess";
 import { setPaused } from "./Control";
 import { discussed, loadDiscussionsWaiting } from "./catalog";
@@ -44,7 +45,7 @@ import { Parts } from "./Said";
 import { Config, Mark } from "./Settings";
 import { touchedLabel, useRank } from "./Table";
 import { age } from "./time";
-import { LeftLine } from "./Waiting";
+import { LateLine, LeftLine } from "./Waiting";
 
 const tickMs = 15_000;
 const projectsShown = 24;
@@ -112,7 +113,7 @@ export function useNowData({
   discussions: DiscussionsWaiting;
   /** How much the owner checks by default (B63). */
   standard: ReviewSetting | undefined;
-  /** Whether an agent that could check finished work is connected, once that is known (B63). */
+  /** Whether an agent that could check finished work or triage is connected, once that is known (B63). */
   coordinator: boolean | undefined;
 }) {
   const list = projects ?? none;
@@ -121,30 +122,39 @@ export function useNowData({
       harnessOn(harness.state) ? sessionRows(harness.state, harness.links, harness.now) : undefined,
     [harness.state, harness.links, harness.now],
   );
+  // All of it, also what a coordinator decides on, which is in none of the needs (B64).
+  const triage = useMemo(
+    () => triageRows(list, { standard, coordinator }),
+    [list, standard, coordinator],
+  );
   const needs = useMemo(
     () =>
       needsYou({
         projects: list,
         owner,
+        triage,
         // Dropped notes come from the context folder, which works without the approvals bridge.
         ...(inbox.available ? { pending: inbox.pending } : {}),
         drops: inbox.drops,
         ...(sessions ? { sessions } : {}),
         discussions,
       }),
-    [list, owner, inbox.available, inbox.pending, inbox.drops, sessions, discussions],
+    [list, owner, triage, inbox.available, inbox.pending, inbox.drops, sessions, discussions],
   );
   // Apart from the needs, since it waits for a coordinator and nothing counts it (B63).
   const left = useMemo(
     () => leftWaiting(list, { standard, coordinator, now }),
     [list, standard, coordinator, now],
   );
+  const late = useMemo(() => waitedLong(triage, now), [triage, now]);
   const moves = useMemo(() => moving(list, now, holds), [list, now, holds]);
   // All of it: the panel shows the first few, and the rest on request.
   const done = useMemo(() => landed(list, now, Number.POSITIVE_INFINITY), [list, now]);
   return {
     needs,
+    triage,
     left,
+    late,
     sessions,
     moves,
     done,
@@ -170,6 +180,7 @@ export function Now({
   crumbs,
   openNeed,
   openLeft,
+  openEntry,
   openProject,
   openItem,
   openRequirement,
@@ -191,6 +202,7 @@ export function Now({
   crumbs: ReactNode;
   openNeed: (row: NeedRow) => void;
   openLeft: (first: LeftWaiting) => void;
+  openEntry: (row: EntryRow) => void;
   openProject: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
   openRequirement: (p: Project, requirement: string) => void;
@@ -201,7 +213,7 @@ export function Now({
 }) {
   const prefs = useContext(Config);
   const rank = useRank(prefs);
-  const { needs, left, sessions, bridge, moves, done } = data;
+  const { needs, left, late, sessions, bridge, moves, done } = data;
   const completed = useMemo(
     () => new Set(prefs.statuses.filter((s) => s.completed).map((s) => s.id)),
     [prefs.statuses],
@@ -244,7 +256,12 @@ export function Now({
           filter={shownFilter}
           choose={choose}
           open={openNeed}
-          left={<LeftLine left={left} open={openLeft} />}
+          left={
+            <>
+              <LeftLine left={left} open={openLeft} />
+              <LateLine rows={late} open={openEntry} />
+            </>
+          }
           now={now}
           desktop={bridge.approvals}
         />
@@ -360,7 +377,7 @@ function Landed({
   );
 }
 
-const plain = new Set<NeedRow["kind"]>(["plan", "decide", "verify", "discuss"]);
+const plain = new Set<NeedRow["kind"]>(["plan", "decide", "verify", "discuss", "triage"]);
 function Needs({
   rows,
   total,
@@ -449,14 +466,12 @@ function Needs({
                       ]}
                     />
                   </small>
-                  <span className="now-line">
-                    {/* Request and discussion text is plain, whatever it looks like (B60). */}
-                    {plain.has(row.kind) || row.requirement ? (
-                      row.line
-                    ) : (
-                      <Markdown inline text={row.line} />
-                    )}
-                  </span>
+                  {row.line && (
+                    <span className="now-line">
+                      {/* Request, report and discussion text is plain, whatever it looks like (B60). */}
+                      {plain.has(row.kind) ? row.line : <Markdown inline text={row.line} />}
+                    </span>
+                  )}
                   {row.part && <span className="now-part">{row.part}</span>}
                 </span>
                 <span className="now-age">

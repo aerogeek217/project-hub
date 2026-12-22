@@ -8,6 +8,7 @@ import { entryWords } from "../../packages/core/checks";
 import { quoted } from "../../packages/core/requests";
 import { madeFrom } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
+import { triageEntryWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { localTime } from "../../packages/core/workSession";
 import { Markdown } from "./Markdown";
@@ -51,9 +52,18 @@ export function summary(e: Entry) {
     : "";
   return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}${helped}`;
 }
-/** The same with the titles at hand, so that a level names its area (B63). */
-export const entryLine = (e: Entry, items: ReadonlyMap<string, Item>) =>
-  e.work?.type === "level" ? entryWords(e.work, items) : summary(e);
+/** The same with the titles at hand, so that a level names its area (B63) and triage other work (B64). */
+export function entryLine(e: Entry, items: ReadonlyMap<string, Item>) {
+  const { work } = e;
+  if (work?.type === "level") return entryWords(work, items);
+  const triage =
+    work && triageEntryWords(work, (id) => quoted(items.get(id)?.title ?? "other work"));
+  if (!triage || !work || !("item" in work)) return summary(e);
+  const helped = work.doneBy
+    ? ` · ${e.agent ?? "The agent"} says ${quoted(work.doneBy, helperLimit)} reported it`
+    : "";
+  return `${triage} · ${work.item.title}${helped}`;
+}
 function Source({ entry, items }: { entry?: Entry; items: ReadonlyMap<string, Item> }) {
   if (!entry) return <p>Source unavailable</p>;
   const w = entry.work;

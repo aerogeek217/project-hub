@@ -15,7 +15,7 @@ import { Inspector } from "./Inspector";
 import { Config, Mark, Options } from "./Settings";
 import { AgentWorkSwitch } from "./Shell";
 import { WorkForm } from "./WorkForm";
-import { messages } from "./Workspace";
+import { messages, refusedWith } from "./Workspace";
 
 function person(i: Item) {
   return i.assignee ? `${i.assignee.name} · ${i.assignee.kind}` : "";
@@ -158,7 +158,7 @@ export function Issues({
         // As on a project's own page: a question, a hold or a reservation names itself.
         const named =
           "id" in action && action.id ? refusalText(p, action.id, result.reason) : undefined;
-        say(named ?? messages[result.reason]);
+        say(named ?? refusedWith(action, result));
         return false;
       }
       refresh(projects.map((x) => (x.id === p.id ? result.project : x)));

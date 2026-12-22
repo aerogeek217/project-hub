@@ -246,3 +246,20 @@ form.req-plan{display:flex;flex-direction:column;gap:12px}
 /* --answers is the bar's height, from AnswerBar: what has focus never hides behind it either. */
 body:has(.answer) main{padding-bottom:calc(var(--answers,92px) + 28px)}
 html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
+/* Triage (B64). What an answer did, with its Undo, stands above the list, on the project's page as well. */
+.triage-after{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin:4px 18px 0;font-size:13px;color:#155747}
+.triage-after .inbox-message{margin:0}
+.triage-after .text-link{padding:2px 0;font-size:13px}
+.triage-after p{flex-basis:100%;margin:2px 0 0;color:#22332f}
+.project-triage .triage-after{margin:0}
+.project-triage .triage-after:has(small:not(:empty)){margin-bottom:10px}
+.project-triage .inbox-message{min-height:0}
+.inbox-only{margin:6px 18px 0;font-size:13px;color:#40534e}
+.inbox-only .text-link,.req-spot .text-link,.triage-after p .text-link{display:inline;padding:0;font-size:inherit}
+.entry-advice{display:grid;gap:10px;padding:12px 14px;border:1px solid #dce5e0;border-radius:10px;background:#fbfcfb}
+.entry-advice .actions{margin:0}
+.entry-near{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.entry-near li{display:grid;gap:4px;justify-items:start;font-size:13.5px;overflow-wrap:anywhere}
+.entry-near small{margin-left:8px;font-size:12px;color:#63716d}
+.entry-near .text-link{padding:2px 0;font-size:13px}
+@media(max-width:650px){.triage-after,.inbox-only{margin-inline:12px}.req-form .entry-answers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}

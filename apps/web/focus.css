@@ -59,12 +59,14 @@ button.item-row:hover{background:#f1f5f3}
 .next-main{flex:1;min-width:0;display:flex;flex-direction:column;padding:5px 0}
 .review-count{margin-left:8px;padding:1px 8px;border-radius:10px;background:#fdf1df;color:#7a4600;font-size:11.5px;font-weight:600}
 .suggestions{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
-.suggestions li{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:4px 8px;padding:8px;border:1px dashed #9db8e3;border-radius:8px}
-.suggestions .next-main{padding:0}
-.decide{grid-column:2;display:flex;align-items:center;gap:12px}
+.suggestions li{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;justify-items:start;padding:10px;border:1px dashed #9db8e3;border-radius:8px;overflow-wrap:anywhere}
+.suggestions .entry-title{padding:0;text-align:left;font-size:13.5px;font-weight:600}
+.suggestions small{font-size:12px}
+.entry-line{max-width:100%;font-size:12.5px;color:#40534e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.entry-said{font-size:13px;color:#22332f}
+.decide{display:flex;align-items:center;gap:12px}
 .decide .soft{padding:3px 10px;font-size:12.5px}
 .decide .text-link{font-size:12px}
-.dismissed-note{margin:8px 0 0;font-size:12px}
 .next-up .move{display:flex;flex-direction:column;opacity:0}
 .next-up li:hover .move,.next-up li:focus-within .move{opacity:1}
 @media(hover:none){.next-up .move{opacity:1}}
@@ -73,7 +75,10 @@ button.item-row:hover{background:#f1f5f3}
 .next-up li[draggable=true]{cursor:grab}
 .next-up li.dragging{opacity:.5}
 .focus-alert{margin:0;font-size:12.5px;color:#8a2f1d}
-.suggestion-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px dashed #9db8e3;border-radius:8px;font-size:13px}
+.suggestion-row{display:grid;gap:8px;padding:10px 12px;margin:8px 0;border:1px dashed #9db8e3;border-radius:8px;font-size:13px}
+.suggestion-row p{margin:0;white-space:normal;overflow-wrap:anywhere}
+.suggestion-row .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0}
+.suggestion-row .actions:empty{display:none}
 /* Harness sessions (ADR 0028): text from other programs wraps and never overflows. */
 .focus-sessions ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .focus-sessions li{display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:4px 8px;padding:6px 0;border-bottom:1px solid #eef1ef}

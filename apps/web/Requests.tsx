@@ -65,6 +65,7 @@ import {
   requests,
 } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
+import { type AlsoRow, alsoReported } from "../../packages/core/triagePage";
 import {
   type Criterion,
   endedCheck,
@@ -78,7 +79,7 @@ import { aboutOf, useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { FoldedPictures, Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
-import { Parts, Said } from "./Said";
+import { Named, Parts, Said } from "./Said";
 import { Config } from "./Settings";
 import { age, ago } from "./time";
 
@@ -440,6 +441,38 @@ export function Section({ title, children }: { title: ReactNode; children: React
   );
 }
 
+/** What was merged into some work that shows whole before the rest is folded away. */
+const alsoShown = 3;
+/**
+ * What else was reported about some work and merged into it, with all of its text, for whoever
+ * reads or checks that work (B64). The work itself doesn't say it.
+ */
+export function Also({ rows }: { rows: AlsoRow[] }) {
+  const one = ({ item, words, mine, who }: AlsoRow) => (
+    <Section key={item.id} title={<Named text={words} name={who} />}>
+      <p>
+        <bdi>{item.title}</bdi>
+      </p>
+      {item.description &&
+        (mine ? <OwnText text={item.description} /> : <PlainText text={item.description} />)}
+    </Section>
+  );
+  const more = rows.slice(alsoShown);
+  return (
+    <>
+      {rows.slice(0, alsoShown).map(one)}
+      {more.length > 0 && (
+        <details className="req-more">
+          <summary>
+            {more.length} more {more.length === 1 ? "report" : "reports"} of the same
+          </summary>
+          {more.map(one)}
+        </details>
+      )}
+    </>
+  );
+}
+
 /** What agents say of a criterion. Their word is told as theirs, and never looks like a result. */
 export function Reports({ criterion, keyed }: { criterion: Criterion; keyed: boolean }) {
   const { reports, untested } = criterion;
@@ -774,6 +807,7 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
         pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[item.id]} check now={now} />}
       />
+      <Also rows={alsoReported(project, item.id)} />
       <VerifyAnswer project={project} request={r} item={item} news={news} />
       <Open label={key ?? item.title} open={open} />
     </div>

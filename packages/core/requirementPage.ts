@@ -25,6 +25,7 @@ import {
 import { facts, isTop } from "./rollup";
 import type { Write } from "./sends";
 import { perProject, takenIn } from "./tiers";
+import { awayWords } from "./triagePage";
 import { workspace } from "./work";
 
 /**
@@ -312,14 +313,7 @@ export function linkedRows(
     const mark = agentMark(p, item);
     const task = mark !== null;
     const by = view.playedBy?.get(id);
-    const text =
-      item.suggestion === "open"
-        ? "In Triage"
-        : item.suggestion === "dismissed"
-          ? "Dismissed"
-          : item.suggestion === "parked"
-            ? "Parked"
-            : stageText(item, items, held.get(id), task);
+    const text = awayWords(item) ?? stageText(item, items, held.get(id), task);
     return [
       {
         item,

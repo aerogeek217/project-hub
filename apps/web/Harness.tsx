@@ -28,6 +28,7 @@ import {
   sessionViews,
 } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
+import { takenIn } from "../../packages/core/tiers";
 import { workspace } from "../../packages/core/work";
 import { Help } from "./Help";
 
@@ -178,7 +179,7 @@ function useLinkChoices(projects: Project[]) {
         project: p,
         keys: itemKeys(p),
         items: [...workspace(p).items.values()].filter(
-          (i) => i.stage !== "Done" && i.suggestion !== "dismissed" && i.kind !== "Milestone",
+          (i) => i.stage !== "Done" && takenIn(i) && i.kind !== "Milestone",
         ),
       })),
     [projects],

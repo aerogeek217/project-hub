@@ -62,12 +62,14 @@ import {
 } from "../../packages/core/requirements";
 import { facts } from "../../packages/core/rollup";
 import { type SendDesk, Sends, type Sent } from "../../packages/core/sends";
+import { takenIn } from "../../packages/core/tiers";
 import { type AnswersApi, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Avatar, firstClick } from "./Focus";
 import { ago } from "./Now";
 import { onlySpace, PlainText, saving } from "./Requests";
 import { Parts } from "./Said";
+import type { After } from "./Triage";
 import { WholeCheck } from "./WholeCheck";
 import { messages } from "./Workspace";
 
@@ -116,22 +118,36 @@ export function useSend(
   const { id } = project;
   const opened = useRef(project);
   opened.current = project;
-  const sends = useMemo(
-    () =>
-      new Sends(opened.current, {
-        submit: submitWork,
-        read: async () => (await load()).find((p) => p.id === id),
-        show: (p) => show.current(p),
-        words,
-      }),
-    [id, words],
-  );
+  const sends = useMemo(() => sendsFor(opened.current, (p) => show.current(p), words), [id, words]);
   sends.see(project);
   return sends;
 }
+const sendsFor = (
+  project: Project,
+  show: (p: Project) => void,
+  words: SendDesk["words"] = refusal,
+) =>
+  new Sends(project, {
+    submit: submitWork,
+    read: async () => (await load()).find((p) => p.id === project.id),
+    show,
+    words,
+  });
+/** The same for a page with work of every project on it, one for each it writes to (B64). */
+export function useSendAny(projects: readonly Project[], update: (p: Project) => void) {
+  const show = useRef(update);
+  show.current = update;
+  const made = useRef(new Map<string, Sends>());
+  for (const p of projects) made.current.get(p.id)?.see(p);
+  return (p: Project) => {
+    const sends = made.current.get(p.id) ?? sendsFor(p, (saved) => show.current(saved));
+    made.current.set(p.id, sends);
+    return sends;
+  };
+}
 
 /** Whether what asks is still on the page. What fails after that is said in the bar. */
-function useHere() {
+export function useHere() {
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -158,7 +174,7 @@ const rowsIn = (box: RefObject<HTMLElement | null>) => [
  * answered, focus goes to the same row if that is still there, else to the one
  * that took its place, else to `to`.
  */
-function useFocusKept(box: RefObject<HTMLElement | null>, to: () => HTMLElement | null) {
+export function useFocusKept(box: RefObject<HTMLElement | null>, to: () => HTMLElement | null) {
   const had = useRef<{ at: HTMLElement; row: HTMLElement | null; place: number }>(undefined);
   useEffect(() => {
     const seen = (e: FocusEvent) => {
@@ -757,7 +773,7 @@ function LinkWork({
               className="item-row"
               onKeyDown={closeList}
               onClick={firstClick(() => {
-                const parent = epic && epic.suggestion !== "dismissed" ? epic.id : null;
+                const parent = epic && takenIn(epic) ? epic.id : null;
                 const fields = { kind: "Issue" as const, title: text, parent, lane: "Next" };
                 void link({ type: "create", fields, cites: [requirement] }, "the new work");
               })}
@@ -833,7 +849,7 @@ export function Proposals({
   now,
   send,
   edit,
-  open,
+  say,
   heading,
 }: {
   project: Project;
@@ -843,13 +859,13 @@ export function Proposals({
   now: number;
   send: Sends;
   edit: (view: RequirementView) => void;
-  open: (id: string) => void;
+  /** Says what came of an answer, above the list. */
+  say: (after: After) => void;
   /** Triage's heading, which takes focus when the last row goes. */
   heading: RefObject<HTMLElement | null>;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [all, setAll] = useState(false);
-  const [notice, setNotice] = useState<{ id: string; key: string; text: string; wait: boolean }>();
   const answers = useAnswerDesk();
   const here = useHere();
   useFocusKept(box, () => heading.current);
@@ -860,16 +876,6 @@ export function Proposals({
   const more = list.filter((one) => !shown.includes(one));
   return (
     <div ref={box}>
-      <div role="status">
-        {notice && (
-          <p className="req-notice" data-tone={notice.wait ? "wait" : undefined}>
-            {notice.text}{" "}
-            <button type="button" className="text-link" onClick={() => open(notice.id)}>
-              Open {notice.key}
-            </button>
-          </p>
-        )}
-      </div>
       {shown.length > 0 && (
         <ul className="proposals" aria-label="Proposed requirements">
           {shown.map((one) => (
@@ -881,7 +887,7 @@ export function Proposals({
               send={send}
               edit={() => edit(one.view)}
               said={(text, wait = false) =>
-                setNotice({ id: one.view.record.id, key: one.key, text, wait })
+                say({ requirement: { id: one.view.record.id, key: one.key }, text, wait })
               }
               failed={(sent) => {
                 const { id } = one.view.record;
@@ -892,7 +898,7 @@ export function Proposals({
                 const text = sent.unsure
                   ? `Hub couldn't confirm that your answer to ${one.key} was saved.`
                   : `Your answer to ${one.key} wasn't saved. ${sent.text}`;
-                setNotice({ id, key: one.key, text, wait: false });
+                say({ requirement: { id, key: one.key }, text });
               }}
             />
           ))}

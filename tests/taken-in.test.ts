@@ -176,9 +176,9 @@ test("only what the owner took in counts as planned, and what is parked stays in
   const rows = linkedRows(p, view);
   expect(each(ids, (id) => rows.find((r) => r.item.id === id)?.text)).toEqual({
     none: "To do",
-    open: "In Triage",
+    open: "In triage",
     accepted: "To do",
-    dismissed: "Dismissed",
+    dismissed: "Dropped",
     parked: "Parked",
   });
   expect(among(ids, linkFinds(p, b.view(other), "knob"))).toEqual(planned);
@@ -490,7 +490,7 @@ test("only an epic that was taken in is an area to set how much is checked, or a
   ).toEqual(planned);
 });
 
-test("a card in All work says what is in triage, parked or dismissed (B64)", async () => {
+test("a card in All work says what is in triage, parked or dropped (B64)", async () => {
   // The page reads the window as it loads.
   vi.stubGlobal("location", { protocol: "file:" });
   vi.stubGlobal("window", {});
@@ -502,13 +502,13 @@ test("a card in All work says what is in triage, parked or dismissed (B64)", asy
   const cards = renderToStaticMarkup(createElement(Workspace, props)).split('class="ticket"');
   const says = (s: State) => {
     const card = cards.find((one) => one.includes(`Knob ${s}`)) ?? "";
-    return /<em>(\w+)/.exec(card)?.[1];
+    return /<em>([^<]+)/.exec(card)?.[1];
   };
   expect(Object.fromEntries(states.map((s) => [s, says(s)]))).toEqual({
     none: undefined,
-    open: "Suggested",
+    open: "In triage",
     accepted: undefined,
-    dismissed: "Dismissed",
+    dismissed: "Dropped",
     parked: "Parked",
   });
   expect(cards).toHaveLength(6);

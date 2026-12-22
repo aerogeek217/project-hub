@@ -38,7 +38,15 @@ export type AnswersApp = {
   restart: () => void;
 };
 /** Something the bar says besides the answers, until the owner closes it. */
-type Notice = { id: string; about: string; text: string; projectId: string; item: string };
+type Notice = {
+  id: string;
+  about: string;
+  text: string;
+  projectId: string;
+  item: string;
+  /** Whether that is an entry in triage, which opens there (B64). */
+  entry?: true;
+};
 /** What an answer or a draft is for: a request, or the first requirement of a check with all else in it (B62). */
 export type About = { request: string; with?: readonly string[] };
 export const aboutOf = (check: Check): About =>
@@ -375,7 +383,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       {refused.length + notices.length > 0 && (
         <div role="alert">
           {refused.map(line)}
-          {notices.map(({ id, about, text, projectId, item }) => (
+          {notices.map(({ id, about, text, projectId, item, entry }) => (
             <div className="answer" data-state="refused" key={id}>
               <span>
                 <b>
@@ -385,7 +393,12 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
               </span>
               <button
                 type="button"
-                onClick={() => answers.open(projectId, { item, label: "Open" })}
+                onClick={() =>
+                  answers.open(projectId, {
+                    ...(entry ? { entry: item } : { item }),
+                    label: "Open",
+                  })
+                }
               >
                 Open
               </button>

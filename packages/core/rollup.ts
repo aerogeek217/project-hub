@@ -51,8 +51,6 @@ export type Facts = {
    * included, and open work in an agent's review, whoever did it.
    */
   held: Item[];
-  /** Open agent ideas waiting for the owner to accept or dismiss (ADR 0027). */
-  ideas: Item[];
   /** Top-level work, not ideas: how much is done out of planned, in work and done. */
   top: { done: number; total: number };
   /**
@@ -130,7 +128,6 @@ export const facts = perProject((p): Facts => {
   const children = new Map<string, Item[]>();
   const heard = new Map<string, Heard>();
   const held: Item[] = [];
-  const ideas: Item[] = [];
   const top = { done: 0, total: 0 };
   for (const item of items.values()) {
     const said = byAgent.get(item.id) ?? byAnyone.get(item.id);
@@ -138,7 +135,6 @@ export const facts = perProject((p): Facts => {
     if (item.parent) children.set(item.parent, [...(children.get(item.parent) ?? []), item]);
     if (!counted(item)) continue;
     const open = item.stage !== "Done";
-    if (item.suggestion === "open" && open) ideas.push(item);
     if (
       open &&
       ((item.worker?.kind === "Agent" && (item.stage === "Doing" || item.stage === "Review")) ||
@@ -168,7 +164,6 @@ export const facts = perProject((p): Facts => {
     closed,
     created,
     held,
-    ideas,
     top,
     landings,
     returned: returned(p),

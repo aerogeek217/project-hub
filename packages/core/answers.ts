@@ -566,6 +566,7 @@ export type Target = { label: string } & (
   | { item: string }
   | { request: string }
   | { requirement: string }
+  | { entry: string }
 );
 export type Words = { text: string; open?: Target; retry: boolean };
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

@@ -77,6 +77,7 @@ import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { type NeedRow, needsByProject } from "../../packages/core/now";
 import { requests } from "../../packages/core/requests";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
+import { type EntryRow, triageId } from "../../packages/core/triagePage";
 import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
 
@@ -353,6 +354,13 @@ function App() {
   };
   /** Finished work nobody came for is among the agents' reviews, oldest first (B63). */
   const openLeft = ({ project, request }: LeftWaiting) => openRequest(project, request.id);
+  /** Triage, on one report or idea, or on those of one project (B64). */
+  const openTriage = (at: { id?: string; project?: string }) => {
+    if (page.kind === "inbox")
+      nav.replace({ kind: "inbox", tab: "triage", ...at, again: Date.now() });
+    else nav.go({ kind: "inbox", tab: "triage", ...at });
+  };
+  const openEntry = ({ id }: EntryRow) => openTriage({ id });
   // The owner's answers, with five seconds to undo each, on every page (B60).
   const answers = useAnswers({
     project: (id) => latest.current.find((p) => p.id === id),
@@ -368,6 +376,7 @@ function App() {
         if (form) nav.go({ kind: "project", id: p.id, ...form });
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
+      else if ("entry" in target) openTriage({ id: triageId(p, target.entry) });
       else openRequest(p, target.request);
     },
     restart: start,
@@ -378,12 +387,16 @@ function App() {
     () => (docsBridge() ? (query: string) => searchDocs(query, openProjectId) : undefined),
     [openProjectId],
   );
-  /** A Now row opens its request: sessions on Sessions, ideas in their project, the rest in Requests. */
+  /**
+   * A Now row opens its request: sessions on Sessions, proposed requirements in their project,
+   * the rest in Requests, with reports and ideas under Triage.
+   */
   function openNeed(row: NeedRow) {
     if (row.kind === "session") nav.go({ kind: "agents", view: "sessions" });
     else if (row.kind === "triage") {
       const p = projects?.find((item) => item.id === row.projectId);
-      if (p) row.requirement ? openRequirement(p, row.requirement) : open(p);
+      if (p && row.requirement) openRequirement(p, row.requirement);
+      else if (p) openTriage(row.itemId ? { id: row.id } : { project: p.id });
     } else if (row.message && row.projectId) {
       const { discussion, id: message } = row.message;
       nav.go({ kind: "project", id: row.projectId, view: "discussions", discussion, message });
@@ -724,10 +737,13 @@ function App() {
                 nav={nav}
                 path={projectPath(current)}
                 needs={nowData.needs}
+                triage={nowData.triage}
                 left={nowData.left}
+                late={nowData.late}
                 now={tick}
                 openNeed={openNeed}
                 openLeft={openLeft}
+                openTriage={(row) => (row ? openEntry(row) : openTriage({ project: current.id }))}
                 projects={projects}
                 sync={
                   // Asked every four seconds, so half a minute without an answer is not chance.
@@ -775,15 +791,19 @@ function App() {
             projects={projects}
             inbox={inbox}
             rows={ownerRows}
+            triage={nowData.triage}
             left={nowData.left}
             refresh={adopt}
+            update={put}
             open={(p, item) => open(p, item ? "work" : undefined, item)}
+            openRequirement={openRequirement}
             openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
             sessionsWaiting={demo ? 0 : needsYouCount(harness)}
             tab={page.tab ?? "all"}
             id={page.id}
             again={page.again}
-            choose={(tab) => nav.replace({ kind: "inbox", tab })}
+            only={page.project}
+            choose={(tab, project) => nav.replace({ kind: "inbox", tab, project })}
             crumbs={<Crumbs path={[home]} current="Requests" back={nav.back} />}
           />
         ) : page.kind === "now" ? (
@@ -798,6 +818,7 @@ function App() {
             crumbs={<Crumbs path={[]} current="Now" back={nav.canGoBack ? nav.back : undefined} />}
             openNeed={openNeed}
             openLeft={openLeft}
+            openEntry={openEntry}
             openProject={openProject}
             openItem={openItem}
             openRequirement={openRequirement}

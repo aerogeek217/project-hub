@@ -22,3 +22,16 @@ export function Parts({ parts }: { parts: ReactNode[] }) {
 export function Said({ text }: { text: string }) {
   return text.split(/(“[^”]*”)/).map((part, i) => (i % 2 ? <bdi key={i}>{part}</bdi> : part));
 }
+
+/** The same with an agent's name in it, which stands in its own direction as well (B64). */
+export function Named({ text, name }: { text: string; name?: string | undefined }) {
+  const at = name ? text.indexOf(name) : -1;
+  if (!name || at < 0) return <Said text={text} />;
+  return (
+    <>
+      <Said text={text.slice(0, at)} />
+      <bdi>{name}</bdi>
+      <Said text={text.slice(at + name.length)} />
+    </>
+  );
+}

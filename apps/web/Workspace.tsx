@@ -8,6 +8,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
 import { agentTasks } from "../../packages/core/tiers";
+import { awayWords } from "../../packages/core/triagePage";
 import { blockedBy, reservedBy, scopeRequired, sharing, workspace } from "../../packages/core/work";
 import { load, openedAt, submitWork } from "./catalog";
 import { useSessionViews } from "./Harness";
@@ -40,6 +41,11 @@ export const messages = {
   forbidden: "This change is not yours to make.",
   limited: "Too many requests are open. Answer some before adding more.",
 };
+/** Why a write was refused. About triage Hub says it in whole sentences, for the owner as well (B64). */
+export const refusedWith = (
+  { type }: WorkInput,
+  { reason, why }: { reason: keyof typeof messages; why?: string | undefined },
+) => (type === "triage" && why ? why : messages[reason]);
 /** Items as a tree. An item whose parent is not listed, such as one under a hidden agent task, is a root. */
 function hierarchy(items: Item[]) {
   const rows: { item: Item; depth: number }[] = [];
@@ -122,7 +128,7 @@ export function Workspace({
       // A hold or a reservation names the item in the way (B70, B72).
       const named =
         "id" in action && action.id ? refusalText(project, action.id, result.reason) : undefined;
-      setError(named ?? messages[result.reason]);
+      setError(named ?? refusedWith(action, result));
       return false;
     }
     const work = result.project.history.at(-1)?.work;
@@ -165,9 +171,7 @@ export function Workspace({
         {!!blockers.length && <em>Blocked · {blockers.length}</em>}
         {!!taken.length && <em>Reserved · {taken.length}</em>}
         {tier(item) && <small className="agent-mark">{tier(item)}</small>}
-        {item.suggestion === "open" && <em>Suggested · {item.creator?.name}</em>}
-        {item.suggestion === "dismissed" && <em>Dismissed</em>}
-        {item.suggestion === "parked" && <em>Parked</em>}
+        {awayWords(item) && <em>{awayWords(item)}</em>}
         {sessionsOf(item.id).map((v) => (
           <small key={v.session.id} className={`session-chip${v.presence.needsYou ? " wait" : ""}`}>
             {v.harness} · {v.presence.text}

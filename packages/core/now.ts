@@ -23,6 +23,7 @@ import { type RequirementView, requirementKey } from "./requirements";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
 import { portfolioRow } from "./table";
 import { ownerOf } from "./tiers";
+import { gathered, type TriageRow, triageRows } from "./triagePage";
 import { localDay } from "./work";
 
 /**
@@ -68,7 +69,7 @@ export type NeedRow = {
   itemId?: string;
   /** The message it is about, for a discussion (PH-15). */
   message?: { discussion: string; id: string };
-  /** The requirement a Triage row proposes, or proposes to change (B62). */
+  /** The requirement a Triage row proposes, or proposes to change (B62). A row for many has neither. */
   requirement?: string;
   /** The requirement a piece to check counts toward, while others are still to come (B62). */
   part?: string;
@@ -85,6 +86,11 @@ export type NeedsInput = {
   projects: Project[];
   /** Questions, checks, reviews, handoffs and revisits; computed from the projects at `now` when not given. */
   owner?: OwnerRow[];
+  /**
+   * What waits in triage, as `triageRows` gives it; computed from the projects when not given,
+   * and then all of it waits for the owner, since nobody says that a coordinator is there.
+   */
+  triage?: TriageRow[];
   now?: number;
   /** Held agent requests and dropped notes: the desktop only. */
   pending?: PendingRequest[];
@@ -113,10 +119,11 @@ const oldest = (a: NeedRow, b: NeedRow) =>
 
 /**
  * Everything waiting on the owner: approvals, sessions that need you, agents'
- * questions, discussions, work to check, older reviews, agents' ideas and proposed
- * requirements to triage (B62), handoffs and
- * dropped notes, then due revisits. Oldest first within each kind, except that
- * questions that stop work come before the rest (B60).
+ * questions, discussions, work to check, older reviews, reports, ideas and proposed
+ * requirements to triage (B62, B64) with dropped notes, handoffs, then due revisits.
+ * Oldest first within each kind, except that questions that stop work come before the
+ * rest (B60). What a coordinator decides on is in none of it, and a project with many
+ * reports and ideas has one row for them (B64).
  */
 export function needsYou(input: NeedsInput): NeedRow[] {
   const { projects } = input;
@@ -172,42 +179,30 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       ...(r.kind === "revisit" && r.since ? { date: r.since } : {}),
     };
   };
-  const triage: NeedRow[] = [];
-  for (const p of projects) {
-    const f = facts(p);
-    for (const item of f.ideas) {
-      const made = f.created.get(item.id);
-      const key = f.keys.get(item.id);
-      triage.push({
-        kind: "triage",
-        id: `triage:${p.id}:${item.id}`,
-        title: item.title,
-        ...(key ? { key } : {}),
-        projectId: p.id,
-        project: p.title,
-        itemId: item.id,
-        line: gist(item.description) || "An idea to accept or dismiss",
-        who: item.creator?.name ?? made?.by ?? null,
-        since: made ? Date.parse(made.at) : null,
-      });
+  const triage = gathered(
+    input.triage ?? triageRows(projects, { standard: undefined, coordinator: undefined }),
+  ).map((row): NeedRow => {
+    const { id, title, project } = row;
+    const common = {
+      kind: "triage" as const,
+      id,
+      title,
+      projectId: project.id,
+      project: project.title,
+      since: Date.parse(row.since),
+    };
+    if (row.kind === "group") return { ...common, line: "", who: null };
+    const key = row.key ? { key: row.key } : {};
+    if (row.kind === "proposal") {
+      const { record } = row.view;
+      const line = `${record.pending ? "A change to it: " : ""}${gist(row.why)}`;
+      return { ...common, ...key, requirement: record.id, line, who: row.who };
     }
-    for (const view of f.proposals) {
-      const { proposal, record } = view;
-      if (!proposal) continue;
-      triage.push({
-        kind: "triage",
-        id: `triage:${p.id}:${record.id}`,
-        title: record.title,
-        ...(p.key || record.ref ? { key: requirementKey(p, view) } : {}),
-        projectId: p.id,
-        project: p.title,
-        requirement: record.id,
-        line: `${record.pending ? "A change to it: " : ""}${gist(proposal.why)}`,
-        who: proposal.by,
-        since: Date.parse(proposal.at),
-      });
-    }
-  }
+    const { item, origin, mine, who } = row;
+    const line =
+      gist(item.description) || `${origin === "idea" ? "An idea" : "A report"} to look at`;
+    return { ...common, ...key, itemId: item.id, line, who: mine ? "You" : (who ?? null) };
+  });
   const notes: NeedRow[] = (input.drops ?? []).map((n) => ({
     kind: "note",
     id: `drop:${n.id}`,
@@ -240,8 +235,8 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     ...asked.sort(oldest),
     ...of("verify").sort(oldest),
     ...of("review").sort(oldest),
-    ...triage.sort(oldest),
-    ...[...of("handoff"), ...notes].sort(oldest),
+    ...[...triage, ...notes].sort(oldest),
+    ...of("handoff").sort(oldest),
     // Revisits keep the revisit queue's order: overdue first, then by date.
     ...of("revisit"),
   ];
@@ -271,7 +266,8 @@ const filterOf: Record<NeedKind, NeedFilter> = {
   review: "review",
   triage: "triage",
   handoff: "handoff",
-  note: "handoff",
+  // Somebody has to say what becomes of a note, as of a report (B64).
+  note: "triage",
   revisit: "revisit",
 };
 export function inFilter(row: NeedRow, filter: NeedFilter) {

@@ -2,8 +2,6 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import {
   type Dispatch,
   type MouseEvent,
-  type ReactNode,
-  type RefObject,
   type SetStateAction,
   useContext,
   useEffect,
@@ -232,95 +230,6 @@ export function NextUp({
         </ol>
       ) : (
         <p className="quiet">Nothing planned in Now or Next.</p>
-      )}
-    </section>
-  );
-}
-
-/**
- * What agents bring the owner to accept or not: requirements they propose (B62),
- * then their ideas (ADR 0027), split out of Ideas (B58).
- */
-export function Triage({
-  data,
-  keys,
-  work,
-  heading,
-  proposals,
-  proposed = 0,
-  serves,
-}: {
-  data: FocusData;
-  keys: Map<string, string>;
-  work?: Act;
-  /** Takes focus when the last proposal goes. */
-  heading?: RefObject<HTMLHeadingElement | null>;
-  /** The requirements agents propose, and how many. */
-  proposals?: ReactNode;
-  proposed?: number;
-  /** The keys of the requirements an idea would serve once it is accepted. */
-  serves?: (item: Item) => string;
-}) {
-  const open = data.suggestions;
-  const waiting = open.length + proposed;
-  return (
-    <section
-      className="project-triage"
-      aria-labelledby="project-triage"
-      data-wide={proposed > 0 || undefined}
-    >
-      <h2 id="project-triage" tabIndex={-1} ref={heading}>
-        Triage
-        {waiting > 0 && (
-          <span className="review-count" data-tone="wait">
-            {waiting} to review
-          </span>
-        )}
-      </h2>
-      {proposals}
-      {open.length ? (
-        <ul className="suggestions" aria-label="Suggested by agents">
-          {open.map((item) => (
-            <li key={item.id} data-nav={`triage:${item.id}`}>
-              <Avatar who={item.creator ?? null} />
-              <span className="next-main">
-                <span>{item.title}</span>
-                <small>
-                  <span className="key">{keys.get(item.id)}</span> · from{" "}
-                  {item.creator?.name ?? "an agent"}
-                  {serves?.(item) && ` · for ${serves(item)}`}
-                </small>
-              </span>
-              {work && (
-                <span className="decide">
-                  <button
-                    type="button"
-                    className="soft"
-                    aria-label={`Accept ${item.title}`}
-                    disabled={work.busy}
-                    onClick={firstClick(() => void work.act({ type: "accept", id: item.id }))}
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    className="text-link"
-                    aria-label={`Dismiss ${item.title}`}
-                    disabled={work.busy}
-                    onClick={firstClick(() => void work.act({ type: "dismiss", id: item.id }))}
-                  >
-                    Dismiss
-                  </button>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        !proposed && <p className="quiet">No agent ideas to review.</p>
-      )}
-      {data.dismissed > 0 && (
-        <p className="quiet dismissed-note">{data.dismissed} dismissed · find them in All work</p>
       )}
     </section>
   );

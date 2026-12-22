@@ -13,6 +13,7 @@ import {
   requirementSearch,
 } from "../../packages/core/shell";
 import { isAgentTask } from "../../packages/core/tiers";
+import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 
 /** A project's sub-pages, under its one-page overview (B58). */
@@ -59,6 +60,7 @@ export type Page =
         | "decide"
         | "verify"
         | "approvals"
+        | "triage"
         | "reviews"
         | "handoffs"
         | "revisits"
@@ -67,6 +69,8 @@ export type Page =
         | "spots";
       /** A row to open selected and focused, as Now opens a request (B58). */
       id?: string;
+      /** On Triage: the only project whose entries it lists, by its ID (B64). */
+      project?: string;
       /** Set anew to open the same page on a row again, as the answer bar does (B60). */
       again?: number;
     }
@@ -248,10 +252,10 @@ const docRowsShown = 4;
 /** Projects and items listed at most; the list scrolls, so a bare prefix such as "AI-" shows plenty. */
 const itemRowsShown = 30;
 
-/** An item's stage for its palette row, in the project page's words. Dismissed and parked say so. */
+/** An item's stage for its palette row, in the project page's words. What isn't planned says so. */
 function paletteStage(p: Project, item: Item) {
-  if (item.suggestion === "dismissed") return "Dismissed";
-  if (item.suggestion === "parked") return "Parked";
+  const away = awayWords(item);
+  if (away) return away;
   if (item.kind !== "Issue" && item.kind !== "Subtask") return item.kind;
   return stageText(item, workspace(p).items, undefined, isAgentTask(p, item));
 }
