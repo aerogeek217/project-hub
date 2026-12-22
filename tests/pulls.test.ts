@@ -1193,7 +1193,10 @@ test("a read changes nothing in the project, and no result lets an agent close w
   const may = (p: Project) => {
     const item = workspace(p).items.get(id);
     if (!item) throw Error("No item");
-    return { may: agentMayClose(p, item, asCoordinator.agent as string, "c/one"), item };
+    return {
+      may: agentMayClose(p, item, asCoordinator.agent as string, "c/one", "checkpoints"),
+      item,
+    };
   };
   const was = may(state.p);
   const got = await read([id]);

@@ -56,7 +56,15 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
-import { agentName, ask, type Caller, type Handler, Sessions, workFailure } from "./agents";
+import {
+  agentName,
+  ask,
+  type Caller,
+  definitionsReply,
+  type Handler,
+  Sessions,
+  workFailure,
+} from "./agents";
 import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
@@ -577,11 +585,7 @@ app
     register("preferences", (event, ...args) => {
       event.authorize();
       if (args.length !== 1) throw Error("Invalid request");
-      try {
-        return args[0] === undefined ? store.preferences() : store.configure(args[0]);
-      } catch {
-        throw Error("Invalid or protected definitions");
-      }
+      return definitionsReply(event, store, args[0]);
     });
     register("planning", (event, ...args) => {
       event.authorize();

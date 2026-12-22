@@ -120,7 +120,9 @@ export const option = z.strictObject({
 /**
  * A question for the owner. No options is an open question, answered in the
  * owner's note. `recommend` is the agent's pick, by index. `fallback` is what
- * happens if the owner does not answer.
+ * happens if the owner does not answer. `plan` marks how an agent means to do
+ * the work, for the owner to approve before anyone starts: Hub's own two
+ * options, and no pick of the agent's. Hub refuses it until step 7 of B63.
  */
 export const decide = z
   .strictObject({
@@ -133,8 +135,9 @@ export const decide = z
       .max(requestLimits.options - 1)
       .optional(),
     fallback: prose(textLimits.fallback),
+    plan: z.literal(true).optional(),
   })
-  .refine((d) => d.recommend === undefined || d.recommend < d.options.length, {
+  .refine((d) => d.recommend === undefined || (!d.plan && d.recommend < d.options.length), {
     path: ["recommend"],
   });
 /**
@@ -171,8 +174,9 @@ export const verifyFields = z.strictObject({
 });
 /**
  * What an agent reports about its own review. Any concern sends the work to the
- * owner: no agent may close it. Self-reported, so the owner's mark is the only
- * hard guarantee (decision 2 of B60).
+ * owner: no agent may close it. Self-reported, so what holds whatever an agent
+ * says is the owner's mark (B60), the last piece of a user requirement (B62) and
+ * Hands-on (B63).
  */
 export const concerns = [
   "failed-tests",
@@ -212,7 +216,9 @@ const artifact = z.strictObject({ key: z.string().regex(/^[a-f0-9]{64}$/), type:
  * owner. `grant` is the raiser's grant, which says whose request it is and is
  * never shown to agents. `about` is the agent task a Decide was raised from.
  * `blocks` marks a Decide that holds the work. A Review keeps the worker's
- * `verify` for the owner's Verify that its approval opens.
+ * `verify` for the owner's Verify that its approval opens. `spot` marks a Verify
+ * as a spot check: a look at work an agent closed, which waits on nobody. Nothing
+ * raises one until step 3 of B63.
  */
 export const raise = z
   .strictObject({
@@ -228,7 +234,10 @@ export const raise = z
       .strictObject({ what: prose(textLimits.field).optional(), candidate: candidate.optional() })
       .optional(),
     images: image.array().max(requestLimits.images).optional(),
+    spot: z.literal(true).optional(),
   })
+  .refine((r) => !r.spot || r.kind === "verify")
+  .refine((r) => !r.decide?.plan || r.decide.options.length === 2)
   .refine((r) =>
     r.kind === "decide"
       ? !!r.decide && !r.verify && !r.review && r.for === null

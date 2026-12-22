@@ -21,7 +21,7 @@ import { locationAction } from "../../packages/contracts/locations";
 import { moveCommand } from "../../packages/contracts/moves";
 import { operationRequest } from "../../packages/contracts/operations";
 import { planningCommand } from "../../packages/contracts/planning";
-import { preferences } from "../../packages/contracts/preferences";
+import { type Preferences, preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, Conflict, list } from "../../packages/core";
@@ -111,6 +111,25 @@ export function workFailure(e: unknown): WorkResult {
     return { ok: false, reason: e instanceof Conflict ? "conflict" : "storage" };
   const why = whyNot(e.reason, e.why);
   return { ok: false, reason: e.reason, ...(why ? { why } : {}) };
+}
+/** Where the definitions are kept, as far as `definitionsReply` needs to know. */
+type Definitions = {
+  preferences: () => Preferences;
+  configure: (input: unknown, agent: string | undefined) => Preferences;
+};
+/**
+ * The definitions, or what a write leaves of them, by whoever calls. An agent that
+ * tries to change how much the owner checks is told that it can't, as for any
+ * refused write (B63). Every other failure says no more than it did.
+ */
+export function definitionsReply(caller: Caller, store: Definitions, input: unknown) {
+  const agent = agentName(caller);
+  try {
+    return input === undefined ? store.preferences() : store.configure(input, agent);
+  } catch (e) {
+    if (agent !== undefined && e instanceof WorkError && e.why) return workFailure(e);
+    throw Error("Invalid or protected definitions");
+  }
 }
 /**
  * An agent gets a summary of the project it changed and the item it touched,

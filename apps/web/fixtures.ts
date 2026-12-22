@@ -209,6 +209,7 @@ export function demoProjects(now: Date): Project[] {
           by?.client ?? "demo-owner",
           new Date(now.getTime() - minutes * 60_000),
           by?.agent,
+          { standard: undefined },
         ),
       sample,
     );

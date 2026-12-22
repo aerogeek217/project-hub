@@ -238,10 +238,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 24)
+    if (typeof initial === "number" && initial >= 1 && initial < 25)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 24)
+    if (typeof initial !== "number" || initial < 13 || initial > 25)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -263,7 +263,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 21 &&
         v !== 22 &&
         v !== 23 &&
-        v !== 24
+        v !== 24 &&
+        v !== 25
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -296,7 +297,9 @@ export async function openCatalog(path: string, platform: string = process.platf
       // and one write may store several entries. Nothing is converted.
       // 24: requirements and the items' links to them (B62), no table change.
       // Nothing is converted: notes marked Requirement stay notes.
-      if (v !== 24) db.exec("PRAGMA user_version=24");
+      // 25: how much the owner checks (B63), no table change. A v24 build would
+      // skip a Hands-on level it found and check less than the owner asked.
+      if (v !== 25) db.exec("PRAGMA user_version=25");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -453,13 +456,15 @@ export async function openCatalog(path: string, platform: string = process.platf
             current: r.current === 1,
           })),
       preferences: readPreferences,
-      configure(input: unknown) {
+      /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
+      configure(input: unknown, agent: string | undefined) {
         return transaction(db, () => {
           const next = configure(
             readPreferences(),
             input,
             portfolio.all().map((row) => project.parse(unpack(row))),
             (p) => persist(db, p, null, null),
+            agent,
           );
           db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
           return next;
@@ -559,19 +564,20 @@ export async function openCatalog(path: string, platform: string = process.platf
           const current = get(cmd.projectId);
           if (!current) throw new Conflict("unknown");
           check?.(current);
+          const prefs = readPreferences();
           if (cmd.action.type === "create" || cmd.action.type === "edit")
-            checkItem(readPreferences(), cmd.action.fields);
-          const next = applyWork(current, cmd, client, new Date(), agent);
+            checkItem(prefs, cmd.action.fields);
+          // The default is read in this transaction, so none can change between (B63).
+          const next = applyWork(current, cmd, client, new Date(), agent, {
+            standard: prefs.review,
+          });
           // A composed write stores every entry, and the items it creates ahead
           // of its own, a Fail's bug or a Pass's follow-ups, meet the same
           // definitions as a create (B60).
           const created = next.history
             .slice(current.history.length, -1)
             .flatMap(({ work }) => (work?.type === "create" ? [work.item] : []));
-          if (created.length) {
-            const prefs = readPreferences();
-            for (const item of created) checkItem(prefs, item);
-          }
+          for (const item of created) checkItem(prefs, item);
           persist(db, next, cmd.requestId, payload, current.revision);
           return next;
         });

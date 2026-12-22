@@ -1,6 +1,7 @@
 import { type Project, project } from "../../packages/contracts";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyWork } from "../../packages/core/work";
+import { noDefault } from "./levels";
 
 const builder = { kind: "Agent" as const, name: "Builder" };
 /**
@@ -36,6 +37,7 @@ export class RequestDesk {
       agent ? `${agent.toLowerCase()}/one` : "desktop-owner",
       new Date(this.time(minutes)),
       agent,
+      noDefault,
     );
     return requestId;
   }

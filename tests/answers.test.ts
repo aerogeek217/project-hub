@@ -24,6 +24,7 @@ import { needsYou } from "../packages/core/now";
 import { openOn, requests } from "../packages/core/requests";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { noDefault } from "./fixtures/levels";
 
 /* Synthetic projects in memory only; the clock is fake (B60). */
 const start = new Date(2026, 11, 21, 12);
@@ -95,7 +96,7 @@ class Desk {
       expectedRevision: this.p.revision,
       action,
     });
-    this.p = applyWork(this.p, cmd, as.client, new Date(), as.agent);
+    this.p = applyWork(this.p, cmd, as.client, new Date(), as.agent, noDefault);
     return id;
   }
   look() {

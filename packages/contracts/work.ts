@@ -171,6 +171,28 @@ const followUps = z
   .max(requestLimits.followUps);
 /** Bugs earlier checks filed that a Pass closes. */
 const closes = id.array().max(requestLimits.closes);
+/** How closely the owner follows the work on something, loosest last (H36, B63). */
+export const reviewLevels = ["hands-on", "checkpoints", "delegated"] as const;
+const level = z.enum(reviewLevels);
+export type ReviewLevel = z.infer<typeof level>;
+/** Only a delegated level names the agent who checks the others' work. */
+const checker = (s: { level: ReviewLevel | null; reviewer?: string | undefined }) =>
+  s.reviewer === undefined || s.level === "delegated";
+/**
+ * How much the owner checks, for one project, one area or every project without
+ * its own (B63). Hub refuses a `reviewer` until step 8 of B63 is built.
+ */
+export const reviewSetting = z
+  .strictObject({ level, reviewer: agentNamed.optional() })
+  .refine(checker);
+export type ReviewSetting = z.infer<typeof reviewSetting>;
+/** A level for the project, or for the area `capability`. `null` follows the level above again. */
+const levelFields = {
+  type: z.literal("level"),
+  level: level.nullable(),
+  reviewer: agentNamed.optional(),
+  capability: id.optional(),
+};
 /** The bug a Fail files. */
 const bug = z.strictObject({ id, title, note: prose(textLimits.note).optional() });
 const unique = (ids: string[]) => new Set(ids).size === ids.length;
@@ -338,6 +360,7 @@ const action = z.discriminatedUnion("type", [
   citeAction,
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
+  z.strictObject(levelFields).refine(checker).describe("Only the owner sets how much they check."),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
   z.strictObject({ type: z.literal("document"), id: id.optional(), fields: docFields }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
@@ -348,20 +371,13 @@ export const workCommand = z.strictObject({
   expectedRevision: revision,
   action,
 });
-/** How closely the owner follows a project's work (H36). */
-export const reviewLevels = ["hands-on", "checkpoints", "delegated"] as const;
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   requirementEvent,
-  /** A review level, for the project or for one capability. Room for B63: no action writes it. */
-  z.strictObject({
-    type: z.literal("level"),
-    level: z.enum(reviewLevels),
-    capability: id.optional(),
-  }),
+  z.strictObject(levelFields).refine(checker),
   z
     .strictObject({
       type: z.enum([

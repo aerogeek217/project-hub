@@ -1,0 +1,1289 @@
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { expect, test } from "vitest";
+import { agentName, definitionsReply, Sessions, workFailure } from "../apps/desktop/agents";
+import { type Project, project } from "../packages/contracts";
+import { defaults, preferences } from "../packages/contracts/preferences";
+import { decide, hiddenText, raise } from "../packages/contracts/requests";
+import {
+  type ReviewLevel,
+  type ReviewSetting,
+  reviewLevels,
+  type WorkInput,
+  workCommand,
+  workEvent,
+} from "../packages/contracts/work";
+import { details } from "../packages/core";
+import { levelOf, levelsIn } from "../packages/core/levels";
+import { configure } from "../packages/core/preferences";
+import { openOn, requests } from "../packages/core/requests";
+import { isAgentTask } from "../packages/core/tiers";
+import { applyWork, WorkError, workspace } from "../packages/core/work";
+import { callOwner } from "../packages/platform/channel";
+import { openCatalog } from "../packages/sqlite";
+import { exportCatalog } from "../packages/sqlite/export";
+import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import {
+  type As,
+  asBuilder,
+  asCoordinator,
+  bench,
+  builder,
+  catalog,
+  issue,
+  now,
+  owner,
+  refusal,
+  temp,
+} from "./fixtures/requirements";
+
+/* How much the owner checks (B63). Synthetic projects, in memory or in temporary catalogs only. */
+
+type Bench = ReturnType<typeof bench>;
+const third: As = { client: "d/one", agent: "Third" };
+const words = {
+  set: "Only the owner sets how much they check.",
+  mark: "The owner wants to check this item themselves.",
+  add: "Only the owner adds work here. Send it to their triage with issue.",
+  triage: "Only the owner takes in or puts away work here. Leave it in their triage.",
+  note: "Say in note what you checked and how. It may be all the owner sees.",
+  withNote: "Close this with close and a note, once it is in Review.",
+  did: "Work can't be closed by the agent that did it.",
+};
+const no = (why: string) => ({ reason: "forbidden", why });
+/** An agent's close where the owner checks everything, and what to do instead. */
+const handsOn = (instead = "It is already in Review for them.") =>
+  no(`The owner checks everything here themselves, so no agent closes it. ${instead}`);
+const looser = (key: string) =>
+  no(`This would put ${key} where the owner checks less. Only the owner does that.`);
+const epic = (title: string, more: object = {}) =>
+  ({ type: "create", fields: { kind: "Epic", title, ...more } }) as WorkInput;
+const step = (title: string, parent: string, more: object = {}) =>
+  ({ type: "create", fields: { kind: "Subtask", title, parent, ...more } }) as WorkInput;
+const level = (level: ReviewLevel | null, capability?: string): WorkInput => ({
+  type: "level",
+  level,
+  ...(capability ? { capability } : {}),
+});
+const claim = (b: Bench, id: string, as = asBuilder) =>
+  b.act({ type: "claim", id, worker: { kind: "Agent", name: as.agent ?? "" } }, as);
+/** The level of an item as the next write would judge it, and whose setting it is. */
+const standing = (b: Bench, id: string) => {
+  const { level, from } = levelOf(
+    b.state.p,
+    b.item(id),
+    workspace(b.state.p).items,
+    b.state.standard,
+  );
+  return `${level} by ${from}`;
+};
+/** The owner sends work back with a bug: the bug's ID. */
+function bugIn(b: Bench, id: string, title = "Drifts") {
+  const bug = crypto.randomUUID();
+  const request = openOn(b.state.p, id)[0]?.id as string;
+  b.act({ type: "return", id, note: title, request, bug: { id: bug, title } });
+  return bug;
+}
+
+/* Nothing changes until the owner chooses */
+
+/**
+ * What an agent's writes come to in every case B60 and B62 decide, in a project with
+ * some level. The IDs in a refusal are blanked, since they differ from run to run.
+ */
+function closeCases(set: (b: Bench, area: string) => void) {
+  const results: [string, unknown][] = [];
+  const blank = (why: object) =>
+    JSON.parse(JSON.stringify(why).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "ID"));
+  const run = (title: string, play: (b: Bench, area: string) => () => unknown) => {
+    const b = bench();
+    const area = b.act(epic("Sound"));
+    set(b, area);
+    let last: () => unknown;
+    try {
+      last = play(b, area);
+    } catch (e) {
+      // Hands-on refuses some of what leads up to a case.
+      if (!(e instanceof WorkError)) throw e;
+      results.push([title, `never got there: ${e.why}`]);
+      return;
+    }
+    const before = b.state.p;
+    try {
+      last();
+    } catch {
+      results.push([title, blank(refusal(last))]);
+      expect(b.state.p).toBe(before);
+      return;
+    }
+    const { work } = b.state.p.history.at(-1) ?? {};
+    if (!work || !("item" in work)) throw Error("No item");
+    const { stage, check } = work.item;
+    const more = `${work.unchecked ? " unchecked" : ""}${check ? ` for ${check.kind}` : ""}`;
+    results.push([title, `${work.type} ${stage}${more}`]);
+  };
+  const made = (b: Bench, parent: string, more: object = {}, extra: object = {}) =>
+    b.act(issue("Trim the oscillator", { parent, ...more }, extra));
+  const done = (b: Bench, id: string, as = asCoordinator) => b.move(id, { stage: "Done" }, as);
+  const close = (b: Bench, id: string, as = asCoordinator, more: object = {}) =>
+    b.act({ type: "close", id, ...more }, as);
+
+  run("another agent closes it, with no note", (b, area) => {
+    const id = made(b, area);
+    b.deliver(id);
+    return () => close(b, id);
+  });
+  run("another agent closes it by an edit", (b, area) => {
+    const id = made(b, area);
+    b.deliver(id);
+    return () => done(b, id);
+  });
+  run("it has the owner's mark", (b, area) => {
+    const id = made(b, area, {}, { ownerCheck: true });
+    b.deliver(id);
+    return () => close(b, id);
+  });
+  run("by the agent that did it", (b, area) => {
+    const id = made(b, area);
+    b.deliver(id);
+    return () => close(b, id, { client: "h/one", agent: "Builder" });
+  });
+  run("by its worker's grant under another name", (b, area) => {
+    const id = made(b, area);
+    b.deliver(id);
+    return () => done(b, id, { client: "g/two", agent: "Coordinator" });
+  });
+  run("by the agent that filed it", (b, area) => {
+    const id = b.act(issue("Label the pots", { parent: area }), asCoordinator);
+    return () => done(b, id);
+  });
+  run("by the agent that started it", (b, area) => {
+    const id = made(b, area);
+    b.move(id, { stage: "Review" }, asCoordinator);
+    return () => close(b, id);
+  });
+  run("nobody has worked on it", (b, area) => {
+    const id = made(b, area);
+    return () => done(b, id);
+  });
+  run("its review reports a concern", (b, area) => {
+    const id = made(b, area);
+    claim(b, id);
+    const review = { type: "review", id, note: "Ready", release: true } as const;
+    b.act({ ...review, concerns: ["failed-tests"] }, asBuilder);
+    return () => close(b, id);
+  });
+  run("a task under it reports a concern", (b, area) => {
+    const id = made(b, area);
+    claim(b, id);
+    const task = b.act(step("Store the token", id), asBuilder);
+    b.act({ type: "review", id: task, note: "Done", concerns: ["security"] }, asBuilder);
+    b.act({ type: "review", id, note: "Ready", release: true }, asBuilder);
+    return () => close(b, id);
+  });
+  const reviewer = { kind: "Agent", name: "Coordinator" };
+  run("another agent's review is open", (b, area) => {
+    const id = made(b, area, { reviewer });
+    b.deliver(id);
+    return () => close(b, id, third);
+  });
+  run("its named reviewer forgets the request", (b, area) => {
+    const id = made(b, area, { reviewer });
+    b.deliver(id);
+    return () => close(b, id);
+  });
+  run("its named reviewer closes it", (b, area) => {
+    const id = made(b, area, { reviewer });
+    const request = b.deliver(id);
+    return () => close(b, id, asCoordinator, { request });
+  });
+  run("it is the last piece of a user requirement", (b, area) => {
+    const id = made(b, area, {}, { cites: [b.need("Stay in tune")] });
+    b.deliver(id);
+    return () => close(b, id);
+  });
+  run("it is that and has yet to be reviewed", (b, area) => {
+    const id = made(b, area, {}, { cites: [b.need("Stay in tune")] });
+    return () => done(b, id);
+  });
+  run("it is new work on a verified one", (b, area) => {
+    const need = b.need("Stay in tune");
+    b.verify([need]);
+    const id = made(b, area, {}, { cites: [need] });
+    b.deliver(id);
+    return () => close(b, id);
+  });
+  run("it is the last piece of a technical one", (b, area) => {
+    const id = made(b, area, {}, { cites: [b.need("One build", { for: "technical" })] });
+    b.deliver(id);
+    return () => close(b, id);
+  });
+  const found = (b: Bench, area: string, more: object = {}, extra: object = {}) => {
+    const id = made(b, area, more, extra);
+    b.deliver(id);
+    return { id, bug: bugIn(b, id) };
+  };
+  run("a bug a check found is fixed", (b, area) => {
+    const { bug } = found(b, area);
+    return () => b.deliver(bug, third);
+  });
+  run("the same, with the failed work accepted meanwhile", (b, area) => {
+    const { id, bug } = found(b, area);
+    b.act({ type: "close", id, request: b.deliver(id) });
+    return () => b.deliver(bug, third);
+  });
+  run("a bug on work with the owner's mark is fixed", (b, area) => {
+    const { bug } = found(b, area, {}, { ownerCheck: true });
+    return () => b.deliver(bug, third);
+  });
+  run("a bug that is a last piece is fixed", (b, area) => {
+    const { id, bug } = found(b, area, {}, { cites: [b.need("Stay in tune")] });
+    b.act({ type: "close", id, request: b.deliver(id) });
+    return () => b.deliver(bug, third);
+  });
+  run("an agent's own task is done", (b, area) => {
+    const id = made(b, area);
+    claim(b, id);
+    const task = b.act(step("Measure it", id), asBuilder);
+    return () => b.act({ type: "review", id: task, note: "Done" }, asBuilder);
+  });
+  run("an agent finishes the area itself", (b, area) => {
+    b.move(area, { stage: "Doing", worker: builder }, asBuilder);
+    return () => done(b, area);
+  });
+  run("an agent adds the owner's work", (b, area) => () => {
+    b.act(issue("Label the pots", { parent: area }), asCoordinator);
+  });
+  run("an agent adds it as done", (b, area) => () => {
+    b.act(issue("Label the pots", { parent: area, stage: "Done" }), asCoordinator);
+  });
+  run("an agent takes in a finding", (b, area) => {
+    const id = b.act(issue("It hums", { parent: area }, { suggest: true }), asBuilder);
+    return () => b.act({ type: "accept", id }, asCoordinator);
+  });
+  run("an agent dismisses a finding", (b, area) => {
+    const id = b.act(issue("It hums", { parent: area }, { suggest: true }), asBuilder);
+    return () => b.act({ type: "dismiss", id }, asCoordinator);
+  });
+  run("an agent dismisses the owner's work", (b, area) => {
+    const id = made(b, area);
+    return () => b.act({ type: "dismiss", id }, asCoordinator);
+  });
+  run("an agent restores it", (b, area) => {
+    const id = made(b, area);
+    b.act({ type: "dismiss", id });
+    return () => b.act({ type: "accept", id }, asCoordinator);
+  });
+  run("an agent makes its task the owner's work", (b, area) => {
+    const id = made(b, area);
+    claim(b, id);
+    const task = b.act(step("Measure it", id), asBuilder);
+    return () => b.move(task, { parent: area }, asBuilder);
+  });
+  run("an agent starts the owner's work", (b, area) => {
+    const id = made(b, area);
+    return () => claim(b, id);
+  });
+  return results;
+}
+
+test("a project without a level behaves as before", () => {
+  const none = closeCases(() => {});
+  const piece = "This may be the last piece of PS-R1, so the owner checks it.";
+  expect(none).toEqual([
+    ["another agent closes it, with no note", "close Done unchecked"],
+    ["another agent closes it by an edit", "edit Done unchecked"],
+    ["it has the owner's mark", no(words.mark)],
+    ["by the agent that did it", no(words.did)],
+    ["by its worker's grant under another name", no(words.did)],
+    [
+      "by the agent that filed it",
+      no("Work can't be closed by the agent that filed it until another agent has worked on it."),
+    ],
+    [
+      "by the agent that started it",
+      no("Work can't be closed by the agent that started it until another agent has worked on it."),
+    ],
+    [
+      "nobody has worked on it",
+      no(
+        "Nobody has worked on this yet, so an agent can't close it. Claim it and send it to review, or dismiss it.",
+      ),
+    ],
+    [
+      "its review reports a concern",
+      no("This review reported failed tests, so the owner checks it."),
+    ],
+    [
+      "a task under it reports a concern",
+      no("A task under it reported a security-sensitive change, so the owner checks it."),
+    ],
+    ["another agent's review is open", no("A review by Coordinator is still open.")],
+    [
+      "its named reviewer forgets the request",
+      no(
+        "Your own review of this work is still open. Close it with close, passing that review's ID as request: ID.",
+      ),
+    ],
+    ["its named reviewer closes it", "close Done unchecked"],
+    [
+      "it is the last piece of a user requirement",
+      no(`${piece} It is already in Review for them.`),
+    ],
+    [
+      "it is that and has yet to be reviewed",
+      no(
+        `${piece} Send it to review, and say in criteria whether each criterion is met and how you know.`,
+      ),
+    ],
+    ["it is new work on a verified one", no(`${piece} It is already in Review for them.`)],
+    ["it is the last piece of a technical one", "close Done unchecked"],
+    ["a bug a check found is fixed", "review Done"],
+    ["the same, with the failed work accepted meanwhile", "review Done"],
+    ["a bug on work with the owner's mark is fixed", "review Review for verify"],
+    ["a bug that is a last piece is fixed", "review Review for verify"],
+    ["an agent's own task is done", "review Done"],
+    ["an agent finishes the area itself", "edit Done unchecked"],
+    ["an agent adds the owner's work", "create To do"],
+    [
+      "an agent adds it as done",
+      no(
+        "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
+      ),
+    ],
+    ["an agent takes in a finding", "accept To do"],
+    ["an agent dismisses a finding", "dismiss To do"],
+    ["an agent dismisses the owner's work", "dismiss To do"],
+    ["an agent restores it", "accept To do"],
+    ["an agent makes its task the owner's work", "edit To do"],
+    ["an agent starts the owner's work", "claim Doing"],
+  ]);
+  // Checkpoints is the same thing by name, wherever the owner says it, and over any default.
+  const said: Record<string, (b: Bench, area: string) => void> = {
+    project: (b) => b.act(level("checkpoints")),
+    area: (b, area) => b.act(level("checkpoints", area)),
+    default: (b) => {
+      b.state.standard = { level: "checkpoints" };
+    },
+    "project over a default": (b) => {
+      b.state.standard = { level: "hands-on" };
+      b.act(level("checkpoints"));
+    },
+    "area over a project": (b, area) => {
+      b.act(level("delegated"));
+      b.act(level("checkpoints", area));
+    },
+    "a level taken away again": (b, area) => {
+      for (const at of [undefined, area])
+        for (const one of ["hands-on", null] as const) b.act(level(one, at));
+    },
+  };
+  for (const [where, set] of Object.entries(said))
+    expect([where, closeCases(set)]).toEqual([where, none]);
+  // The cases do tell the levels apart.
+  const differ = (one: ReviewLevel) =>
+    closeCases((b) => b.act(level(one)))
+      .filter(([, result], i) => JSON.stringify(result) !== JSON.stringify(none[i]?.[1]))
+      .map(([title]) => title);
+  expect(differ("checkpoints")).toEqual([]);
+  expect(differ("delegated")).toEqual([
+    "another agent closes it, with no note",
+    "another agent closes it by an edit",
+    "its named reviewer closes it",
+    "it is the last piece of a technical one",
+  ]);
+  expect(differ("hands-on").length).toBeGreaterThan(12);
+});
+
+/* Which level holds */
+
+test("the nearest epic with a level decides, then the project, then the default", () => {
+  const b = bench();
+  const audio = b.act(epic("Audio"));
+  const filter = b.act(epic("Filter", { parent: audio }));
+  const inside = b.act(issue("Trim it", { parent: filter }));
+  const under = b.act(step("Measure it", inside));
+  const loose = b.act(issue("Write the manual"));
+  const all = () => [audio, filter, inside, under, loose].map((id) => standing(b, id));
+  const five = (what: string) => Array(5).fill(what);
+  expect(all()).toEqual(five("checkpoints by hub"));
+  b.state.standard = { level: "delegated" };
+  expect(all()).toEqual(five("delegated by default"));
+  b.act(level("checkpoints"));
+  expect(all()).toEqual(five("checkpoints by project"));
+  b.act(level("hands-on", audio));
+  expect(all()).toEqual([...Array(4).fill("hands-on by area"), "checkpoints by project"]);
+  // An area of its own put under another keeps its level: the nearest counts, not the topmost.
+  const video = b.act(epic("Video"));
+  const cut = b.act(issue("Cut it", { parent: video }));
+  b.act(level("hands-on", video));
+  b.act(level("delegated", audio));
+  b.move(video, { parent: audio });
+  expect(standing(b, cut)).toBe("hands-on by area");
+  expect(standing(b, inside)).toBe("delegated by area");
+  // `null` follows the level above again, also from an epic that is no longer an area.
+  b.act(level(null, video));
+  expect(standing(b, cut)).toBe("delegated by area");
+  b.act(level(null, audio));
+  b.act(level(null));
+  expect(all()).toEqual(five("delegated by default"));
+  b.state.standard = undefined;
+  expect(all()).toEqual(five("checkpoints by hub"));
+  // A dismissed area keeps its level for the work under it.
+  b.act(level("hands-on", audio));
+  b.act({ type: "dismiss", id: audio });
+  expect(standing(b, inside)).toBe("hands-on by area");
+});
+
+test("the owner sets a level only on an area, and only when it changes something", () => {
+  const b = bench();
+  const [audio, story] = [b.act(epic("Audio")), b.act(issue("Trim it"))];
+  const nested = b.act(epic("Filter", { parent: audio }));
+  const idea = b.act({ ...epic("Lights"), suggest: true } as WorkInput, asBuilder);
+  const area = {
+    reason: "invalid",
+    why: "Set how much you check for the project, or for one of its areas: a top-level epic you have taken in.",
+  };
+  for (const id of [story, nested, idea, crypto.randomUUID()])
+    expect(refusal(() => b.act(level("hands-on", id)))).toEqual(area);
+  const same = { reason: "invalid", why: "That changes nothing about how much you check here." };
+  for (const action of [level(null), level(null, audio), level(null, story)])
+    expect(refusal(() => b.act(action))).toEqual(same);
+  b.act(level("hands-on"));
+  b.act(level("hands-on", audio));
+  expect(refusal(() => b.act(level("hands-on")))).toEqual(same);
+  expect(refusal(() => b.act(level("hands-on", audio)))).toEqual(same);
+  expect(b.state.p.history.at(-1)).toMatchObject({
+    actor: "Owner",
+    work: { type: "level", level: "hands-on", capability: audio },
+  });
+  expect(levelsIn(b.state.p)).toEqual({
+    own: { level: "hands-on" },
+    areas: new Map([[audio, { level: "hands-on" }]]),
+  });
+});
+
+test("a changed default applies at once, with no write to the project", () => {
+  const b = bench();
+  const id = b.act(issue("Trim the oscillator"));
+  b.deliver(id);
+  const before = b.state.p;
+  const close = (note?: string) =>
+    b.act({ type: "close", id, ...(note ? { note } : {}) }, asCoordinator);
+  b.state.standard = { level: "hands-on" };
+  expect(refusal(close)).toEqual(handsOn());
+  b.state.standard = { level: "delegated" };
+  expect(refusal(close)).toEqual({ reason: "invalid", why: words.note });
+  b.state.standard = { level: "hands-on" };
+  expect(refusal(() => close("Tried it"))).toEqual(handsOn());
+  expect(b.state.p).toBe(before);
+  b.state.standard = undefined;
+  close();
+  expect(b.item(id).stage).toBe("Done");
+});
+
+/* Only the owner chooses */
+
+test("only the owner sets a level, by any route", async () => {
+  const c = await catalog();
+  const sessions = new Sessions(c.store, async (ctx, method, input) => {
+    // As the desktop's own handlers do it: `definitionsReply` is the one main.ts registers.
+    if (method === "preferences") return definitionsReply(ctx, c.store, input);
+    const cmd = workCommand.safeParse(input);
+    if (!cmd.success) return { ok: false, reason: "invalid" };
+    try {
+      return { ok: true, project: c.store.work(cmd.data, ctx.holder ?? "", agentName(ctx)) };
+    } catch (e) {
+      return workFailure(e);
+    }
+  });
+  try {
+    const audio = c.act(epic("Audio"));
+    c.act(level("hands-on", audio));
+    const agent = await sessions.open({ type: "session", name: "Coordinator" });
+    const desktop = (payload: object) =>
+      callOwner(agent.secret, {
+        schemaVersion: 1,
+        requestId: crypto.randomUUID(),
+        operation: "desktop",
+        payload,
+      });
+    const refused = { ok: false, reason: "forbidden", why: words.set };
+    const before = c.get();
+    // By its own action: setting, loosening, taking away, and what the owner couldn't set either.
+    for (const action of [
+      ...reviewLevels.flatMap((one) => [level(one), level(one, audio)]),
+      level(null),
+      level(null, audio),
+      level("delegated", crypto.randomUUID()),
+      { ...level("delegated"), reviewer: "Coordinator" } as WorkInput,
+    ]) {
+      expect(refusal(() => c.act(action, asCoordinator))).toEqual(no(words.set));
+      const input = {
+        projectId: c.id,
+        requestId: crypto.randomUUID(),
+        expectedRevision: before.revision,
+        action,
+      };
+      expect(await desktop({ method: "work", input })).toMatchObject(refused);
+    }
+    expect(c.get()).toEqual(before);
+    // By the default, in a catalog that has none and in one that does.
+    const write = async (change: (prefs: ReturnType<typeof defaults>) => object) =>
+      desktop({ method: "preferences", input: change(c.store.preferences()) });
+    for (const has of [undefined, { level: "hands-on" }] as (ReviewSetting | undefined)[]) {
+      if (has) c.store.configure({ ...c.store.preferences(), review: has }, undefined);
+      const prefs = c.store.preferences();
+      for (const review of reviewLevels.filter((one) => one !== has?.level))
+        expect(await write((p) => ({ ...p, review: { level: review } }))).toMatchObject(refused);
+      const named = { level: "delegated", reviewer: "Coordinator" };
+      expect(await write((p) => ({ ...p, review: named }))).toMatchObject(refused);
+      expect(c.store.preferences()).toEqual(prefs);
+      // Left out it stays, and so it does when the agent sends it as it is. The rest is written.
+      const tags = (name: string) => [{ id: name, name, color: "#218467" }];
+      const left = await write(({ review: _left, ...p }) => ({ ...p, tags: tags("left") }));
+      expect(left).toMatchObject({ ok: true });
+      expect(c.store.preferences()).toMatchObject({ tags: tags("left") });
+      expect(c.store.preferences().review).toEqual(has);
+      expect(await write((p) => ({ ...p, tags: tags("sent") }))).toMatchObject({ ok: true });
+      expect(c.store.preferences()).toMatchObject({ tags: tags("sent") });
+      expect(c.store.preferences().review).toEqual(has);
+    }
+    // Nor does a stale write get by, and what else can go wrong says as little as before.
+    const { revision, ...rest } = c.store.preferences();
+    expect(await desktop({ method: "preferences", input: { ...rest, revision: 0 } })).toMatchObject(
+      {
+        ok: false,
+        reason: "unavailable",
+      },
+    );
+    const call = { authorize: () => {} };
+    const wrong = "Invalid or protected definitions";
+    expect(() => definitionsReply(call, c.store, { ...rest, revision: 0 })).toThrow(wrong);
+    // The owner takes the default away by leaving it out, or changes it.
+    const { review: _none, ...cleared } = { ...rest, revision };
+    expect(definitionsReply(call, c.store, cleared)).not.toHaveProperty("review");
+    expect(c.store.preferences().review).toBeUndefined();
+    const again = { ...c.store.preferences(), review: { level: "delegated" } };
+    expect(definitionsReply(call, c.store, again)).toMatchObject({ review: again.review });
+    expect(definitionsReply(call, c.store, undefined)).toEqual(c.store.preferences());
+  } finally {
+    sessions.close();
+    c.store.close();
+  }
+});
+
+test("a level in the history that isn't the owner's sets nothing", () => {
+  const b = bench();
+  const audio = b.act(epic("Audio"));
+  b.act(level("hands-on", audio));
+  const was = levelsIn(b.state.p);
+  // No write makes one, so it is put there as it stands.
+  for (const work of [level("delegated"), level("delegated", audio), level(null, audio)]) {
+    const revision = b.state.p.revision + 1;
+    const [after, at] = [details(b.state.p), now.toISOString()];
+    const entry = {
+      revision,
+      at,
+      actor: "Agent",
+      agent: "Coordinator",
+      before: after,
+      after,
+      work,
+    };
+    b.state.p = project.parse({ ...b.state.p, revision, history: [...b.state.p.history, entry] });
+    expect(levelsIn(b.state.p)).toEqual(was);
+  }
+});
+
+test("an agent's write is never judged without saying what the default is", () => {
+  const b = bench();
+  const id = b.act(issue("Trim the oscillator"));
+  const cmd = workCommand.parse({
+    projectId: b.state.p.id,
+    requestId: crypto.randomUUID(),
+    expectedRevision: b.state.p.revision,
+    action: { type: "comment", id, note: "Looks right" },
+  });
+  // @ts-expect-error An agent named without the default doesn't compile.
+  expect(() => applyWork(b.state.p, cmd, "c/one", now, "Coordinator")).toThrow("review default");
+  expect(applyWork(b.state.p, cmd, "desktop-owner", now).revision).toBe(b.state.p.revision + 1);
+});
+
+test("the store passes the default to every agent write", async () => {
+  const c = await catalog();
+  const setting = (review?: ReviewSetting) => {
+    const { review: _was, ...prefs } = c.store.preferences();
+    c.store.configure({ ...prefs, ...(review ? { review } : {}) }, undefined);
+  };
+  try {
+    const id = c.act(issue("Trim the oscillator"));
+    c.deliver(id);
+    const before = c.get();
+    const close = { type: "close", id } as const;
+    setting({ level: "hands-on" });
+    expect(refusal(() => c.act(close, asCoordinator))).toEqual(handsOn());
+    expect(refusal(() => c.act(issue("Label the pots"), asCoordinator))).toEqual(no(words.add));
+    setting({ level: "delegated" });
+    expect(refusal(() => c.act(close, asCoordinator))).toEqual({
+      reason: "invalid",
+      why: words.note,
+    });
+    expect(c.get()).toEqual(before);
+    setting();
+    c.act(close, asCoordinator);
+    expect(c.item(id).stage).toBe("Done");
+    // The owner's own writes don't ask.
+    setting({ level: "hands-on" });
+    c.act(issue("Label the pots"));
+  } finally {
+    c.store.close();
+  }
+});
+
+/* Hands-on */
+
+test("no agent closes the owner's work in Hands-on", () => {
+  const b = bench();
+  const audio = b.act(epic("Audio"));
+  b.act(level("hands-on", audio));
+  const make = (more: object = {}) =>
+    b.act(issue("Trim the oscillator", { parent: audio, ...more }));
+  const closes = (id: string, as = asCoordinator) => [
+    () => b.act({ type: "close", id, note: "Tried it" }, as),
+    () => b.move(id, { stage: "Done" }, as),
+  ];
+  // Whoever did it, and before the reasons that are about this agent.
+  const id = make();
+  b.deliver(id);
+  for (const as of [asCoordinator, asBuilder])
+    for (const write of closes(id, as)) expect(refusal(write)).toEqual(handsOn());
+  const request = openOn(b.state.p, id)[0]?.id;
+  expect(refusal(() => b.act({ type: "close", id, request }, asCoordinator))).toEqual(handsOn());
+  // Work nobody has sent to review is told to go there, and what is linked is told more.
+  expect(refusal(closes(make())[1] as () => void)).toEqual(handsOn("Send it to review."));
+  const tech = b.need("One build", { for: "technical" });
+  const linked = b.act(issue("Merge the scripts", { parent: audio }, { cites: [tech] }));
+  expect(refusal(closes(linked)[1] as () => void)).toEqual(
+    handsOn(
+      "Send it to review, and say in criteria whether each criterion is met and how you know.",
+    ),
+  );
+  // Epics and milestones as well.
+  const stone = b.act({
+    type: "create",
+    fields: { kind: "Milestone", title: "Beta", parent: audio },
+  });
+  for (const one of [audio, stone]) {
+    b.move(one, { stage: "Doing" }, asBuilder);
+    expect(refusal(() => b.move(one, { stage: "Done" }, asCoordinator))).toEqual(
+      handsOn("Send it to review."),
+    );
+  }
+  // A named reviewer passes it on or sends it back, and doesn't close it.
+  const reviewed = make({ reviewer: { kind: "Agent", name: "Coordinator" } });
+  const first = b.deliver(reviewed);
+  const settle = handsOn(
+    "If it's right, settle your review with answer and approved, which hands it to them.",
+  );
+  for (const more of [{}, { request: first }])
+    expect(refusal(() => b.act({ type: "close", id: reviewed, ...more }, asCoordinator))).toEqual(
+      settle,
+    );
+  b.act({ type: "return", id: reviewed, request: first, note: "Not yet" }, asCoordinator);
+  const second = b.deliver(reviewed);
+  b.act({ type: "answer", id: reviewed, request: second, outcome: "approved" }, asCoordinator);
+  expect(b.item(reviewed)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+  // An agent's own task closes as everywhere.
+  const held = make();
+  claim(b, held);
+  const task = b.act(step("Measure it", held), asBuilder);
+  b.act({ type: "review", id: task, note: "Done" }, asBuilder);
+  expect(b.item(task).stage).toBe("Done");
+  // Outside the area nothing changes, and moving in while closing is no way round it.
+  const other = b.act(issue("Write the manual"));
+  b.deliver(other);
+  expect(refusal(() => b.move(other, { parent: audio, stage: "Done" }, asCoordinator))).toEqual(
+    handsOn(),
+  );
+  // Nor is moving out: it is told about the close, which holds wherever the work ends up.
+  expect(refusal(() => b.move(id, { parent: null, stage: "Done" }, asCoordinator))).toEqual(
+    handsOn(),
+  );
+  b.act({ type: "close", id: other }, asCoordinator);
+  // The owner closes what they like.
+  b.act({ type: "close", id, request });
+  expect(b.item(id).stage).toBe("Done");
+});
+
+test("only the owner takes in, puts away or adds work in Hands-on", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const work = b.act(issue("Trim the oscillator"));
+  const triage = no(words.triage);
+  // A finding still reaches the owner, and no agent decides on it, its own included.
+  const finding = b.act(issue("It hums", {}, { suggest: true }), asCoordinator);
+  for (const type of ["accept", "dismiss"] as const)
+    for (const as of [asCoordinator, asBuilder])
+      expect(refusal(() => b.act({ type, id: finding }, as))).toEqual(triage);
+  expect(refusal(() => b.act({ type: "dismiss", id: work }, asCoordinator))).toEqual(triage);
+  b.act({ type: "dismiss", id: work });
+  expect(refusal(() => b.act({ type: "accept", id: work }, asCoordinator))).toEqual(triage);
+  b.act({ type: "accept", id: work });
+  b.act({ type: "accept", id: finding });
+  // Reasons that hold at every level keep their own words.
+  b.act({ type: "ownerCheck", id: work, on: true });
+  expect(refusal(() => b.act({ type: "dismiss", id: work }, asCoordinator)).why).toBe(
+    "The owner wants to check this item themselves, so only the owner can dismiss it.",
+  );
+  const linked = b.act(issue("Tune it", {}, { cites: [b.need("Stay in tune")] }));
+  expect(refusal(() => b.act({ type: "dismiss", id: linked }, asCoordinator)).why).toBe(
+    "This work is linked to a requirement, so only the owner can dismiss it.",
+  );
+  b.act({ type: "dismiss", id: linked });
+  expect(refusal(() => b.act({ type: "accept", id: linked }, asCoordinator)).why).toBe(
+    "This work is linked to a requirement, so only the owner can take it in.",
+  );
+  // New work: any kind, wherever it goes, and whoever it says made it.
+  const audio = b.act(epic("Audio"));
+  const add = no(words.add);
+  for (const action of [
+    issue("Label the pots"),
+    issue("Label the pots", { parent: audio, stage: "Done" }),
+    issue("Label the pots", {}, { creator: { kind: "Human", name: "Owner" } }),
+    epic("Video"),
+    { type: "create", fields: { kind: "Milestone", title: "Beta" } } as WorkInput,
+    step("Label the pots", audio),
+  ])
+    expect(refusal(() => b.act(action, asCoordinator))).toEqual(add);
+  const marked = issue("Label the pots", {}, { ownerCheck: true });
+  expect(refusal(() => b.act(marked, asCoordinator)).why).toBe(
+    "Only the owner marks work to check themselves. File it without ownerCheck.",
+  );
+  // Its own step it adds and dismisses, but doesn't restore as the owner's work or move among it.
+  const held = b.act(issue("Write the manual"));
+  claim(b, held);
+  const task = b.act(step("Draw it", held), asBuilder);
+  expect(refusal(() => b.move(task, { parent: audio }, asBuilder))).toEqual(add);
+  b.act({ type: "dismiss", id: task }, asBuilder);
+  expect(b.item(task).suggestion).toBe("dismissed");
+  expect(refusal(() => b.act({ type: "accept", id: task }, asBuilder))).toEqual(triage);
+  // What an area allows, it allows in a Hands-on project too.
+  b.act(level("checkpoints", audio));
+  b.act(issue("Label the pots", { parent: audio }), asCoordinator);
+});
+
+test("a bug a check found closes itself only while the failed work is open", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const id = b.act(issue("Trim the oscillator"));
+  b.deliver(id);
+  const [first, second, late, put] = ["Drifts", "Hums", "Clicks", "Pops"].map((title) => {
+    const bug = bugIn(b, id, title);
+    b.deliver(id);
+    return bug;
+  }) as [string, string, string, string];
+  // The failed work waits for its next check, or goes back once more: either way it is open.
+  b.deliver(first, third);
+  expect(b.item(first).stage).toBe("Done");
+  b.act({ type: "return", id, note: "Again", request: openOn(b.state.p, id)[0]?.id });
+  b.deliver(second, third);
+  expect(b.item(second).stage).toBe("Done");
+  // Accepted with a bug still open, nobody would look at the fix.
+  b.act({ type: "close", id, request: b.deliver(id) });
+  // The claim on the work above doesn't do for a check of its own.
+  const check = b.deliver(late, third);
+  expect(b.item(late)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+  expect(b.request(check)).toMatchObject({ kind: "verify", on: late, for: null });
+  expect(refusal(() => b.act({ type: "close", id: late }, asCoordinator))).toEqual(handsOn());
+  b.act({ type: "close", id: late, request: check });
+  // Reopened, the failed work is open again.
+  b.move(id, { stage: "Doing" });
+  b.deliver(put, third);
+  expect(b.item(put).stage).toBe("Done");
+  // Everywhere else it closes itself, the failed work accepted or not.
+  for (const one of ["checkpoints", "delegated"] as const) {
+    b.act(level(one));
+    const work = b.act(issue("Write the manual"));
+    b.deliver(work);
+    const bug = bugIn(b, work);
+    b.act({ type: "close", id: work, request: b.deliver(work) });
+    b.deliver(bug, third);
+    expect(b.item(bug).stage).toBe("Done");
+  }
+});
+
+test("a bug on put-away work gets its own check in Hands-on", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const id = b.act(issue("Trim the oscillator"));
+  b.deliver(id);
+  const bug = bugIn(b, id);
+  b.move(id, { stage: "To do" });
+  b.act({ type: "dismiss", id });
+  b.deliver(bug, third);
+  expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+});
+
+/* What holds at every level */
+
+const everywhere: [string, (b: Bench) => void][] = [
+  ["no level", () => {}],
+  ...reviewLevels.map((one): [string, (b: Bench) => void] => [one, (b) => b.act(level(one))]),
+];
+test("the last piece of a user requirement comes to the owner at every level", () => {
+  for (const [name, set] of everywhere) {
+    const b = bench();
+    set(b);
+    const piece = (instead: string) => ({
+      name,
+      ...no(`This may be the last piece of PS-R1, so the owner checks it. ${instead}`),
+    });
+    const tune = b.need("Stay in tune");
+    const id = b.act(issue("Trim the oscillator", {}, { cites: [tune] }));
+    const tell = (write: () => unknown) => ({ name, ...refusal(write) });
+    const report =
+      "Send it to review, and say in criteria whether each criterion is met and how you know.";
+    b.move(id, { stage: "Doing" }, asBuilder);
+    expect(tell(() => b.move(id, { stage: "Done" }, asCoordinator))).toEqual(piece(report));
+    const inReview = piece("It is already in Review for them.");
+    b.deliver(id);
+    const close = { type: "close", id, note: "Tried it" } as const;
+    expect(tell(() => b.act(close, asCoordinator))).toEqual(inReview);
+    // A bug fix on it too, once the owner has verified the requirement.
+    const bug = bugIn(b, id);
+    b.verify([tune], [b.deliver(id)], { closes: [bug] });
+    expect(b.status(tune)).toBe("verified");
+    b.move(bug, { stage: "To do" });
+    const fixed = b.deliver(bug, third);
+    expect({ name, ...b.item(bug) }).toMatchObject({
+      name,
+      stage: "Review",
+      check: { kind: "verify" },
+    });
+    expect(tell(() => b.act({ type: "close", id: bug, note: "Tried it" }, asCoordinator))).toEqual(
+      inReview,
+    );
+    b.act({ type: "close", id: bug, request: fixed });
+  }
+});
+
+test("the owner's mark holds at every level", () => {
+  for (const [name, set] of everywhere) {
+    const b = bench();
+    set(b);
+    const id = b.act(issue("Trim the oscillator", {}, { ownerCheck: true }));
+    b.deliver(id);
+    const mine = { name, ...no(words.mark) };
+    for (const write of [
+      () => b.act({ type: "close", id, note: "Tried it" }, asCoordinator),
+      () => b.move(id, { stage: "Done" }, asCoordinator),
+      () => b.act({ type: "close", id, note: "Tried it" }, asBuilder),
+    ])
+      expect({ name, ...refusal(write) }).toEqual(mine);
+    // A bug found in it is marked too, and goes to the owner.
+    const bug = bugIn(b, id);
+    b.deliver(bug, third);
+    expect({ name, ...b.item(bug) }).toMatchObject({ name, stage: "Review", ownerCheck: true });
+  }
+});
+
+test("an agent never closes work it did, at any level", () => {
+  for (const [name, set] of everywhere) {
+    const b = bench();
+    set(b);
+    const id = b.act(issue("Trim the oscillator"));
+    b.deliver(id);
+    const own = name === "hands-on" ? handsOn() : no(words.did);
+    for (const as of [
+      asBuilder,
+      { client: "h/one", agent: "Builder" },
+      { client: "g/two", agent: "Other" },
+    ])
+      for (const write of [
+        () => b.act({ type: "close", id, note: "Tried it" }, as),
+        () => b.move(id, { stage: "Done" }, as),
+      ])
+        expect({ name, ...refusal(write) }).toEqual({ name, ...own });
+  }
+});
+
+/* Moving and changing */
+
+test("an agent can't move work to a looser area", () => {
+  const b = bench();
+  const strict = b.act(epic("Audio"));
+  const free = b.act(epic("Docs"));
+  const plain = b.act(epic("Video"));
+  b.act(level("hands-on", strict));
+  b.act(level("delegated", free));
+  const nested = b.act(epic("Filter", { parent: strict }));
+  const id = b.act(issue("Trim the oscillator", { parent: strict }));
+  const deep = b.act(issue("Tune the filter", { parent: nested }));
+  const middle = b.act(issue("Cut it", { parent: plain }));
+  const held = b.act(issue("Measure it", { parent: strict }));
+  claim(b, held);
+  const task = b.act(step("Draw it", held), asBuilder);
+  b.act(step("Check the drawing", task));
+  const before = b.state.p;
+  const refused = (key: string, write: () => unknown) =>
+    expect(refusal(write)).toEqual(looser(key));
+  // Another area, no area, an epic with work under it, and one put under another.
+  refused("PS-5", () => b.move(id, { parent: free }, asCoordinator));
+  refused("PS-5", () => b.move(id, { parent: plain }, asCoordinator));
+  refused("PS-5", () => b.move(id, { parent: null }, asCoordinator));
+  refused("PS-7", () => b.move(middle, { parent: free }, asCoordinator));
+  refused("PS-4", () => b.move(nested, { parent: null }, asCoordinator));
+  refused("PS-4", () => b.move(nested, { parent: free }, asCoordinator));
+  refused("PS-3", () => b.move(plain, { parent: free }, asCoordinator));
+  // The owner's work under an agent's own task goes along with it.
+  expect(isAgentTask(b.state.p, task)).toBe(true);
+  refused("PS-10", () => b.move(task, { parent: middle }, asBuilder));
+  expect(b.state.p).toBe(before);
+  // Finished and put-away work too: it could be reopened or restored there.
+  b.move(id, { stage: "Done" });
+  refused("PS-5", () => b.move(id, { parent: plain }, asCoordinator));
+  b.act({ type: "dismiss", id: deep });
+  refused("PS-6", () => b.move(deep, { parent: plain }, asCoordinator));
+  // A step of its own is no work of the owner's, so an agent moves it where it works.
+  const plan = b.act(step("Order the parts", held), asBuilder);
+  b.move(plan, { parent: middle }, asBuilder);
+  expect(isAgentTask(b.state.p, plan)).toBe(true);
+  // A stricter place, one as strict, and staying in place are fine.
+  b.move(middle, { parent: strict }, asCoordinator);
+  b.move(middle, { parent: nested, title: "Cut it short" }, asCoordinator);
+  b.move(plain, { parent: strict }, asCoordinator);
+  // An area keeps its own level wherever it is put, so nothing gets looser.
+  b.move(strict, { parent: free }, asCoordinator);
+  expect(standing(b, id)).toBe("hands-on by area");
+  // The owner moves what they like.
+  b.move(id, { parent: free });
+  expect(standing(b, id)).toBe("delegated by area");
+});
+
+test("a refused move names what the agent moved, not what goes along with it", () => {
+  const b = bench();
+  // The work is older than the epic it ends up in, so it comes first in the project.
+  const inside = b.act(issue("Trim the oscillator"));
+  const [strict, plain] = [b.act(epic("Audio")), b.act(epic("Video"))];
+  const moved = b.act(epic("Filter", { parent: strict }));
+  b.move(inside, { parent: moved });
+  b.act(level("hands-on", strict));
+  expect(refusal(() => b.move(moved, { parent: plain }, asCoordinator))).toEqual(looser("PS-4"));
+});
+
+test("work moved from Delegated to a stricter place follows the rules there", () => {
+  const b = bench();
+  const [free, plain] = [b.act(epic("Docs")), b.act(epic("Video"))];
+  b.act(level("delegated", free));
+  const id = b.act(issue("Write the manual", { parent: free }));
+  b.deliver(id);
+  const both = () => b.move(id, { parent: plain, stage: "Done" }, asCoordinator);
+  expect(refusal(both)).toEqual(no(words.withNote));
+  // In two steps it needs no note, as nothing in Checkpoints does. SECURITY says so.
+  b.move(id, { parent: plain }, asCoordinator);
+  b.act({ type: "close", id }, asCoordinator);
+  expect(b.item(id).stage).toBe("Done");
+});
+
+test("the project's and the default's level are where work without an area lands", () => {
+  const b = bench();
+  const area = b.act(epic("Audio"));
+  b.act(level("checkpoints", area));
+  const id = b.act(issue("Trim the oscillator", { parent: area }));
+  const out = () => b.move(id, { parent: null }, asCoordinator);
+  b.state.standard = { level: "delegated" };
+  expect(refusal(out)).toEqual(looser("PS-2"));
+  b.act(level("delegated"));
+  b.state.standard = undefined;
+  expect(refusal(out)).toEqual(looser("PS-2"));
+  b.act(level("hands-on"));
+  out();
+  expect(standing(b, id)).toBe("hands-on by project");
+});
+
+test("a refused move leaves nothing behind for the next write", () => {
+  const b = bench();
+  const [strict, plain] = [b.act(epic("Audio")), b.act(epic("Video"))];
+  b.act(level("hands-on", strict));
+  const id = b.act(issue("Trim the oscillator", { parent: strict }));
+  const task = b.act(issue("Cut it", { parent: plain }));
+  expect(refusal(() => b.move(id, { parent: plain }, asCoordinator))).toEqual(looser("PS-3"));
+  // Same revision, same moment: what is worked out of a project is kept by those.
+  b.move(task, { title: "Cut it short" }, asCoordinator);
+  expect(standing(b, id)).toBe("hands-on by area");
+  expect(refusal(() => b.move(id, { parent: null }, asCoordinator))).toEqual(looser("PS-3"));
+});
+
+test("a level changed while a check is open leaves the check open", () => {
+  const b = bench();
+  const id = b.act(issue("Trim the oscillator"));
+  const request = b.deliver(id);
+  const reviewed = b.act(issue("Write the manual", { reviewer: { kind: "Agent", name: "Third" } }));
+  const review = b.deliver(reviewed);
+  const items = JSON.stringify([...workspace(b.state.p).items]);
+  for (const one of [...reviewLevels, null]) {
+    b.act(level(one));
+    expect(b.request(request).resolution).toBeUndefined();
+    expect(b.request(review).resolution).toBeUndefined();
+    expect(JSON.stringify([...workspace(b.state.p).items])).toBe(items);
+  }
+  // Tightened, no agent closes it any more, the named reviewer included, and work goes on.
+  b.act(level("hands-on"));
+  const note = "Tried it";
+  expect(refusal(() => b.act({ type: "close", id, note }, asCoordinator))).toEqual(handsOn());
+  expect(
+    refusal(() => b.act({ type: "close", id: reviewed, request: review, note }, third)),
+  ).toEqual(
+    handsOn("If it's right, settle your review with answer and approved, which hands it to them."),
+  );
+  // Loosened, another agent may close it first.
+  b.act(level("delegated"));
+  b.act({ type: "close", id, note }, asCoordinator);
+  expect(b.request(request).resolution).toMatchObject({ outcome: "ended", why: "closed" });
+  // The owner moving it changes the level, not the check.
+  const area = b.act(epic("Audio"));
+  b.act(level("hands-on", area));
+  b.move(reviewed, { parent: area });
+  expect(b.request(review).resolution).toBeUndefined();
+  expect(b.item(reviewed).check).toEqual({ kind: "review", for: ["Third"] });
+});
+
+/* Delegated */
+
+test("closing in Delegated needs a note", () => {
+  const b = bench();
+  b.act(level("delegated"));
+  const id = b.act(issue("Trim the oscillator"));
+  const close = (note?: string, as = asCoordinator) =>
+    b.act({ type: "close", id, ...(note === undefined ? {} : { note }) }, as);
+  const byEdit = () => b.move(id, { stage: "Done" }, asCoordinator);
+  // Before it is in Review, and in it: an edit has nowhere to say what was checked.
+  b.move(id, { stage: "Doing" }, asBuilder);
+  expect(refusal(byEdit)).toEqual(no(words.withNote));
+  b.deliver(id);
+  expect(refusal(byEdit)).toEqual(no(words.withNote));
+  expect(refusal(() => close())).toEqual({ reason: "invalid", why: words.note });
+  // Characters that show nothing are no note, and hidden ones are refused as in a request.
+  expect(refusal(() => close("\u200b\u2060"))).toEqual({ reason: "invalid", why: words.note });
+  expect(refusal(() => close("Tried\u202e it"))).toEqual({ reason: "invalid", why: hiddenText });
+  // A reason that holds for this agent or this work comes first.
+  expect(refusal(() => close(undefined, asBuilder))).toEqual(no(words.did));
+  close("Played it for an hour at 30 °C; tests pass at 8c1941c");
+  expect(b.state.p.history.at(-1)).toMatchObject({
+    actor: "Agent",
+    agent: "Coordinator",
+    work: { type: "close", unchecked: true, item: { stage: "Done" } },
+  });
+  // The named reviewer says it too, on a subtask as well.
+  const reviewed = b.act(
+    step("Write the manual", b.act(epic("Docs")), {
+      reviewer: { kind: "Agent", name: "Coordinator" },
+    }),
+  );
+  const request = b.deliver(reviewed);
+  const approve = { type: "close", id: reviewed, request } as const;
+  expect(refusal(() => b.act(approve, asCoordinator))).toEqual({
+    reason: "invalid",
+    why: words.note,
+  });
+  b.act({ ...approve, note: "Read it through" }, asCoordinator);
+  // An epic or a milestone closes as in Checkpoints, and the owner needs no note.
+  const area = b.act(epic("Audio"));
+  b.move(area, { stage: "Doing" }, asBuilder);
+  b.move(area, { stage: "Done" }, asCoordinator);
+  const other = b.act(issue("Label the pots"));
+  b.deliver(other);
+  b.act({ type: "close", id: other });
+  expect([area, other].map((one) => b.item(one).stage)).toEqual(["Done", "Done"]);
+});
+
+/* What later steps use */
+
+test("nothing writes a spot check, a plan or the agent who checks yet", () => {
+  // The history has room for all three, so the schema changes once.
+  const id = crypto.randomUUID();
+  const verify = { id, kind: "verify", for: null, grant: "c", spot: true };
+  expect(raise.safeParse(verify).success).toBe(true);
+  expect(raise.safeParse({ ...verify, kind: "review", for: builder }).success).toBe(false);
+  const plan = { question: "Swap the op-amp?", fallback: "Nobody starts.", plan: true };
+  const options = [{ title: "Go ahead" }, { title: "Not like this" }];
+  const asked = (more: object) =>
+    raise.safeParse({ id, kind: "decide", for: null, grant: "g", decide: { ...plan, ...more } })
+      .success;
+  expect(asked({ options })).toBe(true);
+  expect(asked({ options, recommend: 0 })).toBe(false);
+  expect(asked({ options: options.slice(1) })).toBe(false);
+  const named = { type: "level", level: "delegated", reviewer: "Coordinator" };
+  expect(workEvent.safeParse(named).success).toBe(true);
+  for (const other of ["hands-on", "checkpoints", null])
+    expect(workEvent.safeParse({ ...named, level: other }).success).toBe(false);
+  const { type: _level, ...review } = named;
+  expect(preferences.safeParse({ ...defaults(), review }).success).toBe(true);
+  expect(
+    preferences.safeParse({ ...defaults(), review: { ...review, level: "hands-on" } }).success,
+  ).toBe(false);
+  // Until its step is built a write that uses one is refused, and says why.
+  const b = bench();
+  const work = b.act(issue("Trim the oscillator"));
+  const before = b.state.p;
+  const later = "Hub can't send work to an agent you name to check it yet. Leave the agent out.";
+  expect(refusal(() => b.act(named as WorkInput))).toEqual({ reason: "invalid", why: later });
+  expect(
+    refusal(() => configure(defaults(), { ...defaults(), review }, [], () => {}, undefined)),
+  ).toEqual({ reason: "invalid", why: later });
+  expect(
+    refusal(() =>
+      b.act({ type: "ask", id: work, kind: "decide", decide: decide.parse(plan) }, asBuilder),
+    ),
+  ).toEqual({
+    reason: "invalid",
+    why: "Hub doesn't take plans yet. Ask a question with options instead.",
+  });
+  expect(b.state.p).toBe(before);
+  // Hands-on says nothing of plans and lets work start, as every level does.
+  b.act(level("hands-on"));
+  claim(b, work);
+  expect(b.item(work).stage).toBe("Doing");
+});
+
+/* Storage */
+
+/** Levels on a project and its areas, one of them taken away again, and a default. */
+function setLevels(c: Awaited<ReturnType<typeof catalog>>) {
+  const [audio, video, docs] = ["Audio", "Video", "Docs"].map((title) => c.act(epic(title)));
+  const inside = c.act(issue("Trim the oscillator", { parent: audio }));
+  c.act(level("delegated"));
+  c.act(level("hands-on", audio));
+  c.act(level("delegated", video));
+  c.act(level("hands-on", docs));
+  c.act(level(null, docs));
+  c.store.configure({ ...c.store.preferences(), review: { level: "hands-on" } }, undefined);
+  return { audio: audio as string, video: video as string, inside };
+}
+
+test.each([18, 19, 20, 21, 22, 23, 24])(
+  "schema 25 backs up schema %i for rollback, and converts nothing",
+  async (from) => {
+    const dir = temp();
+    const path = join(dir, "catalog.sqlite");
+    const c = await catalog(path);
+    const id = c.act(issue("Trim the oscillator"));
+    c.act({ type: "comment", id, note: "Before levels" });
+    const original = c.get();
+    const prefs = c.store.preferences();
+    c.store.close();
+    try {
+      const old = new DatabaseSync(path);
+      old.exec(`PRAGMA user_version=${from}`);
+      old.close();
+      const upgraded = await openCatalog(path);
+      try {
+        // No level is written, so everything is Checkpoints, as it was.
+        expect(upgraded.get(c.id)).toEqual(original);
+        expect(upgraded.preferences()).toEqual(prefs);
+        expect(prefs).not.toHaveProperty("review");
+        expect(levelsIn(original)).toEqual({ own: undefined, areas: new Map() });
+      } finally {
+        upgraded.close();
+      }
+      const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
+      expect(backups).toHaveLength(1);
+      const backup = join(`${path}.backups`, backups[0] as string);
+      const manifest = JSON.parse(readFileSync(join(backup, "manifest.json"), "utf8"));
+      expect(manifest).toMatchObject({ schema: from });
+      const restored = join(dir, "restored");
+      restoreBackup(backup, restored);
+      const previous = new DatabaseSync(join(restored, "catalog.sqlite"), { readOnly: true });
+      expect(previous.prepare("PRAGMA user_version").get()?.user_version).toBe(from);
+      previous.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test("an export and a restore keep every level", async () => {
+  const dir = temp();
+  const home = join(dir, "home");
+  mkdirSync(home);
+  const path = join(home, "catalog.sqlite");
+  const c = await catalog(path);
+  const { audio, video, inside } = setLevels(c);
+  const original = c.get();
+  const review = { level: "hands-on" };
+  const levels = {
+    own: { level: "delegated" },
+    areas: new Map([
+      [audio, { level: "hands-on" }],
+      [video, { level: "delegated" }],
+    ]),
+  };
+  expect(levelsIn(original)).toEqual(levels);
+  c.store.close();
+  try {
+    const saved = await saveBackup(path);
+    const restored = join(dir, "restored");
+    restoreBackup(saved, restored);
+    const again = await openCatalog(join(restored, "catalog.sqlite"));
+    try {
+      const p = again.get(c.id) as Project;
+      expect(p).toEqual(original);
+      expect(levelsIn(p)).toEqual(levels);
+      expect(again.preferences().review).toEqual(review);
+      // The level still refuses, in the restored catalog as in the first.
+      const write = (action: WorkInput, as = asBuilder) => {
+        const revision = again.get(c.id)?.revision;
+        const requestId = crypto.randomUUID();
+        const cmd = { projectId: c.id, requestId, expectedRevision: revision, action };
+        return again.work(cmd, as.client, as.agent);
+      };
+      write({ type: "claim", id: inside, worker: builder });
+      write({ type: "review", id: inside, note: "Ready", release: true });
+      expect(refusal(() => write({ type: "close", id: inside }, asCoordinator))).toEqual(handsOn());
+    } finally {
+      again.close();
+    }
+    await exportCatalog(home, join(dir, "export"));
+    const read = (name: string) => readFileSync(join(dir, "export", name), "utf8");
+    expect(JSON.parse(read("projects.json")).projects).toEqual([original]);
+    expect(JSON.parse(read("definitions.json")).review).toEqual(review);
+    expect(
+      read("projects.md")
+        .split("\n")
+        .filter((line) => line.includes("review level")),
+    ).toEqual([
+      '    review level · Delegated for the project · Hands-on for PS-1 "Audio" · Delegated for PS-2 "Video"',
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a project without a level says nothing about one in the export", async () => {
+  const dir = temp();
+  const c = await catalog(join(dir, "catalog.sqlite"));
+  c.act(issue("Trim the oscillator"));
+  c.store.close();
+  try {
+    await exportCatalog(dir, join(dir, "export"));
+    expect(readFileSync(join(dir, "export", "projects.md"), "utf8")).not.toContain("review level");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a retried level is the first one, and a level is no request", async () => {
+  const c = await catalog();
+  try {
+    const requestId = crypto.randomUUID();
+    const first = c.send(level("hands-on"), owner, requestId, 1);
+    c.act(level("delegated"));
+    expect(c.send(level("hands-on"), owner, requestId, 1).revision).toBe(first.revision);
+    expect(levelsIn(c.get()).own).toEqual({ level: "delegated" });
+    expect(requests(c.get()).size).toBe(0);
+  } finally {
+    c.store.close();
+  }
+});

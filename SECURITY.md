@@ -89,7 +89,7 @@ Only a native desktop confirmation can create a grant. Full sessions share all p
 
 History names the agent for writes made through the issue tools and the `desktop` methods `work` and `save` (ADR 0041, B47). The name is the one the owner approved for the grant or session, so it identifies the grant, not the program behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. Agents › Live activity shows every call by agent.
 
-Two tiers (ADR 0044, B59) add one client operation inside the existing grant. `task` needs write access, resolves keys only inside the grant's project and adds a subtask only under work that the caller's own grant and session holds by a live claim, with no one else's claim above it, checked inside the write. No create takes the ID of an existing item or document, so a request ID cannot replace the owner's work. An agent's `issue` waits in triage and counts only once the owner accepts it, and `review` closes only a task an agent made; on the owner's work, including the owner's steps under an agent task, it still asks for review. Tier comes from the history entry Hub writes, not from the creator an agent names, so an agent can neither hide the owner's work nor lift its own steps into the owner's tier. Hidden tasks are never deleted and stay in backups and exports. Full sessions keep the trust described above: through `desktop` they can still create issues and accept suggestions until B63. B60 already refuses some of their closes; see Requests below.
+Two tiers (ADR 0044, B59) add one client operation inside the existing grant. `task` needs write access, resolves keys only inside the grant's project and adds a subtask only under work that the caller's own grant and session holds by a live claim, with no one else's claim above it, checked inside the write. No create takes the ID of an existing item or document, so a request ID cannot replace the owner's work. An agent's `issue` waits in triage and counts only once the owner accepts it, and `review` closes only a task an agent made; on the owner's work, including the owner's steps under an agent task, it still asks for review. Tier comes from the history entry Hub writes, not from the creator an agent names, so an agent can neither hide the owner's work nor lift its own steps into the owner's tier. Hidden tasks are never deleted and stay in backups and exports. Full sessions keep the trust described above: through `desktop` they can still create issues and accept suggestions, except in work the owner set to Hands-on (B63, see Review settings). B60 already refuses some of their closes; see Requests below.
 
 Two rules keep that authority with the session that holds the work since the tiers met holds and reservations (B70, B72). First, an agent task and the work above it, up to its issue, share a reservation unless a different session holds a live claim on the other one, in the same grant and session identity that claims compare. Nobody claims an agent task while another session holds a live claim on the work above it, so while an agent's claims are live a second agent cannot take over a task's files, close the first agent's tasks through one, or take up the issue over them. Once those claims lapse or are released, a new session, or whoever the owner lets take over, can take up the issue and its tasks without Release reservation. Second, holds. A hold refuses new claims beneath it, except by the session holding the live claim on the held item. A live claim already in hand keeps working: its holder can progress, review, release, and add or close tasks beneath the item it holds, as long as that claim sits at or below the held item. So a hold on an agent task refuses its claim and close, and the issue's holder cannot work round it by adding a task under it, since its claim sits above the held task. The owner is the authority over both rules: a claim through the desktop's owner path, never an agent's grant or session, shares the reservation between an agent task and the work above it, and is not refused as `claimed` because of an agent's live claim above an agent task, so Take over works on an agent's lapsed issue or task. It still ends or replaces claims as Take over always has, never a live claim on the item itself, and it does not lift a hold. Lists, dispatch and the agents' tools apply the agents' rules; the inspector and All work show what the owner's own claim would meet.
 
@@ -107,13 +107,13 @@ What agents gain:
 - A Review comes first. While one is open, no agent closes the work or edits it to Done. The only exception is the agent a Review names, closing by approving its own, and only once no other Review is open. The agent that asked for a Review never closes past it.
 - An approval hands the owner only what the review of this round delivered: its build, how to test it and which agent delivered it. Work moved into Review by hand reaches the owner's Verify with none of these.
 - A bug a failed check filed closes on its worker's review only when neither that review nor a task under the bug reports a concern, no check is open on the bug, the owner has not marked it and it isn't the last piece of a user requirement. Otherwise it goes to its check like the owner's work, from the bug's own claim. It shares what the work above it reserves, as an agent's task does, so the worker can claim it. A Fail on work the owner marked files the bug marked too, and the bug is linked to the requirements the work is linked to.
-- A full-access agent can still close the owner's work before the owner has checked it, on its own judgment, but only when the owner has not marked the item to check it themselves, the agent did not do the work, nor filed it or started it by hand with nobody else having worked on it since, somebody has worked on it at all, it isn't the last piece of a user requirement (see Requirements), and neither the latest review nor any agent's task under it reported a concern. Hub records such a close as closed by that agent and not checked by the owner, and ends any open Verify with the same record. No agent can edit the owner's work straight from To do to Done while it has only ever been To do: somebody has to have claimed it, or started it by hand, first. Anything else is refused as `forbidden`, with the reason in plain words.
+- A full-access agent can still close the owner's work before the owner has checked it, on its own judgment, but only when the owner has not marked the item to check it themselves, the agent did not do the work, nor filed it or started it by hand with nobody else having worked on it since, somebody has worked on it at all, it isn't the last piece of a user requirement (see Requirements), and neither the latest review nor any agent's task under it reported a concern. The owner's review setting narrows this further: in Hands-on no agent closes the owner's work, and in Delegated only with a note (see Review settings). Hub records such a close as closed by that agent and not checked by the owner, and ends any open Verify with the same record. No agent can edit the owner's work straight from To do to Done while it has only ever been To do: somebody has to have claimed it, or started it by hand, first. Anything else is refused as `forbidden`, with the reason in plain words.
 - The owner gains one control: a mark on an item that says "I'll check this myself". Only the owner sets or clears it, and only through the owner's own path. The owner can also set it while filing an item, in the same write, so a new item is never left unmarked because a second write failed. Hub refuses a create that carries the mark as `forbidden`, with the reason, when an agent sends it, and as `invalid` when the item is a suggestion or names an agent as its creator. A marked item is the owner's work wherever it sits, never an agent's task, so it is shown, counted and guarded as theirs.
 - The owner's answers show in `queue` to the agent that asked, by name and not by grant, because its grant may have expired and been renewed by then. Another grant of that name in the project sees them too. A grant that can only read sees none.
 - After the owner answers a question or a check, the window waits five seconds before it writes anything, so the owner can undo. The waiting answer lives only in that window's memory: it is never stored, logged or shown to an agent. An answer Hub refused stays there too, until the owner sends it again, answers anew or closes the line, and it can't be sent again once the owner has changed it. Closing or reloading the window sends it at once. The window tells Electron main only that an answer waits, never what it says, so main can hold a closing window until it is saved. A crash, a forced quit or a second close of a window that doesn't respond loses it, which leaves the request open.
 - The owner's Pass closes work even while the worker's claim is live, and ends that claim, as Return does. It ends the claims on the bugs it closes the same way, and their open checks. An agent's close is still refused over another session's live claim.
 
-The owner's mark is the only hard guarantee. Concerns are what the agent reports about its own review: failed or skipped tests, a security-sensitive change, a large overrun or a requirement change. Any concern sends the work to the owner, and no agent can close it, but an agent that leaves a concern out is not caught. An agent's own task closes at once whatever its review reports, so its concern counts for the owner's work above it, until a later review of that task reports none. Who did the work is judged by grant and by name against whoever sent the work to review, holds its claim or last held it. Filing the work counts as doing it, and so does starting it by hand, by an edit from To do to Doing or Review, both judged by the name on that entry, until somebody else claims it, reports on it or sends it to review. An agent can get round that by having a different grant close the work, which needs the owner to have given it full access. Two smaller gaps stay open for full access: work it promotes from a plan is recorded as the owner's, so Hub can't tell that it filed it, and moving a task elsewhere takes the task's concern with it. Mark anything you must see yourself.
+Three things hold whatever an agent reports: the owner's mark, the last piece of a user requirement (see Requirements) and Hands-on (see Review settings). Everything else rests in part on what an agent says. Concerns are what the agent reports about its own review: failed or skipped tests, a security-sensitive change, a large overrun or a requirement change. Any concern sends the work to the owner, and no agent can close it, but an agent that leaves a concern out is not caught. An agent's own task closes at once whatever its review reports, so its concern counts for the owner's work above it, until a later review of that task reports none. Who did the work is judged by grant and by name against whoever sent the work to review, holds its claim or last held it. Filing the work counts as doing it, and so does starting it by hand, by an edit from To do to Doing or Review, both judged by the name on that entry, until somebody else claims it, reports on it or sends it to review. An agent can get round that by having a different grant close the work, which needs the owner to have given it full access. Two smaller gaps stay open for full access: work it promotes from a plan is recorded as the owner's, so Hub can't tell that it filed it, and moving a task elsewhere takes the task's concern with it. Mark anything you must see yourself.
 
 What never happens:
 
@@ -148,7 +148,7 @@ What is live, and what isn't yet:
 - **The owner's screens and the agents' tools are live.** On the project page the owner writes requirements and answers proposals, and on Requests they check a whole one. Only that check, or **I've checked it** on the project page, makes one Verified.
 - **What the owner reads in a check is the agent's word.** Each criterion shows what the agent said of it, in Hub's sentence that names the agent, with its evidence as plain text in a marked block. It has no colour, icon or tick, and no box is ticked from it when the check opens. What speaks against a pass stands out: "says it isn't met" and "didn't test this" are in heavier type, and a line above Pass repeats them. For work that is done, only the report it was accepted with shows. What was said of a round the owner sent back doesn't.
 - An agent can list and read a project's requirements, propose one or a change to one, name the ones a finding serves, and say in a review which criteria its work meets. The guide tells agents to propose one once, only for what the product must do, and never for how the code works inside.
-- History has room for a review level, which nothing writes (B63), and for a work item's own ID, which nothing writes (B69).
+- History has room for a work item's own ID, which nothing writes (B69).
 
 Who may read what:
 
@@ -217,6 +217,62 @@ Limits:
 - An item cites at most 16 requirements. An agent can bring an item to 8 at most, so there is always room for the owner's.
 - One `inspect` gives an agent at most 16,000 characters of requirement text. A requirement that doesn't fit comes with none of its text and is marked `cut`, so part of its criteria can't pass for all of them.
 - One check of whole requirements covers at most 10 pieces of work and 4 requirements. A review reports on at most 80 criteria, with up to 500 characters of evidence each.
+
+## Review settings
+
+The owner chooses how much they check (H36, ADR 0044, B63). There are three levels. **Hands-on**: the owner checks everything. **Checkpoints**: finished work comes to the owner, and another agent may close small things itself. It is what every project had before B63, and what holds until the owner chooses something else. **Delegated**: agents check and finish each other's work.
+
+The owner sets a level for a project, for one of its areas, or as the default for every project without its own. The nearest epic above a piece of work that has a level decides, then the project, then the default, then Checkpoints. Hub works this out at each write and never stores it on the work, so a changed level holds from the next write on. Levels are plaintext in the catalog, backups and exports, like everything else in it.
+
+This section describes the whole of B63. What is live, and what isn't yet:
+
+- **Live:** the levels themselves, who may set them, and every rule below that isn't marked.
+- **Not built yet, step 3:** spot checks. Until then no close in Delegated is picked for the owner to look at.
+- **Not built yet, step 4:** the level in the agents' tools and guide. Until then an agent learns it from a refusal.
+- **Not built yet, steps 5 and 6:** the owner's screens. Until then nothing in the window sets a level.
+- **Not built yet, step 7:** plans. Until then an agent may start work in Hands-on as anywhere else.
+- **Not built yet, step 8:** naming the agent who checks in Delegated. Until then finished work goes to the owner there, as in Checkpoints, unless the item names a reviewer.
+
+The history already has room for a spot check, a plan and that agent's name, so the schema changes once. Hub refuses a write that uses one of them until its step is built.
+
+What Hub decides at each level, for an agent with full access. A grant for one project has no tool for most of this at any level.
+
+| | Hands-on | Checkpoints | Delegated |
+|---|---|---|---|
+| Close an agent's own task | Yes | Yes | Yes |
+| Close the owner's work that the same agent did, filed alone or started alone | No | No | No |
+| Close the owner's work another agent did, epics and milestones included | No | Under the rules in Requests | The same, from Review with a note. Epics and milestones as in Checkpoints |
+| Close work with the owner's mark, a reported concern or a Review still open, or the last piece of a user requirement | No | No | No |
+| A bug a check found closes on its own review | Only while the work that failed is still open | Under the rules in Requests | Under the rules in Requests |
+| Accept, dismiss or restore the owner's work or a finding | No | Under the rules in Requests and Requirements | The same |
+| Add to the owner's work without triage | No | Yes | Yes |
+| Dismiss its own task, file a finding or an idea | Yes | Yes | Yes |
+| Start the owner's work without an approved plan (step 7) | No | Yes | Yes |
+| Set a level | No | No | No |
+
+An agent named as reviewer in Hands-on can pass the work on to the owner or send it back, but not close it. Refusals are `forbidden` with the reason in plain words, and a missing note is `invalid`. The owner's mark and the last piece of a user requirement come first and keep their own words, since they hold at every level.
+
+What never happens:
+
+- An agent sets, clears or loosens a level: not by its action, by the default, by leaving the default out of a write to the definitions, or by an edit. Hub decides this by who writes, not by what the command says.
+- An agent's write leaves work of the owner's where they check less than before. Hub compares every item of the owner's before and after the write, so this covers a new parent, no parent, an epic moved under another, and any way nobody thought of. Finished work and findings count too, or an agent could move them first and reopen them later.
+- An agent closes work it did itself. Delegated is no exception.
+- An agent makes a requirement Verified, at any level.
+- A level opens a gated action, a grant or a file, or lets an agent answer a question.
+- A write by an agent is judged without the default. Core refuses to run one when the caller doesn't say what the default is.
+- An agent settles a spot check (step 3) or approves a plan (step 7).
+
+What can still go wrong:
+
+- **Two grants of one agent count as two agents.** In Delegated that gets round the only check there is on most work.
+- A closing note, and that a concern is missing, are the agent's word. Hub checks that there is a note, not that it is true or that anybody looked.
+- An agent can move work from Delegated to an area with Checkpoints and close it there, under the rules there. That needs no note, and step 3 has to decide whether such a close can still be picked for a spot check.
+- A full-access agent can file new work in an area where the owner checks less, or in a new project, and do it there. It still can't close work it did or filed alone.
+- **A default of Delegated reaches every project without a level of its own,** new ones included.
+- A level says nothing about work an agent does outside Hub. Hub refuses the claim or the close, not the typing.
+- Work can wait unseen for a named agent (step 8). A line on the project page will be the only sign.
+- Titles, plans and notes are agent text. They follow the rules for request text and are never a command.
+- A build from before B63 would skip a level it finds in history and so check less than the owner asked. That is why it can't open the catalog any more (schema 25).
 
 ## Offline inference
 

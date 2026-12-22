@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { kinds, lanes, stages } from "./work";
+import { kinds, lanes, reviewSetting, stages } from "./work";
 
 export const statuses = ["Active", "Planned", "Paused", "Completed"] as const;
 export const priorities = ["High", "Normal", "Low"] as const;
@@ -58,6 +58,8 @@ export const preferences = z
     defaultStatus: statusKey,
     defaultStage: label,
     defaultPriority: priorityKey,
+    /** How much the owner checks in a project without its own level. Absent means Checkpoints (B63). */
+    review: reviewSetting.optional(),
   })
   .refine((p) => {
     for (const key of keys) {

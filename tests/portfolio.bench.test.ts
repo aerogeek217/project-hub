@@ -11,6 +11,7 @@ import { facts } from "../packages/core/rollup";
 import { portfolioRow, viewRows } from "../packages/core/table";
 import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { noDefault } from "./fixtures/levels";
 
 test("10,000 project search and filter benchmark", async () => {
   const store = await openCatalog(":memory:");
@@ -128,7 +129,7 @@ function template(now: number, kind: "quiet" | "recent" | "busy"): Project {
       expectedRevision: p.revision,
       action,
     });
-    p = applyWork(p, cmd, client, minute(m), by);
+    p = applyWork(p, cmd, client, minute(m), by, noDefault);
   };
   run({ type: "create", fields: { kind: "Epic", title: "Area" } } as WorkInput, -80_000);
   const area = [...workspace(p).items.keys()][0] as string;

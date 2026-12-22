@@ -24,6 +24,7 @@ import { openWork, paletteSearch } from "../packages/core/shell";
 import { portfolioRow } from "../packages/core/table";
 import { agentTasks, isAgentTask } from "../packages/core/tiers";
 import { applyWork, blockedBy, workspace } from "../packages/core/work";
+import { noDefault } from "./fixtures/levels";
 
 /* Synthetic projects only; agents are names on history entries (B59, ADR 0044). */
 const base = new Date(2026, 2, 14, 12).getTime();
@@ -56,7 +57,7 @@ class Build {
       expectedRevision: this.p.revision,
       action,
     });
-    this.p = applyWork(this.p, cmd, client, at(min), by);
+    this.p = applyWork(this.p, cmd, client, at(min), by, noDefault);
     return this;
   }
   /** Create an item, an issue unless `fields` says otherwise, and return its ID. */

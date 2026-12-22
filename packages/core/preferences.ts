@@ -8,7 +8,8 @@ import {
 } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import { applyChange, Conflict, details } from "./index";
-import { applyWork, workspace } from "./work";
+import { levelWords, sameSetting } from "./levels";
+import { applyWork, refused, workspace } from "./work";
 export function withLabels(p: Preferences, projects: Project[]) {
   const next = { ...p };
   for (const key of ["categories", "tags"] as const) {
@@ -41,14 +42,32 @@ export function references(projects: Project[]) {
   }
   return used;
 }
+/**
+ * How much the owner checks by default, after a write to the definitions (B63).
+ * Only the owner changes it. What an agent leaves out stays as it was, as leaving
+ * it out would otherwise clear it. The owner leaving it out does clear it.
+ */
+function reviewAfter(
+  was: Preferences["review"],
+  given: Preferences["review"],
+  agent: string | undefined,
+) {
+  if (sameSetting(was, given) || (agent !== undefined && given === undefined)) return was;
+  if (agent !== undefined) throw refused("forbidden", levelWords.set);
+  if (given?.reviewer !== undefined) throw refused("invalid", levelWords.noChecker);
+  return given;
+}
+/** `agent` names the agent that writes, or is undefined for the owner, and every caller says which. */
 export function configure(
   current: Preferences,
   input: unknown,
   projects: Project[],
   write: (p: Project) => void,
-) {
-  const next = preferences.parse(input);
+  agent: string | undefined,
+): Preferences {
+  const { review: given, ...next } = preferences.parse(input);
   if (current.revision !== next.revision) throw new Conflict();
+  const review = reviewAfter(current.review, given, agent);
   const used = references(projects);
   const start = current.retired.length;
   if (JSON.stringify(next.retired.slice(0, start)) !== JSON.stringify(current.retired))
@@ -117,7 +136,7 @@ export function configure(
           write(p);
         }
     }
-  return { ...next, revision: next.revision + 1 };
+  return { ...next, ...(review ? { review } : {}), revision: next.revision + 1 };
 }
 export function checkFields(p: Preferences, fields: Fields) {
   if (

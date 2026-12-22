@@ -18,6 +18,7 @@ import { inspectText } from "../packages/core/requirementTools";
 import { issueStandard } from "../packages/core/standard";
 import { applyWork } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
+import { noDefault } from "./fixtures/levels";
 import { catalog, fixture, issue, now, owner, texts } from "./fixtures/requirements";
 
 /* The agents' tools for requirements, on synthetic projects in memory only (B62). */
@@ -809,7 +810,7 @@ test("a project full of requirements pages, 25 at a time, and stays small (B62)"
   const db: Owner = {
     get: () => p,
     work: (input, client, agent) => {
-      p = applyWork(p, workCommand.parse(input), client, now, agent);
+      p = applyWork(p, workCommand.parse(input), client, now, agent, noDefault);
       return p;
     },
   };

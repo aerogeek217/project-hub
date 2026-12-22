@@ -9,6 +9,7 @@ import { type Request, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { applyWork, WorkError, workspace } from "../../packages/core/work";
 import { openCatalog } from "../../packages/sqlite";
+import { noDefault } from "./levels";
 
 /* Synthetic projects with requirements, in memory or in temporary catalogs only (B62). */
 export const now = new Date(2026, 11, 22, 12);
@@ -98,7 +99,8 @@ function writes(act: Act, get: () => Project) {
   return { need, change, set, propose, cite, move, deliver, settle, verify };
 }
 export function bench(key?: string) {
-  const state = { p: fixture(key) };
+  /** `standard` is the default for every project, which the owner may change at any time (B63). */
+  const state = { p: fixture(key), standard: noDefault.standard };
   const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
     const cmd = workCommand.parse({
       projectId: state.p.id,
@@ -106,7 +108,8 @@ export function bench(key?: string) {
       expectedRevision: state.p.revision,
       action,
     });
-    state.p = applyWork(state.p, cmd, as.client, now, as.agent);
+    const { standard } = state;
+    state.p = applyWork(state.p, cmd, as.client, now, as.agent, { standard });
     return cmd.requestId;
   };
   const read = reads(() => state.p);

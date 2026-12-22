@@ -55,6 +55,7 @@ import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { artifactLimit, NotKept, writeKept } from "../packages/sqlite/pictures";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { noDefault } from "./fixtures/levels";
 import { png } from "./fixtures/pictures";
 
 /* B61: synthetic projects, pictures drawn here, and temporary folders only. */
@@ -110,7 +111,7 @@ function bench(from = start) {
       expectedRevision: state.p.revision,
       action,
     });
-    state.p = applyWork(state.p, cmd, as.client, new Date(state.now), as.agent);
+    state.p = applyWork(state.p, cmd, as.client, new Date(state.now), as.agent, noDefault);
     return requestId;
   };
   const request = (id: string) => requests(state.p).get(id);

@@ -5,6 +5,7 @@ import { dispatch, type Owner } from "../packages/core/clients";
 import { controlRoom, queueFor } from "../packages/core/control";
 import { applyWork, leaseMs, reserved, returned, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { noDefault } from "./fixtures/levels";
 
 const now = new Date(2026, 11, 21, 12);
 const worker = { kind: "Agent", name: "Builder" } as const;
@@ -27,7 +28,14 @@ function bench() {
       expectedRevision: state.p.revision,
       action,
     });
-    state.p = applyWork(state.p, cmd, client, at, client.includes("/") ? "Builder" : undefined);
+    state.p = applyWork(
+      state.p,
+      cmd,
+      client,
+      at,
+      client.includes("/") ? "Builder" : undefined,
+      noDefault,
+    );
     return cmd.requestId;
   };
   const item = (id: string) => workspace(state.p).items.get(id);

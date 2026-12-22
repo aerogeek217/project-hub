@@ -5,6 +5,7 @@ import type { Outcome } from "../contracts/requests";
 import { author, list } from "../core";
 import { itemKeys } from "../core/keys";
 import { launches } from "../core/launches";
+import { levelNames, levelsIn } from "../core/levels";
 import { type Request, requests } from "../core/requests";
 import { hubKey, type RequirementStatus, requirements } from "../core/requirements";
 import { workspace } from "../core/work";
@@ -73,6 +74,20 @@ function requestLines(p: Project) {
     return `    kept image · ${JSON.stringify(name)} on ${key(work.item.id)} · kept by ${author(entry)} at v${entry.revision} · ${type} · ${artifact}`;
   });
   return [...asked, ...kept];
+}
+/** How much the owner checks here, where they set it: for the project and for its areas (B63). */
+function levelLines(p: Project) {
+  const { own, areas } = levelsIn(p);
+  const { items } = workspace(p);
+  const keys = itemKeys(p);
+  const set = [
+    ...(own ? [`${levelNames[own.level]} for the project`] : []),
+    ...[...areas].map(
+      ([id, { level }]) =>
+        `${levelNames[level]} for ${keys.get(id) ?? id.slice(0, 8)} ${JSON.stringify(items.get(id)?.title ?? "")}`,
+    ),
+  ];
+  return set.length ? [`    review level · ${set.join(" · ")}`] : [];
 }
 const statusWords: Record<RequirementStatus, string> = {
   proposed: "proposed",
@@ -147,6 +162,7 @@ export async function exportCatalog(profile: string, destination: string) {
           lines.push(`    launch · ${JSON.stringify(launch)}`);
         }
         const { items, documents } = workspace(p);
+        lines.push(...levelLines(p));
         for (const item of items.values()) lines.push(`    work · ${JSON.stringify(item)}`);
         for (const doc of documents.values()) lines.push(`    knowledge · ${JSON.stringify(doc)}`);
         lines.push(...requirementLines(p));

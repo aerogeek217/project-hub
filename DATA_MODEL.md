@@ -1,12 +1,20 @@
 # Data model
 
-## Implemented schema v24
+## Implemented schema v25
+
+Schema 25 changes no tables. It stores how much the owner checks (B63). A `level` entry in the project's history sets it for the project, or for one area when it names a `capability`, a top-level epic. `level` is hands-on, checkpoints or delegated, or null to follow the level above again, and the newest entry counts. The default for every project without its own is `review` in the definitions record, and absent means Checkpoints. Which level a piece of work has is worked out from the nearest epic above it and never stored.
+
+Three fields are there so that the schema changes once, and Hub refuses a write that uses one until its step of B63 is built: `reviewer`, the agent who checks, on a delegated level or default; `spot` on a Verify an agent's close raised, for a spot check; and `plan` on a Decide, for a plan.
+
+Nothing is converted. Backups need no new check. The export has the entries and the default in its JSON files, and projects.md names the levels a project has. Upgrade backs up schemas 1–24 first. To roll back: a v24 build refuses a v25 catalog, since it would skip a Hands-on level it found, so restore the pre-upgrade backup with the old build. Levels are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
+
+## Schema v24
 
 Schema 24 changes no tables. It stores requirements and the links from work to them (B62). A `requirement` entry in the project's history holds the whole record: its ID, which is the request ID of the write that made it, a title, an optional statement, up to 20 numbered criteria, both with at most one blank line in a row, whether it is `for` the user or technical, a `capability` (a top-level epic, or null), the `state` the owner gave it (proposed, accepted, deferred or dropped), an optional own ID in `ref`, and what it was made `from`. A change an agent proposes waits in `pending`, which holds only the parts that differ, why, by whom and at which revision. Of the criteria it holds the ones rewritten, by number, the new ones, without a number until the owner accepts them, and in `removes` the numbers taken out. `act` says what the entry did: write, propose, settle, verify or fail. `same` marks an owner's change that touched only the wording. `verify` and `fail` are the owner's check, whose `check` holds the requests on the requirement's own work that the same write settled and, for a failure, the numbers in `unmet`. A passed check never has `unmet`, and a failed one has it unless the requirement has no criteria. One write of `verify` can add several entries: new items, bugs closed, work accepted or sent back, and then one for each requirement.
 
 A review's request may carry `criteria` in its `verify`, up to 80, each a requirement, a criterion's number, `met` (yes, no or untested) and optional evidence of up to 500 characters. It is the agent's report, and no status is read from it.
 
-An item may carry `cites`, up to 16 requirement IDs. A new item event, `cite`, changes them and nothing else. Its `confirms` names links an agent had put in play that the owner added too, which makes them the owner's. An edit keeps them. An item's `ref`, its ID in the owner's documents, is reserved for B69, and a `level` entry, a review level for the project or one capability, for B63. Nothing writes either.
+An item may carry `cites`, up to 16 requirement IDs. A new item event, `cite`, changes them and nothing else. Its `confirms` names links an agent had put in play that the owner added too, which makes them the owner's. An edit keeps them. An item's `ref`, its ID in the owner's documents, is reserved for B69, and nothing writes it. A `level` entry was reserved here for B63, which gave it its present shape in schema 25.
 
 A requirement's number is its position among the project's first requirement entries, as for items, and its key puts an R before it: PS-R3. Status, which work counts, who last put a link in play, a failed check and work that is all done with nobody having checked it are read from history and never stored.
 

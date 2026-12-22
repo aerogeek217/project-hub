@@ -11,6 +11,7 @@ import { Gate, holdMs } from "../packages/core/inbox";
 import { applyWork } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
+import { noDefault } from "./fixtures/levels";
 
 /* Synthetic requests and projects only; no native prompt, no real folders (B34). */
 const hold = (gate: Gate, client = "c1", confirm = async () => true) =>
@@ -311,6 +312,7 @@ test("a review reaches the inbox when its reviewer names a person or nobody, not
         client,
         new Date(2026, 2, 14, 9, minute),
         client === "owner" ? undefined : "Builder",
+        noDefault,
       );
     };
     step(

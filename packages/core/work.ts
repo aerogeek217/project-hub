@@ -25,6 +25,16 @@ import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
+  foundOpen,
+  type Judged,
+  levelOf,
+  levelWords,
+  levelWrong,
+  loosened,
+  noteMissing,
+  stricter,
+} from "./levels";
+import {
   agentMayClose,
   crowded,
   decisionBody,
@@ -1013,6 +1023,7 @@ function ahead(a: WorkCommand["action"]) {
  * as a Fail that files a bug and sends the work back, gives them in order, each
  * with the next revision; its own entry comes last (B60). Without `agent` the
  * owner writes, from the owner's own path, not an agent's grant or session (B47).
+ * `judged` comes with an agent, and says how its write is judged (B63).
  */
 function update(
   p: Project,
@@ -1020,6 +1031,7 @@ function update(
   client: string,
   now: Date,
   agent?: string,
+  judged?: Judged,
 ): WorkEvent[] {
   const owner = agent === undefined;
   const { items, documents } = workspace(p);
@@ -1044,6 +1056,10 @@ function update(
     links: (add) => linked(p, records, [], add, owner),
   };
   const live = (i: Item) => (i.lease && Date.parse(i.lease.until) > now.getTime() ? i.lease : null);
+  /** How much the owner checks an item where it stands, or where this write would put it (B63). */
+  const levelAt = (i: Item) => levelOf(p, i, items, judged?.standard).level;
+  /** Whether an agent writes where the owner checks everything themselves (B63). */
+  const handsOn = (i: Item) => !owner && levelAt(i) === "hands-on";
   /**
    * Agent text that becomes a request's content hides nothing from the owner.
    * The contract checks the request fields; this covers the notes the generic
@@ -1056,6 +1072,13 @@ function update(
   if (a.type === "snooze" || a.type === "scope") return [a];
   if (a.type === "order") {
     if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
+    return [a];
+  }
+  if (a.type === "level") {
+    // Refused for an agent before anything else about it is looked at (B63).
+    if (!owner) throw refused("forbidden", levelWords.set);
+    const wrong = levelWrong(p, a, items);
+    if (wrong) throw refused("invalid", wrong);
     return [a];
   }
   if (a.type === "document") {
@@ -1111,6 +1134,7 @@ function update(
       item.kind === "Subtask" &&
       !a.suggest &&
       (parent?.kind === "Issue" || parent?.kind === "Subtask");
+    if (handsOn(item) && !task && !a.suggest) throw refused("forbidden", levelWords.add);
     if (agent !== undefined && !task && (item.stage === "Review" || item.stage === "Done"))
       throw refused("forbidden", why.fileDone);
     if (a.cites && item.kind !== "Issue" && item.kind !== "Subtask")
@@ -1219,6 +1243,8 @@ function update(
     case "ask": {
       // Agents ask; the owner answers (B60).
       if (agent === undefined) throw new WorkError("forbidden");
+      // Nothing gives a plan its effect until step 7 of B63.
+      if (a.decide?.plan) throw refused("invalid", levelWords.noPlans);
       fresh(requestId);
       plainText(a.note, a.for, ...(a.decide ? decideTexts(a.decide) : []));
       const grant = grantOf(client);
@@ -1495,6 +1521,8 @@ function update(
       // Linked, it would count again, as open work of the owner's own: a way to hide the last
       // piece of a requirement behind it (B62).
       if (own && moved === "owner" && current.cites) throw refused("forbidden", why.linkedTask);
+      // Or it would add to the owner's work where only they do (B63).
+      if (own && moved === "owner" && handsOn(item)) throw refused("forbidden", levelWords.add);
       if (declared) item.resources = declared;
       else if (declared === null) delete item.resources;
       if (item.stage === "Done" || item.stage === "To do") item.lease = null;
@@ -1513,6 +1541,7 @@ function update(
       // Taken in, linked work counts for its requirements. Finished, it was nobody's last piece,
       // and open, it would keep the owner from checking the whole (B62).
       if (!owner && current.cites) throw refused("forbidden", why.acceptLinked);
+      if (handsOn(current)) throw refused("forbidden", levelWords.triage);
       item.suggestion = "accepted";
       break;
     case "dismiss":
@@ -1528,6 +1557,7 @@ function update(
         current.suggestion !== "dismissed"
       )
         throw refused("forbidden", why.dismissLinked);
+      if (!own && handsOn(current)) throw refused("forbidden", levelWords.triage);
       if (current.stage !== "To do" || current.suggestion === "dismissed")
         throw new WorkError("invalid");
       item.suggestion = "dismissed";
@@ -1576,8 +1606,9 @@ function update(
       // claim in hand sits at or below the held item (B70). A bug a failed check
       // filed closes the same way, unless the owner marked it to check, its review
       // or a task under it reports a concern, a check is already open on it, or it is
-      // the last piece of a user requirement (B62): then it goes to a check like the
-      // owner's work, from its own claim (B60).
+      // the last piece of a user requirement (B62), or the owner checks everything here
+      // and the work it was found in is no longer open (B63): then it goes to a check like
+      // the owner's work, from its own claim (B60).
       if (
         a.type === "review" &&
         (own ||
@@ -1586,7 +1617,8 @@ function update(
             !a.concerns?.length &&
             !reportedOn(p, current.id).tasks.length &&
             !checks.length &&
-            !lastPieceOf(p, current.id).length))
+            !lastPieceOf(p, current.id).length &&
+            !(handsOn(current) && !foundOpen(p, current, items))))
       ) {
         const claim = active ?? (above ? coveringClaim(above, items, now) : null);
         if (!claim) throw new WorkError("expired");
@@ -1690,7 +1722,9 @@ function update(
         (r) =>
           r.kind === "review" && !resolve.some((s) => s.id === r.id && s.outcome === "approved"),
       );
-      const may = agentMayClose(p, current, agent, client);
+      // Moved in the same write, it is judged by the stricter of the two places (B63).
+      const level = stricter(levelAt(current), levelAt(item));
+      const may = agentMayClose(p, current, agent, client, level);
       const [first] = waiting;
       if (first) {
         // The agent the only open Review names closes by settling it, if it may close at all.
@@ -1703,6 +1737,9 @@ function update(
         throw refused("forbidden", may.ok ? yourReviewWords(first.id) : may.why);
       }
       if (!may.ok) throw refused("forbidden", may.why);
+      // In Delegated the close says what was checked (B63).
+      const missing = noteMissing(levelAt(current), current, a);
+      if (missing) throw refused(missing.reason, missing.words);
       unchecked = true;
     }
   }
@@ -1724,11 +1761,30 @@ function update(
 /**
  * `agent` names the agent that made the change; without it the owner did (B47).
  * Every entry of the write takes the next revision and the same author (B60).
+ * Whoever names an agent also says what the default review level is, or that
+ * there is none: left out, Hands-on would be Checkpoints without a sound (B63).
  */
-export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Date, agent?: string) {
+export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Date): Project;
+export function applyWork(
+  p: Project,
+  cmd: WorkCommand,
+  client: string,
+  now: Date,
+  agent: string | undefined,
+  judged: Judged,
+): Project;
+export function applyWork(
+  p: Project,
+  cmd: WorkCommand,
+  client: string,
+  now: Date,
+  agent?: string,
+  judged?: Judged,
+): Project {
+  if (agent !== undefined && !judged) throw Error("Missing review default for an agent's write");
   if (cmd.projectId !== p.id) throw new Conflict("unknown");
   if (cmd.expectedRevision !== p.revision) throw new Conflict("stale");
-  const works = update(p, cmd, client, now, agent);
+  const works = update(p, cmd, client, now, agent, judged);
   let after = details(p);
   // An agent's entry records its session, so notes tell sessions apart (B55).
   const author = by(agent, agent ? holderSession(client) : undefined);
@@ -1750,6 +1806,13 @@ export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Dat
   if (finished.length) {
     const names = listed(finished.map((view) => requirementKey(p, view)));
     throw refused("forbidden", `This would finish ${names}, and only the owner does that.`);
+  }
+  // Nor may it leave the owner's work where they check less, by whatever way (B63).
+  if (agent !== undefined && judged) {
+    const items = { before: workspace(p).items, after: workspace(next).items };
+    const wrote = "id" in cmd.action ? cmd.action.id : undefined;
+    const loose = loosened(p, items, judged, wrote);
+    if (loose) throw refused("forbidden", loose);
   }
   return next;
 }

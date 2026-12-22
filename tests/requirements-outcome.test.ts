@@ -3,6 +3,7 @@ import { workCommand } from "../packages/contracts/work";
 import { fieldsOf } from "../packages/core/control";
 import { requirements } from "../packages/core/requirements";
 import { applyWork } from "../packages/core/work";
+import { noDefault } from "./fixtures/levels";
 import { type As, asCoordinator, bench, issue, now, refusal } from "./fixtures/requirements";
 
 /*
@@ -63,7 +64,8 @@ test("a bug that would close itself as the last piece is refused by its outcome 
     expectedRevision: b.state.p.revision,
     action: { type: "edit", id: bug, fields: { ...fieldsOf(b.item(bug)), stage: "Done" } },
   });
-  const send = (agent?: string) => applyWork(b.state.p, cmd, asCoordinator.client, now, agent);
+  const send = (agent?: string) =>
+    applyWork(b.state.p, cmd, asCoordinator.client, now, agent, noDefault);
   expect(refusal(() => send(""))).toEqual({
     reason: "forbidden",
     why: "This would finish PS-R1, and only the owner does that.",

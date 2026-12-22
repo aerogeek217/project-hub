@@ -86,7 +86,7 @@ function dump(db: DatabaseSync) {
 
 /* Storage */
 
-test("a v23 catalog opens at 24 with nothing converted, notes marked Requirement included (B62)", async () => {
+test("a v23 catalog opens at 25 with nothing converted, notes marked Requirement included (B62, B63)", async () => {
   const dir = temp();
   const path = join(dir, "catalog.sqlite");
   const c = await catalog(path);
@@ -122,7 +122,7 @@ test("a v23 catalog opens at 24 with nothing converted, notes marked Requirement
     }
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(24);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(25);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -136,7 +136,7 @@ test("a v23 catalog opens at 24 with nothing converted, notes marked Requirement
   }
 });
 
-test("a v24 backup with requirements restores and inspects clean (B62)", async () => {
+test("a v25 backup with requirements restores and inspects clean (B62, B63)", async () => {
   const dir = temp();
   const path = join(dir, "catalog.sqlite");
   const c = await catalog(path);
@@ -146,7 +146,7 @@ test("a v24 backup with requirements restores and inspects clean (B62)", async (
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 24 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 25 });
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
     const again = await openCatalog(join(restored, "catalog.sqlite"));
@@ -668,6 +668,7 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       settle: "Only the owner settles what is proposed for a requirement.",
       unlink: "Only the owner removes a link between work and a requirement.",
       verify: "Only the owner says whether a requirement is met.",
+      level: "Only the owner sets how much they check.",
     };
     const refused: [object, string | undefined][] = [
       [{ type: "requirement", fields: { title: "Mine" } }, why.write],
@@ -688,6 +689,10 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       ]),
       [{ type: "cite", id: work, remove: [id] }, why.unlink],
       [{ type: "cite", id: work, add: [mine], remove: [id] }, why.unlink],
+      // Nor a review level, for the project or an area, nor away again (B63).
+      [{ type: "level", level: "delegated" }, why.level],
+      [{ type: "level", level: null }, why.level],
+      [{ type: "level", level: "hands-on", capability: work }, why.level],
     ];
     const agent = await sessions.open({ type: "session", name: "Builder" });
     const desktop = (action: object) =>
@@ -718,9 +723,8 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       expect(await desktop({ type: "requirement", id, state: "dropped", ...extra })).toMatchObject({
         ok: false,
       });
-    // Nothing sets a review level, for anyone. An edit carries neither a link nor an ID.
+    // An edit carries neither a link nor an ID.
     for (const action of [
-      { type: "level", level: "delegated" },
       // Only the owner says that a change was only of wording.
       { type: "propose", of: mine, fields: { title: "Mine" }, why: "Typo", same: true },
       { type: "edit", id: work, fields: { kind: "Issue", title: "Trim", cites: [mine] } },
