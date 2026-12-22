@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -51,6 +59,7 @@ import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
+import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
@@ -313,38 +322,54 @@ app
     // agent makes Hub connect. It asks the owner once per project and reads only when the
     // window asks. A smoke run has no permission, and fails if anything calls this request.
     let contacted = false;
+    const askGithub: typeof fetch = smoke
+      ? async () => {
+          contacted = true;
+          throw Error("A smoke run reached for the network");
+        }
+      : fetch;
     const pulls = pullsSource({
       profile,
       readOnly: smoke,
       project: store.get,
-      request: smoke
-        ? async () => {
-            contacted = true;
-            throw Error("A smoke run reached for the network");
-          }
-        : fetch,
+      record: store.recordRemote,
+      // Sealed as the AI keys are, and never given to the window (B67).
+      keys: githubKeys({
+        profile,
+        readOnly: smoke,
+        vault: () => vault,
+        clipboard: {
+          read: async () => clipboard.readText(),
+          clear: async () => clipboard.clear(),
+        },
+      }),
+      request: askGithub,
     });
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
-    ipcMain.handle("portfolio:pulls", async (event, ...args) => {
-      authorize(event);
-      if (args.length !== 1) throw Error("Invalid request");
-      const result = await pulls.request(args[0], async (message, detail) => {
-        if (smoke) return false;
-        const answer = await dialog.showMessageBox(win, {
-          type: "question",
-          message,
-          detail,
-          buttons: ["Cancel", "Allow"],
-          defaultId: 0,
-          cancelId: 0,
+    for (const [channel, run] of [
+      ["pulls", pulls.request],
+      ["githubKeys", pulls.keys],
+    ] as const)
+      ipcMain.handle(`portfolio:${channel}`, async (event, ...args) => {
+        authorize(event);
+        if (args.length !== 1) throw Error("Invalid request");
+        const result = await run(args[0], async ({ message, detail, yes }) => {
+          if (smoke) return false;
+          const answer = await dialog.showMessageBox(win, {
+            type: "question",
+            message,
+            detail,
+            buttons: ["Cancel", yes],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          authorize(event);
+          return answer.response === 1;
         });
         authorize(event);
-        return answer.response === 1;
+        return result;
       });
-      authorize(event);
-      return result;
-    });
 
     register("destinations", async (event, ...args) => {
       event.authorize();
@@ -517,7 +542,7 @@ app
           },
         });
         // A repository unlinked or replaced ends its pull request permission at once (B67).
-        if (result.kind === "project") pulls.tidy();
+        if (result.kind === "project") pulls.tidy(result.project);
         return result;
       } finally {
         if (!polling) interacting = false;
@@ -877,7 +902,9 @@ app
       );
       // Pull requests (B67): malformed requests, a repository or address of the page's own and
       // unknown projects and items reject. With a repository linked and no permission, a check,
-      // a Refresh and a declined prompt all answer off. Nothing may call the request function.
+      // a Refresh and a declined prompt all answer off. The window can't pass a key in, a smoke
+      // run saves none, and without one no private repository links. Nothing may call the
+      // request function.
       const linkRepository = (repo?: string) => {
         const p = list(store).projects[0];
         if (!p) throw Error("Pull request smoke has no project");
@@ -894,7 +921,13 @@ app
         for(const input of [{type:"status",projectId,itemIds},{type:"allow",projectId},{type:"check",projectId,itemIds},{type:"check",projectId,itemIds,refresh:true},{type:"forget",projectId}]){
           const r=await window.portfolio.pulls(input)
           if(r.access!=="off"||r.repo!=="demo/sample"||r.rows.length||r.more)return false}
-        return true})()`,
+        const badKeys=[undefined,{type:"save"},{type:"save",account:"demo",key:"x"},{type:"save",account:"../demo"},{type:"show",account:"demo"}]
+        for(const input of badKeys)if(await window.portfolio.githubKeys(input).then(()=>true,()=>false))return false
+        for(const input of [{type:"list"},{type:"save",account:"demo"},{type:"remove",account:"demo"}]){
+          const r=await window.portfolio.githubKeys(input)
+          if(r.secure||r.keys.length)return false}
+        const r=await window.portfolio.pulls({type:"link",projectId,revision:p.revision,repo:"demo/other"})
+        return r.stopped==="missing"&&r.repo==="demo/sample"})()`,
       );
       linkRepository();
       // The Docs reader formats Markdown in a bundled worker: it must start under the
@@ -1174,8 +1207,54 @@ app
           !!vault &&
           (await vault.decrypt(await vault.encrypt("synthetic smoke"))) === "synthetic smoke";
         const protectedStorage = process.platform === "win32" || vault ? await roundTrip() : true;
+        // A made-up GitHub key (B67) goes through this computer's own vault into the smoke's folder
+        // and out again. No file or reply holds it, saving sends nothing, and removing it leaves
+        // nothing. Where there is no vault, saving is refused and the clipboard left alone.
+        const madeUp = `github_pat_SMOKE${"0".repeat(60)}`;
+        let copied = madeUp;
+        const clear = async () => {
+          copied = "";
+        };
+        const smokeKeys = githubKeys({
+          profile: fixture,
+          vault: () => vault,
+          clipboard: { read: async () => copied, clear },
+        });
+        const keyed = pullsSource({
+          profile: fixture,
+          project: store.get,
+          record: store.recordRemote,
+          keys: smokeKeys,
+          request: askGithub,
+        });
+        const kept = await keyed.keys({ type: "save", account: "demo" }, async () => true);
+        const sealedFile = smokeKeys.held("demo");
+        const shown = readdirSync(fixture, { withFileTypes: true }).some(
+          (f) => f.isFile() && readFileSync(join(fixture, f.name), "latin1").includes("SMOKE"),
+        );
+        const declined = await keyed.request(
+          { type: "link", projectId, revision: revisionNow(), repo: "demo/other" },
+          async () => false,
+        );
+        const removed = await keyed.keys({ type: "remove", account: "demo" }, async () => true);
+        const keyIsSafe =
+          !shown &&
+          !JSON.stringify([kept, declined, removed]).includes("SMOKE") &&
+          !removed.keys.length &&
+          !smokeKeys.held("demo") &&
+          (vault
+            ? !!sealedFile &&
+              kept.keys[0]?.state === "saved" &&
+              declined.stopped === "cancelled" &&
+              copied === "" &&
+              (await smokeKeys.open(sealedFile)) === madeUp
+            : !sealedFile &&
+              kept.stopped === "unsealed" &&
+              declined.stopped === "missing" &&
+              copied === madeUp);
         checked =
           protectedStorage &&
+          keyIsSafe &&
           indexed.docs.map((d) => d.path).join() === "README.md" &&
           found.items.length === 1 &&
           (await execute(location, ["sample.txt"])) === 0 &&

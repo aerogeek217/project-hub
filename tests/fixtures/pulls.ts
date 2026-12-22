@@ -1,3 +1,4 @@
+import { githubKeys } from "../../apps/desktop/githubKeys";
 import { project } from "../../packages/contracts";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { recordRemote } from "../../packages/core/discovery";
@@ -69,3 +70,36 @@ export function bench(link: string | null = repo, id: string = crypto.randomUUID
 }
 /** The address an agent would write. */
 export const link = (number: number, name = repo) => `https://github.com/${name}/pull/${number}`;
+
+/**
+ * Keys as the desktop keeps them, with a clipboard and a sealing vault of the
+ * test's own. The vault only turns text around, which is enough to tell sealed
+ * from plain, and never seals the same way twice.
+ */
+export function pocket(profile: string, now: () => number = () => noon) {
+  const turn = (text: string) => [...text].reverse().join("");
+  const held = { text: "", cleared: 0, sealing: true, opening: true, sealed: 0 };
+  const keys = githubKeys({
+    profile,
+    now,
+    vault: () =>
+      held.sealing
+        ? {
+            encrypt: async (plain) => Buffer.from(`${++held.sealed}:${turn(plain)}`),
+            decrypt: async (bytes) => {
+              const plain = turn(bytes.toString().replace(/^[0-9]+:/, ""));
+              if (!held.opening) throw Error(`Keychain says no to ${plain}`);
+              return plain;
+            },
+          }
+        : undefined,
+    clipboard: {
+      read: async () => held.text,
+      clear: async () => {
+        held.text = "";
+        held.cleared++;
+      },
+    },
+  });
+  return { held, keys };
+}

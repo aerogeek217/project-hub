@@ -1132,10 +1132,22 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
     expect(sessions.status().grants).toHaveLength(2);
     expect(await call("desktop", { method: "access" })).toMatchObject({ ok: false });
     // Pull requests are the window's only (B67): no agent makes Hub ask GitHub, or says yes to it.
-    for (const type of ["allow", "forget"])
-      expect(
-        await call("desktop", { method: "pulls", input: { type, projectId: scopedProject.id } }),
-      ).toMatchObject({ ok: false });
+    const own = { projectId: scopedProject.id };
+    for (const input of [
+      { type: "allow", ...own },
+      { type: "forget", ...own },
+      { type: "link", ...own, revision: 1, repo: "demo/sample" },
+    ])
+      expect(await call("desktop", { method: "pulls", input })).toMatchObject({ ok: false });
+    // Nor does one see, save or remove a GitHub key.
+    for (const input of [
+      { type: "list" },
+      { type: "save", account: "demo" },
+      { type: "remove", account: "demo" },
+    ])
+      expect(await call("desktop", { method: "githubKeys", input })).toMatchObject({ ok: false });
+    for (const method of ["pulls", "githubKeys"])
+      expect(await call("schema", { method })).toMatchObject({ ok: false });
     // Docs from linked folders are the window's only (B66): no client method reads files.
     expect(
       await call("desktop", {

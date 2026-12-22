@@ -1174,7 +1174,7 @@ test("a read changes nothing in the project, and no result lets an agent close w
   // Nothing that writes, decides or answers agents reads this evidence.
   const from = (folder: string) =>
     readdirSync(folder, { recursive: true, encoding: "utf8" })
-      .filter((name) => name.endsWith(".ts") && !name.endsWith("pulls.ts"))
+      .filter((name) => name.endsWith(".ts") && !/(?:pulls|githubKey)\.ts$/.test(name))
       .map((name) => `${folder}/${name}`);
   const readers = ["packages/core", "packages/sqlite", "apps/service"]
     .flatMap(from)

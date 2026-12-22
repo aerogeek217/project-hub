@@ -19,14 +19,14 @@ import {
   pullsFileName,
   pullsSource,
   refreshMs,
-  reserve,
 } from "../apps/desktop/pulls";
 import { type PullsFile, pullLimits, type SavedPull } from "../packages/contracts/pulls";
+import { mostRequests } from "../packages/platform/pulls";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { saveBackup } from "../packages/sqlite/recovery";
 import { apiPull, fakeGitHub, run, shaOf } from "./fixtures/github";
-import { bench, hour, link, minute, noon, repo } from "./fixtures/pulls";
+import { bench, hour, link, minute, noon, pocket, repo } from "./fixtures/pulls";
 
 /* B67, step 3: the permission, its file and when Hub reads. Synthetic projects, a fake GitHub and
    temporary profiles only. A call to the real fetch fails its test. */
@@ -46,6 +46,14 @@ function temp() {
   return folder;
 }
 type Bench = ReturnType<typeof bench>;
+/** With no key saved a public repository is all there is to read. */
+const publicOnly = (profile: string) => ({
+  keys: pocket(profile).keys,
+  record: () => {
+    throw Error("Nothing links here");
+  },
+});
+const reserve = mostRequests(false);
 const yes = async () => true;
 const no = async () => false;
 
@@ -62,6 +70,7 @@ function desk(projects: Bench[] = [bench()], profile = temp()) {
   const start = (more: object = {}) =>
     pullsSource({
       profile,
+      ...publicOnly(profile),
       project: (id) => projects.find((p) => p.state.p.id === id)?.state.p,
       request: (input, init) => at.request(input, init),
       now: () => clock.now,
@@ -145,10 +154,12 @@ test("the owner is asked once, in words that name the repository and what GitHub
   const projectId = one.state.p.id;
   const d = desk([one]);
   const asked: [string, string][] = [];
-  const prompt = (answer: boolean) => async (message: string, detail: string) => {
-    asked.push([message, detail]);
-    return answer;
-  };
+  const prompt =
+    (answer: boolean): Confirm =>
+    async ({ message, detail }) => {
+      asked.push([message, detail]);
+      return answer;
+    };
   expect(await d.ask({ type: "allow", projectId }, prompt(false))).toMatchObject({ access: "off" });
   expect(existsSync(d.file)).toBe(false);
   expect(await d.ask({ type: "check", projectId, itemIds })).toMatchObject({ calls: [] });
@@ -690,6 +701,7 @@ test("the permission and what was read stay out of the catalog, backups and expo
     hub.pulls = [apiPull(41, { title: "PS-1 UNIQUE-TITLE" })];
     const source = pullsSource({
       profile,
+      ...publicOnly(profile),
       project: store.get,
       request: hub.request,
       now: () => noon,
