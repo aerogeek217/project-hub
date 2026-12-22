@@ -14,9 +14,9 @@ const note = z.string().trim().min(1).max(2000);
  */
 const images = z
   .strictObject({
-    name: z.string().max(255),
+    name: z.string().max(4000),
     side: z.enum(["before", "after"]).optional(),
-    pair: z.string().max(255).optional(),
+    pair: z.string().max(4000).optional(),
   })
   .array()
   .max(requestLimits.images)

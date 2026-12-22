@@ -9,7 +9,7 @@ import {
   type WorkInput,
   workFields,
 } from "../contracts/work";
-import { imageFolders, imagesWrong, keptOf } from "./images";
+import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
@@ -431,16 +431,6 @@ function update(
     if (agent !== undefined && texts.some((t) => t !== undefined && !inert(t)))
       throw refused("invalid", hiddenText);
   };
-  // Images come only with an agent's review or question, named by the rule and from
-  // this project's own folder in `_hub` (B61).
-  const images = "images" in a && a.images?.length ? { images: a.images } : undefined;
-  if (images) {
-    const wrong = imagesWrong(images.images);
-    if (wrong) throw refused("invalid", wrong);
-    const folders = imageFolders(p);
-    if (owner || images.images.some((i) => !folders.includes(i.folder)))
-      throw new WorkError("invalid");
-  }
   if (a.type === "snooze" || a.type === "scope") return [a];
   if (a.type === "order") {
     if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
@@ -495,6 +485,17 @@ function update(
   }
   const current = items.get(a.id);
   if (!current) throw new Conflict("unknown");
+  // Images come only with an agent's review or question, named by the rule and for this
+  // item, and from this project's own folder in `_hub` (B61).
+  const images = "images" in a && a.images?.length ? { images: a.images } : undefined;
+  if (images) {
+    const keys = imageKeys(p, a.type === "ask" ? "decide" : "review", a.id, items);
+    const wrong = imagesWrong(images.images, keys);
+    if (wrong) throw refused("invalid", wrong);
+    const folders = imageFolders(p);
+    if (owner || images.images.some((i) => !folders.includes(i.folder)))
+      throw new WorkError("invalid");
+  }
   const active = live(current);
   const item = { ...current, revision, lease: active };
   const lease = { client, until: new Date(now.getTime() + leaseMs).toISOString() };

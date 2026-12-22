@@ -350,16 +350,13 @@ export class Sessions {
           else if (!reads.has(operation)) this.changes++;
           return reply;
         };
-        const wanted = this.pictures && picturesFor(grant, issued);
+        const wanted = this.pictures && picturesFor(this.db, grant, issued);
         if (!this.pictures || !wanted) return send();
-        // Hub reads the disk first, and the owner may revoke or pause the agent meanwhile, so
-        // both are asked again before anything is written or a path is given (B61).
-        if (wanted === "folder") {
-          const found = await this.pictures.place(projectId);
-          authorize();
-          return send(found);
-        }
-        return await this.pictures.naming(projectId, requestId, wanted, (found) => {
+        // Hub waits for its turn and reads the disk first, and the owner may revoke or pause the
+        // agent meanwhile. The desk asks for the grant when the turn comes and before it gives a
+        // path, and both are asked again here before anything is written (B61).
+        if (wanted === "folder") return send(await this.pictures.place(projectId, authorize));
+        return await this.pictures.naming(wanted, authorize, (found) => {
           authorize();
           return this.paused ? fail("paused") : send(found);
         });

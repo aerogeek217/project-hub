@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Project } from "../../packages/contracts";
 import { evaluationLimits } from "../../packages/contracts/evaluation";
 import {
   type KeepProblem,
@@ -10,13 +13,14 @@ import {
 } from "../../packages/contracts/pictures";
 import type { Image } from "../../packages/contracts/requests";
 import { type Catalog, list } from "../../packages/core";
-import type { PictureSource } from "../../packages/core/clients";
+import type { PictureSource, Pictures } from "../../packages/core/clients";
 import {
   folderWords,
   imageOf,
   imagesRefused,
   imagesWrong,
   keptOf,
+  lateWords,
   sentBefore,
 } from "../../packages/core/images";
 import { folderKey } from "../../packages/core/keys";
@@ -42,6 +46,23 @@ export function evaluationRoot(home: string, title: string) {
   return join(home, title, "_hub");
 }
 
+/**
+ * The home folder `Project Hub` lies in: the owner's own, or for a smoke run a
+ * new temporary one. A smoke's catalog, in memory, knows none of the owner's
+ * pictures, so nothing in it may reach them (B61).
+ */
+export function hubHome(own: string, smoke: boolean) {
+  return smoke ? realpathSync.native(mkdtempSync(join(tmpdir(), "Project Hub smoke home "))) : own;
+}
+
+/** An agent or the window waits at most this long for the disk, its turn included. */
+export const answerMs = 20_000;
+/**
+ * How many disk calls Hub may have given up on and still be waiting for. Each
+ * can hold one of the four threads all of Hub reads and writes files with, so
+ * past this it asks the disk for nothing more until one comes back.
+ */
+const hungLimit = 2;
 /** The first cleanup waits this long after Hub starts. */
 export const firstCleanupMs = 30_000;
 /** How often Hub looks whether a cleanup is due. */
@@ -65,50 +86,138 @@ const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
  * window's requests to see and keep one, and cleans `_hub` up. Naming and
  * cleaning take turns in one queue, so no image is deleted between Hub reading
  * it and the catalog naming it. Only an agent's own reply holds a path.
+ *
+ * A disk can hang and never answer. An agent's turn ends when it is answered or
+ * given up on, whichever is first, and one given up on writes nothing any more,
+ * so it can't hold up the others. A cleanup's turn ends only when the cleanup
+ * does: it may still be deleting, so whoever waits behind it is told so instead.
  */
 export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOptions) {
+  /** Settles once every turn before the next one is over. Never rejects. */
   let queue: Promise<unknown> = Promise.resolve();
-  /** Runs after everything already waiting, whether that worked or not. */
-  function turn<T>(run: () => Promise<T>): Promise<T> {
-    const next = queue.then(run);
-    queue = next.catch(() => undefined);
-    return next;
+  let hung = 0;
+  /**
+   * Runs disk work once `after` has settled and answers within `answerMs`, with
+   * `late` when it gave up. `over` settles when the work has ended or been given
+   * up on. `signal` is aborted by then: whatever still comes back must write
+   * nothing.
+   */
+  function attempt<T>(
+    after: Promise<unknown>,
+    work: (signal: AbortSignal) => Promise<T>,
+    late: () => T,
+  ) {
+    const stop = new AbortController();
+    const { signal } = stop;
+    let end = () => {};
+    const over = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const answer = new Promise<T>((resolve, reject) => {
+      let running = false;
+      const giveUp = () => {
+        stop.abort();
+        if (running) hung++;
+        try {
+          resolve(late());
+        } catch (error) {
+          reject(error);
+        }
+        end();
+      };
+      const timer = setTimeout(giveUp, answerMs);
+      after.then(async () => {
+        if (signal.aborted) return;
+        if (hung >= hungLimit) {
+          clearTimeout(timer);
+          return giveUp();
+        }
+        running = true;
+        try {
+          resolve(await work(signal));
+        } catch (error) {
+          reject(error);
+        }
+        if (signal.aborted) hung--;
+        clearTimeout(timer);
+        end();
+      });
+    });
+    return { answer, over };
+  }
+  /** Disk work for an agent, in turn. */
+  function turn<T>(work: (signal: AbortSignal) => Promise<T>, late: () => T) {
+    const { answer, over } = attempt(queue, work, late);
+    queue = queue.then(() => over);
+    return answer;
   }
 
   /** The project's folder, or why Hub can't use it. Reads every project, for the folders linked to them. */
-  const open = (key: string) =>
-    openHubFolder(root, key, linkedFolders(list(catalog).projects)).then((found) =>
+  const open = (key: string, signal: AbortSignal) =>
+    openHubFolder(root, key, linkedFolders(list(catalog).projects), signal).then((found) =>
       "path" in found ? { folder: found.path } : { why: folderWords[found.problem] },
     );
 
+  const nothing = "Nothing was recorded.";
   const source: PictureSource = {
-    place: (projectId) =>
-      turn(async () => {
+    place: (projectId, authorize) =>
+      turn<Pictures | undefined>(
+        async (signal) => {
+          authorize();
+          const p = catalog.get(projectId);
+          if (!p) return undefined;
+          const found = await open(folderKey(p), signal);
+          authorize();
+          return found;
+        },
+        () => ({
+          why: `${lateWords} Try again in a moment, or describe what to look at in words.`,
+          late: true,
+        }),
+      ),
+    async naming({ projectId, requestId, keys, named }, authorize, run) {
+      /** What a first attempt recorded. A retry needs neither a turn nor the disk. */
+      const before = () => {
         const p = catalog.get(projectId);
-        return p && open(folderKey(p));
-      }),
-    naming: (projectId, requestId, named, run) =>
-      turn(async () => {
-        const p = catalog.get(projectId);
-        if (!p) return run(undefined);
-        const before = sentBefore(p, requestId, named);
-        if (before) return run({ images: before });
-        const nothing = "Nothing was recorded.";
-        const wrong = imagesWrong(named);
-        if (wrong) return run({ why: `${wrong} ${nothing}` });
-        const key = folderKey(p);
-        const found = await open(key);
-        if ("why" in found)
-          return run({ why: `${found.why} ${nothing} Send it again without images.` });
-        const images: Image[] = [];
-        const bad: Parameters<typeof imagesRefused>[0][number][] = [];
-        for (const one of named) {
-          const read = await readEvaluationImage(root, key, one.name);
-          if ("problem" in read) bad.push({ name: one.name, problem: read.problem });
-          else images.push(imageOf(one, key, sha256(read.bytes)));
-        }
-        return run(bad.length ? { why: imagesRefused(bad, found.folder) } : { images });
-      }),
+        const images = p && sentBefore(p, requestId, named);
+        return images && { images };
+      };
+      const sent = before();
+      if (sent) return run(sent);
+      return turn(
+        async (signal) => {
+          authorize();
+          const p = catalog.get(projectId);
+          if (!p) return run(undefined);
+          const found = before() ?? (await look(p));
+          signal.throwIfAborted();
+          return run(found);
+
+          async function look(p: Project): Promise<Pictures> {
+            const wrong = imagesWrong(named, keys);
+            if (wrong) return { why: `${wrong} ${nothing}` };
+            const key = folderKey(p);
+            const place = await open(key, signal);
+            if ("why" in place)
+              return { why: `${place.why} ${nothing} Send it again without images.` };
+            const images: Image[] = [];
+            const bad: Parameters<typeof imagesRefused>[0][number][] = [];
+            for (const one of named) {
+              signal.throwIfAborted();
+              const read = await readEvaluationImage(root, key, one.name);
+              if ("problem" in read) bad.push({ name: one.name, problem: read.problem });
+              else images.push(imageOf(one, key, sha256(read.bytes)));
+            }
+            return bad.length ? { why: imagesRefused(bad, place.folder) } : { images };
+          }
+        },
+        () =>
+          run({
+            why: `${lateWords} ${nothing} Send it again in a moment, or without images and with what to look at in words.`,
+            late: true,
+          }),
+      );
+    },
   };
 
   /** The image a window's request means. Throws when there is none: the window only asks for what it shows. */
@@ -146,6 +255,7 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
   async function keep(
     cmd: Extract<PictureRequest, { type: "keep" }>,
     authorize: () => void,
+    signal: AbortSignal,
   ): Promise<PictureResult> {
     const { p, item, named, kept } = find(cmd);
     const { projectId, request, digest } = cmd;
@@ -158,6 +268,7 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
     const found = sha256(file.bytes);
     if (kept && kept.artifact !== found) return problem("lost");
     if (found !== digest) return problem("changed");
+    signal.throwIfAborted();
     authorize();
     const current = catalog.get(projectId);
     if (!current) return problem("storage");
@@ -191,19 +302,35 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
   let stopped = false;
   const timers: NodeJS.Timeout[] = [];
   let cleaned: number | undefined;
-  /** Cleans `_hub` up by the catalog as it is when its turn comes. A catalog that can't be read ends it there. */
-  const sweep = () =>
-    turn(async (): Promise<SweepResult | undefined> => {
-      if (stopped) return undefined;
-      return sweepEvaluationImages(root, list(catalog).projects, { now });
-    });
-  /** Cleans up when a day has passed since the last cleanup that worked, however long the computer slept. */
+  let sweeping: Promise<SweepResult | undefined> | undefined;
+  /**
+   * Cleans `_hub` up by the catalog as it is when its turn comes. A catalog that
+   * can't be read ends it there. While one cleanup waits or runs there is no
+   * other: asking again gives that one.
+   */
+  function sweep() {
+    if (!sweeping) {
+      sweeping = queue.then(() =>
+        stopped ? undefined : sweepEvaluationImages(root, list(catalog).projects, { now }),
+      );
+      const done = () => {
+        sweeping = undefined;
+      };
+      queue = sweeping.then(done, done);
+    }
+    return sweeping;
+  }
+  /**
+   * Cleans up when a day has passed since the last cleanup that worked, however
+   * long the computer slept. One that hit a limit left some behind, so the next
+   * look goes on with it.
+   */
   function tick() {
     const at = now();
     if (cleaned !== undefined && Math.abs(at - cleaned) < cleanupEveryMs) return;
     sweep().then(
-      () => {
-        cleaned = at;
+      (result) => {
+        if (!result?.limited) cleaned = at;
       },
       // Nothing was deleted. The next look, in an hour, tries again.
       () => undefined,
@@ -216,7 +343,12 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
     async request(input: unknown, authorize: () => void = () => {}): Promise<PictureResult> {
       const parsed = pictureRequest.safeParse(input);
       if (!parsed.success) throw Error("Invalid request");
-      return parsed.data.type === "keep" ? keep(parsed.data, authorize) : read(parsed.data);
+      const cmd = parsed.data;
+      return attempt<PictureResult>(
+        Promise.resolve(),
+        (signal) => (cmd.type === "keep" ? keep(cmd, authorize, signal) : read(cmd)),
+        () => ({ type: cmd.type, problem: "unreadable" }),
+      ).answer;
     },
     sweep,
     start() {

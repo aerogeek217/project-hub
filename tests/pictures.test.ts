@@ -22,6 +22,7 @@ import { removesAt } from "../packages/core/evaluation";
 import {
   imageFolders,
   imageGroups,
+  imageKeys,
   imageOf,
   imageReferences,
   imagesRefused,
@@ -30,6 +31,7 @@ import {
   sentBefore,
 } from "../packages/core/images";
 import { Conflict } from "../packages/core/index";
+import { itemKeys } from "../packages/core/keys";
 import { requests } from "../packages/core/requests";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
 import { openHubFolder, sweepEvaluationImages } from "../packages/platform/evaluation";
@@ -118,7 +120,7 @@ function refusal(write: () => unknown) {
 }
 
 test("a path, an odd name, a name used twice and two befores in a pair each give their own reason (B61)", () => {
-  const path = "Give each image's file name only, such as after.png, not its path.";
+  const path = "Give each image's file name only, such as PS-12-after.png, not its path.";
   for (const name of ["/home/ann/after.png", "_hub/DE/after.png", "..\\after.png", "C:\\after.png"])
     expect(imagesWrong([{ name }]), name).toBe(path);
   const odd = (name: string) =>
@@ -127,6 +129,12 @@ test("a path, an odd name, a name used twice and two befores in a pair each give
     expect(imagesWrong([{ name }]), name).toBe(odd(name));
   // A character that draws nothing is shown as one that does.
   expect(imagesWrong([{ name: "evil\u202Egnp.png" }])).toBe(odd("evil\uFFFDgnp.png"));
+  // Tag characters too, which the contract refuses though they are no control characters.
+  for (const tag of ["\u{E0002}", "\u{E0041}"])
+    expect(imagesWrong([{ name: `a${tag}b.png` }])).toBe(odd("a\uFFFDb.png"));
+  expect(imagesWrong([{ name: `${"x".repeat(3000)}.png` }])).toContain(
+    "Use a plain name of up to 120",
+  );
   expect(imagesWrong([{ name: `${"a".repeat(200)}.png` }])).toContain("isn't a name Hub takes");
   // The contract trims, so a space at either end would name another file.
   for (const name of ["after.png ", " after.png"])
@@ -172,6 +180,99 @@ test("a path, an odd name, a name used twice and two befores in a pair each give
     ]),
   ).toBeUndefined();
   expect(imagesWrong([])).toBeUndefined();
+});
+
+test("a picture is named for the item it is sent for, and a refusal says what to call it (B61)", () => {
+  const must = (name: string, key: string, better: string) =>
+    `“${name}” must start with ${key}-, the key of the item it is for, because other agents save here too. Save it as ${better}.`;
+  const wrong = (name: string, keys = ["DE-12"]) => imagesWrong([{ name }], keys);
+  for (const name of ["DE-12-after.png", "de-12-After.PNG", "DE-12-.png"])
+    expect(wrong(name), name).toBeUndefined();
+  for (const [name, better] of [
+    ["after.png", "DE-12-after.png"],
+    ["DE-12after.png", "DE-12-DE-12after.png"],
+    ["DE-12.png", "DE-12-DE-12.png"],
+    // Another item's, also one whose key only starts the same.
+    ["DE-1-after.png", "DE-12-after.png"],
+    ["DE-123-after.png", "DE-12-after.png"],
+    // Of another project's key Hub knows nothing.
+    ["PS-12-after.png", "DE-12-PS-12-after.png"],
+    ["step-2-after.png", "DE-12-step-2-after.png"],
+  ] as const)
+    expect(wrong(name), name).toBe(must(name, "DE-12", better));
+  // The name it gives is one Hub takes, however long the first was.
+  const long = `${"a".repeat(116)}.png`;
+  const better = /Save it as (.*)\.$/.exec(wrong(long) ?? "")?.[1] ?? "";
+  expect(better).toMatch(/^DE-12-a+\.png$/);
+  expect(better).toHaveLength(120);
+  expect(wrong(better)).toBeUndefined();
+  // Any of its keys will do, and the first is the one it has now. No keys, no rule.
+  expect(wrong("OLD-12-after.png", ["DE-12", "OLD-12"])).toBeUndefined();
+  expect(wrong("after.png", ["DE-12", "OLD-12"])).toBe(
+    must("after.png", "DE-12", "DE-12-after.png"),
+  );
+  expect(wrong("after.png", [])).toBeUndefined();
+  // The other reasons come first, and use the item's own key in their example.
+  expect(wrong("x/after.png")).toBe(
+    "Give each image's file name only, such as DE-12-after.png, not its path.",
+  );
+  expect(wrong("after.gif")).toContain("isn't a name Hub takes");
+});
+
+test("a picture's keys are its item's own, now and earlier, and for a question from a task the issue's too (B61)", () => {
+  const { state, act } = bench();
+  const id = act(issue("Garage selection"));
+  act({ type: "claim", id, worker: builder }, asBuilder);
+  const task = act(
+    { type: "create", fields: { kind: "Subtask", title: "Migrate", parent: id } },
+    asBuilder,
+  );
+  const keys = (operation: "review" | "decide", on: string) =>
+    imageKeys(state.p, operation, on, workspace(state.p).items);
+  expect(keys("review", id)).toEqual(["DE-1"]);
+  expect(keys("decide", id)).toEqual(["DE-1"]);
+  expect(keys("decide", task)).toEqual(["DE-2", "DE-1"]);
+  // A review of an agent's own task takes no pictures at all, so it isn't told to rename them.
+  expect(keys("review", task)).toEqual([]);
+  expect(keys("review", crypto.randomUUID())).toEqual([]);
+  // The project was DE before it was OS.
+  const { history } = state.p;
+  const last = history.at(-1);
+  if (!last) throw Error("missing");
+  const fields = { ...last.after, key: "OS" };
+  const renamed = project.parse({
+    ...state.p,
+    ...fields,
+    revision: state.p.revision + 1,
+    history: [
+      ...history,
+      {
+        actor: "Owner",
+        at: last.at,
+        before: last.after,
+        after: fields,
+        revision: last.revision + 1,
+      },
+    ],
+  });
+  expect(imageKeys(renamed, "decide", task, workspace(renamed).items)).toEqual([
+    "OS-2",
+    "DE-2",
+    "OS-1",
+    "DE-1",
+  ]);
+  // No key, no rule.
+  const { key: _none, ...unkeyed } = state.p;
+  const bare = {
+    ...unkeyed,
+    id: crypto.randomUUID(),
+    history: history.map((e) => ({
+      ...e,
+      before: e.before && { ...e.before, key: undefined },
+      after: { ...e.after, key: undefined },
+    })),
+  };
+  expect(imageKeys(bare, "review", id, workspace(bare).items)).toEqual([]);
 });
 
 test("a label the contract would refuse gives a plain reason, and a blank one is no label (B61)", () => {
@@ -255,7 +356,7 @@ test("one before and one after pair up without a label; several pairs go by labe
 test("an agent's review and its question carry their images to the owner (B61)", () => {
   const { state, act, request, deliver } = bench();
   const id = act(issue("Garage selection"));
-  const images = [before("b.png"), after("a.png")];
+  const images = [before("DE-1-b.png"), after("DE-1-a.png")];
   const verify = deliver(id, { images });
   expect(request(verify)).toMatchObject({ kind: "verify", for: null, raise: { images } });
   const ask = act({ type: "ask", id, kind: "decide", decide, images }, asBuilder);
@@ -267,8 +368,12 @@ test("an agent's review and its question carry their images to the owner (B61)",
     { type: "create", fields: { kind: "Subtask", title: "Migrate", parent: wiring } },
     asBuilder,
   );
-  const asked = act({ type: "ask", id: task, kind: "decide", decide, images }, asBuilder);
-  expect(request(asked)).toMatchObject({ on: wiring, raise: { about: task, images } });
+  // Named for the task, or for the issue it lands on.
+  for (const name of ["DE-3-c.png", "DE-2-c.png"]) {
+    const images = [image(name)];
+    const asked = act({ type: "ask", id: task, kind: "decide", decide, images }, asBuilder);
+    expect(request(asked)).toMatchObject({ on: wiring, raise: { about: task, images } });
+  }
   // None named, none recorded.
   const plain = act({ type: "ask", id, kind: "decide", decide, images: [] }, asBuilder);
   expect(request(plain)?.raise).not.toHaveProperty("images");
@@ -281,7 +386,7 @@ test("an approval carries this round's pictures to the owner's Verify, and never
   const id = act(issue("Garage selection", { reviewer: { kind: "Agent", name: "Coordinator" } }));
   const approve = (review: string) =>
     act({ type: "answer", id, request: review, outcome: "approved" }, asCoordinator);
-  const images = [before("b.png"), after("a.png")];
+  const images = [before("DE-1-b.png"), after("DE-1-a.png")];
   const first = deliver(id, { images });
   expect(request(first)).toMatchObject({ kind: "review", raise: { images } });
   const verify = approve(first);
@@ -297,7 +402,7 @@ test("a review that closes a task or a found bug refuses pictures, and nothing i
   const { state, act, deliver } = bench();
   const why =
     "This review closes the work without a check, so nobody would see these images. Send it without them, and name them when you send the work above it to review.";
-  const images = [after("a.png")];
+  const images = [after("DE-1-a.png")];
   const id = act(issue("Garage selection"));
   act({ type: "claim", id, worker: builder }, asBuilder);
   const task = act(
@@ -323,17 +428,18 @@ test("a review that closes a task or a found bug refuses pictures, and nothing i
   });
   act({ type: "claim", id: bug, worker: builder }, asBuilder);
   at = revision();
-  expect(refusal(() => review(bug, { images }))).toEqual({ reason: "invalid", why });
+  const found = [after("DE-3-a.png")];
+  expect(refusal(() => review(bug, { images: found }))).toEqual({ reason: "invalid", why });
   expect(revision()).toBe(at);
   // With a concern it goes to the owner, who sees them.
-  const verify = review(bug, { images, concerns: ["security"] });
-  expect(requests(state.p).get(verify)?.raise.images).toEqual(images);
+  const verify = review(bug, { images: found, concerns: ["security"] });
+  expect(requests(state.p).get(verify)?.raise.images).toEqual(found);
   deliver(id, { images });
 });
 
 test("the owner names no images, and neither does a request for a review (B61)", () => {
   const { state, act } = bench();
-  const images = [after("a.png")];
+  const images = [after("DE-1-a.png")];
   const id = act(issue("Garage selection"));
   act({ type: "claim", id, worker: { kind: "Human", name: "Ann" } });
   const at = state.p.revision;
@@ -367,11 +473,17 @@ test("core refuses odd names and another project's folder, whoever calls it (B61
   const at = state.p.revision;
   const review = (images: Image[]) =>
     refusal(() => act({ type: "review", id, note: "Ready", images }, asBuilder));
-  expect(review([after("a.png"), before("A.png")])).toEqual({
+  expect(review([after("DE-1-a.png"), before("de-1-A.png")])).toEqual({
     reason: "invalid",
-    why: "“A.png” is named twice.",
+    why: "“de-1-A.png” is named twice.",
   });
-  expect(review([image("a.png", { folder: "PS" })])).toEqual({ reason: "invalid" });
+  expect(review([image("DE-1-a.png", { folder: "PS" })])).toEqual({ reason: "invalid" });
+  // Named for another item, or for none: inside the write too.
+  for (const name of ["DE-2-a.png", "a.png"])
+    expect(review([image(name)])).toMatchObject({
+      reason: "invalid",
+      why: expect.stringContaining("Save it as DE-1-a.png."),
+    });
   expect(state.p.revision).toBe(at);
   // Its own by an earlier key, as a retry after a rename has it, or by its ID.
   expect(imageFolders({ id: "AB12cd34-0000", key: "DE", history: [] })).toEqual([
@@ -379,21 +491,28 @@ test("core refuses odd names and another project's folder, whoever calls it (B61
     "project-ab12cd34",
   ]);
   const own = `project-${state.p.id.slice(0, 8)}`;
-  act({ type: "review", id, note: "Ready", images: [image("a.png", { folder: own })] }, asBuilder);
+  act(
+    { type: "review", id, note: "Ready", images: [image("DE-1-a.png", { folder: own })] },
+    asBuilder,
+  );
 });
 
 test("open requests keep their images; each way one ends starts the 7 days from that entry (B61)", () => {
   const { state, act, request, deliver } = bench();
   /** When cleanup may remove `name`, days after the entry just written, or null while it stays. */
   const goes = (name: string) => {
-    const at = removesAt({ key: "DE", name, changedAt: 0 }, imageReferences([state.p]));
+    const references = imageReferences([state.p]);
+    const full = references.find((r) => r.name.endsWith(`-${name}`))?.name ?? name;
+    const at = removesAt({ key: "DE", name: full, changedAt: 0 }, references);
     return at === null ? null : (at - state.now) / day;
   };
+  /** An image named for the item it is sent for. */
+  const own = (id: string, name: string) => [image(`${itemKeys(state.p).get(id)}-${name}`)];
   const item = (title: string, more: object = {}) => act(issue(title, more));
   const reviewed = { reviewer: { kind: "Agent", name: "Coordinator" } };
-  const sent = (id: string, name: string) => deliver(id, { images: [image(name)] });
+  const sent = (id: string, name: string) => deliver(id, { images: own(id, name) });
   const ask = (id: string, name: string) =>
-    act({ type: "ask", id, kind: "decide", decide, images: [image(name)] }, asBuilder);
+    act({ type: "ask", id, kind: "decide", decide, images: own(id, name) }, asBuilder);
 
   // Passed, failed, sent back and closed unchecked.
   const passed = item("Passed");
@@ -419,7 +538,7 @@ test("open requests keep their images; each way one ends starts the 7 days from 
   act({ type: "claim", id: twice, worker: builder }, asBuilder);
   expect(goes("old.png")).toBe(7);
   const superseded = act(
-    { type: "review", id: twice, note: "Ready", images: [image("new.png")] },
+    { type: "review", id: twice, note: "Ready", images: own(twice, "new.png") },
     asBuilder,
   );
   act({ type: "review", id: twice, note: "Ready" }, asBuilder);
@@ -458,7 +577,8 @@ test("open requests keep their images; each way one ends starts the 7 days from 
   sent(held, "held.png");
   act({ type: "hold", id: held, reason: "Not yet" });
   expect(goes("held.png")).toBeNull();
-  expect(goes("never named.png")).toBeCloseTo((7 * day - state.now) / day, 6);
+  // One nobody named waits 30 days, since a before picture is saved before the work begins.
+  expect(goes("never named.png")).toBeCloseTo((30 * day - state.now) / day, 6);
   expect(imageReferences([])).toEqual([]);
 });
 
@@ -468,7 +588,7 @@ test("while any check on an item is open its pictures stay, so the owner's check
   const { state, act, request, deliver } = bench(Date.now());
   const swept = async () =>
     (await sweepEvaluationImages(root, [state.p], { now: () => state.now })).removed;
-  const images = [before("b.png"), after("a.png")];
+  const images = [before("DE-1-b.png"), after("DE-1-a.png")];
   const files = images.map((i) => join(root, "DE", i.name));
   for (const file of files) writeFileSync(file, "a picture");
   const there = () => files.map((file) => existsSync(file));
@@ -498,18 +618,21 @@ test("while any check on an item is open its pictures stay, so the owner's check
   state.now += 6 * day;
   expect(await swept()).toEqual([]);
   state.now += day;
-  expect(await swept()).toEqual(["DE/a.png", "DE/b.png"]);
+  expect(await swept()).toEqual(["DE/DE-1-a.png", "DE/DE-1-b.png"]);
 });
 
 test("a last check that ends without passing the pictures on still leaves them 7 days (B61)", () => {
   const { state, act, deliver } = bench();
   const goes = () => {
-    const at = removesAt({ key: "DE", name: "a.png", changedAt: 0 }, imageReferences([state.p]));
+    const at = removesAt(
+      { key: "DE", name: "DE-1-a.png", changedAt: 0 },
+      imageReferences([state.p]),
+    );
     return at === null ? null : (at - state.now) / day;
   };
   const reviewer = { kind: "Agent", name: "Coordinator" };
   const id = act(issue("Garage selection", { reviewer }));
-  const first = deliver(id, { images: [after("a.png")] });
+  const first = deliver(id, { images: [after("DE-1-a.png")] });
   const second = act(
     { type: "ask", id, kind: "review", for: "Tester" },
     { client: "l/one", agent: "Lead" },
@@ -524,7 +647,7 @@ test("a last check that ends without passing the pictures on still leaves them 7
   expect(goes()).toBe(7);
   // Another item's open check, or a question still open here, holds none of them.
   const other = act(issue("Wiring"));
-  deliver(other, { images: [after("other.png")] });
+  deliver(other, { images: [after("DE-2-other.png")] });
   act({ type: "ask", id, kind: "decide", decide }, asBuilder);
   expect(goes()).toBeLessThan(7);
 });
@@ -532,7 +655,7 @@ test("a last check that ends without passing the pictures on still leaves them 7
 test("a retry that names the same images finds what Hub recorded, without the disk (B61)", () => {
   const { state, act, deliver } = bench();
   const id = act(issue("Garage selection"));
-  const images = [before("b.png", "Settings page"), after("a.png", "Settings page")];
+  const images = [before("DE-1-b.png", "Settings page"), after("DE-1-a.png", "Settings page")];
   const named = images.map(({ name, side, pair }) => ({ name, side, pair }));
   const verify = deliver(id, { images });
   expect(sentBefore(state.p, verify, named)).toEqual(images);
@@ -544,17 +667,17 @@ test("a retry that names the same images finds what Hub recorded, without the di
   if (!first || !second) throw Error("missing");
   expect(sentBefore(state.p, crypto.randomUUID(), named)).toBeUndefined();
   // A label that was blank was recorded as none.
-  const unlabelled = deliver(id, { images: [before("b.png")] });
-  expect(sentBefore(state.p, unlabelled, [{ name: "b.png", side: "before", pair: " " }])).toEqual([
-    before("b.png"),
-  ]);
+  const unlabelled = deliver(id, { images: [before("DE-1-b.png")] });
+  expect(
+    sentBefore(state.p, unlabelled, [{ name: "DE-1-b.png", side: "before", pair: " " }]),
+  ).toEqual([before("DE-1-b.png")]);
   for (const other of [
     [],
     [first],
     [second, first],
     [first, { ...second, side: undefined }],
     [first, { ...second, pair: "Home" }],
-    [first, { ...second, name: "A.png" }],
+    [first, { ...second, name: "de-1-A.png" }],
   ])
     expect(sentBefore(state.p, verify, other)).toBeUndefined();
   // A request with no images has nothing to give back.
@@ -616,7 +739,7 @@ async function catalog(path = ":memory:") {
 test("no command can carry an image; Hub passes what it read beside it (B61)", async () => {
   const c = await catalog();
   try {
-    const images = [before("b.png"), after("a.png")];
+    const images = [before("DE-1-b.png"), after("DE-1-a.png")];
     const review = { type: "review", id: c.id, note: "Ready" } as const;
     const at = c.get().revision;
     const why = "Only Hub names images in a write, from the files it read.";
@@ -651,7 +774,7 @@ test("no command can carry an image; Hub passes what it read beside it (B61)", a
 test("a retry after the file has gone returns the first result (B61)", async () => {
   const c = await catalog();
   try {
-    const images = [before("b.png"), after("a.png")];
+    const images = [before("DE-1-b.png"), after("DE-1-a.png")];
     const review = { type: "review", id: c.id, note: "Ready" } as const;
     const at = c.get().revision;
     // Whatever order their fields come in, the retry's are compared alike.
@@ -678,7 +801,7 @@ test("a retry after the file has gone returns the first result (B61)", async () 
     expect(replayed).toEqual(first);
     expect(c.get().revision).toBe(first.revision + 1);
     // The same ID with other images, or none, is another write.
-    for (const other of [[before("b.png"), after("a.png", "Home")], undefined])
+    for (const other of [[before("DE-1-b.png"), after("DE-1-a.png", "Home")], undefined])
       expect(refusal(() => c.write(review, asBuilder, verify, other))).toEqual({
         conflict: "replayed",
       });
@@ -692,7 +815,7 @@ test("a retry after the file has gone returns the first result (B61)", async () 
 const keepOf = (request: string, bytes: Uint8Array, more: Partial<Kept> = {}): Kept => ({
   request,
   folder: "DE",
-  name: "a.png",
+  name: "DE-1-a.png",
   artifact: sha(bytes),
   type: "png",
   ...more,
@@ -706,7 +829,7 @@ async function delivered() {
     { type: "review", id: c.id, note: "Ready", release: true },
     asBuilder,
     undefined,
-    [before("b.png"), after("a.png")],
+    [before("DE-1-b.png"), after("DE-1-a.png")],
   );
   const keep = (
     kept: Kept,
@@ -732,7 +855,7 @@ test("only the owner keeps a picture, once, and only one its request names (B61)
   const { state, act, deliver } = bench();
   const id = act(issue("Garage selection"));
   const other = act(issue("Wiring"));
-  const verify = deliver(id, { images: [before("b.png"), after("a.png")] });
+  const verify = deliver(id, { images: [before("DE-1-b.png"), after("DE-1-a.png")] });
   const kept = keepOf(verify, png());
   const keep = (on: string, more: Partial<Kept> = {}, as: As = owner) =>
     act({ type: "keep", id: on, kept: { ...kept, ...more } }, as);
@@ -741,7 +864,7 @@ test("only the owner keeps a picture, once, and only one its request names (B61)
     expect(refusal(() => keep(id, {}, as))).toEqual({ reason: "forbidden" });
   // Another item's request, one that doesn't exist, or a picture it doesn't name.
   expect(refusal(() => keep(other))).toEqual({ reason: "invalid" });
-  for (const more of [{ request: crypto.randomUUID() }, { name: "c.png" }, { folder: "PS" }])
+  for (const more of [{ request: crypto.randomUUID() }, { name: "DE-1-c.png" }, { folder: "PS" }])
     expect(refusal(() => keep(id, more))).toEqual({ reason: "invalid" });
   expect(state.p.revision).toBe(at);
   const item = workspace(state.p).items.get(id);
@@ -753,14 +876,14 @@ test("only the owner keeps a picture, once, and only one its request names (B61)
   expect(entry).toMatchObject({ actor: "Owner", work: { type: "keep", kept } });
   expect(entry?.work && entryWords(entry.work)).toBe("Picture kept");
   expect(keptOf(state.p, verify, kept)).toEqual(kept);
-  expect(keptOf(state.p, verify, { folder: "DE", name: "b.png" })).toBeUndefined();
+  expect(keptOf(state.p, verify, { folder: "DE", name: "DE-1-b.png" })).toBeUndefined();
   expect(refusal(() => keep(id))).toEqual({ reason: "invalid" });
   // It waits on nobody, and keeps nothing else: the check is still open, and answering it is
   // no bar to keeping the other one.
   expect(requests(state.p).get(verify)?.resolution).toBeUndefined();
   act({ type: "close", id, request: verify });
-  keep(id, { name: "b.png" });
-  expect(keptOf(state.p, verify, { folder: "DE", name: "b.png" })?.name).toBe("b.png");
+  keep(id, { name: "DE-1-b.png" });
+  expect(keptOf(state.p, verify, { folder: "DE", name: "DE-1-b.png" })?.name).toBe("DE-1-b.png");
 });
 
 test("Keep stores exactly the bytes given, with its entry in the same write (B61)", async () => {
@@ -781,8 +904,10 @@ test("Keep stores exactly the bytes given, with its entry in the same write (B61
     // Nothing is left beside the catalog.
     expect(readdirSync(c.dir).filter((name) => name.startsWith("."))).toEqual([]);
     // The same bytes kept from another place are one file.
-    const twin = c.keep({ ...kept, name: "b.png" }, bytes);
-    expect(keptOf(twin, c.verify, { folder: "DE", name: "b.png" })?.artifact).toBe(kept.artifact);
+    const twin = c.keep({ ...kept, name: "DE-1-b.png" }, bytes);
+    expect(keptOf(twin, c.verify, { folder: "DE", name: "DE-1-b.png" })?.artifact).toBe(
+      kept.artifact,
+    );
     expect(c.stored()).toEqual([kept.artifact]);
   } finally {
     c.store.close();
@@ -811,7 +936,7 @@ test("keeping twice writes once, and a retry returns the first result without it
       reason: "invalid",
     });
     // The same ID for another picture is another write.
-    expect(refusal(() => c.keep({ ...kept, name: "b.png" }, bytes, requestId, at))).toEqual({
+    expect(refusal(() => c.keep({ ...kept, name: "DE-1-b.png" }, bytes, requestId, at))).toEqual({
       conflict: "replayed",
     });
     expect(c.get().revision).toBe(now);
@@ -887,7 +1012,7 @@ test("Keep mends a missing or damaged file with no second entry, and backups wor
     }
     // Kept from another place, the same bytes mend it too, with an entry of their own.
     writeFileSync(file, "damaged");
-    c.keep({ ...kept, name: "b.png" }, bytes);
+    c.keep({ ...kept, name: "DE-1-b.png" }, bytes);
     expect(whole()).toBe(true);
     expect(c.get().revision).toBe(at + 1);
     // Mending needs no more room, so a full folder doesn't stop it.
@@ -952,7 +1077,7 @@ test("the file is in place and flushed, with its folder where the system can, be
     // A file system that can't do it either keeps the picture all the same.
     refuse = true;
     const other = png(0x20);
-    c.keep(keepOf(c.verify, other, { name: "b.png" }), other);
+    c.keep(keepOf(c.verify, other, { name: "DE-1-b.png" }), other);
     expect(entries()).toBe(2);
   } finally {
     Object.assign(fs, real);
@@ -1004,7 +1129,7 @@ test("a crash while a picture is being stored can't break a backup (B61)", async
     }
     expect(readdirSync(c.dir).filter((name) => name.startsWith("."))).toHaveLength(1);
     expect(c.stored()).toEqual([]);
-    expect(keptOf(c.get(), c.verify, { folder: "DE", name: "a.png" })).toBeUndefined();
+    expect(keptOf(c.get(), c.verify, { folder: "DE", name: "DE-1-a.png" })).toBeUndefined();
     await saveBackup(c.path);
     // Stopped after the file is in place and before the entry is: a whole file no entry names.
     mkdirSync(c.artifacts, { recursive: true });
@@ -1059,7 +1184,7 @@ test("a catalog in memory keeps nothing (B61)", async () => {
   const c = await catalog();
   try {
     const verify = c.write({ type: "review", id: c.id, note: "Ready" }, asBuilder, undefined, [
-      after("a.png"),
+      after("DE-1-a.png"),
     ]);
     const bytes = png();
     const at = c.get().revision;
@@ -1086,7 +1211,7 @@ test("a backup and restore after a Keep verify, and the picture is still there (
   // in it whole or not at all.
   const running = saveBackup(c.path);
   const second = png(0x20);
-  c.keep(keepOf(c.verify, second, { name: "b.png" }), second);
+  c.keep(keepOf(c.verify, second, { name: "DE-1-b.png" }), second);
   await running;
   const saved = await saveBackup(c.path);
   const original = c.get();
@@ -1113,10 +1238,10 @@ test("the export names a request's images and what was kept, and holds no pictur
   await exportCatalog(c.dir, join(c.dir, "export"));
   const lines = readFileSync(join(c.dir, "export", "projects.md"), "utf8").split("\n");
   expect(lines).toContain(
-    `    request · Verify on DE-1 · raised by Builder (agent, one) at v4 · images "b.png", "a.png" · open`,
+    `    request · Verify on DE-1 · raised by Builder (agent, one) at v4 · images "DE-1-b.png", "DE-1-a.png" · open`,
   );
   expect(lines).toContain(
-    `    kept image · "a.png" on DE-1 · kept by Owner at v5 · png · ${sha(bytes)}`,
+    `    kept image · "DE-1-a.png" on DE-1 · kept by Owner at v5 · png · ${sha(bytes)}`,
   );
   expect(readdirSync(join(c.dir, "export")).sort()).toEqual([
     "definitions.json",

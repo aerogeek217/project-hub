@@ -5,9 +5,9 @@ import { hiddenText, type Image, inert, requestLimits } from "../contracts/reque
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
 import { queueFor, returnedBug } from "./control";
 import { agentGuide } from "./guide";
-import type { NamedImage } from "./images";
+import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
-import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
+import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { isCheck, openOn, type Request, requestRef, requests } from "./requests";
 import { rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
@@ -51,21 +51,36 @@ export interface Owner {
 }
 /**
  * What Hub found on the disk for one call (B61): the project's picture folder,
- * the images the call names as Hub read them, or why it can use neither.
+ * the images the call names as Hub read them, or why it can use neither. `late`
+ * is a disk that did not answer in time, so the same call may work later.
  */
-export type Pictures = { folder: string } | { images: Image[] } | { why: string };
-/** Finds the pictures of a call. Nothing here can: core never reads the disk. */
+export type Pictures = { folder: string } | { images: Image[] } | { why: string; late?: true };
+/** The images one write names, for an item, with the keys their names may start with. */
+export type Naming = {
+  projectId: string;
+  requestId: string;
+  keys: readonly string[];
+  named: readonly NamedImage[];
+};
+/**
+ * Finds the pictures of a call. Nothing here can: core never reads the disk.
+ * `authorize` throws once the caller has lost its access. It is asked when the
+ * call's turn comes, before Hub touches the disk.
+ */
 export interface PictureSource {
-  /** The project's folder, made when it is missing, or undefined for an unknown project. */
-  place(projectId: string): Promise<Pictures | undefined>;
+  /**
+   * The project's folder, made when it is missing, or undefined for an unknown
+   * project. `authorize` is asked again before the folder is given.
+   */
+  place(projectId: string, authorize: () => void): Promise<Pictures | undefined>;
   /**
    * Reads what a write names and gives it to `run`, which writes it. A cleanup
    * can't come between. A retry finds what its first attempt recorded instead.
+   * `run` is called once, and never with images after Hub has given up waiting.
    */
   naming<T>(
-    projectId: string,
-    requestId: string,
-    named: readonly NamedImage[],
+    naming: Naming,
+    authorize: () => void,
     run: (found: Pictures | undefined) => T,
   ): Promise<T>;
 }
@@ -87,7 +102,7 @@ export const refusalWords = {
   imageList:
     "Give images as a list of up to 12, each with name, and side and pair if you need them.",
   imagesInOption:
-    "Name images in one list beside the question, not inside an option. Use the option's title as pair.",
+    "Name images in one list beside the question, not inside an option. Use the option's title, or a short form of it, as pair.",
   imagesElsewhere: "Only review and decide take images.",
   imagesInWork: "Name images with the review or decide tool, which checks them.",
 } as const;
@@ -123,15 +138,25 @@ function misplaced(operation: string, payload: unknown) {
  * picture folder, the images it names, or nothing. Only a sound call by a grant
  * that may write needs anything, so no other call makes Hub touch the folder.
  */
-export function picturesFor(grant: Grant, input: unknown): "folder" | NamedImage[] | undefined {
+export function picturesFor(
+  db: Owner,
+  grant: Grant,
+  input: unknown,
+): "folder" | Naming | undefined {
   const parsed = envelope.safeParse(input);
   if (!parsed.success || !grant.write) return undefined;
-  const { operation, payload } = parsed.data;
+  const { operation, payload, requestId } = parsed.data;
+  const { projectId } = grant;
   if (operation === "images") return operations.images.safeParse(payload).data && "folder";
   if ((operation !== "review" && operation !== "decide") || misplaced(operation, payload))
     return undefined;
   const { data } = operations[operation].safeParse(payload);
-  return data?.images?.length ? data.images : undefined;
+  const p = db.get(projectId);
+  if (!data?.images?.length || !p) return undefined;
+  const { items } = workspace(p);
+  const id = itemIn(db, projectId, data.id);
+  if (!id || !items.has(id)) return undefined;
+  return { projectId, requestId, keys: imageKeys(p, operation, id, items), named: data.images };
 }
 /**
  * Resolve an item ID or key within one project. A key whose prefix belongs to
@@ -139,6 +164,11 @@ export function picturesFor(grant: Grant, input: unknown): "folder" | NamedImage
  * probe outside the grant (ADR 0029).
  */
 export function resolveItem(db: Owner, projectId: string, ref: string) {
+  const id = itemIn(db, projectId, ref);
+  if (!id) throw new Unresolved();
+  return id;
+}
+function itemIn(db: Owner, projectId: string, ref: string) {
   const key = parseKey(ref);
   if (!key) return ref;
   const p = db.get(projectId);
@@ -147,9 +177,7 @@ export function resolveItem(db: Owner, projectId: string, ref: string) {
     : p?.key === key.prefix
       ? projectId
       : undefined;
-  const id = p && owner === projectId ? itemByNumber(p, key.number) : undefined;
-  if (!id) throw new Unresolved();
-  return id;
+  return p && owner === projectId ? itemByNumber(p, key.number) : undefined;
 }
 export function keyOf(p: Project | undefined, id: string) {
   return formatKey(p?.key, p ? itemNumbers(p).get(id) : undefined, id);
@@ -348,6 +376,30 @@ function requestRow(p: Project, r: Request, items: Map<string, Item>) {
     ...settled(p, r, items),
   };
 }
+/**
+ * The images of a request by name, for a reviewer to open in the folder `images`
+ * gives. One named before the project's key changed is in the folder of the
+ * earlier key, which the image then names (B61).
+ */
+function delivered(p: Project, r: Request) {
+  if (!r.raise.images) return {};
+  const current = folderKey(p);
+  const images = r.raise.images.map(({ name, side, pair, folder }) => ({
+    name,
+    ...(side ? { side } : {}),
+    ...(pair ? { pair } : {}),
+    ...(folder === current ? {} : { folder }),
+  }));
+  return {
+    images,
+    ...(images.some((i) => i.folder)
+      ? {
+          imagesNote:
+            "An image with a folder is in the folder of that name, beside the one the images tool gives: the project had another key then.",
+        }
+      : {}),
+  };
+}
 /** One request in full: everything the agent asked or delivered, and how it was settled (B60). */
 function wholeRequest(
   p: Project,
@@ -378,16 +430,7 @@ function wholeRequest(
     ...(r.raise.blocks ? { blocks: true } : {}),
     ...(verify && Object.keys(verify).length ? { verify } : {}),
     ...(review && Object.keys(review).length ? { review } : {}),
-    // By name, for a reviewer to open in the folder `images` gives (B61).
-    ...(r.raise.images
-      ? {
-          images: r.raise.images.map(({ name, side, pair }) => ({
-            name,
-            ...(side ? { side } : {}),
-            ...(pair ? { pair } : {}),
-          })),
-        }
-      : {}),
+    ...delivered(p, r),
     ...(r.from ? { from: r.from } : {}),
     status: "open" as string,
     ...settled(p, r, items, documents),
@@ -789,10 +832,14 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, pictures?: Pic
     // Only as Hub read them: the call names files, and Hub adds the folder and the digest (B61).
     let images: Image[] | undefined;
     if ("images" in data && data.images?.length) {
-      if (!db.get(projectId)) return fail("unavailable");
-      if (!pictures || !("images" in pictures))
-        return fail("invalid", pictures && "why" in pictures ? pictures.why : refusalWords.images);
-      images = pictures.images;
+      const p = db.get(projectId);
+      if (!p) return fail("unavailable");
+      if (pictures && "images" in pictures) images = pictures.images;
+      // An item that isn't there is refused by the write itself.
+      else if (workspace(p).items.has(id))
+        return pictures && "why" in pictures
+          ? fail(pictures.late ? "unavailable" : "invalid", pictures.why)
+          : fail("invalid", refusalWords.images);
     }
     if (operation === "decide") {
       // A question for the owner. With `blocks` it holds the work, which needs the

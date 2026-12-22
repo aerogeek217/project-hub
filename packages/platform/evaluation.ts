@@ -168,7 +168,7 @@ export type SweepResult = {
   folders: string[];
   /** What cleanup left alone and why, at most `left` of them. Hidden names are left quietly. */
   left: SweepLeft[];
-  /** A listing reached its cap, so some entries were not looked at. */
+  /** A listing reached its cap, so some images or folders were not looked at. */
   limited: boolean;
 };
 
@@ -219,7 +219,8 @@ async function overlapsLinked(
 }
 
 /** Makes one folder, for the owner only where the system allows it. One already there stays as it is. */
-async function make(path: string) {
+async function make(path: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   try {
     await mkdir(path, { mode: 0o700 });
   } catch (error) {
@@ -236,12 +237,14 @@ const plainFolder = (info: BigIntStats) => !info.isSymbolicLink() && info.isDire
  * file standing as `_hub` or as the project's folder is refused, and nothing is
  * made behind it. The folder counts as changed now, so an agent told of one that
  * was long empty has as long to use it as a new one. Deletes nothing, also when
- * it refuses. A root or key Hub would never supply throws.
+ * it refuses. Once `signal` is aborted it makes nothing more: nobody waits for
+ * the answer. A root or key Hub would never supply throws.
  */
 export async function openHubFolder(
   root: string,
   key: string,
   avoid: readonly LinkedFolder[],
+  signal?: AbortSignal,
 ): Promise<{ path: string } | { problem: "refused" | "inside-project" | "unwritable" }> {
   checkHubRoot(root);
   if (!hubFolderRule(key)) throw Error("Not a project folder in _hub");
@@ -261,12 +264,12 @@ export async function openHubFolder(
     const real = join(above ?? join(home, basename(parent)), "_hub");
     if (await overlapsLinked(root, real, top ? real : home, avoid))
       return { problem: "inside-project" };
-    await make(parent);
-    await make(root);
+    await make(parent, signal);
+    await make(root, signal);
     // Checked before the project's folder is made, so none is made behind a link.
     const hub = await lstat(root, { bigint: true });
     if (!plainFolder(hub) || !(await inPlace(root))) return { problem: "refused" };
-    await make(folder);
+    await make(folder, signal);
     const project = await lstat(folder, { bigint: true });
     if (!plainFolder(project) || project.dev !== hub.dev || !(await inPlace(root, key)))
       return { problem: "refused" };
@@ -276,7 +279,8 @@ export async function openHubFolder(
     if (await overlapsLinked(root, now, now, avoid)) return { problem: "inside-project" };
     if (!(await same(root, [key], [fileKey(hub), fileKey(project)]))) return { problem: "refused" };
     const told = new Date();
-    await lutimes(folder, told, told);
+    // One that another user made may refuse this. It can still be written in.
+    await lutimes(folder, told, told).catch(() => undefined);
     return { path: folder };
   } catch (error) {
     // A link to nothing, or a file, stands where a folder belongs.
@@ -446,14 +450,15 @@ export async function sweepEvaluationImages(
     const id = fileKey(info);
     if (linked.has(id)) return leave(folder, "linked");
     if (!(await keyInPlace(root, real, folder))) return leave(folder, "link");
-    const { entries, more } = await listing(dir, limits.entries);
+    const { entries, others, more } = await listing(dir, limits.entries, (name) =>
+      imageNameRule(name, limits),
+    );
     if (more) result.limited = true;
+    for (const { name } of others) if (!name.startsWith(".")) leave(`${folder}/${name}`, "name");
     const files: (HubFile & { info: BigIntStats })[] = [];
     for (const { name, kind } of entries) {
       const path = `${folder}/${name}`;
-      if (name.startsWith(".")) continue;
-      if (!imageNameRule(name, limits)) leave(path, "name");
-      else if (kind === "link") leave(path, "link");
+      if (kind === "link") leave(path, "link");
       else if (kind !== "file") leave(path, "not-plain");
       else {
         const file = await look(join(dir, name));
@@ -485,19 +490,22 @@ export async function sweepEvaluationImages(
       });
     }
     // Empty now, or since the listing: removing files changes the folder, so it goes days later.
-    if (more || entries.length !== removed) return;
+    if (more || others.length || entries.length !== removed) return;
     const again = await look(dir);
     if (again && fileKey(again) === id && now - changedAt(again) >= limits.emptyFolderMs)
       emptied.push({ name: folder, kind: "folder", id });
   };
 
-  const { entries, more } = await listing(root, limits.folders);
+  const { entries, others, more } = await listing(
+    root,
+    limits.folders,
+    (name) => hubFolderRule(name) && known.has(name),
+  );
   result.limited = more;
+  for (const { name } of others)
+    if (!name.startsWith(".")) leave(name, hubFolderRule(name) ? "unknown" : "name");
   for (const { name, kind } of entries) {
-    if (name.startsWith(".")) continue;
-    if (!hubFolderRule(name)) leave(name, "name");
-    else if (!known.has(name)) leave(name, "unknown");
-    else if (kind === "link") leave(name, "link");
+    if (kind === "link") leave(name, "link");
     else if (kind !== "folder") leave(name, "not-plain");
     else
       try {

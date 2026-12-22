@@ -60,7 +60,7 @@ import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
-import { evaluationRoot, pictureDesk } from "./evaluation";
+import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
@@ -84,12 +84,9 @@ if ("error" in chosen) {
   app.setPath("userData", folder);
   app.setPath("sessionData", folder);
 }
-// The home folder that holds `Project Hub`. A smoke run gets one of its own, so nothing in it
-// reaches the owner's: its catalog in memory knows none of the pictures there (B61).
+// The home folder that holds `Project Hub`: a smoke run gets one of its own (B61).
 const ownHome = app.getPath("home");
-const home = smoke
-  ? realpathSync.native(mkdtempSync(join(tmpdir(), "Project Hub smoke home ")))
-  : ownHome;
+const home = hubHome(ownHome, smoke);
 const endSmokeHome = () => {
   if (home !== ownHome) rmSync(home, { recursive: true, force: true });
 };
@@ -1194,9 +1191,10 @@ app
       )
         throw Error("Requests smoke failed");
       // Pictures (B61), in the smoke's own home folder. An agent asks where to save them, puts a
-      // real PNG there and names it. One that isn't there refuses the whole review, and `work`
+      // real PNG there and names it. One not named for the item, or that isn't there, refuses the
+      // whole review, and `work`
       // takes none. The window asks by place, never by name or path, and decodes the bytes. A
-      // cleanup eight days on leaves the picture while its check is open and deletes it after the
+      // cleanup forty days on leaves the picture while its check is open and deletes it after the
       // answer: the process that deletes works under this runtime.
       const ownFolders = () =>
         ["", "_hub", join("_hub", String(store.get(projectId)?.key))].map((name) =>
@@ -1204,7 +1202,6 @@ app
         );
       const ownBefore = ownFolders().join();
       const pictureFolder = join(hubRoot, String(store.get(projectId)?.key));
-      const picture = join(pictureFolder, "after.png");
       const placed = await ask("images", { projectId });
       const pictured = crypto.randomUUID();
       const pictureFiled = await owned(
@@ -1216,6 +1213,9 @@ app
         id: pictured,
         expectedRevision: revisionNow(),
       });
+      // Named for its item, as Hub asks: every agent on the project saves in this folder.
+      const pictureName = (rest: string) => `${String(pictureClaimed.key)}-${rest}`;
+      const picture = join(pictureFolder, pictureName("after.png"));
       const show = (name: string) =>
         ask("review", {
           projectId,
@@ -1232,17 +1232,23 @@ app
             "base64",
           ),
         );
-      const unseen = await show("missing.png");
+      const unkeyed = await show("after.png");
+      const unseen = await show(pictureName("missing.png"));
       const throughWork = await ask("desktop", {
         method: "work",
         input: {
           requestId: crypto.randomUUID(),
           projectId,
           expectedRevision: revisionNow(),
-          action: { type: "review", id: pictured, note: "x", images: [{ name: "after.png" }] },
+          action: {
+            type: "review",
+            id: pictured,
+            note: "x",
+            images: [{ name: pictureName("after.png") }],
+          },
         },
       });
-      const shown = requestOf(await show("after.png"));
+      const shown = requestOf(await show(pictureName("after.png")));
       const seen = (await win.webContents.executeJavaScript(
         `(async()=>{const at={projectId:${JSON.stringify(projectId)},request:${JSON.stringify(shown?.id ?? "")}}
         const bad=[undefined,{type:"read",...at},{type:"read",...at,image:1},{type:"read",...at,image:0,name:"after.png"},{type:"read",...at,image:0,path:"/"},{type:"read",...at,projectId:"missing",image:0},{type:"read",...at,request:crypto.randomUUID(),image:0},{type:"keep",...at,image:0},{type:"clean"}]
@@ -1259,7 +1265,7 @@ app
         pictureDesk({
           root: hubRoot,
           catalog: store,
-          now: () => Date.now() + 8 * 86_400_000,
+          now: () => Date.now() + 40 * 86_400_000,
         }).sweep();
       await cleanUp();
       const waited = existsSync(picture);
@@ -1268,6 +1274,7 @@ app
       for (const [works, part] of [
         [placed.ok === true && placed.folder === pictureFolder, "the folder"],
         [pictureFiled.ok && pictureClaimed.ok === true, "the issue"],
+        [String(unkeyed.why).includes(`Save it as ${pictureName("after.png")}.`), "another name"],
         [
           unseen.reason === "invalid" && String(unseen.why).includes("isn't there"),
           "a missing one",

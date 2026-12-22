@@ -687,7 +687,7 @@ test("full access can't send a keep, or an image's folder and digest, through de
     c.owner(issue("Garage selection"), id);
     // Another agent's review, with the image Hub read for it.
     c.write(c.grant(), "claim", { id: "DE-1" });
-    const image = { folder: "DE", name: "after.png", digest: "a".repeat(64) };
+    const image = { folder: "DE", name: "DE-1-after.png", digest: "a".repeat(64) };
     const verify = crypto.randomUUID();
     c.store.work(
       {

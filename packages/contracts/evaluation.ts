@@ -18,14 +18,17 @@ export const evaluationLimits = {
   nameLength: 120,
   /** Project folders a cleanup lists in `_hub`. */
   folders: 500,
-  /** Entries a cleanup reads from one project's folder. */
+  /** Images a cleanup looks at in one project's folder. Other names don't count. */
   entries: 2_000,
   /** Names a cleanup reports as left alone. */
   left: 50,
   /** Days an image stays after the last request naming it is answered. */
   keepDays: 7,
-  /** Days an image no request names stays after it last changed. */
-  unnamedDays: 7,
+  /**
+   * Days an image no request names stays after it last changed. A before picture
+   * is saved before the work begins, which can be long before its review.
+   */
+  unnamedDays: 30,
   /** How long a project's folder stays empty before cleanup removes it, so an agent told it has time to use it. */
   emptyFolderMs: 7 * 86_400_000,
   /** The largest image the owner can keep. Hub backs up daily and never deletes a backup. */

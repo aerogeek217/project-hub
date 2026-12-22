@@ -1,10 +1,12 @@
 import type { Project } from "../contracts";
 import { evaluationLimits, type ImageProblem } from "../contracts/evaluation";
 import { type Image, inert, type Kept, textLimits } from "../contracts/requests";
+import type { Item } from "../contracts/work";
 import { type ImageReference, imageNameRule, nameOf } from "./evaluation";
-import { folderKey, prefixesOf } from "./keys";
+import { clip } from "./index";
+import { folderKey, itemNumbers, prefixesOf } from "./keys";
 import { drawsNothing, isCheck, quoted, requests } from "./requests";
-import { perProject } from "./tiers";
+import { agentTasks, ownerOf, perProject } from "./tiers";
 
 /**
  * Images on requests (ADR 0044, B61): how an agent names them, how they pair
@@ -69,25 +71,73 @@ export function imageGroups(images: readonly NamedImage[]): ImageGroup[] {
   return groups;
 }
 
+/**
+ * The keys an image's name may start with when it is sent for an item: all
+ * agents on a project save in one folder, so a picture is named for its item,
+ * and only one session holds an item. Its own key, now or earlier; for a
+ * question also that of the owner's work it lands on. None, and so no rule, in
+ * a project without a key, and for a review of an agent's own task, which takes
+ * no images at all.
+ */
+export function imageKeys(
+  p: Project,
+  operation: "review" | "decide",
+  id: string,
+  items: Map<string, Item>,
+): string[] {
+  const item = items.get(id);
+  const agent = agentTasks(p);
+  if (!item || (operation === "review" && agent.has(id))) return [];
+  const numbers = itemNumbers(p);
+  const on = operation === "decide" ? [id, ownerOf(item, items, agent).id] : [id];
+  return [...new Set(on)].flatMap((one) => {
+    const n = numbers.get(one);
+    return n ? prefixesOf(p).map((prefix) => `${prefix}-${n}`) : [];
+  });
+}
+/** The name to use instead: the item's key in front, in place of another item's, within the length Hub takes. */
+function renamed(name: string, keys: readonly string[]) {
+  const [key = ""] = keys;
+  const prefixes = keys.map((k) => k.split("-")[0]);
+  const other = /^([A-Za-z][A-Za-z0-9]*)-[0-9]+-(?=[^.])/.exec(name);
+  const own =
+    other && prefixes.includes(other[1]?.toUpperCase()) ? name.slice(other[0].length) : name;
+  const at = own.lastIndexOf(".");
+  const room = evaluationLimits.nameLength - key.length - 1 - (own.length - at);
+  return `${key}-${clip(own.slice(0, at), room)}${own.slice(at)}`;
+}
+
 /** An agent's text in a reason: quoted, with characters that draw nothing made visible. */
-const said = (text: string) => quoted(text.replace(/[\p{Cc}\p{Cf}]/gu, "\uFFFD"));
+const said = (text: string) =>
+  quoted(text.replace(/[\p{Cc}\p{Cf}\u{E0000}-\u{E007F}]/gu, "\uFFFD"));
 /**
  * Why these can't be named, in words for the agent, or undefined when they can:
  * every reason, each once. Looks at the names and labels only, never at the disk.
+ * `keys` are those a name may start with (`imageKeys`); with none, any name will do.
  */
-export function imagesWrong(images: readonly NamedImage[]): string | undefined {
+export function imagesWrong(
+  images: readonly NamedImage[],
+  keys: readonly string[] = [],
+): string | undefined {
   const reasons = new Set<string>();
   const names = new Set<string>();
+  const [key] = keys;
   for (const image of images) {
     const { name } = image;
     if (/[/\\]/.test(name))
-      reasons.add("Give each image's file name only, such as after.png, not its path.");
+      reasons.add(
+        `Give each image's file name only, such as ${key ?? "PS-12"}-after.png, not its path.`,
+      );
     // The contract trims, which would name another file.
     else if (name !== name.trim())
       reasons.add(`${said(name)} starts or ends with a space. Save it under a name without one.`);
-    else if (!imageNameRule(name))
+    else if (!inert(name) || !imageNameRule(name))
       reasons.add(
         `${said(name)} isn't a name Hub takes. Use a plain name of up to ${evaluationLimits.nameLength} characters ending in .png, .jpg, .jpeg or .webp.`,
+      );
+    else if (key && !keys.some((k) => nameOf(name).startsWith(nameOf(`${k}-`))))
+      reasons.add(
+        `${said(name)} must start with ${key}-, the key of the item it is for, because other agents save here too. Save it as ${renamed(name, keys)}.`,
       );
     else if (names.has(nameOf(name))) reasons.add(`${said(name)} is named twice.`);
     names.add(nameOf(name));
@@ -136,6 +186,9 @@ export function imagesRefused(
   return `${each.join(" ")} Nothing was recorded. Fix them in ${path} and send it again, or send it without them.`;
 }
 
+/** Why Hub gave up on its picture folder, in words for the agent: a disk that hangs, or a cleanup that does. */
+export const lateWords =
+  "Hub couldn't get to its picture folder in time: the disk may be slow, or a cleanup is still running.";
 /**
  * Why Hub's picture folder can't be used, in words for the agent. None says where
  * the folder is or would be.
