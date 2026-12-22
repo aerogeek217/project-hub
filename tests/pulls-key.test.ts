@@ -1122,7 +1122,7 @@ test("removing or replacing a key cuts off a request that carries it", async () 
   const linking = d.linkTo(d.projectId);
   await vi.waitFor(() => expect(d.github.calls).toHaveLength(1));
   await d.keyAsk({ type: "remove", account: "demo" }, yes);
-  expect(await linking).toMatchObject({ stopped: "changed" });
+  expect(await linking).toMatchObject({ stopped: "missing" });
 });
 
 test("every request with the key tells fetch to refuse redirects", async () => {
@@ -1149,7 +1149,8 @@ test("the key is in nothing Hub shows, stores, logs, throws or hands to an agent
   const hear = async (one: Promise<unknown>) => {
     heard.push(await one.catch((error) => inspect(error, { depth: 9, showHidden: true })));
   };
-  const plain = [secret, secret.slice(0, 40)];
+  // Its first 20 characters hold 9 that are secret. Fewer say nothing of use.
+  const plain = [secret, secret.slice(0, 20)];
   const real = d.at.request;
   // Every way an answer goes wrong, with errors that quote what was sent, as a library might.
   for (const trouble of [
@@ -1184,7 +1185,10 @@ test("the key is in nothing Hub shows, stores, logs, throws or hands to an agent
   expect(heard.at(-1)).toMatchObject({ stopped: "offline" });
   d.at.request = real;
   // GitHub's own text can hold it too, whole or cut short.
-  for (const title of [`PS-1 ${secret}`, `PS-1 ${"x".repeat(150)}${secret}`]) {
+  for (const filler of [0, 150, 156, 174]) {
+    const title = `PS-1 ${"x".repeat(filler)}${secret}`;
+    if (filler) expect(title.slice(0, pullLimits.title - 1)).not.toContain(secret);
+    expect(title.slice(0, pullLimits.title - 1)).toContain(secret.slice(0, 20));
     d.github.pulls = [hidden(41, { title })];
     d.pass(day);
     await hear(d.check(true));
@@ -1501,7 +1505,7 @@ test("turned off is off, even while the file can be neither replaced nor deleted
   expect(after).toMatchObject({ access: "off" });
   expect(after).not.toHaveProperty("clearing");
   expect(readFileSync(file, "utf8")).not.toMatch(/allowedAt|saved/);
-  expect(pullWords.clearing).toMatch(/^It's off now\..*will finish clearing up/);
+  expect(pullWords.clearing).toMatch(/^It's off now\..*closes before.*turn it off again/);
   // With nothing on there is nothing to clear up.
   stuck.add(file);
   expect(await d.forget()).not.toHaveProperty("clearing");
@@ -1569,7 +1573,7 @@ test("a removed key is never sent again, even while no file can be changed", asy
   stuck.clear();
   expect(await d.keyAsk({ type: "list" })).toEqual({ secure: true, keys: [] });
   expect(existsSync(d.keyFile)).toBe(false);
-  expect(keyClearing).toMatch(/^Hub no longer uses the key\..*will finish clearing up/);
+  expect(keyClearing).toMatch(/^Hub no longer uses the key\..*closes before.*remove it again/);
   // The permission ends first, so a key that can't be deleted has nothing left to read.
   const e = await allowed();
   stuck.add(e.keyFile);

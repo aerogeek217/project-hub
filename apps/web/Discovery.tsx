@@ -13,9 +13,11 @@ import {
 import { display } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
 import { cached, classify } from "../../packages/core/discovery";
+import { setupWords } from "../../packages/core/githubKey";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { type Assignment, Attributes, Collection, metadata } from "./Collection";
 import { demo, discover, submit } from "./catalog";
+import { PullSettings, useGitHub } from "./PullSettings";
 import { Config } from "./Settings";
 
 const messages = {
@@ -330,9 +332,12 @@ function Review({
 }
 export function Repository({
   project,
-  update,
+  opened,
+  update: changed,
 }: {
   project: Project;
+  /** Come here for this: `key` for private repositories and their keys (B67). */
+  opened?: "open" | "key";
   update: (p: Project) => void;
 }) {
   const saved = cached(project);
@@ -341,21 +346,44 @@ export function Repository({
   const [error, setError] = useState("");
   const [states, setStates] = useState<Record<string, Status>>({});
   const target = { revision: project.revision, projectId: project.id };
+  function update(p: Project) {
+    setRepo(cached(p)?.repo ?? "");
+    changed(p);
+  }
+  const github = useGitHub(project, update);
+  // A private repository is read with its key and never in the field for public ones.
+  const hidden = saved && github?.result?.key ? saved.repo : undefined;
+  const shown = repo === hidden ? "" : repo;
+  /** Hub never reads a private repository without its key, so say where that is done. */
+  const why = (result: DiscoveryResult) =>
+    github && result.kind === "error" && result.reason === "denied"
+      ? "GitHub won't show this repository. If it is private, use a key: see Pull requests below."
+      : failure(result);
   async function request(cmd: Discovery) {
     setBusy(true);
     setError("");
     const result = await discover(cmd);
-    if (result.kind === "project") {
-      setRepo(cached(result.project)?.repo ?? "");
-      update(result.project);
-    } else if (result.kind === "status" && (cmd.action === "status" || cmd.action === "compare"))
+    if (result.kind === "project") update(result.project);
+    else if (result.kind === "status" && (cmd.action === "status" || cmd.action === "compare"))
       setStates({ ...states, [cmd.locationId]: result.status });
-    else setError(failure(result));
+    else setError(why(result));
     setBusy(false);
   }
+  async function refreshPrivate(name: string) {
+    setBusy(true);
+    setError("");
+    const now = await github?.link(name);
+    setError(now ? (now.stopped ? setupWords(now.stopped) : "") : "Hub couldn't finish that.");
+    setBusy(false);
+  }
+  const unlink = saved && (
+    <button type="button" onClick={() => request({ ...target, action: "unlink" })}>
+      Unlink GitHub
+    </button>
+  );
   return (
-    <details className="locations launches">
-      <summary>Git and GitHub</summary>
+    <details className="locations launches" open={opened !== undefined}>
+      <summary data-initial-focus={opened === "open" || undefined}>Git and GitHub</summary>
       <fieldset disabled={busy} className="workspace-body">
         {demo && <p>Simulated results only. No network access.</p>}
         {project.locations
@@ -425,15 +453,25 @@ export function Repository({
               <br />
               {saved.stars} stars · {saved.issues} open issues and PRs
             </p>
-            <small>Cached · {new Date(saved.at).toLocaleString()}</small>
+            <small>
+              {hidden && "Private · "}Cached · {new Date(saved.at).toLocaleString()}
+            </small>
+            {hidden && (
+              <div className="actions">
+                <button type="button" onClick={() => void refreshPrivate(hidden)}>
+                  Refresh GitHub
+                </button>
+                {unlink}
+              </div>
+            )}
           </article>
         )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!repoName.safeParse(repo).success)
+            if (!repoName.safeParse(shown).success)
               return setError("Enter a public repository as owner/name.");
-            void request({ ...target, action: "sync", repo });
+            void request({ ...target, action: "sync", repo: shown });
           }}
         >
           <label>
@@ -442,7 +480,7 @@ export function Repository({
               required
               placeholder="owner/name"
               maxLength={140}
-              value={repo}
+              value={shown}
               onChange={(e) => setRepo(e.target.value)}
             />
           </label>
@@ -450,16 +488,26 @@ export function Repository({
             Only the repository name is sent to GitHub on confirmation. Each refresh is manual.
           </small>
           <div className="actions">
-            <button type="submit">{saved?.repo === repo ? "Refresh GitHub" : "Link GitHub"}</button>
-            {saved && (
-              <button type="button" onClick={() => request({ ...target, action: "unlink" })}>
-                Unlink GitHub
-              </button>
-            )}
+            <button type="submit">
+              {saved?.repo === shown ? "Refresh GitHub" : "Link GitHub"}
+            </button>
+            {!hidden && unlink}
           </div>
         </form>
         <p role="status">{busy ? "Checking…" : error}</p>
       </fieldset>
+      {github && (
+        <PullSettings
+          github={github}
+          start={opened === "key"}
+          linkPublic={async (name) => {
+            const result = await discover({ ...target, action: "sync", repo: name });
+            if (result.kind !== "project") return why(result);
+            update(result.project);
+            return undefined;
+          }}
+        />
+      )}
     </details>
   );
 }

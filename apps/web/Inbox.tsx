@@ -577,6 +577,7 @@ export function Inbox({
                 key={current.id}
                 row={current}
                 when={waited(current.since)}
+                now={now}
                 open={() => openRow(current)}
               />
             </aside>
@@ -587,6 +588,7 @@ export function Inbox({
                 key={asked.id}
                 row={asked}
                 when={waited(asked.since)}
+                now={now}
                 open={() => openRow(asked)}
               />
             </aside>
@@ -784,9 +786,17 @@ export function Inbox({
 }
 
 /** The pane of a question or a check. */
-function RequestPane({ row, when, open }: { row: OwnerRow; when: string; open: () => void }) {
+function RequestPane({
+  row,
+  ...pane
+}: {
+  row: OwnerRow;
+  when: string;
+  now: number;
+  open: () => void;
+}) {
   const { project, item, request } = row;
   if (!item || !request) return null;
   const Pane = row.kind === "decide" ? DecidePane : VerifyPane;
-  return <Pane project={project} request={request} item={item} when={when} open={open} />;
+  return <Pane project={project} request={request} item={item} {...pane} />;
 }

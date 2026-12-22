@@ -478,9 +478,9 @@ export const pullWords = {
   /** Once beside results read with a key, which can't see them. */
   others: "Checks from other apps aren't shown.",
   /** Turned off while the file that holds the permission and the results can't be changed. */
-  clearing: "It's off now. Hub couldn't delete what it read yet, and will finish clearing up.",
+  clearing:
+    "It's off now. Hub couldn't delete what it read yet, and keeps trying. If Hub closes before that works, turn it off again next time.",
 };
-export const linkedWords = (by: string | undefined) => (by ? `Linked by ${by}` : "Linked");
 /** The address as text to copy, never a link. */
 export const pullAddress = (repo: string, number: number) =>
   `https://github.com/${repo}/pull/${number}`;

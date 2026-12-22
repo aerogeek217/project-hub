@@ -110,6 +110,21 @@ Local status also shows the configured remote and tracked branch for ordinary Gi
 
 To save public GitHub statistics, enter owner/name, choose **Link GitHub** and confirm the exact request. **Refresh GitHub** makes another request only after confirmation. Failures preserve the previous dated cache. **Unlink GitHub** clears the current link and retains history. The browser simulates these operations offline.
 
+### See pull requests and their checks
+
+The desktop app can show an agent's pull request beside the work, with whether its checks passed. It only reads, and never changes anything on GitHub.
+
+1. In the project's **Details**, expand **Git and GitHub** and link the repository.
+2. Under **Pull requests**, choose **Show pull requests from GitHub** and allow it. Hub asks once for each project.
+
+From then on Hub looks when you open a check or an issue, or press **Refresh**. **Turn off** stops it and deletes what was read.
+
+A **private repository** needs a key that can only read. In the same place, choose **Use a private repository…**, enter it as owner/name and follow the steps on the screen. You copy an address into your browser, make the key on GitHub, copy it and choose **Save key from clipboard**. Then link the repository and turn it on. This needs Windows, or a Mac with its Keychain available.
+
+The key lasts 90 days. When it is about to end or GitHub refuses it, the check says so, and **Fix the key in Details** takes you to the same steps. Removing a key from Hub does not delete it on GitHub, so delete it there too.
+
+If Hub says it couldn't delete something yet, another program is using the file. It is off already. If you close Hub before it finishes, turn it off or remove the key again next time.
+
 ## Optional AI for housekeeping
 
 Paid housekeeping starts off. On desktop, open **Settings → AI providers** to enable it. Choose OpenAI or Anthropic Claude as the default, enter model IDs and verify input and output prices per million tokens with the provider. Set daily attempts and estimated US cents. Zero prevents generation. Permit categories, organization tags and cover previews independently. Choose **Save provider settings** and confirm the limits. Disabling AI stops provider requests and keeps stored keys available for later removal.

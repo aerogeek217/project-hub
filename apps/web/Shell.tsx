@@ -29,6 +29,8 @@ export type Page =
       doc?: string;
       /** On Docs: one of Hub's own notes to select (B66). */
       note?: string;
+      /** On Details: Git and GitHub open, or its private repositories and keys (B67). */
+      github?: "open" | "key";
     }
   | { kind: "issues" }
   | { kind: "agents"; projectId?: string; view?: "control" | "access" | "sessions" | "sources" }

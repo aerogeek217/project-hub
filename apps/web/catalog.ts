@@ -26,6 +26,13 @@ import {
   planningEntry,
   planningResult,
 } from "../../packages/contracts/planning";
+import {
+  type GithubKeysRequest,
+  githubKeysResult,
+  type PullsRequest,
+  type PullsResult,
+  pullsResult,
+} from "../../packages/contracts/pulls";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyChange, Conflict } from "../../packages/core";
 import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/core/keys";
@@ -33,7 +40,7 @@ import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, preparePlan, replayPlan } from "../../packages/core/planning";
 import { applyWork, WorkError } from "../../packages/core/work";
-import { demoProjects, samples } from "./fixtures";
+import { demoProjects, demoPulls, samples } from "./fixtures";
 
 declare global {
   interface Window {
@@ -141,6 +148,16 @@ export async function load(): Promise<Project[]> {
   // Reading stays read-only: the next write stores them.
   return projects.every((p) => p.key) ? projects : assignPrefixes(projects);
 }
+/** Whether this window can show pull requests: the demo has a sample, and an older desktop can't. */
+export const pullsReady = () => demo || !!window.portfolio?.pulls;
+/** Pull requests for some work (B67). The demo makes one up and contacts nothing. */
+export async function readPulls(input: PullsRequest): Promise<PullsResult> {
+  if (demo) return demoPulls(input, Date.now());
+  return pullsResult.parse(await window.portfolio?.pulls?.(input));
+}
+/** The owner's GitHub keys: which are saved, never a key. Desktop only. */
+export const githubKeys = async (input: GithubKeysRequest) =>
+  githubKeysResult.parse(await window.portfolio?.githubKeys?.(input));
 export async function coverData(id: string, digest: string) {
   return demo ? localStorage.getItem(`hub.cover.${digest}`) : window.portfolio?.cover(id, digest);
 }

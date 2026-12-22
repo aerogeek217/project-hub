@@ -16,6 +16,7 @@ import { MoveDialog } from "./Moves";
 import { Now, useNow, useNowData } from "./Now";
 import { type Destination, Planning } from "./Planning";
 import { ProjectPage } from "./Project";
+import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { Queue } from "./Queue";
 import { Config, Options, Settings, settings } from "./Settings";
 import {
@@ -53,6 +54,7 @@ import "./inbox.css";
 import "./control.css";
 import "./now.css";
 import "./project.css";
+import "./pulls.css";
 import "./docs.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -68,22 +70,26 @@ import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
 
-/** Catalog definitions, harness sessions and the owner's answers for every view. */
+/** Catalog definitions, harness sessions, the owner's answers and the way to GitHub's settings. */
 function Providers({
   prefs,
   harness,
   answers,
+  github,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
   harness: ReturnType<typeof useHarnessSource>;
   answers: ReturnType<typeof useAnswers>;
+  github: OpenGitHub;
   children: React.ReactNode;
 }) {
   return (
     <Config.Provider value={prefs}>
       <Harness.Provider value={harness}>
-        <Answers.Provider value={answers}>{children}</Answers.Provider>
+        <Answers.Provider value={answers}>
+          <GitHubPlace.Provider value={github}>{children}</GitHubPlace.Provider>
+        </Answers.Provider>
       </Harness.Provider>
     </Config.Provider>
   );
@@ -291,6 +297,11 @@ function App() {
   );
   const openNote = useCallback(
     (p: Project, note: string) => nav.go({ kind: "project", id: p.id, view: "docs", note }),
+    [nav.go],
+  );
+  // What a check's pull requests still need is set up in the project's Details (B67).
+  const openGitHub = useCallback<OpenGitHub>(
+    (id, github) => nav.go({ kind: "project", id, view: "details", github }),
     [nav.go],
   );
   // The owner's answers, with five seconds to undo each, on every page (B60).
@@ -620,7 +631,7 @@ function App() {
     </section>
   );
   return (
-    <Providers prefs={prefs} harness={harness} answers={answers}>
+    <Providers prefs={prefs} harness={harness} answers={answers} github={openGitHub}>
       <Header
         loaded={!!projects}
         data={nowData}

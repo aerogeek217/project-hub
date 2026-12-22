@@ -1,4 +1,5 @@
 import { type Project, project } from "../../packages/contracts";
+import type { PullsRequest, PullsResult } from "../../packages/contracts/pulls";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyWork } from "../../packages/core/work";
 export const samples: Project[] = [
@@ -148,4 +149,32 @@ export function demoProjects(now: Date): Project[] {
       sample,
     );
   });
+}
+
+/** When the demo last pretended to read, so its sample has an age. */
+let demoRead: number | undefined;
+/**
+ * One made-up pull request, on the demo's sample check (B67). Everything else in
+ * the demo has no repository linked. Nothing is ever contacted.
+ */
+export function demoPulls(input: PullsRequest, now: number): PullsResult {
+  const label = demoId(2);
+  const asked = "itemIds" in input ? input.itemIds : undefined;
+  if (input.projectId !== "keys" || !asked?.includes(label))
+    return { access: "unlinked", rows: [], more: 0 };
+  demoRead = "refresh" in input && input.refresh ? now : (demoRead ?? now - 2 * 60_000);
+  const at = demoRead;
+  const pull = {
+    number: 12,
+    title: "Print labels for the function row",
+    author: "sample-builder",
+    branch: "function-row-labels",
+    state: "open" as const,
+    sha: "b67".padEnd(40, "0"),
+    items: [label],
+    at,
+    checks: { at, passed: 3, skipped: 0, neutral: 0, running: 0, failed: 0, failing: [] },
+  };
+  const row = { number: 12, linked: { by: "Builder" }, pull };
+  return { access: "on", repo: "demo/sample", at, rows: [row], more: 0, linked: true };
 }

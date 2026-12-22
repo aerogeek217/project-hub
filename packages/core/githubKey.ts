@@ -107,12 +107,12 @@ export function keyWords({ account, state, endsAt }: GithubKey) {
 }
 /** Said after removing a key whose file can't be deleted just now. */
 export const keyClearing =
-  "Hub no longer uses the key. It couldn't delete its file yet, and will finish clearing up.";
+  "Hub no longer uses the key. It couldn't delete its file yet, and keeps trying. If Hub closes before that works, remove it again next time.";
 /** Why nothing came of saving a key or linking a repository. */
 export const stopWords: Record<GithubStop, string> = {
   ...problemWords,
   cancelled: "Nothing was changed.",
-  changed: "The project changed meanwhile. Try again.",
+  changed: "The project or its key changed meanwhile. Try again.",
   missing: "Save a GitHub key for this account first.",
   nokey: "There is no GitHub key on the clipboard. Copy the key and try again.",
   older:

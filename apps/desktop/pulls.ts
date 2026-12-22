@@ -216,7 +216,7 @@ function allowance(now: () => number, most: number) {
 
 /** Whether anything GitHub sent holds a key, whole or cut short. None of it is then kept or shown. */
 const shows = (secret: string, value: unknown) =>
-  JSON.stringify(value).includes(secret.slice(0, 40));
+  JSON.stringify(value).includes(secret.slice(0, 20));
 
 /** What a running read or link depends on, so that ending one of them stops it. */
 type Running = { stop: AbortController; projectId: string; account?: string };
@@ -471,12 +471,14 @@ export function pullsSource(o: PullsSourceOptions) {
       return shows(secret, read) ? "unreadable" : read;
     });
     if (got === "locked" || got === "unreadable") return stopped(got);
-    if (got === "stopped") return stopped("changed");
+    // The key went, or the project changed, while GitHub was asked.
+    const late = () => stopped(keys.held(account) ? "changed" : "missing");
+    if (got === "stopped") return late();
     limitOf(account).note(got.quota, got.problem);
     keys.note(used, got.key);
     if (got.problem?.reason === "public") published(cmd.repo);
     if (!got.remote) return stopped(got.problem?.reason ?? "unreadable");
-    if (!holds()) return stopped("changed");
+    if (!holds()) return late();
     try {
       o.record(p.id, cmd.revision, got.remote);
     } catch (error) {
