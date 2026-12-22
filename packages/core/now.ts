@@ -646,6 +646,13 @@ export type LineContext = {
   needs: NeedRow[];
   moving: MovingRow[];
 };
+/** How much waits on the owner in each project: what Now, project pages and Portfolio count (B88). */
+export function needsByProject(rows: NeedRow[]) {
+  const needs = new Map<string, number>();
+  for (const r of rows) if (r.projectId) needs.set(r.projectId, (needs.get(r.projectId) ?? 0) + 1);
+  return needs;
+}
+
 /**
  * One line per project for the Projects table: for a project that is not
  * Active, its revisit date first; then Next up's first item not on hold, or
@@ -655,9 +662,7 @@ export type LineContext = {
  */
 export function projectLines(projects: Project[], ctx: LineContext): ProjectLine[] {
   const today = localDay(ctx.now);
-  const needs = new Map<string, number>();
-  for (const r of ctx.needs)
-    if (r.projectId) needs.set(r.projectId, (needs.get(r.projectId) ?? 0) + 1);
+  const needs = needsByProject(ctx.needs);
   const agents = new Map<string, MovingRow[]>();
   for (const r of ctx.moving) agents.set(r.project.id, [...(agents.get(r.project.id) ?? []), r]);
   const lines = projects.map((p): ProjectLine => {

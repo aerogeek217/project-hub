@@ -204,7 +204,7 @@ test("a save that could not be confirmed is sent again without a second copy (PH
   await form.getByRole("button", { name: "Create item" }).click();
   await expect(form).toHaveCount(0);
   await expect(t.getByRole("region", { name: "Linked work" }).getByRole("listitem")).toHaveCount(1);
-  await links(page).getByRole("link", { name: "All work (1)" }).click();
+  await links(page).getByRole("link", { name: "All work (1 open)" }).click();
   await expect(view(page).locator(".ticket")).toHaveCount(1);
 });
 

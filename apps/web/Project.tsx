@@ -1135,7 +1135,7 @@ function ProjectLinks({
       <ul>
         {top && link(undefined, "Overview")}
         {link("docs", counts.linked ? "Docs" : `Docs (${counts.docs})`)}
-        {link("work", `All work (${counts.work})`)}
+        {link("work", `All work (${counts.work} open)`)}
         {link("discussions", "Discussions")}
         {link("history", "History")}
         {link("details", "Details and locations")}

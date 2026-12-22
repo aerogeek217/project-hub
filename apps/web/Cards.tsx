@@ -10,7 +10,7 @@ import {
   summarize,
 } from "../../packages/core/bulk";
 import { nextHold } from "../../packages/core/focus";
-import type { PortfolioRow } from "../../packages/core/table";
+import { attentionLabel, type PortfolioRow } from "../../packages/core/table";
 import { Artwork } from "./Artwork";
 import { HoldMark } from "./Hold";
 import { Config, Mark, Options } from "./Settings";
@@ -172,6 +172,7 @@ export function ProjectCard({
               )}
             </span>
             <span className="card-meta">
+              {row.needs > 0 && <span className="wait">{attentionLabel(row, "waiting")}</span>}
               <span>{row.open} open</span>
               {row.blocked.length > 0 && <span className="warn">{row.blocked.length} blocked</span>}
               {warnings.map((w) => (

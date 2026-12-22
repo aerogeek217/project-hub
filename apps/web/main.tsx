@@ -72,7 +72,7 @@ import { type Facets, indexPortfolio } from "../../packages/core";
 import { freshest } from "../../packages/core/answers";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { rowOf } from "../../packages/core/checks";
-import type { NeedRow } from "../../packages/core/now";
+import { type NeedRow, needsByProject } from "../../packages/core/now";
 import { requests } from "../../packages/core/requests";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { demo, load, loadPlanning, submit } from "./catalog";
@@ -247,8 +247,8 @@ function App() {
   // The clock moves with each catalog, view or harness change, so a new day shows up.
   const now = useMemo(() => new Date(), [projects, view, harness.now]);
   const rows = useMemo(
-    () => rowsFor(matches, holds, health, rank, now),
-    [matches, holds, health, rank, now],
+    () => rowsFor(matches, holds, health, rank, now, needsByProject(nowData.needs)),
+    [matches, holds, health, rank, now, nowData.needs],
   );
   const viewed = useMemo(() => viewRows(rows, view, now), [rows, view, now]);
   const visibleRows = status === "All" ? viewed : viewed.filter((r) => r.project.status === status);
