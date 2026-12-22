@@ -33,6 +33,8 @@ export type Page =
       /** On Discussions: the open one, and a message in it to show first (PH-12). */
       discussion?: string;
       message?: string;
+      /** On Details: Git and GitHub open, or its private repositories and keys (B67). */
+      github?: "open" | "key";
     }
   | { kind: "issues" }
   | { kind: "agents"; projectId?: string; view?: "control" | "access" | "sessions" | "sources" }

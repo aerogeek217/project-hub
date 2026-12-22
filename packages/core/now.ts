@@ -15,6 +15,7 @@ import {
   waiting,
 } from "./focus";
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
+import { pictureCount } from "./images";
 import { author, holderSession } from "./index";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
 import { portfolioRow } from "./table";
@@ -65,6 +66,8 @@ export type NeedRow = {
   /** One line of context, inert agent or owner text. */
   line: string;
   who: string | null;
+  /** How many pictures came with it, such as "2 pictures" (B61). */
+  pictures?: string;
   /** When it started waiting, in milliseconds. Revisits have a date instead. */
   since: number | null;
   date?: string;
@@ -141,19 +144,23 @@ export function needsYou(input: NeedsInput): NeedRow[] {
         since: r.session.statusSince,
       };
     });
-  const fromOwner = (r: OwnerRow): NeedRow => ({
-    kind: r.kind,
-    id: r.id,
-    title: r.title,
-    ...(r.key ? { key: r.key } : {}),
-    projectId: r.project.id,
-    project: r.project.title,
-    ...(r.item ? { itemId: r.item.id } : {}),
-    line: r.line,
-    who: r.requester,
-    since: r.kind === "revisit" || !r.since ? null : Date.parse(r.since),
-    ...(r.kind === "revisit" && r.since ? { date: r.since } : {}),
-  });
+  const fromOwner = (r: OwnerRow): NeedRow => {
+    const pictures = pictureCount(r.request);
+    return {
+      kind: r.kind,
+      id: r.id,
+      title: r.title,
+      ...(r.key ? { key: r.key } : {}),
+      projectId: r.project.id,
+      project: r.project.title,
+      ...(r.item ? { itemId: r.item.id } : {}),
+      line: r.line,
+      who: r.requester,
+      ...(pictures ? { pictures } : {}),
+      since: r.kind === "revisit" || !r.since ? null : Date.parse(r.since),
+      ...(r.kind === "revisit" && r.since ? { date: r.since } : {}),
+    };
+  };
   const triage: NeedRow[] = [];
   for (const p of projects) {
     const f = facts(p);

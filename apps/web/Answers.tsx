@@ -36,8 +36,16 @@ export type AnswersApp = {
   open: (projectId: string, target: Target) => void;
   restart: () => void;
 };
+/** Something the bar says besides the answers, until the owner closes it. */
+type Notice = { id: string; about: string; text: string; projectId: string; item: string };
 export type AnswersApi = {
   list: readonly Entry[];
+  /** An answer's line, in the owner's words. */
+  words: (e: Entry) => ReturnType<typeof answerWords>;
+  notices: readonly Notice[];
+  /** Says in the bar what went wrong somewhere the owner no longer is (B61). */
+  tell: (notice: Omit<Notice, "id">) => void;
+  hush: (id: string) => void;
   /** The answer to a request, if there is one. */
   of: (request: string) => Entry | undefined;
   /** Whether this window answered a request, so its row may simply go. */
@@ -52,6 +60,8 @@ export type AnswersApi = {
   peek: (request: string) => Draft | undefined;
   keep: (request: string, draft: Draft) => void;
   open: (projectId: string, target: Target) => void;
+  /** Shows a project another part of a request saved, such as a picture kept (B61). */
+  show: (p: Project) => void;
 };
 export const Answers = createContext<AnswersApi | null>(null);
 export function useAnswerDesk() {
@@ -105,6 +115,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     return () => void listeners.current.delete(tell);
   }, []);
   const list = useSyncExternalStore(subscribe, () => outbox.list());
+  const [notices, setNotices] = useState<readonly Notice[]>([]);
   useEffect(() => {
     // Closing the desktop window: main holds it while an answer waits, and asks here.
     function close() {
@@ -138,6 +149,10 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   return useMemo(
     () => ({
       list,
+      words: (e) => answerWords(e, latest.current.project(e.projectId)),
+      notices,
+      tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
+      hush: (id) => setNotices((all) => all.filter((one) => one.id !== id)),
       of: (request) => outbox.of(request),
       savedHere: (request) => outbox.savedHere(request),
       give: (p, r, action) => outbox.post(p, { id: crypto.randomUUID(), request: r.id, action }),
@@ -162,8 +177,40 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         outbox.edited(request);
       },
       open: (projectId, target) => latest.current.open(projectId, target),
+      show: (p) => latest.current.saved(p),
     }),
-    [list, outbox],
+    [list, notices, outbox],
+  );
+}
+
+/**
+ * The answer that waits, for a dialog that covers the bar (B61): what becomes of
+ * it, with Undo while there is time. It is there from the start or not at all,
+ * and stays until the dialog closes, so nothing under it moves.
+ */
+export function AnswerLine() {
+  const { list, words, undo } = useAnswerDesk();
+  const [id] = useState(() => list.find((e) => e.state === "waiting" || e.state === "sending")?.id);
+  const said = useRef("");
+  const waited = useRef(false);
+  const entry = list.find((e) => e.id === id);
+  const waiting = entry?.state === "waiting";
+  // Taken back, it leaves the list. Saved, it leaves too, once the bar has shown it a while.
+  if (entry) said.current = words(entry).text;
+  else if (waited.current) said.current = "Undone. Nothing was saved.";
+  waited.current = waiting;
+  if (!id) return null;
+  return (
+    <div className="answer">
+      <span role="status">
+        <Said text={said.current} />
+      </span>
+      {waiting && (
+        <button type="button" className="answer-undo" onClick={() => undo(entry.request)}>
+          Undo
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -298,13 +345,46 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       </div>
     );
   };
+  const { notices, hush } = answers;
   const refused = list.filter((e) => e.state === "refused");
   const rest = list.filter((e) => e.state !== "refused");
   // Empty, it is no place on the page, only a region that waits for something to say.
-  const place = list.length ? { "aria-label": "Your answers" } : { role: "presentation" };
+  const place =
+    list.length || notices.length ? { "aria-label": "Your answers" } : { role: "presentation" };
   return (
     <aside className="answers" ref={box} {...place}>
-      {refused.length > 0 && <div role="alert">{refused.map(line)}</div>}
+      {refused.length + notices.length > 0 && (
+        <div role="alert">
+          {refused.map(line)}
+          {notices.map(({ id, about, text, projectId, item }) => (
+            <div className="answer" data-state="refused" key={id}>
+              <span>
+                <b>
+                  <Said text={about} />
+                </b>{" "}
+                <Said text={text} />
+              </span>
+              <button
+                type="button"
+                onClick={() => answers.open(projectId, { item, label: "Open" })}
+              >
+                Open
+              </button>
+              <button
+                type="button"
+                className="answer-close"
+                aria-label="Close this message"
+                onClick={() => {
+                  hush(id);
+                  focusPlace();
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {/* Always there, so a screen reader says the first line put in it, and each change after. */}
       <div role="status">{rest.map(line)}</div>
     </aside>

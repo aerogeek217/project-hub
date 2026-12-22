@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Project } from "../contracts";
+import { repoName } from "../contracts/discovery";
 import {
   type PullChecks,
   type PullReason,
@@ -12,7 +13,6 @@ import {
 } from "../contracts/pulls";
 import { unseen } from "../contracts/requests";
 import type { Item } from "../contracts/work";
-import { cached } from "./discovery";
 import { clip } from "./index";
 import { itemNumbers, prefixesOf } from "./keys";
 import { agentTasks, ownerOf } from "./tiers";
@@ -24,12 +24,37 @@ import { agentTasks, ownerOf } from "./tiers";
  * requests or the catalog reads this file.
  */
 
-/** The repository the owner linked, the only one Hub reads pull requests from (D03). */
-export function linkedRepo(p: Project) {
-  return cached(p)?.repo;
-}
 /** GitHub's names ignore case. `repoName` allows ASCII only, so no other letter folds into one. */
 export const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/**
+ * The repository the owner linked, the only one Hub reads pull requests from
+ * (D03), and the revision that linked it. Reading its facts again keeps the
+ * link. Unlinking it, or linking another, ends it, and a later link is new.
+ */
+export function repositoryLink(p: Project) {
+  let link: { repo: string; since: number; at: number } | undefined;
+  for (const { github, revision, at } of p.history) {
+    if (github === undefined) continue;
+    const from =
+      github && link && sameRepo(link.repo, github.repo)
+        ? { since: link.since, at: link.at }
+        : { since: revision, at: Date.parse(at) };
+    link = github ? { repo: github.repo, ...from } : undefined;
+  }
+  return link;
+}
+export const linkedRepo = (p: Project) => repositoryLink(p)?.repo;
+/**
+ * The repository someone typed or pasted: `owner/name`, or any address of it on
+ * github.com, with or without `.git`. Nothing else, so another host never passes.
+ */
+export function repositoryNamed(text: string) {
+  const typed = text.trim();
+  const address =
+    /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/\s]+\/[^/?#\s]+)(?:[/?#]\S*)?$/i;
+  const name = (address.exec(typed)?.[1] ?? typed.replace(/\/$/, "")).replace(/\.git$/i, "");
+  return repoName.safeParse(name).data;
+}
 
 const hidden = new RegExp(unseen.source, "gu");
 const piled = new RegExp(`(\\p{M}{${pullLimits.marks}})\\p{M}+`, "gu");
@@ -48,6 +73,18 @@ export function plainLine(text: string, max: number) {
     .trimEnd();
   return line.length > max ? `${clip(line, max - 1)}…` : line;
 }
+
+/** Every mark that opens or closes a quotation, and those that look like one. */
+const marks =
+  /[\p{Quotation_Mark}`\u00b4\u02b9-\u02bf\u02c8\u02ca\u02cb\u02dd\u02ee\u02f4-\u02f6\u05f3\u05f4\u2032-\u2037\u2057\u275b-\u2760\u276e\u276f\u3003\u{1f676}-\u{1f678}]+/gu;
+/**
+ * Someone else's name inside “ ” of Hub's: one short line with no quotation mark
+ * in it, so it can't end early and pass for Hub's words.
+ */
+export const quotable = (name: string, max: number) =>
+  plainLine(name, max).replace(marks, "'") || "No name";
+/** A project's title as a native prompt says it: an agent can write one. Titles have 160 characters at most. */
+export const titled = (title: string) => `“${quotable(title, 160)}”`;
 
 /**
  * A full pull request address as text. The number must end there: 41x, 41%20,
@@ -129,19 +166,22 @@ const answer = z.object({
 });
 /**
  * One pull request from GitHub's answer: `denied` when it is not one of `repo`,
- * a public repository, and undefined when it does not read as documented. The
- * description is used here to match and goes no further.
+ * or `repo` is private and was asked for without a key, `public` when it was
+ * asked for with a key and needs none, and undefined when it does not read as
+ * documented. The description is used here to match and goes no further.
  */
 export function readPull(
   data: unknown,
   repo: string,
   names: ItemNamer,
   at: number,
-): SavedPull | "denied" | undefined {
+  keyed = false,
+): SavedPull | "denied" | "public" | undefined {
   const parsed = answer.safeParse(data);
   if (!parsed.success) return undefined;
   const { number, title, body, state, draft, merged_at, closed_at, user, head, base } = parsed.data;
-  if (!sameRepo(base.repo.full_name, repo) || base.repo.private) return "denied";
+  if (!sameRepo(base.repo.full_name, repo) || (base.repo.private && !keyed)) return "denied";
+  if (keyed && !base.repo.private) return "public";
   const fork = !head.repo || !sameRepo(head.repo.full_name, repo);
   const author = plainLine(user?.login ?? "", pullLimits.author);
   const closedAt = Date.parse(closed_at ?? merged_at ?? "");
@@ -197,50 +237,39 @@ const ended = new Map<string, How>([
   ["action_required", "needs action"],
   ["stale", "stale"],
 ]);
+type Said = { name: string; said: string };
+/** What a run or a job says once it ended, or `pending`. Nothing when Hub does not know its status. */
+function saidBy(one: { status?: string | null; conclusion?: string | null }) {
+  const status = one.status ?? "";
+  if (status === "completed") return one.conclusion ?? "";
+  if (waiting.has(status)) return "pending";
+  return ended.has(status) ? status : "";
+}
 /**
- * A commit's check runs and commit statuses, from GitHub's two answers. Leave
- * one out when it was not read: the summary is then partial, or undefined when
- * neither was. With no statuses GitHub calls a commit pending, so they are
- * counted here one by one instead. When GitHub's own word for them all does not
- * fit what it lists, something is missing, and the summary is partial.
+ * A commit's statuses, or undefined when they were not read. With none GitHub
+ * calls the commit pending, so they are counted one by one. When its own word
+ * for them all does not fit what it lists, something is missing.
  */
-export function readChecks(
-  sha: string,
-  answers: { runs?: unknown; status?: unknown },
-  at: number,
-): PullChecks | undefined {
-  const read = {
-    runs: runsAnswer.safeParse(answers.runs).data,
-    status: statusAnswer.safeParse(answers.status).data,
-  };
+function readStatuses(sha: string, data: unknown): { each: Said[]; partial: boolean } | undefined {
+  const status = statusAnswer.safeParse(data).data;
   // Another commit's answer is no answer.
-  const runs = read.runs?.check_runs.every((r) => r.head_sha === sha) ? read.runs : undefined;
-  const status = read.status?.sha === sha ? read.status : undefined;
-  if (!runs && !status) return undefined;
-  /** What a run says once it ended, or `pending`. Nothing when Hub does not know its status. */
-  const saidBy = (run: { status: string; conclusion?: string | null }) => {
-    if (run.status === "completed") return run.conclusion ?? "";
-    if (waiting.has(run.status)) return "pending";
-    return ended.has(run.status) ? run.status : "";
-  };
-  const each = [
-    ...(runs?.check_runs ?? []).map((run) => ({ name: run.name, said: saidBy(run) })),
-    ...(status?.statuses ?? []).map((s) => ({ name: s.context, said: s.state })),
-  ];
-  const states = status?.statuses.map((s) => s.state) ?? [];
+  if (status?.sha !== sha) return undefined;
+  const states = status.statuses.map((s) => s.state);
   const fits =
-    status?.state === "success" ||
-    (status?.state === "pending"
+    status.state === "success" ||
+    (status.state === "pending"
       ? !states.length || states.includes("pending")
-      : status?.state === "failure" && states.some((state) => ended.has(state)));
+      : status.state === "failure" && states.some((state) => ended.has(state)));
+  return {
+    each: status.statuses.map((s) => ({ name: s.context, said: s.state })),
+    partial: !fits || status.total_count > states.length,
+  };
+}
+/** Counts what each check said. A word Hub does not know makes the result partial. */
+function tally(each: Said[], cut: boolean, at: number): PullChecks {
   const sum = { passed: 0, skipped: 0, neutral: 0, running: 0, failed: 0 };
   const failing = new Map<string, PullChecks["failing"][number]>();
-  let partial =
-    !runs ||
-    !status ||
-    !fits ||
-    runs.total_count > runs.check_runs.length ||
-    status.total_count > status.statuses.length;
+  let partial = cut;
   for (const { name, said } of each) {
     const kind = counted.get(said);
     const how = ended.get(said);
@@ -261,7 +290,125 @@ export function readChecks(
     ...(partial ? { partial: true as const } : {}),
   };
 }
+/**
+ * A commit's check runs and commit statuses, from GitHub's two answers. Leave
+ * one out when it was not read: the summary is then partial, or undefined when
+ * neither was.
+ */
+export function readChecks(
+  sha: string,
+  answers: { runs?: unknown; status?: unknown },
+  at: number,
+): PullChecks | undefined {
+  const all = runsAnswer.safeParse(answers.runs).data;
+  const runs = all?.check_runs.every((r) => r.head_sha === sha) ? all : undefined;
+  const status = readStatuses(sha, answers.status);
+  if (!runs && !status) return undefined;
+  const each = (runs?.check_runs ?? []).map((run) => ({ name: run.name, said: saidBy(run) }));
+  const cut = !runs || !status || status.partial || runs.total_count > runs.check_runs.length;
+  return tally([...each, ...(status?.each ?? [])], cut, at);
+}
 
+const id = z.int().positive();
+const actionsAnswer = z.object({
+  total_count: total,
+  workflow_runs: z
+    .object({
+      id,
+      workflow_id: id,
+      event: z.string(),
+      run_number: id,
+      run_attempt: id.nullish(),
+      head_branch: z.string().nullish(),
+      name: z.string().nullish(),
+      head_sha: z.string(),
+      status: z.string().nullish(),
+      conclusion: z.string().nullish(),
+    })
+    .array(),
+});
+const jobsAnswer = z.object({
+  jobs: z
+    .object({
+      run_id: id,
+      head_sha: z.string(),
+      name: z.string(),
+      status: z.string(),
+      conclusion: z.string().nullish(),
+    })
+    .array(),
+});
+/** Runs started by hand or by another program: each can be for something else, so every one counts. */
+const single = new Set(["workflow_dispatch", "repository_dispatch"]);
+/**
+ * A commit's workflow runs, or undefined when they were not read. Only the
+ * latest of a workflow for one event and branch counts, so a new run replaces an
+ * older one. One that was skipped replaces only another skipped one: it says
+ * nothing of what the earlier run found.
+ */
+export function readRuns(sha: string, data: unknown) {
+  const answer = actionsAnswer.safeParse(data).data;
+  if (!answer?.workflow_runs.every((run) => run.head_sha === sha)) return undefined;
+  const latest = new Map<string, { run: (typeof answer.workflow_runs)[number]; said: string }>();
+  for (const run of answer.workflow_runs) {
+    const { workflow_id, event, head_branch, run_number, run_attempt } = run;
+    const about = [workflow_id, event, head_branch ?? null, single.has(event) && run_number];
+    const key = JSON.stringify(about);
+    const said = saidBy(run);
+    const other = latest.get(key);
+    const later = other
+      ? Number(other.said === "skipped") - Number(said === "skipped") ||
+        run_number - other.run.run_number ||
+        (run_attempt ?? 1) - (other.run.run_attempt ?? 1)
+      : 1;
+    if (later > 0) latest.set(key, { run, said });
+  }
+  return {
+    runs: [...latest.values()].map(({ run, said }) => ({ id: run.id, name: run.name ?? "", said })),
+    partial: answer.total_count > answer.workflow_runs.length,
+  };
+}
+/** Whether a run failed in one of its jobs, which its list of jobs then names. */
+export const hasFailedJob = ({ said }: { said: string }) => said === "failure";
+/**
+ * The same for a private repository, whose list of checks no key can read: each
+ * workflow run by its own conclusion, and the commit statuses. `jobs` holds the
+ * answers with the jobs of failed runs, by run, and only gives a failure its
+ * name: a run counts once, whatever its jobs say.
+ */
+export function readActions(
+  sha: string,
+  answers: { runs?: unknown; jobs?: ReadonlyMap<number, unknown>; status?: unknown },
+  at: number,
+): PullChecks | undefined {
+  const list = readRuns(sha, answers.runs);
+  const status = readStatuses(sha, answers.status);
+  if (!list && !status) return undefined;
+  const runs = (list?.runs ?? []).map((run): Said => {
+    if (!hasFailedJob(run)) return run;
+    const jobs = jobsAnswer.safeParse(answers.jobs?.get(run.id)).data?.jobs ?? [];
+    const bad = jobs
+      .filter((job) => job.run_id === run.id && job.head_sha === sha)
+      .map((job) => ({ name: job.name, said: saidBy(job) }))
+      .filter((job) => ended.has(job.said));
+    // One that failed outright explains more than those stopped because of it.
+    return bad.find((job) => ended.get(job.said) === "failed") ?? bad[0] ?? run;
+  });
+  const statuses = status?.each ?? [];
+  const cut = !list || !status || list.partial || status.partial;
+  return {
+    ...tally([...runs, ...statuses], cut, at),
+    actions: { runs: runs.length, statuses: statuses.length },
+  };
+}
+
+/**
+ * When Hub read a pull request, as it is shown: the older of the two halves. A
+ * read of the list renews every pull request in it, and the checks only of those
+ * it was for.
+ */
+export const readAt = ({ at, checks }: Pick<SavedPull, "at" | "checks">) =>
+  Math.min(at, checks?.at ?? at);
 /** What the checks come to. The one place that says passed, and only with nothing else in the way. */
 export function checkVerdict(checks: PullChecks | undefined) {
   if (!checks) return "unread";
@@ -283,29 +430,38 @@ export function checkWords(checks: PullChecks | undefined): {
   const say = (text: string, failing: PullChecks["failing"] = []) => ({ text, failing });
   if (!checks || verdict === "unread") return say("Checks not read");
   if (verdict === "partial") return say("Some checks not read");
-  if (verdict === "running") return say("Checks still running");
-  if (verdict === "none") return say("No checks");
+  // Read with a key, Hub names what it saw, since other checks may exist that it can't see.
+  const { actions } = checks;
+  const seen = !actions
+    ? "Checks"
+    : !actions.statuses
+      ? "Actions"
+      : actions.runs
+        ? "Actions and commit statuses"
+        : "Commit statuses";
+  if (verdict === "running") return say(`${seen} still running`);
+  if (verdict === "none") return say(actions ? "No Actions runs" : "No checks");
   if (verdict === "failed") {
     const some = checks.failing.some((f) => f.how === "failed");
-    const text = some ? "Checks failed" : "Checks did not pass";
+    const text = some ? `${seen} failed` : `${seen} did not pass`;
     return say(`${text} (${checks.failed})`, checks.failing);
   }
   const rest = [
     ...(checks.skipped ? [`${checks.skipped} skipped`] : []),
     ...(checks.neutral ? [`${checks.neutral} neutral`] : []),
   ];
-  const lead = verdict === "passed" ? `Checks passed (${checks.passed})` : "No check passed";
+  const none = actions ? "Nothing passed" : "No check passed";
+  const lead = verdict === "passed" ? `${seen} passed (${checks.passed})` : none;
   return say([lead, ...rest].join(", "));
 }
 /**
  * The same as one line of plain text, for a place that can't set names apart.
- * Each name stands in quotation marks and holds none itself, so it can't end
- * early and pass for Hub's words.
+ * Each name stands in quotation marks and holds none itself.
  */
 export function checkLine(checks: PullChecks | undefined) {
   const { text, failing } = checkWords(checks);
   const names = failing.map(({ name, how }) => {
-    const quoted = `“${name.replace(/\p{Quotation_Mark}/gu, "'")}”`;
+    const quoted = `“${quotable(name, pullLimits.check)}”`;
     return how === "failed" ? quoted : `${quoted} ${how}`;
   });
   return names.length ? `${text}: ${names.join(", ")}` : text;
@@ -323,6 +479,13 @@ export const problemWords: Record<PullReason, string> = {
   limited: "GitHub's hourly limit is reached.",
   slow: "GitHub took too long to answer.",
   unreadable: "GitHub's answer was too large or not what Hub expected.",
+  refused: "GitHub refused your key. It may have ended or been deleted.",
+  blocked: "GitHub is turning sign-ins away for a while, after too many it refused.",
+  reach:
+    "Your key can't read all of this repository. Check that it covers the repository, that it can read pull requests, Actions and commit statuses, and that it has been approved.",
+  classic: "This key is of an older kind that can change things on GitHub. Make a new one.",
+  locked: "Hub can't open the saved key on this computer. Save it again.",
+  public: "This repository is public, so it needs no key. Link it without one.",
 };
 export const pullWords = {
   none: "No pull request linked.",
@@ -331,8 +494,12 @@ export const pullWords = {
   changed: "Changed since this was sent to you",
   missing: "GitHub has no pull request with this number",
   unread: "Not read yet",
+  /** Once beside results read with a key, which can't see them. */
+  others: "Checks from other apps aren't shown.",
+  /** Turned off while the file that holds the permission and the results can't be changed. */
+  clearing:
+    "It's off now. Hub couldn't delete what it read yet, and keeps trying. If Hub closes before that works, turn it off again next time.",
 };
-export const linkedWords = (by: string | undefined) => (by ? `Linked by ${by}` : "Linked");
 /** The address as text to copy, never a link. */
 export const pullAddress = (repo: string, number: number) =>
   `https://github.com/${repo}/pull/${number}`;

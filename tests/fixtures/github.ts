@@ -8,7 +8,9 @@ import { onTestFinished } from "vitest";
  * error: another method, host, repository, path or redirect setting, a header
  * missing, added or with another value, or credentials, a body, a cached answer
  * or no time limit. So does an answer left open, neither read to its end nor
- * given up. Nothing reaches the network.
+ * given up. Made with a key, it is one private repository: every request must
+ * then carry exactly that key, and without one none may carry any. Nothing
+ * reaches the network.
  */
 export type Trouble =
   | "offline"
@@ -27,6 +29,13 @@ export type Trouble =
 
 type Run = { name: string; status: string; conclusion: string | null };
 type State = { context: string; state: string };
+type ActionRun = Run & {
+  id: number;
+  workflow_id: number;
+  event: string;
+  run_number: number;
+  run_attempt: number;
+};
 type Pull = ReturnType<typeof apiPull>;
 
 /** One pull request as GitHub sends it, with fields Hub has no use for. */
@@ -83,24 +92,64 @@ export const run = (name: string, conclusion: string | null = "success", status 
   conclusion,
 });
 
-/** Every request carries these, and no other header. */
-const headers = {
+/** A workflow run as GitHub lists it. Each workflow has its own number, and each run too. */
+export const workflowRun = (
+  id: number,
+  conclusion: string | null = "success",
+  more: Partial<ActionRun> = {},
+): ActionRun => ({
+  id,
+  workflow_id: id,
+  name: `Workflow ${id}`,
+  event: "pull_request",
+  run_number: id,
+  run_attempt: 1,
+  status: conclusion === null ? "in_progress" : "completed",
+  conclusion,
+  ...more,
+});
+
+/** Every request carries these, with the key if there is one, and no other header. */
+const headers = (key?: string) => ({
   accept: "application/vnd.github+json",
+  ...(key ? { authorization: `Bearer ${key}` } : {}),
   "user-agent": "Project-Hub",
   "x-github-api-version": "2026-03-10",
+});
+const forms = {
+  list: /^\/pulls\?state=all&sort=updated&direction=desc&per_page=30$/,
+  one: /^\/pulls\/([1-9][0-9]{0,8})$/,
+  status: /^\/commits\/([a-f0-9]{40})\/status\?per_page=100$/,
+  // No key of the kind Hub takes can read this one.
+  checks: /^\/commits\/([a-f0-9]{40})\/check-runs\?per_page=100$/,
+  // Asked for only with a key.
+  repository: /^$/,
+  actions: /^\/actions\/runs\?head_sha=([a-f0-9]{40})&per_page=50&exclude_pull_requests=true$/,
+  jobs: /^\/actions\/runs\/([1-9][0-9]*)\/jobs\?filter=latest&per_page=100$/,
 };
-const forms = [
-  /^\/pulls\?state=all&sort=updated&direction=desc&per_page=30$/,
-  /^\/pulls\/([1-9][0-9]{0,8})$/,
-  /^\/commits\/([a-f0-9]{40})\/check-runs\?per_page=100$/,
-  /^\/commits\/([a-f0-9]{40})\/status\?per_page=100$/,
-];
+type Form = keyof typeof forms;
+const allowed = (key?: string): Form[] =>
+  key
+    ? ["list", "one", "status", "repository", "actions", "jobs"]
+    : ["list", "one", "status", "checks"];
+/** A key of the right shape that opens nothing. */
+export const fakeKey = (word = "SYNTHETIC") =>
+  `github_pat_${word.padEnd(22, "0")}_${"k".repeat(59)}`;
 
-export function fakeGitHub(repo = "demo/sample") {
+export function fakeGitHub(repo = "demo/sample", key?: string) {
   const hub = {
     /** Latest updated first, as the list is asked for. */
     pulls: [] as Pull[],
     runs: new Map<string, Run[]>(),
+    /** Workflow runs by commit, and the jobs of each by its ID. Seen only with a key. */
+    actions: new Map<string, ActionRun[]>(),
+    jobs: new Map<number, Run[]>(),
+    /** What GitHub says of the repository itself. */
+    repository: { full_name: repo, private: !!key } as object,
+    /** Headers about the key: when it ends, or its scopes. */
+    about: {} as Record<string, string>,
+    /** GitHub takes the key. */
+    takes: true,
     statuses: new Map<string, State[]>(),
     /** GitHub's overall state of a commit, when it is not what its statuses come to. */
     overall: new Map<string, string>(),
@@ -130,14 +179,42 @@ export function fakeGitHub(repo = "demo/sample") {
     broken.push(why);
     throw Error(why);
   };
-  function answer(path: string, form: number, id: string): [number, unknown] {
-    if (form === 0) return [200, hub.pulls.slice(0, 30)];
-    if (form === 1) {
+  function answer(path: string, form: Form, id: string): [number, unknown] {
+    if (form === "list") return [200, hub.pulls.slice(0, 30)];
+    if (form === "repository")
+      return [
+        200,
+        {
+          default_branch: "main",
+          open_issues_count: 2,
+          stargazers_count: 1,
+          temp_clone_token: "UNIQUE-CLONE-TOKEN",
+          permissions: { admin: true, push: true, pull: true },
+          ...hub.repository,
+        },
+      ];
+    if (form === "actions") {
+      const runs = hub.actions.get(id) ?? [];
+      const sent = runs.slice(0, 50).map((r) => ({ ...r, head_sha: id, pull_requests: [] }));
+      return [
+        200,
+        { total_count: runs.length + (hub.more.get(id)?.runs ?? 0), workflow_runs: sent },
+      ];
+    }
+    if (form === "jobs") {
+      const jobs = hub.jobs.get(Number(id)) ?? [];
+      const sha = [...hub.actions].find(([, runs]) => runs.some((r) => r.id === Number(id)))?.[0];
+      const sent = jobs
+        .slice(0, 100)
+        .map((job) => ({ run_id: Number(id), head_sha: sha, steps: ["UNIQUE-STEP-TEXT"], ...job }));
+      return [200, { total_count: jobs.length, jobs: sent }];
+    }
+    if (form === "one") {
       const one = hub.pulls.find((p) => p.number === Number(id));
       return one ? [200, { ...one, merged: !!one.merged_at }] : [404, { message: "Not Found" }];
     }
     const more = hub.more.get(id) ?? {};
-    if (form === 2) {
+    if (form === "checks") {
       const runs = hub.runs.get(id) ?? [];
       const sent = runs.slice(0, 100).map((r) => ({
         ...r,
@@ -169,12 +246,12 @@ export function fakeGitHub(repo = "demo/sample") {
     });
   async function reply(url: string, signal: AbortSignal) {
     const path = url.slice(`https://api.github.com/repos/${repo}`.length);
-    const form = forms.findIndex((f) => f.test(path));
-    if (form < 0) refuse(`path ${url}`);
-    const id = forms[form]?.exec(path)?.[1] ?? "";
+    const form = allowed(key).find((one) => forms[one].test(path)) ?? refuse(`path ${url}`);
+    const id = forms[form].exec(path)?.[1] ?? "";
     hub.calls.push(path);
     await new Promise((done) => setImmediate(done));
     if (signal.aborted) throw signal.reason;
+    if (!hub.takes) return send(path, 401, [JSON.stringify({ message: "Bad credentials" })]);
     const trouble = [...hub.trouble].find(([part]) => path.includes(part))?.[1];
     if (trouble === "offline") throw new TypeError("fetch failed", { cause: Error("ENOTFOUND") });
     if (trouble === "redirect")
@@ -236,7 +313,7 @@ export function fakeGitHub(repo = "demo/sample") {
         open.delete(one);
       },
     });
-    return new Response(stream, { status, headers: { ...rate(), ...more } });
+    return new Response(stream, { status, headers: { ...rate(), ...hub.about, ...more } });
   }
   const rate = () => ({
     "x-ratelimit-limit": "60",
@@ -249,14 +326,15 @@ export function fakeGitHub(repo = "demo/sample") {
     const { origin, username, password, hash } = new URL(input);
     if (origin !== "https://api.github.com" || username || password || hash)
       refuse(`address ${input}`);
-    if (!input.startsWith(`https://api.github.com/repos/${repo}/`)) refuse(`repository ${input}`);
+    const base = `https://api.github.com/repos/${repo}`;
+    if (input !== base && !input.startsWith(`${base}/`)) refuse(`repository ${input}`);
     if (init.method !== "GET") refuse(`method ${init.method}`);
     if (init.body !== undefined) refuse("a body");
     if (init.redirect !== "error") refuse(`redirect ${init.redirect}`);
     if (init.credentials !== "omit") refuse(`credentials ${init.credentials}`);
     if (init.cache !== "no-store") refuse(`cache ${init.cache}`);
     const sent = JSON.stringify([...new Headers(init.headers)]);
-    if (sent !== JSON.stringify(Object.entries(headers))) refuse(`headers ${sent}`);
+    if (sent !== JSON.stringify(Object.entries(headers(key)))) refuse(`headers ${sent}`);
     if (!init.signal) return refuse("no time limit");
     hub.together = Math.max(hub.together, ++flying);
     try {

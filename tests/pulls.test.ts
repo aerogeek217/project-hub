@@ -13,8 +13,7 @@ import {
   type SavedPulls,
   savedPull,
 } from "../packages/contracts/pulls";
-import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { recordRemote } from "../packages/core/discovery";
+import { agentGuide, tools } from "../packages/core/guide";
 import {
   checkLine,
   checkVerdict,
@@ -30,10 +29,12 @@ import {
   readPull,
 } from "../packages/core/pulls";
 import { agentMayClose } from "../packages/core/requests";
-import { applyWork, workspace } from "../packages/core/work";
+import { issueStandard } from "../packages/core/standard";
+import { workspace } from "../packages/core/work";
 import { metadata } from "../packages/platform/github";
 import { type PullsOptions, readPulls } from "../packages/platform/pulls";
 import { apiPull, fakeGitHub, run, shaOf } from "./fixtures/github";
+import { asBuilder, asCoordinator, bench, hour, link, minute, noon, repo } from "./fixtures/pulls";
 
 /* B67: synthetic projects and a fake GitHub. Nothing here reaches the network: a call to the real
    fetch fails its test. */
@@ -42,71 +43,6 @@ beforeEach(() => {
     throw Error("A test reached for the network");
   });
 });
-
-const noon = Date.parse("2026-12-21T12:00:00Z");
-const minute = 60_000;
-const hour = 60 * minute;
-const repo = "demo/sample";
-type As = { client: string; agent?: string };
-const owner: As = { client: "owner" };
-const asBuilder: As = { client: "g/one", agent: "Builder" };
-const asCoordinator: As = { client: "c/one", agent: "Coordinator" };
-const issue = (title: string, more: object = {}) =>
-  ({ type: "create", fields: { kind: "Issue", title, ...more } }) as WorkInput;
-
-/** A project with key PS, linked to demo/sample, on a clock the test moves. */
-function bench(link: string | null = repo) {
-  const fields = { title: "Presets", key: "PS" };
-  const start = project.parse({
-    ...fields,
-    id: crypto.randomUUID(),
-    revision: 1,
-    history: [
-      {
-        before: null,
-        after: fields,
-        revision: 1,
-        actor: "Owner",
-        at: new Date(noon).toISOString(),
-      },
-    ],
-  });
-  const state = { p: start, now: noon };
-  const relink = (name: string | null) => {
-    const at = new Date(state.now).toISOString();
-    const remote = name ? { repo: name, branch: "main", stars: 0, issues: 0, at } : null;
-    state.p = recordRemote(state.p, state.p.revision, remote, at);
-  };
-  if (link) relink(link);
-  const act = (action: WorkInput, as: As = owner) => {
-    const cmd = workCommand.parse({
-      projectId: state.p.id,
-      requestId: crypto.randomUUID(),
-      expectedRevision: state.p.revision,
-      action,
-    });
-    state.p = applyWork(state.p, cmd, as.client, new Date(state.now), as.agent);
-    return cmd.requestId;
-  };
-  /** Files an issue and gives its ID. Its key is PS and its place in line. */
-  const file = (title = "Find items", more: object = {}, as: As = owner) => {
-    const before = new Set(workspace(state.p).items.keys());
-    act(issue(title, more), as);
-    return [...workspace(state.p).items.keys()].find((id) => !before.has(id)) as string;
-  };
-  const claim = (id: string, as: As = asBuilder) =>
-    act({ type: "claim", id, worker: { kind: "Agent", name: as.agent ?? "" } }, as);
-  /** An agent claims the item and sends it to review with this evidence. */
-  const deliver = (id: string, evidence: string, more: object = {}, as: As = asBuilder) => {
-    claim(id, as);
-    act(
-      { type: "review", id, note: "Done", release: true, verify: { evidence }, ...more } as never,
-      as,
-    );
-  };
-  return { state, act, file, claim, deliver, relink };
-}
-const link = (number: number, name = repo) => `https://github.com/${name}/pull/${number}`;
 
 /** A bench with a fake GitHub, and a read that keeps what the last one gave. */
 function reading(name = repo) {
@@ -747,7 +683,9 @@ test("a read asks for the list, then a linked one it leaves out, then their chec
   expect(
     pullsFile.parse({
       version: 1,
-      projects: { [state.p.id]: { repo, allowedAt: noon, saved: got.saved } },
+      projects: {
+        [state.p.id]: { repo, link: 2, linkedAt: noon, allowedAt: noon, saved: got.saved },
+      },
     }),
   ).toBeTruthy();
 });
@@ -1240,7 +1178,7 @@ test("a read changes nothing in the project, and no result lets an agent close w
   // Nothing that writes, decides or answers agents reads this evidence.
   const from = (folder: string) =>
     readdirSync(folder, { recursive: true, encoding: "utf8" })
-      .filter((name) => name.endsWith(".ts") && !name.endsWith("pulls.ts"))
+      .filter((name) => name.endsWith(".ts") && !/(?:pulls|githubKey)\.ts$/.test(name))
       .map((name) => `${folder}/${name}`);
   const readers = ["packages/core", "packages/sqlite", "apps/service"]
     .flatMap(from)
@@ -1323,4 +1261,18 @@ test.fails.each([
 });
 test.fails("the fake fails a test that leaves an answer open", async () => {
   await ask(one, {});
+});
+
+test("agents are told to name a pull request the way Hub finds it", () => {
+  const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
+  for (const [name, text] of Object.entries({ tools, issueStandard, skill })) {
+    const said = text.match(/[^.]*pull request[^.]*\./gi) ?? [];
+    expect(said, name).toHaveLength(1);
+    expect(said[0], name).toMatch(/key in its title and its full address in `?evidence`?/);
+  }
+  // The key, never the UUID, wherever the owner reads it.
+  for (const text of [agentGuide, issueStandard, skill]) {
+    expect(text).toMatch(/key[^.]*in branch names|Use them in branch names, commits/);
+    expect(text).not.toMatch(/UUID in|\bPRs?\b/);
+  }
 });

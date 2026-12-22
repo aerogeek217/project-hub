@@ -17,11 +17,13 @@ import type { WorkInput } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { type AgentReviewRow, agentReviews } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
+import { pictureCount } from "../../packages/core/images";
 import { quoted, requests } from "../../packages/core/requests";
 import { localDay } from "../../packages/core/work";
 import { focusPlace, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
+import { OwnerOpened } from "./Pulls";
 import { AgentReviewPane, DecidePane, EndedPane, VerifyPane } from "./Requests";
 import { Parts } from "./Said";
 import { Config } from "./Settings";
@@ -122,6 +124,8 @@ const tabOf: Record<Row["kind"], InboxTab> = {
 /** A row that is a request with an ID of its own, answered in its pane (B60). */
 const typed = (row: Row | undefined) =>
   row?.kind === "decide" || row?.kind === "verify" ? row : undefined;
+/** Keys that scroll the page. */
+const scrollKeys = new Set([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"]);
 /** One column, where the pane is below the list. */
 const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const kindLabel: Record<Row["kind"], string> = {
@@ -208,6 +212,14 @@ export function Inbox({
   /** Focus is on this page, and the selected row's place in the list, for when either goes. */
   const within = useRef(false);
   const place = useRef(0);
+  /**
+   * The row the owner brought up, by opening the page or a tab, picking it or
+   * settling the one before. An agent can put another in the pane, and Hub then
+   * asks GitHub nothing about it (B67).
+   */
+  const [mine, setMine] = useState(id);
+  const turned = useRef(true);
+  const settling = useRef<string>(undefined);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
@@ -266,6 +278,49 @@ export function Inbox({
   useEffect(() => {
     if (selected && here && here !== selected) select(here);
   }, [selected, here]);
+  // With nothing picked the first row shows, and a write could put another there. Once the owner
+  // is on what shows, by focus, a click or scrolling, it is picked, and stays.
+  useEffect(() => {
+    if (selected || !here) return;
+    const hold = () => select(here);
+    const inPane = (e: Event) => {
+      if (detail.current?.contains(e.target as Node)) hold();
+    };
+    const byKey = (e: KeyboardEvent) => {
+      const typing = (e.target as Element).closest?.("input,textarea,select,button,dialog");
+      if (scrollKeys.has(e.key) && !typing) hold();
+    };
+    const listen = [
+      ["focusin", inPane],
+      ["pointerdown", inPane],
+      ["wheel", hold],
+      ["touchmove", hold],
+      ["keydown", byKey],
+    ] as [string, EventListener][];
+    for (const [type, act] of listen) window.addEventListener(type, act, { passive: true });
+    return () => {
+      for (const [type, act] of listen) window.removeEventListener(type, act);
+    };
+  }, [selected, here]);
+  // What comes up because of the owner is theirs. What was up before says whether it was, also
+  // while its pane still says that it ended, until the reply to the owner's answer is here.
+  const up = useRef<{ row?: string | undefined; request?: string | undefined }>({});
+  useEffect(() => {
+    const before = up.current;
+    const request = current && "request" in current ? current.request?.id : ended?.request.id;
+    up.current = { row: here, request };
+    const settled =
+      (!!before.row && settling.current === before.row) ||
+      (!!before.request && answers.savedHere(before.request));
+    if (turned.current || (before.row !== here && settled)) setMine(here);
+    // Pushed aside by an agent's write, and back by another: that is not opening it again.
+    else if (before.row !== here && mine !== here) setMine(undefined);
+    turned.current = false;
+  });
+  // Approving, denying or snoozing it came to nothing, so whatever takes its place is not theirs.
+  useEffect(() => {
+    if (!busy && rows.some((r) => r.id === settling.current)) settling.current = undefined;
+  });
   // A row or a button that goes takes focus with it, without a blur: put it where the owner is.
   useEffect(() => {
     if (!within.current) return;
@@ -283,6 +338,7 @@ export function Inbox({
         detail.current?.querySelector("h2")?.setAttribute("data-initial-focus", "");
     } else if (id) {
       select(id);
+      setMine(id);
       setTurn((n) => n + 1);
     }
   }, [id, again]);
@@ -334,6 +390,7 @@ export function Inbox({
   }
   async function approve(row: Row) {
     if (busy) return;
+    settling.current = row.id;
     if (row.kind === "drop") await handleNote(row, true);
     else if (row.kind === "approval") {
       setBusy(true);
@@ -352,6 +409,7 @@ export function Inbox({
   }
   function startDeny(row: Row) {
     if (row.kind === "drop") {
+      settling.current = row.id;
       void handleNote(row, false);
       return;
     }
@@ -361,6 +419,7 @@ export function Inbox({
   }
   async function deny(row: Row) {
     if (busy) return;
+    settling.current = row.id;
     if (row.kind === "approval") {
       setBusy(true);
       const result = await inbox.send({
@@ -385,6 +444,7 @@ export function Inbox({
   }
   async function snooze(row: Row) {
     if (row.kind !== "revisit" || busy) return;
+    settling.current = row.id;
     const p = row.project;
     const today = localDay(new Date());
     const from =
@@ -435,6 +495,7 @@ export function Inbox({
               onClick={() => {
                 if (ended) select(undefined);
                 place.current = 0;
+                turned.current = t.id !== shown || !!ended;
                 choose(t.id);
               }}
             >
@@ -498,13 +559,22 @@ export function Inbox({
                     data-initial-focus={(row.id === id && !narrow()) || undefined}
                     aria-current={current?.id === row.id ? "true" : undefined}
                     onClick={() => {
-                      flushSync(() => select(row.id));
+                      flushSync(() => {
+                        select(row.id);
+                        setMine(row.id);
+                      });
                       if (narrow()) toPane();
                     }}
-                    onFocus={() => select(row.id)}
+                    onFocus={() => {
+                      select(row.id);
+                      // Focus on the row that shows already can be Hub's, or the window's when it
+                      // comes back to the front. A click or a key on it says that the owner is there.
+                      if (row.id !== here) setMine(row.id);
+                    }}
                     onKeyDown={(event) => {
                       if (event.ctrlKey || event.metaKey || event.altKey) return;
                       const k = event.key;
+                      if (k === "Enter" || k === "a" || k === "d") setMine(row.id);
                       if (k === "j" || k === "ArrowDown") move(event.currentTarget, 1);
                       else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
                       else if (k === "a") typed(row) ? reach("answer") : void approve(row);
@@ -544,6 +614,9 @@ export function Inbox({
                               : row.kind === "drop"
                                 ? "Author unverified"
                                 : row.requester,
+                            row.kind === "approval" || row.kind === "drop"
+                              ? null
+                              : pictureCount(row.request),
                           ]}
                         />
                       </small>
@@ -575,22 +648,28 @@ export function Inbox({
           )}
           {current?.kind === "agents" && (
             <aside className="inbox-detail" aria-label="Details" ref={detail}>
-              <AgentReviewPane
-                key={current.id}
-                row={current}
-                when={waited(current.since)}
-                open={() => openRow(current)}
-              />
+              <OwnerOpened.Provider value={mine === here}>
+                <AgentReviewPane
+                  key={current.id}
+                  row={current}
+                  when={waited(current.since)}
+                  now={now}
+                  open={() => openRow(current)}
+                />
+              </OwnerOpened.Provider>
             </aside>
           )}
           {asked && (
             <aside className="inbox-detail" aria-label="Details" ref={detail}>
-              <RequestPane
-                key={asked.id}
-                row={asked}
-                when={waited(asked.since)}
-                open={() => openRow(asked)}
-              />
+              <OwnerOpened.Provider value={mine === here}>
+                <RequestPane
+                  key={asked.id}
+                  row={asked}
+                  when={waited(asked.since)}
+                  now={now}
+                  open={() => openRow(asked)}
+                />
+              </OwnerOpened.Provider>
             </aside>
           )}
           {current && !asked && current.kind !== "agents" && (
@@ -786,9 +865,17 @@ export function Inbox({
 }
 
 /** The pane of a question or a check. */
-function RequestPane({ row, when, open }: { row: OwnerRow; when: string; open: () => void }) {
+function RequestPane({
+  row,
+  ...pane
+}: {
+  row: OwnerRow;
+  when: string;
+  now: number;
+  open: () => void;
+}) {
   const { project, item, request } = row;
   if (!item || !request) return null;
   const Pane = row.kind === "decide" ? DecidePane : VerifyPane;
-  return <Pane project={project} request={request} item={item} when={when} open={open} />;
+  return <Pane project={project} request={request} item={item} {...pane} />;
 }

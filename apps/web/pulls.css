@@ -1,0 +1,48 @@
+/* Pull requests beside work (B67): two quiet lines each, and only a check that did not pass stands out. */
+.pulls,.req .pulls,.work .pulls,.project-overview .pulls{display:grid;justify-items:start;gap:8px;min-width:0;margin:0;padding:0;font-size:13.5px;outline:none}
+.inspector .pulls{margin:14px 0}
+.pulls :is(p,ul,li,dl,dd){margin:0;padding:0;min-width:0;white-space:normal;line-height:1.6}
+.pulls ul{list-style:none;display:grid;gap:10px;width:100%}
+.pull-state{color:#22332f}
+.pull-checks svg{vertical-align:-2.5px}
+.pull-checks[data-verdict=passed]{color:#14674e;font-weight:600}
+.pull-checks[data-verdict=failed]{color:#8a2f1d;background:#fbeeea;border-radius:6px;padding:1px 7px;font-weight:700}
+.pull-more,.pulls-line{font-size:12.5px;color:#53635e}
+.pulls .pulls-notice,.pull-settings .pulls-notice{padding:8px 12px;border-radius:8px;background:#f3f5f3;color:#22332f}
+.pulls .text-link{padding:3px 0;font-size:12.5px}
+.pulls [aria-disabled=true],.pull-settings [aria-disabled=true]{opacity:.55;cursor:default}
+/* GitHub's names: each a box of one line, so neither its width nor tall marks reach what is beside it. */
+.pulls bdi{display:inline-block;max-width:100%;overflow:clip;text-overflow:ellipsis;white-space:nowrap;line-height:1.5;vertical-align:baseline}
+/* A name with Hub's own mark or word beside it, which stay on the same line. */
+.pull-said{display:inline-flex;align-items:baseline;max-width:100%;white-space:pre}
+.pull-said bdi{min-width:0}
+/* The whole title under More: as many lines as it needs, and nothing reaches out of them. */
+.pulls .pull-full bdi{display:block;white-space:normal;overflow-wrap:anywhere}
+.pull-name{background:#f1f4f2;border-radius:5px;padding:0 5px;color:#22332f}
+.pull-title{color:#22332f}
+.pulls dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin-top:4px;font-size:12.5px}
+.pulls dl[hidden]{display:none}
+.pulls dt{color:#63716d}
+.pulls code{font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;user-select:all}
+/* In a project's Git and GitHub: on or off, private repositories and the keys. */
+.pull-settings{margin-top:18px;padding:16px 0 0;border-top:1px solid #eef1ee}
+.pull-settings :is(h3,h4){margin:0;outline:none;color:#17221f}
+.pull-settings h4{font-size:13px}
+.pull-settings :is(p,li){line-height:1.55;white-space:normal}
+.pull-settings>p,.pull-setup>p{margin:8px 0}
+.pull-settings .actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.pull-settings .actions>button:not(.primary){padding:8px 12px;border-radius:8px;background:#e7f1ea}
+.pull-settings .actions>.primary{padding:9px 14px;font-size:13px;background:#155747;color:#fff}
+.pull-settings .actions>.primary:hover{background:#0e4538}
+.launches article .actions{margin-top:8px}
+.pull-setup{display:block;margin:14px 0;padding:14px 16px;border:1px solid #dce5e0;border-radius:10px;background:#fbfcfb}
+.launches .pull-setup{padding:14px 16px}
+.pull-setup label{margin:10px 0}
+.pull-setup ol{margin:8px 0;padding-left:20px}
+.pull-setup li{margin:6px 0}
+.pull-setup .req-copy{margin-top:6px}
+.pull-setup .pull-note{color:#53635e}
+.pull-keys{list-style:none;margin:6px 0 0;padding:0}
+.pull-keys li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.pull-keys .actions{margin:4px 0}
+@media(max-width:650px){.pull-setup,.launches .pull-setup{padding:12px}.pulls dl{grid-template-columns:minmax(0,1fr);gap:0}.pulls dd{margin-bottom:6px}}

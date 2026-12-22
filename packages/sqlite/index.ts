@@ -14,19 +14,23 @@ import { type Location, location, locationAction } from "../contracts/locations"
 import { type Operations, operations } from "../contracts/operations";
 import { planningCommand, planningEntry } from "../contracts/planning";
 import { defaults, preferences, upgradePreferences } from "../contracts/preferences";
+import type { Image } from "../contracts/requests";
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
 import { applyDiscussion } from "../core/discussions";
+import { keptOf } from "../core/images";
 import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
 import { preparePlan, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
-import { applyWork } from "../core/work";
+import { requests } from "../core/requests";
+import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
+import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 
 function transaction<T>(db: DatabaseSync, run: () => T) {
@@ -290,6 +294,21 @@ function threads(rows: Record<string, unknown>[]) {
 function sameDiscussion(payload: string) {
   const [client, cmd] = JSON.parse(payload) as [string, DiscussionCommand];
   return JSON.stringify([client.split("/")[0], { ...cmd, item: cmd.item?.fields }]);
+}
+/**
+ * A work command as it arrived, with the images Hub read for it added. Nobody
+ * sends an image's folder or digest, so a command that brings any is refused,
+ * whoever sent it, and so is `keep`, which comes only with its bytes (B61).
+ */
+function workOf(input: unknown, agent?: string, images?: readonly Image[]) {
+  const cmd = workCommand.parse(input);
+  const { action } = cmd;
+  if (action.type === "keep") throw new WorkError(agent === undefined ? "invalid" : "forbidden");
+  if ("images" in action && action.images)
+    throw refused("invalid", "Only Hub names images in a write, from the files it read.");
+  if (!images?.length) return cmd;
+  if (action.type !== "review" && action.type !== "ask") throw new WorkError("invalid");
+  return workCommand.parse({ ...cmd, action: { ...action, images } });
 }
 export async function openCatalog(path: string, platform: string = process.platform) {
   const db = new DatabaseSync(path);
@@ -640,9 +659,18 @@ export async function openCatalog(path: string, platform: string = process.platf
         });
       },
       ledger: budget(db),
-      /** `check` refuses a new request by throwing; a replayed one skips it (B59). */
-      work(input: unknown, client: string, agent?: string, check?: (p: Project) => void) {
-        const cmd = workCommand.parse(input);
+      /**
+       * `check` refuses a new request by throwing; a replayed one skips it (B59).
+       * `images` are those Hub read for this write. A command can't bring its own (B61).
+       */
+      work(
+        input: unknown,
+        client: string,
+        agent?: string,
+        check?: (p: Project) => void,
+        images?: readonly Image[],
+      ) {
+        const cmd = workOf(input, agent, images);
         const payload = JSON.stringify([client, cmd]);
         return transaction(db, () => {
           const previous = replay(cmd.requestId, payload, sameWork);
@@ -1012,6 +1040,43 @@ export async function openCatalog(path: string, platform: string = process.platf
           return { id, event, agent, at };
         });
       },
+      /**
+       * Keeps an image a request names, for the owner: its entry and its bytes in
+       * one write (B61). A retry returns the first result and looks at no bytes.
+       * Keeping the same bytes again adds no entry, and mends their file if it is
+       * missing or damaged. The file goes in before the entry is committed, so a
+       * write that fails after that leaves a whole file no entry names, which
+       * backups carry without harm.
+       */
+      keep(input: unknown, bytes: Uint8Array) {
+        const cmd = workCommand.parse(input);
+        const { action } = cmd;
+        if (action.type !== "keep") throw new WorkError("invalid");
+        const client = "desktop-owner";
+        const payload = JSON.stringify([client, cmd]);
+        return transaction(db, () => {
+          const previous = replay(cmd.requestId, payload, sameWork);
+          if (previous) return previous;
+          const current = get(cmd.projectId);
+          if (!current) throw new Conflict("unknown");
+          const { request, artifact, type } = action.kept;
+          const already = keptOf(current, request, action.kept);
+          if (
+            already?.artifact === artifact &&
+            already.type === type &&
+            requests(current).get(request)?.on === action.id
+          ) {
+            writeKept(path, already, bytes);
+            return current;
+          }
+          const next = applyWork(current, cmd, client, new Date());
+          persist(db, next, cmd.requestId, payload, current.revision);
+          writeKept(path, action.kept, bytes);
+          return next;
+        });
+      },
+      /** A kept image by its digest, from the entry `keptOf` finds, or null when its file is missing or damaged (B61). */
+      kept: (key: string) => readKept(path, key),
       recordLaunch(id: string, revision: number, input: unknown) {
         return transaction(db, () => {
           const current = get(id);

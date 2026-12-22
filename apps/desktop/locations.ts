@@ -8,6 +8,7 @@ import {
 } from "../../packages/contracts/locations";
 import { Conflict } from "../../packages/core";
 import { previousLocation, propose, sameDirectory } from "../../packages/core/locations";
+import { titled } from "../../packages/core/pulls";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 
 type Store = {
@@ -52,7 +53,7 @@ export async function manageLocation(
     const delta = propose(current, action, candidate);
     const verb = { attach: "Attach", relink: "Relink", detach: "Detach" }[action.action];
     const name = (previous ?? candidate)?.kind === "git" ? "Git repository" : "folder";
-    if (!(await prompts.confirm(`${verb} ${name} for “${current.title}”?`, describe(delta))))
+    if (!(await prompts.confirm(`${verb} ${name} for ${titled(current.title)}?`, describe(delta))))
       return { ok: false, reason: "cancelled" };
     if (candidate) {
       const state = await checkLocation(candidate);

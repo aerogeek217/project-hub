@@ -110,6 +110,21 @@ Local status also shows the configured remote and tracked branch for ordinary Gi
 
 To save public GitHub statistics, enter owner/name, choose **Link GitHub** and confirm the exact request. **Refresh GitHub** makes another request only after confirmation. Failures preserve the previous dated cache. **Unlink GitHub** clears the current link and retains history. The browser simulates these operations offline.
 
+### See pull requests and their checks
+
+The desktop app can show an agent's pull request beside the work, with whether its checks passed. It only reads, and never changes anything on GitHub.
+
+1. In the project's **Details**, expand **Git and GitHub** and link the repository.
+2. Under **Pull requests**, choose **Show pull requests from GitHub** and allow it. Hub asks once for each project.
+
+From then on Hub looks when you open a check or an issue, or press **Refresh**. **Turn off** stops it and deletes what was read.
+
+A **private repository** needs a key that can only read. In the same place, choose **Use a private repository…**, enter it as owner/name or paste its address, and follow the steps on the screen. You copy an address into your browser, make the key on GitHub, copy it and choose **Save key from clipboard**. Then link the repository and turn it on. A key covers your own repositories, or those of an organization you are in, but not one you were only invited to. This needs Windows, or a Mac with its Keychain available.
+
+The key lasts 90 days. When it is about to end, or GitHub refuses it, the check says so, and a button there takes you to the same steps. Removing a key from Hub does not delete it on GitHub, so delete it there too.
+
+If Hub says it couldn't delete something yet, another program is using the file. It is off already. If you close Hub before it finishes, turn it off or remove the key again next time.
+
 ## Optional AI for housekeeping
 
 Paid housekeeping starts off. On desktop, open **Settings → AI providers** to enable it. Choose OpenAI or Anthropic Claude as the default, enter model IDs and verify input and output prices per million tokens with the provider. Set daily attempts and estimated US cents. Zero prevents generation. Permit categories, organization tags and cover previews independently. Choose **Save provider settings** and confirm the limits. Disabling AI stops provider requests and keeps stored keys available for later removal.
@@ -149,6 +164,8 @@ When an agent asks for something that needs your confirmation, such as moving a 
 **Decide** is a question from an agent. Pick an option, or write your own answer when there are none, and choose **Answer**. **Dismiss…** turns the question down, with a note if you like. When the agent can't go on without you, the work reads **Waiting on you · decision** until you answer. Your answer is saved as a decision in the project's Docs, and the agent sees it.
 
 **Verify** is work an agent has finished for you: what changed, how to test it, what you should see and where to get it. **Pass** closes it. **Pass with follow-ups…** also adds new items, one per line. **Fail…** asks what went wrong, sends the work back and files a bug under it. The next check lists the bugs from the last one, and says which of them stay open when you pass it.
+
+An agent can show you a change instead of describing it. Its pictures stand in the question or the check, each **Before** beside its **After**. Choose one to see it large, then press the left and right arrow keys to flip between the two in the same place. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then saved with the project and in every backup, and can't be removed later. After you answer you can still find them in the item's panel, under **Pictures**.
 
 You have five seconds to choose **Undo**, on any page, and nothing is saved before that. If you close Hub in that time, it saves your answer first. If an answer can't be saved, Hub says why and keeps it. Choose **Try again** to send the same answer, or change it and answer again. If you had an item, project or document open for editing when an answer was saved, Hub asks you to reload it before it saves your edit, so copy what you typed first.
 

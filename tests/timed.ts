@@ -63,6 +63,7 @@ export async function bench(path = ":memory:") {
         operation,
         payload: { ...(reads ? {} : { expectedRevision: get(projectId).revision }), ...payload },
       },
+      undefined,
       reach,
     ) as Reply;
   };

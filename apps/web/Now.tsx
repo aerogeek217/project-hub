@@ -375,7 +375,12 @@ function Needs({
                   {/* A revisit's title is its project already. */}
                   <small>
                     <Parts
-                      parts={[row.kind === "revisit" ? null : row.project, row.key, row.who]}
+                      parts={[
+                        row.kind === "revisit" ? null : row.project,
+                        row.key,
+                        row.who,
+                        row.pictures,
+                      ]}
                     />
                   </small>
                   <span className="now-line">

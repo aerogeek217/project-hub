@@ -30,8 +30,9 @@ const endingWords = {
   moved: "the work left Review",
 } as const;
 /**
- * One request in plain words: its kind, the item it is on, who raised it, and
- * whether it is open or how it was settled (B60). Agent text stays quoted.
+ * One request in plain words: its kind, the item it is on, who raised it, the
+ * images it names (B61), and whether it is open or how it was settled (B60).
+ * Agent text stays quoted.
  */
 function requestLine(r: Request, key: (id: string) => string) {
   const d = r.raise.decide;
@@ -40,6 +41,8 @@ function requestLine(r: Request, key: (id: string) => string) {
     `raised by ${author(r.by)} at v${r.revision}${r.from ? " on approving a Review" : ""}`,
   ];
   if (d) parts.push(`asks ${JSON.stringify(d.question)}`);
+  const images = r.raise.images?.map((i) => JSON.stringify(i.name));
+  if (images?.length) parts.push(`images ${images.join(", ")}`);
   const s = r.resolution;
   if (!s) return [...parts, "open"].join(" · ");
   let settled = `${outcomeWords[s.outcome]} by ${author(s.by)} at v${s.revision}`;
@@ -59,11 +62,19 @@ function requestLines(p: Project) {
   const keys = itemKeys(p);
   const key = (id: string) => keys.get(id) ?? id.slice(0, 8);
   // A reviewer's name may hold a line break: indent every line as literal Markdown.
-  return [...requests(p).values()].flatMap((r) =>
+  const asked = [...requests(p).values()].flatMap((r) =>
     requestLine(r, key)
       .split(/\r\n?|\n/)
       .map((line) => `    ${line}`),
   );
+  // What the owner kept (B61): named, not held, as with covers. A backup holds the file.
+  const kept = p.history.flatMap((entry) => {
+    const { work } = entry;
+    if (!work || !("item" in work) || !work.kept) return [];
+    const { name, type, artifact } = work.kept;
+    return `    kept image · ${JSON.stringify(name)} on ${key(work.item.id)} · kept by ${author(entry)} at v${entry.revision} · ${type} · ${artifact}`;
+  });
+  return [...asked, ...kept];
 }
 
 /** One discussion in plain words, every line indented as literal Markdown (PH-12). */

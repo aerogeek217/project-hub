@@ -21,6 +21,7 @@ import { copyText } from "./copy";
 import { ItemDiscussions } from "./Discussions";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
+import { Pulls } from "./Pulls";
 import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
 import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
@@ -174,6 +175,7 @@ export function Inspector({
       )}
       <ItemSession project={project} item={item} now={now} keys={keys} />
       <ItemRequests project={project} item={item} now={now} />
+      <Pulls project={project} items={[id]} now={now} />
       {item.description && <Markdown text={item.description} />}
       {openDiscussion && <ItemDiscussions project={project} item={id} open={openDiscussion} />}
       <div className="pair">

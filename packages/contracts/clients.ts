@@ -22,6 +22,20 @@ export const noticeName = z
   .regex(
     /^(?:question|decision|mention|answer|reply|outcome|reopened|message|shared)@[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
   );
+/**
+ * Pictures an agent names, by file name in the folder `images` gives, with a side
+ * and a label (B61). Loose on purpose: core says what is wrong with a name or a
+ * label, instead of a bare `invalid`. No folder and no digest: Hub supplies both.
+ */
+const images = z
+  .strictObject({
+    name: z.string().max(4000),
+    side: z.enum(["before", "after"]).optional(),
+    pair: z.string().max(4000).optional(),
+  })
+  .array()
+  .max(requestLimits.images)
+  .optional();
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
   standard: z.strictObject({}),
@@ -73,7 +87,7 @@ export const operations = {
    * commit or digest delivered, which retests of this issue are tied to (B74).
    * On the owner's work the review opens a check: `test`, `expected` and
    * `build` tell the owner how to check it, and `concerns` send it to the
-   * owner whoever reviews (B60).
+   * owner whoever reviews (B60). `images` show it (B61).
    */
   review: z.strictObject({
     ...write,
@@ -87,6 +101,7 @@ export const operations = {
     expected: prose(textLimits.expected).optional(),
     build: line(textLimits.build).optional(),
     concerns: concernList.optional(),
+    images,
   }),
   handoff: z.strictObject({
     ...write,
@@ -116,6 +131,7 @@ export const operations = {
       .optional(),
     default: prose(textLimits.fallback),
     blocks: z.boolean().optional(),
+    images,
   }),
   /**
    * A project's requests, open ones first, or with `id` one request in full,
@@ -189,8 +205,14 @@ export const operations = {
       z.strictObject({ type: z.literal("watch"), how: watching.nullable() }),
     ]),
   }),
+  /**
+   * The folder to save pictures in for the owner, with the limits (B61). It needs
+   * write access, since the path holds the owner's user name. It may make the
+   * folder, and changes nothing in the catalog.
+   */
+  images: z.strictObject({}),
 };
-/** Operations that change nothing; they stay answered while agents are paused. */
+/** Operations that change nothing in the catalog; they stay answered while agents are paused. */
 export const reads = new Set<string>([
   "list",
   "standard",
@@ -200,6 +222,7 @@ export const reads = new Set<string>([
   "feed",
   "closing",
   "discussions",
+  "images",
 ]);
 export const envelope = z.strictObject({
   schemaVersion: z.literal(1),

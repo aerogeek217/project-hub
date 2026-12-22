@@ -32,6 +32,10 @@ import {
   keyOf,
   namesImages,
   type Owner,
+  type PictureSource,
+  type Pictures,
+  picturesFor,
+  type Reach,
   refusalWords,
   whyNot,
 } from "../../packages/core/clients";
@@ -206,6 +210,8 @@ export class Sessions {
     private now = Date.now,
     private cleanup?: (id: string) => void,
     readonly gate = new Gate(now),
+    /** Finds the pictures agents name (B61). Without one, images are refused. */
+    private pictures?: PictureSource,
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -346,21 +352,31 @@ export class Sessions {
           return fail("invalid");
         if (this.paused && !reads.has(operation)) return fail("paused");
         project(projectId);
-        const reply = dispatch(
-          this.db,
-          {
-            client: holder,
-            projectId,
-            write: info.scope?.write ?? true,
-            name: info.name,
-            full: !info.scope,
-          },
-          { ...request, payload: args },
-          (name, id, discussions) => this.reaches(name, id, discussions),
-        );
-        if (!reply.ok) fail(field(reply, "reason"));
-        else if (!reads.has(operation)) this.changes++;
-        return reply;
+        const grant = {
+          client: holder,
+          projectId,
+          write: info.scope?.write ?? true,
+          name: info.name,
+          full: !info.scope,
+        };
+        const issued = { ...request, payload: args };
+        const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
+        const send = (found?: Pictures) => {
+          const reply = dispatch(this.db, grant, issued, found, reach);
+          if (!reply.ok) fail(field(reply, "reason"));
+          else if (!reads.has(operation)) this.changes++;
+          return reply;
+        };
+        const wanted = this.pictures && picturesFor(this.db, grant, issued);
+        if (!this.pictures || !wanted) return send();
+        // Hub waits for its turn and reads the disk first, and the owner may revoke or pause the
+        // agent meanwhile. The desk asks for the grant when the turn comes and before it gives a
+        // path, and both are asked again here before anything is written (B61).
+        if (wanted === "folder") return send(await this.pictures.place(projectId, authorize));
+        return await this.pictures.naming(wanted, authorize, (found) => {
+          authorize();
+          return this.paused ? fail("paused") : send(found);
+        });
       }
       if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
       if (operation === "projects") {
@@ -414,9 +430,9 @@ export class Sessions {
       if (operation !== "desktop") return fail("forbidden", { why: refusalWords.fullAccess });
       const { method, input: value, jpeg } = tools.desktop.parse(payload);
       if (jpeg !== undefined && method !== "save") return fail("invalid");
-      // Request images wait for B61 here too (B60).
+      // Images go through review and decide, where Hub reads and checks them (B61).
       if (method === "work" && namesImages(value))
-        return fail("invalid", { why: refusalWords.images });
+        return fail("invalid", { why: refusalWords.imagesInWork });
       const data = inputs[method].parse(value);
       const action = field(data, "action");
       const verb =
