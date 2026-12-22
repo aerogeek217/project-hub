@@ -24,7 +24,7 @@ Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`.
 
 **Where it is kept.** Two tables of their own: what was given to whom, and who follows or mutes what. Acknowledgements go into the table of ADR 0056, with the discussion in place of the item.
 
-**Migration.** Schema 31 adds the two tables and converts nothing. What was written before counts as not yet given out. A backup is taken first. To roll back, restore it with the matching build: what was given out, followed and acknowledged since is forgotten, and those rows come again. Tools level 15.
+**Migration.** Schema 32 adds the two tables and converts nothing. What was written before counts as not yet given out. A backup is taken first. To roll back, restore it with the matching build: what was given out, followed and acknowledged since is forgotten, and those rows come again. Tools level 16.
 
 **Consequences.**
 

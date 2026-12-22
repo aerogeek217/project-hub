@@ -522,7 +522,7 @@ test("the feed shows only what a grant can already read (PH-7)", async () => {
   store.close();
 });
 
-test("a v26 catalog upgrades after a backup, and acknowledgements are kept (PH-7)", async () => {
+test("a v27 catalog upgrades after a backup, and acknowledgements are kept (PH-7)", async () => {
   const dir = folder();
   const path = join(dir, "catalog.sqlite");
   const version = (file: string) => {
@@ -541,7 +541,7 @@ test("a v26 catalog upgrades after a backup, and acknowledgements are kept (PH-7
     const before = a.get(p);
     a.store.close();
     const old = new DatabaseSync(path);
-    old.exec("DROP TABLE acknowledgement; PRAGMA user_version=26");
+    old.exec("DROP TABLE acknowledgement; PRAGMA user_version=27");
     old.close();
     const b = await bench(path);
     expect(b.get(p)).toEqual(before);
@@ -549,11 +549,11 @@ test("a v26 catalog upgrades after a backup, and acknowledgements are kept (PH-7
     expect(b.feed(p, { waiting: true }).events).toMatchObject([{ event }]);
     b.ask(p, "acknowledge", { id, event });
     b.store.close();
-    expect(version(path)).toBe(32);
+    expect(version(path)).toBe(33);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
-    expect(version(join(dir, "back", "catalog.sqlite"))).toBe(26);
+    expect(version(join(dir, "back", "catalog.sqlite"))).toBe(27);
 
     const saved = await saveBackup(path);
     restoreBackup(saved, join(dir, "restored"));

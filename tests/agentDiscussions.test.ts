@@ -475,7 +475,7 @@ test("reading and posting are separate rights, within one project (PH-13)", asyn
   b.store.close();
 });
 
-test("schema 30 numbers the entries that are there in the order they were stored (PH-13)", async () => {
+test("schema 31 numbers the entries that are there in the order they were stored (PH-13)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-place-"));
   const path = join(dir, "catalog.sqlite");
   try {
@@ -488,10 +488,10 @@ test("schema 30 numbers the entries that are there in the order they were stored
       return t.reply("Systems/a", id, `N${i}`).message.id;
     });
     b.store.close();
-    // As schema 29 left it.
+    // As schema 30 left it.
     const db = new DatabaseSync(path);
     db.exec(
-      "DROP INDEX discussion_place; ALTER TABLE discussion DROP COLUMN place; PRAGMA user_version=29",
+      "DROP INDEX discussion_place; ALTER TABLE discussion DROP COLUMN place; PRAGMA user_version=30",
     );
     db.close();
     b = await bench(path);

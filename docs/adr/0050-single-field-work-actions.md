@@ -25,7 +25,7 @@ An agent can read every field from the project's history, but has to send them a
 - **Finishing is not narrowing.** The holder can still move its item to Done or back to To do, which ends the reservation as before.
 - **A refusal changes nothing.** The old list and the reservation stay as they were.
 
-**Migration.** Schema 24, with no table change. It was built as schema 23 and moved when B60 merged first with that number: two builds with one number and different events cannot read each other's projects, and neither takes a backup. The two events are new, so the bump makes an older build refuse the catalog. Upgrade backs up the catalog first. To roll back, restore that snapshot with the matching binary. The tools level stays at 4: both actions go through the `work` method, which a connector passes on unread.
+**Migration.** Schema 25, with no table change. It was built as schema 23 and moved when B60 merged first with that number, and again when B62 took 24: two builds with one number and different events cannot read each other's projects, and neither takes a backup. The two events are new, so the bump makes an older build refuse the catalog. Upgrade backs up the catalog first. To roll back, restore that snapshot with the matching binary. The tools level stays at 4: both actions go through the `work` method, which a connector passes on unread.
 
 **Consequences.**
 

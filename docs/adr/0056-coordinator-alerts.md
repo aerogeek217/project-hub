@@ -21,7 +21,7 @@ Accepted for B81 (PH-8). Agents read alerts in `feed` and acknowledge them. The 
 
 **Where acknowledgements of alerts are stored.** In a table beside the one of ADR 0053, because an alert has no revision of its own.
 
-**Migration.** Schema 29 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: alerts acknowledged since are shown again. Tools level 12.
+**Migration.** Schema 30 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: alerts acknowledged since are shown again. Tools level 13.
 
 **Consequences.**
 

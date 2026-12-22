@@ -30,7 +30,7 @@ Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes
 
 **Not built here.** ADR 0058 opens discussions to agents (PH-13). ADR 0060 shares one between projects (PH-14), and ADR 0059 brings them to the feed and to Now (PH-15). The palette does not search discussions, and the context folder does not include them.
 
-**Migration.** Schema 26 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: discussions made since are lost with it, and so are follow-up items. An older build refuses a schema 26 catalog.
+**Migration.** Schema 27 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: discussions made since are lost with it, and so are follow-up items. An older build refuses a schema 27 catalog.
 
 **Consequences.**
 

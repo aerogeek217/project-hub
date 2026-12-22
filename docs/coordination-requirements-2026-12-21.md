@@ -106,7 +106,7 @@ Added on 21 December 2026 after B72 to B74 were installed. Astra asked on AI-14 
 2. Only a check that has not started can be moved. A started or finished one keeps what its verdict tested, and a fresh check is a linked follow-up.
 3. `writes` sets what an item writes and nothing else.
 
-**As built** ([ADR 0050](adr/0050-single-field-work-actions.md)). Schema 24, moved from 23 when B60 merged first. Both are `work` actions for the owner and full access. A stale precondition answers `mismatch` and a started check `started`. `retest` also adds or removes a retest with `null`. Hub does not create the follow-up: the coordinator records it as a new retest issue. On Astra's review at revision 388, a check that ever left To do is not moved, also after it is shelved again. A live claim keeps what it protects: only the holder changes its list, and only by adding to it, while narrowing, clearing or releasing by `writes`, an edit or `unreserve` is `claimed` until the claim is released.
+**As built** ([ADR 0050](adr/0050-single-field-work-actions.md)). Schema 25, moved from 23 as B60 and B62 merged first. Both are `work` actions for the owner and full access. A stale precondition answers `mismatch` and a started check `started`. `retest` also adds or removes a retest with `null`. Hub does not create the follow-up: the coordinator records it as a new retest issue. On Astra's review at revision 388, a check that ever left To do is not moved, also after it is shelved again. A live claim keeps what it protects: only the holder changes its list, and only by adding to it, while narrowing, clearing or releasing by `writes`, an edit or `unreserve` is `claimed` until the claim is released.
 
 ## Compatibility and rollback
 

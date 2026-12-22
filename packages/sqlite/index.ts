@@ -317,17 +317,17 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 32)
+    if (typeof initial === "number" && initial >= 1 && initial < 33)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 32)
+    if (typeof initial !== "number" || initial < 13 || initial > 33)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
       if (typeof v === "number" && v < 15) db.exec(keyTable);
-      if (typeof v === "number" && v < 26) db.exec(discussionTable);
-      if (typeof v === "number" && v < 27) db.exec(acknowledgementTable);
-      if (typeof v === "number" && v < 29) db.exec(alertTable);
+      if (typeof v === "number" && v < 27) db.exec(discussionTable);
+      if (typeof v === "number" && v < 28) db.exec(acknowledgementTable);
+      if (typeof v === "number" && v < 30) db.exec(alertTable);
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
       else if (v === 13 && v === initial) {
         const prefs = upgradePreferences(
@@ -353,7 +353,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 29 &&
         v !== 30 &&
         v !== 31 &&
-        v !== 32
+        v !== 32 &&
+        v !== 33
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -384,28 +385,28 @@ export async function openCatalog(path: string, platform: string = process.platf
       // for the same reason.
       // 23: typed requests (B60), no table change. Requests ride on item events,
       // and one write may store several entries. Nothing is converted.
-      // Schema 24 adds the retest and writes events (B75). No table changes, for
+      // Schema 25 adds the retest and writes events (B75). No table changes, for
       // the same reason.
-      // Schema 25 adds the work session event (PH-2). No table changes, for the
+      // Schema 26 adds the work session event (PH-2). No table changes, for the
       // same reason.
-      // Schema 26 adds the discussion table (PH-12, ADR 0052). Nothing is converted.
-      // Schema 27 adds the acknowledgement table (PH-7, ADR 0053). Nothing is converted.
-      // Schema 28 adds assignments on items and their assign event (PH-3, ADR 0054).
+      // Schema 27 adds the discussion table (PH-12, ADR 0052). Nothing is converted.
+      // Schema 28 adds the acknowledgement table (PH-7, ADR 0053). Nothing is converted.
+      // Schema 29 adds assignments on items and their assign event (PH-3, ADR 0054).
       // No table changes: the bump keeps older binaries from rejecting those entries.
-      // Schema 29 adds the table of alerts dealt with (PH-8, ADR 0056). Nothing is converted.
-      // Schema 30 numbers discussion entries in the order they were stored, so an
+      // Schema 30 adds the table of alerts dealt with (PH-8, ADR 0056). Nothing is converted.
+      // Schema 31 numbers discussion entries in the order they were stored, so an
       // agent can read what is new (PH-13, ADR 0058).
       // SQLite has no ADD COLUMN IF NOT EXISTS, so look first, as the tables above do.
       const placed = db.prepare("SELECT 1 FROM pragma_table_info('discussion') WHERE name='place'");
-      if (typeof v === "number" && v < 30 && !placed.get()) db.exec(discussionPlaces);
-      // Schema 31 adds what was given to whom, and who follows or mutes what in
+      if (typeof v === "number" && v < 31 && !placed.get()) db.exec(discussionPlaces);
+      // Schema 32 adds what was given to whom, and who follows or mutes what in
       // discussions (PH-15, ADR 0059). Nothing is converted.
-      if (typeof v === "number" && v < 31) db.exec(readerTables);
-      // Schema 32 adds the entries that share a discussion with another project, and
+      if (typeof v === "number" && v < 32) db.exec(readerTables);
+      // Schema 33 adds the entries that share a discussion with another project, and
       // the project of an agent or item from there (PH-14, ADR 0060). Nothing is
       // converted. The index finds what is shared with a project.
-      if (typeof v === "number" && v < 32) db.exec(shareIndex);
-      if (v !== 32) db.exec("PRAGMA user_version=32");
+      if (typeof v === "number" && v < 33) db.exec(shareIndex);
+      if (v !== 33) db.exec("PRAGMA user_version=33");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {

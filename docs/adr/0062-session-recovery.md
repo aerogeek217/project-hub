@@ -37,7 +37,7 @@ Accepted for B87 (PH-6). Tests kill Hub and its agents in the middle of their wr
 
 So a night of work is reasonable when every item in it may stop halfway and wait until morning. It is not a way to be sure that something is finished by then.
 
-**Migration.** None. Tools level 17, because a reply changed. To roll back, run the earlier build on the same catalog. To roll back the work sessions as a whole, restore the backup that Hub took before it first opened the catalog with schema 25, with the build that matches it: every session, assignment and discussion since is lost with it.
+**Migration.** None. Tools level 18, because a reply changed. To roll back, run the earlier build on the same catalog. To roll back the work sessions as a whole, restore the backup that Hub took before it first opened the catalog with schema 26, with the build that matches it: every session, assignment and discussion since is lost with it.
 
 **Rejected.**
 

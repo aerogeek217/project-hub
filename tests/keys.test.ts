@@ -165,7 +165,7 @@ test("schema 15 snapshots first, assigns prefixes in creation order and restores
       upgraded.close();
     }
     const check = new DatabaseSync(path);
-    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(32);
+    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(33);
     check.close();
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
@@ -241,7 +241,7 @@ test("a catalog from before project_key gets its keys, from every older schema (
         upgraded.close();
       }
       const check = new DatabaseSync(path);
-      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(32);
+      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(33);
       check.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

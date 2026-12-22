@@ -453,7 +453,7 @@ test("the feed says who an assignment waits for, and an ordinary item has none (
   store.close();
 });
 
-test("a v27 catalog upgrades after a backup, and assignments survive a restart (PH-3)", async () => {
+test("a v28 catalog upgrades after a backup, and assignments survive a restart (PH-3)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-assign-"));
   const path = join(dir, "catalog.sqlite");
   const version = (file: string) => {
@@ -470,16 +470,16 @@ test("a v27 catalog upgrades after a backup, and assignments survive a restart (
     const before = a.get(a.p);
     a.store.close();
     const old = new DatabaseSync(path);
-    old.exec("PRAGMA user_version=27");
+    old.exec("PRAGMA user_version=28");
     old.close();
     const store = await openCatalog(path);
     expect(store.get(a.p)).toEqual(before);
     store.close();
-    expect(version(path)).toBe(32);
+    expect(version(path)).toBe(33);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
-    expect(version(join(dir, "back", "catalog.sqlite"))).toBe(27);
+    expect(version(join(dir, "back", "catalog.sqlite"))).toBe(28);
 
     const b = await bench(join(dir, "other.sqlite"));
     const one = b.issue("Check");

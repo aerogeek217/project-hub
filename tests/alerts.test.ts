@@ -666,7 +666,7 @@ test("delivery says whether the coordinator has dealt with it, can read it, or h
   }
 });
 
-test("a v28 catalog upgrades after a backup, and what was dealt with is kept (PH-8)", async () => {
+test("a v29 catalog upgrades after a backup, and what was dealt with is kept (PH-8)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-alerts-"));
   const path = join(dir, "catalog.sqlite");
   const version = (file: string) => {
@@ -687,7 +687,7 @@ test("a v28 catalog upgrades after a backup, and what was dealt with is kept (PH
     const before = a.get(p);
     a.store.close();
     const old = new DatabaseSync(path);
-    old.exec("DROP TABLE alert_acknowledgement; PRAGMA user_version=28");
+    old.exec("DROP TABLE alert_acknowledgement; PRAGMA user_version=29");
     old.close();
     const b = await bench(path);
     const { store } = b;
@@ -696,11 +696,11 @@ test("a v28 catalog upgrades after a backup, and what was dealt with is kept (PH
     expect(again.names()).toEqual([event]);
     again.deal(id, event);
     store.close();
-    expect(version(path)).toBe(32);
+    expect(version(path)).toBe(33);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
-    expect(version(join(dir, "back", "catalog.sqlite"))).toBe(28);
+    expect(version(join(dir, "back", "catalog.sqlite"))).toBe(29);
 
     const saved = await saveBackup(path);
     restoreBackup(saved, join(dir, "restored"));

@@ -652,7 +652,7 @@ test("nothing is lost or repeated over a restart, and a revoked grant gets nothi
   }
 });
 
-test("schema 31 adds what is kept for readers and changes nothing else (PH-15)", async () => {
+test("schema 32 adds what is kept for readers and changes nothing else (PH-15)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-readers-"));
   const path = join(dir, "catalog.sqlite");
   try {
@@ -661,9 +661,9 @@ test("schema 31 adds what is kept for readers and changes nothing else (PH-15)",
     const id = t.start("App/one");
     const before = b.store.discussions(b.p);
     b.store.close();
-    // As schema 30 left it.
+    // As schema 31 left it.
     const db = new DatabaseSync(path);
-    db.exec("DROP TABLE discussion_receipt; DROP TABLE discussion_watch; PRAGMA user_version=30");
+    db.exec("DROP TABLE discussion_receipt; DROP TABLE discussion_watch; PRAGMA user_version=31");
     db.close();
     b = await bench(path);
     t = talk(b);

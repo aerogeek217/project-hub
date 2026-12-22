@@ -285,7 +285,7 @@ test("another project and work without a session go on as before (PH-2)", async 
   store.close();
 });
 
-test("a v24 catalog upgrades after a backup, with nothing converted (PH-2)", async () => {
+test("a v25 catalog upgrades after a backup, with nothing converted (PH-2)", async () => {
   const folder = dir();
   const path = join(folder, "catalog.sqlite");
   try {
@@ -295,7 +295,7 @@ test("a v24 catalog upgrades after a backup, with nothing converted (PH-2)", asy
     const original = made.get(p);
     made.store.close();
     const old = new DatabaseSync(path);
-    old.exec("PRAGMA user_version=24");
+    old.exec("PRAGMA user_version=25");
     old.close();
 
     const upgraded = await bench(path);
@@ -309,13 +309,13 @@ test("a v24 catalog upgrades after a backup, with nothing converted (PH-2)", asy
       db.close();
       return v;
     };
-    expect(version(path)).toBe(32);
+    expect(version(path)).toBe(33);
     // Rolling back: the copy made before the upgrade is the old catalog, whole.
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     const back = join(folder, "back");
     restoreBackup(join(`${path}.backups`, backups[0] as string), back);
-    expect(version(join(back, "catalog.sqlite"))).toBe(24);
+    expect(version(join(back, "catalog.sqlite"))).toBe(25);
     const rolled = await bench(join(back, "catalog.sqlite"));
     expect(rolled.get(p)).toEqual(original);
     rolled.store.close();
@@ -337,7 +337,7 @@ test("a backup and an export keep the session (PH-2)", async () => {
     made.store.close();
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
-    expect(manifest).toMatchObject({ schema: 32 });
+    expect(manifest).toMatchObject({ schema: 33 });
     restoreBackup(saved, join(folder, "restored"));
     const restored = await bench(join(folder, "restored", "catalog.sqlite"));
     expect(restored.get(p)).toEqual(original);

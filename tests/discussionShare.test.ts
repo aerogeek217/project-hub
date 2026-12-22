@@ -650,7 +650,7 @@ test("someone with full access has it once in the queue, and the owner once on N
   expect(waits()).toMatchObject([{ who: "Systems (agent, one) from Air data" }]);
 });
 
-test("a restart keeps it, an export names it only where it belongs, and schema 32 converts nothing (PH-14)", async () => {
+test("a restart keeps it, an export names it only where it belongs, and schema 33 converts nothing (PH-14)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-share-"));
   const path = join(dir, "catalog.sqlite");
   try {
@@ -659,9 +659,9 @@ test("a restart keeps it, an export names it only where it belongs, and schema 3
     const id = h.start();
     const before = h.store.discussions(app);
     h.store.close();
-    // As schema 31 left it.
+    // As schema 32 left it.
     const db = new DatabaseSync(path);
-    db.exec("DROP INDEX discussion_share; PRAGMA user_version=31");
+    db.exec("DROP INDEX discussion_share; PRAGMA user_version=32");
     db.close();
     const store = (await bench(path)).store;
     expect(store.discussions(app)).toEqual(before);
@@ -677,7 +677,7 @@ test("a restart keeps it, an export names it only where it belongs, and schema 3
     expect(wrote.ok).toBe(true);
     store.close();
     const again = new DatabaseSync(path);
-    expect(again.prepare("PRAGMA user_version").get()?.user_version).toBe(32);
+    expect(again.prepare("PRAGMA user_version").get()?.user_version).toBe(33);
     again.close();
     const back = await bench(path);
     expect(

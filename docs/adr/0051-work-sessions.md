@@ -23,7 +23,7 @@ Accepted for B76 (PH-2). Sessions are stored, and agents can read them. ADR 0061
 
 **Not built here.** ADR 0057 says what a session left once it has ended. PH-3 gives items timed assignments in a session (ADR 0054). PH-4 refuses timed work outside it (ADR 0055). ADR 0061 shows it in the app (PH-5), with the effect of an extension before the owner confirms it (`extension` works that out) and turning a finish time the owner types into an instant. The context folder does not mention sessions, because it is written on a change and nothing changes when a deadline passes.
 
-**Migration.** Schema 25, with no table change. The event is new, so the bump makes an older build refuse the catalog. A backup is taken first. To roll back, restore it with the matching build: sessions made since are lost with it.
+**Migration.** Schema 26, with no table change. The event is new, so the bump makes an older build refuse the catalog. A backup is taken first. To roll back, restore it with the matching build: sessions made since are lost with it.
 
 **Consequences.**
 
