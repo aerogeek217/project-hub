@@ -22,6 +22,7 @@ import { ItemDiscussions } from "./Discussions";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
 import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
+import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -69,6 +70,7 @@ export function Inspector({
   const { id, lease } = item;
   // An edit replaces every field. Stored-only values such as the hold stay out of it.
   const fields = fieldsOf(item);
+  const keys = useMemo(() => itemKeys(project), [project]);
   const live = lease && Date.parse(lease.until) > now;
   const blocked = blockedBy(item, items);
   // An agent's task says so, wherever it opens (B59).
@@ -170,6 +172,7 @@ export function Inspector({
           lift={() => void send({ type: "unhold", id })}
         />
       )}
+      <ItemSession project={project} item={item} now={now} keys={keys} />
       <ItemRequests project={project} item={item} now={now} />
       {item.description && <Markdown text={item.description} />}
       {openDiscussion && <ItemDiscussions project={project} item={id} open={openDiscussion} />}

@@ -291,7 +291,8 @@ type State =
   | "done"
   /** Nobody holds it, for another reason, such as a move by hand. */
   | "stopped";
-const stateOf = (item: Item, started: boolean, last: Stint | undefined): State => {
+/** Where an item stands after its last hold. `started` is whether its time has begun. */
+export const stateOf = (item: Item, started: boolean, last: Stint | undefined): State => {
   if (item.stage === "Done") return "done";
   if (item.stage === "Review") return "review";
   if (!started || !last) return "scheduled";

@@ -1,6 +1,6 @@
 # 0054 · Timed assignments in a work session
 
-Accepted for B79 (PH-3). Agents read assignments and their times. The app shows only the history entry (PH-5 adds the panel), and ADR 0055 refuses work outside its time (PH-4). Relates to W03, W08 and A04.
+Accepted for B79 (PH-3). Agents read assignments and their times. ADR 0061 shows them in the app (PH-5), and ADR 0055 refuses work outside its time (PH-4). Relates to W03, W08 and A04.
 
 **Problem.** A work session (ADR 0051) says when the project's time ends. It does not say what each worker is to do with it, for how long, or when to report. A claim's 30-minute lease can be renewed for ever, so it is no limit. An item whose claim ended does not say whether its worker stopped on purpose or vanished.
 

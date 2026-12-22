@@ -99,3 +99,81 @@ export const quiet = () => written([[0, issue("Filter sweep")]]);
 export const ended = () => written(evening);
 /** The owner accepted the delivered work hours after the session. */
 export const updated = () => written([...evening, [300, { type: "close", id: id(1) }]]);
+/** An open session with every way its work can stand, at a quarter to ten (PH-5). */
+const others = ["Tester", "Helper", "Closer"].map((name) => ({
+  client: `demo/${name.toLowerCase()}`,
+  agent: name,
+}));
+const [tester, helper, closer] = others as [typeof builder, typeof builder, typeof builder];
+const give = (item: string, to: string | null, more: object = {}): WorkInput => ({
+  type: "assign",
+  id: item,
+  to: to ? { kind: "Agent", name: to } : null,
+  was: null,
+  terms: { ...terms, session: id(8), checkpoint: null, ...more },
+});
+const morning: Step[] = [
+  [-10, issue("Filter sweep")],
+  [-9, issue("Knob labels")],
+  [-8, issue("Case drawing")],
+  [-7, issue("Midi clock")],
+  [-6, issue("Power switch")],
+  [-5, issue("Panel art")],
+  [
+    -4,
+    {
+      type: "create",
+      fields: { kind: "Issue", title: "Front panel", dependencies: [id(5)] },
+    },
+  ],
+  [
+    0,
+    {
+      type: "session",
+      action: {
+        type: "start",
+        objectives: ["Ship the filter", "Order the case"],
+        coordinator: { kind: "Agent", name: "Lead" },
+        timeZone: "America/New_York",
+        length: { type: "minutes", minutes: 120 },
+      },
+    },
+  ],
+  [1, give(id(1), "Builder", { minutes: 60, checkpoint: 30 })],
+  [1, give(id(2), "Tester", { minutes: 180, reassess: 60 })],
+  [1, give(id(3), "Helper", { minutes: 90, checkpoint: 20 })],
+  [1, give(id(4), "Closer", { minutes: 30 })],
+  [1, give(id(5), "Builder", { minutes: 40 })],
+  [1, give(id(7), "Builder", { minutes: 45 })],
+  [2, { type: "claim", id: id(1), worker }, builder],
+  [2, { type: "claim", id: id(2), worker: { kind: "Agent", name: "Tester" } }, tester],
+  [2, { type: "claim", id: id(3), worker: { kind: "Agent", name: "Helper" } }, helper],
+  [2, { type: "claim", id: id(4), worker: { kind: "Agent", name: "Closer" } }, closer],
+  [2, { type: "claim", id: id(5), worker }, builder],
+  [25, { type: "progress", id: id(1), note: "Sweeps, with a click" }, builder],
+  [26, { type: "progress", id: id(2), note: "Half the labels" }, tester],
+  [
+    27,
+    {
+      type: "review",
+      id: id(4),
+      note: "Clock is steady",
+      release: true,
+      verify: { evidence: "Commit def5678", checks: "Scope trace", remaining: "None" },
+    },
+    closer,
+  ],
+  [
+    28,
+    {
+      type: "review",
+      id: id(5),
+      note: "Switch fits",
+      release: true,
+      verify: { evidence: "Commit aaa1111", checks: "By hand", remaining: "None" },
+    },
+    builder,
+  ],
+  [40, { type: "close", id: id(5) }],
+];
+export const running = () => written(morning);

@@ -53,6 +53,7 @@ import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
 import { DecisionHold } from "./Requests";
 import { SessionPanel } from "./Session";
+import { ItemSession, type Sync } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
 import {
   AgentWorkSwitch,
@@ -87,6 +88,7 @@ export function ProjectPage({
   now,
   openNeed,
   projects,
+  sync,
   agentWork,
   showAgentWork,
   agents,
@@ -107,6 +109,8 @@ export function ProjectPage({
   openNeed: (row: NeedRow) => void;
   /** All of them, for a discussion shared between two (PH-14). */
   projects: readonly Project[];
+  /** When Hub last answered this window, in the app (PH-5). */
+  sync?: Sync | undefined;
   /** Show agent work: off by default, kept for the session. */
   agentWork: boolean;
   showAgentWork: (shown: boolean) => void;
@@ -238,6 +242,7 @@ export function ProjectPage({
           now={now}
           openNeed={openNeed}
           openItem={openItem}
+          sync={sync}
           agentWork={agentWork}
           showAgentWork={showAgentWork}
           update={update}
@@ -256,6 +261,7 @@ function Overview({
   now,
   openNeed,
   openItem,
+  sync,
   agentWork,
   showAgentWork,
   update,
@@ -268,6 +274,7 @@ function Overview({
   now: number;
   openNeed: (row: NeedRow) => void;
   openItem: (item: string) => void;
+  sync?: Sync | undefined;
   agentWork: boolean;
   showAgentWork: (shown: boolean) => void;
   update: (p: Project) => void;
@@ -359,7 +366,15 @@ function Overview({
           </p>
         )}
       </div>
-      <SessionPanel project={project} keys={keys} now={now} openItem={openItem} />
+      <SessionPanel
+        project={project}
+        keys={keys}
+        now={now}
+        sync={sync}
+        waits={here.length}
+        openItem={openItem}
+        update={update}
+      />
       {here.length > 0 && (
         <section className="project-needs" data-tone="wait" aria-labelledby="project-needs">
           <h2 id="project-needs">
@@ -432,6 +447,7 @@ function Overview({
                 keys={keys}
                 area={areaTitle.get(chosenItem.id) ?? null}
                 held={held}
+                now={now}
                 agentWork={agentWork}
                 work={work}
                 close={clear}
@@ -563,6 +579,7 @@ function WorkDetail({
   keys,
   area,
   held,
+  now,
   agentWork,
   work,
   close,
@@ -575,6 +592,7 @@ function WorkDetail({
   area: string | null;
   /** In work by item, so the detail says what In work says. */
   held: Map<string, Held>;
+  now: number;
   agentWork: boolean;
   /** Sends the hold and its lifting, with the page's alert on failure. */
   work: Act;
@@ -706,6 +724,7 @@ function WorkDetail({
           </button>
         </p>
       ))}
+      <ItemSession project={project} item={item} now={now} keys={keys} />
       {item.description.trim() ? (
         <Markdown className="description" text={item.description} />
       ) : (

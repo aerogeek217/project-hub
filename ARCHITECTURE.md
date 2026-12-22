@@ -71,6 +71,8 @@ See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.m
 
 [ADR 0058](docs/adr/0058-discussions-for-agents.md) lets agents read and write discussions (PH-13). The agent dispatch writes through the same store method as the app's window, with the voice taken from the grant and session. packages/core/discussionTools.ts shapes what agents see. packages/contracts/discussionActions.ts holds what can be written, apart from what is stored, so the agents' contract does not depend on the project's.
 
+[ADR 0061](docs/adr/0061-session-panel.md) shows an open work session on the project page, with its controls (PH-5). packages/core/sessionBoard.ts works out how each piece of work stands, and the words for it, for the panel and an item's detail. The countdown runs in the window and writes nothing.
+
 [ADR 0057](docs/adr/0057-closing-handoff.md) gives a work session a closing handoff (PH-9). packages/core/closing.ts works it out for a given time from history, and nothing stores it. The agent dispatch and apps/web/Session.tsx read the same function.
 
 [ADR 0056](docs/adr/0056-coordinator-alerts.md) adds alerts to that feed (PH-8). packages/core/alerts.ts works them out for a given time from history, assignments and the work session, and stores nothing. apps/desktop/agents.ts tells the dispatch whether an agent of a given name has an open grant for the project. packages/sqlite keeps which alerts were dealt with.

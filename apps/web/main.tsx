@@ -671,6 +671,16 @@ function App() {
               now={tick}
               openNeed={openNeed}
               projects={projects}
+              sync={
+                // Asked every four seconds, so half a minute without an answer is not chance.
+                bridge
+                  ? {
+                      at: activity.at,
+                      stale:
+                        failed || activity.error || (!!activity.at && tick - activity.at > 30_000),
+                    }
+                  : undefined
+              }
               agentWork={agentWork}
               showAgentWork={showAgentWork}
               agents={() => nav.go({ kind: "agents", projectId: current.id })}

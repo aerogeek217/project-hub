@@ -1,6 +1,6 @@
 # 0055 · Timed work stops at its cutoff
 
-Accepted for B80 (PH-4). Hub refuses timed work outside its time. The app says why a start was refused and has no panel yet (PH-5). Relates to W03, W09 and A04.
+Accepted for B80 (PH-4). Hub refuses timed work outside its time. The app says why a start was refused, and ADR 0061 gives it a panel (PH-5). Relates to W03, W09 and A04.
 
 **Problem.** An assignment has a cutoff (ADR 0054), and a session can be paused or over (ADR 0051), but Hub refuses nothing for it. A worker can claim after the deadline, or renew its claim for ever. Refusing every write would be worse: the worker could not say what it finished or let go of the item.
 

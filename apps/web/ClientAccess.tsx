@@ -10,6 +10,8 @@ import { Help } from "./Help";
 export function useActivity(open: boolean) {
   const [state, set] = useState<AccessState>({ grants: [], events: [], changes: 0 });
   const [error, report] = useState(false);
+  /** When Hub last answered (PH-5). */
+  const [at, setAt] = useState<number | null>(null);
   const seq = useRef(0);
   useEffect(() => {
     if (!window.portfolio?.access) return;
@@ -20,6 +22,7 @@ export function useActivity(open: boolean) {
         const next = await window.portfolio?.access({ type: "status" });
         if (active && id === seq.current && next) {
           set(next);
+          setAt(Date.now());
           report(false);
         }
       } catch {
@@ -36,6 +39,7 @@ export function useActivity(open: boolean) {
   return {
     state,
     error,
+    at,
     update: (next: AccessState) => {
       seq.current++;
       set(next);

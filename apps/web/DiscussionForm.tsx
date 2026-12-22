@@ -31,6 +31,8 @@ export function WriteForm({
       ref={form}
       className="work-form discussion-form"
       aria-label={label}
+      // A refusal is about what was sent, not about what is typed now.
+      onInput={() => setError("")}
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;

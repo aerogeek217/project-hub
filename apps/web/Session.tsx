@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import type { SessionInput } from "../../packages/contracts/workSession";
 import {
   type Closing,
   closingHandoff,
@@ -9,8 +10,10 @@ import {
   type Outcome,
 } from "../../packages/core/closing";
 import { concernWords } from "../../packages/core/requests";
-import { blockedBy, gateOf, reservedBy, sharing, workspace } from "../../packages/core/work";
+import { sessionBoard, startWords } from "../../packages/core/sessionBoard";
 import { localTime } from "../../packages/core/workSession";
+import { load, submitWork } from "./catalog";
+import { type Control, clock, OpenSession, StartForm, type Sync } from "./SessionBoard";
 import "./session.css";
 
 /** What came of an item, in the order the owner reads it: what is open first. */
@@ -36,37 +39,159 @@ const short: Record<Outcome, string> = {
   closed: "closed by an agent",
   accepted: "accepted",
 };
-/** A time on the session's own clock, with the day when it is another one than `day`. */
-function clock(instant: string, zone: string, day?: string) {
-  const { date, time } = localTime(instant, zone);
-  return date === day ? time : `${date} ${time}`;
-}
-
-/** The project's work session, on its page (PH-9, ADR 0057). */
+/** The project's work session, on its page: the open one, or what came of the last (PH-5, PH-9). */
 export function SessionPanel({
   project,
   keys,
-  now,
+  now: tick,
+  sync,
+  waits,
   openItem,
+  update,
 }: {
   project: Project;
   keys: Map<string, string>;
   now: number;
+  sync?: Sync | undefined;
+  /** How much in this project needs the owner. */
+  waits: number;
   openItem: (id: string) => void;
+  update: (p: Project) => void;
 }) {
+  const panel = useRef<HTMLElement>(null);
   const [shown, setShown] = useState(false);
+  const [form, setForm] = useState<Control | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState({ text: "", alert: false });
+  // The page's clock, or the deadline itself once the countdown reaches it.
+  const [now, setNow] = useState(tick);
+  useEffect(() => setNow(tick), [tick]);
+  const board = useMemo(() => sessionBoard(project, new Date(now)), [project, now]);
   const handoff = useMemo(() => {
     const at = new Date(now);
     const last = endedSessions(project, at)[0];
     return last ? closingHandoff(project, last.id, at) : null;
   }, [project, now]);
-  if (!handoff) return null;
+  /** Focus stays in the panel when a form closes: on its button, or on the heading if that is gone. */
+  const [back, setBack] = useState<Control | null>(null);
+  useEffect(() => {
+    if (!back) return;
+    const { current } = panel;
+    (
+      current?.querySelector<HTMLElement>(`[data-control=${back}]`) ??
+      current?.querySelector<HTMLElement>("#project-session")
+    )?.focus();
+    setBack(null);
+  }, [back]);
+  const close = () => {
+    setBack(form);
+    setForm(null);
+  };
+  /**
+   * Agents write while a session runs, so the project has often changed since it
+   * was read. The rules check the session itself, which is what the owner saw: the
+   * same change is sent again on the project as it is now.
+   */
+  async function change(action: SessionInput, requestId: string) {
+    setBusy(true);
+    try {
+      let p = project;
+      for (let tries = 0; ; tries++) {
+        const result = await submitWork(p, { type: "session", action }, requestId);
+        if (result.ok) {
+          update(result.project);
+          setNow(Date.now());
+          setSaid({ text: done[action.type], alert: false });
+          setBack(form);
+          setForm(null);
+          return undefined;
+        }
+        const fresh = (await load()).find((row) => row.id === project.id);
+        if (fresh && result.reason === "conflict" && tries < 2) {
+          p = fresh;
+          continue;
+        }
+        // Whatever stands now is shown beside the refusal.
+        if (fresh) update(fresh);
+        return result.why ?? refusals[result.reason] ?? refusals.storage;
+      }
+    } catch {
+      return refusals.storage;
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function control(which: Control) {
+    setSaid({ text: "", alert: false });
+    if (which !== "pause" && which !== "resume") {
+      if (form === which) close();
+      else setForm(which);
+      return;
+    }
+    if (!board) return;
+    const refused = await change({ type: which, id: board.session.id }, crypto.randomUUID());
+    if (refused) setSaid({ text: refused, alert: true });
+    // The button that was pressed is replaced by the other one.
+    setBack(which === "pause" ? "resume" : "pause");
+  }
+  const start = (
+    <button
+      type="button"
+      className="text-link"
+      data-control="start"
+      aria-expanded={form === "start"}
+      onClick={() => void control("start")}
+    >
+      Start a {handoff ? "new " : ""}work session
+    </button>
+  );
+  const starting = form === "start" && !board && (
+    <StartForm now={now} cancel={close} change={change} />
+  );
+  const note = (
+    <p className={said.text ? "session-said" : "sr-only"} role={said.alert ? "alert" : "status"}>
+      {said.text}
+    </p>
+  );
+  if (board)
+    return (
+      <section ref={panel} className="project-session" aria-labelledby="project-session">
+        <OpenSession
+          project={project}
+          board={board}
+          keys={keys}
+          now={now}
+          sync={sync}
+          waits={waits}
+          form={form}
+          busy={busy}
+          over={() => setNow(Date.now())}
+          control={(which) => void control(which)}
+          close={close}
+          change={change}
+          open={openItem}
+        />
+        {note}
+      </section>
+    );
+  if (!handoff)
+    return (
+      <section ref={panel} className="project-session" aria-label="Work session">
+        {start}
+        {starting}
+        {note}
+      </section>
+    );
   const { counts, session, ended } = handoff;
   const parts = groups.flatMap(([o]) => (counts[o] ? [`${counts[o]} ${short[o]}`] : []));
+  const owed = handoff.rows.filter((r) => r.owed).length;
+  if (owed) parts.push(`${owed} ${owed === 1 ? "report" : "reports"} never came`);
   return (
-    <section className="project-session" aria-labelledby="project-session">
+    <section ref={panel} className="project-session" aria-labelledby="project-session">
       <div className="section-head">
-        <h2 id="project-session">Last work session</h2>
+        <h2 id="project-session" tabIndex={-1}>
+          Last work session
+        </h2>
         <small>
           Ended {clock(ended, session.timeZone)} · {parts.join(" · ") || "no work recorded"}
         </small>
@@ -79,7 +204,10 @@ export function SessionPanel({
         >
           {shown ? "Hide closing handoff" : "Show closing handoff"}
         </button>
+        {start}
       </div>
+      {starting}
+      {note}
       <div id="closing-handoff" hidden={!shown}>
         {shown && (
           <HandoffView project={project} handoff={handoff} keys={keys} now={now} open={openItem} />
@@ -88,6 +216,17 @@ export function SessionPanel({
     </section>
   );
 }
+const done: Record<Control, string> = {
+  start: "The work session has started.",
+  pause: "The work session is paused. Its time goes on.",
+  resume: "The work session goes on.",
+  extend: "The work session is extended.",
+  finish: "The work session is finished.",
+};
+const refusals: Partial<Record<string, string>> & { storage: string } = {
+  conflict: "The project keeps changing. Look at the session as it is now, then try again.",
+  storage: "Could not confirm this. Look at the session as it is now before you try again.",
+};
 
 function HandoffView({
   project,
@@ -165,7 +304,7 @@ function HandoffView({
             {next.map((i) => (
               <li key={i.id}>
                 {link(i)}
-                <small>{standing(project, i, keys, now)}</small>
+                <small>{startWords(project, i, new Date(now), (id) => keys.get(id) ?? "")}</small>
               </li>
             ))}
           </ul>
@@ -228,19 +367,4 @@ function Facts({ row, time }: { row: Closing; time: (at: string) => string }) {
       {movedOn && <small>Taken up again {time(movedOn.at)}</small>}
     </>
   );
-}
-
-/** Whether an item could start now, or the first thing in its way. */
-function standing(p: Project, item: Item, keys: Map<string, string>, now: number) {
-  const { items } = workspace(p);
-  const names = (ids: string[]) => ids.map((id) => keys.get(id)).join(", ");
-  if (item.lease && Date.parse(item.lease.until) > now) return `Claimed by ${item.worker?.name}`;
-  if (item.hold) return `On hold: ${item.hold}`;
-  const unmet = blockedBy(item, items);
-  if (unmet.length) return `Waits for ${names(unmet)}`;
-  const taken = reservedBy(item, items, sharing(p, now));
-  if (taken.length) return `Its files are in use by ${names([...new Set(taken.map((t) => t.id))])}`;
-  const gate = gateOf(p, item, items, new Date(now));
-  if (gate) return "Needs a new work session and a new assignment";
-  return "Can start";
 }

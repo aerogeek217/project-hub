@@ -170,6 +170,25 @@ function format(timeZone: string) {
   }
 }
 /**
+ * The instant at which a clock on the wall in a zone shows a time, written as
+ * `2026-12-21T13:00` (PH-5). A time that comes twice, when clocks go back, is the
+ * first of the two. One that never comes, when they go forward, is null.
+ */
+export function instantAt(local: string, timeZone: string) {
+  const wanted = Date.parse(`${local}Z`);
+  if (Number.isNaN(wanted)) return null;
+  const shown = (at: number) => {
+    const { date, time } = localTime(new Date(at).toISOString(), timeZone);
+    return Date.parse(`${date}T${time}Z`);
+  };
+  // The zone's offset a day before and a day after covers any change between them.
+  const found = [-1, 1]
+    .map((days) => wanted + days * 24 * 60 * 60_000)
+    .map((near) => wanted - (shown(near) - near))
+    .filter((at) => shown(at) === wanted);
+  return found.length ? new Date(Math.min(...found)).toISOString() : null;
+}
+/**
  * An instant as a clock on the wall in a zone shows it, whatever zone this
  * computer is in. A zone it does not know reads in UTC, and `zone` says so.
  */
