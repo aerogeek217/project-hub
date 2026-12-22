@@ -1,8 +1,12 @@
 name: Verify
+# A change only to docs/ or to the .md files at the top level skips this: no check reads them.
+# skills/project-hub/SKILL.md is tested and shipped, so it still runs.
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "*.md"]
   pull_request:
+    paths-ignore: ["docs/**", "*.md"]
   workflow_dispatch:
 permissions:
   contents: read
