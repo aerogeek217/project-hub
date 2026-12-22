@@ -107,8 +107,8 @@ function inspect(file: string, keys: string[]) {
       for (const { cover } of refs)
         if (cover !== null && !available.has(digest.parse(cover)))
           throw Error("Missing cover artifact");
-      // Images reserved for B61: one the owner kept from a request, and those a
-      // resolution names (B60).
+      // An image the owner kept from a request (B61), and those a resolution names,
+      // which nothing writes yet (B60).
       if (version >= 23)
         for (const { image } of db
           .prepare(`SELECT json_extract(record,'$.work.kept.artifact') image FROM history
@@ -150,6 +150,9 @@ export async function saveBackup(path: string, kind: "manual" | "migration" | "d
     const dbPath = join(dir, "catalog.sqlite");
     const db = new DatabaseSync(path, { readOnly: true });
     try {
+      // A commit locks readers out for a moment. SQLite waits it out, as for the catalog itself;
+      // without this `backup` fails at once, with SQLite's "not an error".
+      db.exec("PRAGMA busy_timeout=3000");
       await backup(db, dbPath);
     } finally {
       db.close();

@@ -1,0 +1,72 @@
+/* Pictures on a request (B61): an agent's, so always in a box of Hub's own that says whose they are. */
+.pictures,.req .pictures,.work .pictures{display:grid;gap:12px;min-width:0;margin:0;padding:12px;border:1px solid #dce5e0;border-radius:10px;background:#f6f8f6}
+.pictures :is(h3,p,figure){margin:0;padding:0;border:0;min-width:0;white-space:normal;line-height:1.5}
+.pictures h3,.req .pictures h3{font-size:12.5px;font-weight:650;letter-spacing:0;text-transform:none;color:#40534e}
+.pictures>.text-link{justify-self:start;padding:2px 0;font-size:12.5px}
+.pictures [hidden],.picture-dialog [hidden]{display:none}
+.picture-group{display:grid;gap:6px;min-width:0}
+.pictures .picture-label{font-size:13px;color:#22332f}
+.pictures .picture-note,.picture-dialog .picture-note{font-size:12.5px;line-height:1.5;color:#53635e}
+/* Side by side while each has room to be compared, else one above the other. */
+.picture-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+/* One height whatever arrives, so what is below never moves. */
+.picture{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:5px;height:250px}
+[data-one] .picture{height:330px}
+.picture figcaption{font-size:12.5px;line-height:1.5;color:#53635e;overflow-wrap:anywhere}
+.picture figcaption b{font-weight:650;color:#22332f}
+.picture-view{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;min-width:0;overflow:hidden;border:1px solid #cbd6d1;border-radius:8px;background:#e3e9e6;outline:none}
+/* The focus waits here while there is nothing to press yet. */
+.picture-view:focus-visible{outline:3px solid #329681;outline-offset:-3px}
+.picture-view>*{grid-area:1/1}
+.picture-open{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;width:100%;height:100%;cursor:zoom-in}
+.picture-open:focus-visible{outline-offset:-3px}
+.picture-open canvas{display:block;max-width:100%;max-height:100%;object-fit:contain}
+.picture-words{display:grid;justify-items:center;gap:8px;padding:12px;max-width:44ch;text-align:center;font-size:13px;color:#40534e}
+.picture-words p{margin:0;line-height:1.5}
+.picture-kept{display:inline-flex;align-items:center;gap:3px;color:#14674e;font-weight:650}
+.item-requests .pictures-fold{margin:0;min-width:0}
+.pictures-fold summary{font-size:13px}
+.pictures-fold[open] summary{margin-bottom:8px}
+/* One picture large. The bar stays, and nothing in it changes height, so flipping moves only the picture. */
+.picture-dialog{width:calc(100vw - 32px);max-width:none;height:calc(100dvh - 32px);max-height:none;border-radius:12px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;background:#dce3df}
+/* All of a picture: the bar, and what is left of the window for it. At full width it scrolls instead, and
+   so it does in a low window, as when zoomed in: a picture always has room to be seen. */
+.picture-all{display:grid;grid-template:auto minmax(240px,1fr)/minmax(0,1fr);min-height:100%}
+.picture-all[data-full]{display:block}
+.picture-bar{position:sticky;top:0;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 16px;padding:12px 16px;border-bottom:1px solid #cbd6d1;background:white}
+.picture-dialog :is(p,h2){margin:0;white-space:normal}
+.picture-bar>.answer{grid-column:1/-1;padding:6px 12px;border-radius:8px;box-shadow:none;font-size:13px}
+.picture-dialog .picture-note b{font-weight:650;color:#22332f}
+.picture-bar h2{font-size:18px;line-height:1.35;letter-spacing:-.3px;color:#17221f;outline:none;overflow-wrap:anywhere}
+.picture-steps{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.picture-steps button{display:inline-flex;align-items:center;gap:4px}
+.picture-wide{padding:9px 12px;border-radius:8px;font-size:13px;font-weight:580;color:#40534e}
+.picture-wide[aria-pressed=true]{background:#eef5f1;color:#16584a;box-shadow:inset 0 0 0 1px #16584a}
+.picture-keep{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;row-gap:2px;min-height:36px}
+.picture-keep>:not(:empty){margin-right:12px}
+.picture-keep [role=status]{font-size:13px;color:#22332f}
+.picture-keep [aria-disabled=true]{opacity:.55;cursor:default}
+/* The size a picture is fitted in, by the widths in Pictures.tsx. */
+.picture-stage{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);min-height:0;padding:16px;container-type:size}
+[data-full]>.picture-stage{grid-template-rows:auto;container-type:inline-size}
+/* As wide as the pair, in the middle, with each half at its left edge. */
+.picture-half{grid-area:1/1;justify-self:center;display:grid;justify-items:center;align-content:start;width:100%;min-width:0}
+.picture-half[data-away]{visibility:hidden}
+.picture-half canvas{display:block;justify-self:start;height:auto;background:white;box-shadow:0 0 0 1px #aebbb5}
+.picture-half .picture-words{position:sticky;top:180px;margin:40px 0;font-size:14px}
+@media(max-width:650px){
+[data-one] .picture{height:250px}
+.picture-dialog{width:100vw;height:100dvh;border-radius:0}
+.picture-bar{grid-template-columns:minmax(0,1fr);padding:10px 12px}
+.picture-steps{justify-content:flex-start}
+/* The arrows say it here, and the words stay for a screen reader. */
+.picture-steps .soft span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.picture-keep{align-content:start;min-height:84px}
+.picture-stage{padding:10px}
+.picture-half .picture-words{top:270px}
+}
+/* A low window: the bar would fill it, so it scrolls away with the rest. */
+@media(max-height:480px){
+.picture-bar{position:static}
+.picture-half .picture-words{position:static;margin:16px 0}
+}

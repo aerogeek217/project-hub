@@ -621,7 +621,7 @@ test("paused: requests answers, decide is refused (B60)", async () => {
   }
 });
 
-test("images are refused until B61 (B60)", async () => {
+test("images in the wrong place, or with nobody to read them, are refused with what to do (B61)", async () => {
   const c = await catalog();
   const sessions = bridge(c.store);
   try {
@@ -630,7 +630,8 @@ test("images are refused until B61 (B60)", async () => {
     const builder = c.grant();
     c.write(builder, "claim", { id: "DE-1" });
     const before = c.revision();
-    const image = { folder: "DE", name: "after.png" };
+    const image = { name: "after.png" };
+    // No desk reads pictures for these sessions.
     const refused = { ok: false, reason: "invalid", why: refusalWords.images };
     expect(c.write(builder, "decide", { id: "DE-1", ...question, images: [image] })).toMatchObject(
       refused,
@@ -652,7 +653,7 @@ test("images are refused until B61 (B60)", async () => {
         ...question,
         options: [{ title: "This", image }],
       }),
-    ).toMatchObject(refused);
+    ).toMatchObject({ ...refused, why: refusalWords.imagesInOption });
     const agent = await sessions.open({ type: "session", name: "Builder" });
     expect(
       await call(agent.secret, "desktop", {
@@ -670,7 +671,70 @@ test("images are refused until B61 (B60)", async () => {
           },
         },
       }),
-    ).toMatchObject(refused);
+    ).toMatchObject({ ...refused, why: refusalWords.imagesInWork });
+    expect(c.revision()).toBe(before);
+  } finally {
+    sessions.close();
+    c.store.close();
+  }
+});
+
+test("full access can't send a keep, or an image's folder and digest, through desktop (B61)", async () => {
+  const c = await catalog();
+  const sessions = bridge(c.store);
+  try {
+    const id = crypto.randomUUID();
+    c.owner(issue("Garage selection"), id);
+    // Another agent's review, with the image Hub read for it.
+    c.write(c.grant(), "claim", { id: "DE-1" });
+    const image = { folder: "DE", name: "DE-1-after.png", digest: "a".repeat(64) };
+    const verify = crypto.randomUUID();
+    c.store.work(
+      {
+        requestId: verify,
+        projectId: c.p.id,
+        expectedRevision: c.revision(),
+        action: { type: "review", id, note: "Ready" },
+      },
+      "g/one",
+      "Builder",
+      undefined,
+      [image],
+    );
+    const before = c.revision();
+    const agent = await sessions.open({ type: "session", name: "Coordinator" });
+    const work = (action: object) =>
+      call(agent.secret, "desktop", {
+        method: "work",
+        input: {
+          requestId: crypto.randomUUID(),
+          projectId: c.p.id,
+          expectedRevision: before,
+          action,
+        },
+      });
+    const { digest: artifact, ...file } = image;
+    expect(
+      await work({ type: "keep", id, kept: { request: verify, ...file, artifact, type: "png" } }),
+    ).toMatchObject({ ok: false, reason: "forbidden", why: refusalWords.forbidden });
+    // Whole and valid, as Hub itself records it.
+    for (const action of [
+      { type: "review", id, note: "Ready", images: [image] },
+      {
+        type: "ask",
+        id,
+        kind: "decide",
+        decide: { question: "Which?", fallback: "x" },
+        images: [],
+      },
+    ])
+      expect(await work(action)).toMatchObject({ ok: false, reason: "invalid" });
+    // Nor by hiding it where another write would carry it.
+    for (const action of [
+      { type: "comment", id, note: "Hello", kept: { request: verify } },
+      { type: "answer", id, request: verify, outcome: "approved", artifacts: [{ key: artifact }] },
+    ])
+      expect(await work(action)).toMatchObject({ ok: false, reason: "invalid" });
     expect(c.revision()).toBe(before);
   } finally {
     sessions.close();

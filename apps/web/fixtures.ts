@@ -1,4 +1,5 @@
 import { type Project, project } from "../../packages/contracts";
+import type { PullsRequest, PullsResult } from "../../packages/contracts/pulls";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyWork } from "../../packages/core/work";
 export const samples: Project[] = [
@@ -93,6 +94,14 @@ export function demoProjects(now: Date): Project[] {
           checks: "The key map test passes.",
           remaining: "Cut the final sheet in matt vinyl.",
         },
+        // The samples get their keys as they load, so this is the folder Hub names by a project's ID.
+        images: (["before", "after"] as const).map((side) => ({
+          folder: "project-keys",
+          name: `MP-2-${side}.png`,
+          digest: side === "after" ? "b61a".padEnd(64, "0") : "b61b".padEnd(64, "0"),
+          side,
+          pair: "Function row",
+        })),
       },
       builder,
     ],
@@ -148,4 +157,67 @@ export function demoProjects(now: Date): Project[] {
       sample,
     );
   });
+}
+
+const demoKeys = ["Undo", "Redo", "Cut", "Copy", "Paste", "Save", "Play", "Spare"];
+/** The pictures on the demo's sample check (B61), drawn here: eight blank keys, or the same with their labels. */
+export function demoPicture(labelled: boolean) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1200;
+  canvas.height = 700;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw Error("No canvas");
+  const box = (x: number, y: number, w: number, h: number, r: number, colour: string) => {
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fill();
+  };
+  ctx.fillStyle = "#d8d2c6";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  box(90, 80, 1020, 540, 36, "#23282b");
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "600 44px sans-serif";
+  demoKeys.forEach((key, i) => {
+    const x = 135 + (i % 4) * 236;
+    const y = 125 + Math.floor(i / 4) * 236;
+    box(x, y, 222, 214, 22, "#0f1214");
+    box(x + 10, y + 8, 202, 190, 18, "#3a4246");
+    if (!labelled) return;
+    ctx.fillStyle = key === "Spare" ? "#f0b45c" : "#f4f1ea";
+    ctx.fillText(key, x + 111, y + 103);
+  });
+  const encoded = canvas.toDataURL("image/png").split(",")[1];
+  if (!encoded) throw Error("Not drawn");
+  const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+  return { bytes, type: "png" as const, width: canvas.width, height: canvas.height };
+}
+
+/** When the demo last pretended to read, so its sample has an age. */
+let demoRead: number | undefined;
+/**
+ * One made-up pull request, on the demo's sample check (B67). Everything else in
+ * the demo has no repository linked. Nothing is ever contacted.
+ */
+export function demoPulls(input: PullsRequest, now: number): PullsResult {
+  const label = demoId(2);
+  const asked = "itemIds" in input ? input.itemIds : undefined;
+  if (input.projectId !== "keys" || !asked?.includes(label))
+    return { access: "unlinked", rows: [], more: 0 };
+  demoRead = "refresh" in input && input.refresh ? now : (demoRead ?? now - 2 * 60_000);
+  const at = demoRead;
+  const pull = {
+    number: 12,
+    title: "Print labels for the function row",
+    author: "sample-builder",
+    branch: "function-row-labels",
+    state: "open" as const,
+    sha: "b67".padEnd(40, "0"),
+    items: [label],
+    at,
+    checks: { at, passed: 3, skipped: 0, neutral: 0, running: 0, failed: 0, failing: [] },
+  };
+  const row = { number: 12, linked: { by: "Builder" }, pull };
+  return { access: "on", repo: "demo/sample", at, rows: [row], more: 0, linked: true };
 }

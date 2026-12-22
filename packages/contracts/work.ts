@@ -4,6 +4,7 @@ import {
   check,
   concernList,
   decide,
+  image,
   kept,
   prose,
   raise,
@@ -14,6 +15,16 @@ import {
 } from "./requests";
 
 const id = z.uuid();
+/**
+ * Images an agent's review or question names, as Hub read them (B61). They are
+ * part of the command, so a retry is compared with them, but nobody sends them:
+ * the catalog refuses a command that arrives with any and adds Hub's own.
+ */
+const images = image
+  .array()
+  .max(requestLimits.images)
+  .optional()
+  .describe("Not through work: name images with the review or decide tool. Hub refuses them here.");
 const title = z.string().trim().min(1).max(160);
 const text = z.string().trim().min(1).max(16000);
 const actor = z.strictObject({
@@ -178,6 +189,7 @@ const action = z.discriminatedUnion("type", [
     candidate: candidate.optional(),
     verify: verifyFields.optional(),
     concerns: concernList.optional(),
+    images,
   }),
   z.strictObject({ type: z.literal("handoff"), id, worker: actor, note: text }),
   /** `note` is a checkpoint recorded with the release. The stage does not move (B73). */
@@ -222,7 +234,8 @@ const action = z.discriminatedUnion("type", [
   /**
    * An agent asks: a Decide for the owner, which `blocks` the work while the
    * caller holds it by a live claim, or a full-access agent adds a Review for
-   * the agent named in `for`. Nobody asks for a Verify or an Approve (B60).
+   * the agent named in `for`. Nobody asks for a Verify or an Approve (B60). Only
+   * a Decide names images (B61).
    */
   z
     .strictObject({
@@ -233,9 +246,10 @@ const action = z.discriminatedUnion("type", [
       decide: decide.optional(),
       for: agentNamed.optional(),
       note: prose(textLimits.note).optional(),
+      images,
     })
     .refine((a) =>
-      a.kind === "decide" ? !!a.decide && !a.for : !!a.for && !a.decide && !a.blocks,
+      a.kind === "decide" ? !!a.decide && !a.for : !!a.for && !a.decide && !a.blocks && !a.images,
     ),
   /**
    * The owner answers or dismisses a Decide; the owner or the named reviewer
@@ -255,6 +269,13 @@ const action = z.discriminatedUnion("type", [
     note: prose(textLimits.note).optional(),
     decision: z.strictObject({ id, title: title.optional() }).optional(),
   }),
+  /**
+   * The owner keeps an image one of this item's requests names (B61). Only the
+   * catalog's own `keep` takes it, with the image's bytes: `work` refuses it.
+   */
+  z
+    .strictObject({ type: z.literal("keep"), id, kept })
+    .describe("Not through work: only the owner keeps an image, in Hub's window."),
   /** The owner marks an item to check it themselves, or clears the mark (B60). */
   z.strictObject({ type: z.literal("ownerCheck"), id, on: z.boolean() }),
   /** Whether work in this project must declare its resources before it starts (B72). */
@@ -309,7 +330,7 @@ export const workEvent = z.discriminatedUnion("type", [
       concerns: concernList.optional(),
       /** Closed by the entry's agent, not checked by the owner (B60). */
       unchecked: z.literal(true).optional(),
-      /** An image the owner kept from a request. Reserved for B61: nothing writes it in B60. */
+      /** An image the owner kept from a request (B61). */
       kept: kept.optional(),
     })
     .refine((e) => (e.type === "keep") === (e.kept !== undefined)),

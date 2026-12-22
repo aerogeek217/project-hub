@@ -63,18 +63,25 @@ async function same(root: string, folder: readonly string[], chain: readonly str
   return true;
 }
 
-/** One folder's entries, at most `max`, sorted by name. Link targets are never looked at. */
-async function listing(path: string, max: number) {
+/**
+ * One folder's entries, at most `max`, sorted by name. Link targets are never
+ * looked at. With `counts`, only the names it takes are entries, and `others`
+ * holds the first `max` of the rest, which use up none of the room.
+ */
+async function listing(path: string, max: number, counts?: (name: string) => boolean) {
   const entries: { name: string; kind: DocKind }[] = [];
+  const others: typeof entries = [];
   let more = false;
   const dir = await opendir(path, { bufferSize: 64 });
   try {
     for (let entry = await dir.read(); entry; entry = await dir.read()) {
-      if (entries.length >= max) {
+      const list = counts && !counts(entry.name) ? others : entries;
+      if (list.length >= max) {
+        if (list === others) continue;
         more = true;
         break;
       }
-      entries.push({
+      list.push({
         name: entry.name,
         kind: entry.isSymbolicLink()
           ? "link"
@@ -88,8 +95,9 @@ async function listing(path: string, max: number) {
   } finally {
     await dir.close();
   }
-  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { entries, more };
+  for (const list of [entries, others])
+    list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return { entries, others, more };
 }
 
 /** Opens a checked file without following links and reads at most `max` bytes from its start. */

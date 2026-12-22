@@ -27,6 +27,7 @@ import {
   within,
 } from "../../packages/core/boundaries";
 import { duplicate } from "../../packages/core/locations";
+import { titled } from "../../packages/core/pulls";
 import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
@@ -412,7 +413,7 @@ export function discoverySession(
             `Import ${rows.length} projects without covers?`,
             rows
               .slice(0, 12)
-              .map((r) => `${r.title} · ${describe(r, prefs)}\n${r.location.path}`)
+              .map((r) => `${titled(r.title)} · ${describe(r, prefs)}\n${r.location.path}`)
               .join("\n\n") +
               (rows.length > 12
                 ? `\n… plus ${rows.length - 12} more from the reviewed selection.`
@@ -474,8 +475,8 @@ export function discoverySession(
         !(await p.confirm(
           sync ? "Contact GitHub and link this public repository?" : "Unlink GitHub?",
           sync
-            ? `GET https://api.github.com/repos/${cmd.repo}\nOnly the repository name is sent. Save public statistics in project history for ${project.title}. No credentials or local files are sent.`
-            : `${project.title}\nPast snapshots remain in history.`,
+            ? `GET https://api.github.com/repos/${cmd.repo}\nOnly the repository name is sent. Save public statistics in project history for ${titled(project.title)}. No credentials or local files are sent.`
+            : `${titled(project.title)}\nPast snapshots remain in history.`,
         ))
       )
         return cancel;

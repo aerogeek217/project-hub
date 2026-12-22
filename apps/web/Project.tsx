@@ -49,6 +49,7 @@ import { Markdown } from "./Markdown";
 import { ago } from "./Now";
 import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
+import { Pulls } from "./Pulls";
 import { DecisionHold } from "./Requests";
 import { Config, Mark } from "./Settings";
 import {
@@ -186,6 +187,7 @@ export function ProjectPage({
         promotion={promotion}
         showPlanning={showPlanning}
         edit={edit}
+        github={page.github}
         update={update}
       />
     );
@@ -407,6 +409,7 @@ function Overview({
                 area={areaTitle.get(chosenItem.id) ?? null}
                 held={held}
                 agentWork={agentWork}
+                now={now}
                 work={work}
                 close={clear}
                 open={openItem}
@@ -538,6 +541,7 @@ function WorkDetail({
   area,
   held,
   agentWork,
+  now,
   work,
   close,
   open,
@@ -550,6 +554,7 @@ function WorkDetail({
   /** In work by item, so the detail says what In work says. */
   held: Map<string, Held>;
   agentWork: boolean;
+  now: number;
   /** Sends the hold and its lifting, with the page's alert on failure. */
   work: Act;
   close: () => void;
@@ -685,6 +690,7 @@ function WorkDetail({
       ) : (
         <p className="quiet">No description yet.</p>
       )}
+      <Pulls project={project} items={[item.id]} now={now} />
       <h4>Tasks</h4>
       {rollup && <p className="work-rollup">{rollup}</p>}
       {tasks.length ? (
@@ -917,6 +923,7 @@ function Details({
   promotion,
   showPlanning,
   edit,
+  github,
   update,
 }: {
   project: Project;
@@ -924,6 +931,7 @@ function Details({
   promotion?: PlanningEntry;
   showPlanning: (dest: Destination) => void;
   edit: () => void;
+  github: ProjectPageState["github"];
   update: (p: Project) => void;
 }) {
   const prefs = useContext(Config);
@@ -1000,7 +1008,12 @@ function Details({
         {!demo && <CoverDesigner project={project} update={update} />}
         <Locations project={project} update={update} />
         <Launches project={project} update={update} />
-        <Repository key={JSON.stringify(project.locations)} project={project} update={update} />
+        <Repository
+          key={JSON.stringify(project.locations)}
+          project={project}
+          opened={github}
+          update={update}
+        />
         <details className="locations">
           <summary>Agent issue standard</summary>
           <ol>

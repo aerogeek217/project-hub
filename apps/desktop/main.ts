@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -37,6 +45,7 @@ import { generate } from "../../packages/core/inference";
 import { PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
 import { InvalidPlan } from "../../packages/core/planning";
+import { titled } from "../../packages/core/pulls";
 import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
@@ -51,11 +60,14 @@ import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
+import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
+import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
 import { chooseProfile, profileTitle } from "./profile";
+import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 
 const smoke = process.argv.includes("--smoke");
@@ -72,6 +84,12 @@ if ("error" in chosen) {
   app.setPath("userData", folder);
   app.setPath("sessionData", folder);
 }
+// The home folder that holds `Project Hub`: a smoke run gets one of its own (B61).
+const ownHome = app.getPath("home");
+const home = hubHome(ownHome, smoke);
+const endSmokeHome = () => {
+  if (home !== ownHome) rmSync(home, { recursive: true, force: true });
+};
 app
   .whenReady()
   .then(async () => {
@@ -246,7 +264,7 @@ app
     // The shared context folder (ADR 0037): generated pages only, off by default.
     const context = contextFolder({
       profile,
-      home: app.getPath("home"),
+      home,
       name: title,
       readOnly: smoke,
       projects: () => list(store).projects,
@@ -308,6 +326,75 @@ app
       authorize(event);
       return result;
     });
+    // Pictures agents leave in `_hub` (ADR 0044, B61). The window sees and keeps them here, by
+    // place and never by path, and it is not a client method. The cleanup runs while the window
+    // is open, never in a smoke run.
+    const hubRoot = evaluationRoot(home, title);
+    const pictures = pictureDesk({ root: hubRoot, catalog: store });
+    if (!smoke) pictures.start();
+    win.once("closed", () => pictures.stop());
+    ipcMain.handle("portfolio:images", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const result = await pictures.request(args[0], () => authorize(event));
+      authorize(event);
+      return result;
+    });
+    // Pull requests from GitHub (ADR 0044, B67). Renderer only, not a client method, so no
+    // agent makes Hub connect. It asks the owner once per project and reads only when the
+    // window asks. A smoke run has no permission, and fails if anything calls this request.
+    let contacted = false;
+    const askGithub: typeof fetch = smoke
+      ? async () => {
+          contacted = true;
+          throw Error("A smoke run reached for the network");
+        }
+      : fetch;
+    const pulls = pullsSource({
+      profile,
+      readOnly: smoke,
+      project: store.get,
+      projects: () => list(store).projects,
+      record: store.recordRemote,
+      // Sealed as the AI keys are, and never given to the window (B67).
+      keys: githubKeys({
+        profile,
+        readOnly: smoke,
+        vault: () => vault,
+        clipboard: {
+          read: async () => clipboard.readText(),
+          clear: async () => clipboard.clear(),
+        },
+      }),
+      request: askGithub,
+    });
+    // Permissions whose link has gone, and what was left to delete. Nothing is sent.
+    pulls.tidy();
+    win.once("closed", () => pulls.stop());
+    win.webContents.on("render-process-gone", () => pulls.cancel());
+    for (const [channel, run] of [
+      ["pulls", pulls.request],
+      ["githubKeys", pulls.keys],
+    ] as const)
+      ipcMain.handle(`portfolio:${channel}`, async (event, ...args) => {
+        authorize(event);
+        if (args.length !== 1) throw Error("Invalid request");
+        const result = await run(args[0], async ({ message, detail, yes }) => {
+          if (smoke) return false;
+          const answer = await dialog.showMessageBox(win, {
+            type: "question",
+            message,
+            detail,
+            buttons: ["Cancel", yes],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          authorize(event);
+          return answer.response === 1;
+        });
+        authorize(event);
+        return result;
+      });
 
     register("destinations", async (event, ...args) => {
       event.authorize();
@@ -452,7 +539,7 @@ app
       if (interacting) return { kind: "error", reason: "changed" };
       if (!polling) interacting = true;
       try {
-        return await discover(args[0], {
+        const result = await discover(args[0], {
           authorize: event.authorize,
           async choose() {
             if (smoke) return;
@@ -479,6 +566,9 @@ app
             });
           },
         });
+        // A repository unlinked or replaced ends its pull request permission at once (B67).
+        if (result.kind === "project") pulls.tidy(result.project);
+        return result;
       } finally {
         if (!polling) interacting = false;
       }
@@ -673,6 +763,7 @@ app
       Date.now,
       (id) => scans.delete(id),
       gate,
+      pictures,
     );
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
     const remembered = rememberedApps(profile);
@@ -752,9 +843,9 @@ app
               : action.type === "remember"
                 ? "All current and future projects, private notes, planning, linked paths, history and settings, whenever Project Hub is open, until you revoke it. The app can read and change data as you, including creating projects and closing issues. Native confirmations still apply to moves, launches and paid requests.\n\nHub keeps this app's grant in a file in its data folder that only your user account can read, and reopens it each time Hub starts. Any program running as you can read that file and use the grant while Hub is open. Revoke removes the file."
                 : [
-                    JSON.stringify(p?.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
+                    titled(p?.title ?? ""),
                     action.write
-                      ? "Share work descriptions and recent activity. Allow issue creation, claims, progress, review, handoff and release."
+                      ? "Share work descriptions, recent activity and the path of Hub's picture folder. Allow issue creation, claims, progress, review, questions, handoff and release."
                       : "Share the project title and work list, including titles and dependency IDs.",
                   ].join("\n"),
             action.type === "remember"
@@ -835,6 +926,36 @@ app
         const s=await window.portfolio.docs({type:"search",query:"readme",projectId:p.id})
         return s.type==="search"&&s.hits.length===0&&s.searched===1})()`,
       );
+      // Pull requests (B67): malformed requests, a repository or address of the page's own and
+      // unknown projects and items reject. With a repository linked and no permission, a check,
+      // a Refresh and a declined prompt all answer off. The window can't pass a key in, a smoke
+      // run saves none, and without one no private repository links. Nothing may call the
+      // request function.
+      const linkRepository = (repo?: string) => {
+        const p = list(store).projects[0];
+        if (!p) throw Error("Pull request smoke has no project");
+        const at = new Date().toISOString();
+        const remote = repo ? { repo, branch: "main", stars: 0, issues: 0, at } : null;
+        store.recordRemote(p.id, p.revision, remote);
+      };
+      linkRepository("demo/sample");
+      const pulled = await win.webContents.executeJavaScript(
+        `(async()=>{const p=(await window.portfolio.list()).projects[0]
+        const projectId=p.id,itemIds=[p.history[2].work.item.id]
+        const bad=[undefined,{type:"check"},{type:"read",projectId,itemIds},{type:"check",projectId,itemIds,repo:"demo/sample"},{type:"check",projectId,itemIds,url:"https://api.github.com"},{type:"check",projectId,itemIds:["PS-1"]},{type:"check",projectId,itemIds:[]},{type:"allow",projectId,repo:"demo/sample"},{type:"check",projectId:"missing",itemIds},{type:"check",projectId,itemIds:[crypto.randomUUID()]}]
+        for(const input of bad)if(await window.portfolio.pulls(input).then(()=>true,()=>false))return false
+        for(const input of [{type:"status",projectId,itemIds},{type:"allow",projectId},{type:"check",projectId,itemIds},{type:"check",projectId,itemIds,refresh:true},{type:"forget",projectId}]){
+          const r=await window.portfolio.pulls(input)
+          if(r.access!=="off"||r.repo!=="demo/sample"||r.rows.length||r.more)return false}
+        const badKeys=[undefined,{type:"save"},{type:"save",account:"demo",key:"x"},{type:"save",account:"../demo"},{type:"show",account:"demo"}]
+        for(const input of badKeys)if(await window.portfolio.githubKeys(input).then(()=>true,()=>false))return false
+        for(const input of [{type:"list"},{type:"save",account:"demo"},{type:"remove",account:"demo"}]){
+          const r=await window.portfolio.githubKeys(input)
+          if(r.secure||r.keys.length)return false}
+        const r=await window.portfolio.pulls({type:"link",projectId,revision:p.revision,repo:"demo/other"})
+        return r.stopped==="missing"&&r.repo==="demo/sample"})()`,
+      );
+      linkRepository();
       // The Docs reader formats Markdown in a bundled worker: it must start under the
       // page's CSP in the sandboxed window and answer with tokens.
       const worker = readdirSync(join(__dirname, "web", "assets")).find((name) =>
@@ -1069,6 +1190,104 @@ app
         itemNow(small)?.stage !== "Done"
       )
         throw Error("Requests smoke failed");
+      // Pictures (B61), in the smoke's own home folder. An agent asks where to save them, puts a
+      // real PNG there and names it. One not named for the item, or that isn't there, refuses the
+      // whole review, and `work`
+      // takes none. The window asks by place, never by name or path, and decodes the bytes. A
+      // cleanup forty days on leaves the picture while its check is open and deletes it after the
+      // answer: the process that deletes works under this runtime.
+      const ownFolders = () =>
+        ["", "_hub", join("_hub", String(store.get(projectId)?.key))].map((name) =>
+          existsSync(join(ownHome, title, name)),
+        );
+      const ownBefore = ownFolders().join();
+      const pictureFolder = join(hubRoot, String(store.get(projectId)?.key));
+      const placed = await ask("images", { projectId });
+      const pictured = crypto.randomUUID();
+      const pictureFiled = await owned(
+        { type: "create", fields: { kind: "Issue", title: "Show the label" } },
+        pictured,
+      );
+      const pictureClaimed = await ask("claim", {
+        projectId,
+        id: pictured,
+        expectedRevision: revisionNow(),
+      });
+      // Named for its item, as Hub asks: every agent on the project saves in this folder.
+      const pictureName = (rest: string) => `${String(pictureClaimed.key)}-${rest}`;
+      const picture = join(pictureFolder, pictureName("after.png"));
+      const show = (name: string) =>
+        ask("review", {
+          projectId,
+          id: pictured,
+          expectedRevision: revisionNow(),
+          ...review,
+          images: [{ name, side: "after" }],
+        });
+      if (placed.folder === pictureFolder && home !== ownHome)
+        writeFileSync(
+          picture,
+          Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC",
+            "base64",
+          ),
+        );
+      const unkeyed = await show("after.png");
+      const unseen = await show(pictureName("missing.png"));
+      const throughWork = await ask("desktop", {
+        method: "work",
+        input: {
+          requestId: crypto.randomUUID(),
+          projectId,
+          expectedRevision: revisionNow(),
+          action: {
+            type: "review",
+            id: pictured,
+            note: "x",
+            images: [{ name: pictureName("after.png") }],
+          },
+        },
+      });
+      const shown = requestOf(await show(pictureName("after.png")));
+      const seen = (await win.webContents.executeJavaScript(
+        `(async()=>{const at={projectId:${JSON.stringify(projectId)},request:${JSON.stringify(shown?.id ?? "")}}
+        const bad=[undefined,{type:"read",...at},{type:"read",...at,image:1},{type:"read",...at,image:0,name:"after.png"},{type:"read",...at,image:0,path:"/"},{type:"read",...at,projectId:"missing",image:0},{type:"read",...at,request:crypto.randomUUID(),image:0},{type:"keep",...at,image:0},{type:"clean"}]
+        for(const input of bad)if(await window.portfolio.images(input).then(()=>true,()=>false))return "a malformed request was answered"
+        const {picture:p}=await window.portfolio.images({type:"read",...at,image:0})
+        if(!p||!(p.bytes instanceof Uint8Array))return "no bytes"
+        if(p.changed||p.kept!=="no"||JSON.stringify({...p,bytes:0}).includes("_hub"))return "the reply is wrong"
+        const bitmap=await createImageBitmap(new Blob([p.bytes]))
+        if(bitmap.width!==2||bitmap.height!==1||p.width!==2||p.height!==1)return "it doesn't decode"
+        const kept=await window.portfolio.images({type:"keep",id:crypto.randomUUID(),...at,image:0,digest:p.digest})
+        return kept.problem==="storage"?"seen":"a catalog in memory kept it"})()`,
+      )) as string;
+      const cleanUp = () =>
+        pictureDesk({
+          root: hubRoot,
+          catalog: store,
+          now: () => Date.now() + 40 * 86_400_000,
+        }).sweep();
+      await cleanUp();
+      const waited = existsSync(picture);
+      const picturePassed = await owned({ type: "close", id: pictured, request: shown?.id });
+      const swept = await cleanUp();
+      for (const [works, part] of [
+        [placed.ok === true && placed.folder === pictureFolder, "the folder"],
+        [pictureFiled.ok && pictureClaimed.ok === true, "the issue"],
+        [String(unkeyed.why).includes(`Save it as ${pictureName("after.png")}.`), "another name"],
+        [
+          unseen.reason === "invalid" && String(unseen.why).includes("isn't there"),
+          "a missing one",
+        ],
+        [throughWork.reason === "invalid" && typeof throughWork.why === "string", "work"],
+        [shown?.kind === "verify", "the review"],
+        [seen === "seen", seen],
+        [waited, "a cleanup before the answer"],
+        [picturePassed.ok, "the answer"],
+        [swept?.removed.length === 1 && !existsSync(picture), "a cleanup after the answer"],
+        [ownFolders().join() === ownBefore, "the owner's own folder changed"],
+      ] as const)
+        if (!works) throw Error(`Pictures smoke failed: ${part}`);
       const later = agents.gate.hold(
         { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
         async () => false,
@@ -1112,8 +1331,59 @@ app
           !!vault &&
           (await vault.decrypt(await vault.encrypt("synthetic smoke"))) === "synthetic smoke";
         const protectedStorage = process.platform === "win32" || vault ? await roundTrip() : true;
+        // Passing means something else on a computer without one, so the log says which it was.
+        console.log(
+          `Smoke: keys are ${vault ? "sealed by this computer" : "refused, with no vault here"}`,
+        );
+        // A made-up GitHub key (B67) goes through this computer's own vault into the smoke's folder
+        // and out again. No file or reply holds it, saving sends nothing, and removing it leaves
+        // nothing. Where there is no vault, saving is refused and the clipboard left alone.
+        const madeUp = `github_pat_SMOKE${"0".repeat(60)}`;
+        let copied = madeUp;
+        const clear = async () => {
+          copied = "";
+        };
+        const smokeKeys = githubKeys({
+          profile: fixture,
+          vault: () => vault,
+          clipboard: { read: async () => copied, clear },
+        });
+        const keyed = pullsSource({
+          profile: fixture,
+          project: store.get,
+          projects: () => list(store).projects,
+          record: store.recordRemote,
+          keys: smokeKeys,
+          request: askGithub,
+        });
+        const kept = await keyed.keys({ type: "save", account: "demo" }, async () => true);
+        const sealedFile = smokeKeys.held("demo");
+        const shown = readdirSync(fixture, { withFileTypes: true }).some(
+          (f) => f.isFile() && readFileSync(join(fixture, f.name), "latin1").includes("SMOKE"),
+        );
+        const declined = await keyed.request(
+          { type: "link", projectId, revision: revisionNow(), repo: "demo/other" },
+          async () => false,
+        );
+        const removed = await keyed.keys({ type: "remove", account: "demo" }, async () => true);
+        const keyIsSafe =
+          !shown &&
+          !JSON.stringify([kept, declined, removed]).includes("SMOKE") &&
+          !removed.keys.length &&
+          !smokeKeys.held("demo") &&
+          (vault
+            ? !!sealedFile &&
+              kept.keys[0]?.state === "saved" &&
+              declined.stopped === "cancelled" &&
+              copied === "" &&
+              (await smokeKeys.open(sealedFile)) === madeUp
+            : !sealedFile &&
+              kept.stopped === "unsealed" &&
+              declined.stopped === "missing" &&
+              copied === madeUp);
         checked =
           protectedStorage &&
+          keyIsSafe &&
           indexed.docs.map((d) => d.path).join() === "README.md" &&
           found.items.length === 1 &&
           (await execute(location, ["sample.txt"])) === 0 &&
@@ -1218,11 +1488,13 @@ app
       const left = await Promise.race([closed, wait(15000).then(() => ["the window open"])]);
       if (left[0] !== once) throw broke(`closing left ${left[0]}`);
       if (left[1] !== once) throw broke(`closing changed the first answer to ${left[1]}`);
-      app.exit(ok && documented && formats && checked ? 0 : 1);
+      endSmokeHome();
+      app.exit(ok && documented && pulled && !contacted && formats && checked ? 0 : 1);
     }
   })
   .catch((error) => {
     console.error(error);
+    endSmokeHome();
     if (!smoke)
       dialog.showErrorBox(
         "Project Hub",

@@ -230,12 +230,14 @@ function untouched(p: Project, id: string) {
  * The review that delivered what is in Review now: the latest request a
  * `review` raised on the item since it last moved into Review. None when it
  * was moved there by hand and nobody has reviewed it since, so an approval
- * never hands the owner an earlier round's build or worker (B60).
+ * never hands the owner an earlier round's build or worker (B60). With `until`,
+ * all of this as it was at that revision.
  */
-export function deliveredNow(p: Project, id: string) {
+export function deliveredNow(p: Project, id: string, until = Number.POSITIVE_INFINITY) {
   let since: number | undefined;
   let stage: Item["stage"] | undefined;
   for (const entry of p.history) {
+    if (entry.revision > until) break;
     const w = entry.work;
     if (!w || !("item" in w) || w.item.id !== id) continue;
     if (w.item.stage === "Review" && stage !== "Review") since = entry.revision;
@@ -244,7 +246,7 @@ export function deliveredNow(p: Project, id: string) {
   if (since === undefined || stage !== "Review") return undefined;
   const from = since;
   return [...requests(p).values()]
-    .filter((r) => r.on === id && r.via === "review" && r.revision >= from)
+    .filter((r) => r.on === id && r.via === "review" && r.revision >= from && r.revision <= until)
     .at(-1);
 }
 

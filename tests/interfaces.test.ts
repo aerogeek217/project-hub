@@ -144,7 +144,16 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(18);
+        expect(rows[1].result.tools).toHaveLength(19);
+        const pictures = rows[1].result.tools.find((t: { name: string }) => t.name === "images");
+        expect(pictures.inputSchema.required ?? []).toEqual([]);
+        // Where to save, what stays out, and what to do when the folder is out of reach (B61).
+        for (const said of [
+          "Never save them in the project",
+          "private data",
+          "If your sandbox blocks",
+        ])
+          expect(pictures.description).toContain(said);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {
@@ -180,6 +189,12 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           title: mode,
           items: [{ id }],
         });
+        // Pictures (B61), without a request ID. These sessions have nobody to look for the folder.
+        expect(await run(write.secret, "images", {})).toMatchObject({
+          reason: "unavailable",
+          why: expect.stringContaining("Describe what to look at in words"),
+        });
+        expect(await run(read.secret, "images", {})).toMatchObject({ reason: "forbidden" });
         expect(await run(read.secret, "standard", {})).toMatchObject({
           standard: expect.stringContaining("Only the owner marks an issue Done"),
         });
@@ -1131,6 +1146,23 @@ test("owner sessions outlive an hour, isolate grants and redact activity on revo
     now += 3600001;
     expect(sessions.status().grants).toHaveLength(2);
     expect(await call("desktop", { method: "access" })).toMatchObject({ ok: false });
+    // Pull requests are the window's only (B67): no agent makes Hub ask GitHub, or says yes to it.
+    const own = { projectId: scopedProject.id };
+    for (const input of [
+      { type: "allow", ...own },
+      { type: "forget", ...own },
+      { type: "link", ...own, revision: 1, repo: "demo/sample" },
+    ])
+      expect(await call("desktop", { method: "pulls", input })).toMatchObject({ ok: false });
+    // Nor does one see, save or remove a GitHub key.
+    for (const input of [
+      { type: "list" },
+      { type: "save", account: "demo" },
+      { type: "remove", account: "demo" },
+    ])
+      expect(await call("desktop", { method: "githubKeys", input })).toMatchObject({ ok: false });
+    for (const method of ["pulls", "githubKeys"])
+      expect(await call("schema", { method })).toMatchObject({ ok: false });
     // Docs from linked folders are the window's only (B66): no client method reads files.
     expect(
       await call("desktop", {

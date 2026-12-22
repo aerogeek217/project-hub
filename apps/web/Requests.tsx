@@ -37,6 +37,8 @@ import {
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
+import { FoldedPictures, Pictures } from "./Pictures";
+import { Pulls } from "./Pulls";
 import { Parts, Said } from "./Said";
 import { age, ago } from "./time";
 
@@ -159,6 +161,7 @@ type PaneProps = {
   item: Item;
   /** How long it has waited, such as "10 min". */
   when: string;
+  now: number;
   open: () => void;
 };
 
@@ -198,6 +201,7 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
           <PlainText text={d.why} />
         </Section>
       )}
+      <Pictures project={project} request={r} />
       {under ? (
         saving
       ) : (
@@ -328,8 +332,22 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** What a check says: what changed, how to try it and what to expect, then the rest, folded. */
-function CheckBody({ text, who }: { text: CheckText; who: string }) {
+/**
+ * What a check says: what changed, how to try it and what to expect. Then what
+ * Hub can show of the work itself, always in this order: its `pictures` (B61),
+ * then its pull requests (`pulls`, B67). Then the rest, folded.
+ */
+function CheckBody({
+  text,
+  who,
+  pictures,
+  pulls,
+}: {
+  text: CheckText;
+  who: string;
+  pictures?: ReactNode;
+  pulls?: ReactNode;
+}) {
   const more = (
     [
       ["Evidence", text.evidence],
@@ -363,7 +381,8 @@ function CheckBody({ text, who }: { text: CheckText; who: string }) {
           <CopyText text={text.build} label="where to get it" />
         </Section>
       )}
-      {/* Before and after images (B61) and the pull request's checks (B67) go here. */}
+      {pictures}
+      {pulls}
       {(more.length > 0 || note) && (
         <details className="req-more">
           <summary>More from {more.length ? who : text.reviewed?.by}</summary>
@@ -386,7 +405,7 @@ function CheckBody({ text, who }: { text: CheckText; who: string }) {
 }
 
 /** Work to check: what an agent delivered, how to try it, and Pass or Fail. */
-export function VerifyPane({ project, request: r, item, when, open }: PaneProps) {
+export function VerifyPane({ project, request: r, item, when, now, open }: PaneProps) {
   const who = sentBy(project, r) ?? "An agent";
   const key = itemKeys(project).get(item.id);
   const concerns = concernSentence(project, r);
@@ -398,7 +417,12 @@ export function VerifyPane({ project, request: r, item, when, open }: PaneProps)
       </h2>
       <Meta parts={[who, project.title, ago(when)]} />
       {concerns && <p className="req-concerns">{concerns}</p>}
-      <CheckBody text={checkText(project, r)} who={who} />
+      <CheckBody
+        text={checkText(project, r)}
+        who={who}
+        pictures={<Pictures project={project} request={r} />}
+        pulls={<Pulls project={project} items={[item.id]} check now={now} />}
+      />
       <VerifyAnswer project={project} request={r} item={item} />
       <Open label={key ?? item.title} open={open} />
     </div>
@@ -606,10 +630,12 @@ export function VerifyAnswer({
 export function AgentReviewPane({
   row,
   when,
+  now,
   open,
 }: {
   row: AgentReviewRow;
   when: string;
+  now: number;
   open: () => void;
 }) {
   const { project, item, key, request, reviewer, requester } = row;
@@ -629,7 +655,14 @@ export function AgentReviewPane({
         ]}
       />
       <p className="req-stopped">{reviewer} is reviewing this. Nothing for you to do.</p>
-      {request && <CheckBody text={checkText(project, request)} who={requester ?? "the agent"} />}
+      {request && (
+        <CheckBody
+          text={checkText(project, request)}
+          who={requester ?? "the agent"}
+          pictures={<Pictures project={project} request={request} />}
+          pulls={<Pulls project={project} items={[item.id]} check now={now} />}
+        />
+      )}
       <p className="hint">
         If {reviewer} never gets to it, open it and accept or return it yourself.
       </p>
@@ -803,6 +836,7 @@ export function ItemRequests({
             </button>
           )}
         </div>
+        <FoldedPictures project={project} request={r} />
         {!r.resolution && r.kind === "verify" && (
           <>
             {/* As on its own page: why it came to the owner, before the buttons that settle it. */}

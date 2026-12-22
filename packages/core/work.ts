@@ -9,6 +9,7 @@ import {
   type WorkInput,
   workFields,
 } from "../contracts/work";
+import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
@@ -367,11 +368,13 @@ const why = {
   reviewsLimited:
     "There are too many open requests here to add a review. Wait until one is settled or ends first.",
   reviewMoved: "This work is no longer in Review, so its review can't be approved.",
+  imagesNowhere:
+    "This review closes the work without a check, so nobody would see these images. Send it without them, and name them when you send the work above it to review.",
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
 /** A refusal that says why. */
-const refused = (reason: "forbidden" | "limited" | "invalid" | "expired", words: string) =>
+export const refused = (reason: "forbidden" | "limited" | "invalid" | "expired", words: string) =>
   new WorkError(reason, undefined, undefined, undefined, words);
 /** The text a Decide carries. */
 function decideTexts(d: NonNullable<Raise["decide"]>) {
@@ -482,6 +485,17 @@ function update(
   }
   const current = items.get(a.id);
   if (!current) throw new Conflict("unknown");
+  // Images come only with an agent's review or question, named by the rule and for this
+  // item, and from this project's own folder in `_hub` (B61).
+  const images = "images" in a && a.images?.length ? { images: a.images } : undefined;
+  if (images) {
+    const keys = imageKeys(p, a.type === "ask" ? "decide" : "review", a.id, items);
+    const wrong = imagesWrong(images.images, keys);
+    if (wrong) throw refused("invalid", wrong);
+    const folders = imageFolders(p);
+    if (owner || images.images.some((i) => !folders.includes(i.folder)))
+      throw new WorkError("invalid");
+  }
   const active = live(current);
   const item = { ...current, revision, lease: active };
   const lease = { client, until: new Date(now.getTime() + leaseMs).toISOString() };
@@ -504,6 +518,16 @@ function update(
   switch (a.type) {
     case "comment":
       return [{ type: a.type, item, note: a.note }];
+    case "keep": {
+      // Only the owner keeps an image, whenever its request was settled, and once (B61).
+      if (!owner) throw new WorkError("forbidden");
+      const { request, folder, name } = a.kept;
+      const r = known.get(request);
+      const named = r?.on === current.id ? (r.raise.images ?? []) : [];
+      if (!named.some((i) => i.folder === folder && i.name === name) || keptOf(p, request, a.kept))
+        throw new WorkError("invalid");
+      return [{ type: a.type, item, kept: a.kept }];
+    }
     case "hold": {
       // The owner's "not yet". The reason is the entry's note, so it reads in the activity.
       // The owner's hold replaces a decision's hold, whose question stays open; an
@@ -566,6 +590,7 @@ function update(
               ...(on === current ? {} : { about: current.id }),
               ...(blocks ? { blocks: true as const } : {}),
               decide: a.decide,
+              ...images,
             },
           },
         ];
@@ -674,7 +699,7 @@ function update(
           },
         ];
       // The last approval passes the work on to the owner's Verify, in the same entry,
-      // as the worker's request with what its review said. Only the review that sent
+      // as the worker's request with what its review said and showed. Only the review that sent
       // the work into Review this time counts: with none, as after a move by hand, the
       // Verify carries no build and no worker, and is the approver's (B60).
       fresh(requestId);
@@ -694,6 +719,7 @@ function update(
             ...(delivered
               ? { verify: { ...delivered.raise.verify, ...(candidate ? { candidate } : {}) } }
               : {}),
+            ...(delivered?.raise.images ? { images: delivered.raise.images } : {}),
           },
         },
       ];
@@ -946,6 +972,8 @@ function update(
         const chain = [current, ...workAbove(current, items)];
         const barred = holdBarring(chain, client, now, claimInHand(chain, now));
         if (barred) throw new WorkError("held", undefined, barred);
+        // No check opens, so nobody would be shown them (B61).
+        if (images) throw refused("invalid", why.imagesNowhere);
         item.stage = "Done";
         delete item.stageId;
         delete item.unreserved;
@@ -1007,10 +1035,11 @@ function update(
             grant,
             review: a.candidate ? { candidate: a.candidate } : {},
             ...(a.verify ? { verify: a.verify } : {}),
+            ...images,
           };
           item.check = { kind: "review", for: [reviewer] };
         } else {
-          raise = { id: requestId, kind: "verify", for: null, grant, verify };
+          raise = { id: requestId, kind: "verify", for: null, grant, verify, ...images };
           item.check = { kind: "verify" };
         }
       }

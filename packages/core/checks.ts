@@ -29,13 +29,24 @@ import { blockedBy, workspace } from "./work";
 export const requestRowId = (p: Project, id: string) => `${p.id}:${id}`;
 
 /**
+ * The round of work a check belongs to: the revision that raised it, once it has
+ * ended or when it has pictures, since the work goes on and another agent may
+ * have it by now (B61). Undefined for one that is about the work as it is.
+ */
+const roundOf = (r: Request) => (r.resolution || r.raise.images ? r.revision : undefined);
+/** The review that delivered the work a check is about. */
+const deliveryOf = (p: Project, r: Request) =>
+  r.via === "review" ? r : deliveredNow(p, r.on, roundOf(r));
+/**
  * Who sent the work a check is about. An approval, or another agent's ask, opens
  * a check in its own name, so take the agent whose review delivered the work this
  * round, else the item's worker.
  */
 export function sentBy(p: Project, r: Request): string | null {
-  const delivered = r.via === "review" ? r : deliveredNow(p, r.on);
-  return delivered?.by.agent ?? workspace(p).items.get(r.on)?.worker?.name ?? r.by.agent ?? null;
+  const round = roundOf(r);
+  const then = round && p.history.find((entry) => entry.revision === round)?.work;
+  const item = then && "item" in then ? then.item : workspace(p).items.get(r.on);
+  return deliveryOf(p, r)?.by.agent ?? item?.worker?.name ?? r.by.agent ?? null;
 }
 
 export type CheckText = {
@@ -60,7 +71,7 @@ export type CheckText = {
  * moved into Review by hand says none of it.
  */
 export function checkText(p: Project, r: Request): CheckText {
-  const delivered = r.via === "review" ? r : deliveredNow(p, r.on);
+  const delivered = deliveryOf(p, r);
   const { changed = delivered?.note, ...fields } = r.raise.verify ?? {};
   const candidate = r.raise.verify?.candidate ?? r.raise.review?.candidate;
   const passed = r.from ? requests(p).get(r.from)?.resolution : undefined;
@@ -276,6 +287,7 @@ export function entryWords(work: WorkEvent): string {
     if (outcome === "approved") return "Review approved";
     return outcome === "dismissed" ? "Question dismissed" : "Answer";
   }
+  if (work.type === "keep") return "Picture kept";
   if (work.type === "ownerCheck")
     return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";
   return work.type;

@@ -5,10 +5,11 @@ import { agentNamed, unseen } from "./requests";
 /**
  * Pull request evidence (H41, D03; ADR 0044, B67). When the owner opens a check
  * or an issue, Hub reads the matching pull requests of the project's linked
- * public repository from GitHub, without signing in, and shows their state and
- * checks with their age. Read-only, and desktop only: not a client method, so
- * agents cannot make Hub connect. The window names a project and items, never a
- * repository, an address or a pull request. Nothing here is in the catalog.
+ * repository from GitHub and shows their state and checks with their age: a
+ * public one without signing in, a private one with a read-only key the owner
+ * saved. Read-only, and desktop only: not a client method, so agents cannot make
+ * Hub connect. The window names a project and items, never an address or a pull
+ * request. Nothing here is in the catalog, and no reply ever holds a key.
  */
 export const pullLimits = {
   /** Pull requests in one list, the latest updated first. */
@@ -23,6 +24,12 @@ export const pullLimits = {
   kept: 50,
   /** Check runs, and commit statuses, read per commit: the most GitHub gives in one answer. */
   checks: 100,
+  /** Workflow runs read for one commit of a private repository, in one answer. */
+  runs: 50,
+  /** Failed runs whose jobs one read asks for, to name the one that failed. */
+  named: 3,
+  /** Repositories remembered as private. */
+  private: 200,
   /** Checks that did not pass, by name. The rest are counted. */
   failing: 5,
   /** Characters kept of GitHub's text. */
@@ -43,11 +50,15 @@ export const pullLimits = {
   freshMs: 2 * 60_000,
   /** Later jobs can start after a merge. Checks read this long after it are taken as final. */
   settleMs: 60 * 60_000,
+  /** A key this close to its end is said to be ending soon. */
+  soonMs: 7 * 24 * 60 * 60_000,
   /** How far this computer's clock may be from GitHub's. */
   clockMs: 2 * 60_000,
   /** The shortest and longest wait after GitHub says its limit is reached. */
   minWaitMs: 60_000,
   maxWaitMs: 60 * 60_000,
+  /** The wait after GitHub turns an account's sign-ins away. It doesn't say how long it does. */
+  blockedMs: 5 * 60_000,
 } as const;
 export type PullLimits = { [K in keyof typeof pullLimits]: number };
 
@@ -90,6 +101,13 @@ export const pullChecks = z
       .max(pullLimits.failing),
     /** Some were not read, or said something Hub does not know. Never reads as passed. */
     partial: z.literal(true).optional(),
+    /**
+     * Read with a key, which can't see GitHub's list of checks: the commit's
+     * workflow runs in GitHub Actions and its commit statuses, counted together
+     * above. Checks from other apps are not in here, and Hub can't tell if there
+     * are any.
+     */
+    actions: z.strictObject({ runs: count, statuses: count }).optional(),
   })
   .refine((c) => c.failing.length <= c.failed);
 export type PullChecks = z.infer<typeof pullChecks>;
@@ -124,14 +142,29 @@ export type SavedPull = z.infer<typeof savedPull>;
 /**
  * Why a read fell short: no answer; GitHub does not show the repository; its
  * hourly limit is reached; no answer in time; or an answer too large or not as
- * documented.
+ * documented. With a key: GitHub refused it; GitHub turns the account's sign-ins
+ * away for a while; it does not reach the repository or one of its parts; it is
+ * of the kind that can write; it can't be unsealed; or the repository is public
+ * now and needs none.
  */
-export const pullReason = z.enum(["offline", "denied", "limited", "slow", "unreadable"]);
+export const pullReason = z.enum([
+  "offline",
+  "denied",
+  "limited",
+  "slow",
+  "unreadable",
+  "refused",
+  "blocked",
+  "reach",
+  "classic",
+  "locked",
+  "public",
+]);
 export type PullReason = z.infer<typeof pullReason>;
 export const pullProblem = z.strictObject({
   reason: pullReason,
   at: time,
-  /** When GitHub may be asked again, for `limited`. */
+  /** When GitHub may be asked again, for `limited` and `blocked`. */
   until: time.optional(),
 });
 export type PullProblem = z.infer<typeof pullProblem>;
@@ -149,19 +182,100 @@ export const savedPulls = z.strictObject({
   problem: pullProblem.optional(),
 });
 export type SavedPulls = z.infer<typeof savedPulls>;
-/** Projects the owner allowed, each for one repository, with what was last read. */
+/**
+ * One project's permission, with what was last read. It is for one repository,
+ * linked once: `link` is the project revision that linked it and `linkedAt` the
+ * time, so unlinking ends it for good, even when the same repository is linked
+ * again or an older catalog is restored.
+ */
+export const pullsPermission = z.strictObject({
+  repo: repoName,
+  link: z.int().positive(),
+  linkedAt: time,
+  allowedAt: time,
+  /** The yes was to read a private repository with its account's saved key. Without this, without one. */
+  key: z.literal(true).optional(),
+  saved: savedPulls.optional(),
+});
+export type PullsPermission = z.infer<typeof pullsPermission>;
+/** The projects the owner allowed, by ID. */
 export const pullsFile = z.strictObject({
   version: z.literal(1),
-  projects: z.record(
-    projectId,
-    z.strictObject({ repo: repoName, allowedAt: time, saved: savedPulls.optional() }),
-  ),
+  projects: z.record(projectId, pullsPermission),
+  /** Linked repositories GitHub said are private, in small letters. */
+  private: repoName.array().max(pullLimits.private).optional(),
 });
 export type PullsFile = z.infer<typeof pullsFile>;
 
+/** A GitHub account or organization, in small letters. A key covers one. */
+export const githubAccount = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/)
+  .transform((s) => s.toLowerCase());
+/** One account's key as the profile keeps it: sealed for this user of this computer, or not at all. */
+export const githubKeyFile = z.strictObject({
+  version: z.literal(1),
+  account: githubAccount,
+  sealed: z.base64().min(1).max(16384),
+  savedAt: time,
+  /** When GitHub says it ends, by GitHub's clock. */
+  endsAt: time.optional(),
+  /** When GitHub last refused it. */
+  refusedAt: time.optional(),
+});
+export type GithubKeyFile = z.infer<typeof githubKeyFile>;
+/** What the window learns of a key: never the key itself. */
+export const githubKey = z.strictObject({
+  account: githubAccount,
+  /** None saved, saved, saved and ending within a week, past its end, or refused by GitHub. */
+  state: z.enum(["missing", "saved", "soon", "ended", "refused"]),
+  endsAt: time.optional(),
+});
+export type GithubKey = z.infer<typeof githubKey>;
+/**
+ * Why nothing came of saving a key or linking a private repository: the owner
+ * said no; the project changed meanwhile; no key is saved for the account; the
+ * clipboard holds no GitHub key, or one of the older kind; this computer can't
+ * seal one; it could not be saved; or a reason of the read itself. `uncleared`
+ * is the exception: the key is saved, and is still on the clipboard too.
+ */
+export const githubStop = z.enum([
+  "cancelled",
+  "changed",
+  "missing",
+  "nokey",
+  "older",
+  "unsealed",
+  "unsaved",
+  "uncleared",
+  ...pullReason.options,
+]);
+export type GithubStop = z.infer<typeof githubStop>;
+export const githubKeysRequest = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("list") }),
+  /** Ask the owner, then take the key from the clipboard and seal it. Replaces an earlier one. */
+  z.strictObject({ type: z.literal("save"), account: githubAccount }),
+  /** Ask the owner, then delete it, with the permissions that used it and what they read. */
+  z.strictObject({ type: z.literal("remove"), account: githubAccount }),
+]);
+export type GithubKeysRequest = z.input<typeof githubKeysRequest>;
+export const githubKeysResult = z.strictObject({
+  /** This computer can seal a key. Without that none is saved. */
+  secure: z.boolean(),
+  /** Those with a file here. One that can't be read is `missing`, and can be removed. */
+  keys: githubKey.array(),
+  /** A removed key is still on disk, because its file is in use. Hub no longer uses it. */
+  clearing: z.literal(true).optional(),
+  stopped: githubStop.optional(),
+});
+export type GithubKeysResult = z.infer<typeof githubKeysResult>;
+
 export const pullsRequest = z.discriminatedUnion("type", [
-  /** What was last read. Sends nothing. */
-  z.strictObject({ type: z.literal("status"), projectId, itemIds }),
+  /**
+   * What was last read. Sends nothing. Without items it says only how the project
+   * stands: whether a repository is linked, private and allowed.
+   */
+  z.strictObject({ type: z.literal("status"), projectId, itemIds: itemIds.optional() }),
   /** Read what is not fresh, once the owner has allowed it. `refresh` reads it all again. */
   z.strictObject({
     type: z.literal("check"),
@@ -173,6 +287,17 @@ export const pullsRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("allow"), projectId }),
   /** Withdraw that and delete what was read. */
   z.strictObject({ type: z.literal("forget"), projectId }),
+  /**
+   * Ask the owner, then link a private repository, read once with its account's
+   * saved key. Public ones are linked by `discover`, without one. `revision` is
+   * the project's, as there.
+   */
+  z.strictObject({
+    type: z.literal("link"),
+    projectId,
+    revision: z.int().positive(),
+    repo: repoName,
+  }),
 ]);
 export type PullsRequest = z.infer<typeof pullsRequest>;
 
@@ -194,6 +319,8 @@ export const pullsResult = z
     /** No repository linked, not allowed for the linked one, or allowed. */
     access: z.enum(["unlinked", "off", "on"]),
     repo: repoName.optional(),
+    /** The repository is private, so it is read with this account's key. */
+    key: githubKey.optional(),
     rows: pullRow.array().max(pullLimits.shown),
     /** How many more there are than `rows` holds. */
     more: count,
@@ -204,6 +331,10 @@ export const pullsResult = z
     /** When the list was last read. */
     at: time.optional(),
     problem: pullProblem.optional(),
+    /** Turned off, but what was read is still on disk, because its file is in use. */
+    clearing: z.literal(true).optional(),
+    /** Why `link` linked nothing. */
+    stopped: githubStop.optional(),
   })
   .refine((r) => (r.access === "unlinked") === (r.repo === undefined))
   .refine((r) => r.access === "on" || (!r.rows.length && !r.more));

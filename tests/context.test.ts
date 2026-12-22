@@ -17,12 +17,12 @@ import { contextState } from "../packages/contracts/context";
 import {
   contextHeader,
   contextPages,
-  folderKey,
   noteLabel,
   noteTarget,
   syncedService,
 } from "../packages/core/context";
 import { agentGuide, organization, ownerSees, rules, tools } from "../packages/core/guide";
+import { folderKey } from "../packages/core/keys";
 import { workspace } from "../packages/core/work";
 import { writeContext } from "../packages/platform/contextFolder";
 import { openCatalog } from "../packages/sqlite";

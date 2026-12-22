@@ -20,6 +20,7 @@ import {
 import { copyText } from "./copy";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
+import { Pulls } from "./Pulls";
 import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
@@ -167,6 +168,7 @@ export function Inspector({
         />
       )}
       <ItemRequests project={project} item={item} now={now} />
+      <Pulls project={project} items={[id]} now={now} />
       {item.description && <Markdown text={item.description} />}
       <div className="pair">
         <label>
