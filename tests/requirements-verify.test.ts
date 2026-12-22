@@ -784,7 +784,7 @@ test("no agent closes the last piece of a user requirement (B62)", () => {
     agentMayClose(
       state.p,
       b.item(warmUp),
-      { agent: "Coordinator", client: "c/lead", level: "checkpoints" },
+      { agent: "Coordinator", client: "c/lead", level: "checkpoints", shared: false },
       { claimed: false },
     ),
   ).toEqual({

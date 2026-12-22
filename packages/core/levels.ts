@@ -24,14 +24,19 @@ import {
   takesPlans,
 } from "./plans";
 import {
+  itsOwnWords,
+  keptForOwner,
   leftToOwner,
   listed,
+  namesItsOwn,
+  openOn,
   ownersToClose,
   ownWork,
   requests,
   reviewerOf,
   reviewsBefore,
   reviewsItself,
+  roundCounts,
   sentIt,
   sessionsCount,
   unanswered,
@@ -214,23 +219,16 @@ export function fixCloses(
 }
 /**
  * Whether the owner still has to see some work an agent does over: they are owed a look at it
- * where agents check each other, or in Delegated it was with them and they haven't answered (B63).
+ * where agents check each other, or at any level it was with them and they haven't answered (B63).
  */
-export function stillOwed(
-  p: Project,
-  item: Item,
-  items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
-) {
-  if (pickable(p, item, standard) && owed(p, item.id)) return true;
-  return levelOf(p, item, items, standard).level === "delegated" && !!unanswered(p, item.id).length;
+export function stillOwed(p: Project, item: Item, standard: ReviewSetting | undefined) {
+  return (pickable(p, item, standard) && owed(p, item.id)) || !!unanswered(p, item.id).length;
 }
 /**
  * Whether a bug a failed check filed closes with the next review an agent sends of it, unless
  * that reports a problem. Not one in Review: that review has been sent, and it is at a check.
- * Nor one nobody would see the fix of, or that the owner is still owed a look at, or an answer
- * on, where agents check each other. These are the conditions in `review` that `ownersToClose`
- * doesn't cover.
+ * Nor one nobody would see the fix of, or that the owner is still owed a look at or an answer
+ * on. These are the conditions in `review` that `ownersToClose` doesn't cover.
  */
 export function closesItself(
   p: Project,
@@ -238,7 +236,7 @@ export function closesItself(
   items: ReadonlyMap<string, Item>,
   standard: ReviewSetting | undefined,
 ) {
-  if (!item.found || item.stage === "Review" || stillOwed(p, item, items, standard)) return false;
+  if (!item.found || item.stage === "Review" || stillOwed(p, item, standard)) return false;
   const { level } = levelOf(p, item, items, standard);
   return level !== "hands-on" || fixCloses(p, item, items, standard);
 }
@@ -497,11 +495,11 @@ export function promoteWrong(standard: ReviewSetting | undefined) {
  * only in that part, or an agent could move work to where neither is asked and close
  * it there. Epics and milestones close as in Checkpoints.
  */
-export function pickable(p: Project, { kind }: Item, standard: ReviewSetting | undefined) {
-  return (kind === "Issue" || kind === "Subtask") && partDelegated(p, standard);
+export function pickable(p: Project, item: Item, standard: ReviewSetting | undefined) {
+  return roundCounts(item, { shared: partDelegated(p, standard) });
 }
 /** Whether any part of a project is Delegated: the project as it applies, or an area. */
-function partDelegated(p: Project, standard: ReviewSetting | undefined) {
+export function partDelegated(p: Project, standard: ReviewSetting | undefined) {
   const { own, areas } = levelsIn(p);
   return [own ?? standard, ...areas.values()].some((set) => set?.level === "delegated");
 }
@@ -701,10 +699,11 @@ export function levelSays(
   if (closesItself(p, item, items, standard) && open) return agentWords.bug;
   if (level === "hands-on") return agentWords.handsOn;
   // An agent handed it to them and they haven't answered, or it names a person to check it.
-  if (open && level === "delegated" && leftToOwner(p, item))
+  const who = { agent, client, level, shared: partDelegated(p, standard) };
+  if (open && keptForOwner(item, who) && leftToOwner(p, item))
     return item.check?.kind === "verify" ? agentWords.withOwner : agentWords.owners;
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
-  const who = { agent, client, level };
+  if (openOn(p, item).some((r) => namesItsOwn(p, r, item, who))) return itsOwnWords;
   if (open && ownWork(p, item, who)) {
     // What somebody else sent since is no helper's of this agent.
     const helped = sessionsCount(item, who) && (item.stage !== "Review" || sentIt(p, item, who));
@@ -721,5 +720,5 @@ export function levelSays(
   if (first && first !== agent && !itself) return reviewerWords(first);
   if (claimed) return claimedWords(item.worker);
   if (level === "delegated") return agentWords.delegated;
-  return partDelegated(p, standard) ? agentWords.smallNote : agentWords.small;
+  return who.shared ? agentWords.smallNote : agentWords.small;
 }

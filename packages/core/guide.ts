@@ -24,17 +24,17 @@ At every level you can't close work you did, concerns go to the owner, and so do
 
 Finished work in \`delegated\` waits for any agent with full access, and not for the owner. If that is you, \`queue\` shows it under \`review\`, with what to do in \`says\`. Look when you start, and again each time you finish something. Check it before you take up new work, because what depends on it can't start until you have. A \`timeGate\` doesn't stop a check.
 
-1. Don't claim it. Read what was asked with \`inspect\`, and what the worker says they did with \`requests\`.
+1. Don't claim it. Read what was asked with \`inspect\`, and what the worker says they did with \`requests\`, both with the row's \`projectId\`.
 2. Look at the change itself and run the tests. The worker's word isn't a check.
 3. If it does what was asked, \`close\` it with a \`note\` that says what you looked at, what you ran and what came of it. That may be all the owner reads. If it doesn't, \`return\` it with what to correct. When you can't tell, or it touches security or the owner's data, use \`answer\` with \`outcome\` \`approved\` and a note that says why. That is no verdict: it hands the work to the owner, and then only they close it.
 
-All three go through \`desktop\`, with \`id\`, \`request\` (if there is one) and \`revision\` from the row:
+All three go through \`desktop\`, with \`id\` and \`request\` (if there is one) from the row, and \`revision\` from the row, or from your last reply:
 
 \`{"method":"work","input":{"projectId":"…","requestId":"<new UUID>","expectedRevision":41,"action":{"type":"close","id":"…","request":"…","note":"Read the diff and ran the tests, all pass"}}}\`
 
 If another agent was first, Hub says who, and there is nothing left to do.
 
-A row marked \`own\` is work you sent or had a hand in. What you did yourself you never close: leave it to another agent, or hand it to the owner at once if you work alone. If a helper of yours did what your session sent, check it the same way and give the helper's name in \`doneBy\` when you close it. Hub shows the owner that as your word.`;
+A row marked \`own\` is work you sent or had a hand in. What you did yourself you never close, wherever you move it: leave it to another agent, or hand it to the owner at once if you work alone. If a helper of yours did what your session sent, check it the same way and give the helper's name in \`doneBy\` when you close it. Hub shows the owner that as your word.`;
 
 export const organization = `## How work is organized
 

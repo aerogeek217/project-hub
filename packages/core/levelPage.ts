@@ -11,6 +11,7 @@ import {
   levelOf,
   levelsIn,
   levelWords,
+  partDelegated,
   sameSetting,
   stricter,
 } from "./levels";
@@ -18,6 +19,7 @@ import { isPlan, takesPlans } from "./plans";
 import {
   forCoordinator,
   heldQuestion,
+  keptForOwner,
   leftToOwner,
   listed,
   openOn,
@@ -316,8 +318,10 @@ function checksLine(p: Project, next: Chosen, standard: ReviewSetting | undefine
   const then = asIf(p, next);
   const level = (of: Project, item: Item) => levelOf(of, item, items, standard).level;
   if (waiting.every((item) => level(p, item) === level(then, item))) return undefined;
-  // Nobody closes work on hold, nor in Delegated what is with the owner already.
-  const theirs = (item: Item) => level(then, item) === "delegated" && !!leftToOwner(p, item);
+  // Nobody closes work on hold, nor what is with the owner already where that stays with them.
+  const shared = partDelegated(then, standard);
+  const theirs = (item: Item) =>
+    keptForOwner(item, { level: level(then, item), shared }) && !!leftToOwner(p, item);
   const open = waiting.filter(
     (item) =>
       !item.hold && !ownersToClose(p, item) && !theirs(item) && level(then, item) !== "hands-on",
@@ -414,11 +418,14 @@ export function itemLine(
   if (closesItself(p, item, items, standard)) return "This closes once an agent says it's fixed.";
   const { level } = levelOf(p, item, items, standard);
   if (level === "hands-on") return "Only you can finish work here.";
-  if (level === "delegated" && leftToOwner(p, item)) return withOwner(item);
+  if (staysTheirs(p, item, level, standard)) return withOwner(item);
   return `Another agent may close this${level === "delegated" ? "" : " if it's small"}.`;
 }
 
-/** Why no agent closes work in Delegated that `leftToOwner` is about, in the owner's words. */
+/** Whether no agent closes it because it is with the owner already, or names a person. */
+const staysTheirs = (p: Project, item: Item, level: ReviewLevel, standard?: ReviewSetting) =>
+  keptForOwner(item, { level, shared: partDelegated(p, standard) }) && !!leftToOwner(p, item);
+/** Why, in the owner's words. */
 const withOwner = ({ reviewer }: Item) =>
   reviewer?.kind === "Human"
     ? `Only you can finish this, since ${apart(reviewer.name)} is named to check it.`
@@ -456,11 +463,13 @@ export function waitWords(
   if (why === "yours") {
     if (item.ownerCheck) return "You said you'd check this yourself.";
     // An idea that was put away can wait here too, and is as much theirs as the rest.
-    const { hold: _hold, suggestion: _idea, ...free } = item;
+    const { hold: _hold, suggestion: _idea, ...plain } = item;
     const { items } = workspace(p);
-    return !ownersToClose(p, item) && levelOf(p, item, items, standard).level === "checkpoints"
+    const { level } = levelOf(p, item, items, standard);
+    const free = level === "checkpoints" && !staysTheirs(p, item, level, standard);
+    return free && !ownersToClose(p, item)
       ? "You check finished work here now. A coordinator may still close this if it's small."
-      : (itemLine(p, free, items, standard) ?? "This is yours to check now.");
+      : (itemLine(p, plain, items, standard) ?? "This is yours to check now.");
   }
   if (item.hold)
     return `A coordinator can check this once ${item.heldFor ? "you've answered" : "the hold is lifted"}.`;

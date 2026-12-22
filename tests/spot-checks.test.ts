@@ -726,7 +726,12 @@ test("a bug the owner was owed a look at closes itself again once nothing is lef
     expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
     b.act(lower);
     b.deliver(bug);
-    // Where no close is picked nothing can be owed, so it is a bug like any other.
+    // It was with the owner, and stays with them until they answer, at any level.
+    expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+    const request = openOn(b.state.p, bug)[0]?.id;
+    b.act({ type: "return", id: bug, request, note: "It hums" } as WorkInput);
+    b.deliver(bug);
+    // Where no close is picked nothing can be owed, so then it is a bug like any other.
     expect(b.item(bug).stage).toBe("Done");
     expect(spotOn(b.state.p, bug)).toBeUndefined();
   }

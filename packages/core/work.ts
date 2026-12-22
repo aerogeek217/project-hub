@@ -48,6 +48,7 @@ import {
   loosened,
   noteMissing,
   owed,
+  partDelegated,
   pickable,
   planWrong,
   startBars,
@@ -70,8 +71,10 @@ import {
   heldWords,
   isCheck,
   isSpot,
+  itsOwnWords,
   listed,
   mayReview,
+  namesItsOwn,
   openOn,
   type Request,
   reportedOn,
@@ -1166,6 +1169,8 @@ function update(
   const live = (i: Item) => (i.lease && Date.parse(i.lease.until) > now.getTime() ? i.lease : null);
   /** How much the owner checks an item where it stands, or where this write would put it (B63). */
   const levelAt = (i: Item) => levelOf(p, i, items, judged?.standard).level;
+  // Whether agents check each other's work anywhere in it, for who counts as having done some.
+  const shared = partDelegated(p, judged?.standard);
   /** Whether an agent writes where the owner checks everything themselves (B63). */
   const handsOn = (i: Item) => !owner && levelAt(i) === "hands-on";
   /** Refuses what bars any claim of work as it would be, beside a hold and a live claim (B52, B72). */
@@ -1297,7 +1302,7 @@ function update(
   const own = agentTasks(p).has(current.id);
   /** The agent that writes, as the rules on who did this work see it where it is now (B63). */
   const me: Who | undefined =
-    agent === undefined ? undefined : { agent, client, level: levelAt(current) };
+    agent === undefined ? undefined : { agent, client, level: levelAt(current), shared };
   // The checks open on work in Review: the owner's Verify, or agents' Reviews (B60).
   const checks = openOn(p, current.id).filter(isCheck);
   /** A check on this item that `request` names, or `invalid`. */
@@ -1318,6 +1323,9 @@ function update(
     const late = lateWords(p, current, a.request);
     if (late) throw refused("invalid", late);
   }
+  /** An agent's answer to a Review it can't settle. The one it names is told why. */
+  const notYours = (r: Request, by: Who) =>
+    namesItsOwn(p, r, current, by) ? refused("forbidden", itsOwnWords) : new WorkError("forbidden");
   const coordinated = !!about && about.on === current.id && forCoordinator(about);
   /** Entries composed ahead of this write's own. */
   const before: WorkEvent[] = [];
@@ -1466,8 +1474,7 @@ function update(
       // Only the owner answers a Decide. A Review is settled by the owner or the
       // agent it names, never by whoever raised it or did the work (B60). One that waits for
       // a coordinator anyone may hand to the owner, whoever did the work: see `over` (B63).
-      if (me && !forCoordinator(r) && !mayReview(p, r, current, me))
-        throw new WorkError("forbidden");
+      if (me && !forCoordinator(r) && !mayReview(p, r, current, me)) throw notYours(r, me);
       if (r.resolution) throw new WorkError("invalid");
       // A Review is approved only while it is open on work in Review (B60).
       if (r.kind === "review" && current.stage !== "Review")
@@ -1644,7 +1651,7 @@ function update(
         const r = checkOn(a.request);
         // What waits for a coordinator, the one that did the work may take back as well.
         const back = me && forCoordinator(r) && !mayReview(p, r, current, me);
-        if (me && !back && !mayReview(p, r, current, me)) throw new WorkError("forbidden");
+        if (me && !back && !mayReview(p, r, current, me)) throw notYours(r, me);
         if (r.resolution) throw new WorkError("invalid");
         plainText(a.note);
         if (r.kind === "verify") {
@@ -1702,11 +1709,8 @@ function update(
         // the check waits for any coordinator, and this one did the work (B63).
         const r = checkOn(a.request);
         const named = r.kind === "review" && !forCoordinator(r);
-        if (
-          me &&
-          ((named && !mayReview(p, r, current, me)) || a.followUps?.length || a.closes?.length)
-        )
-          throw new WorkError("forbidden");
+        if (me && named && !mayReview(p, r, current, me)) throw notYours(r, me);
+        if (me && (a.followUps?.length || a.closes?.length)) throw new WorkError("forbidden");
         if (r.resolution) throw new WorkError("invalid");
         plainText(a.note);
         if (agent !== undefined)
@@ -1878,7 +1882,7 @@ function update(
             !checks.length &&
             !lastPieceOf(p, current.id).length &&
             !(handsOn(current) && !fixCloses(p, current, items, judged?.standard)) &&
-            !stillOwed(p, current, items, judged?.standard)))
+            !stillOwed(p, current, judged?.standard)))
       ) {
         const claim =
           active ?? (above ? coveringClaim(above, items, now) : null) ?? (late ? { client } : null);
@@ -1965,7 +1969,7 @@ function update(
         const did =
           known === agent ||
           known === current.worker?.name ||
-          (known !== undefined && reviewsItself(p, current, known, { level: levelAt(current) }));
+          (known !== undefined && reviewsItself(p, current, known, { shared }));
         const reviewer = did ? undefined : known;
         const nobody = !current.reviewer || (known !== undefined && !reviewer);
         const connected = judged?.coordinator;
@@ -2033,7 +2037,7 @@ function update(
       );
       // Moved in the same write, it is judged by the stricter of the two places (B63).
       const level = stricter(levelAt(current), levelAt(item));
-      const who = { agent, client, level };
+      const who = { agent, client, level, shared };
       const helper = a.type === "close" && a.doneBy !== undefined;
       const may = agentMayClose(p, current, who, { claimed: active?.client === client, helper });
       const [first] = waiting;

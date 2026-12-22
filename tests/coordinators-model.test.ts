@@ -10,7 +10,8 @@ import { type As, bench, now, owner, refusal } from "./fixtures/requirements";
 
 /*
  * Random writes by sessions of three connections and the owner, mostly in Delegated, from fixed
- * seeds, on synthetic projects in memory (B63). In every state finished work is where somebody
+ * seeds, on synthetic projects in memory (B63). An area has a level of its own, and work moves in
+ * and out of it. In every state finished work is where somebody
  * finds it, what `queue` says to do about it works, and no agent closes what it did itself
  * without saying that a helper did it. Who did what, the levels and what is the owner's are
  * worked out here from the writes as they are sent, and share no code with the rules.
@@ -43,10 +44,15 @@ const agents: As[] = [
   { client: "h/build", agent: "Full" },
 ];
 const parts = ({ client }: As) => client.split("/") as [string, string?];
-/** Whether these are one agent where sessions count, and where only the connection does. */
-const one = (a: As, b: As, sessions: boolean) => {
+/**
+ * Whether these are one agent: by session in Delegated, by connection at the other levels, and
+ * by either of them there in a project that has a Delegated part.
+ */
+type Tell = "session" | "either" | "grant";
+const one = (a: As, b: As, by: Tell) => {
   const [[grant, session], [other, second]] = [parts(a), parts(b)];
-  return sessions && session && second ? session === second : grant === other;
+  if (by === "grant" || !session || !second) return grant === other;
+  return session === second || (by === "either" && grant === other);
 };
 
 /** The writes with which an agent says that it did something, and those that answer a check. */
@@ -56,6 +62,8 @@ const answers = new Set(["close", "return"]);
 /** What the writes so far come to, kept here as they are accepted. */
 type Told = {
   level: (typeof levels)[number];
+  /** The area's own level, if it has one. */
+  area: (typeof levels)[number] | null;
   /** Who claimed each item last and sent it to review last, who filed it, and all who worked on it. */
   claims: Map<string, As>;
   reviews: Map<string, As>;
@@ -64,7 +72,7 @@ type Told = {
   named: Map<string, string>;
   worked: Map<string, As[]>;
   concerns: Map<string, boolean>;
-  /** Who reported on it, sent it or handed it on since it was last To do or Done. */
+  /** Who reported on it, sent it or handed it on since the owner put it To do or it was Done. */
   round: Map<string, As[]>;
   /** Who moved each item from To do to Review by hand last, and how many had worked on it then. */
   started: Map<string, { by: As; after: number }>;
@@ -98,6 +106,10 @@ const seen = {
   joined: 0,
   byHand: 0,
   mover: 0,
+  area: 0,
+  beside: 0,
+  near: 0,
+  undone: 0,
   stays: 0,
   left: 0,
   away: 0,
@@ -124,6 +136,7 @@ function run(seed: number) {
   const need = b.need("Stay in tune", { criteria: [{ text: "Within a cent" }] });
   const told: Told = {
     level: "delegated",
+    area: "checkpoints",
     claims: new Map(),
     reviews: new Map(),
     filed: new Map(),
@@ -140,41 +153,54 @@ function run(seed: number) {
   b.state.coordinator = true;
   for (const more of [{ cites: [need] }, { cites: [need] }, {}, {}])
     b.act({ type: "create", fields: { kind: "Issue", title: "Work" }, ...more } as WorkInput);
-  const items = () => [...workspace(b.state.p).items.values()];
+  const area = b.act({ type: "create", fields: { kind: "Epic", title: "Panel" } } as WorkInput);
+  b.act({ type: "level", level: "checkpoints", capability: area });
+  const items = () => [...workspace(b.state.p).items.values()].filter((i) => i.id !== area);
   // What an agent links with its review keeps nothing open: only what the owner linked does.
   const asked = items().filter((i) => i.cites?.includes(need));
   const linked = new Set(asked.map((i) => i.id));
   // A step that was put away is no step any more: what is done on it is checked by itself.
   const mine = (i: Item) => told.steps.has(i.id) && i.suggestion !== "dismissed";
+  /** How much the owner checks some work, and whether any part of the project is Delegated. */
+  const levelOf = (i: Item) => {
+    const known = workspace(b.state.p).items;
+    let top: Item | undefined = i;
+    while (top?.parent) top = known.get(top.parent);
+    return (top?.id === area && told.area) || told.level;
+  };
+  const shared = () => told.level === "delegated" || told.area === "delegated";
+  const tell = (i: Item): Tell =>
+    levelOf(i) === "delegated" ? "session" : shared() ? "either" : "grant";
   /** Whether an agent may have done some work, or filed it with nobody else on it since. */
-  const did = (id: string, who: As) => {
-    const mine = (a: As | undefined) => !!a && one(a, who, told.level === "delegated");
+  const did = (i: Item, who: As) => {
+    const { id } = i;
+    const mine = (a: As | undefined) => !!a && one(a, who, tell(i));
     const worked = told.worked.get(id) ?? [];
     const first = told.started.get(id);
     const alone =
       (mine(told.filed.get(id)) && worked.every(mine)) ||
       (mine(first?.by) && worked.slice(first?.after).every(mine));
-    // Where agents check each other, whoever had a hand in it this round did it.
-    const joined = told.level === "delegated" && (told.round.get(id) ?? []).some(mine);
+    // Where any part is left to agents, whoever had a hand in it this round did it.
+    const joined = shared() && (told.round.get(id) ?? []).some(mine);
     // Handed on to a name, and of that agent nothing more is known.
     const [last, name] = [[told.claims.get(id), told.reviews.get(id)], told.named.get(id)];
     const given = name === who.agent && !last.some((a) => a?.agent === name);
     return alone || joined || given || last.some(mine);
   };
   /** Whether this session sent what is in Review now, its own work or a helper's. */
-  const sent = (id: string, who: As) => {
-    const by = told.reviews.get(id);
-    return !!by && told.level === "delegated" && one(by, who, true);
+  const sent = (i: Item, who: As) => {
+    const by = told.reviews.get(i.id);
+    return !!by && levelOf(i) === "delegated" && one(by, who, "session");
   };
-  /** What somebody left to the owner in Delegated, or a person has to check. */
+  /** What somebody left to the owner, or a person has to check, where any part is Delegated. */
   const kept = (i: Item) =>
-    told.level === "delegated" &&
+    shared() &&
     (i.reviewer?.kind === "Human" || (told.owed.get(i.id) ?? []).some((why) => why !== "none"));
   /** Whether the agent it names to review it had a hand in it, so that nobody comes first. */
   const itself = (i: Item, by: As) => {
     const name = i.reviewer?.name;
-    const some = told.level === "delegated" ? (told.round.get(i.id) ?? []) : [];
-    const last = told.level === "delegated" ? [told.reviews.get(i.id), told.claims.get(i.id)] : [];
+    const some = shared() ? (told.round.get(i.id) ?? []) : [];
+    const last = shared() ? [told.reviews.get(i.id), told.claims.get(i.id)] : [];
     return [by, ...some, ...last].some((a) => a?.agent === name) || i.worker?.name === name;
   };
   /** What only the owner closes, whoever asks: their mark, a concern, and the last of what they want. */
@@ -183,7 +209,7 @@ function run(seed: number) {
     const under = items().filter((s) => s.parent === i.id && mine(s));
     const others = items().filter((o) => o.id !== i.id && linked.has(o.id));
     return (
-      told.level === "hands-on" ||
+      levelOf(i) === "hands-on" ||
       !!i.ownerCheck ||
       [i, ...under].some((s) => told.concerns.get(s.id)) ||
       (!!i.cites?.includes(need) && others.every((o) => o.stage === "Done" || told.out.has(o.id)))
@@ -199,8 +225,8 @@ function run(seed: number) {
     const where = `seed ${seed}, step ${step}, ${by.client}: ${JSON.stringify(action)}`;
     const id = "id" in action ? (action.id as string) : "";
     const had = was.get(id);
-    const [own, only] = [had ? did(id, by) : false, had ? theirs(had) : false];
-    const helped = had ? sent(id, by) : false;
+    const [own, only] = [had ? did(had, by) : false, had ? theirs(had) : false];
+    const helped = had ? sent(had, by) : false;
     const nobody = had?.reviewer?.kind === "Agent" && itself(had, by);
     const owes = (told.owed.get(id) ?? []).length > 0;
     try {
@@ -232,8 +258,7 @@ function run(seed: number) {
         const [grant, session] = parts(told.reviews.get(id) ?? by);
         const [mine, other] = parts(by);
         seen.sessions += Number(!own && grant === mine && session !== other);
-        if (b.state.pick && told.level === "delegated")
-          expect(!!spotOn(b.state.p, id), where).toBe(true);
+        if (b.state.pick && shared()) expect(!!spotOn(b.state.p, id), where).toBe(true);
         seen.drawn += Number(!!spotOn(b.state.p, id));
       }
       if (entry.type === "review") {
@@ -241,15 +266,14 @@ function run(seed: number) {
         // It waits for a coordinator exactly where one is connected and could close it, and
         // never while the owner still has to answer their own check of it.
         const named = item.reviewer?.kind === "Agent" && !nobody;
-        const goes =
-          told.level === "delegated" && b.state.coordinator && !named && !theirs(item) && !owes;
+        const open = levelOf(item) === "delegated" && b.state.coordinator && !named;
+        const goes = open && !theirs(item) && !owes;
         const wanted = named ? "Agent" : goes ? "Coordinator" : "owner";
         const [asked] = openOn(b.state.p, id);
         expect(asked?.for?.kind ?? "owner", where).toBe(wanted);
         const problem = action.type === "review" && !!action.concerns?.length;
         if (wanted === "owner") owe(id, problem ? "concern" : "none");
-        const others = told.level === "delegated" && b.state.coordinator && !named;
-        seen.stays += Number(others && owes && !always(item) && item.reviewer?.kind !== "Human");
+        seen.stays += Number(open && owes && !always(item) && item.reviewer?.kind !== "Human");
         seen.itself += Number(nobody);
       }
       if (entry.type === "answer" && own) {
@@ -273,8 +297,13 @@ function run(seed: number) {
     if (over) owe(id, "left");
     else if (!by.agent && had && (answers.has(action.type) || had.stage !== item?.stage))
       told.owed.delete(id);
-    for (const one of items())
-      if (one.stage === "To do" || one.stage === "Done") told.round.delete(one.id);
+    // Done ends a round, whoever closes it. To do does only when the owner puts it there.
+    for (const one of items()) if (one.stage === "Done") told.round.delete(one.id);
+    if (had && had.stage !== "To do" && item?.stage === "To do") {
+      if (!by.agent) told.round.delete(id);
+      else if (told.round.get(id)?.length) seen.undone++;
+    }
+    if (had && item && had.parent !== item.parent) seen.area++;
     found(where);
   }
 
@@ -289,7 +318,8 @@ function run(seed: number) {
   /** Takes an accepted write into account. */
   function keep(id: string, by: As, action: WorkInput) {
     const agent = !!by.agent;
-    if (action.type === "level") told.level = action.level as Told["level"];
+    if (action.type === "level" && action.capability) told.area = action.level ?? null;
+    else if (action.type === "level") told.level = action.level as Told["level"];
     if (action.type === "claim" || action.type === "review")
       told.worked.set(id, [...(told.worked.get(id) ?? []), by]);
     if (saysDone.has(action.type) && agent) told.round.set(id, [...(told.round.get(id) ?? []), by]);
@@ -354,7 +384,8 @@ function run(seed: number) {
           const row = review(as);
           if (row) act(item, as, row as Row, undefined, at);
           // Whoever isn't told that it may close this can't.
-          else if (told.level === "delegated") refused(item, as, at);
+          else if (levelOf(item) === "delegated") refused(item, as, at);
+          else byHand(item, as, at);
         }
         if (kept(item)) seen.left++;
         continue;
@@ -367,17 +398,24 @@ function run(seed: number) {
       act(item, as, review(as) as Row, r, at);
     }
   }
+  /** Tries to close work that no row tells an agent about. */
   function byHand(item: Item, as: As, at: string) {
-    if (told.level !== "delegated") return;
     const held = !!item.lease && item.lease.client !== as.client;
-    const own = did(item.id, as);
-    if (own || theirs(item) || held) return refused(item, as, at, own);
+    const own = did(item, as);
+    const apart = levelOf(item) !== "delegated";
+    if (own || theirs(item) || held) {
+      // What it couldn't have been refused for if the rules held only in Delegated itself.
+      const last = [told.claims.get(item.id), told.reviews.get(item.id), told.filed.get(item.id)];
+      const before = last.some((a) => a && one(a, as, "grant")) || always(item) || held;
+      seen.beside += Number(apart && !before);
+      return refused(item, as, at, own);
+    }
     const { p } = b.state;
     b.state.p = { ...p, id: crypto.randomUUID() };
     b.act({ type: "close", id: item.id, note: "Tried it" } as WorkInput, as);
     expect(b.item(item.id).stage, `${at}, ${as.client}`).toBe("Done");
     b.state.p = p;
-    seen.byHand++;
+    seen[item.check ? "near" : "byHand"]++;
   }
   type Row = { own?: true; says: string };
   function refused(item: Item, as: As, at: string, moved = false) {
@@ -388,9 +426,9 @@ function run(seed: number) {
       refusal(() => b.act(close, as)).reason,
     );
     b.state.p = p;
-    // Where all it did was to move it there.
+    // Where neither the last claim nor the last review is its own.
     const last = [told.claims.get(item.id), told.reviews.get(item.id), told.filed.get(item.id)];
-    if (moved && !last.some((a) => a && one(a, as, true))) seen.mover++;
+    if (moved && !last.some((a) => a && one(a, as, "session"))) seen.mover++;
   }
 
   /** Does what a row says, on a copy, and what it says not to. */
@@ -411,21 +449,21 @@ function run(seed: number) {
       b.act({ type: "close", id: item.id, note: "Tried it", ...request, ...more } as WorkInput, as);
     const hand = () =>
       b.act({ type: "answer", id: item.id, outcome: "approved", ...request } as WorkInput, as);
-    const own = did(item.id, as);
+    const own = did(item, as);
     const only = theirs(item);
     expect(row.own ?? false, at).toBe(own);
-    const checkpoints = told.level === "checkpoints";
+    const level = levelOf(item);
     const wanted = !r
       ? "first"
       : own
         ? only
           ? "ownHandOver"
-          : sent(item.id, as)
+          : sent(item, as)
             ? "own"
             : "ownElsewhere"
         : only
           ? "handOver"
-          : checkpoints
+          : level === "checkpoints"
             ? "small"
             : "close";
     // Which check to pass is part of it, so that nobody leaves it out.
@@ -441,7 +479,7 @@ function run(seed: number) {
     } else {
       expect(refusal(() => on(close)).reason, at).toBe("forbidden");
       state.p = p;
-      if (own && told.level === "delegated") {
+      if (own && level === "delegated") {
         // Nor on its word that a helper did it, when another session sent it.
         expect(["invalid", "forbidden"], at).toContain(
           refusal(() => on(() => close({ doneBy: "Helper" }))).reason,
@@ -512,6 +550,7 @@ function run(seed: number) {
     const theirs: object[] = [
       { type: "level", level: roll.pick(levels) },
       { type: "level", level: "delegated" },
+      { type: "level", level: roll.pick([...levels, "checkpoints", null]), capability: area },
       item.hold || roll.chance(0.6)
         ? { type: "unhold", id }
         : { type: "hold", id, reason: "Not yet" },
@@ -555,11 +594,98 @@ function run(seed: number) {
       { type: "edit", id, fields: { ...now, stage: "Done" } },
       { type: "edit", id, fields: { ...now, stage: "Review" } },
     ];
+    // In or out of the area, and back to where nobody has started: whoever had a hand in it.
+    if (item.kind === "Issue" && roll.chance(0.05)) {
+      const parent = item.parent ? undefined : area;
+      return { action: { type: "edit", id, fields: { ...now, parent } } as WorkInput, by };
+    }
+    if (by.agent && item.stage !== "To do" && item.stage !== "Done" && roll.chance(0.05))
+      return { action: { type: "edit", id, fields: { ...now, stage: "To do" } } as WorkInput, by };
     const usual = item.stage === "Review" ? settle : item.stage === "Done" ? others : [claim];
     const action = by.agent ? roll.pick(roll.chance(0.75) ? usual : others) : roll.pick(theirs);
     return { action: action as WorkInput, by };
   }
 }
+
+/* A bug a failed check filed closes with its own review, which no other work of the owner's does. */
+
+const bugs = { fixed: 0, delegated: 0, checkpoints: 0, "hands-on": 0 };
+test("a bug that is with the owner never closes before they answer, whatever the level", () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const roll = dice(seed);
+    const b = bench();
+    const make = (kind: string, title: string) =>
+      b.act({ type: "create", fields: { kind, title } } as WorkInput);
+    const [area, failed] = [make("Epic", "Panel"), make("Issue", "Work")];
+    b.move(failed, { stage: "Doing" });
+    b.deliver(failed);
+    const request = openOn(b.state.p, failed)[0]?.id;
+    const bug = crypto.randomUUID();
+    b.act({ type: "return", id: failed, request, note: "It hums", bug: { id: bug, title: "Hum" } });
+    // The levels as set, and whether the owner has had a check of the bug they didn't answer.
+    const set: Record<string, string | null> = { project: null, area: null };
+    let theirs = false;
+    for (let step = 0; step < 60; step++) {
+      const had = b.item(bug);
+      const by = roll.chance(0.25) ? owner : roll.pick(agents);
+      const holder = agents.find((a) => a.client === had.lease?.client);
+      const open = openOn(b.state.p, bug)[0];
+      const send = {
+        type: "review",
+        id: bug,
+        note: "Ready",
+        release: true,
+        ...(roll.chance(0.25) ? { concerns: ["security"] } : {}),
+      };
+      const settle = { id: bug, request: open?.id, note: "Tried it" };
+      const stage = roll.pick(["To do", "Doing", "Review"]);
+      const where = roll.pick(["project", "area"]);
+      const level = roll.pick([...levels, "checkpoints", "hands-on"]);
+      const claim = { type: "claim", id: bug, worker: { kind: "Agent", name: by.agent ?? "" } };
+      const both = [
+        { type: "edit", id: bug, fields: { ...fieldsOf(had), stage } },
+        { type: "answer", ...settle, outcome: "approved" },
+        { type: "return", ...settle },
+      ];
+      const [action, as] = by.agent
+        ? holder
+          ? [send, holder]
+          : [roll.pick([claim, claim, claim, claim, { type: "close", ...settle }, ...both]), by]
+        : [
+            roll.pick([
+              { type: "level", level, ...(where === "area" ? { capability: area } : {}) },
+              { type: "edit", id: failed, fields: { ...fieldsOf(b.item(failed)), parent: area } },
+              ...both,
+            ]),
+            by,
+          ];
+      b.state.coordinator = roll.chance(0.7);
+      try {
+        b.act(action as WorkInput, as);
+      } catch {
+        continue;
+      }
+      if (action.type === "level") set[where] = level;
+      const [now, check] = [b.item(bug), openOn(b.state.p, bug)[0]];
+      const at = `seed ${seed}, step ${step}, ${as.client}: ${JSON.stringify(action)}`;
+      if (as.agent && now.stage === "Done" && had.stage !== "Done") {
+        // Another agent may close one that waits for the owner only since no agent was there.
+        if (action.type === "review") expect(theirs, at).toBe(false);
+        bugs.fixed += Number(action.type === "review");
+      }
+      if (action.type === "review" && theirs) {
+        expect([now.stage, check?.kind], at).toEqual(["Review", "verify"]);
+        const above = b.item(failed).parent === area ? set.area : null;
+        bugs[(above ?? set.project ?? "checkpoints") as Exclude<keyof typeof bugs, "fixed">]++;
+      }
+      if (!as.agent && (action.type === "return" || now.stage !== had.stage)) theirs = false;
+      if (check?.kind === "verify") theirs = true;
+    }
+  }
+  const least = { fixed: 60, delegated: 30, checkpoints: 30, "hands-on": 8 };
+  for (const [what, times] of Object.entries(least))
+    expect(bugs[what as keyof typeof bugs], what).toBeGreaterThanOrEqual(times);
+});
 
 test("the runs come to every case often enough to mean something", ({ skip }) => {
   // One run by itself comes to less.
@@ -581,6 +707,12 @@ test("the runs come to every case often enough to mean something", ({ skip }) =>
     sessions: 10,
     late: 15,
     joined: 40,
+    byHand: 100,
+    mover: 50,
+    area: 80,
+    beside: 100,
+    near: 150,
+    undone: 40,
     stays: 15,
     left: 200,
     away: 20,

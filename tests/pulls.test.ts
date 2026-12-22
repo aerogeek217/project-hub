@@ -1197,7 +1197,12 @@ test("a read changes nothing in the project, and no result lets an agent close w
       may: agentMayClose(
         p,
         item,
-        { agent: asCoordinator.agent as string, client: "c/one", level: "checkpoints" },
+        {
+          agent: asCoordinator.agent as string,
+          client: "c/one",
+          level: "checkpoints",
+          shared: false,
+        },
         { claimed: false },
       ),
       item,

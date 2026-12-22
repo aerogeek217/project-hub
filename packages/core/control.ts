@@ -11,7 +11,7 @@ import { awaitingDecision, counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { levelFor, levelOf, planOn } from "./levels";
+import { levelFor, levelOf, partDelegated, planOn } from "./levels";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
@@ -281,11 +281,12 @@ function reviewsFor(
   now: number,
 ) {
   const out = new Map<string, { at: string; review: NonNullable<QueueRow["review"]> }>();
+  const shared = partDelegated(p, standard);
   for (const r of requests(p).values()) {
     const item = items.get(r.on);
     if (r.resolution || !item || forCoordinator(r)) continue;
     const { level } = levelOf(p, item, items, standard);
-    if (!mayReview(p, r, item, { agent, client, level })) continue;
+    if (!mayReview(p, r, item, { agent, client, level, shared })) continue;
     out.set(r.on, { at: r.at, review: { request: r.id, by: deliveredBy(p, item) } });
   }
   for (const item of items.values()) {

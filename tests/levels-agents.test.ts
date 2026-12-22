@@ -11,6 +11,7 @@ import { dispatch } from "../packages/core/clients";
 import { dispatchAction, queueLimit } from "../packages/core/control";
 import { waitsSays } from "../packages/core/coordinators";
 import { agentGuide } from "../packages/core/guide";
+import { Conflict } from "../packages/core/index";
 import { itemLine } from "../packages/core/levelPage";
 import { agentWords, stepWords } from "../packages/core/levels";
 import { concernsOf } from "../packages/core/requests";
@@ -905,6 +906,43 @@ test("the guide's example of a close is one, and it says what an approval is", (
   expect(Object.keys(action)).toEqual(["type", "id", "request", "note"]);
   expect(agentGuide).toMatch(/`answer` with `outcome` `approved`.*That is no verdict: it hands/);
   expect(agentGuide).toMatch(/A `timeGate` doesn't stop a check\./);
+});
+
+test("the guide's steps for a check work one after the other, with what it says to pass", async () => {
+  expect(agentGuide).toMatch(/`inspect`, .* with `requests`, both with the row's `projectId`\./);
+  expect(agentGuide).toMatch(/`revision` from the row, or from your last reply:/);
+  type Check = { id: string; projectId: string; revision: number; review: { request: string } };
+  const c = await catalog(":memory:", () => true);
+  const sessions = bridge(c);
+  try {
+    c.act(level("delegated"));
+    for (const title of ["Trim the oscillator", "Tune the filter"]) c.deliver(c.act(issue(title)));
+    // With full access an agent has no one project, so it says which each time.
+    const full = await sessions.open({ type: "session", name: "Coordinator" });
+    const ask = over(full.secret, toolsLevel);
+    const rows = (await ask("queue", {})).items ?? [];
+    expect(rows).toHaveLength(2);
+    let last: number | undefined;
+    for (const { id, projectId, revision, review } of rows as Check[]) {
+      const { request } = review;
+      expect((await ask("inspect", { id })).ok).toBe(false);
+      expect((await ask("inspect", { projectId, id })).ok).toBe(true);
+      expect((await ask("requests", { id: request })).ok).toBe(false);
+      expect((await ask("requests", { projectId, id: request })).ok).toBe(true);
+      const close = (expectedRevision: number) => {
+        const action = { type: "close", id, request, note: tried } as WorkInput;
+        const cmd = { projectId, requestId: crypto.randomUUID(), expectedRevision, action };
+        return c.store.work(cmd, asCoordinator.client, asCoordinator.agent).revision;
+      };
+      // Every write moves the project on, so the next row's own revision is old by then.
+      if (last !== undefined) expect(() => close(revision)).toThrow(Conflict);
+      last = close(last ?? revision);
+      expect(c.item(id).stage).toBe("Done");
+    }
+  } finally {
+    sessions.close();
+    c.store.close();
+  }
 });
 
 test("what agents read about the levels is the same everywhere, and promises nothing that isn't built", async () => {

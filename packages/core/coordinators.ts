@@ -3,12 +3,13 @@ import type { Concern } from "../contracts/requests";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { timeGate } from "./assignments";
 import { author } from "./index";
-import { type Judged, levelFor, levelSays } from "./levels";
+import { type Judged, levelFor, levelSays, partDelegated } from "./levels";
 import {
   deliveredNow,
   forCoordinator,
   isCheck,
   isSpot,
+  keptForOwner,
   leftToOwner,
   openOn,
   ownersToClose,
@@ -136,11 +137,13 @@ export function waitsFor(
   const level = levelFor(p, item, items, standard);
   const open = openOn(p, item).filter(isCheck);
   if (!level || !open.length || reviewersIn(open).length) return undefined;
-  const who = { agent, client, level };
+  const who = { agent, client, level, shared: partDelegated(p, standard) };
   const own = ownWork(p, item, who);
   const agents = level === "delegated";
   const owners =
-    level === "hands-on" || ownersToClose(p, item) || (agents && !!leftToOwner(p, item));
+    level === "hands-on" ||
+    ownersToClose(p, item) ||
+    (keptForOwner(item, who) && !!leftToOwner(p, item));
   const by = deliveredBy(p, item);
   const late = timeLeft(p, item, new Date(now));
   const r = open.find(forCoordinator);

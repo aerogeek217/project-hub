@@ -1471,7 +1471,10 @@ app
       for (const [good, part] of [
         [handsOn.ok && delegated.ok, "the owner's level"],
         [leveledByAgent.reason === "forbidden", "an agent set a level"],
-        [looser.ok !== true && !store.preferences().review, "an agent changed the default"],
+        [
+          looser.reason === "forbidden" && !store.preferences().review,
+          "an agent changed the default",
+        ],
         [early.reason === "forbidden" && typeof early.why === "string", "a claim before the plan"],
         [plan.ok === true && !!sent && approved.ok, "the plan and the owner's yes"],
         [started.ok === true, "a claim after the yes"],

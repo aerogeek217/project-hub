@@ -386,6 +386,45 @@ test("work that names a person to check it is the owner's, though a coordinator 
   );
 });
 
+test("what is with the owner stays theirs in every part of a project with one left to agents (B63)", () => {
+  const { b, ids } = delegated(["Tune the filter", "Fit the jack"]);
+  const [left = "", free = ""] = ids;
+  const area = b.act({ type: "create", fields: { kind: "Epic", title: "Panel" } } as WorkInput);
+  b.act({ type: "level", level: "checkpoints", capability: area });
+  for (const id of ids) b.move(id, { parent: area }, asCoordinator);
+  const words = (id: string) => {
+    const { p, standard } = b.state;
+    return [itemSays(b, id, "delegated"), waitWords(p, b.item(id), standard, "yours")];
+  };
+  const small = [
+    "Another agent may close this if it's small.",
+    "You check finished work here now. A coordinator may still close this if it's small.",
+  ];
+  expect(words(left)).toEqual(small);
+  b.move(left, { reviewer: { kind: "Human", name: "Alex" } });
+  const alex = `Only you can finish this, since ${apart("Alex")} is named to check it.`;
+  expect([words(left), words(free)]).toEqual([[alex, alex], small]);
+  // Once no part is left to agents, it is as in any project with Checkpoints.
+  level(b, "checkpoints");
+  expect(words(left)).toEqual(small);
+});
+
+test("the line about waiting work counts nothing as free that stays with the owner in another part (B63)", () => {
+  const { b } = delegated([]);
+  const area = b.act({ type: "create", fields: { kind: "Epic", title: "Panel" } } as WorkInput);
+  b.act({ type: "level", level: "hands-on", capability: area });
+  const id = b.act(
+    issue("Tune the filter", { parent: area, reviewer: { kind: "Human", name: "Alex" } }),
+  );
+  b.move(id, { stage: "Doing" });
+  b.deliver(id);
+  const line = (own: ReviewLevel) =>
+    waitingLine(b.state.p, { own, areas: { [area]: "checkpoints" } }, undefined, now);
+  const stays = "The piece waiting for you stays with you";
+  expect(line("delegated")).toBe(`${stays}, and no agent can close it.`);
+  expect(line("checkpoints")).toBe(`${stays}, but another agent may close it first if it's small.`);
+});
+
 test("work that was put away as an idea and still waits says why it shows (B63)", () => {
   for (const to of ["hands-on", "delegated"] as const) {
     const { b } = delegated([]);

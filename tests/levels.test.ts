@@ -495,9 +495,11 @@ test("a project without a level behaves as before", () => {
   expect(differ("hands-on").length).toBeGreaterThan(12);
   // An area with Checkpoints in a project with a Delegated part has the rules of Delegated for
   // what agents close there: the note, and that some of it is picked. Whose own work is, is
-  // told as in Checkpoints. Nothing else differs.
+  // told as in Checkpoints, but for work moved to Review by hand: that is a delivery there, so
+  // no other agent's part in it lifts the refusal. Nothing else differs.
+  const started = "by the agent that started it";
   const delegated = closeCases((b) => b.act(level("delegated"))).map((one, i) =>
-    byItself.includes(one[0]) ? none[i] : one,
+    one[0] === started ? [started, no(words.did)] : byItself.includes(one[0]) ? none[i] : one,
   );
   const beside = closeCases((b, area) => {
     b.act(level("delegated"));
@@ -2668,6 +2670,36 @@ test("a plan is Hub's own question, its answer changes nothing but that, and onl
 
 /* What an agent can't put away */
 
+test("a bug that was with the owner comes to them again until they answer, at every level", () => {
+  for (const [name, set] of everywhere) {
+    const b = bench();
+    set(b);
+    const failed = b.act(issue("Trim the oscillator"));
+    b.move(failed, { stage: "Doing" });
+    b.deliver(failed);
+    const bug = bugIn(b, failed);
+    const report = (more: object = {}) => {
+      claim(b, bug);
+      const review = { type: "review", id: bug, note: "Ready", release: true, ...more };
+      const request = b.act(review as WorkInput, asBuilder);
+      const [open] = openOn(b.state.p, bug);
+      return { request, waits: open?.kind, stage: b.item(bug).stage };
+    };
+    const theirs = { waits: "verify", stage: "Review" };
+    expect(report({ concerns: ["security"] }), name).toMatchObject(theirs);
+    // Sent again without it, whether or not an agent sends it back or moves it in between.
+    expect(report(), name).toMatchObject(theirs);
+    b.act({ type: "return", id: bug, note: "It hums" }, asCoordinator);
+    expect(report(), name).toMatchObject(theirs);
+    b.move(bug, { stage: "Doing" }, asCoordinator);
+    const { request } = report();
+    // Once they have answered, the next fix closes it as before. In a project with a Delegated
+    // part they are owed a look at it first, as at all they sent back.
+    b.act({ type: "return", id: bug, request, note: "It hums" });
+    expect(report().stage, name).toBe(name === "delegated" ? "Review" : "Done");
+  }
+});
+
 test("no agent puts away or hides work a reported problem reaches the owner by, at any level", () => {
   const said = "reported failed tests";
   const keep = `Send it to review, or ask them with decide.`;
@@ -2747,9 +2779,9 @@ test("no agent puts away or hides work a reported problem reaches the owner by, 
     back();
     b.act({ type: "dismiss", id: own }, asCoordinator);
     expect(b.item(own).suggestion, name).toBe("dismissed");
-    // A later review with nothing to report says what holds then, as for a step. So a bug that
-    // reported one still closes with its next fix, but not in Delegated: there what was with the
-    // owner stays with them until they answer.
+    // A later review with nothing to report says what holds then, as for a step. But a bug that
+    // reported one doesn't close with its next fix, at any level: what was with the owner stays
+    // with them until they answer.
     const failed = b.act(issue("Solder it"));
     b.deliver(failed);
     const bug = bugIn(b, failed);
@@ -2757,9 +2789,8 @@ test("no agent puts away or hides work a reported problem reaches the owner by, 
     report(bug, { concerns, release: true });
     b.move(bug, { stage: "Doing" }, asBuilder);
     b.deliver(bug, third);
-    const goes = name === "delegated" ? ["Review", "owner"] : ["Done", undefined];
     const waits = openOn(b.state.p, bug).map((r) => (r.kind === "verify" ? "owner" : r.kind));
-    expect([b.item(bug).stage, waits[0]], name).toEqual(goes);
+    expect([b.item(bug).stage, waits[0]], name).toEqual(["Review", "owner"]);
     const last = b.act(issue("Fit the jack"));
     claim(b, last);
     report(last, { concerns, release: true });
