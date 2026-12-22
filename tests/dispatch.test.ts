@@ -21,8 +21,8 @@ import { openCatalog } from "../packages/sqlite";
 /* Synthetic projects and agents only; nothing here starts a process (B35). */
 const rank = (p: string) => ({ High: 0, Normal: 1, Low: 2 })[p] ?? 1;
 
-async function fixture() {
-  const db = await openCatalog(":memory:");
+async function fixture(coordinator?: () => boolean) {
+  const db = await openCatalog(":memory:", undefined, coordinator);
   const make = (title: string, priority = "Normal") =>
     db.save({
       version: 2,
@@ -370,6 +370,103 @@ test("the control room builds one lane per agent from work events and sessions (
     expect(later.find((l) => l.name === "Builder")?.events).toEqual([]);
     expect(later.find((l) => l.name === "Builder")?.queued).toBe(1);
   } finally {
+    db.close();
+  }
+});
+
+test.each([
+  ["two grants", false],
+  ["two sessions of one grant", true],
+])("over %s one agent reports, and another finds it and settles it (B64)", async (_name, one) => {
+  let sessions: Sessions | undefined;
+  const { db, make, act, add, item, fresh } = await fixture(() => sessions?.coordinator() ?? false);
+  const open = new Sessions(db, () => {
+    throw Error("unexpected");
+  });
+  sessions = open;
+  try {
+    const p = make("Fixture");
+    act(p, { type: "level", level: "delegated" });
+    const target = add(p, "Quiet the power supply");
+    const lead = await open.open({ type: "session", name: "Lead" });
+    const other = one ? lead : await open.open({ type: "session", name: "Helper" });
+    type Row = { id: string; key: string; revision: number; triage?: Record<string, unknown> };
+    const as =
+      (secret: string, session: string) => (operation: string, payload: Record<string, unknown>) =>
+        callOwner(secret, {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          session,
+          operation,
+          payload,
+        }) as Promise<Record<string, unknown> & { items: Row[]; reports: unknown[]; id: string }>;
+    const reports = as(other.secret, "first");
+    const finds = as(lead.secret, "second");
+    const issue = { title: "It hums", scope: "The synth", acceptance: "Quiet", dependencies: [] };
+    const filed = await reports("issue", {
+      ...issue,
+      projectId: p.id,
+      expectedRevision: fresh(p).revision,
+    });
+    expect(filed).toMatchObject({ ok: true, decides: "coordinator" });
+    // Its own it can't settle, though it has full access as well.
+    const own = (await reports("queue", {})).items[0];
+    expect(own).toMatchObject({ id: filed.id, triage: { own: true } });
+    const call = (row: Row | undefined) => ({
+      projectId: p.id,
+      id: row?.key,
+      expectedRevision: row?.revision,
+      outcome: "merge",
+      into: "FI-1",
+      note: "That is the power supply",
+    });
+    expect(await reports("triage", call(own))).toMatchObject({ ok: false, reason: "forbidden" });
+    const [row] = (await finds("queue", {})).items;
+    expect(row).toMatchObject({ id: filed.id, triage: { decides: "coordinator" } });
+    expect(row?.triage).not.toHaveProperty("own");
+    expect(await finds("triage", call(row))).toMatchObject({ settled: true, into: "FI-1" });
+    expect(item(p, filed.id).into).toEqual({ type: "item", id: target });
+    expect((await finds("queue", {})).items).toEqual([]);
+    const became = { id: filed.id, outcome: "merged", into: "FI-1", note: call(row).note };
+    expect((await reports("queue", {})).reports).toMatchObject([became]);
+  } finally {
+    open.close();
+    db.close();
+  }
+});
+
+test("with nobody left who can decide, a report waits for the owner (B64)", async () => {
+  let sessions: Sessions | undefined;
+  const { db, make, act, fresh } = await fixture(() => sessions?.coordinator() ?? false);
+  const open = new Sessions(db, () => {
+    throw Error("unexpected");
+  });
+  sessions = open;
+  try {
+    const p = make("Fixture");
+    act(p, { type: "level", level: "delegated" });
+    const lead = await open.open({ type: "session", name: "Lead" });
+    const grant = { type: "grant", name: "Builder", projectId: p.id, write: true } as const;
+    const builder = await open.open(grant);
+    const call = (operation: string, payload: Record<string, unknown> = {}) =>
+      callOwner(builder.secret, {
+        schemaVersion: 1,
+        requestId: crypto.randomUUID(),
+        operation,
+        payload,
+      }) as Promise<Record<string, unknown> & { items: { triage?: object }[] }>;
+    const idea = (title: string) => call("idea", { title, expectedRevision: fresh(p).revision });
+    expect(await idea("A ladder filter")).toMatchObject({ ok: true, decides: "coordinator" });
+    const waits = async () => (await call("list")).items.map((row) => row.triage);
+    expect(await waits()).toEqual([{ state: "waiting", decides: "coordinator" }]);
+    // Revoked, and nothing about the project has changed.
+    const { revision } = fresh(p);
+    open.close(lead.id);
+    expect(await waits()).toEqual([{ state: "waiting", decides: "owner" }]);
+    expect(await idea("A second oscillator")).toMatchObject({ ok: true, decides: "owner" });
+    expect(fresh(p).revision).toBe(revision + 1);
+  } finally {
+    open.close();
     db.close();
   }
 });

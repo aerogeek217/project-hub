@@ -384,8 +384,9 @@ test("where the owner approves plans, only what they took in has one or is cover
   const claim = (id: string) => b.act({ type: "claim", id, worker }, asBuilder);
   for (const write of [plan, claim]) {
     expect(refusal(() => write(ids.open)).why).toBe(levelWords.triage);
-    for (const s of ["dismissed", "parked"] as const)
-      expect(refusal(() => write(ids[s])).why, s).toBe(levelWords.restore);
+    // What the owner put away they bring back themselves.
+    expect(refusal(() => write(ids.dismissed)).why).toBe(levelWords.ownersAway);
+    expect(refusal(() => write(ids.parked)).why).toBe(levelWords.restore);
   }
 
   // A go-ahead for the work above covers what was taken in by then.

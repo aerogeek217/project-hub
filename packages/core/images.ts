@@ -287,6 +287,30 @@ export function picturesOn(
   return images && { on: id, images };
 }
 /**
+ * Images by name, for an agent to open in the folder `images` gives: those of a request, or the
+ * owner's of a bug they reported. One named before the project's key changed is in the folder of
+ * the earlier key, which the image then names (B61).
+ */
+export function imagesNamed(p: Project, list: readonly Image[] | undefined) {
+  if (!list?.length) return {};
+  const current = folderKey(p);
+  const images = list.map(({ name, side, pair, folder }) => ({
+    name,
+    ...(side ? { side } : {}),
+    ...(pair ? { pair } : {}),
+    ...(folder === current ? {} : { folder }),
+  }));
+  return {
+    images,
+    ...(images.some((i) => i.folder)
+      ? {
+          imagesNote:
+            "An image with a folder is in the folder of that name, beside the one the images tool gives: the project had another key then.",
+        }
+      : {}),
+  };
+}
+/**
  * When the work on an item ended, Done or put away, or never while it goes on. One that waits
  * in triage or is parked goes on, whatever its stage says. A merged one goes on for as long as
  * what it was merged into, and `checked` says when an item's last check ended, a spot check

@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Item, TriageOutcome, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
 import { type Author, isAgent, openOn, type Party, type Who } from "./requests";
-import { agentMade, ownersReport, perProject, takenIn, waitsInTriage } from "./tiers";
+import { agentMade, ownersReport, perProject, placedAsTask, takenIn, waitsInTriage } from "./tiers";
 
 /*
  * What the history says of the reports and ideas in a project (H37, B64, ADR 0063): who reported
@@ -43,12 +43,16 @@ export type Trail = {
   answer?: Answer;
   /** Since it came into triage or its text last changed, oldest first. */
   advice: readonly Advice[];
+  /** Whether an agent ever answered it, also when the owner has answered it since. */
+  answeredByAgent: boolean;
   /** Why it is with the owner for as long as it waits: an agent left it, or they put it back. */
   kept?: { why: "left" | "back"; by: Author; at: string };
   /** Whether anybody ever claimed it or took it out of To do. */
   begun: boolean;
   /** Whether the owner has written anything on it since the answer. */
   touched: boolean;
+  /** Who put it away once it was planned, while that stands. */
+  away?: Pick<Answer, "revision" | "at" | "by">;
 };
 
 export const byAgent = ({ actor }: Author) => actor === "Agent";
@@ -93,6 +97,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       at,
       from: { lane: item.lane, parent: item.parent },
       advice: [],
+      answeredByAgent: false,
       begun: false,
       touched: false,
     };
@@ -110,9 +115,9 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
     };
     if (waitsInTriage(item)) {
       if (had && !waitsInTriage(had)) {
-        // What an agent answered and the owner put back is theirs from then on.
-        if (!byAgent(by) && trail.answer && byAgent(trail.answer.by))
-          trail.kept = { why: "back", by, at };
+        // What an agent ever answered and the owner puts back is theirs from then on, or the
+        // agent could give the same answer again.
+        if (!byAgent(by) && trail.answeredByAgent) trail.kept = { why: "back", by, at };
         delete trail.answer;
         Object.assign(trail, { at, advice: [], touched: false });
       }
@@ -128,6 +133,8 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
     const settled = had && !waitsInTriage(had) && trail.answer?.outcome === "accept";
     if (settled || (had && had.suggestion === item.suggestion && !said)) {
       if (!byAgent(by)) trail.touched = true;
+      if (settled && takenIn(item)) delete trail.away;
+      else if (settled && takenIn(had)) trail.away = { revision, at, by };
       continue;
     }
     if (had && waitsInTriage(had)) trail.from = { lane: had.lane, parent: had.parent };
@@ -138,6 +145,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       ...(item.into ? { into: item.into } : {}),
     };
     trail.touched = false;
+    if (byAgent(by)) trail.answeredByAgent = true;
   }
   return out;
 });
@@ -155,49 +163,81 @@ export function outOfPlan(p: Project, item: Item) {
   const trail = trailOf(p, item.id);
   return !!trail && trail.answer?.outcome !== "accept";
 }
-/** Whether it was the owner who put an item away last, from triage or as planned work. */
-export function ownersAway(p: Project, id: string) {
-  let theirs = false;
-  let had: Item["suggestion"];
+/** What the owner has put away, from triage or as planned work, by who did that last. */
+const away = perProject((p): ReadonlySet<string> => {
+  const out = new Set<string>();
+  const gone = new Set<string>();
   for (const { work, actor } of p.history) {
-    if (!work || !("item" in work) || work.item.id !== id) continue;
-    const { suggestion } = work.item;
-    if (suggestion === "dismissed" && had !== suggestion) theirs = actor === "Owner";
-    had = suggestion;
+    if (!work || !("item" in work)) continue;
+    const { id, suggestion } = work.item;
+    if (suggestion !== "dismissed") {
+      gone.delete(id);
+      out.delete(id);
+    } else if (!gone.has(id)) {
+      gone.add(id);
+      if (actor === "Owner") out.add(id);
+    }
   }
-  return theirs;
-}
-/** The nearest item at or above this one that is out of the plan, so that no agent works here. */
+  return out;
+});
+export const ownersAway = (p: Project, id: string) => away(p).has(id);
+/**
+ * The nearest item at or above this one that no agent works on or under: it is out of the plan,
+ * or planned work that the owner put away. `item` may be as a write would leave it.
+ */
 export function waitsAbove(p: Project, item: Item, items: Items) {
   const seen = new Set<string>();
   let at: Item | undefined = item;
   while (at && !seen.has(at.id)) {
-    if (outOfPlan(p, at)) return at;
+    if (outOfPlan(p, at) || (at.suggestion === "dismissed" && ownersAway(p, at.id))) return at;
     seen.add(at.id);
     at = at.parent ? items.get(at.parent) : undefined;
   }
   return undefined;
 }
 
+const begun = (i: Item | undefined) => i?.stage === "Doing" || i?.stage === "Review";
+/**
+ * Whether an item is an agent's own step for work that has begun, by the nearest such work above
+ * it: whoever has that goes on with it, also where nobody begins anything (B64). `was` has the
+ * items before a write, which can't begin that work and add the step in one.
+ */
+export function forBegun(
+  item: Item,
+  { items, was = items, made }: { items: Items; was?: Items; made: (i: Item) => boolean },
+) {
+  const seen = new Set<string>();
+  let at: Item | undefined = item;
+  while (at && !seen.has(at.id) && placedAsTask(at, items) && !at.ownerCheck && made(at)) {
+    seen.add(at.id);
+    at = at.parent ? items.get(at.parent) : undefined;
+    if (at && begun(was.get(at.id))) return true;
+  }
+  return false;
+}
+
 /** Something an agent begins or adds, and what it is on or under that nobody has accepted. */
 export type Untaken = { item: Item; at: Item; added: boolean };
 /**
  * What an agent's write may not leave behind, or undefined: work it begins on something out of
- * the plan, or anything planned that it adds or moves under one. Like `unplanned` it looks at
- * every item and only at the result, so a claim, a review, an edit and a step are all the same
- * to it. What was in Doing or Review already can be finished, with its steps: no agent has got
- * anything there since B64.
+ * the plan, or anything planned that it adds, moves or brings back under one. Like `unplanned` it
+ * looks at every item and only at the result, so a claim, a review, an edit and a step are all the
+ * same to it. What was in Doing or Review already can be finished, with agents' own steps for it,
+ * wherever it is: no agent has got anything there since B64. What else is planned under it is no
+ * part of that.
  */
 export function untaken(
   p: Project,
   { before, after }: Record<"before" | "after", Items>,
 ): Untaken | undefined {
+  // What is new in an agent's write is that agent's.
+  const made = (i: Item) => !before.has(i.id) || agentMade(p).has(i.id);
   for (const item of after.values()) {
     const at = waitsAbove(p, item, after);
-    const stage = at && before.get(at.id)?.stage;
-    if (!at || stage === "Doing" || stage === "Review") continue;
+    if (!at || forBegun(item, { items: after, was: before, made })) continue;
     const was = before.get(item.id);
-    const added = !waitsInTriage(item) && !(was && waitsAbove(p, was, before));
+    const there = !!was && (takenIn(was) || !takenIn(item)) && !!waitsAbove(p, was, before);
+    const added = !waitsInTriage(item) && !there;
     const rested = !was || was.stage === "To do" || was.stage === "Done";
     const begins = rested && item.stage !== "To do" && item.stage !== was?.stage;
     if (added || begins) return { item, at, added };

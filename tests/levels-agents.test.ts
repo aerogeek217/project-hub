@@ -1,8 +1,4 @@
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { buildSync } from "esbuild";
+import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
 import { release, toolsLevel } from "../packages/contracts/clients";
@@ -16,9 +12,12 @@ import { itemLine } from "../packages/core/levelPage";
 import { agentWords, stepWords } from "../packages/core/levels";
 import { concernsOf } from "../packages/core/requests";
 import { issueStandard } from "../packages/core/standard";
+import { triageSays } from "../packages/core/triageSays";
+import { savedSays } from "../packages/core/triageTools";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { asBuilder, asCoordinator, bench, catalog, issue, refusal } from "./fixtures/requirements";
+import { descriptions } from "./fixtures/toolTexts";
 
 /* What agents get of the owner's review settings, on synthetic projects in memory only (B63). */
 type Catalog = Awaited<ReturnType<typeof catalog>>;
@@ -597,7 +596,7 @@ test("an agent sends a plan, is told how it stands at every step, and starts onc
     c.act({ type: "return", id, request: request2, note: "Hums", bug });
     for (const [one, words] of [
       [area, agentWords.handsOn],
-      [finding, agentWords.triage],
+      [finding, triageSays.advise],
       [bug.id, agentWords.bugHandsOn],
     ] as const) {
       const look = send(builder, "inspect", { id: one });
@@ -667,10 +666,11 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
         const nest = (title: string, parent: string) =>
           c.act({ type: "create", fields: { kind: "Subtask", title, parent } }, as);
         const task = nest("Measure it", nest("Set it up", inner));
-        if (how === "is already Done") c.move(inner, { stage: "Done" });
-        else c.act({ type: "dismiss", id: inner });
         const claimed = send(reader, "claim", { id: task, expectedRevision: expectedRevision() });
         expect(claimed.ok).toBe(true);
+        // The owner is done with it while the agent is at work (B64).
+        if (how === "is already Done") c.move(inner, { stage: "Done" });
+        else c.act({ type: "dismiss", id: inner });
         const review = (concerns: string[]) =>
           send(reader, "review", {
             id: task,
@@ -682,10 +682,10 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
         expect(review(["security"])).toMatchObject({
           ok: false,
           reason: "invalid",
-          why: `PS-3 above this ${how}, so the owner wouldn't see this problem. File it with issue, then send this review again without it.`,
+          why: `PS-3 above this ${how}, so the owner wouldn't see this problem. File it with issue, and leave that to the owner with triage and leave: true. Then send this review again without it.`,
         });
         expect(c.get()).toEqual(before);
-        // As it says: the finding is in the owner's triage, and the step closes.
+        // As it says: the problem is with the owner, whatever the level, and the step closes.
         const filed = send(reader, "issue", {
           title: "The token is stored in the clear",
           scope: "The settings file",
@@ -694,6 +694,10 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
           expectedRevision: expectedRevision(),
         });
         expect(filed).toMatchObject({ ok: true, suggestion: "open" });
+        const leave = { id: filed.id, note: "No check would show it", leave: true };
+        expect(
+          send(reader, "triage", { ...leave, expectedRevision: expectedRevision() }),
+        ).toMatchObject({ ok: true, advice: true, left: true, says: savedSays.left });
         expect(review([])).toMatchObject({ ok: true });
         expect(c.item(task).stage).toBe("Done");
         // Under work that is still open it reaches them, as before.
@@ -737,7 +741,7 @@ test("a connector from before the levels learns the rule from the reply", async 
   const c = await catalog();
   const sessions = bridge(c);
   try {
-    expect(toolsLevel).toBe(19);
+    expect(toolsLevel).toBe(20);
     c.act(level("hands-on"));
     const id = c.act(issue("Trim the oscillator"));
     c.move(id, { stage: "Doing" });
@@ -859,39 +863,6 @@ test("a full queue with the level still fits in one reply", async () => {
     sessions.close();
   }
 });
-
-/** What a connector tells an agent that asks which tools there are. No app has to run. */
-async function descriptions() {
-  const dir = mkdtempSync(join(tmpdir(), "hub-levels-"));
-  try {
-    const file = join(dir, "client.cjs");
-    const entryPoints = ["apps/service/client.ts"];
-    buildSync({ entryPoints, bundle: true, platform: "node", outfile: file });
-    // Windows needs its whole environment, and no grant may come along with it.
-    const env = { ...process.env, PROJECT_HUB_GRANT: undefined };
-    const child = spawn(process.execPath, [file, "mcp"], { env });
-    let out = "";
-    child.stdout.on("data", (data) => {
-      out += data;
-    });
-    const exit = new Promise((resolve) => child.on("close", resolve));
-    const lines = [
-      { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } },
-      { method: "notifications/initialized" },
-      { id: 2, method: "tools/list" },
-    ];
-    child.stdin.end(lines.map((m) => `${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`).join(""));
-    await exit;
-    const [, listed] = out
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-    const tools = listed.result.tools as { name: string; description: string }[];
-    return Object.fromEntries(tools.map((t) => [t.name, t.description]));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
 
 test("the guide's example of a close is one, and it says what an approval is", () => {
   const [example = ""] = /`(\{"method".*\})`/.exec(agentGuide)?.slice(1) ?? [];

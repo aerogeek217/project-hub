@@ -664,6 +664,22 @@ function levelSet(
   const cleared = area ? `${area} no longer has its own setting` : "same as your other projects";
   return `You set how much you check: ${own ?? cleared}`;
 }
+const answers = {
+  accept: "Accepted",
+  merge: "Merged",
+  park: "Parked",
+  drop: "Dropped",
+  back: "Put back in triage",
+} as const;
+/** What was decided on a report or an idea, or what an agent would do with it (B64). */
+function triagedWords(triage: NonNullable<Extract<WorkEvent, { item: Item }>["triage"]>) {
+  const { outcome, into, advice, left } = triage;
+  if (into?.type === "requirement") return "Made a requirement";
+  if (!advice) return outcome ? answers[outcome] : "Triage";
+  const would = outcome && `dvice to ${outcome} it`;
+  if (!left) return would ? `A${would}` : "Advice";
+  return would ? `Left to you, with a${would}` : "Left to you";
+}
 /**
  * What a history entry is called where the owner reads the activity: requests in words, the
  * rest by type. `items` has the titles, for an entry about an area.
@@ -679,6 +695,7 @@ export function entryWords(work: WorkEvent, items?: ReadonlyMap<string, Item>): 
     if (outcome === "ended") return "Left to you";
     return outcome === "dismissed" ? "Question dismissed" : "Answer";
   }
+  if (work.type === "triage" && work.triage) return triagedWords(work.triage);
   if (work.type === "keep") return "Picture kept";
   if (work.type === "ownerCheck")
     return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";

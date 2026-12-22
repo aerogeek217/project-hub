@@ -12,6 +12,7 @@ import { readyToDispatch } from "../packages/core/control";
 import { feedNow } from "../packages/core/feed";
 import { focus, nextUpOrder } from "../packages/core/focus";
 import { picturesOn } from "../packages/core/images";
+import { closesItself } from "../packages/core/levels";
 import { planSettled } from "../packages/core/planPage";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { openOn, spotOn } from "../packages/core/requests";
@@ -259,11 +260,68 @@ test("nor on planned work under it, whoever put that there, while reports still 
   b.act({ type: "comment", id, note: "On batteries too" }, asCoordinator);
   b.move(part, { lane: "Now" }, asCoordinator);
   b.move(more, { parent: part }, asCoordinator);
+  // What an agent put away there it doesn't bring back there either.
+  b.act({ type: "accept", id });
+  const idle = b.act(step("Label it", id), asBuilder);
+  b.act({ type: "dismiss", id: idle }, asBuilder);
+  b.act({ type: "triage", id, outcome: "back" });
+  expect(refusal(() => b.act({ type: "accept", id: idle }, asBuilder)).why).toBe(
+    "PS-1 above this is still in triage, so no work goes under it yet. Wait until it's accepted.",
+  );
   // The write it is about comes first in the words, then whatever is first in the project.
   expect(untakenWords(b.state.p, { item: b.item(part), at: b.item(id), added: false })).toBe(why);
   b.act({ type: "accept", id });
   expect(ready()).toEqual([part, id]);
   claim(b, part);
+});
+
+test("nor on planned work the owner put away, until they bring it back", () => {
+  for (const one of levels.slice(1)) {
+    const b = at(one);
+    const id = b.act(issue("Label the box"));
+    const part = b.act(step("Draw the label", id));
+    const own = b.act(step("Look up the font", id), asBuilder);
+    b.act({ type: "dismiss", id });
+    const [here, below] = [
+      "The owner put this away, so leave it.",
+      "The owner put PS-1 above this away, so leave it.",
+    ];
+    for (const [work, why] of [
+      [id, here],
+      [part, below],
+      [own, below],
+    ] as const) {
+      const before = b.state.p;
+      const tries = [
+        () => claim(b, work),
+        () => b.move(work, { stage: "Doing" }, asBuilder),
+        () => b.act(step("Print it", work), asBuilder),
+      ];
+      for (const write of tries) expect(refusal(write).why, one).toMatch(/so leave it\.$/);
+      expect(refusal(tries[0] as () => unknown), one).toEqual(no(why));
+      for (const type of ["review", "close"] as const)
+        expect(refusal(() => b.act({ type, id: work, note: "Done" }, asCoordinator)).reason).toBe(
+          type === "review" ? "expired" : "invalid",
+        );
+      expect(b.state.p).toBe(before);
+    }
+    // Nor does anything move there. It may move away, be reworded or talked about.
+    const other = b.act(issue("Trim the oscillator"));
+    expect(
+      refusal(() => b.move(other, { parent: id }, asBuilder)),
+      one,
+    ).toEqual(no(below));
+    b.act({ type: "comment", id, note: "It came in the box" }, asBuilder);
+    b.move(own, { parent: other }, asBuilder);
+    claim(b, own);
+    // The owner still can, and what they bring back is worked on as before.
+    b.act({ type: "accept", id });
+    claim(b, id);
+    // What an agent put away anybody takes up again.
+    const theirs = b.act(issue("Purple case"));
+    b.act({ type: "dismiss", id: theirs }, asCoordinator);
+    claim(b, theirs);
+  }
 });
 
 test("what an agent began before can be finished, and not begun again", () => {
@@ -274,7 +332,14 @@ test("what an agent began before can be finished, and not begun again", () => {
     expect(stands(b, id)).toEqual(["open", "Doing", "Later"]);
     // With its steps, new ones as well.
     const measure = b.act(step("Measure it", id), asBuilder);
+    // One for a step of its own, before that has begun, is for the same work.
+    const within = b.act(step("Find the meter", measure), asBuilder);
+    b.act({ type: "review", id: within, note: "Done" }, asBuilder);
     b.act({ type: "review", id: measure, note: "Done" }, asBuilder);
+    // What the owner plans there is no step of it, and waits like the rest.
+    const apart = b.act(step("Order a new one", id));
+    expect(refusal(() => claim(b, apart)).why).toMatch(/^PS-1 above this is still in triage/);
+    b.act({ type: "dismiss", id: apart });
     b.act({ type: "progress", id, note: "Half way" }, asBuilder);
     b.act({ type: "review", id, note: "Ready", release: true }, asBuilder);
     b.act({ type: "return", id, note: "Not yet" }, asCoordinator);
@@ -289,6 +354,23 @@ test("what an agent began before can be finished, and not begun again", () => {
     // Moved back to To do it isn't begun, so nobody goes on with it.
     b.move(id, { stage: "To do" }, asCoordinator);
     expect(refusal(() => claim(b, id)).why).toMatch(/^This is still in triage/);
+    // Planned work under an entry that was begun before gets its steps too, and only that.
+    const outer = report(b, "Hiss");
+    const [part, idle] = ["Measure it", "Write it up"].map((title) => b.act(step(title, outer)));
+    b.early(outer, () => claim(b, part as string));
+    const more = b.act(step("Fetch the scope", part as string), asBuilder);
+    claim(b, more);
+    b.act({ type: "review", id: more, note: "Done", release: true }, asBuilder);
+    expect(refusal(() => b.act(step("Fetch it", idle as string), asBuilder)).why).toMatch(
+      /^PS-\d+ above this is still in triage, so no work goes under it/,
+    );
+    expect(refusal(() => claim(b, idle as string)).reason).toBe("forbidden");
+    // What the owner plans under it is theirs to begin, and no step of an agent's.
+    const planned = b.act(step("Draw the scope", part as string));
+    expect(refusal(() => claim(b, planned)).why).toMatch(/^PS-\d+ above this is still in triage/);
+    // Another report under begun work is still a report.
+    const nested = report(b, "Pop", { parent: part });
+    expect(refusal(() => claim(b, nested)).why).toMatch(/^This is still in triage/);
   }
 });
 
@@ -410,6 +492,19 @@ test("the owner's answer ends whatever was going on, in the same write", () => {
     () => b.act({ type: "dismiss", id: held }),
   ])
     expect(refusal(write)).toEqual(no(triageWords.claimed, "claimed"));
+});
+
+test("the owner accepts nothing where nobody would work on it, by Accept either", () => {
+  const b = at("delegated");
+  const outer = bug(b, "The sound is off");
+  const inner = report(b, "Hum", { parent: outer });
+  const accept = () => b.act({ type: "accept", id: inner });
+  const why = "PS-1 above this is still in triage. Accept that first, or put this somewhere else.";
+  expect(refusal(accept)).toEqual(no(why, "invalid"));
+  // Moved somewhere else, or once that is accepted, it goes through.
+  b.act({ type: "accept", id: outer });
+  accept();
+  expect(b.item(inner).suggestion).toBe("accepted");
 });
 
 test("the owner's accept and dismiss answer in triage, and restore planned work as before", () => {
@@ -731,6 +826,70 @@ test("work that waited for something merged waits for what that went into", () =
   expect(waits()).toEqual([]);
   claim(b, later);
   expect(b.item(later).dependencies).toEqual([id]);
+});
+
+test("two agents' work never waits for each other by way of a merge", () => {
+  const b = at("delegated");
+  const [first, second] = ["Wind the coil", "Test the coil"].map((title) =>
+    b.act(issue(title)),
+  ) as [string, string];
+  const id = report(b, "Hum");
+  triage(b, id, { outcome: "merge", into: first });
+  b.move(first, { dependencies: [second] }, asBuilder);
+  const waits = () => b.move(second, { dependencies: [id] }, asBuilder);
+  expect(refusal(waits)).toEqual({ reason: "cycle" });
+  // Nor by way of other work, or when both are said at once.
+  const between = b.act(issue("Ship the coil", { dependencies: [id] }));
+  expect(refusal(() => b.move(second, { dependencies: [between] }))).toEqual({ reason: "cycle" });
+  // What is in some work is never what that waits for.
+  b.move(first, { dependencies: [id] }, asBuilder);
+  expect(blockedBy(b.item(first), items(b))).toEqual([]);
+  claim(b, first);
+  waits();
+  expect(blockedBy(b.item(second), items(b))).toEqual([id]);
+
+  // The owner may merge into what waits for it, and gets a circle that every other write of the
+  // same work leaves alone, and that taking away what is waited for ends.
+  const late = report(b, "Hiss");
+  const [a, z] = [b.act(issue("Cut the case", { dependencies: [late] })), b.act(issue("Paint it"))];
+  b.move(z, { dependencies: [a] });
+  triage(b, late, { outcome: "merge", into: z }, owner);
+  b.move(a, { title: "Cut the case to size" }, asBuilder);
+  b.act({ type: "comment", id: a, note: "In oak" }, asBuilder);
+  expect([a, z].map((one) => blockedBy(b.item(one), items(b)).length)).toEqual([1, 1]);
+  b.move(a, { dependencies: [] }, asBuilder);
+  claim(b, a);
+});
+
+test("a bug a check found goes to a check of its own once something was merged into it", () => {
+  for (const one of levels.slice(1)) {
+    const b = at(one);
+    const id = b.act(issue("Trim the oscillator"));
+    const failed = (title: string) => {
+      const bug = { id: crypto.randomUUID(), title };
+      b.act({ type: "return", id, request: b.deliver(id), note: title, bug });
+      return bug.id;
+    };
+    const send = (work: string) => {
+      claim(b, work, asCoordinator);
+      b.act({ type: "review", id: work, note: "Fixed", release: true }, asCoordinator);
+      return b.item(work).stage;
+    };
+    const closes = (work: string) => closesItself(b.state.p, b.item(work), items(b), undefined);
+    const plain = failed("It drifts");
+    const with1 = failed("Still hums");
+    expect([plain, with1].map(closes), one).toEqual([true, true]);
+    // One agent alone, with a bug of the owner's.
+    const theirs = bug(b, "The left side hums");
+    triage(b, theirs, { outcome: "merge", into: with1 });
+    expect(b.item(theirs).into?.id).toBe(with1);
+    expect([plain, with1].map(closes), one).toEqual([true, false]);
+    expect([plain, with1].map(send), one).toEqual(["Done", "Review"]);
+    expect(
+      openOn(b.state.p, with1).map((r) => r.kind),
+      one,
+    ).toEqual(["verify"]);
+  }
 });
 
 test("only who reported something rewrites it, and only while it waits", () => {

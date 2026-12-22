@@ -52,6 +52,7 @@ import { InvalidPlan } from "../../packages/core/planning";
 import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
+import { triageReply } from "../../packages/core/triageTools";
 import { WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 
@@ -206,8 +207,15 @@ export function workReply(
  * work without the owner's check (B60), what requirements the item serves,
  * which requirement it proposed or would change, and that a review with
  * `criteria` closed the item without a check, so nobody reads them (B62).
+ * `triaged` is what an answer in triage came to (B64).
  */
-function compact(result: unknown, itemId?: string, requestId?: string, criteria = false) {
+function compact(
+  result: unknown,
+  itemId?: string,
+  requestId?: string,
+  criteria = false,
+  triaged?: (changed: Project) => object | undefined,
+) {
   const p = field(result, "project");
   if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
   const changed = p as Project;
@@ -246,6 +254,7 @@ function compact(result: unknown, itemId?: string, requestId?: string, criteria 
     // Closed by this agent, not checked by the owner.
     ...(last && "unchecked" in last && last.unchecked ? { unchecked: true } : {}),
     ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
+    ...triaged?.(changed),
   };
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
@@ -602,7 +611,13 @@ export class Sessions {
             ? cmd.requestId
             : undefined;
       const criteria = cmd?.action.type === "review" && !!cmd.action.verify?.criteria?.length;
-      const reply = compact(result, touched, cmd?.requestId, criteria);
+      // The same words as from the `triage` tool: whether Hub settled it or kept it as advice.
+      const asker = { agent: info.name, client: holder, full: true };
+      const triaged = (changed: Project) =>
+        cmd?.action.type === "triage"
+          ? triageReply(changed, asker, this.db.preferences().review)
+          : undefined;
+      const reply = compact(result, touched, cmd?.requestId, criteria, triaged);
       return { ok: true, requestId, result: reply };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return fail("unavailable");

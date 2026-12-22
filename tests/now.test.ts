@@ -1253,9 +1253,10 @@ test("a check on held work that no page lists stays in Needs you and says it is 
     ["verify", "Measure", "On hold: Not yet", "Builder"],
     ["verify", "Sound", "On hold: Not yet", "Builder"],
   ]);
-  // A check opened on an idea the owner had put away is not lost either.
+  // A check opened on an idea an agent had put away is not lost either. On what the owner puts
+  // away nobody begins any more (B64).
   const idea = b.add({ title: "Ladder variant" }, { min: -90 });
-  b.run({ type: "dismiss", id: idea }, { min: -80 });
+  b.run({ type: "dismiss", id: idea }, { ...coordinator, min: -80 });
   deliver(b, idea, -3);
   expect(said([b.p]).at(-1)).toEqual(["verify", "Ladder variant", "Ready", "Builder"]);
 });

@@ -45,14 +45,17 @@ export const waitsInTriage = ({ suggestion }: Item) => suggestion === "open";
 /** Whether an item was put away or parked: nobody means to do it as things stand. */
 export const setAside = ({ suggestion }: Item) =>
   suggestion === "dismissed" || suggestion === "parked";
-/** Whether an item is a bug the owner reported. `made` has the items an agent made, whatever those say. */
+/**
+ * Whether an item is a bug the owner reported, or filed when they failed a check. `made` has the
+ * items an agent made, whatever those say.
+ */
 export const ownersReport = (item: Item, made: ReadonlySet<string>) =>
-  item.origin === "report" && !made.has(item.id);
+  (item.origin === "report" || item.found !== undefined) && !made.has(item.id);
 
 const work = (i: Item | undefined) => i?.kind === "Issue" || i?.kind === "Subtask";
 
 /** Where an agent's task sits: a subtask directly under an issue or subtask, never a suggestion. */
-function placedAsTask(item: Item, items: Map<string, Item>) {
+export function placedAsTask(item: Item, items: ReadonlyMap<string, Item>) {
   return (
     item.kind === "Subtask" &&
     item.suggestion === undefined &&

@@ -42,6 +42,7 @@ import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { noDefault } from "./fixtures/levels";
+import { bench as triageBench, asCoordinator as withFullAccess } from "./fixtures/requirements";
 
 const now = new Date(2026, 11, 21, 12);
 const builder = { kind: "Agent", name: "Builder" } as const;
@@ -2505,6 +2506,21 @@ test("the owner's mark keeps an item theirs, and no agent moves the owner's work
   });
   act({ type: "accept", id: idea });
   expect(isAgentTask(state.p, idea)).toBe(false);
+  // Nor does a coordinator that decides on it with triage, where the owner leaves that to them.
+  const left = triageBench();
+  left.act({ type: "level", level: "delegated" });
+  const range = left.act(
+    {
+      type: "create",
+      fields: step("Range", { parent: left.act(issue("Tune the filter")) }),
+      suggest: true,
+      origin: "report",
+    },
+    asBuilder,
+  );
+  left.act({ type: "triage", id: range, outcome: "accept", note: "It is off" }, withFullAccess);
+  expect(left.item(range).suggestion).toBe("accepted");
+  expect(isAgentTask(left.state.p, range)).toBe(false);
 
   // Only the owner dismisses work they marked.
   const marked = act(issue("New provider screen"));

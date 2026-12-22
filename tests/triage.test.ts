@@ -3,6 +3,7 @@ import { project } from "../packages/contracts";
 import { type Item, triageOutcomes, workCommand, workEvent } from "../packages/contracts/work";
 import { details, holderSession } from "../packages/core";
 import { blockedBy, landed } from "../packages/core/blockers";
+import { itemKeys } from "../packages/core/keys";
 import {
   mergedInto,
   originOf,
@@ -402,6 +403,50 @@ test("what isn't a coordinator's to answer goes to the owner as advice", () => {
   });
 });
 
+test("nothing is accepted or merged into a place where nobody works on it", () => {
+  const d = desk("delegated");
+  const target = d.act(issue("Quiet the power supply"));
+  const outer = d.bug("The sound is off");
+  // Filed under it: another report, and work the owner planned there.
+  const inner = d.bug("Hum", { parent: outer });
+  const part = d.act(issue("Measure the hum", { kind: "Subtask", parent: outer }));
+  const other = d.bug("Hiss");
+  const first = "is still in triage. Accept that first, or put this somewhere else.";
+  const [here, there] = [`PS-2 above this ${first}`, `PS-2 above PS-4 ${first}`];
+  for (const as of [asCoordinator, owner] as const) {
+    const says = (why: string) => (as.agent ? no(why) : { reason: "invalid", why });
+    expect(d.tell(inner, { outcome: "accept" }, as)).toEqual(says(here));
+    expect(d.tell(other, { outcome: "accept", under: part }, as)).toEqual(says(there));
+    expect(d.tell(other, { outcome: "merge", into: part }, as)).toEqual(says(there));
+  }
+  // It may still go away, be left to the owner, or be accepted under other work.
+  for (const outcome of ["park", "drop"] as const) expect(d.ask(inner, { outcome })).toEqual(done);
+  expect(d.ask(inner, { leave: true })).toEqual({ does: "advise", left: true });
+  expect(d.ask(inner, { outcome: "accept", under: target })).toEqual(done);
+  // Advice to accept it there is kept, and says why it can't be done yet.
+  expect(d.tell(inner, { outcome: "accept" }, asReader)).toEqual(advice);
+  const gone = () => adviceOn(d.state.p, d.item(inner), d.items())?.gone;
+  expect(gone()).toBe(here);
+  // As it says: with that accepted first, this can be.
+  d.tell(outer, { outcome: "accept" });
+  expect(gone()).toBeUndefined();
+  expect(d.tell(other, { outcome: "accept", under: part })).toEqual(done);
+  expect(d.tell(inner, { outcome: "accept" })).toEqual(done);
+
+  // The same under what was put away, from triage or by the owner once it was planned.
+  for (const how of ["triage", "planned"] as const) {
+    const gone = how === "triage" ? d.bug("Click") : d.act(issue("Click"));
+    const under = d.bug("Pop", { parent: gone });
+    if (how === "triage") d.tell(gone, { outcome: "park" }, owner);
+    else d.act({ type: "dismiss", id: gone });
+    const key = how === "triage" ? "PS-6" : "PS-8";
+    const why = `${key} above this was put away. Put this somewhere else.`;
+    for (const as of [asCoordinator, owner] as const)
+      expect(d.tell(under, { outcome: "accept" }, as), how).toMatchObject({ why });
+    expect(d.tell(under, { outcome: "accept", under: target }), how).toEqual(done);
+  }
+});
+
 test("an entry never lands where the owner checks less, or where only they decide", () => {
   const d = desk("checkpoints");
   const area = (level: Level) => {
@@ -442,10 +487,11 @@ test("work that waits for an entry isn't left waiting for good", () => {
   expect(d.ask(id, { outcome: "drop" })).toEqual(waits);
   expect(d.ask(id, { outcome: "park" })).toEqual(waits);
   expect(d.ask(id, { outcome: "drop" }, asBuilder)).toEqual(waits);
-  // Merged, it waits for that work instead, unless that would be itself.
+  // Merged, it waits for that work instead. Merged into itself, it has that to do as well.
   expect(d.ask(id, { outcome: "merge", into: target })).toEqual(done);
-  expect(d.ask(id, { outcome: "merge", into: first })).toEqual(waits);
-  // The same by way of something in between.
+  expect(d.ask(id, { outcome: "merge", into: first })).toEqual(done);
+  expect(left(first)).toEqual([]);
+  // By way of something in between it would wait for itself.
   const between = d.act(issue("Test the batch", { dependencies: [first] }));
   d.move(target, { dependencies: [between] });
   expect(left(target)).toEqual([first]);
@@ -491,8 +537,9 @@ test("where a merged one went is followed, also through another, and never for e
   expect([a, b, target]).toContain(landed(a, d.items()));
   d.change(target, { into: { type: "item", id: crypto.randomUUID() } });
   expect(landed(a, d.items())).toBe(target);
-  // What meets a prerequisite is as before until the write that merges is in.
-  expect(blockedBy({ ...d.item(target), dependencies: [a] }, d.items()).length).toBe(1);
+  // Work never waits for what is in it, and other work does until that is done.
+  expect(blockedBy({ ...d.item(target), dependencies: [a] }, d.items())).toEqual([]);
+  expect(blockedBy({ ...d.item(c), dependencies: [a] }, d.items())).toEqual([a]);
 });
 
 test("an agent answers its own report only by withdrawing it, or by naming a helper", () => {
@@ -608,6 +655,16 @@ test("what an agent leaves to the owner, or the owner puts back, stays with them
   d.tell(undone, { outcome: "park" });
   d.tell(undone, { outcome: "back" });
   expect(why(undone)).toBeUndefined();
+  // But from then on an agent has answered it, so the owner putting it back does, whoever gave
+  // the last answer. Else the agent could give the same one again.
+  d.tell(undone, { outcome: "park" }, owner);
+  d.tell(undone, { outcome: "back" }, owner);
+  expect([why(undone), settles(undone), d.waitsFor(undone)]).toEqual(["back", none, "owner"]);
+  const between = d.bug("Pop");
+  d.tell(between, { outcome: "drop" });
+  d.tell(between, { outcome: "park" }, owner);
+  d.tell(between, { outcome: "back" }, owner);
+  expect([why(between), settles(between)]).toEqual(["back", none]);
 
   // A question to the owner about it, for as long as it is open.
   const asked = d.bug("Buzz");
@@ -681,6 +738,18 @@ test("an agent puts back only what an agent decided and nobody has touched since
     expect(d.tell(id, { outcome: "back" }, owner)).toEqual({ reason: "invalid", why: text });
   }
 
+  // Nor under what is under it by now, and that says what is in the way.
+  const parent = d.act(issue("Quiet the case"));
+  const child = d.bug("Rattle", { parent });
+  d.tell(child, { outcome: "accept", under: target });
+  d.move(parent, { parent: child });
+  const [was] = [itemKeys(d.state.p).get(parent)];
+  const loop = `This was under ${was}, and that is under this now. Move ${was} first.`;
+  expect(d.tell(child, { outcome: "back" }, owner)).toEqual({ reason: "invalid", why: loop });
+  expect(back(child)).toEqual(no(loop));
+  d.move(parent, { parent: null });
+  expect(d.tell(child, { outcome: "back" }, owner)).toEqual(done);
+  expect(d.item(child).parent).toBe(parent);
   // Not where the owner decides: here, or where it would come back to.
   const epic = d.act(issue("Sound", { kind: "Epic" }));
   d.act({ type: "level", capability: epic, level: "checkpoints" });
@@ -748,6 +817,22 @@ test("the second to answer is told who did, and what", () => {
   expect(told({ outcome: "drop" }, owner)).toBe("The owner has already dropped this");
 });
 
+test("a bug the owner filed when they failed a check is one they reported", () => {
+  const d = desk("delegated");
+  const id = d.act(issue("Trim the oscillator"));
+  const bug = { id: crypto.randomUUID(), title: "Still hums" };
+  d.act({ type: "return", id, request: d.deliver(id), note: "Hums", bug });
+  expect(d.item(bug.id)).toMatchObject({ found: expect.any(String), stage: "To do" });
+  expect(ownersIn(d.state.p, d.item(bug.id), d.items())).toBe("reported");
+  expect(refusal(() => d.act({ type: "dismiss", id: bug.id }, asCoordinator))).toEqual({
+    reason: "forbidden",
+    why: ownersWords.reported,
+  });
+  // The owner puts it away as before.
+  d.act({ type: "dismiss", id: bug.id });
+  expect(d.item(bug.id).suggestion).toBe("dismissed");
+});
+
 test("what of the owner's keeps agents from putting work away, once it is planned too", () => {
   const d = desk("delegated");
   const why = (id: string) => ownersIn(d.state.p, d.item(id), d.items());
@@ -793,11 +878,17 @@ test("nothing at or under what is out of the plan because of triage is worked on
   expect([id, sub, step].map(above)).toEqual([id, id, id]);
   d.tell(id, { outcome: "accept" }, owner);
   expect([id, sub, step].map(above)).toEqual([undefined, undefined, undefined]);
-  // Planned work that was put away keeps the rules it had.
+  // Planned work that the owner put away is no more to work on. It isn't out of the plan
+  // because of triage, so it comes back as before.
   d.act({ type: "dismiss", id });
+  expect([id, sub, step].map(above)).toEqual([id, id, id]);
+  expect(outOfPlan(d.state.p, d.item(id))).toBe(false);
+  d.act({ type: "accept", id });
   expect([id, sub, step].map(above)).toEqual([undefined, undefined, undefined]);
+  // What an agent put away an agent can take up again.
   const planned = d.act(issue("Purple case"));
-  d.act({ type: "dismiss", id: planned });
+  d.act({ type: "dismiss", id: planned }, asCoordinator);
+  expect(above(planned)).toBeUndefined();
   expect(outOfPlan(d.state.p, d.item(planned))).toBe(false);
 });
 
@@ -987,6 +1078,60 @@ test("what agents decided, and what became of an agent's reports", () => {
   expect(became()[0]).toBe(other);
   for (let n = 0; n < reportsLimit; n++) d.tell(d.bug(`More ${n}`), { outcome: "park" });
   expect(became()).toHaveLength(reportsLimit);
+});
+
+test("accepted work that was put away since says so to the owner and to whoever reported it", () => {
+  const d = desk("delegated");
+  const day = 86_400_000;
+  const since = now.getTime() - 7 * day;
+  const agents = () => decidedByAgents(d.state.p, since);
+  const became = (as = "Builder") => whatBecame(d.state.p, as, since);
+  const id = d.bug("Hum");
+  d.tell(id, { outcome: "accept" });
+  expect(agents()).toEqual([{ id, answer: expect.objectContaining({ outcome: "accept" }) }]);
+  expect(became()).toEqual(agents());
+  d.act({ type: "dismiss", id }, asCoordinator);
+  const away = { by: expect.objectContaining({ agent: "Coordinator" }) };
+  expect(agents()).toEqual([
+    {
+      id,
+      answer: expect.objectContaining({ outcome: "accept" }),
+      away: expect.objectContaining(away),
+    },
+  ]);
+  expect(became()).toEqual(agents());
+  // Something else written on it changes nothing, and once it is back it was accepted.
+  d.act({ type: "comment", id, note: "Heard it again" }, asBuilder);
+  expect(agents()[0]?.away?.by.agent).toBe("Coordinator");
+  d.act({ type: "accept", id });
+  expect(agents()[0]).not.toHaveProperty("away");
+  // Its own reporter knows that it put it away.
+  const mine = d.bug("Hiss");
+  d.tell(mine, { outcome: "accept" });
+  d.act({ type: "dismiss", id: mine }, asBuilder);
+  expect(agents().map((one) => one.id)).toEqual([mine, id]);
+  // The latest of either comes first.
+  d.act({ type: "dismiss", id });
+  expect(agents().map((one) => one.id)).toEqual([id, mine]);
+  expect(became().map((one) => one.id)).toEqual([id]);
+  // What the owner accepted and an agent put away is something an agent decided too.
+  const theirs = d.bug("Click", {}, asCoordinator);
+  d.tell(theirs, { outcome: "accept" }, owner);
+  expect(agents().map((one) => one.id)).not.toContain(theirs);
+  // A long time after the answer it is news again. It goes by when it was put away.
+  const old = d.bug("Buzz");
+  d.tell(old, { outcome: "accept" }, asCoordinator, new Date(since - day));
+  expect(became().map((one) => one.id)).not.toContain(old);
+  d.act({ type: "dismiss", id: old });
+  expect(became()[0]).toMatchObject({ id: old, away: { by: { actor: "Owner" } } });
+  // The answer was an agent's a week ago, and the owner's now.
+  expect(agents().map((one) => one.id)).not.toContain(old);
+  // Put back into triage and answered again, only the new answer counts.
+  d.act({ type: "accept", id: old });
+  d.tell(old, { outcome: "back" }, owner);
+  d.tell(old, { outcome: "accept" }, owner);
+  expect(became()[0]).toMatchObject({ id: old, answer: { by: { actor: "Owner" } } });
+  expect(became()[0]).not.toHaveProperty("away");
 });
 
 test("the action takes one answer, and says no more than the item and what should happen", () => {

@@ -566,7 +566,7 @@ test("connected agents get the same workflow guide the folder's README carries (
   // Two tiers (B59): steps go in tasks and findings go to triage, never as peer issues.
   expect(agentGuide).toContain("`task` adds a step of your own work under the issue you hold");
   expect(agentGuide).toContain("Never file an issue for a step of your own work");
-  expect(agentGuide).toContain("for the owner's triage");
+  expect(agentGuide).toContain("Both wait in triage and count only once they are accepted");
   expect(agentGuide).not.toContain("Record unrelated findings as separate issues");
   expect(agentGuide).not.toContain("record new, distinct work with issue");
   // The folder-only parts stay out of what connected agents read.

@@ -61,6 +61,7 @@ const words = {
   dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
   restore:
     "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
+  ownersAway: "The owner put this away, so leave it.",
   promote:
     "The owner checks everything, so only they make a project of an idea. Add what you have to the idea as a turn, and leave the rest to them.",
   note: "Say in note what you checked and how. It may be all the owner sees.",
@@ -71,7 +72,7 @@ const keyOf = (b: Bench, id: string) => itemKeys(b.state.p).get(id) ?? id;
 const no = (why: string) => ({ reason: "forbidden", why });
 /** An agent's own step reports a concern under work the owner is done with. */
 const unseen = (key: string, how: string) =>
-  `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, then send this review again without it.`;
+  `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, and leave that to the owner with triage and leave: true. Then send this review again without it.`;
 /** An agent's close where the owner checks everything, and what to do instead. */
 const handsOn = (instead = "It is already in Review for them.") =>
   no(`The owner checks everything here themselves, so no agent closes it. ${instead}`);
@@ -1426,8 +1427,10 @@ test("a bug on put-away work gets its own check in Hands-on", () => {
   b.deliver(ready(b, id));
   const bug = bugIn(b, id);
   b.move(id, { stage: "To do" });
+  // An agent at work on it goes on. Nobody begins on it any more (B64).
+  claim(b, bug, third);
   b.act({ type: "dismiss", id });
-  b.deliver(bug, third);
+  b.act({ type: "review", id: bug, note: "Ready" }, third);
   expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
 });
 
@@ -2625,6 +2628,16 @@ test("a plan is Hub's own question, its answer changes nothing but that, and onl
         b.move(one, { stage: "To do" });
         b.act({ type: "dismiss", id: one });
       },
+      words.ownersAway,
+    ],
+    [
+      (one) => {
+        // One an agent put away before the owner checked everything here.
+        b.act({ type: "accept", id: one });
+        b.act(level("checkpoints"));
+        b.act({ type: "dismiss", id: one }, asCoordinator);
+        b.act(level("hands-on"));
+      },
       words.restore,
     ],
   ];
@@ -2842,7 +2855,7 @@ test("advice on held work says to wait for the hold", () => {
   hold(task);
   expect(refusal(() => send(task, asBuilder, concern)).why).toBe(
     unseen(key, "is already Done").replace(
-      ", then",
+      ". Then",
       ". This is on hold as well, so once the hold is lifted,",
     ),
   );

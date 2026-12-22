@@ -955,9 +955,8 @@ test("an agent can't take work into a requirement, finished or not (B62)", () =>
   ] as const) {
     const accept = () => b.act({ type: "accept", id: work }, asCoordinator);
     expect(refusal(accept)).toEqual(taken);
-    // Before B64 an agent could begin on a finding, and what it began it can still finish.
-    if (work === finding) b.early(work, () => b.deliver(work, third));
-    else b.deliver(work, third);
+    // Before B64 an agent could begin on either, and what it began it can still finish.
+    b.early(work, () => b.deliver(work, third));
     b.act({ type: "close", id: work }, asCoordinator);
     expect(refusal(accept)).toEqual(taken);
     expect(b.view(id)).toMatchObject({ status: "accepted", work: [] });

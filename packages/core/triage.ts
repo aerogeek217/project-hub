@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Item, ReviewLevel, ReviewSetting, WorkCommand, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
 import { itemKeys } from "./keys";
-import { levelOf, partDelegated, stricter } from "./levels";
+import { levelOf, levelWords, partDelegated, stricter } from "./levels";
 import { helperNameWrong, quoted, type Who } from "./requests";
 import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import {
@@ -14,9 +14,11 @@ import {
   outOfPlan,
   ownersBug,
   reportedBy,
+  type Trail,
   trailOf,
   trails,
   type Untaken,
+  waitsAbove,
   withOwner,
 } from "./trail";
 
@@ -52,7 +54,8 @@ export function decides(
 
 /**
  * The planned work that would wait for something put away once this item is, or, when it is
- * merged into other work, for itself: that work waits for it already. The oldest first.
+ * merged into other work, for itself: that work waits for it already, by way of something else.
+ * Work that waits for what is merged into it just has that to do as well. The oldest first.
  */
 export function stranded(item: Item, items: Items, into?: string) {
   if (item.stage === "Done") return [];
@@ -62,7 +65,8 @@ export function stranded(item: Item, items: Items, into?: string) {
   );
   if (into === undefined) return waiting;
   const seen = new Set<string>();
-  const open = [landed(into, items)];
+  const target = landed(into, items);
+  const open = [target];
   while (open.length) {
     const id = open.pop() as string;
     const at = items.get(id);
@@ -70,7 +74,7 @@ export function stranded(item: Item, items: Items, into?: string) {
     seen.add(id);
     open.push(...needs(at));
   }
-  return waiting.filter((i) => seen.has(i.id));
+  return waiting.filter((i) => seen.has(i.id) && i.id !== target);
 }
 
 /** How many entries under one agent's name can wait in a project at once. */
@@ -86,6 +90,7 @@ export const tooMany = (p: Project, agent: string, items: Items) =>
 export const triageWords = {
   outcome: "Say in outcome what should happen: accept, merge, park or drop. Back undoes that.",
   into: "Say in into which work already covers this.",
+  elsewhere: "That work isn't in this project.",
   intoOnly: "into goes with merge and with nothing else.",
   underOnly: "under goes with accept and with nothing else.",
   leaveBack: "leave is for something that waits in triage. Leave it out to put this back.",
@@ -143,6 +148,10 @@ const keyOf = (p: Project, id: string) => itemKeys(p).get(id) ?? id.slice(0, 8);
 export function untakenWords(p: Project, { item, at, added }: Untaken) {
   const what = item.id === at.id ? "This" : `${keyOf(p, at.id)} above this`;
   const waits = waitsInTriage(at);
+  if (!waits && !outOfPlan(p, at))
+    return item.id === at.id
+      ? levelWords.ownersAway
+      : `The owner put ${keyOf(p, at.id)} above this away, so leave it.`;
   const how = waits ? "is still in triage" : "was put away from triage";
   const then = waits ? " yet. Wait until it's accepted." : ".";
   return `${what} ${how}, so ${added ? "no work goes under it" : "nobody works on it"}${then}`;
@@ -164,7 +173,7 @@ function targetWrong(
   const id = call.into ?? call.under;
   if (id === undefined) return undefined;
   const on = items.get(id);
-  if (!on) return "That work isn't in this project.";
+  if (!on) return triageWords.elsewhere;
   const key = keyOf(p, id);
   if (id === item.id) return "Name other work than this.";
   const merges = call.into !== undefined;
@@ -179,8 +188,22 @@ function targetWrong(
   if (!merges && on.stage === "Review")
     return `${key} is in review, so nothing new goes under it. Name other work, or try again later.`;
   if (!merges && within(on, item.id, items)) return `${key} is under this itself. Name other work.`;
-  return undefined;
+  return placeWrong(p, on, items, key);
 }
+/** Why nothing is accepted or merged into a place: no agent could work on it there. */
+function placeWrong(p: Project, place: Item | null | undefined, items: Items, name = "this") {
+  const at = place && waitsAbove(p, place, items);
+  if (!at) return undefined;
+  const key = `${keyOf(p, at.id)} above ${name}`;
+  return waitsInTriage(at)
+    ? `${key} is still in triage. Accept that first, or put this somewhere else.`
+    : `${key} was put away. Put this somewhere else.`;
+}
+/** The same for an answer that accepts an entry where it is. */
+const hereWrong = (p: Project, item: Item, { outcome, under }: TriageCall, items: Items) =>
+  outcome === "accept" && under === undefined && item.parent
+    ? placeWrong(p, items.get(item.parent), items)
+    : undefined;
 /** Whether an item is somewhere under another. */
 function within(item: Item, above: string, items: Items) {
   const seen = new Set<string>();
@@ -201,7 +224,13 @@ function callWrong({ outcome, into, under, leave }: TriageCall) {
   if (outcome !== "accept" && under !== undefined) return triageWords.underOnly;
   return undefined;
 }
-const did = { accept: "accepted", merge: "merged", park: "parked", drop: "dropped" } as const;
+/** What an answer did, as a word an agent reads. */
+export const did = {
+  accept: "accepted",
+  merge: "merged",
+  park: "parked",
+  drop: "dropped",
+} as const;
 /** Why there is nothing to decide on an item that doesn't wait in triage. */
 export function answeredWords(p: Project, item: Item) {
   const { answer } = trailOf(p, item.id) ?? {};
@@ -297,7 +326,9 @@ export function agentTriage(
       `${keyOf(p, into.id)} is in review, so nothing can be merged into it now. Accept this, or try again later.`,
     );
   const why = ownersAnswer(p, item, call, items, here, level);
-  return why ? { does: "advise", left: true, why } : { does: "settle" };
+  if (why) return { does: "advise", left: true, why };
+  const stuck = hereWrong(p, item, call, items);
+  return stuck ? invalid(stuck) : { does: "settle" };
 }
 /** Whether anything that wasn't put away is directly under an item. */
 const hasBelow = ({ id }: Item, items: Items) =>
@@ -339,6 +370,9 @@ function backWrong(p: Project, item: Item, items: Items) {
   const trail = trailOf(p, item.id);
   if (!trail) return triageWords.never;
   if (waitsInTriage(item)) return triageWords.waiting;
+  const was = trail.from.parent && items.get(trail.from.parent);
+  if (was && within(was, item.id, items))
+    return `This was under ${keyOf(p, was.id)}, and that is under this now. Move ${keyOf(p, was.id)} first.`;
   if (trail.answer?.outcome !== "accept") return undefined;
   if (item.into?.type !== "requirement" && !takenIn(item)) return triageWords.putAway;
   const begun = [...items.values()].some((i) => i.stage !== "To do" && within(i, item.id, items));
@@ -363,7 +397,7 @@ export function ownerTriage(
     (call.outcome === "back"
       ? backWrong(p, item, items)
       : outOfPlan(p, item)
-        ? targetWrong(p, item, call, items)
+        ? (targetWrong(p, item, call, items) ?? hereWrong(p, item, call, items))
         : answeredWords(p, item));
   if (wrong) return no(wrong);
   const claimed = item.lease && Date.parse(item.lease.until) > now.getTime();
@@ -426,16 +460,26 @@ export function adviceOn(
 ): (Advice & { gone?: string }) | undefined {
   const advice = waitsInTriage(item) ? trailOf(p, item.id)?.advice.at(-1) : undefined;
   if (!advice) return undefined;
-  const { into, under } = advice;
-  const call = { ...(into ? { into: into.id } : {}), ...(under ? { under } : {}) };
-  const gone = targetWrong(p, item, call, items);
+  const { outcome, into, under } = advice;
+  const call = { outcome, into: into?.id, under };
+  const gone = targetWrong(p, item, call, items) ?? hereWrong(p, item, call, items);
   return { ...advice, ...(gone ? { gone } : {}) };
 }
-/** An answer that stands, with the item it is on. */
-export type Decided = { id: string; answer: Answer; withdrew?: true };
-/** The answers agents gave since a time that still stand, newest first, for the owner to look over. */
+/** An answer that stands, with the item it is on. `away` is who put accepted work away since. */
+export type Decided = {
+  id: string;
+  answer: Answer;
+  withdrew?: true;
+  away?: NonNullable<Trail["away"]>;
+};
+/**
+ * The answers agents gave since a time that still stand, newest first, for the owner to look
+ * over. An agent that put away what was accepted decided something as well.
+ */
 export function decidedByAgents(p: Project, since: number): Decided[] {
-  return standing(p, since).filter(({ answer }) => byAgent(answer.by));
+  return standing(p, since).filter(({ answer, away }) =>
+    [answer, away].some((one) => one && byAgent(one.by) && Date.parse(one.at) >= since),
+  );
 }
 /** How many of an agent's reports it is told about at once, and for how long after the answer. */
 export const reportsLimit = 10;
@@ -446,21 +490,31 @@ export const reportsDays = 7;
  */
 export function whatBecame(p: Project, agent: string, since: number): Decided[] {
   return standing(p, since)
-    .filter(({ id, withdrew }) => !withdrew && trailOf(p, id)?.by?.agent === agent)
+    .filter(({ id, withdrew, away }) => {
+      const by = trailOf(p, id)?.by;
+      return !withdrew && by?.agent === agent && !(away && sameAgent(by, away.by));
+    })
     .slice(0, reportsLimit);
 }
+/** Whether two entries are one agent's, by name, and by session where both are known. */
+const sameAgent = (a: Trail["by"], b: Pick<Answer["by"], "agent" | "session">) =>
+  !!a?.agent && a.agent === b.agent && (!a.session || !b.session || a.session === b.session);
 function standing(p: Project, since: number): Decided[] {
   const out: Decided[] = [];
-  for (const { id, answer, by } of trails(p).values()) {
-    if (!answer || Date.parse(answer.at) < since) continue;
-    // Its own, by name and by session where both are known. Else it reads as dropped, which it was.
-    const one = answer.by;
-    const same = !!by?.agent && by.agent === one.agent;
-    const mine = same && (!by.session || !one.session || by.session === one.session);
+  for (const { id, answer, away, by } of trails(p).values()) {
+    if (!answer || Date.parse((away ?? answer).at) < since) continue;
+    // Its own. Else it reads as dropped, which it was.
+    const mine = sameAgent(by, answer.by);
     const withdrew = answer.outcome === "drop" && mine && answer.doneBy === undefined;
-    out.push({ id, answer, ...(withdrew ? { withdrew: true } : {}) });
+    out.push({
+      id,
+      answer,
+      ...(withdrew ? { withdrew: true } : {}),
+      ...(away ? { away } : {}),
+    });
   }
-  return out.sort((a, b) => b.answer.revision - a.answer.revision);
+  const last = ({ answer, away }: Decided) => (away ?? answer).revision;
+  return out.sort((a, b) => last(b) - last(a));
 }
 /** Who reported something, on the word of the agent that answered it, so never as Hub's own. */
 export const reportedByWords = (doneBy: string | undefined) =>

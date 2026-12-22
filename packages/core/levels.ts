@@ -52,6 +52,7 @@ import {
   taskAmong,
   waitsInTriage,
 } from "./tiers";
+import { mergedInto, outOfPlan, ownersAway } from "./trail";
 
 /**
  * How much the owner checks (H36, ADR 0044, "B63 notes"). A level is judged at
@@ -105,6 +106,7 @@ export const levelWords = {
   dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
   restore:
     "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
+  ownersAway: "The owner put this away, so leave it.",
   promote:
     "The owner checks everything, so only they make a project of an idea. Add what you have to the idea as a turn, and leave the rest to them.",
   byHand: "Moved to Review by hand, this would wait for the owner with nothing to check.",
@@ -252,6 +254,8 @@ export function closesItself(
   standard: ReviewSetting | undefined,
 ) {
   if (!item.found || item.stage === "Review" || stillOwed(p, item, standard)) return false;
+  // Something merged into it is more than their check asked for, so it goes to one of its own (B64).
+  if (mergedInto(item.id, items).length) return false;
   const { level } = levelOf(p, item, items, standard);
   return level !== "hands-on" || fixCloses(p, item, items, standard);
 }
@@ -385,7 +389,7 @@ export function planWrong(
   if (!d.why || drawsNothing(d.why)) return planWords.empty;
   if (!takesPlans(on)) return planWords.kinds;
   if (levelFor(p, on, items, standard) !== "hands-on") return planWords.unasked;
-  if (!takenIn(on)) return levelWords[waitsInTriage(on) ? "triage" : "restore"];
+  if (!takenIn(on)) return untakenHere(p, on);
   const key = itemKeys(p).get(on.id) ?? on.id;
   if (on.stage === "Done") return planWords.finished(key);
   const then = claimAfter(p, on, items, now);
@@ -469,6 +473,11 @@ export function startBars(
   if (!takesPlans(item) || begun(item)) return undefined;
   return mayStart(marks(p), item, items) ? undefined : startWords(p, item, items, standard);
 }
+/** Why nobody begins on something that isn't planned, where the owner checks everything. */
+function untakenHere(p: Project, item: Item) {
+  if (waitsInTriage(item)) return levelWords.triage;
+  return !outOfPlan(p, item) && ownersAway(p, item.id) ? levelWords.ownersAway : levelWords.restore;
+}
 /**
  * What an agent does instead of starting some work, as it is before the write: send a plan,
  * from wherever it is, or wait for the owner's answer.
@@ -484,7 +493,7 @@ function startWords(
     if (takenIn(item)) return planWords.movedIn(key);
     return planWords[waitsInTriage(item) ? "findingIn" : "putAwayIn"](key);
   }
-  if (!takenIn(item)) return levelWords[waitsInTriage(item) ? "triage" : "restore"];
+  if (!takenIn(item)) return untakenHere(p, item);
   // Approved as it is, it is what the same write changes that ends that.
   const why =
     item.stage === "Done"

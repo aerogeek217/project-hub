@@ -33,7 +33,7 @@ import {
   timeGate,
   unstarted,
 } from "./assignments";
-import { blockedBy } from "./blockers";
+import { blockedBy, landed } from "./blockers";
 import { goesToCoordinator, helperWords, helperWrong, lateWords } from "./coordinators";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
@@ -103,7 +103,7 @@ import {
   withChange,
 } from "./requirements";
 import { agentTasks, ownerOf, setAside, takenIn, tierMove, waitsInTriage } from "./tiers";
-import { outOfPlan, ownersAway, ownersIn, untaken } from "./trail";
+import { mergedInto, outOfPlan, ownersAway, ownersIn, untaken } from "./trail";
 import {
   agentTriage,
   answered,
@@ -418,6 +418,23 @@ function validate(
       stack.push(...edges(other));
     }
   }
+  // What a new prerequisite waits for counts where it was merged into other work as well, so that
+  // two agents' work never waits for each other. Only then: the owner may merge what does (B64).
+  const needs = (i: Item) => i.dependencies.map((id) => landed(id, items));
+  const known = new Set(previous?.dependencies);
+  const waits = item.dependencies
+    .filter((id) => !known.has(id))
+    .map((id) => landed(id, items))
+    .filter((id) => id !== item.id);
+  const passed = new Set<string>();
+  while (waits.length) {
+    const id = waits.pop() as string;
+    if (id === item.id) throw new WorkError("cycle");
+    const other = items.get(id);
+    if (passed.has(id) || !other) continue;
+    passed.add(id);
+    waits.push(...needs(other).filter((one) => one !== id));
+  }
   // Prerequisites are checked when work starts or its prerequisites change, not
   // on every write: a prerequisite may reopen for rework without stranding the
   // work in hand (B52). A claim checks them as well, in `update` (B70).
@@ -537,7 +554,7 @@ const why = {
 } as const;
 /** Why an agent's step can't report a concern under work the owner is done with (B63). */
 const concernUnseen = (key: string, how: string, held: boolean) =>
-  `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue${held ? ". This is on hold as well, so once the hold is lifted," : ", then"} send this review again without it.`;
+  `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, and leave that to the owner with triage and leave: true. ${held ? "This is on hold as well, so once the hold is lifted," : "Then"} send this review again without it.`;
 /** Why an agent can't put away or move what a reported problem reaches the owner by (B63). */
 function concernKept(p: Project, lost: NonNullable<ReturnType<typeof concernLost>>, away: boolean) {
   const { on, step, concerns } = lost;
@@ -2011,7 +2028,8 @@ function update(
       // refuses every move to Done, and a hold above it refuses it unless the
       // claim in hand sits at or below the held item (B70). A bug a failed check
       // filed closes the same way, unless the owner marked it to check, its review
-      // or a task under it reports a concern, a check is already open on it, or it is
+      // or a task under it reports a concern, a check is already open on it, something was
+      // merged into it, so that it is more than their check asked for (B64), or it is
       // the last piece of a user requirement (B62), or the owner checks everything here
       // and no check of the work it was found in is sure to show them the fix, or an agent has
       // changed it since and has no go-ahead for that, or they are still owed a look at it or
@@ -2025,6 +2043,7 @@ function update(
             !a.concerns?.length &&
             !reportedOn(p, current.id).tasks.length &&
             !checks.length &&
+            !mergedInto(current.id, items).length &&
             !lastPieceOf(p, current.id).length &&
             !(handsOn(current) && !fixCloses(p, current, items, judged?.standard)) &&
             !stillOwed(p, current, judged?.standard)))
@@ -2300,7 +2319,7 @@ export function applyWork(
   }
   // Nor may it leave the owner's work where they check less, begun without the plan they
   // approve first, or with a reported problem they would no longer hear of, by whatever way (B63).
-  // Nor does it work on what nobody has accepted (B64).
+  // Nor does it work on what nobody has accepted, or what the owner put away (B64).
   if (agent !== undefined && judged) {
     const items = { before: workspace(p).items, after: workspace(next).items };
     const { action } = cmd;
@@ -2309,14 +2328,15 @@ export function applyWork(
     if (loose) throw refused("forbidden", loose);
     const early = unplanned(p, next, items, judged, wrote);
     if (early) throw refused("forbidden", early);
-    const waits = untaken(p, items);
-    if (waits) throw refused("forbidden", untakenWords(p, waits));
+    // What a step reported says more of where it may go than that the owner put that place away.
     const lost = concernLost(p, items, action.type === "review" ? wrote : undefined);
     if (lost)
       throw refused(
         "forbidden",
         concernKept(p, lost, action.type === "dismiss" && wrote === lost.on.id),
       );
+    const waits = untaken(p, items);
+    if (waits) throw refused("forbidden", untakenWords(p, waits));
   }
   return next;
 }

@@ -72,16 +72,22 @@ function told(p: Project, standard: ReviewSetting | undefined) {
   let answers = 0;
   /** Bugs a check filed that are still as the owner asked for them. */
   const asked = new Set<string>();
+  /** Checks for the owner, and what one was opened on since they last answered it or moved it. */
+  const checks = new Set<string>();
+  const unanswered = new Set<string>();
   /** Work whose last review reported a problem, and whether the owner has answered its check. */
   const reported = new Map<string, "new" | "known">();
   /** What waited in triage at some time: who reported it, and whether it is an idea, as it is unless it says. */
   const filed = new Map<string, { agent?: string | undefined; idea: boolean }>();
   /** What waits there, is parked or was put away from there, and so is no part of the plan. */
   const out = new Set<string>();
+  /** Planned work that the owner put away, which no agent works on until it is brought back. */
+  const away = new Set<string>();
   /** What an agent left to the owner, or they put back after an agent had answered it. */
   const left = new Set<string>();
-  /** Who answered it last. */
+  /** Who answered it last, and what an agent ever answered. */
   const answered = new Map<string, string | undefined>();
+  const byAgents = new Set<string>();
   for (const { work: w, actor, agent } of p.history) {
     if (w?.type === "level") set.set(w.capability ?? "project", w.level);
     else if (w?.type === "requirement") needs.set(w.requirement.id, w.requirement);
@@ -97,8 +103,13 @@ function told(p: Project, standard: ReviewSetting | undefined) {
     const answers1 = out.has(item.id) && item.suggestion !== had?.suggestion;
     if (item.suggestion === "open" && w.triage) {
       if (w.triage.left) left.add(item.id);
-      if (!w.triage.advice && actor === "Owner" && answered.get(item.id)) left.add(item.id);
-    } else if (answers1) answered.set(item.id, agent);
+      if (!w.triage.advice && actor === "Owner" && byAgents.has(item.id)) left.add(item.id);
+    } else if (answers1) {
+      answered.set(item.id, agent);
+      if (agent) byAgents.add(item.id);
+    }
+    if (inPlan(item)) away.delete(item.id);
+    else if (had && inPlan(had) && actor === "Owner") away.add(item.id);
     if (wait) out.add(item.id);
     else if (item.suggestion !== "dismissed") out.delete(item.id);
     if (item.found && !had) asked.add(item.id);
@@ -116,7 +127,9 @@ function told(p: Project, standard: ReviewSetting | undefined) {
         plan.waits?.get(item.id)?.delete(dep);
       }
     }
+    if (actor === "Owner" && had && was !== item.stage) unanswered.delete(item.id);
     for (const { id, outcome, choice } of w.resolve ?? []) {
+      if (actor === "Owner" && checks.has(id)) unanswered.delete(item.id);
       const plan = plans.find((one) => one.id === id);
       if (plan && outcome === "answered") {
         plan.said = { go: choice === 0, order: ++answers };
@@ -124,6 +137,10 @@ function told(p: Project, standard: ReviewSetting | undefined) {
       } else if (plan) plans.splice(plans.indexOf(plan), 1);
       else if (actor === "Owner" && outcome !== "ended" && reported.has(item.id))
         reported.set(item.id, "known");
+    }
+    if (w.raise?.kind === "verify" && !w.raise.spot) {
+      checks.add(w.raise.id);
+      unanswered.add(item.id);
     }
     if (w.raise?.decide?.plan) plans.push({ id: w.raise.id, on: item.id, changed: new Set() });
     if (w.type === "review") {
@@ -179,6 +196,7 @@ function told(p: Project, standard: ReviewSetting | undefined) {
   /** Whether the owner's work is still in front of them: neither finished nor put away. */
   const live = (i: Item | undefined) =>
     !!i && i.stage !== "Done" && !/dismissed|parked/.test(i.suggestion ?? "");
+  const shut = (i: Item) => out.has(i.id) || away.has(i.id);
   /** Everything above an item, with the item itself first. */
   const upward = (id: string) => {
     const path: Item[] = [];
@@ -239,10 +257,13 @@ function told(p: Project, standard: ReviewSetting | undefined) {
     waitsFor,
     /** Whether an item is no part of the plan, as it never was or as it was put back. */
     out: (id: string) => out.has(id),
-    /** What is planned and yet under something that isn't. */
+    /** What is planned and yet under something that isn't, or that the owner put away. */
     under: new Set(
-      all.filter((i) => inPlan(i) && upward(i.id).some((up) => out.has(up.id))).map((i) => i.id),
+      all.filter((i) => inPlan(i) && upward(i.id).slice(1).some(shut)).map((i) => i.id),
     ),
+    away,
+    /** Whether something above an item keeps agents from working on it, wherever it is itself. */
+    stuck: (id: string) => upward(id).slice(1).some(shut),
     /** Whether any part of the project is left to agents. */
     left: said.includes("delegated"),
     working,
@@ -254,7 +275,7 @@ function told(p: Project, standard: ReviewSetting | undefined) {
      * above it is theirs by now, it isn't Done, and they said go ahead.
      */
     may: (id: string) =>
-      upward(id).every((up, i) => !out.has(up.id) && (i > 0 || inPlan(up))) &&
+      upward(id).every((up, i) => !shut(up) && (i > 0 || inPlan(up))) &&
       items.get(id)?.stage !== "Done" &&
       ["asked", "approved"].includes(goAhead(id)),
     /** Whether work still waits for other work: not for a candidate in Review that it retests. */
@@ -305,13 +326,17 @@ function told(p: Project, standard: ReviewSetting | undefined) {
       if (failed.stage === "Review") return "asked";
       return level(failed.id) ? "looser" : undefined;
     },
-    /** Whether anything else sends a bug to the owner: a mark, a link, an open check, a task or a look owed. */
+    /**
+     * Whether anything else sends a bug to the owner: a mark, a link, a check that is open or that
+     * they never answered, a task, a look owed, or something that was merged into it.
+     */
     otherwise: (bug: Item) =>
       !!bug.ownerCheck ||
       !!bug.cites?.length ||
       !!bug.check ||
+      unanswered.has(bug.id) ||
       due.has(bug.id) ||
-      all.some((i) => i.parent === bug.id),
+      all.some((i) => i.parent === bug.id || i.into?.id === bug.id),
     /** What the owner asked for, with all its work Done. */
     finished: [...needs.values()]
       .filter((r) => r.for === "user" && r.state === "accepted" && serving(r.id).length)
@@ -444,7 +469,12 @@ function anyWrite(
     { type: "create", fields: { kind: "Epic", title: "Group", parent: pick([null, parent]) } },
     {
       type: "create",
-      fields: { kind: "Issue", title: "Finding", parent: pick([null, pick(epics).id]) },
+      fields: {
+        kind: "Issue",
+        title: "Finding",
+        // Now and then under another one.
+        parent: pick([null, pick(aside.length && chance(0.3) ? aside : epics).id]),
+      },
       suggest: true,
       origin: pick(["report", "report", "report", "idea"]),
     },
@@ -760,7 +790,7 @@ function follow(
   }
   // Something waits in triage. One of the agents with full access answers it or tries to, the one
   // that reported it takes it back, or the owner says something first.
-  if (made?.suggestion === "open" && chance(by.agent ? 0.7 : 1)) {
+  if (made?.suggestion === "open" && chance(by.agent ? 0.85 : 1)) {
     const says = (as: As, call: object) =>
       write(as, { type: "triage", id, ...(as.agent ? { note: "Looked at it" } : {}), ...call });
     const [lead = owner, second = lead] = agents.filter((a) => a.full && a.agent !== by.agent);
@@ -898,6 +928,7 @@ const triaged = {
   started: 0,
   could: 0,
   couldNot: 0,
+  stuck: 0,
 };
 /** Why agents' writes were refused, with every item called one. */
 const refusals: string[] = [];
@@ -1214,7 +1245,10 @@ test.each(each)(
             b.act({ type: "triage", id, outcome: "accept", note: "Looked at it" }, as);
           } catch {}
           const got = workspace(b.state.p).items.get(id)?.suggestion === "accepted";
-          same(got, theirs && !idea, () => `${where}, ${as.agent} on ${id}`);
+          // Accepted under something nobody works on, nobody could work on it either.
+          const stuck = now.stuck(id);
+          same(got, theirs && !idea && !stuck, () => `${where}, ${as.agent} on ${id}`);
+          if (theirs && !idea && stuck) triaged.stuck++;
           triaged[got ? "could" : "couldNot"]++;
           b.state.p = after;
         }
@@ -1285,6 +1319,13 @@ test.each(each)(
             triaged[triage.left ? "left" : "advised"]++;
           }
           if (!had || item.suggestion === had.suggestion || !was.out(id)) continue;
+          // Nothing is accepted or merged into a place under what waits or was put away, whoever
+          // does it, but for work the owner themselves goes on with.
+          if (/accept|triage/.test(w.type) && inPlan(item))
+            expect(now.stuck(id), where).toBe(false);
+          const target = item.into?.type === "item" ? was.items.get(item.into.id) : undefined;
+          if (target && target.suggestion !== "open")
+            expect(was.stuck(target.id), where).toBe(false);
           if (!by.agent) {
             triaged[w.type === "triage" || /accept|dismiss/.test(w.type) ? "owner" : "started"]++;
             continue;
@@ -1339,8 +1380,12 @@ test.each(each)(
             const had = was.items.get(id);
             // Whatever the write, it begins nothing that is under what nobody accepted, and leaves
             // no more planned work under that than there was.
-            if (!now.under.has(id)) continue;
-            expect(was.under.has(id), `${where}, ${id}`).toBe(true);
+            // Nor on what the owner put away. Only what had begun there goes on, with its steps.
+            if (!now.under.has(id) && !now.away.has(id)) continue;
+            const on = was.items.get(item.parent ?? "")?.stage ?? "To do";
+            if (["Doing", "Review"].includes(on)) continue;
+            const known = was.under.has(id) || was.away.has(id);
+            expect(known, `${where}, ${id}`).toBe(true);
             const rests = ["To do", "Done"].includes(had?.stage ?? "To do");
             if (rests && had?.stage !== item.stage) expect(item.stage, where).toBe("To do");
           }
@@ -1472,7 +1517,7 @@ test("the writes above came to what they are here to try, and not only to refusa
     expect(waited[how as keyof typeof waited], how).toBeGreaterThanOrEqual(times);
   const answers = {
     ...{ coordinator: 20, owner: 20, withdrawn: 5, bug: 5, helper: 3, back: 3 },
-    ...{ advised: 20, left: 10, started: 10, could: 50, couldNot: 200 },
+    ...{ advised: 20, left: 10, started: 10, could: 50, couldNot: 200, stuck: 5 },
   };
   for (const [how, times] of Object.entries(answers))
     expect(triaged[how as keyof typeof triaged], how).toBeGreaterThanOrEqual(times);

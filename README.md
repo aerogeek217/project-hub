@@ -53,6 +53,8 @@ Agents bring you two kinds of request. A **question** has options, the one the a
 
 Choose **how much you check**, for all projects, one project or one of its areas. In **Hands-on** agents send you a plan before they start, and you check everything. **Checkpoints** is what you get if you change nothing: finished work comes to you. In **Delegated** a coordinating agent checks what the others finish, and Hub picks some of it for you to look at. See [how much you check](GUIDE.md#how-much-you-check).
 
+What agents report waits in **triage**, and nobody works on it before it's accepted. In Delegated the coordinating agent decides on it, says why, and leaves an idea worth building to you. A bug you report yourself it puts with the work it belongs to, in Checkpoints too.
+
 Write down what a project must do as **requirements**, each with how you can tell it's met, and link the work to them. The project page then shows how far each one has come. When all the work for one is ready, you check it once, as a whole. Agents can propose requirements, but nothing counts until you accept it, and only you can say that one is met. See [how requirements work](GUIDE.md#requirements). **Release notes**, under More on the project, drafts a list of what you've checked since a day you choose.
 
 A check can show **pictures** of before and after, side by side, and the **pull request** it belongs to with whether its tests passed. Hub reads GitHub only after you allow it for a project, and never writes there.

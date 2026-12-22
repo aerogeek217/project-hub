@@ -6,6 +6,7 @@ import {
   type WorkInput,
   workFields,
 } from "../contracts/work";
+import { alike } from "./alike";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { awaitingDecision, counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
@@ -16,7 +17,8 @@ import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf, takenIn } from "./tiers";
-import { waitsAbove } from "./trail";
+import { trailOf, waitsAbove } from "./trail";
+import { type Entry, entryOf, mergedKeys, type Standing, standingOf } from "./triageSays";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { localTime, projectSessions } from "./workSession";
 
@@ -186,7 +188,16 @@ export type QueueRow = {
    * One that waits for any coordinator says what to do about it (B63).
    */
   review?: { request: string; by: string | null } | WaitsFor;
+  /**
+   * How it stands with triage (B64). For an agent that can write also what it is, who reported it
+   * and what to do about it, unless `review` says that. `alike` is what looks like it, by key.
+   */
+  triage?: Standing & Partial<Entry> & { alike?: string[] };
+  /** What was merged into it, by key: whoever does or checks this does that too (B64). */
+  alsoReported?: string[];
 };
+/** Where the check of some work says what to do, how it stands with triage doesn't say it again. */
+const unsaid = ({ says: _says, ...rest }: NonNullable<QueueRow["triage"]>) => rest;
 /** The bug a failed check filed with a return (B60). */
 export type FoundBug = { id: string; key: string; title: string };
 /** A Decide the owner answered or dismissed, as the agent that asked reads it back (B60). */
@@ -307,8 +318,9 @@ function reviewsFor(
  * `standard` is the owner's default level, which every caller has to say: left out,
  * a row would call Hands-on Checkpoints without a sound (B63). Past the limit what was sent to
  * this agent stays: work it is only here to check is left out first, the newest first. Of that,
- * first what waits for the owner anyway, then what waits for any coordinator, and last the
- * Reviews that name it.
+ * first what waits in triage for any agent with full access (B64), then finished work that waits
+ * for the owner anyway, then what waits for any coordinator, and last the Reviews that name it.
+ * `connected` is whether anybody with full access is there, for whoever hasn't got it.
  * Titles are the owner's data; clients treat them as untrusted.
  */
 export function queueFor(
@@ -317,11 +329,16 @@ export function queueFor(
   client: string,
   standard: ReviewSetting | undefined,
   now = Date.now(),
-  { write = true, full = false }: { write?: boolean; full?: boolean } = {},
+  {
+    write = true,
+    full = false,
+    connected = full,
+  }: { write?: boolean; full?: boolean; connected?: boolean } = {},
 ) {
   const rows: QueueRow[] = [];
-  /** Those here only to be checked, by who else may: the owner, any coordinator, or nobody. */
+  /** Those here only to be decided on, or checked by who else may: the owner, any coordinator, or nobody. */
   const checks = {
+    triage: new Set<QueueRow>(),
     owner: new Set<QueueRow>(),
     any: new Set<QueueRow>(),
     mine: new Set<QueueRow>(),
@@ -354,17 +371,33 @@ export function queueFor(
       const asked = requests(p).get(review.request ?? "");
       toCheck.set(id, !asked ? "owner" : forCoordinator(asked) ? "any" : "mine");
     }
+    // And what waits in triage for an agent with full access, whatever its stage says (B64).
+    const reader = { agent, client, full, connected };
+    const entries = new Map<string, Entry>();
+    if (full)
+      for (const item of items.values()) {
+        const entry = entryOf(p, item, items, standard, reader);
+        if (entry?.decides !== "coordinator") continue;
+        entries.set(item.id, entry);
+        if (since.has(item.id)) continue;
+        since.set(item.id, trailOf(p, item.id)?.at ?? "");
+        toCheck.set(item.id, "triage");
+      }
     for (const [id, at] of since) {
       const item = items.get(id);
       const back = sentBack.get(id);
       const answered = answers.get(id);
       const review = reviews?.get(id)?.review;
       const question = item?.heldFor ? requests(p).get(item.heldFor) : undefined;
-      if (!item || item.stage === "Done") continue;
+      const decide = entries.get(id);
+      if (!item || (item.stage === "Done" && !decide)) continue;
       // Put away, but finished all the same: it waits for a check like any other (B63).
       if (item.suggestion === "dismissed" && !review) continue;
       const level = levelFor(p, item, items, standard);
       const plan = planOn(p, item, items, standard);
+      const triage: QueueRow["triage"] = write
+        ? (decide ?? entryOf(p, item, items, standard, reader))
+        : standingOf(p, item, items, standard, connected);
       const row: QueueRow = {
         projectId: p.id,
         project: p.title,
@@ -393,6 +426,7 @@ export function queueFor(
         ...citedKeys(p, item),
         ...(answered ? { answered } : {}),
         ...(review ? { review } : {}),
+        ...(triage ? { triage: review ? unsaid(triage) : triage } : {}),
         claimedUntil: item.lease?.until ?? null,
         mine: item.lease?.client === client && live(item, now),
         dispatched: at,
@@ -410,13 +444,25 @@ export function queueFor(
       a.key.localeCompare(b.key, undefined, { numeric: true }),
   );
   let shown = rows;
-  for (const kind of [checks.owner, checks.any, checks.mine]) {
+  for (const kind of [checks.triage, checks.owner, checks.any, checks.mine]) {
     const over = shown.length - queueLimit;
     if (over <= 0) break;
     const dropped = new Set(shown.filter((row) => kind.has(row)).slice(-over));
     shown = shown.filter((row) => !dropped.has(row));
   }
-  return shown.slice(0, queueLimit);
+  // What looks like an entry, and what is in some work, is worked out only for what is shown.
+  return shown.slice(0, queueLimit).map((row) => {
+    const { triage } = row;
+    const p = projects.find((one) => one.id === row.projectId);
+    const { items } = p ? workspace(p) : {};
+    const item = items?.get(row.id);
+    if (!p || !items || !item) return row;
+    const merged = write && !triage ? mergedKeys(p, item, items) : [];
+    if (merged.length) return { ...row, alsoReported: merged };
+    if (!full || triage?.decides !== "coordinator") return row;
+    const like = alike(p, row.id).map(({ id, key }) => key ?? id);
+    return like.length ? { ...row, triage: { ...triage, alike: like } } : row;
+  });
 }
 
 export const windows = [
