@@ -37,6 +37,7 @@ import {
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
+import { FoldedPictures, Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
 import { Parts, Said } from "./Said";
 import { age, ago } from "./time";
@@ -200,6 +201,7 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
           <PlainText text={d.why} />
         </Section>
       )}
+      <Pictures project={project} request={r} />
       {under ? (
         saving
       ) : (
@@ -418,6 +420,7 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
       <CheckBody
         text={checkText(project, r)}
         who={who}
+        pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[item.id]} check now={now} />}
       />
       <VerifyAnswer project={project} request={r} item={item} />
@@ -656,6 +659,7 @@ export function AgentReviewPane({
         <CheckBody
           text={checkText(project, request)}
           who={requester ?? "the agent"}
+          pictures={<Pictures project={project} request={request} />}
           pulls={<Pulls project={project} items={[item.id]} check now={now} />}
         />
       )}
@@ -832,6 +836,7 @@ export function ItemRequests({
             </button>
           )}
         </div>
+        <FoldedPictures project={project} request={r} />
         {!r.resolution && r.kind === "verify" && (
           <>
             {/* As on its own page: why it came to the owner, before the buttons that settle it. */}

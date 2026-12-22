@@ -52,6 +52,8 @@ export type AnswersApi = {
   peek: (request: string) => Draft | undefined;
   keep: (request: string, draft: Draft) => void;
   open: (projectId: string, target: Target) => void;
+  /** Shows a project another part of a request saved, such as a picture kept (B61). */
+  show: (p: Project) => void;
 };
 export const Answers = createContext<AnswersApi | null>(null);
 export function useAnswerDesk() {
@@ -162,6 +164,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         outbox.edited(request);
       },
       open: (projectId, target) => latest.current.open(projectId, target),
+      show: (p) => latest.current.saved(p),
     }),
     [list, outbox],
   );

@@ -1,11 +1,12 @@
 import type { Project } from "../contracts";
 import { evaluationLimits, type ImageProblem } from "../contracts/evaluation";
+import type { KeepProblem, PictureProblem } from "../contracts/pictures";
 import { type Image, inert, type Kept, textLimits } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { type ImageReference, imageNameRule, nameOf } from "./evaluation";
 import { clip } from "./index";
 import { folderKey, itemNumbers, prefixesOf } from "./keys";
-import { drawsNothing, isCheck, quoted, requests } from "./requests";
+import { drawsNothing, isCheck, quoted, type Request, requests } from "./requests";
 import { agentTasks, ownerOf, perProject } from "./tiers";
 
 /**
@@ -262,4 +263,165 @@ const allKept = perProject((p): ReadonlyMap<string, Kept> => {
 /** What the owner kept of an image a request names, or undefined. */
 export function keptOf(p: Project, request: string, image: Pick<Image, "folder" | "name">) {
   return allKept(p).get(placeOf(request, image));
+}
+
+/* What the owner's screens say of a request's pictures. An agent's label or file name always stands in “ ”. */
+
+const mb = (bytes: number) => `${Math.ceil((bytes / 1024 ** 2) * 10) / 10} MB`;
+
+/** Which picture it is: its side and label, or its file name when it has neither. */
+export function pictureName(image: NamedImage) {
+  const side = image.side && { before: "Before", after: "After" }[image.side];
+  const label = labelOf(image) ?? (side ? undefined : image.name);
+  return [side, label && quoted(label)].filter(Boolean).join(", ");
+}
+/** The same with its size, once Hub knows it: what a canvas says to someone who can't see it. */
+export function pictureText(image: NamedImage, size?: { width: number; height: number }) {
+  return `${pictureName(image)}${size ? `, ${size.width} by ${size.height} pixels` : ""}`;
+}
+/** Every picture by its place in the list, in the order the groups show them: a before, then its after. */
+export function pictureOrder(groups: readonly ImageGroup[]) {
+  return groups.flatMap(({ before, after, one }) =>
+    [before, after, one].filter((i) => i !== undefined),
+  );
+}
+/**
+ * How the groups stand on a page: a pair in a row of its own, under its label.
+ * Pictures without a side that follow each other share a row, to be compared,
+ * and each has its label as its caption.
+ */
+export function pictureRows(groups: readonly ImageGroup[]) {
+  const rows: { label?: string; images: number[] }[] = [];
+  let shared: number[] | undefined;
+  for (const { label, one, ...pair } of groups) {
+    if (one === undefined) {
+      shared = undefined;
+      rows.push({ ...(label ? { label } : {}), images: pictureOrder([pair]) });
+    } else if (shared) shared.push(one);
+    else {
+      shared = [one];
+      rows.push({ images: shared });
+    }
+  }
+  return rows;
+}
+/** "2 pictures" for a request's row, or undefined when it has none. */
+export function pictureCount(r: Pick<Request, "raise"> | undefined) {
+  const n = r?.raise.images?.length;
+  return n ? `${n} ${n === 1 ? "picture" : "pictures"}` : undefined;
+}
+
+/** Past this many times as tall as wide, a small view shows a picture's top, not all of it too small to read. */
+const tall = 2;
+/**
+ * How a picture is drawn in a small frame: its size there, and how much of its
+ * height shows, from the top. Never larger than it is.
+ */
+export function pictureFit(
+  picture: { width: number; height: number },
+  frame: { width: number; height: number },
+) {
+  const { width, height } = picture;
+  const wide = Math.min(1, frame.width / width);
+  const whole = Math.min(wide, frame.height / height);
+  const scale = Math.max(height > width * tall ? wide : whole, 1 / width);
+  const source = Math.max(1, Math.min(height, Math.round(frame.height / scale)));
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(source * scale)),
+    source,
+    cut: source < height,
+  };
+}
+
+const { keepDays } = evaluationLimits;
+/**
+ * What stands in place of a picture that can't show. `broken` is one the window
+ * could not decode. With `ask` the agent can still send it again, and with
+ * `retry` another try may work.
+ */
+export function pictureWords(
+  problem: PictureProblem | "broken",
+  answered: boolean,
+): { text: string; ask?: true; retry?: true } {
+  switch (problem) {
+    case "gone":
+      return answered
+        ? { text: `This picture is gone. Hub deletes pictures ${keepDays} days after an answer.` }
+        : { text: "This picture is gone.", ask: true };
+    case "lost":
+      return {
+        text: "Hub's kept copy of this picture is missing or damaged, and the original is gone. An older backup may still have it.",
+      };
+    case "refused":
+      return { text: "Hub won't open this one. It's no longer an ordinary file." };
+    case "other-name":
+      return { text: "Hub won't open this one. The file has another name now." };
+    case "not-image":
+      return { text: "This is no longer a whole PNG, JPEG or WebP picture." };
+    case "too-large":
+      return { text: "This picture is now too big to show." };
+    case "unreadable":
+      return {
+        text: "Hub couldn't read this picture. The disk may be slow, or another program has it open.",
+        retry: true,
+      };
+    case "broken":
+      return { text: "This picture is damaged and can't be shown." };
+  }
+}
+/** Why a picture can't be kept, before the owner tries, or undefined when its size allows it. */
+export function tooBigToKeep(bytes: number) {
+  const { keepBytes } = evaluationLimits;
+  return bytes > keepBytes
+    ? `Too big to keep (${mb(bytes)}). Hub keeps pictures up to ${mb(keepBytes)}.`
+    : undefined;
+}
+const notKept: Record<KeepProblem, string> = {
+  gone: "the picture is gone",
+  lost: "the copy you kept before is missing or damaged, and the file it came from has changed or gone",
+  refused: "the file is no longer an ordinary one",
+  "other-name": "the file has another name now",
+  "not-image": "the file is no longer a whole PNG, JPEG or WebP picture",
+  "too-large": `Hub keeps pictures up to ${mb(evaluationLimits.keepBytes)}`,
+  unreadable: "Hub couldn't read the picture in time. Try again in a moment",
+  changed: "the picture changed while you were looking. This is the file as it is now",
+  full: "Hub's space for kept pictures is full",
+  storage: "Hub couldn't save it. Try again",
+};
+/** What came of a Keep that kept nothing. */
+export const keepRefused = (problem: KeepProblem) => `Nothing was kept: ${notKept[problem]}.`;
+/** When Hub deletes a request's pictures. */
+export function picturesGo(r: Pick<Request, "for" | "resolution">) {
+  const after = r.resolution ? "the answer" : r.for ? "the review ends" : "you answer";
+  return `Hub deletes these ${keepDays} days after ${after}, unless you keep them.`;
+}
+
+/**
+ * A line for work done one at a time: the lowest rank first, then first come,
+ * first served, also among those that join at one moment. Joining gives a way to
+ * step out again, which does nothing once the work has begun. Work that fails
+ * doesn't stop the next.
+ */
+export function inLine() {
+  type Work = { rank: number; run: () => Promise<void> };
+  const waiting: Work[] = [];
+  let busy = false;
+  async function go() {
+    if (busy) return;
+    busy = true;
+    await null;
+    for (let one = waiting.shift(); one; one = waiting.shift()) await one.run().catch(() => {});
+    busy = false;
+  }
+  return (rank: number, run: Work["run"]) => {
+    const work = { rank, run };
+    const after = waiting.findIndex((one) => one.rank > rank);
+    waiting.splice(after < 0 ? waiting.length : after, 0, work);
+    void go();
+    return () => {
+      const at = waiting.indexOf(work);
+      if (at >= 0) waiting.splice(at, 1);
+    };
+  };
 }

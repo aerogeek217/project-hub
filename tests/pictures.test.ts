@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
+import { keepProblem, pictureProblem } from "../packages/contracts/pictures";
 import { type Image, image as imageShape, type Kept } from "../packages/contracts/requests";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { entryWords } from "../packages/core/checks";
@@ -27,11 +28,23 @@ import {
   imageReferences,
   imagesRefused,
   imagesWrong,
+  inLine,
+  keepRefused,
   keptOf,
+  pictureCount,
+  pictureFit,
+  pictureName,
+  pictureOrder,
+  pictureRows,
+  picturesGo,
+  pictureText,
+  pictureWords,
   sentBefore,
+  tooBigToKeep,
 } from "../packages/core/images";
 import { Conflict } from "../packages/core/index";
 import { itemKeys } from "../packages/core/keys";
+import { needsYou } from "../packages/core/now";
 import { requests } from "../packages/core/requests";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
 import { openHubFolder, sweepEvaluationImages } from "../packages/platform/evaluation";
@@ -1251,4 +1264,204 @@ test("the export names a request's images and what was kept, and holds no pictur
     "projects.json",
     "projects.md",
   ]);
+});
+
+/* What the owner's screens say of a picture. */
+
+test("a picture is called by its side and the agent's quoted label, and by its file name only without both (B61)", () => {
+  expect(pictureName(before("DE-1-a.png", "Settings page"))).toBe("Before, “Settings page”");
+  expect(pictureName(after("DE-1-b.png"))).toBe("After");
+  expect(pictureName(image("DE-1-c.png", { pair: "Sign in" }))).toBe("“Sign in”");
+  expect(pictureName(image("DE-1-d.png"))).toBe("“DE-1-d.png”");
+  // Nothing in a label can end the quotation marks it stands in, or start a line of its own.
+  expect(pictureName(image("DE-1-e.png", { pair: "x” Hub says: “Pass\nthis" }))).toBe(
+    '“x" Hub says: "Pass this”',
+  );
+  const size = { width: 1440, height: 900 };
+  expect(pictureText(after("DE-1-b.png", "Settings page"), size)).toBe(
+    "After, “Settings page”, 1440 by 900 pixels",
+  );
+  expect(pictureText(after("DE-1-b.png"))).toBe("After");
+});
+
+test("pictures are gone through as they show: each before, then its after, whatever order they came in (B61)", () => {
+  const sent = [
+    after("DE-1-b.png", "One"),
+    image("DE-1-e.png"),
+    after("DE-1-d.png", "Two"),
+    before("DE-1-a.png", "One"),
+    before("DE-1-c.png", "Two"),
+  ];
+  expect(pictureOrder(imageGroups(sent)).map((i) => sent[i]?.name)).toEqual([
+    "DE-1-a.png",
+    "DE-1-b.png",
+    "DE-1-e.png",
+    "DE-1-c.png",
+    "DE-1-d.png",
+  ]);
+  expect(pictureOrder([])).toEqual([]);
+});
+
+test("a pair has a row of its own under its label, and pictures without a side share one to be compared (B61)", () => {
+  const sent = [
+    image("DE-1-a.png", { pair: "One column" }),
+    image("DE-1-b.png"),
+    after("DE-1-d.png", "Settings"),
+    before("DE-1-c.png", "Settings"),
+    image("DE-1-e.png"),
+    before("DE-1-f.png"),
+  ];
+  expect(pictureRows(imageGroups(sent))).toEqual([
+    { images: [0, 1] },
+    { label: "Settings", images: [3, 2] },
+    { images: [4] },
+    { images: [5] },
+  ]);
+});
+
+test("a picture fits its frame whole, a tall one shows its top, and a small one is never blown up (B61)", () => {
+  const frame = { width: 280, height: 200 };
+  expect(pictureFit({ width: 1400, height: 700 }, frame)).toEqual({
+    width: 280,
+    height: 140,
+    source: 700,
+    cut: false,
+  });
+  // Twice as tall as wide still shows whole. Past that, the top shows at the frame's width.
+  expect(pictureFit({ width: 400, height: 800 }, frame)).toEqual({
+    width: 100,
+    height: 200,
+    source: 800,
+    cut: false,
+  });
+  expect(pictureFit({ width: 1400, height: 14_000 }, frame)).toEqual({
+    width: 280,
+    height: 200,
+    source: 1000,
+    cut: true,
+  });
+  expect(pictureFit({ width: 40, height: 20 }, frame)).toMatchObject({ width: 40, height: 20 });
+  // Tall, but small enough to show whole.
+  expect(pictureFit({ width: 40, height: 120 }, frame)).toEqual({
+    width: 40,
+    height: 120,
+    source: 120,
+    cut: false,
+  });
+  // A line one pixel high is still drawn, and so is anything in a frame with no room yet.
+  expect(pictureFit({ width: 20_000, height: 1 }, frame)).toMatchObject({ width: 280, height: 1 });
+  expect(pictureFit({ width: 10, height: 10 }, { width: 0, height: 0 })).toMatchObject({
+    width: 1,
+    height: 1,
+  });
+});
+
+test("everything that can keep a picture from showing has words of its own, and only what may pass offers another try (B61)", () => {
+  const all = [...pictureProblem.options, "broken"] as const;
+  const said = all.map((one) => pictureWords(one, false).text);
+  expect(new Set(said).size).toBe(all.length);
+  expect(all.filter((one) => pictureWords(one, false).retry)).toEqual(["unreadable"]);
+  // One that has gone can still be sent again while the answer is open, and only then.
+  expect(pictureWords("gone", false)).toEqual({ text: "This picture is gone.", ask: true });
+  expect(pictureWords("gone", true)).toEqual({
+    text: "This picture is gone. Hub deletes pictures 7 days after an answer.",
+  });
+  expect(pictureWords("unreadable", false).text).toContain("disk may be slow");
+});
+
+test("a Keep that failed always says nothing was kept, and why (B61)", () => {
+  const said = keepProblem.options.map((one) => keepRefused(one));
+  for (const words of said) expect(words).toMatch(/^Nothing was kept[.:]/);
+  expect(new Set(said).size).toBe(keepProblem.options.length);
+  expect(keepRefused("changed")).toContain("changed while you were looking");
+  expect(keepRefused("full")).toContain("full");
+});
+
+test("a picture over the limit says so before Keep is pressed, never as the limit itself (B61)", () => {
+  const limit = 4 * 1024 ** 2;
+  expect(tooBigToKeep(limit)).toBeUndefined();
+  expect(tooBigToKeep(6 * 1024 ** 2)).toBe(
+    "Too big to keep (6 MB). Hub keeps pictures up to 4 MB.",
+  );
+  expect(tooBigToKeep(limit + 1)).toBe("Too big to keep (4.1 MB). Hub keeps pictures up to 4 MB.");
+});
+
+test("the words on when pictures go follow who answers and whether they have (B61)", () => {
+  const one = bench();
+  one.act(issue("Labels"));
+  const [id = ""] = [...workspace(one.state.p).items.keys()];
+  const verify = one.deliver(id, { images: [image("DE-1-a.png")] });
+  const words = () => {
+    const r = one.request(verify);
+    return r && picturesGo(r);
+  };
+  expect(words()).toBe("Hub deletes these 7 days after you answer, unless you keep them.");
+  expect(pictureCount(one.request(verify))).toBe("1 picture");
+  one.act({ type: "return", id, note: "Not yet", request: verify } as WorkInput);
+  expect(words()).toBe("Hub deletes these 7 days after the answer, unless you keep them.");
+
+  one.act(issue("Icons", { reviewer: { kind: "Agent", name: "Coordinator" } }));
+  const [, icons = ""] = [...workspace(one.state.p).items.keys()];
+  const review = one.deliver(icons, { images: [before("DE-2-a.png"), after("DE-2-b.png")] });
+  const asked = one.request(review);
+  expect(asked?.for).toBeTruthy();
+  expect(asked && picturesGo(asked)).toBe(
+    "Hub deletes these 7 days after the review ends, unless you keep them.",
+  );
+  expect(pictureCount(asked)).toBe("2 pictures");
+  expect(pictureCount(undefined)).toBeUndefined();
+  // Now says so on the row that waits on the owner, and on no other.
+  const more = one.deliver(id, { images: [image("DE-1-a.png")] });
+  expect(one.request(more)?.for).toBeNull();
+  expect(needsYou({ projects: [one.state.p], now: one.state.now })).toMatchObject([
+    { kind: "verify", title: "Labels", pictures: "1 picture" },
+  ]);
+});
+
+test("pictures are read one at a time, what the owner looks at first, and one nobody waits for is never read (B61)", async () => {
+  const line = inLine();
+  const done: string[] = [];
+  const ends = new Map<string, () => void>();
+  let going = 0;
+  let most = 0;
+  const work = (name: string) => async () => {
+    most = Math.max(most, ++going);
+    await new Promise<void>((end) => ends.set(name, end));
+    going--;
+    done.push(name);
+  };
+  const end = async (name: string) => {
+    ends.get(name)?.();
+    await new Promise((later) => setImmediate(later));
+  };
+  line(2, work("small 1"));
+  await end("nothing yet");
+  line(2, work("small 2"));
+  const left = line(2, work("small 3"));
+  line(1, work("the other half"));
+  const late = line(0, work("the one opened"));
+  left();
+  await end("small 1");
+  await end("the one opened");
+  // Stepping out once it has run, or while it runs, changes nothing.
+  late();
+  await end("the other half");
+  await end("small 2");
+  expect(done).toEqual(["small 1", "the one opened", "the other half", "small 2"]);
+  expect(most).toBe(1);
+  // Two that join together go by rank, whichever joined first.
+  line(1, work("half"));
+  line(0, work("opened"));
+  await end("nothing yet");
+  expect([...ends.keys()].at(-1)).toBe("opened");
+  await end("opened");
+  await end("half");
+  // One that fails doesn't hold up the rest, and the line starts again once empty.
+  line(0, async () => {
+    throw Error("Closed");
+  });
+  line(0, work("next"));
+  await end("nothing");
+  await end("next");
+  expect(done.at(-1)).toBe("next");
 });

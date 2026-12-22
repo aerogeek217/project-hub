@@ -19,6 +19,11 @@ import {
   LocationError,
 } from "../../packages/contracts/locations";
 import {
+  type PictureRequest,
+  type PictureResult,
+  pictureResult,
+} from "../../packages/contracts/pictures";
+import {
   type Action,
   type PlanningEntry,
   type PlanningResult,
@@ -35,12 +40,14 @@ import {
 } from "../../packages/contracts/pulls";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyChange, Conflict } from "../../packages/core";
+import { keptOf } from "../../packages/core/images";
 import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/core/keys";
 import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, preparePlan, replayPlan } from "../../packages/core/planning";
+import { requests } from "../../packages/core/requests";
 import { applyWork, WorkError } from "../../packages/core/work";
-import { demoProjects, demoPulls, samples } from "./fixtures";
+import { demoPicture, demoProjects, demoPulls, samples } from "./fixtures";
 
 declare global {
   interface Window {
@@ -158,6 +165,23 @@ export async function readPulls(input: PullsRequest): Promise<PullsResult> {
 /** The owner's GitHub keys: which are saved, never a key. Desktop only. */
 export const githubKeys = async (input: GithubKeysRequest) =>
   githubKeysResult.parse(await window.portfolio?.githubKeys?.(input));
+/** Reads or keeps a picture by its place in a request (B61). The demo draws its two and keeps them in the browser. */
+export async function askPicture(input: PictureRequest): Promise<PictureResult> {
+  if (!demo) return pictureResult.parse(await window.portfolio?.images?.(input));
+  const p = (await load()).find((one) => one.id === input.projectId);
+  const r = p && requests(p).get(input.request);
+  const image = r?.raise.images?.[input.image];
+  if (!p || !r || !image) throw Error("Unknown picture");
+  const { folder, name, digest } = image;
+  const picture = demoPicture(image.side === "after");
+  if (input.type === "read") {
+    const kept = keptOf(p, r.id, image) ? "yes" : "no";
+    return { type: "read", picture: { ...picture, digest, changed: false, kept } };
+  }
+  const kept = { request: r.id, folder, name, artifact: digest, type: picture.type };
+  const saved = await submitWork(p, { type: "keep", id: r.on, kept }, input.id);
+  return saved.ok ? { type: "keep", project: saved.project } : { type: "keep", problem: "storage" };
+}
 export async function coverData(id: string, digest: string) {
   return demo ? localStorage.getItem(`hub.cover.${digest}`) : window.portfolio?.cover(id, digest);
 }

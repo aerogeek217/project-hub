@@ -54,6 +54,7 @@ import "./inbox.css";
 import "./control.css";
 import "./now.css";
 import "./project.css";
+import "./pictures.css";
 import "./pulls.css";
 import "./docs.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";

@@ -17,6 +17,7 @@ import type { WorkInput } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { type AgentReviewRow, agentReviews } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
+import { pictureCount } from "../../packages/core/images";
 import { quoted, requests } from "../../packages/core/requests";
 import { localDay } from "../../packages/core/work";
 import { focusPlace, useAnswerDesk } from "./Answers";
@@ -542,6 +543,9 @@ export function Inbox({
                               : row.kind === "drop"
                                 ? "Author unverified"
                                 : row.requester,
+                            row.kind === "approval" || row.kind === "drop"
+                              ? null
+                              : pictureCount(row.request),
                           ]}
                         />
                       </small>
