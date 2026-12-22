@@ -1131,10 +1131,13 @@ test("too big to keep, no room, and a page that went away keep nothing (B61)", a
   const h = await hub();
   const c = await checked(h);
   const at = h.get().revision;
+  const sent = (await c.shown()).digest;
   writeFileSync(c.file, png(2, evaluationLimits.keepBytes));
   const big = await c.shown();
   expect(big.bytes.length).toBeGreaterThan(evaluationLimits.keepBytes);
   expect(await c.keep(big.digest)).toEqual({ type: "keep", problem: "too-large" });
+  // One that grew too big since is first of all another picture than the one shown.
+  expect(await c.keep(sent)).toEqual({ type: "keep", problem: "changed" });
   writeFileSync(c.file, c.bytes.after);
   const { digest } = await c.shown();
   // The page is asked after Hub has read the file, just before the write.

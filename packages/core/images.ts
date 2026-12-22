@@ -305,6 +305,17 @@ export function pictureRows(groups: readonly ImageGroup[]) {
   }
   return rows;
 }
+/** Two pairs, or a picture for each of the four choices a question can have. */
+const shownFirst = 4;
+/** The groups that show before the owner asks for the rest. A group is never split. */
+export function firstGroups(groups: readonly ImageGroup[]) {
+  let pictures = 0;
+  const past = groups.findIndex((group) => {
+    pictures += pictureOrder([group]).length;
+    return pictures > shownFirst;
+  });
+  return past < 0 ? [...groups] : groups.slice(0, past);
+}
 /** "2 pictures" for a request's row, or undefined when it has none. */
 export function pictureCount(r: Pick<Request, "raise"> | undefined) {
   const n = r?.raise.images?.length;

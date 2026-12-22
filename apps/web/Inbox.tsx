@@ -20,7 +20,7 @@ import { changesRequested } from "../../packages/core/control";
 import { pictureCount } from "../../packages/core/images";
 import { quoted, requests } from "../../packages/core/requests";
 import { localDay } from "../../packages/core/work";
-import { focusPlace, placingFocus, useAnswerDesk } from "./Answers";
+import { focusPlace, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
 import { OwnerOpened } from "./Pulls";
@@ -567,7 +567,7 @@ export function Inbox({
                       select(row.id);
                       // Focus on the row that shows already can be Hub's, or the window's when it
                       // comes back to the front. A click or a key on it says that the owner is there.
-                      if (!placingFocus() && row.id !== here) setMine(row.id);
+                      if (row.id !== here) setMine(row.id);
                     }}
                     onKeyDown={(event) => {
                       if (event.ctrlKey || event.metaKey || event.altKey) return;

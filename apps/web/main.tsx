@@ -14,6 +14,7 @@ import { Inbox, useInbox, useOwnerRows } from "./Inbox";
 import { Issues } from "./Issues";
 import { MoveDialog } from "./Moves";
 import { Now, useNow, useNowData } from "./Now";
+import { PictureHost } from "./Pictures";
 import { type Destination, Planning } from "./Planning";
 import { ProjectPage } from "./Project";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
@@ -89,7 +90,9 @@ function Providers({
     <Config.Provider value={prefs}>
       <Harness.Provider value={harness}>
         <Answers.Provider value={answers}>
-          <GitHubPlace.Provider value={github}>{children}</GitHubPlace.Provider>
+          <GitHubPlace.Provider value={github}>
+            <PictureHost>{children}</PictureHost>
+          </GitHubPlace.Provider>
         </Answers.Provider>
       </Harness.Provider>
     </Config.Provider>

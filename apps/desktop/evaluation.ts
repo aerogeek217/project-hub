@@ -264,10 +264,10 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
       return kept.artifact === digest ? { type: "keep", project: p } : problem("changed");
     const file = await readEvaluationImage(root, named.folder, named.name);
     if ("problem" in file) return problem(kept && file.problem === "gone" ? "lost" : file.problem);
-    if (file.bytes.length > evaluationLimits.keepBytes) return problem("too-large");
     const found = sha256(file.bytes);
     if (kept && kept.artifact !== found) return problem("lost");
     if (found !== digest) return problem("changed");
+    if (file.bytes.length > evaluationLimits.keepBytes) return problem("too-large");
     signal.throwIfAborted();
     authorize();
     const current = catalog.get(projectId);

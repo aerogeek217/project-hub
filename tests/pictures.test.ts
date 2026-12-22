@@ -18,9 +18,10 @@ import { type Project, project } from "../packages/contracts";
 import { keepProblem, pictureProblem } from "../packages/contracts/pictures";
 import { type Image, image as imageShape, type Kept } from "../packages/contracts/requests";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { entryWords } from "../packages/core/checks";
+import { checkText, entryWords, sentBy } from "../packages/core/checks";
 import { removesAt } from "../packages/core/evaluation";
 import {
+  firstGroups,
   imageFolders,
   imageGroups,
   imageKeys,
@@ -1269,6 +1270,57 @@ test("the export names a request's images and what was kept, and holds no pictur
 });
 
 /* What the owner's screens say of a picture. */
+
+test("a check that has ended, and one with pictures, stay with whoever sent the work then (B61)", () => {
+  const one = bench();
+  const painter = { kind: "Agent", name: "Painter" } as const;
+  const asPainter: As = { client: "p/one", agent: "Painter" };
+  const who = (id: string) => {
+    const r = one.request(id);
+    return r && sentBy(one.state.p, r);
+  };
+  one.act(issue("Page", { reviewer: { kind: "Agent", name: "Coordinator" } }));
+  const [id = ""] = [...workspace(one.state.p).items.keys()];
+  const review = one.deliver(id, { images: [image("DE-1-a.png")] });
+  const check = one.act(
+    { type: "answer", id, request: review, outcome: "approved" },
+    asCoordinator,
+  );
+  expect(one.request(check)?.raise.images).toHaveLength(1);
+  one.act({ type: "return", id, note: "Not yet", request: check });
+  // Another agent takes the work on, and then sends it: the first round's pictures are still Builder's.
+  one.act({ type: "claim", id, worker: painter }, asPainter);
+  expect([who(review), who(check)]).toEqual(["Builder", "Builder"]);
+  const second = one.act({ type: "review", id, note: "Round two", release: true }, asPainter);
+  expect([who(review), who(check), who(second)]).toEqual(["Builder", "Builder", "Painter"]);
+  // So is what that check said had changed.
+  const ended = one.request(check);
+  expect(ended && checkText(one.state.p, ended).changed).toBe("Ready");
+
+  // A round moved into Review by hand was sent by no review: it was the work of whoever had it then.
+  one.act({ type: "return", id, note: "Again", request: second });
+  const fields = { kind: "Issue", title: "Page", stage: "Review", worker: painter };
+  one.act({ type: "edit", id, fields } as WorkInput);
+  const asked = one.act({ type: "ask", id, kind: "review", for: "Checker" }, asCoordinator);
+  expect(who(asked)).toBe("Painter");
+  one.act({ type: "return", id, note: "Once more", request: asked });
+  one.act({ type: "claim", id, worker: builder }, asBuilder);
+  expect([who(asked), who(second), who(check)]).toEqual(["Painter", "Painter", "Builder"]);
+});
+
+test("two pairs show at first, or every picture of a question with up to four choices (B61)", () => {
+  const ones = (n: number) => Array.from({ length: n }, (_, i) => image(`DE-1-${i}.png`));
+  const pair = (label: string) => [
+    before(`DE-1-${label}-b.png`, label),
+    after(`DE-1-${label}-a.png`, label),
+  ];
+  const count = (images: Image[]) => pictureOrder(firstGroups(imageGroups(images))).length;
+  expect([1, 2, 3, 4, 5].map((n) => count(ones(n)))).toEqual([1, 2, 3, 4, 4]);
+  expect(count([...pair("A"), ...pair("B"), ...pair("C")])).toBe(4);
+  // A pair is never split to fill the room that is left.
+  expect(count([...ones(1), ...pair("A"), ...pair("B")])).toBe(3);
+  expect(count([])).toBe(0);
+});
 
 test("a picture is called by its side and the agent's quoted label, and by its file name only without both (B61)", () => {
   expect(pictureName(before("DE-1-a.png", "Settings page"))).toBe("Before, “Settings page”");

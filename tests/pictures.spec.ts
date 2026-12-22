@@ -98,13 +98,17 @@ type Sent = Partial<Omit<ShownPicture, "bytes" | "type">> & {
   text?: string;
   colour?: string;
 };
-type Reply = KeepProblem | "no answer" | { stage: number };
+type Outcome = KeepProblem | "no answer" | { stage: number };
+/** One that is `held` comes back only once the test lets it. */
+type Reply = Outcome | { held: Outcome };
 type Asked = { type: string; request: string; image: number; id?: string; digest?: string };
 type Stub = {
   sent: Sent[];
   keeps: Reply[];
   asked: Asked[];
-  /** Lets every picture that waits be answered. */
+  /** The answers sent to be written. */
+  worked: unknown[];
+  /** Lets every picture and Keep that waits be answered. */
   release: () => void;
   /** The most reads and the most decoded pictures at one time, and those still held now. */
   most: { reads: number; decoded: number; held: number };
@@ -122,12 +126,21 @@ async function openDesktop(
   page: Page,
   stages: Project[],
   sent: Sent[],
-  { keeps = [], pulls }: { keeps?: Reply[]; pulls?: PullsResult } = {},
+  {
+    keeps = [],
+    answers = [],
+    pulls,
+  }: {
+    keeps?: Reply[];
+    /** The stage each answer leaves the catalog in. Without one it is refused. */
+    answers?: number[];
+    pulls?: PullsResult;
+  } = {},
 ) {
   const { defaults } = await import("../packages/contracts/preferences");
   await page.clock.install({ time: at });
   await page.addInitScript(
-    ({ stages, sent, keeps, pulls, prefs }) => {
+    ({ stages, sent, keeps, answers, pulls, prefs }) => {
       let stage = 0;
       let reads = 0;
       const waiting: (() => void)[] = [];
@@ -136,6 +149,7 @@ async function openDesktop(
         sent,
         keeps,
         asked: [],
+        worked: [],
         release: () => {
           for (const go of waiting.splice(0)) go();
         },
@@ -186,7 +200,10 @@ async function openDesktop(
       async function images(cmd: Asked) {
         stub.asked.push(cmd);
         if (cmd.type === "keep") {
-          const reply = stub.keeps.shift() ?? "storage";
+          const next = stub.keeps.shift() ?? "storage";
+          const held = typeof next === "object" && "held" in next;
+          if (held) await new Promise<void>((go) => waiting.push(go));
+          const reply = held ? next.held : next;
           if (reply === "no answer") throw Error("Closed");
           if (typeof reply === "string") return { type: "keep", problem: reply };
           stage = reply.stage;
@@ -230,13 +247,19 @@ async function openDesktop(
           discover: async () => ({ kind: "watches", roots: [] }),
           inbox: async () => ({ state: { pending: [] } }),
           access: async () => ({ grants: [], events: [], changes: 0 }),
-          work: async () => ({ ok: false, reason: "storage" }),
+          work: async (cmd: unknown) => {
+            stub.worked.push(cmd);
+            const next = answers.shift();
+            if (next === undefined) return { ok: false, reason: "storage" };
+            stage = next;
+            return { ok: true, project: stages[stage] };
+          },
           images,
           ...(pulls ? { pulls: async () => pulls } : {}),
         },
       });
     },
-    { stages, sent, keeps, pulls, prefs: defaults() },
+    { stages, sent, keeps, answers, pulls, prefs: defaults() },
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
@@ -256,6 +279,19 @@ const set = (page: Page, image: number, sent: Sent) =>
     [image, sent] as const,
   );
 const release = (page: Page) => page.evaluate(() => (window as unknown as Hub).stub.release());
+const worked = (page: Page) => page.evaluate(() => (window as unknown as Hub).stub.worked);
+/** The frame of one small picture, which the focus waits on. */
+const frame = (page: Page, image: number) => frames(page).nth(image).locator(".picture-view");
+/** Two checks Builder sent, the first with a before and an after, and the catalog once it has passed. */
+async function two() {
+  const one = await desk();
+  const [id, next] = [one.issue("Settings page"), one.issue("Search page")] as [string, string];
+  const request = one.deliver(id, -60, { verify, images: recorded(pair("Settings page")) });
+  one.deliver(next, -50);
+  const project = one.p;
+  one.act({ type: "close", id, request }, 1);
+  return { request, stages: [project, one.p] };
+}
 /** Opens the first check Now lists. */
 const openCheck = (page: Page) =>
   needs(page)
@@ -686,6 +722,226 @@ test("a Keep that fails says why and keeps nothing, and a changed picture is sho
   await expect(frames(page).nth(1)).toContainText("Changed after it was sent.");
 });
 
+/** What a small picture turns out to be when it is read again as the dialog closes, and where the focus then is. */
+const lands: [name: string, sent: Sent, on: "picture" | "frame" | "try again"][] = [
+  ["shown", { colour: "#ffd6d6", changed: true, digest: digest(9) }, "picture"],
+  ["gone", { problem: "gone" }, "frame"],
+  ["not readable just now", { problem: "unreadable" }, "try again"],
+];
+for (const [name, sent, on] of lands)
+  for (const when of ["while it is read again", "after that"])
+    test(`closing a picture ${when}, when it is ${name}, puts the focus back (B61)`, async ({
+      page,
+    }) => {
+      const { project } = await check(pair("Settings page"));
+      await openDesktop(page, [project], twoPages, { keeps: ["changed"] });
+      await openCheck(page);
+      const thumb = small(page, openAfter);
+      await expect(thumb).toBeVisible();
+      await thumb.focus();
+      await page.keyboard.press("Enter");
+      await expect(shown(page, after)).toBeVisible();
+      await expect(large(page).locator("canvas:not([hidden])")).toHaveCount(2);
+      // From here the clock stands still, so the small one is read again only when the test says so.
+      await page.clock.pauseAt(new Date(at.getTime() + 60_000));
+      const before = (await reads(page)).length;
+      await set(page, 1, { colour: "#ffd6d6", changed: true, digest: digest(9) });
+      await press(large(page), "Keep");
+      await expect(large(page).locator(".picture-bar")).toContainText("Changed after it was sent.");
+      await set(page, 1, { ...sent, wait: true });
+      await page.clock.runFor(500);
+      await expect.poll(async () => (await reads(page)).slice(before)).toEqual([1, 1]);
+      await expect(frames(page).nth(1)).toContainText("Reading…");
+
+      const land = { picture: thumb, frame: frame(page, 1), "try again": undefined }[on];
+      const target = land ?? small(page, "Try again: after, “Settings page”");
+      if (when === "after that") {
+        await release(page);
+        await expect(frames(page).nth(1)).not.toContainText("Reading…");
+        await page.keyboard.press("Escape");
+      } else {
+        await page.keyboard.press("Escape");
+        // There is nothing to press yet, and it shows where the focus waits.
+        await expect(frame(page, 1)).toBeFocused();
+        await expect(frame(page, 1)).toHaveCSS("outline-style", "solid");
+        await release(page);
+        await expect(frames(page).nth(1)).not.toContainText("Reading…");
+      }
+      await expect(large(page)).toHaveCount(0);
+      await expect(target).toBeFocused();
+    });
+
+test("a picture that changed since the pane showed it is shown again there, and only that one is marked Kept (B61)", async ({
+  page,
+}) => {
+  const { project, keeping } = await check(pair("Settings page"));
+  await openDesktop(page, [project, keeping(1)], twoPages, { keeps: [{ stage: 1 }] });
+  await openCheck(page);
+  await expect(small(page, openAfter)).toBeVisible();
+  expect(await corner(small(page, openAfter).locator("canvas"))).toBe(mint);
+  const later: Sent = { colour: "#ffd6d6", changed: true, digest: digest(9) };
+  await set(page, 1, later);
+  // The clock stands still, so the pane reads it again only when the test says so.
+  await page.clock.pauseAt(new Date(at.getTime() + 60_000));
+  await small(page, openAfter).click();
+  await expect(shown(page, after)).toBeVisible();
+  await expect(frames(page).nth(1)).toContainText("Reading…");
+  await expect(large(page).locator("canvas:not([hidden])")).toHaveCount(2);
+  // Kept before that: the pane has nothing yet that it could mark.
+  await press(large(page), "Keep");
+  await expect(large(page).locator(".picture-keep")).toContainText("Kept");
+  await expect(frames(page).nth(1)).not.toContainText("Kept");
+  expect(await reads(page)).toEqual([0, 1, 1, 0]);
+  await set(page, 1, { ...later, kept: "yes" });
+  await page.clock.runFor(500);
+  await expect(frames(page).nth(1)).toContainText("After · Kept");
+  expect(await reads(page)).toEqual([0, 1, 1, 0, 1]);
+  await expect(frames(page).nth(1)).toContainText("Changed after it was sent.");
+  await page.keyboard.press("Escape");
+  await expect(small(page, openAfter)).toBeFocused();
+  expect(await corner(small(page, openAfter).locator("canvas"))).toBe("#ffd6d6");
+  expect((await kept(page)).map((one) => one.digest)).toEqual([digest(9)]);
+  await shot(page, "kept-changed");
+  // Should Hub's copy be lost one day and the file be another by then, that one isn't marked either.
+  await set(page, 1, { changed: true, digest: digest(3), kept: "lost" });
+  await home(page).click();
+  await openCheck(page);
+  await page.clock.runFor(500);
+  await expect(frames(page).nth(1)).toContainText("Hub's kept copy is damaged.");
+  await expect(frames(page).nth(1)).not.toContainText("After · Kept");
+});
+
+test("a Keep that fails once the dialog has closed says so under the picture, or in the bar when that has gone too (B61)", async ({
+  page,
+}) => {
+  const { project } = await check(pair("Settings page"));
+  await openDesktop(page, [project], twoPages, {
+    keeps: [{ held: "unreadable" }, { held: "full" }],
+  });
+  await openCheck(page);
+  const thumb = small(page, openAfter);
+  const note = frames(page).nth(1).locator(".picture-note[role=status]");
+  await thumb.click();
+  await press(large(page), "Keep");
+  await expect(large(page).getByRole("status").first()).toHaveText("Saving…");
+  await page.keyboard.press("Escape");
+  await expect(note).toHaveText("Saving…");
+  await release(page);
+  await expect(note).toHaveText(
+    "Nothing was kept: Hub couldn't read the picture in time. Try again in a moment.",
+  );
+  await expect(thumb).toBeFocused();
+  await expect(bar(page)).toHaveCount(0);
+  await shot(page, "keep-failed");
+
+  // Opened again, it still says so, and trying again is the same write.
+  await thumb.click();
+  await expect(large(page).getByRole("status").first()).toContainText("Nothing was kept");
+  await press(large(page), "Keep");
+  await page.keyboard.press("Escape");
+  await expect(note).toHaveText("Saving…");
+  await home(page).click();
+  await expect(view(page)).toHaveAccessibleName("Now");
+  await release(page);
+  await expect(bar(page).getByRole("alert")).toContainText(
+    "SY-1 · After, “Settings page” Nothing was kept: Hub's space for kept pictures is full.",
+  );
+  expect(new Set((await kept(page)).map((one) => one.id)).size).toBe(1);
+  await shot(page, "keep-failed-elsewhere");
+  // It leads to the item, whose panel still has the picture.
+  await press(bar(page), "Open");
+  await expect(view(page).locator(".inspector")).toContainText("Pictures (2)");
+  await press(bar(page), "Close this message");
+  await expect(bar(page)).toHaveCount(0);
+});
+
+/* An answer that waits while a picture is open */
+
+test("with a picture open the owner can still undo an answer (B61)", async ({ page }) => {
+  const { stages } = await two();
+  await openDesktop(page, stages, twoPages, { answers: [1] });
+  await openCheck(page);
+  await expect(small(page, openBefore)).toBeVisible();
+  await press(details(page), "Pass");
+  await small(page, openBefore).click();
+  const line = large(page).locator(".answer");
+  await expect(line).toContainText("SY-1 passed. Saving in 5 seconds.");
+  await expect(large(page).getByRole("heading")).toBeFocused();
+  await expect(shown(page, before)).toBeVisible();
+  await shot(page, "answer-waiting", false);
+  await press(line, "Undo");
+  await expect(line).toHaveText("Undone. Nothing was saved.");
+  // The button went, and the arrows still work.
+  await page.keyboard.press("ArrowRight");
+  await expect(shown(page, after)).toBeVisible();
+  await page.clock.runFor(20_000);
+  expect(await worked(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(small(page, openBefore)).toBeFocused();
+  await expect(details(page).getByRole("button", { name: "Pass", exact: true })).toBeVisible();
+});
+
+test("a picture stays open as an answer is saved, and closing it moves on (B61)", async ({
+  page,
+}) => {
+  const { stages } = await two();
+  await openDesktop(page, stages, twoPages, { answers: [1] });
+  await openCheck(page);
+  await expect(small(page, openBefore)).toBeVisible();
+  await press(details(page), "Pass");
+  await small(page, openBefore).click();
+  await expect(shown(page, before)).toBeVisible();
+  await page.clock.runFor(5000);
+  const line = large(page).locator(".answer");
+  await expect(line).toHaveText("SY-1 passed and closed.");
+  expect(await worked(page)).toHaveLength(1);
+  await expect(shown(page, before)).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(shown(page, after)).toBeVisible();
+  // The bar behind lets its line go after a while. Here it stays, so the picture doesn't move.
+  const place = await box(shown(page, after));
+  await page.clock.runFor(20_000);
+  await expect(line).toHaveText("SY-1 passed and closed.");
+  expect(await box(shown(page, after))).toEqual(place);
+  await shot(page, "answer-saved", false);
+  await press(large(page), "Close");
+  await expect(large(page)).toHaveCount(0);
+  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("Search page");
+  await expect(inbox(page).locator(".inbox-row[aria-current=true]")).toBeFocused();
+});
+
+/* Zoomed in, the window is this small to the page. */
+for (const [width, height] of [
+  [620, 405],
+  [413, 270],
+  [310, 202],
+] as const)
+  test(`a picture can be seen in a window of ${width} by ${height} (B61)`, async ({ page }) => {
+    const { project } = await check(pair("Settings page"));
+    await openDesktop(page, [project], twoPages);
+    await openCheck(page);
+    await small(page, openBefore).click();
+    const one = shown(page, before);
+    await expect(one).toBeVisible();
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => (await box(one)).width).toBeLessThan(width);
+    expect((await box(one)).width).toBeGreaterThanOrEqual(200);
+    await one.scrollIntoViewIfNeeded();
+    await expect(one).toBeInViewport({ ratio: 0.99 });
+    // Nothing lies over it.
+    expect(
+      await one.evaluate((c) => {
+        const { x, y, width, height } = c.getBoundingClientRect();
+        return document.elementFromPoint(x + width / 2, y + height / 2) === c;
+      }),
+    ).toBe(true);
+    await shot(page, `zoom-${width}`, false);
+    await page.keyboard.press("ArrowRight");
+    await expect(shown(page, after)).toBeVisible();
+    await press(large(page), "Close");
+    await expect(large(page)).toHaveCount(0);
+  });
+
 test("a picture too large to keep, or whose kept copy is damaged, says so before anything is pressed (B61)", async ({
   page,
 }) => {
@@ -729,6 +985,49 @@ test("a picture too large to keep, or whose kept copy is damaged, says so before
   await page.keyboard.press("Escape");
   await expect(frames(page).nth(1)).toContainText("Kept");
   await expect(frames(page).nth(1)).not.toContainText("damaged");
+});
+
+test("halves of different widths keep their left edge, and a half that arrives late changes no view (B61)", async ({
+  page,
+}) => {
+  const named = [1, 2, 3].flatMap((n) => pair(`Page ${n}`, n));
+  const { project } = await check(named);
+  const narrow = { width: 1080, height: 900 };
+  await openDesktop(
+    page,
+    [project],
+    [
+      ...[{ ...twoPages[0] }, { ...twoPages[1], ...narrow }, {}, {}],
+      // Not twice as tall as wide, and its other half is. Neither shows in the pane yet.
+      { width: 1000, height: 1800, colour: cream },
+      { width: 1000, height: 2100, colour: mint, wait: true },
+    ],
+  );
+  await openCheck(page);
+  const one = shown(page, `Before, “Page 1”, ${size}`);
+  await expect(small(page, `Open after, “Page 2”, ${size}`)).toBeVisible();
+  await small(page, `Open before, “Page 1”, ${size}`).click();
+  await expect(one).toBeVisible();
+  await expect(large(page).locator("canvas:not([hidden])")).toHaveCount(2);
+  const wide = await box(one);
+  await page.keyboard.press("ArrowRight");
+  const other = shown(page, "After, “Page 1”, 1080 by 900 pixels");
+  await expect(other).toBeVisible();
+  const less = await box(other);
+  expect([less.x, less.y]).toEqual([wide.x, wide.y]);
+  expect(less.width / wide.width).toBeCloseTo(0.75, 2);
+  await shot(page, "narrower-half", false);
+
+  for (const _ of ["Before, Page 2", "After, Page 2", "Before, Page 3"])
+    await page.keyboard.press("ArrowRight");
+  const first = shown(page, "Before, “Page 3”, 1000 by 1800 pixels");
+  await expect(first).toBeVisible();
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(async () => (await reads(page)).at(-1)).toBe(5);
+  await release(page);
+  await expect(large(page).locator("canvas:not([hidden])")).toHaveCount(2);
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "false");
+  expect(await whole(page, first)).toBe(true);
 });
 
 /* When one can't show, or isn't what was sent */
@@ -792,6 +1091,8 @@ test("a slow disk is said to be slow, and one that couldn't be read can be tried
   await expect.poll(() => reads(page)).toEqual([0]);
   await page.clock.fastForward(4000);
   await expect(frames(page).nth(0)).toContainText("Still reading. The disk may be slow.");
+  // The next one only waits its turn, which says nothing of the disk.
+  await expect(frames(page).nth(1).getByRole("status").first()).toHaveText("Reading…");
   await expect(details(page).getByRole("button", { name: "Pass", exact: true })).toBeEnabled();
   await shot(page, "state-slow");
   await set(page, 0, { problem: "unreadable" });
@@ -804,7 +1105,10 @@ test("a slow disk is said to be slow, and one that couldn't be read can be tried
   // By keyboard: the focus waits in the frame, then lands on the picture.
   const again = small(page, "Try again: before, “Settings page”");
   await again.focus();
+  const tries = (await reads(page)).length;
   await page.keyboard.press("Enter");
+  // Read once more, so what has the focus now is the new button, not the one pressed.
+  await expect.poll(async () => (await reads(page)).length).toBe(tries + 1);
   await expect(again).toBeFocused();
   await set(page, 0, twoPages[0] as Sent);
   await page.keyboard.press("Enter");
@@ -958,23 +1262,25 @@ test("a question shows its pictures after the reason and before the choices (B61
   const images = recorded([
     { name: "SY-1-one.png", pair: "One column" },
     { name: "SY-1-two.png", pair: "Two columns" },
+    { name: "SY-1-tabs.png", pair: "Tabs" },
   ]);
   const decide = {
     question: "Which layout do you want?",
     why: "Both work, and they feel different.",
-    options: [{ title: "One column" }, { title: "Two columns" }],
+    options: [{ title: "One column" }, { title: "Two columns" }, { title: "Tabs" }],
     fallback: "I keep one column.",
   };
   one.act({ type: "ask", id, kind: "decide", decide, images } as WorkInput, -20, "Builder");
-  await openDesktop(page, [one.p], twoPages);
+  await openDesktop(page, [one.p], [...twoPages, { text: "Settings, in tabs" }]);
   await needs(page)
     .getByRole("button", { name: /Decide/ })
     .click();
-  const choices = ["One column", "Two columns"].map((label) =>
+  const choices = ["One column", "Two columns", "Tabs"].map((label) =>
     small(page, `Open “${label}”, ${size}`),
   );
   for (const one of choices) await expect(one).toBeVisible();
-  // Two to choose between stand side by side, as a pair does.
+  // Every choice has its picture there at once, and they stand side by side as a pair does.
+  await expect(pictures(details(page)).getByRole("button", { name: /^Show/ })).toHaveCount(0);
   const [left, right] = await Promise.all(choices.map(box));
   expect(left?.y).toBe(right?.y);
   expect(right?.x).toBeGreaterThan((left?.x ?? 0) + (left?.width ?? 0));
