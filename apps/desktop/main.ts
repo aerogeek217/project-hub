@@ -341,7 +341,9 @@ app
       return result;
     });
     // Pictures agents leave in `_hub` (ADR 0044, B61). The window sees and keeps them here, by
-    // place and never by path, and it is not a client method. The cleanup runs while the window
+    // place and never by path, and it is not a client method. It also reports a bug with the
+    // owner's pictures here, as bytes: the desk decides their names and place, and asks again
+    // whether the page is still there before it writes (B64). The cleanup runs while the window
     // is open, never in a smoke run.
     const hubRoot = evaluationRoot(home, title);
     const pictures = pictureDesk({ root: hubRoot, catalog: store });

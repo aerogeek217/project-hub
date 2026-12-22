@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import { evaluationLimits, type ImageProblem } from "../contracts/evaluation";
-import type { KeepProblem, PictureProblem } from "../contracts/pictures";
+import type { KeepProblem, PictureProblem, ReportProblem } from "../contracts/pictures";
 import { type Image, inert, type Kept, textLimits } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { type ImageReference, imageNameRule, nameOf } from "./evaluation";
@@ -21,6 +21,7 @@ import { agentTasks, ownerOf, perProject } from "./tiers";
 /**
  * Images on requests (ADR 0044, B61): how an agent names them, how they pair
  * up, which files a catalog's requests still need, and which the owner kept.
+ * Beside them the pictures the owner adds to a bug (ADR 0063, B64), which Hub names.
  * Pure, and free of work.ts, which applies these rules inside its writes. The
  * window uses it too, so nothing here may reach Node or the context folder.
  */
@@ -48,6 +49,47 @@ export function imageOf(named: NamedImage, folder: string, digest: string): Imag
     ...(named.side ? { side: named.side } : {}),
     ...(pair ? { pair } : {}),
   };
+}
+
+/**
+ * What Hub makes of the owner's pictures before it writes them: PNG or JPEG, since the window
+ * saves each one anew as one of those, and small enough to keep (B64).
+ */
+export const reportLimits = { ...evaluationLimits, bytes: evaluationLimits.keepBytes };
+const reportEndings = { png: "png", jpeg: "jpg" } as const;
+export type ReportType = keyof typeof reportEndings;
+/** The name of the owner's picture at place `at` of a bug, such as `PS-report-1a2b3c4d-1.png` (B64). */
+const reportName = (folder: string, id: string, at: number, type: ReportType) =>
+  `${folder}-report-${id.slice(0, 8)}-${at + 1}.${reportEndings[type]}`;
+/** How such a name starts in a project without a key, whose folder is named by its ID. */
+const unkeyedReport = /^project-[a-z0-9]{1,8}-report-/;
+/** What the history records of the owner's pictures of a bug with this ID, in their order (B64). */
+export function reportPictures(
+  p: Pick<Project, "id" | "key">,
+  id: string,
+  pictures: readonly { type: ReportType; digest: string }[],
+): Image[] {
+  const folder = folderKey(p);
+  return pictures.map(({ type, digest }, at) => ({
+    folder,
+    name: reportName(folder, id, at, type),
+    digest,
+  }));
+}
+/** Whether these are what Hub calls the pictures of that bug, and nothing else about them is said (B64). */
+export function namedByHub(
+  p: Pick<Project, "id" | "key">,
+  id: string,
+  images: readonly Image[],
+): boolean {
+  const folder = folderKey(p);
+  return images.every(
+    (image, at) =>
+      image.folder === folder &&
+      !image.side &&
+      !image.pair &&
+      (["png", "jpeg"] as const).some((type) => image.name === reportName(folder, id, at, type)),
+  );
 }
 
 /** Images shown together, by their place in the list: a before and an after, or one on its own. */
@@ -123,7 +165,9 @@ const said = (text: string) =>
 /**
  * Why these can't be named, in words for the agent, or undefined when they can:
  * every reason, each once. Looks at the names and labels only, never at the disk.
- * `keys` are those a name may start with (`imageKeys`); with none, any name will do.
+ * `keys` are those a name may start with (`imageKeys`). With none any name will do,
+ * but for one Hub gives the owner's own pictures. Where a name starts with an item's
+ * key, such as PS-41, it can't be one of those (B64).
  */
 export function imagesWrong(
   images: readonly NamedImage[],
@@ -148,6 +192,10 @@ export function imagesWrong(
     else if (key && !keys.some((k) => nameOf(name).startsWith(nameOf(`${k}-`))))
       reasons.add(
         `${said(name)} must start with ${key}-, the key of the item it is for, because other agents save here too. Save it as ${renamed(name, keys)}.`,
+      );
+    else if (!key && unkeyedReport.test(nameOf(name)))
+      reasons.add(
+        `${said(name)} is a name Hub gives the owner's own pictures. Save yours under another one.`,
       );
     else if (names.has(nameOf(name))) reasons.add(`${said(name)} is named twice.`);
     names.add(nameOf(name));
@@ -216,17 +264,74 @@ export function imageFolders(p: Pick<Project, "id" | "key" | "history">) {
   return [...prefixesOf(p), folderKey({ id: p.id })];
 }
 
+/** The owner's pictures of the bugs they reported, by the bug's ID (B64). */
+const reported = perProject(
+  (p): ReadonlyMap<string, readonly Image[]> =>
+    new Map(
+      p.history.flatMap(({ work }) =>
+        work?.type === "create" && work.images ? [[work.item.id, work.images]] : [],
+      ),
+    ),
+);
 /**
- * Every image these projects' requests name, for the cleanup, with the time it
- * was last needed, or none while it still is. A request needs its images until
- * it is settled. A check on an item needs all that were ever named there: with
+ * The pictures that go by an ID and the item they are about: a request's, or by an item's
+ * own ID those the owner added when they reported it (B64). Undefined when it is neither.
+ */
+export function picturesOn(
+  p: Project,
+  id: string,
+): { on: string; images: readonly Image[] } | undefined {
+  const r = requests(p).get(id);
+  if (r) return { on: r.on, images: r.raise.images ?? [] };
+  const images = reported(p).get(id);
+  return images && { on: id, images };
+}
+/**
+ * When the work on an item ended, Done or put away, or never while it goes on. A merged one
+ * goes on for as long as what it was merged into, and `checked` says when an item's last
+ * check ended, a spot check included (B64).
+ */
+function endings(p: Project, checked: ReadonlyMap<string, number>) {
+  const ended = new Map<string, number>();
+  const merged = new Map<string, string>();
+  for (const { at, work } of p.history) {
+    if (!work || !("item" in work)) continue;
+    const { id, stage, suggestion, into } = work.item;
+    if (stage !== "Done" && suggestion !== "dismissed") ended.delete(id);
+    else if (!ended.has(id)) ended.set(id, Date.parse(at));
+    if (into?.type === "item") merged.set(id, into.id);
+    else merged.delete(id);
+  }
+  return (id: string) => {
+    const seen = new Set<string>();
+    let last = 0;
+    for (let on: string | undefined = id; on !== undefined; on = merged.get(on)) {
+      // Merges never go in a circle. If one did, nothing would say that it had ended.
+      if (seen.has(on)) return Number.POSITIVE_INFINITY;
+      seen.add(on);
+      last = Math.max(last, ended.get(on) ?? Number.POSITIVE_INFINITY, checked.get(on) ?? 0);
+    }
+    return last;
+  };
+}
+
+/**
+ * Every image these projects name, for the cleanup, with the time it was last
+ * needed, or none while it still is. A request needs its images until it is
+ * settled. A check on an item needs all that were ever named there: with
  * two Reviews open the first settles the request that names them, and the last
  * hands them to the owner's Verify. A spot check needs them until it leaves the
  * owner's list, also when nobody has answered it by then: else one that the owner
- * ignores would keep them for ever (B63).
+ * ignores would keep them for ever (B63). A bug the owner reported needs its
+ * pictures until the work on it has ended (`endings`), so also while it waits in
+ * triage or is parked (B64).
  */
 export function imageReferences(projects: readonly Project[]): ImageReference[] {
   const out: ImageReference[] = [];
+  const add = (images: readonly Image[], at: number) => {
+    for (const { folder, name } of images)
+      out.push({ key: folder, name, ...(Number.isFinite(at) ? { resolvedAt: at } : {}) });
+  };
   for (const p of projects) {
     const all = [...requests(p).values()];
     const settledAt = (r: (typeof all)[number]) =>
@@ -239,11 +344,11 @@ export function imageReferences(projects: readonly Project[]): ImageReference[] 
     const checked = new Map<string, number>();
     for (const r of all)
       if (isCheck(r)) checked.set(r.on, Math.max(checked.get(r.on) ?? 0, settledAt(r)));
-    for (const r of all) {
-      const at = Math.max(settledAt(r), checked.get(r.on) ?? 0);
-      for (const { folder, name } of r.raise.images ?? [])
-        out.push({ key: folder, name, ...(Number.isFinite(at) ? { resolvedAt: at } : {}) });
-    }
+    for (const r of all) add(r.raise.images ?? [], Math.max(settledAt(r), checked.get(r.on) ?? 0));
+    const bugs = reported(p);
+    if (!bugs.size) continue;
+    const endedAt = endings(p, checked);
+    for (const [id, images] of bugs) add(images, endedAt(id));
   }
   return out;
 }
@@ -275,7 +380,7 @@ const allKept = perProject((p): ReadonlyMap<string, Kept> => {
       out.set(placeOf(work.kept.request, work.kept), work.kept);
   return out;
 });
-/** What the owner kept of an image a request names, or undefined. */
+/** What the owner kept of an image a request names, or a bug they reported, or undefined. */
 export function keptOf(p: Project, request: string, image: Pick<Image, "folder" | "name">) {
   return allKept(p).get(placeOf(request, image));
 }
@@ -443,6 +548,22 @@ const notKept: Record<KeepProblem, string> = {
 };
 /** What came of a Keep that kept nothing. */
 export const keepRefused = (problem: KeepProblem) => `Nothing was kept: ${notKept[problem]}.`;
+const withoutPictures = "You can still report the bug without pictures.";
+const notReported: Record<ReportProblem, string> = {
+  "not-image": "Hub can't use this picture: it isn't a whole PNG or JPEG.",
+  "too-large": `Hub can't use this picture: it's over ${mb(reportLimits.bytes)}, ${reportLimits.pixels / 1e6} megapixels or ${reportLimits.side.toLocaleString("en-US")} pixels a side.`,
+  refused: `Hub can't save pictures right now, because a link or a file stands where its picture folder belongs. ${withoutPictures}`,
+  "inside-project": `Hub can't save pictures right now, because its picture folder lies inside a project's folder. ${withoutPictures}`,
+  unwritable: `Hub couldn't save the pictures. The disk may be full, or another program may be in the way. ${withoutPictures}`,
+  taken:
+    "Hub couldn't save the pictures, because a file with that name is already there. Try again.",
+  late: `Hub couldn't get to its picture folder in time. The disk may be slow. Try again in a moment. ${withoutPictures}`,
+  repeated:
+    "Hub saved this bug before, with other words or pictures. What you changed since isn't in it.",
+  storage: "Hub couldn't save the bug. Try again.",
+};
+/** Why a bug wasn't saved with its pictures, for the owner (B64). */
+export const reportRefused = (problem: ReportProblem) => notReported[problem];
 /**
  * When Hub deletes a request's pictures, or undefined when it has: those of a spot check that
  * waited for too long. Without `now` one that is open is told as if it were new.

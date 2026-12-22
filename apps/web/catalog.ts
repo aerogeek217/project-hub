@@ -246,6 +246,7 @@ export const githubKeys = async (input: GithubKeysRequest) =>
 /** Reads or keeps a picture by its place in a request (B61). The demo draws its two and keeps them in the browser. */
 export async function askPicture(input: PictureRequest): Promise<PictureResult> {
   if (!demo) return pictureResult.parse(await window.portfolio?.images?.(input));
+  if (input.type === "report") throw Error("The demo has no picture folder");
   const p = (await load()).find((one) => one.id === input.projectId);
   const r = p && requests(p).get(input.request);
   const image = r?.raise.images?.[input.image];

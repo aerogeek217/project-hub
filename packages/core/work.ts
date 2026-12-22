@@ -34,7 +34,7 @@ import {
 } from "./assignments";
 import { blockedBy } from "./blockers";
 import { goesToCoordinator, helperWords, helperWrong, lateWords } from "./coordinators";
-import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
+import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
@@ -463,6 +463,7 @@ const why = {
   fileDone:
     "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
   fileMarked: "Only the owner marks work to check themselves. File it without ownerCheck.",
+  filePictures: "Only the owner adds pictures to a bug. Describe what you saw in words.",
   becomesTask:
     "This move would make the owner's work an agent's task, which closes without the owner's check. Add your own step with task instead.",
   finishedTask:
@@ -1244,6 +1245,16 @@ function update(
     // Only the owner marks work, and never what an agent makes or could make its own task (B60).
     if (a.ownerCheck && !owner) throw refused("forbidden", why.fileMarked);
     if (a.ownerCheck && (a.suggest || a.creator?.kind === "Agent")) throw new WorkError("invalid");
+    // Pictures come only with a bug the owner reports, and only as Hub named them for it (B64).
+    if (a.images && !owner) throw refused("forbidden", why.filePictures);
+    if (
+      a.images &&
+      (a.origin !== "report" ||
+        a.fields.kind !== "Issue" ||
+        a.creator?.kind === "Agent" ||
+        !namedByHub(p, requestId, a.images))
+    )
+      throw new WorkError("invalid");
     const { resources: declared, ...fields } = a.fields;
     const item = {
       ...fields,
@@ -1253,6 +1264,7 @@ function update(
       lease: null,
       ...(a.creator ? { creator: a.creator } : {}),
       ...(a.ownerCheck ? { ownerCheck: true as const } : {}),
+      ...(a.origin ? { origin: a.origin } : {}),
       ...(a.cites ? { cites: linked(p, records, [], a.cites, owner) } : {}),
       // An agent idea starts in Later and counts only once the owner accepts it.
       ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
@@ -1281,7 +1293,7 @@ function update(
     )
       refuseEarly(p, parent, items, now, true);
     validate(item, items, required, share());
-    return [{ type: a.type, item }];
+    return [{ type: a.type, item, ...(a.images ? { images: a.images } : {}) }];
   }
   const current = items.get(a.id);
   if (!current) throw new Conflict("unknown");
@@ -1341,8 +1353,8 @@ function update(
       // Only the owner keeps an image, whenever its request was settled, and once (B61).
       if (!owner) throw new WorkError("forbidden");
       const { request, folder, name } = a.kept;
-      const r = known.get(request);
-      const named = r?.on === current.id ? (r.raise.images ?? []) : [];
+      const pictured = picturesOn(p, request);
+      const named = pictured?.on === current.id ? pictured.images : [];
       if (!named.some((i) => i.folder === folder && i.name === name) || keptOf(p, request, a.kept))
         throw new WorkError("invalid");
       return [{ type: a.type, item, kept: a.kept }];

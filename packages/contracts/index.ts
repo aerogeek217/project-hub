@@ -263,8 +263,10 @@ export interface Portfolio {
   /** What waits on the owner in discussions, across projects (PH-15); desktop only as well. */
   discussionsWaiting?(): Promise<DiscussionsWaiting>;
   /**
-   * Pictures agents name on requests (ADR 0044, B61); desktop only, not a client
-   * method. Takes a project, a request and a place in its list, never a path.
+   * Pictures agents name on requests (ADR 0044, B61), and those the owner adds to
+   * a bug (B64); desktop only, not a client method. Takes a project, a request or
+   * a bug and a place in its list, or a new bug's text and its pictures as bytes,
+   * never a path.
    */
   images?(input: PictureRequest): Promise<PictureResult>;
   /**

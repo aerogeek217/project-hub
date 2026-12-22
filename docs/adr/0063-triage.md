@@ -1,6 +1,6 @@
 # 0063 · Triage
 
-Accepted for B64. Step 1, the documents and the storage, is built. The rules, the tools and the screens come in later steps, and SECURITY.md says which. Builds on ADR 0027, 0044 and 0058. Relates to H37, H18, H31, H36 and H38.
+Accepted for B64. Built so far are step 1, the documents and the storage, and step 3, the owner's pictures without the form. The rules, the tools and the screens come in the other steps, and SECURITY.md says which. Builds on ADR 0027, 0044 and 0058. Relates to H37, H18, H31, H36 and H38.
 
 **Problem.** What agents report and suggest waits for the owner one by one, with two answers: accept or dismiss. There is no way to say that something is already covered, or that an idea is good but not now. The owner said that agents should decide in Delegated, preferably the one that coordinates. They also expect a bug they report themselves to be sorted and worked into the work it belongs to, unless they mark it as a priority. Several rules didn't hold either: an agent could start work on something nobody had accepted, and in Checkpoints it could accept its own report.
 
@@ -20,7 +20,7 @@ A **report** says that something is wrong or needs doing. An **idea** is somethi
 - **Who reported it** goes by the rules B63 has for who did some work: by session in Delegated, and by name elsewhere. The history already holds both, so nothing new is stored for it. A coordinator that decides on what its own helper reported says so with `doneBy`, as on a close, and Hub records it as its word.
 - **A linked report can be accepted by a coordinator.** Before, only the owner could accept one that is linked to a requirement (ADR 0044, B62). In Delegated that would send most good bug reports to them. The link still counts as one an agent made, just as when the same agent creates planned work with that link, so it can't hide the last piece of a requirement. A report that is already Done still goes to the owner, since accepting it could finish the requirement at once.
 - **A merge writes only on the entry that is merged,** because an agent may be working on the other. The other work shows the merged text.
-- **The owner's pictures go to `_hub`,** beside those of agents, so an agent that fixes the bug can open them. They have the same limits and the same cleanup.
+- **The owner's pictures go to `_hub`,** beside those of agents, so an agent that fixes the bug can open them. They have the same limits and the same cleanup. The window sends the bytes and Hub picks the name and the place. The files come first and the catalog last, so a bug never names a picture that isn't there, and Hub takes its files back when the bug can't be saved.
 - **`accept` and `dismiss` from an agent are refused on an entry,** with words that name `triage`. An agent can still dismiss what it reported itself, as ADR 0044 promises.
 
 **What is stored,** all of it in schema 35:

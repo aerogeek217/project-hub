@@ -139,7 +139,11 @@ const triaged = z.strictObject({
   left: z.literal(true).optional(),
 });
 /** The most pictures the owner adds to a bug they report (B64). */
-const reportImages = 4;
+export const reportImages = 4;
+/** The owner's pictures of a bug, in the order they added them (B64). */
+const reported = image.array().min(1).max(reportImages);
+/** Whether something came in as a report or as an idea (B64). */
+const origin = z.enum(["report", "idea"]);
 const item = workFields.extend({
   resources: resources.optional(),
   id,
@@ -150,7 +154,7 @@ const item = workFields.extend({
   /** Merged into this, and so dismissed as well, or made this requirement (B64). */
   into: into.optional(),
   /** Whether it came in as a report or as an idea. Items from before B64 have none. */
-  origin: z.enum(["report", "idea"]).optional(),
+  origin: origin.optional(),
   hold: hold.optional(),
   /** Its reservation was released by hand. The next claim or start takes it again (B72). */
   unreserved: z.literal(true).optional(),
@@ -220,6 +224,8 @@ const action = z.discriminatedUnion("type", [
   /**
    * `ownerCheck` files it with the owner's mark, in one write. Only the owner
    * sends it (B60). `cites` links it to requirements from the start (B62).
+   * `images` are the owner's pictures of a bug, as Hub wrote them. Like those of
+   * a review they are part of the command, and nobody sends them (B64).
    */
   z.strictObject({
     type: z.literal("create"),
@@ -228,6 +234,12 @@ const action = z.discriminatedUnion("type", [
     suggest: z.literal(true).optional(),
     ownerCheck: z.literal(true).optional(),
     cites: cited.optional(),
+    origin: origin.optional(),
+    images: reported
+      .optional()
+      .describe(
+        "Not through work: only the owner adds pictures to a bug, in Hub's window. Hub refuses them here.",
+      ),
   }),
   z.strictObject({ type: z.literal("accept"), id }),
   z.strictObject({ type: z.literal("dismiss"), id }),
@@ -407,8 +419,9 @@ const action = z.discriminatedUnion("type", [
     decision: z.strictObject({ id, title: title.optional() }).optional(),
   }),
   /**
-   * The owner keeps an image one of this item's requests names (B61). Only the
-   * catalog's own `keep` takes it, with the image's bytes: `work` refuses it.
+   * The owner keeps an image one of this item's requests names (B61), or one
+   * they added when they reported it (B64). Only the catalog's own `keep` takes
+   * it, with the image's bytes: `work` refuses it.
    */
   z
     .strictObject({ type: z.literal("keep"), id, kept })
@@ -490,7 +503,7 @@ export const workEvent = z.discriminatedUnion("type", [
       /** For `triage`: what was decided or advised (B64). */
       triage: triaged.optional(),
       /** The owner's pictures of a bug, on its `create` entry and never on the item (B64). */
-      images: image.array().min(1).max(reportImages).optional(),
+      images: reported.optional(),
       /** An image the owner kept from a request (B61). */
       kept: kept.optional(),
       /** For `retest`: the prerequisite, and its candidate before and after (B75). */

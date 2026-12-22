@@ -173,7 +173,8 @@ export function PictureHost({ children }: { children: ReactNode }) {
       answers.show(result.project);
       return;
     }
-    if (!("problem" in result)) return learn(r.id, image, { saving: false });
+    if (result.type !== "keep" || !("problem" in result))
+      return learn(r.id, image, { saving: false });
     const refused = keepRefused(result.problem);
     const named = r.raise.images?.[image];
     if (panes.current.get(r.id) || large.current === r.id)
