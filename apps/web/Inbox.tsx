@@ -17,12 +17,13 @@ import type { WorkInput } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { type AgentReviewRow, agentReviews } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
-import { requests } from "../../packages/core/requests";
+import { quoted, requests } from "../../packages/core/requests";
 import { localDay } from "../../packages/core/work";
 import { focusPlace, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
 import { AgentReviewPane, DecidePane, EndedPane, VerifyPane } from "./Requests";
+import { Parts } from "./Said";
 import { Config } from "./Settings";
 import { age } from "./time";
 
@@ -343,7 +344,7 @@ export function Inbox({
       await work(
         row.project,
         { type: "close", id: row.item.id },
-        `Marked ${row.key ?? row.item.title} done.`,
+        `Marked ${row.key ?? quoted(row.item.title)} done.`,
       );
     }
   }
@@ -374,7 +375,7 @@ export function Inbox({
           row.project,
           // Back to Doing with the reason, for its worker to claim (B73).
           { type: "return", id: row.item.id, note: `${changesRequested} ${comment.trim()}` },
-          `Asked for changes on ${row.key ?? row.item.title}.`,
+          `Asked for changes on ${row.key ?? quoted(row.item.title)}.`,
         )
       )
         setDenying(undefined);
@@ -527,22 +528,22 @@ export function Inbox({
                             : row.title}
                       </strong>
                       <small>
-                        {[
-                          p?.title ??
-                            (row.kind === "approval"
-                              ? row.request.project
+                        <Parts
+                          parts={[
+                            p?.title ??
+                              (row.kind === "approval"
+                                ? row.request.project
+                                : row.kind === "drop"
+                                  ? row.note.project
+                                  : null),
+                            key,
+                            row.kind === "approval"
+                              ? row.request.agent
                               : row.kind === "drop"
-                                ? row.note.project
-                                : null),
-                          key,
-                          row.kind === "approval"
-                            ? row.request.agent
-                            : row.kind === "drop"
-                              ? "Author unverified"
-                              : row.requester,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
+                                ? "Author unverified"
+                                : row.requester,
+                          ]}
+                        />
                       </small>
                       <span className="inbox-line">
                         {row.kind === "approval"

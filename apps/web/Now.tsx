@@ -34,6 +34,7 @@ import type { HarnessView } from "./Harness";
 import { HoldMark } from "./Hold";
 import type { useInbox } from "./Inbox";
 import { Markdown } from "./Markdown";
+import { Parts } from "./Said";
 import { Config, Mark } from "./Settings";
 import { touchedLabel, useRank } from "./Table";
 import { age } from "./time";
@@ -248,12 +249,16 @@ function Landed({
                 data-nav={`landed:${r.item.id}`}
                 onClick={() => open(r.project, r.item.id)}
               >
-                {r.key && <span className="key">{r.key}</span>} {r.item.title}
+                {r.key && <span className="key">{r.key}</span>} <bdi>{r.item.title}</bdi>
               </button>
               <small>
-                {r.project.title} ·{" "}
-                {r.unchecked ? uncheckedWords(r.unchecked) : `Closed by ${r.by}`} ·{" "}
-                {touchedLabel(r.at, new Date(now))}
+                <Parts
+                  parts={[
+                    r.project.title,
+                    r.unchecked ? uncheckedWords(r.unchecked) : `Closed by ${r.by}`,
+                    touchedLabel(r.at, new Date(now)),
+                  ]}
+                />
               </small>
             </li>
           ))}
@@ -345,9 +350,9 @@ function Needs({
                   <strong>{row.title}</strong>
                   {/* A revisit's title is its project already. */}
                   <small>
-                    {[row.kind === "revisit" ? null : row.project, row.key, row.who]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    <Parts
+                      parts={[row.kind === "revisit" ? null : row.project, row.key, row.who]}
+                    />
                   </small>
                   <span className="now-line">
                     {/* Request text is plain, whatever it looks like (B60). */}

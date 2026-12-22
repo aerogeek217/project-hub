@@ -11,6 +11,7 @@ import {
   failAction,
   followUpLines,
   passAction,
+  titleMax,
   wentWords,
 } from "../../packages/core/answers";
 import {
@@ -18,17 +19,25 @@ import {
   type CheckText,
   checkText,
   concernSentence,
+  cutText,
   foundBugs,
   sentBy,
   settledWords,
 } from "../../packages/core/checks";
 import { decisionWords } from "../../packages/core/focus";
-import { clip } from "../../packages/core/index";
 import { itemKeys } from "../../packages/core/keys";
-import { heldQuestion, openOn, type Request, requests } from "../../packages/core/requests";
+import {
+  heldQuestion,
+  openOn,
+  optionTitle,
+  quoted,
+  type Request,
+  requests,
+} from "../../packages/core/requests";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
+import { Parts, Said } from "./Said";
 import { age, ago } from "./time";
 
 /**
@@ -39,19 +48,25 @@ import { age, ago } from "./time";
  * words. What the owner needs to decide stands out; the rest is folded.
  */
 
-/** How much of an agent's text shows before Show all. */
-const shown = 600;
+/** How much of an agent's text shows before Show all: characters and lines. */
+const shown = [600, 12] as const;
 /** The same for an option's case, which has to be read beside the others. */
-const caseShown = 220;
+const caseShown = [220, 5] as const;
 
 /** An agent's text as it was written: no Markdown, links or images. */
-export function PlainText({ text, max = shown }: { text: string; max?: number }) {
+export function PlainText({
+  text,
+  max = shown,
+}: {
+  text: string;
+  max?: readonly [chars: number, lines: number];
+}) {
   const [all, setAll] = useState(false);
-  const long = text.length > max * 1.2;
+  const cut = cutText(text, ...max);
   return (
     <span className="req-said">
-      <span className="req-text">{long && !all ? `${clip(text, max).trimEnd()}…` : text}</span>
-      {long && (
+      <span className="req-text">{all ? text : (cut ?? text)}</span>
+      {cut !== undefined && (
         <button
           type="button"
           className="text-link"
@@ -131,8 +146,12 @@ function useOpened(open: boolean) {
   return { field, opener };
 }
 
-function Meta({ parts }: { parts: (string | null | undefined)[] }) {
-  return <p className="req-meta">{parts.filter(Boolean).join(" · ")}</p>;
+function Meta({ parts }: { parts: ReactNode[] }) {
+  return (
+    <p className="req-meta">
+      <Parts parts={parts} />
+    </p>
+  );
 }
 type PaneProps = {
   project: Project;
@@ -158,9 +177,19 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
   const ready = d.options.length ? draft.choice !== undefined : !!why;
   return (
     <div className="req">
-      <p className="req-kind">{who} asks</p>
+      <p className="req-kind">
+        <bdi>{who}</bdi> asks
+      </p>
       <h2 tabIndex={-1}>{d.question}</h2>
-      <Meta parts={[`${key} ${item.title}`.trim(), project.title, ago(when)]} />
+      <Meta
+        parts={[
+          <>
+            {key} <bdi>{item.title}</bdi>
+          </>,
+          project.title,
+          ago(when),
+        ]}
+      />
       {item.heldFor === r.id && (
         <p className="req-stopped">{key || "This work"} is stopped until you answer.</p>
       )}
@@ -195,12 +224,12 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
                     aria-describedby={`${id}-${i}-pick ${id}-${i}-case`}
                   />
                   <span className="req-option-head">
-                    <span className="req-option-title" id={`${id}-${i}`}>
-                      {o.title}
-                    </span>
+                    <bdi className="req-option-title" id={`${id}-${i}`}>
+                      {optionTitle(d.options, i)}
+                    </bdi>
                     {d.recommend === i && (
                       <em className="req-pick" id={`${id}-${i}-pick`}>
-                        {who} suggests this
+                        <bdi>{who}</bdi> suggests this
                       </em>
                     )}
                   </span>
@@ -226,7 +255,9 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
           {dismissing ? (
             <>
               <label className="req-field">
-                Note for {who} (optional)
+                <span>
+                  Note for <bdi>{who}</bdi> (optional)
+                </span>
                 <textarea
                   ref={dismissal.field}
                   maxLength={textLimits.note}
@@ -363,7 +394,7 @@ export function VerifyPane({ project, request: r, item, when, open }: PaneProps)
     <div className="req">
       <p className="req-kind">Check this work</p>
       <h2 tabIndex={-1}>
-        {key && <span className="key">{key}</span>} {item.title}
+        {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
       </h2>
       <Meta parts={[who, project.title, ago(when)]} />
       {concerns && <p className="req-concerns">{concerns}</p>}
@@ -380,6 +411,7 @@ export function VerifyAnswer({
   request: r,
   item,
 }: Pick<PaneProps, "project" | "request" | "item">) {
+  const id = useId();
   const [draft, update] = useDraft(project, r);
   const { under, give, alert } = useGive(project, r);
   const failing = draft.form === "fail";
@@ -391,7 +423,14 @@ export function VerifyAnswer({
   const bugs = foundBugs(project, r);
   const left = new Set(draft.leave);
   const titles = followUpLines(draft.followUps ?? "");
-  const many = titles.length > requestLimits.followUps;
+  // A title Hub can't store whole is said, not cut: the end of it would be lost without a word.
+  const long = titles.find((t) => t.length > titleMax);
+  const unfit =
+    titles.length > requestLimits.followUps
+      ? `Up to ${requestLimits.followUps} at a time. You have ${titles.length}.`
+      : long
+        ? `Up to ${titleMax} characters each. ${quoted(long, 40)} has ${long.length}.`
+        : undefined;
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
   const worker = item.worker?.name;
   const cancel = (
@@ -416,15 +455,15 @@ export function VerifyAnswer({
         if (failing) {
           const note = cleaned(draft.wrong ?? "");
           if (note) give(failAction(r, note, { id: crypto.randomUUID(), title: bugTitle(bug) }));
-        } else if (!item.hold && !many) pass(adding ? titles : []);
+        } else if (!item.hold && !(adding && unfit)) pass(adding ? titles : []);
       }}
     >
-      {(bugs.fixed.length > 0 || (!failing && bugs.open.length > 0)) && (
+      {(bugs.fixed.length > 0 || (!failing && bugs.open.length + bugs.stays.length > 0)) && (
         <fieldset className="req-bugs">
           <legend>Bugs from your last check</legend>
           {bugs.fixed.map((b) => (
             <p key={b.id}>
-              <span className="key">{keys.get(b.id)}</span> {b.title} · Fixed
+              <span className="key">{keys.get(b.id)}</span> <bdi>{b.title}</bdi> · Fixed
             </p>
           ))}
           {!failing &&
@@ -433,6 +472,10 @@ export function VerifyAnswer({
                 <input
                   type="checkbox"
                   checked={!left.has(b.id)}
+                  onKeyDown={(e) => {
+                    // Enter in a form sends it, and here that is a Pass. Space ticks the box.
+                    if (e.key === "Enter") e.preventDefault();
+                  }}
                   onChange={(e) =>
                     update({
                       leave: e.target.checked
@@ -442,10 +485,22 @@ export function VerifyAnswer({
                   }
                 />
                 <span>
-                  Close {keys.get(b.id)} too · {b.title}
+                  Close {keys.get(b.id)} too · <bdi>{b.title}</bdi>
                 </span>
               </label>
             ))}
+          {!failing &&
+            bugs.stays.map(({ item: b, why }) => (
+              <p key={b.id}>
+                <span className="key">{keys.get(b.id)}</span> <bdi>{b.title}</bdi> · {why}
+              </p>
+            ))}
+          {!failing && bugs.more > 0 && (
+            <p>
+              {bugs.more} more {bugs.more === 1 ? "stays" : "stay"} open. One Pass closes up to{" "}
+              {requestLimits.closes}.
+            </p>
+          )}
         </fieldset>
       )}
       {item.hold && (
@@ -476,7 +531,14 @@ export function VerifyAnswer({
             />
           </label>
           <p className="hint">
-            Sends {key} back{worker ? ` to ${worker}` : ""} and files a bug.
+            Sends {key} back
+            {worker && (
+              <>
+                {" "}
+                to <bdi>{worker}</bdi>
+              </>
+            )}{" "}
+            and files a bug.
           </p>
           <div className="actions">
             <button type="submit" className="danger" disabled={!cleaned(draft.wrong ?? "")}>
@@ -491,20 +553,19 @@ export function VerifyAnswer({
             Follow-ups, one per line
             <textarea
               ref={ups.field}
+              aria-describedby={`${id}-ups`}
               value={draft.followUps ?? ""}
               onChange={(e) => update({ followUps: e.target.value })}
             />
           </label>
-          <p className="hint">
-            {many
-              ? `Up to ${requestLimits.followUps} at a time. You have ${titles.length}.`
-              : "Each becomes a new item beside this one."}
+          <p className="hint" id={`${id}-ups`} aria-live="polite">
+            <Said text={unfit ?? "Each becomes a new item beside this one."} />
           </p>
           <div className="actions">
             <button
               type="submit"
               className="primary"
-              disabled={!titles.length || many || !!item.hold}
+              disabled={!titles.length || !!unfit || !!item.hold}
             >
               Pass and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
             </button>
@@ -554,9 +615,11 @@ export function AgentReviewPane({
   const { project, item, key, request, reviewer, requester } = row;
   return (
     <div className="req">
-      <p className="req-kind">In review by {reviewer}</p>
+      <p className="req-kind">
+        In review by <bdi>{reviewer}</bdi>
+      </p>
       <h2 tabIndex={-1}>
-        {key && <span className="key">{key}</span>} {item.title}
+        {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
       </h2>
       <Meta
         parts={[
@@ -613,7 +676,7 @@ export function EndedPane({
       <h2 tabIndex={-1} ref={heading}>
         {r.raise.decide?.question ?? (
           <>
-            {key && <span className="key">{key}</span>} {item?.title}
+            {key && <span className="key">{key}</span>} <bdi>{item?.title}</bdi>
           </>
         )}
       </h2>
@@ -621,7 +684,7 @@ export function EndedPane({
         saving
       ) : (
         <p className="req-stopped">
-          {text}
+          <Said text={text} />
           {kept && next ? " Your note is kept." : ""}
         </p>
       )}
@@ -714,6 +777,7 @@ export function ItemRequests({
   const row = (r: Request) => {
     const who = r.kind === "decide" ? r.by.agent : sentBy(project, r);
     const when = ago(age(Date.parse(r.resolution?.at ?? r.at), now));
+    const concerns = r.kind === "verify" && !r.resolution && concernSentence(project, r);
     return (
       <li key={r.id}>
         <div className="item-request">
@@ -721,9 +785,9 @@ export function ItemRequests({
             <span className="req-kind">{kindWords[r.kind]}</span>
             {r.raise.decide && <PlainText text={r.raise.decide.question} />}
             <small>
-              {[who, when].filter(Boolean).join(" · ")} ·{" "}
+              <Parts parts={[who, when]} /> ·{" "}
               <span data-tone={!r.resolution && !r.for ? "wait" : undefined}>
-                {settledWords(r)}
+                <Said text={settledWords(r)} />
               </span>
             </small>
           </div>
@@ -740,7 +804,11 @@ export function ItemRequests({
           )}
         </div>
         {!r.resolution && r.kind === "verify" && (
-          <VerifyAnswer project={project} request={r} item={item} />
+          <>
+            {/* As on its own page: why it came to the owner, before the buttons that settle it. */}
+            {concerns && <p className="req-concerns">{concerns}</p>}
+            <VerifyAnswer project={project} request={r} item={item} />
+          </>
         )}
       </li>
     );

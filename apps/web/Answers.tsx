@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -12,6 +13,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import {
   type AnswerInput,
+  answerAbout,
   answerWords,
   carriedFrom,
   type Draft,
@@ -21,6 +23,7 @@ import {
 } from "../../packages/core/answers";
 import type { Request } from "../../packages/core/requests";
 import { demo, submitWork } from "./catalog";
+import { Said } from "./Said";
 
 /** How long a saved line stays, unless the owner is on it. */
 const savedMs = 8000;
@@ -149,6 +152,8 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       keep: (request, draft) => {
         if (blank(draft)) drafts.current.delete(request);
         else drafts.current.set(request, draft);
+        // What was refused is no longer what the pane shows.
+        outbox.edited(request);
       },
       open: (projectId, target) => latest.current.open(projectId, target),
     }),
@@ -173,6 +178,7 @@ export function focusPlace() {
 export function AnswerBar({ projects }: { projects: Project[] }) {
   const answers = useAnswerDesk();
   const { list } = answers;
+  const id = useId();
   const box = useRef<HTMLElement>(null);
   const undo = useRef<HTMLButtonElement>(null);
   /** Undo had focus, so its place has to be found when it goes. */
@@ -187,6 +193,18 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       if (!document.activeElement || document.activeElement === document.body) focusPlace();
     }
   }, [waiting]);
+  // The bar lies over the page, and its lines can pile up, so the page keeps room for its real height.
+  useEffect(() => {
+    const bar = box.current;
+    if (!bar) return;
+    const { style } = document.documentElement;
+    const watch = new ResizeObserver(() => style.setProperty("--answers", `${bar.offsetHeight}px`));
+    watch.observe(bar);
+    return () => {
+      watch.disconnect();
+      style.removeProperty("--answers");
+    };
+  }, []);
   // A saved line has said what it had to. It waits while the pointer or focus is on it.
   useEffect(() => {
     if (!saved) return;
@@ -199,24 +217,42 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
     return () => clearTimeout(timer);
   }, [saved, drop]);
   const line = (e: Entry) => {
-    const words = answerWords(
-      e,
-      projects.find((p) => p.id === e.projectId),
-    );
+    const p = projects.find((one) => one.id === e.projectId);
+    const words = answerWords(e, p);
     const { open } = words;
+    // A refused answer stays while the owner goes on, so it says which one it is.
+    const about = e.state === "refused" ? answerAbout(e, p) : undefined;
     return (
       <div className="answer" data-state={e.state} key={e.id}>
-        <span>{words.text}</span>
+        <span id={`${id}-${e.id}`}>
+          {about && (
+            <b>
+              {about.key && (
+                <>
+                  <Said text={about.key} /> ·{" "}
+                </>
+              )}
+              <Said text={about.said} />
+            </b>
+          )}{" "}
+          <Said text={words.text} />
+        </span>
         {e.state === "waiting" && (
           <button
             ref={undo}
             type="button"
             className="answer-undo"
+            aria-describedby={`${id}-${e.id}`}
             onFocus={() => {
               onUndo.current = true;
             }}
             onBlur={() => {
               onUndo.current = false;
+            }}
+            onKeyDown={(event) => {
+              // The key that answered may still be down, and Undo has just taken focus from it.
+              if (event.repeat && (event.key === "Enter" || event.key === " "))
+                event.preventDefault();
             }}
             onClick={() => answers.undo(e.request)}
           >
@@ -229,7 +265,14 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
           </button>
         )}
         {words.retry && (
-          <button type="button" onClick={() => answers.retry(e.request)}>
+          <button
+            type="button"
+            onClick={() => {
+              answers.retry(e.request);
+              // The button goes while the answer is on its way.
+              focusPlace();
+            }}
+          >
             Try again
           </button>
         )}
@@ -251,12 +294,13 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
   };
   const refused = list.filter((e) => e.state === "refused");
   const rest = list.filter((e) => e.state !== "refused");
-  if (!list.length) return null;
+  // Empty, it is no place on the page, only a region that waits for something to say.
+  const place = list.length ? { "aria-label": "Your answers" } : { role: "presentation" };
   return (
-    <aside className="answers" aria-label="Your answers" ref={box}>
+    <aside className="answers" ref={box} {...place}>
       {refused.length > 0 && <div role="alert">{refused.map(line)}</div>}
-      {/* The same region from Saving to saved, so a screen reader says the change. */}
-      {rest.length > 0 && <div role="status">{rest.map(line)}</div>}
+      {/* Always there, so a screen reader says the first line put in it, and each change after. */}
+      <div role="status">{rest.map(line)}</div>
     </aside>
   );
 }

@@ -70,8 +70,16 @@ async function openDesktop(
           stage = to;
           changes++;
         },
+        /** How long the next read of the catalog takes to come back. */
+        slow: 0,
         portfolio: {
-          list: async () => ({ version: 2, projects: [stages[stage]] }),
+          list: async () => {
+            const read = { version: 2, projects: [stages[stage]] };
+            const ms = (window as unknown as { slow: number }).slow;
+            Object.assign(window, { slow: 0 });
+            if (ms) await new Promise((back) => setTimeout(back, ms));
+            return read;
+          },
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
@@ -389,7 +397,7 @@ test("a superseded check says so and keeps the note (B60)", async ({ page }) => 
   await wrong.fill("The sweep clicks at the top, still");
   await page.evaluate(() => (window as unknown as { move: (to: number) => void }).move(2));
   await page.clock.runFor(5000);
-  await expect(details(page)).toContainText("Coordinator closed SY-1.");
+  await expect(details(page)).toContainText("Closed by Coordinator, not checked by you.");
   await expect(details(page)).toContainText("The sweep clicks at the top, still");
   await expect(title(page)).toBeFocused();
   expect(await calls(page)).toHaveLength(1);
@@ -932,4 +940,306 @@ test("amber marks only what waits on you on the Requests page (B60)", async ({ p
   await expect(details(page)).toContainText("Builder reported failed tests.");
   await button(page, "Pass").click();
   expect(await strays(page.locator("body"))).toEqual([]);
+});
+
+/* Found by the review of step 4 (B60). */
+
+test("a form opened before an answer was saved can't undo it, and keeps what was typed (B60)", async ({
+  page,
+}) => {
+  await openDemo(page);
+  const last = async (type: string) => ((await stored(page)) ?? []).filter((w) => w.type === type);
+  const pass = async () => {
+    await home(page).click();
+    await needs(page)
+      .getByRole("button", { name: /Verify/ })
+      .click();
+    await button(page, "Pass").click();
+    await expect(bar(page)).toContainText("MP-2 passed. Saving in 5 seconds.");
+  };
+  // An item: its form still says Review when the Pass closes it.
+  await pass();
+  await details(page).getByRole("button", { name: "Open MP-2" }).click();
+  await press(page, "Edit item");
+  const name = view(page).getByLabel("Item title");
+  await name.fill("Label the top row");
+  await page.clock.runFor(5000);
+  await expect(bar(page)).toContainText("MP-2 passed and closed.");
+  await view(page).getByRole("button", { name: "Save item", exact: true }).click();
+  await expect(view(page).getByRole("alert")).toContainText("The project changed.");
+  await expect(name).toHaveValue("Label the top row");
+  expect(await last("edit")).toEqual([]);
+  await view(page).getByRole("button", { name: "Reload work" }).click();
+  await expect(inspector(page).getByLabel("Move to stage")).toHaveValue("Done");
+  // Opened again, it saves.
+  await press(page, "Edit item");
+  await name.fill("Label the top row");
+  await view(page).getByRole("button", { name: "Save item", exact: true }).click();
+  await expect(inspector(page).getByRole("heading", { level: 2 })).toHaveText("Label the top row");
+  expect((await last("edit")).map((w) => w.item?.stage)).toEqual(["Done"]);
+
+  // The project's own details, on a fresh demo.
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await pass();
+  await home(page).click();
+  await openProject(page, "Macro Pad");
+  await view(page).getByRole("link", { name: "Details and locations" }).click();
+  await view(page).getByRole("button", { name: "Edit project" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit project" });
+  await editor.getByLabel("Next action").fill("Order the vinyl");
+  await page.clock.runFor(5000);
+  expect(await verdicts(page, "passed")).toBe(1);
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(editor.getByRole("alert")).toContainText("This project has changed.");
+  await expect(editor.getByLabel("Next action")).toHaveValue("Order the vinyl");
+});
+
+test("a document's form keeps its document when an answer adds another (B60)", async ({ page }) => {
+  await openDemo(page);
+  await openProject(page, "Macro Pad");
+  const docs = view(page)
+    .getByRole("navigation", { name: "More about this project" })
+    .getByRole("link", { name: /^Docs/ });
+  await docs.click();
+  await view(page).getByRole("button", { name: "New document" }).click();
+  await view(page).getByLabel("Document title").fill("Key map");
+  await view(page).getByLabel("Document body").fill("Three rows");
+  await view(page).getByRole("button", { name: "Save document" }).click();
+  await expect(view(page).getByRole("heading", { name: "Key map" })).toBeVisible();
+
+  await home(page).click();
+  await needs(page)
+    .getByRole("button", { name: /Decide/ })
+    .click();
+  await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
+  await button(page, "Answer").click();
+  await home(page).click();
+  await openProject(page, "Macro Pad");
+  await docs.click();
+  await view(page).getByRole("button", { name: "Edit document" }).click();
+  const body = view(page).getByLabel("Document body");
+  await body.fill("Four rows");
+  // The answer writes a Decision document, which is then the first in the list.
+  await page.clock.runFor(5000);
+  await expect(bar(page)).toContainText("Answer saved.");
+  await expect(view(page).getByLabel("Document title")).toHaveValue("Key map");
+  await view(page).getByRole("button", { name: "Save document" }).click();
+  await expect(view(page).getByRole("alert")).toContainText("The project changed.");
+  await expect(body).toHaveValue("Four rows");
+  // The two are the first save and the answer's own document: the edit wrote nothing.
+  expect(((await stored(page)) ?? []).filter((w) => w.type === "document")).toHaveLength(2);
+});
+
+test("a refused answer is not sent again once the owner chose another, and lines tell apart (B60)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const jack = d.issue("Wire jack");
+  d.ask(jack, "Mono or stereo jack?", -20);
+  const check = d.deliver(d.issue("Filter sweep"), -10);
+  const open = d.p;
+  await openDesktop(
+    page,
+    [open],
+    [{ reason: "limited" }, { reason: "limited" }, { reason: "limited" }, { reason: "limited" }],
+  );
+  await needs(page)
+    .getByRole("button", { name: /Mono or stereo/ })
+    .click();
+  const alert = bar(page).getByRole("alert");
+  const again = bar(page).getByRole("button", { name: "Try again" });
+  await details(page).getByRole("radio", { name: "Yes", exact: true }).check();
+  await button(page, "Answer").click();
+  await page.clock.runFor(5000);
+  await expect(alert).toContainText("SY-1 · “Yes” to “Mono or stereo jack?”");
+  // Try again goes while the answer is on its way, so focus has somewhere to be.
+  await again.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await calls(page)).length).toBe(2);
+  await expect(alert).toContainText("Too many requests are open in this project.");
+  await expect(inbox(page).locator('.inbox-row[aria-current="true"]')).toBeFocused();
+
+  await details(page).getByRole("radio", { name: "No", exact: true }).check();
+  await expect(again).toHaveCount(0);
+  await expect(alert).toContainText("“Yes” to “Mono or stereo jack?”");
+  await expect(alert).toContainText("You've changed it since, so answer again.");
+  await button(page, "Answer").click();
+  await page.clock.runFor(5000);
+  await expect(alert).toContainText("“No” to “Mono or stereo jack?”");
+  await expect(again).toHaveCount(1);
+  const sent = (await calls(page)) as unknown as { action: { choice?: number } }[];
+  expect(sent.map((c) => c.action.choice)).toEqual([0, 0, 1]);
+
+  // A second refusal with the same reason says which answer it holds.
+  await inbox(page).locator(".inbox-row", { hasText: "Filter sweep" }).click();
+  await button(page, "Pass").click();
+  await page.clock.runFor(5000);
+  await expect(alert.locator(".answer")).toHaveCount(2);
+  await expect(alert.locator(".answer").nth(1)).toContainText("SY-2 · Pass");
+  expect((await calls(page)).length).toBe(4);
+  expect(check).toBeTruthy();
+
+  // However many there are, the page scrolls clear of them.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const room = () =>
+    page.evaluate(() => {
+      const main = document.querySelector("main");
+      const height = document.querySelector<HTMLElement>(".answers")?.offsetHeight ?? 0;
+      return main ? Number.parseFloat(getComputedStyle(main).paddingBottom) - height : -1;
+    });
+  await expect.poll(room).toBeGreaterThan(14);
+  await fits(page, 360);
+  await page.screenshot({ path: "test-results/request-refused-narrow.png" });
+});
+
+test("a held key can't undo the answer it gave, and the bar is announced (B60)", async ({
+  page,
+}) => {
+  await openDemo(page);
+  // The region is there before it has anything to say, and is no place to go to.
+  const region = page.locator(".answers [role=status]");
+  await expect(region).toHaveCount(1);
+  await expect(region).toBeEmpty();
+  await expect(bar(page)).toHaveCount(0);
+  await region.evaluate((e) => Object.assign(e, { same: true }));
+  await needs(page)
+    .getByRole("button", { name: /Decide/ })
+    .click();
+  await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
+  await button(page, "Answer").focus();
+  await page.keyboard.down("Enter");
+  const undo = bar(page).getByRole("button", { name: "Undo" });
+  await expect(undo).toBeFocused();
+  await expect(undo).toHaveAccessibleDescription("Answered “Volume”. Saving in 5 seconds.");
+  // Down again without coming up is the key repeating.
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await expect(undo).toBeFocused();
+  await page.keyboard.up("Enter");
+  // A press of its own undoes.
+  await page.keyboard.press("Enter");
+  await expect(bar(page)).toHaveCount(0);
+  expect(await region.evaluate((e) => (e as unknown as { same?: boolean }).same)).toBe(true);
+  await page.clock.runFor(10_000);
+  expect(await stored(page)).toBeNull();
+});
+
+test("a check shows the bugs it can't close, and Enter on a box doesn't pass (B60)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const sweep = d.issue("Filter sweep");
+  const bugs = ["Clicks at the top", "Too quiet"].map((title, i) => {
+    const bug = { id: crypto.randomUUID(), title };
+    const request = d.deliver(sweep, -60 + i * 10);
+    d.act({ type: "return", id: sweep, request, note: title, bug }, -55 + i * 10);
+    return bug.id;
+  });
+  d.deliver(sweep, -30, { concerns: ["failed-tests"] });
+  d.act({ type: "hold", id: bugs[1] as string, reason: "Later" }, -20);
+  await openDesktop(page, [d.p], [{ reason: "limited" }]);
+  await needs(page)
+    .getByRole("button", { name: /Verify/ })
+    .click();
+  const list = details(page).getByRole("group", { name: "Bugs from your last check" });
+  await expect(list).toContainText("SY-3 Too quiet · On hold, stays open");
+  const box = list.getByRole("checkbox");
+  await expect(box).toHaveCount(1);
+  await expect(box).toHaveAccessibleName("Close SY-2 too · Clicks at the top");
+  await box.focus();
+  await page.keyboard.press("Enter");
+  await expect(bar(page)).toHaveCount(0);
+  await expect(box).toBeChecked();
+  await page.screenshot({ path: "test-results/request-bugs.png", fullPage: true });
+
+  // Unticking it after a refusal changes the answer, so the old one is not offered.
+  await button(page, "Pass").click();
+  await page.clock.runFor(5000);
+  const again = bar(page).getByRole("button", { name: "Try again" });
+  await expect(again).toHaveCount(1);
+  await box.uncheck();
+  await expect(again).toHaveCount(0);
+  expect(await calls(page)).toHaveLength(1);
+
+  // The item's own panel gives the reason it came to the owner, above the same buttons.
+  await details(page).getByRole("button", { name: "Open SY-1" }).click();
+  const words = onItem(page).getByText("Builder reported failed tests.");
+  await expect(words).toBeVisible();
+  const [above, below] = await Promise.all([
+    words.boundingBox(),
+    onItem(page).getByRole("button", { name: "Pass", exact: true }).boundingBox(),
+  ]);
+  expect((above?.y ?? 0) < (below?.y ?? 0)).toBe(true);
+});
+
+test("a late read of the catalog can't reopen an answered check (B60)", async ({ page }) => {
+  const d = await desk();
+  const sweep = d.issue("Filter sweep");
+  const check = d.deliver(sweep, -30);
+  const open = d.p;
+  d.act({ type: "close", id: sweep, request: check }, 1);
+  await openDesktop(page, [open, d.p], [{ stage: 1 }]);
+  await needs(page)
+    .getByRole("button", { name: /Verify/ })
+    .click();
+  await button(page, "Pass").click();
+  // All work reads the catalog as it opens. This read starts before the Pass is
+  // written and comes back after it.
+  await home(page).click();
+  await page.evaluate(() => Object.assign(window, { slow: 6000 }));
+  await view(page).getByRole("button", { name: "All work across projects" }).click();
+  await page.clock.runFor(5000);
+  await expect(bar(page)).toContainText("SY-1 passed and closed.");
+  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await page.clock.runFor(2000);
+  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expect(view(page).getByRole("row", { name: /Filter sweep/ })).toContainText("Done");
+});
+
+test("long and blank agent text leaves the answer in reach, and an unseen title gets a name (B60)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const jack = d.issue("\u05d7\u05d9\u05d1\u05d5\u05e8 3");
+  const decide = {
+    question: "Red or blue?",
+    why: `Read this first.${"\n".repeat(40)}Then choose.`,
+    options: [{ title: "Red" }, { title: "\u3164\u2800" }],
+    fallback: "Red",
+  };
+  d.act({ type: "ask", id: jack, kind: "decide", decide }, -5, "Builder");
+  await openDesktop(page, [d.p]);
+  await needs(page)
+    .getByRole("button", { name: /Red or blue/ })
+    .click();
+  await expect(details(page).getByRole("radio", { name: "Option 2", exact: true })).toBeVisible();
+  await expect(details(page)).toContainText("Then choose.");
+  await expect(button(page, "Answer")).toBeInViewport();
+  // A name that runs right to left stands apart from the facts beside it.
+  await expect(details(page).locator(".req-meta bdi bdi")).toHaveText(
+    "\u05d7\u05d9\u05d1\u05d5\u05e8 3",
+  );
+  await page.screenshot({ path: "test-results/request-blank-lines.png", fullPage: true });
+  await button(page, "Show all").click();
+  await expect(button(page, "Answer")).not.toBeInViewport();
+  await button(page, "Show less").click();
+  await expect(button(page, "Answer")).toBeInViewport();
+});
+
+test("a follow-up too long for a title is said, not cut (B60)", async ({ page }) => {
+  await openDemo(page);
+  await needs(page)
+    .getByRole("button", { name: /Verify/ })
+    .click();
+  await button(page, "Pass with follow-ups…").click();
+  const list = details(page).getByLabel("Follow-ups, one per line");
+  await list.fill(`Order matt vinyl\nPrint ${"a spare sheet and ".repeat(12)}`);
+  await expect(details(page)).toContainText(
+    "Up to 160 characters each. “Print a spare sheet and a spare sheet an…” has 221.",
+  );
+  await expect(button(page, "Pass and add 2 follow-ups")).toBeDisabled();
+  await list.fill("Order matt vinyl\nPrint a spare sheet");
+  await expect(details(page)).toContainText("Each becomes a new item beside this one.");
+  await expect(button(page, "Pass and add 2 follow-ups")).toBeEnabled();
 });

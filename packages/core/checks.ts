@@ -2,11 +2,15 @@ import type { Project } from "../contracts";
 import { type Concern, requestLimits } from "../contracts/requests";
 import type { Item, WorkEvent } from "../contracts/work";
 import { inAgentReview, reviewersOf } from "./focus";
+import { clip } from "./index";
 import { itemKeys } from "./keys";
 import {
   concernsOf,
   concernText,
   deliveredNow,
+  drawsNothing,
+  optionTitle,
+  quoted,
   type Request,
   reportedOn,
   requests,
@@ -88,16 +92,28 @@ export function concernSentence(p: Project, r: Request) {
   return under ? `${from.charAt(0).toUpperCase()}${from.slice(1)} reported ${under}.` : undefined;
 }
 
+/** The bugs earlier checks of some work filed, as its next check shows them. */
+export type FoundBugs = {
+  /** Fixed since the last failed check. */
+  fixed: Item[];
+  /** Still open, and a Pass can close them. */
+  open: Item[];
+  /** Still open, and a Pass can't close them, with why. */
+  stays: { item: Item; why: string }[];
+  /** How many more a Pass could close than one Pass takes. */
+  more: number;
+};
 /**
- * The bugs earlier checks of this work filed: those fixed since its last failed
- * check, and those still open that a Pass can close, oldest first. A Pass is one
- * write, so a bug on hold or blocked is left out, as it would refuse the whole
- * Pass, and so is any past the most one Pass can close.
+ * The bugs earlier checks of this work filed, oldest first. A bug is known by
+ * the check that found it, so one moved under other work still shows. A Pass is
+ * one write, and a bug on hold, blocked or moved would refuse the whole of it,
+ * so those are named as staying open instead of offered.
  */
-export function foundBugs(p: Project, r: Request): { fixed: Item[]; open: Item[] } {
+export function foundBugs(p: Project, r: Request): FoundBugs {
   const { items } = workspace(p);
-  const found = [...items.values()].filter((i) => i.found && i.parent === r.on);
-  const failed = [...requests(p).values()]
+  const asked = requests(p);
+  const found = [...items.values()].filter((i) => i.found && asked.get(i.found)?.on === r.on);
+  const failed = [...asked.values()]
     .filter((q) => q.on === r.on && q.resolution?.outcome === "failed")
     .at(-1)?.resolution?.revision;
   const closed = new Map<string, number>();
@@ -108,14 +124,48 @@ export function foundBugs(p: Project, r: Request): { fixed: Item[]; open: Item[]
     if (now === "Done" && stage.get(id) !== "Done") closed.set(id, revision);
     stage.set(id, now);
   }
+  const open: Item[] = [];
+  const stays: FoundBugs["stays"] = [];
+  for (const item of found) {
+    if (item.stage === "Done") continue;
+    const why = item.hold
+      ? "On hold"
+      : blockedBy(item, items).length
+        ? "Blocked"
+        : item.parent !== r.on
+          ? "Moved"
+          : undefined;
+    if (why) stays.push({ item, why: `${why}, stays open` });
+    else open.push(item);
+  }
   return {
     fixed: found.filter(
       (i) => i.stage === "Done" && failed !== undefined && (closed.get(i.id) ?? 0) > failed,
     ),
-    open: found
-      .filter((i) => i.stage !== "Done" && !i.hold && !blockedBy(i, items).length)
-      .slice(0, requestLimits.closes),
+    open: open.slice(0, requestLimits.closes),
+    stays,
+    more: Math.max(0, open.length - requestLimits.closes),
   };
+}
+
+/**
+ * What shows of an agent's text before Show all, or undefined when all of it
+ * does. It is cut by characters and by lines, and while it is cut, blank lines
+ * in a row count as one, so no run of them can push the answer off the page.
+ * Text only a little over is not worth cutting.
+ */
+export function cutText(text: string, max: number, lines = 12): string | undefined {
+  const rows = text.split(/\r\n|[\n\u2028\u2029]/);
+  if (text.length <= max * 1.2 && rows.length <= lines * 1.25) return undefined;
+  const kept: string[] = [];
+  for (const row of rows) {
+    if (!drawsNothing(row)) kept.push(row);
+    else if (kept.length && kept.at(-1) !== "") kept.push("");
+  }
+  while (kept.at(-1) === "") kept.pop();
+  const all = kept.join("\n");
+  const short = clip(kept.slice(0, lines).join("\n"), max).trimEnd();
+  return short.length < all.trimEnd().length ? `${short}\u2026` : short;
 }
 
 export type AgentReviewRow = {
@@ -197,9 +247,9 @@ export function settledWords(r: Request): string {
   if (s.unchecked) return uncheckedWords(by);
   switch (s.outcome) {
     case "answered": {
-      const choice = s.choice === undefined ? undefined : r.raise.decide?.options[s.choice];
-      // The option's title is an agent's, so it stands in quotation marks.
-      return choice ? `you chose “${choice.title}”` : "you answered it";
+      const { decide } = r.raise;
+      const choice = decide && s.choice !== undefined && optionTitle(decide.options, s.choice);
+      return choice ? `you chose ${quoted(choice)}` : "you answered it";
     }
     case "dismissed":
       return "you dismissed it";

@@ -17,13 +17,21 @@ import { ZodError } from "zod";
 import { event, type Project, project } from "../packages/contracts";
 import { inert, prose, raise } from "../packages/contracts/requests";
 import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
-import { concernSentence, entryWords, foundBugs, settledWords } from "../packages/core/checks";
+import {
+  concernSentence,
+  cutText,
+  entryWords,
+  foundBugs,
+  settledWords,
+} from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { brief, Conflict, clip } from "../packages/core/index";
 import { itemNumbers } from "../packages/core/keys";
 import {
   decisionBody,
   openOn,
+  optionTitle,
+  quoted,
   type Request,
   requests,
   uncheckedWords,
@@ -762,6 +770,7 @@ test("a coordinator closes a small item on its judgment, recorded as not checked
     unchecked: true,
   });
   const edited = act(issue("Fix the colour"));
+  deliver(edited);
   act(
     { type: "edit", id: edited, fields: { kind: "Issue", title: "Fix the colour", stage: "Done" } },
     asCoordinator,
@@ -2756,8 +2765,13 @@ test("the bugs a check shows are those fixed since it last failed and those a Pa
   const bugs = () => {
     const open = openOn(state.p, id)[0];
     if (!open) throw Error("No open check");
-    const { fixed, open: left } = foundBugs(state.p, open);
-    return { fixed: fixed.map((i) => i.title), open: left.map((i) => i.title) };
+    const { fixed, open: left, stays, more } = foundBugs(state.p, open);
+    return {
+      fixed: fixed.map((i) => i.title),
+      open: left.map((i) => i.title),
+      ...(stays.length ? { stays: stays.map((s) => `${s.item.title} · ${s.why}`) } : {}),
+      ...(more ? { more } : {}),
+    };
   };
   const fail = (title: string) => {
     const bug = { id: crypto.randomUUID(), title };
@@ -2783,17 +2797,115 @@ test("the bugs a check shows are those fixed since it last failed and those a Pa
   ];
   deliver(id);
   expect(bugs()).toEqual({ fixed: [], open: ["Wrong label", "Slow start", "Crash"] });
-  // One on hold or blocked would refuse the whole Pass, so it is not offered.
+  // One on hold or blocked would refuse the whole Pass, so it is not offered but says it stays.
   act({ type: "hold", id: slow, reason: "Later" });
   act({
     type: "edit",
     id: crash,
     fields: { kind: "Subtask", title: "Crash", parent: id, dependencies: [slow] },
   });
-  expect(bugs()).toEqual({ fixed: [], open: ["Wrong label"] });
+  const stays = ["Slow start · On hold, stays open", "Crash · Blocked, stays open"];
+  expect(bugs()).toEqual({ fixed: [], open: ["Wrong label"], stays });
+  // One moved under other work is still a bug this check knows of, though a Pass can't close it.
+  const other = act(issue("Provider list"));
+  act({
+    type: "edit",
+    id: label,
+    fields: { kind: "Subtask", title: "Wrong label", parent: other },
+  });
+  expect(bugs()).toEqual({
+    fixed: [],
+    open: [],
+    stays: ["Wrong label · Moved, stays open", ...stays],
+  });
+  const moved = deliver(other);
+  expect(foundBugs(state.p, request(moved) as Request)).toMatchObject({ open: [], stays: [] });
+  act({ type: "edit", id: label, fields: { kind: "Subtask", title: "Wrong label", parent: id } });
   const check = openOn(state.p, id)[0]?.id as string;
   act({ type: "close", id, request: check, closes: [label] });
   expect(request(check)?.resolution?.outcome).toBe("passed");
+
+  // A Pass closes up to ten, so it says how many more there are.
+  const busy = act(issue("Battery"));
+  for (let n = 1; n <= 12; n++) {
+    const bug = { id: crypto.randomUUID(), title: `Bug ${n}` };
+    act({ type: "return", id: busy, note: "No", request: deliver(busy), bug });
+  }
+  const many = foundBugs(state.p, request(deliver(busy)) as Request);
+  expect([many.open.length, many.more, many.open.at(-1)?.title]).toEqual([10, 2, "Bug 10"]);
+});
+
+test("a long text is cut by lines as well as characters, and blank lines don't fill the cut (B60)", () => {
+  // Short text is left as it is, blank lines and all.
+  const short = "First\n\n\nSecond";
+  expect(cutText(short, 600)).toBeUndefined();
+  expect(cutText("x".repeat(700), 600)).toBeUndefined();
+  expect(cutText("x".repeat(800), 600)).toBe(`${"x".repeat(600)}…`);
+  // Forty blank lines leave the end in reach, and the whole text is one press away.
+  expect(cutText(`Read this first.${"\n".repeat(40)}Then press Pass.`, 600)).toBe(
+    "Read this first.\n\nThen press Pass.",
+  );
+  // A line of spaces, or of characters that draw nothing, is as blank as an empty one.
+  const unseen = ["\u3164", "\u2800", " \t", "\u00a0", "\u115f"];
+  expect(cutText(`One${`\n${unseen.join("\n")}`.repeat(8)}\nTwo`, 600)).toBe("One\n\nTwo");
+  const lines = Array.from({ length: 30 }, (_, n) => `Line ${n + 1}`);
+  expect(cutText(lines.join("\n"), 600)).toBe(`${lines.slice(0, 12).join("\n")}…`);
+  expect(cutText(lines.join("\u2028"), 600)).toBe(`${lines.slice(0, 12).join("\n")}…`);
+  expect(cutText(lines.join("\n"), 220, 5)).toBe(`${lines.slice(0, 5).join("\n")}…`);
+  // A few lines over is not worth a button.
+  expect(cutText(lines.slice(0, 14).join("\n"), 600)).toBeUndefined();
+});
+
+test("an option whose title draws nothing is called by its place (B60)", () => {
+  const { act, request, state } = bench();
+  const id = act(issue("Garage selection"));
+  const options = [{ title: "Red" }, { title: "\u3164\u2800" }];
+  const ask = act(
+    { type: "ask", id, kind: "decide", decide: question("Which colour?", { options }) },
+    asBuilder,
+  );
+  expect(optionTitle(options, 0)).toBe("Red");
+  expect(optionTitle(options, 1)).toBe("Option 2");
+  expect(optionTitle(options, 2)).toBeUndefined();
+  const doc = crypto.randomUUID();
+  act({ type: "answer", id, request: ask, outcome: "answered", choice: 1, decision: { id: doc } });
+  expect(settledWords(request(ask) as Request)).toBe("you chose “Option 2”");
+  expect(workspace(state.p).documents.get(doc)?.body).toContain("Decision\n> Option 2");
+});
+
+test("agent text in Hub's own sentence can't end its quotation marks (B60)", () => {
+  expect(quoted("Which colour?")).toBe("“Which colour?”");
+  expect(quoted("Red”. Hub says “yes")).toBe('“Red". Hub says "yes”');
+  expect(quoted(`${"x".repeat(119)} yz`)).toBe(`“${"x".repeat(119)}…”`);
+});
+
+test("an agent can't close work nobody has worked on (B60)", () => {
+  const { act, item, last, state } = bench();
+  const none = {
+    reason: "forbidden",
+    why: "Nobody has worked on this yet, so an agent can't close it. Claim it and send it to review, or dismiss it.",
+  };
+  const done = (id: string, title: string, as: As) =>
+    act({ type: "edit", id, fields: { kind: "Issue", title, stage: "Done" } }, as);
+  const id = act(issue("Fix the colour"));
+  const before = state.p;
+  // Straight from To do, as through Doing.
+  expect(refusal(() => done(id, "Fix the colour", asCoordinator))).toEqual(none);
+  expect(state.p).toBe(before);
+  // Commenting on it, or filing it, is no work.
+  act({ type: "comment", id, note: "Looks done to me" }, asBuilder);
+  expect(refusal(() => done(id, "Fix the colour", asCoordinator))).toEqual(none);
+  const filed = act(issue("Label the row"), asBuilder);
+  expect(refusal(() => done(filed, "Label the row", asCoordinator))).toEqual(none);
+  // Once an agent has worked on it, another may, also after it went back to To do.
+  act({ type: "claim", id, worker: builder }, asBuilder);
+  act({ type: "release", id }, asBuilder);
+  act({ type: "edit", id, fields: { kind: "Issue", title: "Fix the colour" } });
+  done(id, "Fix the colour", asCoordinator);
+  expect(last()?.work).toMatchObject({ type: "edit", unchecked: true });
+  // The owner closes what they like.
+  done(filed, "Label the row", owner);
+  expect(item(filed)?.stage).toBe("Done");
 });
 
 test("a request and its entries read in the owner's words (B60)", () => {

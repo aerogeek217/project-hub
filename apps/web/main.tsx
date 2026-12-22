@@ -96,10 +96,25 @@ function App() {
   useLayoutEffect(() => {
     latest.current = projects ?? [];
   }, [projects]);
-  /** Show what a read of the catalog gave, except where this window has a newer copy. */
+  /**
+   * Show what a read of the catalog gave, except where this window has a newer
+   * copy. Every page hands its projects over here or to `put`: a read or a reply
+   * that comes late must not bring back what the owner has answered since (B60).
+   */
   const adopt = useCallback((read: Project[]) => {
     latest.current = freshest(read, latest.current);
     setProjects((old) => freshest(read, old));
+  }, []);
+  /** The same for projects a write left. */
+  const put = useCallback((...saved: Project[]) => {
+    const byId = new Map(saved.map((p) => [p.id, p]));
+    const rows = (had: Project[]) =>
+      freshest(
+        had.map((p) => byId.get(p.id) ?? p),
+        had,
+      );
+    latest.current = rows(latest.current);
+    setProjects((old) => old && rows(old));
   }, []);
   const [config, setConfig] = useState(defaults);
   const prefs = useMemo(() => withLabels(config, projects ?? []), [config, projects]);
@@ -208,11 +223,6 @@ function App() {
   const visible = visibleRows.map((r) => r.project);
   const shown = visible.slice(0, limit);
   useEffect(() => setShown(shown), [shown.map((p) => p.id).join(","), projects]);
-  const replace = (saved: Project[]) =>
-    setProjects((old) => {
-      const byId = new Map(saved.map((p) => [p.id, p]));
-      return old?.map((p) => byId.get(p.id) ?? p);
-    });
   // Board moves save one project with the revision shown, then offer the editor's folder move.
   async function moveStatus(p: Project, status: string) {
     const planned = changeFor(p, { field: "status", value: status }, crypto.randomUUID());
@@ -221,7 +231,7 @@ function App() {
     try {
       const response = await submit(planned.change);
       if (response.ok) {
-        replace([response.project]);
+        put(response.project);
         setMoved({ text: `Moved ${p.title} to ${name}.` });
         if (!demo && response.project.locations.length) suggest(response.project);
       } else if (response.reason === "conflict")
@@ -238,7 +248,7 @@ function App() {
   async function bulk(patch: Patch) {
     const chosen = (projects ?? []).filter((p) => selected.has(p.id));
     const outcomes = await runBulk(chosen, patch, submit);
-    replace(outcomes.flatMap((o) => o.project ?? []));
+    put(...outcomes.flatMap((o) => o.project ?? []));
     return outcomes;
   }
   const actions: CardActions = {
@@ -287,15 +297,7 @@ function App() {
   const answers = useAnswers({
     project: (id) => latest.current.find((p) => p.id === id),
     reload: async () => adopt(await load()),
-    saved: (p) => {
-      const put = (rows: Project[]) =>
-        freshest(
-          rows.map((had) => (had.id === p.id ? p : had)),
-          rows,
-        );
-      latest.current = put(latest.current);
-      setProjects((old) => old && put(old));
-    },
+    saved: put,
     open: (projectId, target) => {
       const p = latest.current.find((item) => item.id === projectId);
       if (!p) return;
@@ -661,9 +663,7 @@ function App() {
               promotion={entries?.find((e) => e.projectId === current.id)}
               showPlanning={showPlanning}
               project={current}
-              update={(p) =>
-                setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)))
-              }
+              update={put}
               edit={() => setEditing("current")}
             />
           ) : (
@@ -675,7 +675,7 @@ function App() {
         ) : page.kind === "issues" ? (
           <Issues
             projects={projects}
-            refresh={setProjects}
+            refresh={adopt}
             open={openProject}
             agentWork={agentWork}
             showAgentWork={showAgentWork}
@@ -732,7 +732,7 @@ function App() {
             control={
               <ControlRoom
                 projects={projects}
-                refresh={setProjects}
+                refresh={adopt}
                 access={activity.state}
                 update={activity.update}
                 pending={inbox.pending}
@@ -770,7 +770,7 @@ function App() {
           }}
           projects={projects}
           saved={(p, updated) => {
-            setProjects(updated);
+            adopt(updated);
             reset();
             setConfig(p);
           }}
@@ -803,7 +803,7 @@ function App() {
             const latest = await load();
             const p = latest.find((item) => item.id === id);
             if (!p) throw Error();
-            setProjects(latest);
+            adopt(latest);
             showPlanning(undefined);
             reset();
             open(p);
@@ -818,15 +818,11 @@ function App() {
             open(p);
           }}
           close={() => showQueue(false)}
-          refresh={setProjects}
+          refresh={adopt}
         />
       )}
       {suggestMove && (
-        <MoveDialog
-          project={suggestMove}
-          close={() => suggest(undefined)}
-          update={(p) => setProjects((old) => old?.map((item) => (item.id === p.id ? p : item)))}
-        />
+        <MoveDialog project={suggestMove} close={() => suggest(undefined)} update={put} />
       )}
       {editing && (
         <Editor
@@ -846,7 +842,9 @@ function App() {
             setFromSession(undefined);
             const before = editing === "current" ? current : undefined;
             if (!demo && before && before.status !== p.status && p.locations.length) suggest(p);
-            setProjects((old) => [p, ...(old ?? []).filter((item) => item.id !== p.id)]);
+            setProjects((old) =>
+              freshest([p, ...(old ?? []).filter((item) => item.id !== p.id)], old),
+            );
             reset();
             setEditing(false);
           }}

@@ -1,7 +1,8 @@
 import type { Project } from "../contracts";
 import type { Concern, Raise, RequestKind, Resolution } from "../contracts/requests";
-import { requestLimits } from "../contracts/requests";
+import { requestLimits, unseen } from "../contracts/requests";
 import type { Item } from "../contracts/work";
+import { clip } from "./index";
 import { agentTasks, ownerOf, perProject } from "./tiers";
 
 /**
@@ -95,6 +96,28 @@ export const isCheck = (r: Request) => r.kind !== "decide";
 /** A request as rows name it: its ID, its kind and who it waits on, the owner or an agent. */
 export function requestRef(r: Request) {
   return { id: r.id, kind: r.kind, for: r.for?.name ?? "owner" };
+}
+
+const hidden = new RegExp(unseen.source, "gu");
+/** Whether text looks empty: only spaces and characters that draw nothing, whatever it holds. */
+export function drawsNothing(text: string) {
+  return !text.replace(hidden, "").trim();
+}
+/** An option as the owner reads it: its title, or its place when the title draws nothing (B60). */
+export function optionTitle(options: readonly { title: string }[], i: number) {
+  const title = options[i]?.title;
+  return title !== undefined && drawsNothing(title) ? `Option ${i + 1}` : title;
+}
+/**
+ * An agent's or an item's text inside Hub's own sentence: on one line, cut
+ * short, and in quotation marks that nothing in it can close (B60).
+ */
+export function quoted(text: string, max = 120) {
+  const line = text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\u201c\u201d]/g, '"');
+  return `\u201c${line.length > max ? `${clip(line, max).trimEnd()}\u2026` : line}\u201d`;
 }
 
 /** The grant in a claim holder, `<grant>/<session>`, or the whole holder (ADR 0043). */
@@ -196,6 +219,13 @@ function aloneOn(p: Project, id: string) {
   return names;
 }
 
+/** Whether an item has only ever been To do: nobody claimed it, or started it by hand. */
+function untouched(p: Project, id: string) {
+  return p.history.every(
+    ({ work: w }) => !w || !("item" in w) || w.item.id !== id || w.item.stage === "To do",
+  );
+}
+
 /**
  * The review that delivered what is in Review now: the latest request a
  * `review` raised on the item since it last moved into Review. None when it
@@ -289,8 +319,8 @@ function concernsWhy({ review, tasks }: Reported) {
  * Decision 2 of B60 (ADR 0044, "B60 notes"): may an agent close the owner's
  * work before the owner has checked it? On its own judgment, yes, unless the
  * owner marked the item to check it themselves, the agent did the work or was
- * alone on it, or the latest review of it or of an agent task under it reported
- * a concern. The owner's mark is the only hard
+ * alone on it, nobody has worked on it at all, or the latest review of it or of
+ * an agent task under it reported a concern. The owner's mark is the only hard
  * guarantee: concerns are the agent's own report. Covers every agent write
  * that takes the owner's work to Done, whatever its stage. A close it allows
  * is recorded as not checked by the owner.
@@ -312,6 +342,11 @@ export function agentMayClose(
     return {
       ok: false,
       why: `Work can't be closed by the agent that ${alone} it until another agent has worked on it.`,
+    };
+  if (untouched(p, item.id))
+    return {
+      ok: false,
+      why: "Nobody has worked on this yet, so an agent can't close it. Claim it and send it to review, or dismiss it.",
     };
   if (concernsOf(p, item.id).length) return { ok: false, why: concernsWhy(reportedOn(p, item.id)) };
   return { ok: true };
@@ -383,10 +418,10 @@ export function decisionBody(
   if (!d) throw Error("Not a Decide");
   const asker = r.by.agent ? `${plain(r.by.agent)} (agent)` : "The owner";
   const picked = choice === undefined ? undefined : d.options[choice];
-  const recommended = d.recommend === undefined ? undefined : d.options[d.recommend];
+  const recommended = d.recommend === undefined ? undefined : optionTitle(d.options, d.recommend);
   const parts = ["Question", quote(d.question)];
   if (picked) {
-    parts.push("", "Decision", quote(picked.title));
+    parts.push("", "Decision", quote(optionTitle(d.options, choice ?? 0) ?? ""));
     if (picked.for) parts.push("", "For", quote(picked.for));
     if (picked.against) parts.push("", "Against", quote(picked.against));
     if (picked.effort) parts.push("", "Effort", quote(picked.effort));
@@ -395,7 +430,7 @@ export function decisionBody(
   parts.push(
     "",
     recommended
-      ? `Recommended by ${asker}\n${quote(recommended.title)}`
+      ? `Recommended by ${asker}\n${quote(recommended)}`
       : `${asker} recommended no option.`,
     "",
     "If unanswered",

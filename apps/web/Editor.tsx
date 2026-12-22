@@ -6,7 +6,7 @@ import { submit } from "./catalog";
 import { Labels } from "./Labels";
 import { Config, Options } from "./Settings";
 export function Editor({
-  project: p,
+  project: current,
   title: suggested,
   close,
   saved,
@@ -18,6 +18,9 @@ export function Editor({
   saved: (item: Project) => void;
 }) {
   const prefs = useContext(Config);
+  // The project as it was when the editor opened. It sends back every field, so a
+  // change since, by one of the owner's own answers too, must refuse the save (B60).
+  const [p] = useState(current);
   const [categories, setCategories] = useState(
     p?.categories.map((id) => display(prefs.categories, id)).join(", ") ?? "",
   );

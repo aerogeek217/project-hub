@@ -358,6 +358,12 @@ test("landed lists top-level work closed this week, by you or an agent, then and
   const ids = Array.from({ length: 10 }, (_, i) =>
     b.add({ title: `Issue ${i}` }, { min: -12_000 }),
   );
+  // An agent can't close the owner's work before anybody has worked on it (B60).
+  b.run(
+    { type: "claim", id: ids[0] as string, worker: agent("Builder") },
+    { client: "g1", by: "Builder", min: -90 },
+  );
+  b.run({ type: "release", id: ids[0] as string }, { client: "g1", by: "Builder", min: -80 });
   // Nine closed this week, the newest by an agent with a session; one closed eight days ago.
   ids.slice(0, 9).forEach((id, i) => {
     const opts = i === 0 ? { by: "Closer", client: "g/abcdef123" } : {};

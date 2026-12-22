@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { repoName } from "./discovery";
-import { agentNamed } from "./requests";
+import { agentNamed, unseen } from "./requests";
 
 /**
  * Pull request evidence (H41, D03; ADR 0044, B67). When the owner opens a check
@@ -59,11 +59,9 @@ const count = z.int().nonnegative();
 /** Milliseconds since 1970, by this computer's clock unless it says otherwise. */
 const time = z.int().nonnegative();
 /**
- * What text from GitHub may not hold: controls and line breaks, format and tag
- * characters, half of a surrogate pair, and every character that draws nothing.
+ * GitHub's text, already made plain: one line, and nothing `unseen` in it, which
+ * takes in line breaks and every character that draws nothing.
  */
-export const unseen = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
-/** GitHub's text, already made plain: one line, nothing hidden in it. */
 const plain = (max: number) =>
   z
     .string()

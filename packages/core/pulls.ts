@@ -9,8 +9,8 @@ import {
   pullNumber,
   type SavedPull,
   type SavedPulls,
-  unseen,
 } from "../contracts/pulls";
+import { unseen } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { cached } from "./discovery";
 import { clip } from "./index";

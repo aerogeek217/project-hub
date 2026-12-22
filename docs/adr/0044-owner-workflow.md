@@ -1,6 +1,6 @@
 # 0044 · Owner workflow: requirements, two tiers and review settings
 
-Proposed. B58 implements the simpler interface on today's data and B59 the two tiers; the rest is not implemented. Covers H33–H43, with W01, W02, W04, H01, H17, H18, H26, H27, H31 and D03. Tracked as B56–B69. The screens are agreed and described in UX_SPEC under "Owner workflow screens". Builds on ADRs 0027, 0032, 0033 and 0037, and on the owner decisions in ADR 0043.
+Partly implemented. B58 builds the simpler interface on today's data, B59 the two tiers, B60 typed requests and B66 docs from linked folders. B61 and B67 have groundwork that nothing uses yet. The rest is proposed. Covers H33–H43, with W01, W02, W04, H01, H17, H18, H26, H27, H31 and D03. Tracked as B56–B69. The screens are agreed and described in UX_SPEC under "Owner workflow screens". Builds on ADRs 0027, 0032, 0033 and 0037, and on the owner decisions in ADR 0043.
 
 Agents now do most of the implementation, so work is cheap and the owner's attention is what runs out. The owner moves in and out of development over weeks and between agents, and wants to see where things stand without reading the details. Hub treats every item alike:
 
@@ -301,5 +301,18 @@ On the item:
 - **Enter on a question or a check** in Requests goes to its pane, not to the item in All work.
 - **Copying** a build address, a note or a branch name uses the older browser command. The desktop denies every page the clipboard permission, so the newer one is refused there.
 - **The demo** has a sample question and a sample check, written by the same rules, since it has no agents.
+
+Fixes after the review of step 4:
+
+- **A form keeps the revision it opened on.** The outbox updates a project while a form is open, so the item, project and document forms used to send their old fields at the new revision, which undid the answer. They now send the revision they opened on and are refused with the usual words, with the typing kept. Forms that only add something still use the newest revision, since they undo nothing. The document form also keeps its document, because an answer's own document goes on top of the list.
+- **Try again sends only what the owner still wants.** Any change to a refused answer in its pane, a choice, a note or a ticked bug, takes Try again away. A refused line names its item and the answer it holds.
+- **An agent's unchecked close** is told as one wherever a request that ended is explained, and an agent's review says whether it approved the work or sent it back, also when a newer check follows.
+- **Bugs from earlier checks** are known by the check that found them, not by where they sit now. Those a Pass can't close, on hold, blocked or moved, are named with the reason, and past ten the rest are counted.
+- **A Pass drops the bugs that were closed while it waited** and says so when it is saved. If the work or a bug no longer allows the Pass, there is no Try again, only Open.
+- **Long text.** An agent's text is cut by lines as well as characters. A follow-up too long for a title is said, not cut.
+- **Text inside Hub's sentences** stands in quotation marks that it can't end: a question, a hold's reason, a path, a title without a key. A title that draws nothing reads as Option 2. The characters that draw nothing are listed once, in the request contract, and the pull request reader uses the same list.
+- **A late read** can't bring back an answered request: every page hands its projects over through one check that keeps the newer copy.
+- **Keyboard and screen reader.** A key still held down can't undo the answer it gave, Enter on a bug's box doesn't pass the work, focus has somewhere to go after Try again, and the bar is announced from its first line.
+- **Nobody has worked on it.** An agent could edit the owner's work straight from To do to Done, while going through Doing was refused. `agentMayClose` now refuses both. Work counts as started once it has left To do, by a claim or by hand.
 
 Rollback: step 4 changes no schema. The build of step 3, which like this one was only on the branch, reads the same catalog, and shows a check as a review and a question's hold as an ordinary one.

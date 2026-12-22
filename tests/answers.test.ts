@@ -5,6 +5,7 @@ import { inert } from "../packages/contracts/requests";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import {
   type AnswerInput,
+  answerAbout,
   answerAction,
   answerWords,
   bugTitle,
@@ -351,7 +352,7 @@ test("a superseded, closed or returned check is not answered, and says why (B60)
     [
       "Closed by an agent",
       (id) => d.act({ type: "close", id }, coordinator),
-      "Coordinator closed SY-2 first, so your answer wasn't saved.",
+      "Closed by Coordinator, not checked by you, so your answer wasn't saved.",
     ],
     [
       "Sent back",
@@ -458,7 +459,37 @@ test("a request that left the list while the owner was on it says what became of
   expect(said(third)).toEqual({ text: "SY-1 was already checked." });
   const fourth = d.deliver(id);
   d.act({ type: "close", id }, coordinator);
-  expect(said(fourth)).toEqual({ text: "Coordinator closed SY-1." });
+  // An agent's close is never told as a check, by either of the two ways to close it (B60).
+  expect(said(fourth)).toEqual({ text: "Closed by Coordinator, not checked by you." });
+  d.act({ type: "edit", id, fields: { kind: "Issue", title: "Label the row", worker } });
+  const fifth = d.deliver(id);
+  d.act({ type: "close", id, request: fifth }, coordinator);
+  expect(said(fifth)).toEqual({ text: "Closed by Coordinator, not checked by you." });
+  // The owner's own close is one.
+  d.act({ type: "edit", id, fields: { kind: "Issue", title: "Label the row", worker } });
+  const sixth = d.deliver(id);
+  d.act({ type: "close", id });
+  expect(said(sixth)).toEqual({ text: "You closed SY-1." });
+});
+
+test("an agent's review that ended says how, also when a check of yours follows (B60)", () => {
+  const d = new Desk();
+  const reviewer = { kind: "Agent", name: "Coordinator" };
+  const id = d.issue("Label the row", { reviewer });
+  const said = (request: string) => wentWords(d.p, d.request(request));
+  const first = d.deliver(id);
+  d.act({ type: "return", id, request: first, note: "Too small" }, coordinator);
+  expect(said(first)).toEqual({ text: "Coordinator sent SY-1 back." });
+  const second = d.deliver(id);
+  const check = d.act({ type: "answer", id, request: second, outcome: "approved" }, coordinator);
+  expect(said(second)).toEqual({ text: "Coordinator approved SY-1.", next: check });
+  expect(said(first)).toEqual({ text: "Coordinator sent SY-1 back.", next: check });
+  // Closed by the reviewer's own approval, it was never checked by the owner.
+  const small = d.issue("Wire the jack", { reviewer });
+  const own = d.deliver(small);
+  d.act({ type: "close", id: small, request: own }, coordinator);
+  expect(d.request(own).resolution?.outcome).toBe("approved");
+  expect(said(own)).toEqual({ text: "Closed by Coordinator, not checked by you." });
 });
 
 test("a note for a check that ended is carried into the new one (B60)", () => {
@@ -532,6 +563,12 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
     retry: true,
   });
   d.act({ type: "unhold", id });
+  d.look();
+  expect(d.words(check)).toEqual({
+    text: "The hold is lifted, and your answer is still here.",
+    open: { request: check, label: "Open" },
+    retry: true,
+  });
   d.outbox.retry(check);
   await settle();
   expect([d.verdicts(check), d.state(check)]).toEqual([1, "saved"]);
@@ -559,6 +596,152 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
     open: { request: colour, label: "Open the question" },
     retry: true,
   });
+});
+
+test("a refused answer names itself, and is not sent again once the owner changed it (B60)", async () => {
+  const d = new Desk();
+  const item = d.issue("Map the encoder");
+  const first = d.ask(item, "What first?");
+  const second = d.ask(item, "How many detents?", []);
+  d.look();
+  const lost: WorkResult = { ok: false, reason: "limited" };
+  const about = (request: string) => {
+    const e = d.outbox.of(request);
+    return e && answerAbout(e, d.seen);
+  };
+  d.next = [lost, lost, lost];
+  d.choose(first);
+  d.answer(second, answerAction(d.request(second), { why: `24, ${"or so ".repeat(30)}` }, uuid()));
+  await d.outbox.flush();
+  // Two lines with the same reason still say which answer each holds.
+  expect(about(first)).toEqual({ key: "SY-1", said: "“Volume” to “What first?”" });
+  expect(about(second)?.said).toMatch(/^“24, or so .*…” to “How many detents\?”$/);
+  expect(about(second)?.said.length).toBeLessThan(120);
+  expect([d.words(first)?.retry, d.words(second)?.retry]).toEqual([true, true]);
+
+  // Once the owner chose something else, the old answer can't be sent any more.
+  const [sent, changes] = [d.sent.length, d.changes];
+  d.outbox.edited(first);
+  d.outbox.edited(first);
+  expect(d.changes).toBe(changes + 1);
+  expect(d.words(first)).toEqual({
+    text: "Too many requests are open in this project. Nothing was saved. You've changed it since, so answer again.",
+    open: { request: first, label: "Open" },
+    retry: false,
+  });
+  d.outbox.retry(first);
+  await settle();
+  expect([d.sent.length - sent, d.state(first), d.words(second)?.retry]).toEqual([
+    0,
+    "refused",
+    true,
+  ]);
+  // The new answer takes its place, with a Try again of its own.
+  d.choose(first, 0);
+  expect(d.outbox.list().map((e) => e.request)).toEqual([second, first]);
+  await d.outbox.flush();
+  expect([about(first)?.said, d.words(first)?.retry]).toEqual([
+    "“Timeline” to “What first?”",
+    true,
+  ]);
+  d.outbox.retry(first);
+  await settle();
+  expect(d.request(first).resolution).toMatchObject({ outcome: "answered", choice: 0 });
+  // Changing an answer that waits, or that is saved, is nothing to the outbox.
+  d.outbox.edited(first);
+  expect(d.state(first)).toBe("saved");
+
+  // The other answers name themselves too, and a Pass says what it adds.
+  const check = d.deliver(item);
+  const other = d.ask(item, "Which “knob”?");
+  d.look();
+  const said = (action: AnswerInput) => {
+    d.answer(action.type === "answer" ? other : check, action);
+    const e = d.outbox.list().at(-1);
+    if (e) d.outbox.undo(e.request);
+    return e && answerAbout(e, d.seen).said;
+  };
+  const up = { id: uuid(), title: "Bigger font" };
+  // The agent's own quotation marks can't end the quote.
+  expect(said(dismissAction(d.request(other)))).toBe('Dismiss “Which "knob"?”');
+  expect(said(passAction(d.request(check), [], []))).toBe("Pass");
+  expect(said(passAction(d.request(check), [up], []))).toBe("Pass with 1 follow-up");
+  expect(said(failAction(d.request(check), "Upside down", { ...up, id: uuid() }))).toBe("Fail");
+});
+
+test("a bug closed while a Pass waits is left out, and the saved line says so (B60)", async () => {
+  const d = new Desk();
+  const id = d.issue("Label the row");
+  const bugs = ["Upside down", "Too small", "Too dark"].map((title) => {
+    d.look();
+    d.act(failAction(d.request(d.deliver(id)), title, { id: uuid(), title }));
+    return [...workspace(d.p).items.values()].at(-1)?.id as string;
+  }) as [string, string, string];
+  const close = (bug: string) => {
+    d.act({ type: "claim", id: bug, worker }, builder);
+    d.act({ type: "review", id: bug, note: "Fixed", release: true }, builder);
+  };
+  const pass = (request: string, closes: string[]) => {
+    d.look();
+    return d.answer(request, passAction(d.request(request), [], closes));
+  };
+  const check = d.deliver(id);
+  pass(check, bugs);
+  // While it waits an agent fixes one, whose own review closes it.
+  close(bugs[0]);
+  expect(workspace(d.p).items.get(bugs[0])?.stage).toBe("Done");
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.words(check)).toEqual({
+    text: "SY-1 passed and closed. 2 bugs closed. 1 was already closed.",
+    retry: false,
+  });
+  expect(d.request(check).resolution?.closes).toEqual(bugs.slice(1));
+  // One write, sent again under one ID.
+  expect(new Set(d.sent.map((s) => s.id)).size).toBe(1);
+
+  // Every bug closed meanwhile leaves a plain Pass.
+  d.act({
+    type: "edit",
+    id,
+    fields: { kind: "Issue", title: "Label the row", stage: "Doing", worker },
+  });
+  const bug = { id: uuid(), title: "Too bright" };
+  d.act(failAction(d.request(d.deliver(id)), "Too bright", bug));
+  const again = d.deliver(id);
+  pass(again, [bug.id]);
+  close(bug.id);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.words(again)?.text).toBe("SY-1 passed and closed. 1 bug was already closed.");
+
+  // A bug put on hold, or moved elsewhere, needs a new answer: sending this one again can't work.
+  d.act({
+    type: "edit",
+    id,
+    fields: { kind: "Issue", title: "Label the row", stage: "Doing", worker },
+  });
+  const [held, moved] = [uuid(), uuid()];
+  d.act(failAction(d.request(d.deliver(id)), "Loose", { id: held, title: "Loose" }));
+  d.act(failAction(d.request(d.deliver(id)), "Bent", { id: moved, title: "Bent" }));
+  const third = d.deliver(id);
+  pass(third, [held, moved]);
+  d.act({ type: "hold", id: held, reason: "Later" });
+  await vi.advanceTimersByTimeAsync(undoMs);
+  const open = { request: third, label: "Open" };
+  expect(d.words(third)).toEqual({
+    text: "A bug to close with it is on hold. Nothing was saved. Open it and answer again.",
+    open,
+    retry: false,
+  });
+  pass(third, [moved]);
+  const other = d.issue("Wire the jack");
+  d.act({ type: "edit", id: moved, fields: { kind: "Subtask", title: "Bent", parent: other } });
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.words(third)).toEqual({
+    text: "Hub wouldn't accept this answer. Nothing was saved. Open it and answer again.",
+    open,
+    retry: false,
+  });
+  expect(d.verdicts(third)).toBe(0);
 });
 
 test("flush sends what is waiting (B60)", async () => {
@@ -735,6 +918,8 @@ test("the owner's text loses hidden characters and keeps its line breaks (B60)",
   expect(bugTitle("\n\n  The  label\tis wrong \nmore")).toBe("The label is wrong");
   expect(bugTitle("\u{1F469}".repeat(100))).toBe("\u{1F469}".repeat(80));
   expect(bugTitle(`${"x".repeat(159)}\u{1F469}`)).toBe("x".repeat(159));
+  // A follow-up too long for a title is kept whole, so the pane can say so instead of cutting it.
+  expect(followUpLines(`One\n${"x".repeat(161)}`)).toEqual(["One", "x".repeat(161)]);
   expect(followUpLines("- One\n\n \u2022 Two\n3 knobs\n\u200b\n")).toEqual([
     "One",
     "Two",

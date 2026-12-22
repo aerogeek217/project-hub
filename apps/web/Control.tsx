@@ -19,6 +19,7 @@ import { holdText, returnedWords } from "../../packages/core/focus";
 import type { SessionHold } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
+import { quoted } from "../../packages/core/requests";
 import { rollupOf, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { submitWork } from "./catalog";
 import { Help } from "./Help";
@@ -143,7 +144,7 @@ export function ControlRoom({
     await work(
       row.project,
       dispatchAction(row.item, agent),
-      `Dispatched ${row.key ?? row.item.title} to ${agent}. It appears in that agent's queue.`,
+      `Dispatched ${row.key ?? quoted(row.item.title)} to ${agent}. It appears in that agent's queue.`,
     );
   }
   /**

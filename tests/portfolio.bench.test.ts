@@ -190,5 +190,6 @@ test("10,000 projects with work: Now's lists per tick (B58)", () => {
   expect(landed(rows, now).total).toBe(1000);
   expect(factsReloadMs).toBeLessThan(factsColdMs);
   expect(moves).toHaveLength(400);
-  expect(needs.filter((r) => r.kind === "review")).toHaveLength(200);
+  // An agent's review opens a check for the owner (B60).
+  expect(needs.filter((r) => r.kind === "verify")).toHaveLength(200);
 }, 120000);

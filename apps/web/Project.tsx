@@ -662,7 +662,10 @@ function WorkDetail({
         <p className="work-request" key={r.id}>
           {r.kind === "decide" ? (
             <>
-              {r.by.agent ?? "An agent"} asks: <q>{r.raise.decide?.question}</q>{" "}
+              <bdi>{r.by.agent ?? "An agent"}</bdi> asks:{" "}
+              <q>
+                <bdi>{r.raise.decide?.question}</bdi>
+              </q>{" "}
             </>
           ) : (
             `${sentBy(project, r) ?? "An agent"} sent this for you to check. `

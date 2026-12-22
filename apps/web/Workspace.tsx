@@ -9,7 +9,7 @@ import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
 import { agentTasks } from "../../packages/core/tiers";
 import { blockedBy, reservedBy, scopeRequired, sharing, workspace } from "../../packages/core/work";
-import { load, submitWork } from "./catalog";
+import { load, openedAt, submitWork } from "./catalog";
 import { useSessionViews } from "./Harness";
 import { HoldMark } from "./Hold";
 import { Inspector } from "./Inspector";
@@ -102,9 +102,9 @@ export function Workspace({
     setError("");
     setMode(undefined);
   }
-  async function send(action: WorkInput) {
+  async function send(action: WorkInput, opened?: number) {
     setBusy(true);
-    const result = await submitWork(project, action);
+    const result = await submitWork(openedAt(project, opened), action);
     setBusy(false);
     if (!result.ok) {
       // A hold or a reservation names the item in the way (B70, B72).
@@ -220,6 +220,7 @@ export function Workspace({
         ) : mode ? (
           <WorkForm
             item={mode === "edit" ? current : undefined}
+            revision={project.revision}
             items={list}
             send={send}
             cancel={() => {

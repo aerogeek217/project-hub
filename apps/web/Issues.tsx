@@ -9,7 +9,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
 import { blockedBy, localDay, workspace } from "../../packages/core/work";
-import { load, submitWork } from "./catalog";
+import { load, openedAt, submitWork } from "./catalog";
 import { HoldMark } from "./Hold";
 import { Inspector } from "./Inspector";
 import { Config, Mark, Options } from "./Settings";
@@ -147,11 +147,11 @@ export function Issues({
           return (a.i.due ?? "9999-99-99").localeCompare(b.i.due ?? "9999-99-99");
       }
     });
-  async function send(action: WorkInput) {
+  async function send(action: WorkInput, opened?: number) {
     if (!p) return false;
     wait(true);
     try {
-      const result = await submitWork(p, action);
+      const result = await submitWork(openedAt(p, opened), action);
       if (!result.ok) {
         // As on a project's own page: a question, a hold or a reservation names itself.
         const named =
@@ -225,6 +225,7 @@ export function Issues({
                 <WorkForm
                   key={p.id}
                   item={item}
+                  revision={p.revision}
                   items={[...items.values()]}
                   send={send}
                   cancel={() => {

@@ -3,7 +3,7 @@ import { type WorkInput, workCommand } from "../contracts/work";
 import { sentBy } from "./checks";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
-import { openOn, type Request, requests } from "./requests";
+import { openOn, optionTitle, quoted, type Request, requests, uncheckedWords } from "./requests";
 import { workspace } from "./work";
 
 /**
@@ -47,13 +47,17 @@ const hidden = /(?![\t\n])\p{Cc}|\p{Cf}|[\u{E0000}-\u{E007F}]/gu;
 export function cleaned(text: string) {
   return text.replace(/\r\n?/g, "\n").replace(hidden, "").trim();
 }
-const titleMax = 160;
-const oneLine = (text: string) => clip(cleaned(text).replace(/\s+/g, " "), titleMax).trim();
+/** The longest title of an item. */
+export const titleMax = 160;
+const oneLine = (text: string) => cleaned(text).replace(/\s+/g, " ").trim();
 /** A bug's title from what went wrong: its first line that says something. */
 export function bugTitle(note: string) {
-  return oneLine(cleaned(note).split("\n", 1)[0] ?? "");
+  return clip(oneLine(cleaned(note).split("\n", 1)[0] ?? ""), titleMax).trim();
 }
-/** Follow-up titles, one per line. A pasted list loses its bullets. */
+/**
+ * Follow-up titles, one per line. A pasted list loses its bullets. One longer
+ * than `titleMax` is not cut, so the pane can say so instead of losing the end.
+ */
 export function followUpLines(text: string) {
   return cleaned(text)
     .split("\n")
@@ -128,6 +132,10 @@ export type Entry = {
   readonly action: AnswerInput;
   readonly state: "waiting" | "sending" | "saved" | "refused";
   readonly refusal?: Refusal;
+  /** Bugs the Pass was to close that someone else closed first, so it left them out. */
+  readonly already?: readonly string[];
+  /** The owner changed the refused answer since, so this one is not sent again. */
+  readonly edited?: true;
 };
 
 /**
@@ -149,6 +157,21 @@ function standing(p: Project | undefined, e: Entry): "open" | "mine" | "ended" |
         ? s.bug === a.bug?.id
         : (s.followUps ?? []).join() === (a.followUps ?? []).map((f) => f.id).join();
   return same ? "mine" : "ended";
+}
+
+/**
+ * A Pass without the bugs that are already Done, since naming one would have all
+ * of it refused, though what the owner asked for is so. Any other answer as it is.
+ */
+function lighter(e: Entry, p: Project): Entry {
+  if (e.action.type !== "close" || !e.action.closes) return e;
+  const { closes, ...pass } = e.action;
+  const { items } = workspace(p);
+  const done = closes.filter((bug) => items.get(bug)?.stage === "Done");
+  if (!done.length) return e;
+  const left = closes.filter((bug) => !done.includes(bug));
+  const action = { ...pass, ...(left.length ? { closes: left } : {}) };
+  return { ...e, action, already: [...(e.already ?? []), ...done] };
 }
 
 /** What the window does for the outbox. */
@@ -246,7 +269,17 @@ export class Outbox {
   /** Send a refused answer again, as the same write and without another wait. */
   retry(request: string) {
     const e = this.of(request);
-    if (e?.state === "refused") this.dispatch(e.id);
+    if (e?.state === "refused" && !e.edited) this.dispatch(e.id);
+  }
+  /**
+   * The owner changed what they chose or typed for a request. A refused answer
+   * is then the old one, which must not go out in place of what the pane shows.
+   */
+  edited(request: string) {
+    const had = this.of(request);
+    if (had?.state !== "refused" || had.edited) return;
+    this.entries = this.entries.map((e) => (e === had ? { ...e, edited: true } : e));
+    this.effects.changed();
   }
   /** Forget a line the owner has read. An answer that is not settled stays. */
   drop(request: string) {
@@ -295,8 +328,9 @@ export class Outbox {
     this.tail = this.tail.then(() => this.run(id));
   }
   private async run(id: string) {
-    const entry = this.entries.find((e) => e.id === id);
-    if (!entry) return;
+    const found = this.entries.find((e) => e.id === id);
+    if (!found) return;
+    let entry = found;
     /** Settles an answer whose request is not open any more. False while it is. */
     const settled = () => {
       const now = standing(this.effects.project(entry.projectId), entry);
@@ -308,6 +342,8 @@ export class Outbox {
     for (let left = tries; left > 0; left--) {
       const p = this.effects.project(entry.projectId);
       if (settled() || !p) return;
+      entry = lighter(entry, p);
+      this.entries = this.entries.map((e) => (e.id === id ? entry : e));
       let result: WorkResult;
       try {
         result = await this.effects.send(p, entry.action, id);
@@ -344,6 +380,11 @@ export class Outbox {
 /** Where an answer's line leads: a decision in Docs, an item, or a request to answer. */
 export type Target = { label: string } & ({ doc: string } | { item: string } | { request: string });
 export type Words = { text: string; open?: Target; retry: boolean };
+/** An item inside a sentence: its key, or its title in quotation marks. */
+function nameOf(p: Project, id: string) {
+  const item = workspace(p).items.get(id);
+  return itemKeys(p).get(id) ?? (item ? quoted(item.title, 60) : "This item");
+}
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -353,17 +394,14 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function answerWords(e: Entry, p: Project | undefined): Words {
   const items = p ? workspace(p).items : undefined;
   const keys = p ? itemKeys(p) : undefined;
-  const key = keys?.get(e.on) ?? items?.get(e.on)?.title ?? "This item";
+  const key = p ? nameOf(p, e.on) : "This item";
   const r = p && requests(p).get(e.request);
   const a = e.action;
   if (e.state === "sending") return { text: "Saving your answer…", retry: false };
   if (e.state === "waiting") {
-    const chosen =
-      a.type === "answer" && a.choice !== undefined
-        ? r?.raise.decide?.options[a.choice]?.title
-        : undefined;
+    const chosen = chosenBy(a, r);
     const said = {
-      answered: chosen ? `Answered “${chosen}”.` : "Answered.",
+      answered: chosen ? `Answered ${quoted(chosen)}.` : "Answered.",
       dismissed: "Question dismissed.",
       passed: `${key} passed.`,
       failed: `${key} failed.`,
@@ -392,19 +430,38 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
         retry: false,
       };
     }
-    const [ups, bugs] = [followUpsOf(a), a.closes?.length ?? 0];
+    const [ups, bugs, already] = [followUpsOf(a), a.closes?.length ?? 0, e.already?.length ?? 0];
+    const others = bugs ? `${already}` : count(already, "bug", "bugs");
     return {
       text: [
         `${key} passed and closed.`,
         ...(ups ? [`${count(ups, "follow-up", "follow-ups")} added.`] : []),
         ...(bugs ? [`${count(bugs, "bug", "bugs")} closed.`] : []),
+        ...(already ? [`${others} ${already === 1 ? "was" : "were"} already closed.`] : []),
       ].join(" "),
       retry: false,
     };
   }
+  const { text, ...rest } = refusedWords(e, p, r, key);
+  // The pane shows another answer now, so this one is not offered again.
+  return e.edited && rest.retry
+    ? { ...rest, text: `${text} You've changed it since, so answer again.`, retry: false }
+    : { text, ...rest };
+}
+/** Why an answer was not saved, and what can be done about it. */
+function refusedWords(
+  e: Entry,
+  p: Project | undefined,
+  r: Request | undefined,
+  key: string,
+): Words {
   const reason = e.refusal?.reason;
   const why = e.refusal?.why;
-  const again = { open: { request: e.request, label: "Open" }, retry: true };
+  const open = { request: e.request, label: "Open" };
+  const again = { open, retry: true };
+  // A Pass that this work, or a bug to close with it, no longer allows won't work next time either.
+  const anew = { open, retry: false };
+  const stuck = e.action.type === "close" && (reason === "invalid" || reason === "blocked");
   if (reason === "ended" && p && r) return endedWords(e, p, r);
   if (reason === "ended" || reason === "gone")
     return {
@@ -412,7 +469,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
       retry: false,
     };
   if (reason === "held") {
-    const item = items?.get(e.on);
+    const item = p && workspace(p).items.get(e.on);
     if (item?.heldFor)
       return {
         text: `${key} waits for your decision, so it can't be passed. Answer the question first.`,
@@ -425,10 +482,14 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
         open: { item: e.on, label: "Open" },
         retry: true,
       };
-    return {
-      text: "A bug to close with it is on hold. Untick it, or lift its hold first.",
-      ...again,
-    };
+    const { action: a } = e;
+    const bugs = a.type === "close" ? (a.closes ?? []) : [];
+    if (p && bugs.some((id) => workspace(p).items.get(id)?.hold))
+      return {
+        text: "A bug to close with it is on hold. Nothing was saved. Open it and answer again.",
+        ...anew,
+      };
+    return { text: "The hold is lifted, and your answer is still here.", ...again };
   }
   if (reason === "conflict")
     return { text: `${key} keeps changing. Your answer is still here.`, ...again };
@@ -438,10 +499,34 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
       text: "Too many requests are open in this project. Nothing was saved.",
       ...again,
     };
-  return {
-    text: `Hub wouldn't accept this answer. Nothing was saved.${why ? ` ${why}` : ""}`,
-    ...again,
-  };
+  const said = `Hub wouldn't accept this answer. Nothing was saved.${why ? ` ${why}` : ""}`;
+  return stuck ? { text: `${said} Open it and answer again.`, ...anew } : { text: said, ...again };
+}
+
+/** The option an answer chose, as the owner read it. */
+const chosenBy = (a: AnswerInput, r: Request | undefined) =>
+  a.type === "answer" && a.choice !== undefined
+    ? optionTitle(r?.raise.decide?.options ?? [], a.choice)
+    : undefined;
+/**
+ * Which answer a refused line is about: its item, and what the owner answered.
+ * The line stays while they go on, so two of them have to tell apart. `key` is
+ * missing when the catalog no longer has the project.
+ */
+export function answerAbout(e: Entry, p: Project | undefined): { key?: string; said: string } {
+  const r = p && requests(p).get(e.request);
+  const a = e.action;
+  const asked = r?.raise.decide?.question;
+  const to = asked ? ` ${quoted(asked, 60)}` : "";
+  const answer = chosenBy(a, r) ?? (a.type === "answer" ? a.note : undefined);
+  const ups = followUpsOf(a);
+  const said = {
+    answered: `${quoted(answer ?? "", 40)}${to && ` to${to}`}`,
+    dismissed: `Dismiss${to}`,
+    passed: ups ? `Pass with ${count(ups, "follow-up", "follow-ups")}` : "Pass",
+    failed: "Fail",
+  }[e.given];
+  return { ...(p ? { key: nameOf(p, e.on) } : {}), said };
 }
 
 /**
@@ -450,7 +535,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
  */
 export function wentWords(p: Project, r: Request, first = false): { text: string; next?: string } {
   const item = workspace(p).items.get(r.on);
-  const key = itemKeys(p).get(r.on) ?? item?.title ?? "This item";
+  const key = nameOf(p, r.on);
   const s = r.resolution;
   if (!s)
     return {
@@ -458,16 +543,18 @@ export function wentWords(p: Project, r: Request, first = false): { text: string
         ? `${key} waits for your decision first. This check comes back after it.`
         : `${key} is on hold. This check comes back when the hold is lifted.`,
     };
-  if (r.kind === "decide") return { text: "This question was already settled." };
-  // Sent again, by a new review or after taking the work back, there is a new check to answer.
-  const next = openOn(p, r.on).find((one) => one.kind === "verify");
-  if (next && next.id !== r.id)
-    return {
-      text: `${sentBy(p, next) ?? "The agent"} sent ${key} for review again.`,
-      next: next.id,
-    };
-  if (s.outcome !== "ended") return { text: `${key} was already checked.` };
   const by = s.by.agent ?? "You";
+  // Sent again, by a new review or after taking the work back, there is a new check to answer.
+  const newer = openOn(p, r.on).find((one) => one.kind === "verify" && one.id !== r.id);
+  const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
+  // An agent's close is never told as a check, whichever request it settled.
+  if (s.unchecked) return { text: `${uncheckedWords(by)}.`, ...to };
+  if (r.kind === "decide") return { text: "This question was already settled." };
+  if (s.outcome === "changes") return { text: `${by} sent ${key} back.`, ...to };
+  if (s.outcome === "approved") return { text: `${by} approved ${key}.`, ...to };
+  if (newer)
+    return { text: `${sentBy(p, newer) ?? "The agent"} sent ${key} for review again.`, ...to };
+  if (s.outcome !== "ended") return { text: `${key} was already checked.` };
   const soon = first ? " first" : "";
   const text = {
     superseded: `${by} sent ${key} for review again.`,

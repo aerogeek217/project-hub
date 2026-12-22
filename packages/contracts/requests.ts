@@ -27,6 +27,13 @@ const hidden = /\r(?!\n)|(?![\t\n\r])\p{Cc}|\p{Cf}|[\u{E0000}-\u{E007F}]/u;
  * such as a review's note.
  */
 export const inert = (text: string) => !hidden.test(text);
+/**
+ * Every character that shows as nothing: controls and line breaks, format and
+ * tag characters, half of a surrogate pair, and the letters and marks that draw
+ * nothing. Request text may hold some of these, so Hub checks that a title drew
+ * something; text from GitHub may hold none (pulls.ts).
+ */
+export const unseen = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 /** Why text that breaks the rule is refused, in words an agent reads back. */
 export const hiddenText =
   "Text for the owner can't hold control, direction or other hidden characters.";

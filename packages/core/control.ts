@@ -4,7 +4,7 @@ import { awaitingDecision, counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
-import { deliveredNow, heldQuestion, mayReview, requestRef, requests } from "./requests";
+import { deliveredNow, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 
@@ -69,15 +69,17 @@ export function readyToDispatch(
  * The owner's words for a refused claim or start, naming the items involved:
  * the question that holds the work, its own or the work above an agent task,
  * the owner's hold above one, or the item whose reservation is in the way, as
- * the owner's own write sees it. Undefined for an item's own ordinary hold and
- * other reasons, which keep their usual message (B60, B70, B72).
+ * the owner's own write sees it. The question, a hold's reason, a path and a
+ * title stand in quotation marks, as they are not Hub's words. Undefined for an
+ * item's own ordinary hold and other reasons, which keep their usual message
+ * (B60, B70, B72).
  */
 export function refusalText(p: Project, id: string, reason: string, now = Date.now()) {
   const { items } = workspace(p);
   const item = items.get(id);
   if (!item) return undefined;
   const keys = itemKeys(p);
-  const name = (i: Item) => keys.get(i.id) ?? i.title;
+  const name = (i: Item) => keys.get(i.id) ?? quoted(i.title);
   if (reason === "held") {
     const held = item.hold
       ? item
@@ -86,18 +88,19 @@ export function refusalText(p: Project, id: string, reason: string, now = Date.n
     const question = heldQuestion(p, held);
     if (question !== undefined) {
       const which = held === item ? name(item) : `${name(held)}, above ${name(item)},`;
-      const end = /[.?!]$/.test(question) ? "" : ".";
-      return `${which} waits for your decision: ${question}${end} Answer it, or lift the hold.`;
+      const said = quoted(question);
+      const end = /[.?!]\u201d$/.test(said) ? "" : ".";
+      return `${which} waits for your decision: ${said}${end} Answer it, or lift the hold.`;
     }
     // The item's own hold keeps the usual words; its panel shows the reason.
     if (held === item) return undefined;
-    return `${name(held)}, above ${name(item)}, is on hold: ${held.hold}. Lift the hold first.`;
+    return `${name(held)}, above ${name(item)}, is on hold: ${quoted(held.hold)}. Lift the hold first.`;
   }
   if (reason === "reserved") {
     const [first] = reservedBy(item, items, sharing(p, now, true));
     const other = first && items.get(first.id);
     if (!first || !other) return undefined;
-    return `Another item in Doing or Review writes the same files: ${name(other)} (${other.stage}) holds ${first.resource}, which ${name(item)} writes. Finish ${name(other)}, move it back to To do or release its reservation first.`;
+    return `Another item in Doing or Review writes the same files: ${name(other)} (${other.stage}) holds ${quoted(first.resource)}, which ${name(item)} writes. Finish ${name(other)}, move it back to To do or release its reservation first.`;
   }
   return undefined;
 }

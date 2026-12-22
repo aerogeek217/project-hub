@@ -154,7 +154,7 @@ test("work waiting for a decision is never offered as next or for take over (B60
     write({ type: "release", id: first }, crypto.randomUUID());
     expect(() => act(p, { type: "claim", id: first, worker: owner })).toThrow("held");
     expect(refusalText(fresh(p), first, "held")).toBe(
-      "FI-1 waits for your decision: Which provider first? Answer it, or lift the hold.".replace(
+      "FI-1 waits for your decision: “Which provider first?” Answer it, or lift the hold.".replace(
         "FI-1",
         itemKeys(fresh(p)).get(first) ?? "",
       ),
