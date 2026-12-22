@@ -113,6 +113,22 @@ test("the countdown runs by itself, and the panel closes with the deadline (PH-5
   expect((await stored(page)).revision).toBe(revision);
 });
 
+test("a computer that slept shows the time as it is when it wakes (PH-6)", async ({ page }) => {
+  await open(page, (await fixture()).running(), 44.5);
+  await expect(fact(page, "Time left")).toHaveText("1 h 15 min");
+  // The lid is closed for half an hour, and then past the deadline.
+  await page.clock.fastForward("30:00");
+  await expect(fact(page, "Time left")).toHaveText("45 min");
+  await expect(panelOf(page).getByRole("region", { name: "Claim ran out" })).toContainText(
+    "The claim of Builder ran out",
+  );
+  await page.clock.fastForward("02:00:00");
+  await expect(view(page).getByRole("region", { name: "Last work session" })).toContainText(
+    "Ended 2026-12-21 11:00",
+  );
+  await expect(panelOf(page)).toHaveCount(0);
+});
+
 test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5)", async ({
   page,
 }) => {

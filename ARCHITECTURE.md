@@ -73,6 +73,8 @@ See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.m
 
 [ADR 0061](docs/adr/0061-session-panel.md) shows an open work session on the project page, with its controls (PH-5). packages/core/sessionBoard.ts works out how each piece of work stands, and the words for it, for the panel and an item's detail. The countdown runs in the window and writes nothing.
 
+[ADR 0062](docs/adr/0062-session-recovery.md) says what a work session keeps through a crash, a sleep and a restored backup (PH-6). tests/recovery.test.ts runs a Hub without its window and real connectors as processes of their own, on a clock from a file, and kills them in the middle of writes.
+
 [ADR 0057](docs/adr/0057-closing-handoff.md) gives a work session a closing handoff (PH-9). packages/core/closing.ts works it out for a given time from history, and nothing stores it. The agent dispatch and apps/web/Session.tsx read the same function.
 
 [ADR 0056](docs/adr/0056-coordinator-alerts.md) adds alerts to that feed (PH-8). packages/core/alerts.ts works them out for a given time from history, assignments and the work session, and stores nothing. apps/desktop/agents.ts tells the dispatch whether an agent of a given name has an open grant for the project. packages/sqlite keeps which alerts were dealt with.

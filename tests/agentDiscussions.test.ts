@@ -226,7 +226,8 @@ test("a cursor gives every entry once, across reconnects and at one instant (PH-
     expect(whole.more).toBe(true);
     expect(whole.changes[0]).toMatchObject({ type: "start", subject: "Q0", number: 1 });
     const own = t.read("App/one", { id: ids[1], after: "start" });
-    expect(own.changes).toHaveLength(11);
+    // Ten of the forty and its first message, and one more when it is the one that moved.
+    expect(own.changes).toHaveLength(moved === ids[1] ? 12 : 11);
     expect(own.changes.every((c: Reply) => c.discussion === ids[1])).toBe(true);
     expect(t.read("App/one", { after: own.cursor }).changes).toEqual([]);
     // A place this catalog does not know, as after a restore.

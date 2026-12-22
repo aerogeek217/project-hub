@@ -111,6 +111,8 @@ export const refusalWords = {
     "This work session is still open. Its closing handoff can be read once it is finished or its deadline has passed.",
   rewoundTalk:
     "This place is not in the project's discussions. Its catalog was probably restored from a backup. Read again from the start.",
+  pastClaim:
+    "Hub has this claim, but it is not yours now: it ran out, it was ended, or another session made it. Inspect the item. If it is free, claim it with a new requestId.",
   noneEnded: "No work session has ended in this project yet.",
   images: "Hub can't take images yet. Describe what to look at in words instead.",
 } as const;
@@ -1457,6 +1459,15 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
       client,
       creator.name,
     );
+    // A claim that is sent again gets its first reply, which would let the caller work. So
+    // it does only while the claim is still the caller's own (PH-6).
+    if (operation === "claim") {
+      const p = db.get(projectId);
+      const item = p && workspace(p).items.get(id);
+      const live = !!item?.lease && Date.parse(item.lease.until) > Date.now();
+      if (!live || item?.lease?.client !== client)
+        return fail(live ? "claimed" : "expired", refusalWords.pastClaim);
+    }
     // A claim, renewal or review says when the lease ends (B51), and every write the stage,
     // so a review shows whether it closed a task or waits on its reviewer, or on the owner
     // when none is named (B59).
@@ -1468,7 +1479,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
       ok: true,
       requestId,
       ...written(result, id),
-      claimedUntil: lease?.until ?? null,
+      claimedUntil: lease?.client === client ? lease.until : null,
       // Why this write renewed nothing, when its time is over or paused (PH-4).
       ...closedGate(result, workspace(result).items.get(id)),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).

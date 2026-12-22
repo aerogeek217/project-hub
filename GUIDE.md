@@ -174,6 +174,8 @@ A work session is a stretch of time you set aside for a project, for one agent o
 
 **Worked by all together** adds up every worker's time, so it can be more than the time that has passed. If Hub stops answering the window, the page says since when.
 
+Before you leave work running for hours, read [If something stops during a work session](#if-something-stops-during-a-work-session).
+
 Once a project has had a work session, the page shows **Last work session** with what came of it. **Show closing handoff** lists each piece of work by outcome, such as accepted, delivered and waiting for your check, released, not started, or not confirmed as stopped when an agent went silent. It gives what was delivered and tested, what was left out, what waits for you, and where to go on. What is reported or checked later is added, and the handoff says so. Hub doesn't record whether delivered work was merged, released or installed.
 
 Agents split the work they pick up into small tasks of their own. You don't need to manage those, so Hub hides them and shows a count on the work instead, such as "2 of 5 agent tasks done, 1 blocked". To see the tasks themselves, check **Show agent work** on the project page, in **All work**, in All work across projects or in the control room, or choose it from the command palette. It is one switch for the whole app: it stays as you set it while you move around, and it is off again each time Hub starts. Agent tasks are marked **Agent task** with the agent's name, and a task in Review says **In review**, or **In review by** the agent reviewing it: it waits on an agent, not you. Anything you add under an agent's task is yours, and shows whichever way the switch is set. **Needs you**, **Up next**, **Ready to dispatch**, the header and the **Projects** table never include them, whichever way the switch is set. A task's key, such as `PS-14`, always opens it from the palette.
@@ -275,7 +277,22 @@ node dist/recovery.cjs export "$HOME/HubRecovered" "$HOME/HubExport"
 
 For disaster recovery substitute the path of an existing verified backup for the first command that invokes Node. Look in catalog.sqlite.backups next to the original database. Use a completed directory containing manifest.json. Verify output and stop on any error. Inspect projects.json for project history, planning.json for ideas, transcripts and written definitions, and projects.md for a combined summary. Treat them all as private. The export omits binary artifacts. Use the backup for restoration.
 
-Restore stages and verifies a **new** profile without changing the active one. To activate it, with all app processes closed, rename the old profile to a safe unused location and copy the recovered folder into its original place. Keep the original and backups until restart and history checks succeed. To roll back, close the app, move the recovered profile aside and return the original. For a downgrade, restore the matching pre-migration snapshot without opening it in the newer binary first.
+Restore stages and verifies a **new** profile without changing the active one. To activate it, with all app processes closed, rename the old profile to a safe unused location and copy the recovered folder into its original place. A backup has no access grants. Copy the `agents` folder from the old profile too, if remembered agents should still connect. Keep the original and backups until restart and history checks succeed. To roll back, close the app, move the recovered profile aside and return the original. For a downgrade, restore the matching pre-migration snapshot without opening it in the newer binary first.
+
+### If something stops during a work session
+
+Before you leave work running for hours, keep Hub's window open: closing it quits Hub. Set the computer not to sleep. Give out only work that may stop halfway and wait for you, because Hub can't start an agent again.
+
+If Hub, an agent or the computer stopped, nothing that was stored is lost and the deadline has not moved. Do this:
+
+1. Open Hub, then the project page. Agents with remembered access connect again by themselves. One-hour grants end with Hub, so approve those again.
+2. Read the work session. **Claim ran out** lists work whose agent went silent, with its last report and the one it owes. **In review** lists what was delivered.
+3. For each silent agent, look whether its program still runs. If it does, tell it to inspect its item and claim it again. If it doesn't, start it again, or have the coordinator give the work to another agent. Look at its files first.
+4. If the time is up, start a new work session and have the work given out again. If it is still running, choose **Extend** when you want to make up for the time that was lost.
+
+An agent that comes back as a new session may have to wait up to 30 minutes for its own old claim. Files stay reserved until the work is done.
+
+If the catalog itself is damaged, restore a backup as described above. Copy the `agents` folder from the old profile into the restored one, so that remembered agents still connect. A session that was paused in the backup is still paused, and what was written after the backup is gone: ask each agent to read its work again before it goes on.
 
 ## Desktop builds and releases
 

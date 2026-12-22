@@ -104,6 +104,14 @@ Three limits are easy to confuse. `cutoff` is how long the work may take. `claim
 
 Hub cannot stop your program, and it does not know whether you have stopped.
 
+**After a crash or a lost reply (ADR 0062, PH-6, tools level 16).** `unavailable` can mean that Hub stored your write and stopped before it could answer. Keep each request until you have its reply, and when Hub is back send the same one again, with the same `requestId`. It counts once.
+
+- A repeated `claim` answers `ok` only while the claim is still yours. If it ran out, ended or was made by another session, the reply is `claimed` or `expired`, with `why`. Then `inspect` the item, and claim it with a new `requestId` if it is free.
+- In other repeated replies `claimedUntil` is `null` when another session made the claim.
+- If your program started again, use the same session ID as before (`PROJECT_HUB_SESSION`, or the one your harness gives). Under another ID you are another worker, and your old claim keeps you out until it runs out.
+- `rewound`, or a `revision` lower than the one you knew, means that the owner restored a backup. Read your items again before you write. What you sent after the backup is gone, and you can send it again.
+- Claiming again after a stop gives no new time: `started` and `cutoff` stay as they were.
+
 **A coordinator's feed (ADR 0053, PH-7, tools level 8).** `feed` lists what happened to the work in one project, oldest first, 25 events at a time. `acknowledge` marks one event as dealt with. Both need a work grant for the project or full access, and with full access `projectId`. They work in every project, with or without a work session, and nothing has to be dispatched to you.
 
 Each event is one entry in the project's history. `event` is its revision, which never changes, so a write that was retried is still one event. A row gives `at`, `by`, `session`, `kind`, `type` (the history entry's own type), `id`, `key`, `title`, `stage` as the entry left it, `to` and `state`. Where they apply it also gives `candidate`, `request`, `question`, `blocks`, `outcome`, `concerns`, `unchecked`, `note`, `hold`, `blockedBy`, `settled`, `acknowledged` and, while it waits, `delivery`. On a `return`, `outcome` is `failed` when it settles the owner's check and `changes` when a reviewer asked for them (tools level 11).
