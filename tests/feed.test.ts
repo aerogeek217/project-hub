@@ -549,7 +549,7 @@ test("a v26 catalog upgrades after a backup, and acknowledgements are kept (PH-7
     expect(b.feed(p, { waiting: true }).events).toMatchObject([{ event }]);
     b.ask(p, "acknowledge", { id, event });
     b.store.close();
-    expect(version(path)).toBe(27);
+    expect(version(path)).toBe(28);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
@@ -560,7 +560,7 @@ test("a v26 catalog upgrades after a backup, and acknowledgements are kept (PH-7
     const c = await bench(join(dir, "restored", "catalog.sqlite"));
     expect(c.feed(p, { waiting: true }).events).toEqual([]);
     c.store.close();
-    // A backup that says it is schema 27 but has no such table is refused.
+    // A backup that names this schema but has no such table is refused.
     const file = join(saved, "catalog.sqlite");
     const broken = new DatabaseSync(file);
     broken.exec("DROP TABLE acknowledgement");

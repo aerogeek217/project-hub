@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import { envelope, type Grant, operations, release } from "../contracts/clients";
 import { hiddenText, inert } from "../contracts/requests";
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
+import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { queueFor, returnedBug } from "./control";
 import { cursorAt, type FeedEvent, feedEvents, placeOf } from "./feed";
 import { agentGuide } from "./guide";
@@ -386,6 +387,83 @@ function sessionNow(p: Project, now = new Date()) {
     },
   };
 }
+/** How one worker's hold on an item ended. Never the grant behind it. */
+function endOf(p: Project, { worker, session, ended }: Stint, note = false) {
+  if (!ended) return null;
+  const { how, at, to, revision } = ended;
+  const entry = note && revision ? p.history.find((e) => e.revision === revision) : undefined;
+  const text = entry?.work && "note" in entry.work ? entry.work.note : undefined;
+  return {
+    how,
+    at,
+    by: worker?.name ?? null,
+    session,
+    ...(to ? { to } : {}),
+    ...(text ? brief(text) : {}),
+  };
+}
+/**
+ * An item's assignment as an agent reads it in a row (PH-3): who it is for, how
+ * it stands and its times. It holds no free text, as a read-only grant reads
+ * `list` too. Who has the item is `holder`, beside it.
+ */
+function timing(p: Project, item: Item | undefined, now = new Date()) {
+  const clock = item && assignmentClock(p, item, now);
+  if (!clock || !item) return {};
+  const { workers: _all, stopped, ...rest } = clock;
+  const end = stopped && endOf(p, stopped);
+  return { assignment: { ...rest, for: item.assignee, ...(end ? { stopped: end } : {}) } };
+}
+/** The whole assignment: also its terms, the note it stopped with and who has held the item (PH-3). */
+function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
+  const clock = item && assignmentClock(p, item, now);
+  const a = item?.assignment;
+  if (!clock || !item || !a) return {};
+  const { workers, stopped, ...rest }: AssignmentClock = clock;
+  const end = stopped && endOf(p, stopped, true);
+  const { items } = workspace(p);
+  const next = a.followUp ? items.get(a.followUp) : undefined;
+  const {
+    blockedBy: unmet,
+    hold,
+    reservedBy: taken,
+  } = next ? readiness(p, next, items, itemNumbers(p), new Map()) : {};
+  return {
+    assignment: {
+      ...rest,
+      for: item.assignee,
+      session: a.session,
+      assigned: a.assigned,
+      objective: a.objective,
+      verification: a.verification,
+      minutes: a.minutes,
+      ...(next
+        ? {
+            followUp: {
+              id: next.id,
+              key: keyOf(p, next.id),
+              title: next.title,
+              stage: next.stage,
+              // Whether a claim on it could start now.
+              ready: next.stage === "To do" && !unmet && !hold && !taken,
+            },
+          }
+        : {}),
+      ...(end ? { stopped: end } : {}),
+      // The latest ten who held it, one after the other, and how each hold ended.
+      workers: workers.slice(-10).map((w) => {
+        const over = endOf(p, w);
+        return {
+          name: w.worker?.name ?? null,
+          session: w.session,
+          from: w.from,
+          last: w.last.at,
+          ended: over && { how: over.how, at: over.at, ...(over.to ? { to: over.to } : {}) },
+        };
+      }),
+    },
+  };
+}
 /** One event of the feed as a coordinator reads it (PH-7). Never the grant behind it. */
 function feedRow(
   p: Project,
@@ -477,6 +555,8 @@ export function historySince(p: Project, since: number, limit = 50) {
               },
             }
           : {}),
+        // The minutes an assignment allowed before and after (PH-3).
+        ...(work && "assigned" in work && work.assigned ? { assigned: work.assigned } : {}),
       };
     }),
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
@@ -517,7 +597,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           : [];
       if (projectId && !projects.length) return fail("unavailable");
       const { write, full } = grant;
-      const items = queueFor(projects, creator.name, client, Date.now(), { write, full });
+      const rows = queueFor(projects, creator.name, client, Date.now(), { write, full });
+      const items = rows.map((row) => {
+        const p = projects.find((one) => one.id === row.projectId);
+        return p ? { ...row, ...timing(p, workspace(p).items.get(row.id)) } : row;
+      });
       return { ok: true, requestId, items };
     }
     if (operation === "issue") {
@@ -710,6 +794,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           : {}),
         ...readiness(p, item, items, numbers, returned(p)),
         ...holding(item, client, lastLeaseEvents(p)),
+        ...wholeAssignment(p, item),
         tasks,
         rollup: rollupOf(p, item),
         ...(asked.length ? { requests: asked } : {}),
@@ -739,6 +824,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         dependencies: item.dependencies,
         ...readiness(p, item, items, numbers, sentBack),
         ...holding(item, client, last),
+        ...timing(p, item),
       }));
       return {
         ok: true,
@@ -982,6 +1068,10 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       requestId,
       ...written(result, id),
       claimedUntil: lease?.until ?? null,
+      // A renewed claim is not more time: the cutoff comes with every write (PH-3).
+      ...(operation === "claim"
+        ? wholeAssignment(result, workspace(result).items.get(id))
+        : timing(result, workspace(result).items.get(id))),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
     };
   } catch (error) {

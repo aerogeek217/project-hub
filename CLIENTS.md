@@ -59,6 +59,31 @@ Each grant has its own scan selection.
 
 **Work sessions (ADR 0051, tools level 7).** The owner can set aside a stretch of time for a project, with one fixed deadline. `list` and `inspect` then carry `workSession`: `id`, `state`, `start`, `end` and `timeZone`, and while it is open also `minutesLeft`, `objectives` and `coordinator`. `state` is `running` or `paused`, then `finished` when the owner ended it early or `over` once the deadline passed. A project that never had a session has no `workSession`. The deadline is the same after a pause, a reconnect or a restart. Every grant can read it, as it can the titles in `list`. No agent can change it: the `work` action `session` answers `forbidden`, also with full access. The `project` history read returns each change as `workSession` with `id`, `act` and the `end` it left. A session doesn't limit claims: a claim, a renewal or a review is taken as before. It is not the harness session of ADR 0043, which holds your claims.
 
+**Timed assignments (ADR 0054, PH-3, tools level 9).** Inside a work session an item can carry an `assignment`: what to deliver, and how long it may take. `list` and `queue` give its times, `inspect` and the reply to `claim` give all of it, and the other write replies repeat its times. An item without one has no `assignment`, and ordinary work goes on as before.
+
+| Field | What it says |
+|---|---|
+| `for` | Who it was given to. `holder`, beside it, is who has the item now |
+| `state` | `scheduled` (nobody has claimed it yet), `working`, `lapsed` (the claim ran out and nobody said why), `released`, `handedOff`, `returned`, `stopped`, `review` or `done` |
+| `started`, `cutoff`, `cutoffBy` | When its time began, when it ends, and whether the `assignment` or the `session` ends it. The time begins at the first claim and never moves within a session |
+| `minutesLeft` | `session`, `assignment` and `claim`, each on its own. Only `claim` grows when you renew |
+| `checkpoint` | `every` so many minutes, the `last` report, when the `next` is due and whether it is `overdue`. `progress` is a report, and so is a write on one of your tasks under the item |
+| `reassess` | For the coordinator: when to look at the plan again, and whether that is `due` |
+| `stopped` | Who stopped, when and how, while nobody works on it. `inspect` adds the note |
+| `objective`, `verification`, `minutes`, `followUp`, `workers` | In `inspect` and `claim` only. `followUp.ready` says whether a claim on it could start now. `workers` lists up to ten who have held the item and how each hold ended |
+
+To assign, an agent with full access calls `desktop` with method `work` and the action `assign`:
+
+```json
+{"type": "assign", "id": "ITEM-ID", "to": {"kind": "Agent", "name": "Builder"}, "was": null,
+ "terms": {"session": "WORK-SESSION-ID", "objective": "Check the parser", "verification": "The parser tests pass",
+           "minutes": 120, "checkpoint": 25, "reassess": 240, "followUp": null}}
+```
+
+`was` is the `minutes` you read, or `null` when there is no assignment. All numbers are yours to choose: Hub has no defaults. Assign again to change the terms, to grant more time or to answer a `reassess`. `terms: null` takes away an assignment that has not started. It is refused as `over` when that session is not open, `mismatch` when `was` is out of date, `started` when it can't be taken away, and `forbidden` when your own session has worked on it and asks for more time. Assigning does not claim, and a claim is still checked for prerequisites, holds and reservations.
+
+Hub shows a cutoff and does not enforce it yet. Stop there yourself: record where you are with `progress` or `release` and a note.
+
 **A coordinator's feed (ADR 0053, PH-7, tools level 8).** `feed` lists what happened to the work in one project, oldest first, 25 events at a time. `acknowledge` marks one event as dealt with. Both need a work grant for the project or full access, and with full access `projectId`. They work in every project, with or without a work session, and nothing has to be dispatched to you.
 
 Each event is one entry in the project's history. `event` is its revision, which never changes, so a write that was retried is still one event. A row gives `at`, `by`, `session`, `kind`, `type` (the history entry's own type), `id`, `key`, `title`, `stage` as the entry left it, `to` and `state`. Where they apply it also gives `candidate`, `request`, `question`, `blocks`, `outcome`, `concerns`, `unchecked`, `note`, `hold`, `blockedBy`, `settled` and `acknowledged`.

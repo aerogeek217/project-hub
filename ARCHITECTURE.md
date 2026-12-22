@@ -65,6 +65,8 @@ See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.m
 
 [ADR 0053](docs/adr/0053-coordinator-feed.md) adds a feed for the agent that coordinates others (PH-7). packages/core/feed.ts works the events, who each waits on and what settled it out from project history, and stores nothing. The client dispatch answers `feed` and `acknowledge`; packages/sqlite keeps acknowledgements in a table of their own. The window has no part in it.
 
+[ADR 0054](docs/adr/0054-timed-assignments.md) adds timed assignments (PH-3). packages/core/assignments.ts decides what `assign` leaves on an item and works out its cutoff, checkpoints and past workers from the session and the history at a time it is given. work.ts writes them, and the client dispatch adds them to its replies.
+
 [ADR 0044](docs/adr/0044-owner-workflow.md) adds typed requests (B60). A request is a field on an item's history entry, so replay, backup and export handle it like any other work. packages/core derives requests from history, decides who may settle one and which closes an agent may make, and composes a write that needs several entries; packages/sqlite stores those entries in one transaction. The owner answers over the existing `portfolio.work` channel. An answer waits five seconds in the window's memory, in an outbox in packages/core that never stores it, before anything is sent.
 
 [ADR 0044](docs/adr/0044-owner-workflow.md) also adds a reader for pull requests (B67). packages/core matches them to work and words the result; packages/platform sends bounded, anonymous GETs to GitHub for the repository the owner linked. Nothing calls it yet. Only Electron main will, after the owner's permission.

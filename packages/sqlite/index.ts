@@ -255,10 +255,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 27)
+    if (typeof initial === "number" && initial >= 1 && initial < 28)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 27)
+    if (typeof initial !== "number" || initial < 13 || initial > 28)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -285,7 +285,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 24 &&
         v !== 25 &&
         v !== 26 &&
-        v !== 27
+        v !== 27 &&
+        v !== 28
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -322,7 +323,9 @@ export async function openCatalog(path: string, platform: string = process.platf
       // same reason.
       // Schema 26 adds the discussion table (PH-12, ADR 0052). Nothing is converted.
       // Schema 27 adds the acknowledgement table (PH-7, ADR 0053). Nothing is converted.
-      if (v !== 27) db.exec("PRAGMA user_version=27");
+      // Schema 28 adds assignments on items and their assign event (PH-3, ADR 0054).
+      // No table changes: the bump keeps older binaries from rejecting those entries.
+      if (v !== 28) db.exec("PRAGMA user_version=28");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {

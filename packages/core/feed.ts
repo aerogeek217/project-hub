@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item, WorkEvent } from "../contracts/work";
+import { waitsForWorker } from "./assignments";
 import { author } from "./index";
 import { requests } from "./requests";
 import { agentTasks, perProject } from "./tiers";
@@ -99,6 +100,11 @@ function reading(
     case "return":
     case "handoff":
       return { kind: "handoff", to: item.worker?.name ?? null, until: "taken" };
+    case "assign":
+      // New terms for work somebody already holds are routine (PH-3).
+      return waitsForWorker(work)
+        ? { kind: "handoff", to: item.assignee?.name ?? null, until: "taken" }
+        : { kind: "progress" };
     case "release":
       // Released after its review: the review is what waits.
       return item.stage === "Review" || item.stage === "Done"
@@ -127,7 +133,7 @@ function ends(e: FeedEvent & { until?: Until }, work: ItemWork) {
     case "checked":
       return settles || item.stage !== "Review" || work.type === "review";
     case "taken":
-      return takes.has(work.type) || item.stage !== e.work.item.stage;
+      return takes.has(work.type) || work.type === "assign" || item.stage !== e.work.item.stage;
     case "settled":
       return settles;
     case "lifted":

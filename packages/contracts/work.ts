@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { allowance, assignment, assignmentTerms } from "./assignment";
 import {
   agentNamed,
   check,
@@ -119,6 +120,8 @@ const item = workFields.extend({
   found: id.optional(),
   /** The owner checks it themselves: no agent may close it. Only the owner sets it (B60). */
   ownerCheck: z.literal(true).optional(),
+  /** What it is to deliver in a work session, and how long that may take (PH-3). */
+  assignment: assignment.optional(),
 });
 /** Explicit Next up order, newest event wins. Reordering changes no priority. */
 const order = id
@@ -202,6 +205,20 @@ const action = z.discriminatedUnion("type", [
     type: z.literal("writes"),
     id,
     resources: resources.nullable(),
+    note: text.optional(),
+  }),
+  /**
+   * Give an item to a worker for a work session, with a time limit (PH-3). `to`
+   * becomes its assignee. `was` is the time allowed the caller read, `null` for
+   * none, and the write is refused if that has changed. `terms: null` takes away
+   * an assignment that has not started. Stage, claim and reservation stay.
+   */
+  z.strictObject({
+    type: z.literal("assign"),
+    id,
+    to: actor.nullable(),
+    was: allowance.shape.from,
+    terms: assignmentTerms.nullable(),
     note: text.optional(),
   }),
   /**
@@ -324,6 +341,7 @@ export const workEvent = z.discriminatedUnion("type", [
         "keep",
         "retest",
         "writes",
+        "assign",
       ]),
       item,
       note: text.optional(),
@@ -342,6 +360,8 @@ export const workEvent = z.discriminatedUnion("type", [
       retest: z
         .strictObject({ dependency: id, from: candidate.nullable(), to: candidate.nullable() })
         .optional(),
+      /** For `assign`: the minutes allowed before and after (PH-3). */
+      assigned: allowance.optional(),
     })
     .refine((e) => (e.type === "keep") === (e.kept !== undefined)),
 ]);

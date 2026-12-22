@@ -9,6 +9,7 @@ import {
   type WorkInput,
   workFields,
 } from "../contracts/work";
+import { AssignmentError, assignmentWords, nextAssignment, startAssignment } from "./assignments";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
@@ -779,6 +780,32 @@ function update(
       keepLiveScope(current, item, active, client);
       validate(item, items, required, share(), current);
       return [{ type: a.type, item, note: a.note }];
+    case "assign": {
+      // Who it is for and how long it may take. Nothing else about the item moves:
+      // a claim is still checked as any other (PH-3).
+      try {
+        const terms = nextAssignment(p, current, a, {
+          id: requestId,
+          now,
+          items,
+          tasks: agentTasks(p),
+          held: !!active,
+          ...(agent === undefined ? {} : { client }),
+        });
+        const { assignment: _before, ...rest } = item;
+        return [
+          {
+            type: a.type,
+            item: { ...rest, assignee: a.to, ...(terms ? { assignment: terms } : {}) },
+            note: a.note,
+            assigned: { from: a.was, to: terms?.minutes ?? null },
+          },
+        ];
+      } catch (e) {
+        if (!(e instanceof AssignmentError)) throw e;
+        throw new WorkError(e.reason, undefined, undefined, undefined, assignmentWords[e.reason]);
+      }
+    }
     case "return":
       // Corrections are wanted. The item goes back to Doing with nobody holding
       // it, also when the reviewer's lease was live: the next claim is how the
@@ -990,6 +1017,8 @@ function update(
       delete item.unreserved;
       if (required && item.resources === undefined) throw new WorkError("unscoped");
       refuseReserved(item, items, share);
+      // The first claim starts an assignment's time (PH-3).
+      if (item.assignment) item.assignment = startAssignment(p, item, now);
       break;
     }
     default: {

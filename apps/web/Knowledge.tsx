@@ -37,6 +37,8 @@ export function summary(e: Entry) {
   if (w.type === "session") return sessionLine(w);
   if (w.type === "retest" && w.retest)
     return `retest · ${w.item.title} · ${w.retest.from ?? "none"} → ${w.retest.to ?? "none"}`;
+  if (w.type === "assign" && w.item.assignment)
+    return `${entryWords(w)} · ${w.item.title} · ${w.item.assignee?.name ?? "anyone"}, ${w.item.assignment.minutes} minutes`;
   return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}`;
 }
 function Source({ entry }: { entry?: Entry }) {

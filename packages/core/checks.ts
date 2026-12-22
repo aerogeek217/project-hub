@@ -278,5 +278,6 @@ export function entryWords(work: WorkEvent): string {
   }
   if (work.type === "ownerCheck")
     return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";
+  if (work.type === "assign") return work.item.assignment ? "Assignment" : "Assignment removed";
   return work.type;
 }

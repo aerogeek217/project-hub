@@ -45,6 +45,7 @@ const aside: ReadonlySet<string> = new Set([
   "keep",
   "retest",
   "writes",
+  "assign",
 ]);
 
 /**

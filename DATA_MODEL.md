@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v27
+## Implemented schema v28
+
+Schema 28 changes no tables. An item can hold an `assignment` (PH-3, ADR 0054): `id`, `session` (the work session), `objective`, `verification`, `minutes` allowed, `checkpoint` and `reassess` in minutes or null, `followUp` (an item ID or null), `assigned` (when it was last made) and `started` (when its time began, or null). The work event `assign` writes it, with `assigned: {from, to}`, the minutes allowed before and after, and the first claim sets `started`. The cutoff, what is overdue, how a claim ended and who has held the item are worked out from the session and the history and are not stored. An older build refuses the catalog. Schemas 1 to 27 are backed up first and nothing is converted.
+
+## Schema v27
 
 Schema 27 adds one table, `acknowledgement(requestId, projectId, event, agent, client, at)`, for the events of a project's feed that an agent has dealt with (PH-7, ADR 0053). `requestId` is the primary key, and `projectId` with `event` and `agent` is unique, so an agent has one record for each event and the first one stands. `event` is the revision of a history entry. `agent` is the name the owner gave the agent, and `client` is the grant and session that wrote the row, which no reply shows. The feed is not stored: it is worked out from history. An acknowledgement does not move the project's revision or change its record. A request ID used for one is refused for any other write, and the other way round. The table is in backups and in the export, as `acknowledgements.json`. Schemas 1 to 26 are backed up first and nothing is converted.
 
