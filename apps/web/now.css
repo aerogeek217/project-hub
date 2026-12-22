@@ -34,6 +34,10 @@
 .now-line{display:block;font-size:12.5px;color:#40534e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .now-age{font-size:12px;color:#63716d;white-space:nowrap}
 .now-picked{margin:0 0 8px;font-size:13px;color:#40534e}
+/* Finished work no coordinator has come for (B63), here and on a project's page. Quiet: it is in no count. */
+.left-waiting{margin:12px 0 4px;font-size:13.5px;line-height:1.5;color:#40534e}
+.now-needs .left-waiting{margin:8px 0}
+.left-waiting .text-link{display:inline;padding:0;font-size:13.5px}
 .now-landed ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .now-landed small{display:block;font-size:12px}
 .now-working{margin:0 0 8px;font-size:13.5px}

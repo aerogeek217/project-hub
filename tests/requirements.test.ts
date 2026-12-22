@@ -283,7 +283,7 @@ test("requirement keys and own IDs never pass for an item's key (B62)", async ()
     const inspect = (id: string) =>
       dispatch(
         c.store,
-        { client: "g/one", projectId: c.id, write: true, name: "Builder" },
+        { client: "g/build", projectId: c.id, write: true, name: "Builder" },
         { schemaVersion: 1, requestId: crypto.randomUUID(), operation: "inspect", payload: { id } },
       );
     expect(inspect("PS-1")).toMatchObject({ ok: true, id: work });
@@ -797,7 +797,7 @@ test("an agent adds a link but can't remove one (B62)", () => {
   b.act({ type: "claim", id: work, worker: builder }, asBuilder);
   // Somebody else's claim doesn't stop a link, as it would an edit.
   b.cite(work, [id], asCoordinator);
-  expect(b.item(work)).toMatchObject({ cites: [id], stage: "Doing", lease: { client: "g/one" } });
+  expect(b.item(work)).toMatchObject({ cites: [id], stage: "Doing", lease: { client: "g/build" } });
   expect(b.state.p.history.at(-1)).toMatchObject({ actor: "Agent", agent: "Coordinator" });
   b.cite(work, [id, other]);
   expect(b.item(work).cites).toEqual([id, other]);
@@ -2037,7 +2037,7 @@ test("a link changes nobody's turn, and history names requirement entries (B62)"
   const idea = b.propose({ title: "Quiet when idle" });
   // An agent sees from these lines whether what it is building has changed.
   expect(historySince(b.state.p, since).history).toMatchObject([
-    { type: "cite", key: "PS-1", by: "Coordinator (agent, one)" },
+    { type: "cite", key: "PS-1", by: "Coordinator (agent, lead)" },
     {
       type: "requirement",
       act: "propose",

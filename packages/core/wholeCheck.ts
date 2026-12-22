@@ -19,7 +19,7 @@ import {
   tooLarge,
   wentWords,
 } from "./checks";
-import { listed, openOn, type Request, requests, uncheckedWords } from "./requests";
+import { doneByWords, listed, openOn, type Request, requests, uncheckedWords } from "./requests";
 import { type RequirementView, requirements, sameText } from "./requirements";
 import { facts } from "./rollup";
 import { perProject } from "./tiers";
@@ -286,7 +286,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       if (s.outcome === "passed" && checked.has(r.on)) continue;
       say(
         s.unchecked
-          ? `${s.by.agent ?? "An agent"} closed ${key} before you checked it.`
+          ? `${s.by.agent ?? "An agent"} closed ${key} before you checked it${doneByWords(s.doneBy)}.`
           : wentWords(p, r).text,
         "any",
       );
@@ -467,6 +467,62 @@ export function staysWords(
     ([what, needs]) =>
       `${listed(needs)} ${needs.length === 1 ? "stays" : "stay"} unchecked until ${what} done.`,
   );
+}
+
+/**
+ * The User requirements a piece is or may be the last work of, and that nobody has checked once
+ * it is Done. The owner can accept that piece in a coordinator's place, and that is no check of
+ * them (B63). The answer is the same before it is Done and after.
+ */
+export function checksLeft(p: Project, item: string): RequirementView[] {
+  const { items } = workspace(p);
+  const over = (id: string) => id === item || items.get(id)?.stage === "Done";
+  return [...requirements(p).values()].filter(
+    (view) =>
+      view.record.for === "user" &&
+      accepted(view) &&
+      view.status !== "verified" &&
+      view.work.includes(item) &&
+      // Open work that an agent linked may never have been part of it, as in `finishes`.
+      view.work.every((id) => over(id) || view.byAgent.includes(id)),
+  );
+}
+/** That for the owner, before they accept the piece. */
+export function lastPieceWords(p: Project, item: string) {
+  const views = checksLeft(p, item);
+  if (!views.length) return undefined;
+  const needs = listed(views.map((view) => needName(p, view)));
+  const still = views.length === 1 ? `${needs} still needs` : "they still need";
+  return `This may be the last piece of ${needs}. If you accept it, ${still} your check.`;
+}
+/**
+ * And once they have: what still needs their check, or waits for work an agent added, with the
+ * one to open first (B63).
+ */
+export function acceptedLast(p: Project, item: string) {
+  const views = checksLeft(p, item);
+  const { items } = workspace(p);
+  const isReady = (view: RequirementView) =>
+    view.work.every((id) => items.get(id)?.stage === "Done");
+  const ready = views.filter(isReady);
+  const [first] = ready.length ? ready : views;
+  if (!first) return undefined;
+  const need = ready.length === 1 ? "needs" : "need";
+  return {
+    text: [
+      ...(ready.length
+        ? [`${listed(ready.map((view) => needName(p, view)))} still ${need} your check.`]
+        : []),
+      ...staysWords(
+        p,
+        views.map((view) => view.record.id),
+      ),
+    ],
+    open: {
+      requirement: first.record.id,
+      label: !ready.length ? "Open it" : ready.length === 1 ? "Check it" : "Check the first",
+    },
+  };
 }
 
 /** What an agent says of one criterion, from its review of one piece. */
@@ -723,7 +779,10 @@ export function doneBefore(p: Project, check: Check): { item: Item; unchecked?: 
       {
         item,
         ...(close?.unchecked
-          ? { unchecked: sinceWords(p, close) ?? uncheckedWords(close.agent ?? "an agent") }
+          ? {
+              unchecked:
+                sinceWords(p, close) ?? uncheckedWords(close.agent ?? "an agent", close.doneBy),
+            }
           : {}),
       },
     ];

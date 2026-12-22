@@ -62,6 +62,8 @@ export type Closing = {
       } & Reported)
     | null;
   accepted: Entry | null;
+  /** The helper that did the work, on the word of the agent that closed it (B63). */
+  doneBy: string | null;
   /** The worker's words when they let go of it, or the reason it was sent back. */
   note: string | null;
   /** Questions and checks that still wait. */
@@ -115,6 +117,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
     worked: boolean;
     delivered: Closing["delivered"];
     accepted: Entry | null;
+    doneBy: string | null;
     /** An agent closed it, or nobody checked it. */
     unchecked: boolean;
     note: string | null;
@@ -148,6 +151,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
       worked: false,
       delivered: null,
       accepted: null,
+      doneBy: null,
       unchecked: false,
       note: null,
       late: [],
@@ -170,10 +174,14 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
       };
     }
     const looked = entry.actor === "Owner" && work.resolve?.some((r) => spots.has(r.id));
-    if (item.stage !== "Done") now.accepted = null;
+    if (item.stage !== "Done") {
+      now.accepted = null;
+      now.doneBy = null;
+    }
     // The owner looked at what an agent closed, and it is right (B63).
     else if (before?.stage !== "Done" || looked) {
       now.accepted = mark;
+      now.doneBy = work.doneBy ?? null;
       now.unchecked = entry.actor === "Agent" || !!work.unchecked;
     }
     // The words that go with where it now stands, not with a routine note.

@@ -4,8 +4,9 @@ import type { Project } from "../../packages/contracts";
 import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
 import { harnessOn } from "../../packages/contracts/harness";
 import { display } from "../../packages/contracts/preferences";
-import type { Item } from "../../packages/contracts/work";
+import type { Item, ReviewSetting } from "../../packages/contracts/work";
 import type { OwnerRow } from "../../packages/core/attention";
+import { type LeftWaiting, leftWaiting } from "../../packages/core/coordinatorPage";
 import { nextHold } from "../../packages/core/focus";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
 import {
@@ -43,6 +44,7 @@ import { Parts } from "./Said";
 import { Config, Mark } from "./Settings";
 import { touchedLabel, useRank } from "./Table";
 import { age } from "./time";
+import { LeftLine } from "./Waiting";
 
 const tickMs = 15_000;
 const projectsShown = 24;
@@ -96,6 +98,8 @@ export function useNowData({
   harness,
   holds,
   discussions,
+  standard,
+  coordinator,
 }: {
   projects: Project[] | undefined;
   inbox: ReturnType<typeof useInbox>;
@@ -106,6 +110,10 @@ export function useNowData({
   holds: Map<string, SessionHold[]>;
   /** What waits on the owner in discussions (PH-15). */
   discussions: DiscussionsWaiting;
+  /** How much the owner checks by default (B63). */
+  standard: ReviewSetting | undefined;
+  /** Whether an agent that could check finished work is connected, once that is known (B63). */
+  coordinator: boolean | undefined;
 }) {
   const list = projects ?? none;
   const sessions = useMemo(
@@ -126,11 +134,17 @@ export function useNowData({
       }),
     [list, owner, inbox.available, inbox.pending, inbox.drops, sessions, discussions],
   );
+  // Apart from the needs, since it waits for a coordinator and nothing counts it (B63).
+  const left = useMemo(
+    () => leftWaiting(list, { standard, coordinator, now }),
+    [list, standard, coordinator, now],
+  );
   const moves = useMemo(() => moving(list, now, holds), [list, now, holds]);
   // All of it: the panel shows the first few, and the rest on request.
   const done = useMemo(() => landed(list, now, Number.POSITIVE_INFINITY), [list, now]);
   return {
     needs,
+    left,
     sessions,
     moves,
     done,
@@ -155,6 +169,7 @@ export function Now({
   choose,
   crumbs,
   openNeed,
+  openLeft,
   openProject,
   openItem,
   openRequirement,
@@ -175,6 +190,7 @@ export function Now({
   choose: (filter: NeedFilter) => void;
   crumbs: ReactNode;
   openNeed: (row: NeedRow) => void;
+  openLeft: (first: LeftWaiting) => void;
   openProject: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
   openRequirement: (p: Project, requirement: string) => void;
@@ -185,7 +201,7 @@ export function Now({
 }) {
   const prefs = useContext(Config);
   const rank = useRank(prefs);
-  const { needs, sessions, bridge, moves, done } = data;
+  const { needs, left, sessions, bridge, moves, done } = data;
   const completed = useMemo(
     () => new Set(prefs.statuses.filter((s) => s.completed).map((s) => s.id)),
     [prefs.statuses],
@@ -228,6 +244,7 @@ export function Now({
           filter={shownFilter}
           choose={choose}
           open={openNeed}
+          left={<LeftLine left={left} open={openLeft} />}
           now={now}
           desktop={bridge.approvals}
         />
@@ -282,9 +299,9 @@ function Landed({
   const picked = rows.filter((r) => r.spot).length;
   const closed = (r: LandedRow) =>
     r.unchecked
-      ? uncheckedWords(r.unchecked)
+      ? uncheckedWords(r.unchecked, r.doneBy)
       : r.checked
-        ? checkedWords(r.checked)
+        ? checkedWords(r.checked, r.doneBy)
         : `${r.requirement ? "Verified" : "Closed"} by ${r.by}`;
   return (
     <section className="now-landed" aria-labelledby="now-landed">
@@ -351,6 +368,7 @@ function Needs({
   filter,
   choose,
   open,
+  left,
   now,
   desktop,
 }: {
@@ -360,6 +378,8 @@ function Needs({
   filter: NeedFilter;
   choose: (filter: NeedFilter) => void;
   open: (row: NeedRow) => void;
+  /** Finished work nobody came for: above the list, where a long one can't bury it, and in no count (B63). */
+  left: ReactNode;
   now: number;
   desktop: boolean;
 }) {
@@ -390,6 +410,7 @@ function Needs({
           ))}
         </nav>
       </div>
+      {left}
       {rows.length > 0 && (
         <p className="now-keys">
           <kbd>j</kbd> <kbd>k</kbd> move · <kbd>Enter</kbd> open

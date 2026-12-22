@@ -714,7 +714,7 @@ test("an agent's write is never judged without saying what the default is", () =
     action: { type: "comment", id, note: "Looks right" },
   });
   // @ts-expect-error An agent named without the default and the draw doesn't compile.
-  expect(() => applyWork(b.state.p, cmd, "c/one", now, "Coordinator")).toThrow("review default");
+  expect(() => applyWork(b.state.p, cmd, "c/lead", now, "Coordinator")).toThrow("review default");
   expect(applyWork(b.state.p, cmd, "desktop-owner", now).revision).toBe(b.state.p.revision + 1);
 });
 
@@ -2748,7 +2748,8 @@ test("no agent puts away or hides work a reported problem reaches the owner by, 
     b.act({ type: "dismiss", id: own }, asCoordinator);
     expect(b.item(own).suggestion, name).toBe("dismissed");
     // A later review with nothing to report says what holds then, as for a step. So a bug that
-    // reported one still closes with its next fix.
+    // reported one still closes with its next fix, but not in Delegated: there what was with the
+    // owner stays with them until they answer.
     const failed = b.act(issue("Solder it"));
     b.deliver(failed);
     const bug = bugIn(b, failed);
@@ -2756,7 +2757,9 @@ test("no agent puts away or hides work a reported problem reaches the owner by, 
     report(bug, { concerns, release: true });
     b.move(bug, { stage: "Doing" }, asBuilder);
     b.deliver(bug, third);
-    expect(b.item(bug).stage, name).toBe("Done");
+    const goes = name === "delegated" ? ["Review", "owner"] : ["Done", undefined];
+    const waits = openOn(b.state.p, bug).map((r) => (r.kind === "verify" ? "owner" : r.kind));
+    expect([b.item(bug).stage, waits[0]], name).toEqual(goes);
     const last = b.act(issue("Fit the jack"));
     claim(b, last);
     report(last, { concerns, release: true });

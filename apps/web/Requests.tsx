@@ -3,6 +3,7 @@ import {
   type MouseEvent,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -12,6 +13,7 @@ import type { Project } from "../../packages/contracts";
 import { requestLimits, textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
 import {
+  acceptAction,
   answerAbout,
   answerAction,
   bugTitle,
@@ -20,14 +22,16 @@ import {
   dismissAction,
   failAction,
   followUpLines,
-  goesAlong,
   nextLabel,
   passAction,
+  returnAction,
+  showsIn,
   titleMax,
   wentWords,
 } from "../../packages/core/answers";
 import {
   type AgentReviewRow,
+  bugsLeft,
   type Check,
   type CheckText,
   checksOf,
@@ -37,16 +41,21 @@ import {
   cutText,
   type FoundBugs,
   foundBugs,
+  helperLine,
   reportedSince,
   sentBy,
   settledWords,
   wholeText,
 } from "../../packages/core/checks";
+import { handedWords, type LeftWhy } from "../../packages/core/coordinatorPage";
 import { keptWords } from "../../packages/core/drafts";
-import { decisionWords } from "../../packages/core/focus";
+import { coordinatorWait, decisionWords, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
+import { heldLine, waitWords } from "../../packages/core/levelPage";
 import { isPlan } from "../../packages/core/plans";
 import {
+  doneByWords,
+  forCoordinator,
   heldQuestion,
   isSpot,
   openOn,
@@ -59,6 +68,7 @@ import { requirementKey } from "../../packages/core/requirements";
 import {
   type Criterion,
   endedCheck,
+  lastPieceWords,
   partsOf,
   reportedIn,
   shares,
@@ -69,6 +79,7 @@ import { copyText } from "./copy";
 import { FoldedPictures, Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
 import { Parts, Said } from "./Said";
+import { Config } from "./Settings";
 import { age, ago } from "./time";
 
 /**
@@ -632,6 +643,26 @@ export function PartOfLines({
 }
 
 type News = { said: string | undefined; look: () => void };
+/** What agents have reported since, beside the answer it stops: the work can't be passed or accepted. */
+function NewsLine({ news, id, what }: { news: News | undefined; id: string; what: string }) {
+  return (
+    <>
+      <p className="sr-only" role="status">
+        {news && `This check has changed, so it can't be ${what} now.`}
+      </p>
+      {news && (
+        <div className="req-news">
+          <p id={id}>{news.said}</p>
+          <div className="actions">
+            <button type="button" className="soft" onClick={news.look}>
+              Show what changed
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 /**
  * What agents report about a check while the owner has it open (B60). What they read stays as it
  * is: a new problem is said beside the answer and stops a Pass until they ask to see it, as on a
@@ -678,13 +709,40 @@ function useConcerns(project: Project, r: Request) {
   };
 }
 
+/** The text of a check, without what `Handed` says of it already. */
+export function bodyText(p: Project, r: Request): CheckText {
+  const text = checkText(p, r);
+  if (!handedWords(p, r)) return text;
+  const { reviewed: _said, ...rest } = text;
+  return rest;
+}
+/** That a coordinator had this check before it came to the owner, and why it left it to them (B63). */
+export function Handed({ project, request: r }: { project: Project; request: Request }) {
+  const words = handedWords(project, r);
+  const by = r.by.agent ?? "";
+  if (!words) return null;
+  return (
+    <>
+      <p className="req-spot">
+        <bdi>{by}</bdi>
+        {words.slice(by.length)}
+      </p>
+      {r.note && (
+        <Section title={`${by}'s note`}>
+          <PlainText text={r.note} />
+        </Section>
+      )}
+    </>
+  );
+}
+
 /**
  * Work to check: what an agent delivered, how to try it, and Pass or Fail. A spot check is the
  * same for work an agent closed, and says first that it can be left (B63).
  */
 export function VerifyPane({ project, request: r, item, when, now, open }: PaneProps) {
   const who = sentBy(project, r) ?? "An agent";
-  const text = checkText(project, r);
+  const text = bodyText(project, r);
   const key = itemKeys(project).get(item.id);
   const { concerns, news } = useConcerns(project, r);
   return (
@@ -696,10 +754,12 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
       <Meta parts={[who, project.title, ago(when)]} />
       {text.closed && (
         <p className="req-spot">
-          <bdi>{r.by.agent ?? "An agent"}</bdi> closed this without your check. Hub picked it for
-          you to look at. If you leave it, it stays closed.
+          <bdi>{r.by.agent ?? "An agent"}</bdi> closed this without your check.{" "}
+          {text.closed.doneBy && <Said text={`${helperLine(text.closed.doneBy)} `} />}Hub picked it
+          for you to look at. If you leave it, it stays closed.
         </p>
       )}
+      <Handed project={project} request={r} />
       {text.closed?.note && (
         <Section title={`${text.closed.by}'s note`}>
           <PlainText text={text.closed.note} />
@@ -813,8 +873,8 @@ export function Bugs({
           {bugs.stays.map(({ item: b, why }) => line(b, why))}
           {bugs.more > 0 && (
             <p>
-              {bugs.more} more {bugs.more === 1 ? "stays" : "stay"} open. One Pass closes up to{" "}
-              {requestLimits.closes}.
+              {bugs.more} more {bugs.more === 1 ? "stays" : "stay"} open.
+              {bugs.open.length > 0 && ` One Pass closes up to ${requestLimits.closes}.`}
             </p>
           )}
         </>
@@ -885,19 +945,7 @@ export function VerifyAnswer({
             : `${key} is on hold, so it can't be passed. Lift the hold first.`}
         </p>
       )}
-      <p className="sr-only" role="status">
-        {news && "This check has changed, so it can't be passed now."}
-      </p>
-      {news && (
-        <div className="req-news">
-          <p id={id}>{news.said}</p>
-          <div className="actions">
-            <button type="button" className="soft" onClick={news.look}>
-              Show what changed
-            </button>
-          </div>
-        </div>
-      )}
+      <NewsLine news={news} id={id} what="passed" />
       {failing ? (
         <>
           <label className="req-field">
@@ -996,19 +1044,190 @@ export function VerifyAnswer({
   );
 }
 
-/** Work an agent is reviewing: the same text, with nothing to answer. */
+/**
+ * The owner settles work that waits for a coordinator (B63): accepted as Done, or back with what
+ * has to change. Nobody asks them to, so neither is the main button.
+ */
+function WaitAnswer({
+  project,
+  request: r,
+  item,
+  news,
+}: Pick<PaneProps, "project" | "request" | "item"> & {
+  /** What an agent reported since they read it, which they have to see before they accept it. */
+  news: News | undefined;
+}) {
+  const id = useId();
+  const [draft, update] = useDraft(project, alone(r));
+  const { under, give, alert } = useGive(project, alone(r));
+  const back = draft.form === "fail";
+  const wrong = useOpened(back);
+  const key = itemKeys(project).get(item.id) ?? "this work";
+  const worker = item.worker?.name;
+  const note = cleaned(draft.wrong ?? "");
+  // On hold it can't be accepted, so what that would leave waits as well.
+  const last = item.hold ? undefined : lastPieceWords(project, item.id);
+  if (under) return saving;
+  return (
+    <form
+      className="req-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (back) {
+          if (note) give(returnAction(r, note));
+        } else if (!item.hold && !news) give(acceptAction(r));
+      }}
+    >
+      <Bugs
+        project={project}
+        bugs={bugsLeft(project, r)}
+        draft={draft}
+        update={update}
+        failing={back}
+      />
+      {item.hold && (
+        <p className="req-stopped">
+          {item.heldFor
+            ? `${key} waits for your decision, so it can't be accepted yet. Answer the question first.`
+            : `${key} is on hold, so it can't be accepted. Lift the hold first.`}
+        </p>
+      )}
+      <NewsLine news={news} id={id} what="accepted" />
+      {last && !back && (
+        <p className="req-spot" id={`${id}-last`}>
+          <Said text={last} />
+        </p>
+      )}
+      {back ? (
+        <>
+          <label className="req-field">
+            What has to change
+            <textarea
+              ref={wrong.field}
+              required
+              maxLength={textLimits.note}
+              value={draft.wrong ?? ""}
+              onChange={(e) => update({ wrong: e.target.value })}
+            />
+          </label>
+          <p className="hint">
+            Sends {key} back
+            {worker && (
+              <>
+                {" "}
+                to <bdi>{worker}</bdi>
+              </>
+            )}
+            .
+          </p>
+          <div className="actions">
+            <button type="submit" className="primary" disabled={!note} onClick={once}>
+              Return for corrections
+            </button>
+            <button type="button" onClick={onePress(() => update({ form: undefined }))}>
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="actions">
+          <button
+            type="submit"
+            className="soft"
+            data-answer
+            disabled={!!item.hold}
+            aria-disabled={!!news}
+            aria-describedby={
+              [news && id, last && `${id}-last`].filter(Boolean).join(" ") || undefined
+            }
+            onClick={once}
+          >
+            Accept as Done
+          </button>
+          <button
+            type="button"
+            className="soft"
+            data-refuse
+            ref={wrong.opener}
+            onClick={onePress(() => update({ form: "fail" }))}
+          >
+            Return for corrections…
+          </button>
+        </div>
+      )}
+      {alert}
+    </form>
+  );
+}
+/** Work that waits for a coordinator: what was sent, why it shows, and a way to settle it right here (B63). */
+function WaitPane({
+  project,
+  request: r,
+  item,
+  why,
+  when,
+  now,
+  open,
+}: PaneProps & { why: LeftWhy | undefined }) {
+  const { review } = useContext(Config);
+  const { concerns, news } = useConcerns(project, r);
+  const who = sentBy(project, r);
+  const key = itemKeys(project).get(item.id);
+  return (
+    <div className="req">
+      <p className="req-kind">{coordinatorWait}</p>
+      <h2 tabIndex={-1}>
+        {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
+      </h2>
+      <Meta parts={[who, project.title, waited(when)]} />
+      {item.hold && (
+        <p className="req-stopped">
+          {item.heldFor ? (
+            <Said text={heldLine(project, item) ?? ""} />
+          ) : (
+            <>
+              {holdWords}: <bdi>{item.hold}</bdi>
+            </>
+          )}
+        </p>
+      )}
+      <p className="req-stopped">{waitWords(project, item, review, why)}</p>
+      <p className="req-spot">
+        You can {item.hold ? "" : "accept it or "}return it yourself at any time.
+      </p>
+      <PartOfLines project={project} check={alone(r)} />
+      {concerns}
+      <CheckBody
+        text={checkText(project, r)}
+        who={who ?? "the agent"}
+        pictures={<Pictures project={project} request={r} />}
+        pulls={<Pulls project={project} items={[item.id]} check now={now} />}
+      />
+      <WaitAnswer project={project} request={r} item={item} news={news} />
+      <Open label={key ?? item.title} open={open} />
+    </div>
+  );
+}
+const waited = (when: string) => when && `Waiting ${when === "just now" ? "since just now" : when}`;
+
+/** Work an agent is reviewing: the same text, with nothing to answer unless it waits for any that comes. */
 export function AgentReviewPane({
   row,
+  why,
   when,
   now,
   open,
 }: {
   row: AgentReviewRow;
+  /** Why the owner may want to look, on work no coordinator has come for (B63). */
+  why?: LeftWhy | undefined;
   when: string;
   now: number;
   open: () => void;
 }) {
   const { project, item, key, request, reviewer, requester } = row;
+  if (request && forCoordinator(request))
+    return <WaitPane {...{ project, request, item, why, when, now, open }} />;
   return (
     <div className="req">
       <p className="req-kind">
@@ -1017,13 +1236,7 @@ export function AgentReviewPane({
       <h2 tabIndex={-1}>
         {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
       </h2>
-      <Meta
-        parts={[
-          requester,
-          project.title,
-          when && `Waiting ${when === "just now" ? "since just now" : when}`,
-        ]}
-      />
+      <Meta parts={[requester, project.title, waited(when)]} />
       <p className="req-stopped">{reviewer} is reviewing this. Nothing for you to do.</p>
       {request && (
         <CheckBody
@@ -1068,7 +1281,8 @@ export function EndedPane({
   const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
   const kept = keptWords(draft ?? {});
   // It is in the new one too, or it stands here to read and copy.
-  const along = !!next && (!!whole || goesAlong(r));
+  const ups = !!cleaned(draft?.followUps ?? "");
+  const along = !!next && (!!whole || showsIn(project, r, next, ups));
   const state = answers.of(r.id)?.state;
   // Settled by the owner's own answer, perhaps: the window finds out in a moment.
   const under = state === "waiting" || state === "sending";
@@ -1183,8 +1397,17 @@ export function DecisionHold({
 function ItemCheck({ project, request: r, item }: Pick<PaneProps, "project" | "request" | "item">) {
   const { concerns, news } = useConcerns(project, r);
   const spot = isSpot(r);
+  if (forCoordinator(r))
+    return (
+      <>
+        {concerns}
+        <PartOfLines project={project} check={alone(r)} />
+        <WaitAnswer project={project} request={r} item={item} news={news} />
+      </>
+    );
   return (
     <>
+      <Handed project={project} request={r} />
       {concerns}
       <PartOfLines project={project} check={alone(r)} main={!spot} />
       <VerifyAnswer
@@ -1224,7 +1447,7 @@ export function ItemRequests({
   const row = (r: Request) => {
     const spot = !r.resolution && isSpot(r);
     const who = spot
-      ? `Closed by ${r.by.agent ?? "an agent"}`
+      ? `Closed by ${r.by.agent ?? "an agent"}${doneByWords(r.doneBy)}`
       : r.kind === "decide"
         ? r.by.agent
         : sentBy(project, r);
@@ -1256,7 +1479,7 @@ export function ItemRequests({
         </div>
         {r.resolution && isPlan(r) && <FoldedPlan request={r} />}
         <FoldedPictures project={project} request={r} />
-        {!r.resolution && r.kind === "verify" && (
+        {!r.resolution && (r.kind === "verify" || forCoordinator(r)) && (
           <ItemCheck project={project} request={r} item={item} />
         )}
       </li>
@@ -1278,6 +1501,6 @@ export function ItemRequests({
   );
 }
 
-/** The owner's open check on an item, which only Pass and Fail settle. */
+/** The open check on an item that the owner settles among its requests: their own, or one that waits for a coordinator. */
 export const openCheck = (project: Project, item: Item) =>
-  openOn(project, item).find((r) => r.kind === "verify");
+  openOn(project, item).find((r) => r.kind === "verify" || forCoordinator(r));

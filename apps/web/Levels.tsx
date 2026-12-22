@@ -1,13 +1,16 @@
 import { X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { type ReviewLevel, type ReviewSetting, reviewLevels } from "../../packages/contracts/work";
 import {
   alwaysYours,
+  applying,
   areaChoices,
   checksLabel,
   chosenIn,
   closedLine,
+  connectedLine,
+  defaultLine,
   type LevelsSaved,
   levelMeans,
   levelRefusal,
@@ -26,6 +29,7 @@ import {
 import { levelNames } from "../../packages/core/levels";
 import { firstClick } from "./Focus";
 import { useSend } from "./Requirements";
+import { Connected } from "./Waiting";
 
 /**
  * How much the owner checks (B63, ADR 0044): the button on a project's page with its
@@ -131,6 +135,7 @@ function LevelsDialog({
   const goOn = useRef<HTMLButtonElement>(null);
   const sends = useSend(project, update, levelRefusal);
   const [now] = useState(() => new Date());
+  const coordinator = useContext(Connected);
   const stored = chosenIn(project);
   /** What the owner chose from, and what they have chosen on top of it. */
   const [base, setBase] = useState(stored);
@@ -230,7 +235,14 @@ function LevelsDialog({
           value={next.own}
           choose={(level) => choose(undefined, level)}
         />
-        <p role="status">{mixedLine(next, standard)}</p>
+        <p role="status">
+          {[
+            connectedLine([applying(next, standard), ...Object.values(next.areas)], coordinator),
+            mixedLine(next, standard),
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </p>
         <p>{alwaysYours}</p>
         {areas.length > 0 && (
           <details open={listed}>
@@ -315,14 +327,19 @@ function LevelsDialog({
 /** How much the owner checks by default, in Settings, and the projects that have their own. */
 export function LevelSettings({
   projects,
+  had,
   level,
   choose,
 }: {
   projects: Project[];
+  /** The default as it is saved. */
+  had: ReviewSetting | undefined;
   level: ReviewLevel;
   choose: (level: ReviewLevel) => void;
 }) {
   const own = ownSettings(projects);
+  const coordinator = useContext(Connected);
+  const leaves = useMemo(() => defaultLine(projects, had, level), [projects, had, level]);
   return (
     <div className="reading levels-body levels-settings">
       <h3>How much you check</h3>
@@ -332,6 +349,7 @@ export function LevelSettings({
         value={level}
         choose={choose}
       />
+      <p role="status">{connectedLine([level], coordinator) ?? leaves}</p>
       <p>{alwaysYours}</p>
       <h4>Projects with their own setting</h4>
       <p>

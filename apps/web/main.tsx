@@ -43,6 +43,7 @@ import {
   useRank,
   ViewBar,
 } from "./Table";
+import { Connected } from "./Waiting";
 import { Watch } from "./Watches";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
@@ -72,6 +73,7 @@ import { type Facets, indexPortfolio } from "../../packages/core";
 import { freshest } from "../../packages/core/answers";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { rowOf } from "../../packages/core/checks";
+import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { type NeedRow, needsByProject } from "../../packages/core/now";
 import { requests } from "../../packages/core/requests";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
@@ -84,12 +86,14 @@ function Providers({
   harness,
   answers,
   github,
+  coordinator,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
   harness: ReturnType<typeof useHarnessSource>;
   answers: ReturnType<typeof useAnswers>;
   github: OpenGitHub;
+  coordinator: boolean | undefined;
   children: React.ReactNode;
 }) {
   return (
@@ -97,7 +101,9 @@ function Providers({
       <Harness.Provider value={harness}>
         <Answers.Provider value={answers}>
           <GitHubPlace.Provider value={github}>
-            <PictureHost>{children}</PictureHost>
+            <Connected.Provider value={coordinator}>
+              <PictureHost>{children}</PictureHost>
+            </Connected.Provider>
           </GitHubPlace.Provider>
         </Answers.Provider>
       </Harness.Provider>
@@ -242,6 +248,8 @@ function App() {
     harness,
     holds,
     discussions,
+    standard: prefs.review,
+    coordinator: activity.coordinator,
   });
   const [health, setShown] = useHealth();
   // The clock moves with each catalog, view or harness change, so a new day shows up.
@@ -343,6 +351,8 @@ function App() {
     if (page.kind === "inbox") nav.replace({ kind: "inbox", tab, id, again: Date.now() });
     else nav.go({ kind: "inbox", tab, id });
   };
+  /** Finished work nobody came for is among the agents' reviews, oldest first (B63). */
+  const openLeft = ({ project, request }: LeftWaiting) => openRequest(project, request.id);
   // The owner's answers, with five seconds to undo each, on every page (B60).
   const answers = useAnswers({
     project: (id) => latest.current.find((p) => p.id === id),
@@ -672,7 +682,13 @@ function App() {
     </section>
   );
   return (
-    <Providers prefs={prefs} harness={harness} answers={answers} github={openGitHub}>
+    <Providers
+      prefs={prefs}
+      harness={harness}
+      answers={answers}
+      github={openGitHub}
+      coordinator={activity.coordinator}
+    >
       <Header
         loaded={!!projects}
         data={nowData}
@@ -708,8 +724,10 @@ function App() {
                 nav={nav}
                 path={projectPath(current)}
                 needs={nowData.needs}
+                left={nowData.left}
                 now={tick}
                 openNeed={openNeed}
+                openLeft={openLeft}
                 projects={projects}
                 sync={
                   // Asked every four seconds, so half a minute without an answer is not chance.
@@ -757,6 +775,7 @@ function App() {
             projects={projects}
             inbox={inbox}
             rows={ownerRows}
+            left={nowData.left}
             refresh={adopt}
             open={(p, item) => open(p, item ? "work" : undefined, item)}
             openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
@@ -778,6 +797,7 @@ function App() {
             choose={(filter) => nav.replace({ kind: "now", filter })}
             crumbs={<Crumbs path={[]} current="Now" back={nav.canGoBack ? nav.back : undefined} />}
             openNeed={openNeed}
+            openLeft={openLeft}
             openProject={openProject}
             openItem={openItem}
             openRequirement={openRequirement}

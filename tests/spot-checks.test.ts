@@ -745,7 +745,7 @@ test("a picked close takes in no answer of the owner's, as any close", () => {
     close(b, id);
     expect(!!spotOn(b.state.p, id)).toBe(pick);
     reopen(b, id, owner);
-    const rows = queueFor([b.state.p], "Coordinator", "c/one", undefined, now.getTime(), {
+    const rows = queueFor([b.state.p], "Coordinator", "c/lead", undefined, now.getTime(), {
       write: true,
       full: true,
     });
@@ -945,7 +945,7 @@ test("about one write in five is drawn, by chance alone", () => {
 test("agents read a spot check after what is open, by name", async () => {
   const c = await catalog();
   const grant: Parameters<typeof dispatch>[1] = {
-    client: "g/one",
+    client: "g/build",
     projectId: c.id,
     write: true,
     name: "Builder",
@@ -984,7 +984,7 @@ test("agents read a spot check after what is open, by name", async () => {
     });
     const inspect = () => send("inspect", { id: early.id }) as Record<string, unknown>;
     expect(inspect()).toMatchObject({
-      unchecked: { by: "Coordinator (agent, one)" },
+      unchecked: { by: "Coordinator (agent, lead)" },
       requests: [{ id: early.sent }, { id: spot, spotCheck: true }],
     });
     // It never waits as a check does: the work is done, and so is what comes before other work.

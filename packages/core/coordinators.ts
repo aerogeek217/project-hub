@@ -1,24 +1,29 @@
 import type { Project } from "../contracts";
 import type { Concern } from "../contracts/requests";
 import type { Item, ReviewSetting } from "../contracts/work";
+import { timeGate } from "./assignments";
 import { author } from "./index";
-import { type Judged, levelFor, levelSays, sentByWorker } from "./levels";
+import { type Judged, levelFor, levelSays } from "./levels";
 import {
   deliveredNow,
   forCoordinator,
   isCheck,
   isSpot,
+  leftToOwner,
   openOn,
   ownersToClose,
   ownWork,
   reportedOn,
   requests,
   reviewersIn,
+  sentIt,
   sessionsCount,
+  unanswered,
   type Who,
 } from "./requests";
 import { lastPieceIn } from "./requirements";
 import { agentTasks } from "./tiers";
+import { openSession, projectSessions } from "./workSession";
 
 /*
  * What waits for a coordinator (B63): any agent with full access that didn't do the work. The
@@ -30,7 +35,8 @@ import { agentTasks } from "./tiers";
  * Whether the check an agent's review asks for waits for any coordinator, and not for the
  * owner. That is so in Delegated, for the owner's issues and subtasks, when somebody could
  * settle it: an agent with full access is connected, and once this review is in it isn't
- * only the owner who closes the work. The caller looks at who the work names to check it.
+ * only the owner who closes the work. Nor when the owner still owes an answer on it: what is
+ * with them stays with them. The caller looks at who the work names to check it.
  * `item` is as the review leaves it, with what that links, and `connected` is `coordinator`
  * of `Judged`.
  */
@@ -41,6 +47,7 @@ export function goesToCoordinator(
   { concerns, connected }: { concerns: Concern[] | undefined; connected: Judged["coordinator"] },
 ) {
   if (!connected || !sessionsCount(item, who) || item.ownerCheck) return false;
+  if (unanswered(p, item.id).length) return false;
   if (concerns?.length || reportedOn(p, item.id).tasks.length) return false;
   const last = p.history.at(-1);
   if (!last) return false;
@@ -50,7 +57,7 @@ export function goesToCoordinator(
   return !lastPieceIn(next, item.id).length;
 }
 
-/** What each row in `queue` says to do about it. All under 200 characters. */
+/** What each row in `queue` says to do, before `saysTo` adds to it. All under 200 characters. */
 export const waitsSays = {
   close:
     "Check this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or hand it to the owner with answer and approved when you can't tell.",
@@ -60,19 +67,47 @@ export const waitsSays = {
     "The owner checks finished work here now. Close this only if it's a small, low-risk fix with passing tests, with a note. Otherwise hand it to them with answer and approved, or return it.",
   first:
     "This waits for the owner, and you may check it first, without claiming it. Close it with a note that says what you checked and how, return it, or leave it to them. Pass no request.",
+  /** In a row of work this agent's session sent. The next is for what it only worked on. */
   own: "You sent this. If a helper of yours did it, check it, then close it with a note and doneBy. If you did it yourself and no other agent will check it, hand it to the owner with answer and approved.",
   ownElsewhere:
-    "You did this yourself, so leave it to another agent, or hand it to the owner with answer and approved.",
+    "You worked on this yourself, so leave it to another agent, or hand it to the owner with answer and approved.",
   ownHandOver:
-    "You sent this, and only the owner closes it now, so hand it to them with answer and approved.",
+    "This is your own work, and only the owner closes it now, so hand it to them with answer and approved.",
 } as const;
+/**
+ * The words of a row with what goes with them (B63): the check to name in any of those writes,
+ * so that it is never left out, and for work whose time is over, that whoever returns it has to
+ * see to that as well. `late` is what `timeLeft` says.
+ */
+export const saysTo = (
+  what: keyof typeof waitsSays,
+  request: string | undefined,
+  late?: "over" | "ended",
+) =>
+  [
+    waitsSays[what],
+    ...(request ? [`Pass request: ${request}.`] : []),
+    ...(late && !what.startsWith("own") ? [lateSays[late]] : []),
+  ].join(" ");
+/** What a return needs besides, or nobody could claim the work to correct it (PH-4). */
+export const lateSays = {
+  over: "Its time is over, so if you return it, also give it more with assign, or nobody can claim it.",
+  ended:
+    "Its work session is over, so if you return it, also take its limit off with assign and terms: null, or nobody can claim it.",
+} as const;
+/** Whether some work's time is over, by its own limit or with its session. No check stops for it. */
+function timeLeft(p: Project, item: Item, now: Date) {
+  if (timeGate(p, item, now)?.reason !== "over") return undefined;
+  const open = openSession(projectSessions(p), now)?.id === item.assignment?.session;
+  return open ? ("over" as const) : ("ended" as const);
+}
 /** Finished work a coordinator can do something about, as a row in its `queue` has it. */
 export type WaitsFor = {
   /** The request to settle. None when the check is the owner's, and this agent may be first. */
   request?: string;
   /** Who delivered the work. */
   by: string | null;
-  /** This agent did it, or a helper of its own that Hub can't see. */
+  /** This agent did it or worked on it, or a helper of its own that Hub can't see. */
   own?: true;
   /** What to do about it, for an agent that has never read the guide. */
   says: string;
@@ -86,8 +121,9 @@ export function deliveredBy(p: Project, item: Item) {
  * Whether some finished work waits for this agent as a coordinator, and what it does about it:
  * a check that waits for any of them, also when it did the work, since then it is the one to
  * say who did or to hand it to the owner. And in Delegated a check that waits for the owner,
- * when a worker sent it and this agent may close it. Not on hold, nor while an agent the work
- * names comes first. Only an agent with full access can do any of this. `at` is since when.
+ * when a worker sent it and this agent may close it, but not what an agent left to them. Not on
+ * hold, nor while an agent the work names comes first. Only an agent with full access can do any
+ * of this. `at` is since when.
  */
 export function waitsFor(
   p: Project,
@@ -100,20 +136,34 @@ export function waitsFor(
   const level = levelFor(p, item, items, standard);
   const open = openOn(p, item).filter(isCheck);
   if (!level || !open.length || reviewersIn(open).length) return undefined;
-  const own = ownWork(p, item, { agent, client, level });
-  const owners = level === "hands-on" || ownersToClose(p, item);
+  const who = { agent, client, level };
+  const own = ownWork(p, item, who);
+  const agents = level === "delegated";
+  const owners =
+    level === "hands-on" || ownersToClose(p, item) || (agents && !!leftToOwner(p, item));
   const by = deliveredBy(p, item);
+  const late = timeLeft(p, item, new Date(now));
   const r = open.find(forCoordinator);
   if (r) {
-    const agents = level === "delegated";
-    const says = own
-      ? waitsSays[owners ? "ownHandOver" : agents ? "own" : "ownElsewhere"]
-      : waitsSays[owners ? "handOver" : agents ? "close" : "small"];
+    const helped = agents && sentIt(p, item, who);
+    const what = own
+      ? owners
+        ? "ownHandOver"
+        : helped
+          ? "own"
+          : "ownElsewhere"
+      : owners
+        ? "handOver"
+        : agents
+          ? "close"
+          : "small";
+    const says = saysTo(what, r.id, late);
     return { at: r.at, request: r.id, by, ...(own ? { own: true as const } : {}), says };
   }
   const claimed = item.lease && Date.parse(item.lease.until) > now;
-  if (level !== "delegated" || own || owners || claimed || !sentByWorker(p, item)) return undefined;
-  return { at: open[0]?.at ?? "", by, says: waitsSays.first };
+  if (!agents || own || owners || claimed) return undefined;
+  const sent = open.some((one) => one.kind === "verify" && one.via === "review");
+  return sent ? { at: open[0]?.at ?? "", by, says: saysTo("first", undefined, late) } : undefined;
 }
 /**
  * What an agent is told about an item: what to do about it when it waits for a coordinator and
@@ -171,8 +221,11 @@ export const helperWords = {
   place:
     "Hub takes your word for who did the work only where agents check each other's, on the owner's issues and subtasks. Leave doneBy out.",
   known: "Hub already has who did this, and it wasn't you. Leave doneBy out.",
+  others:
+    "doneBy is for what your own session sent. You worked on this and somebody else sent it, so leave it to another agent or to the owner.",
   self: "doneBy names the helper that did this, not you. What you did yourself, another agent or the owner closes.",
-  taken: "Give the helper a name that nobody could take for the owner, for Hub or for you.",
+  taken:
+    "Give the helper a name that nobody could take for the owner, for Hub, for a coordinator or for you.",
 } as const;
 /** A name as it reads, whatever its capitals, spaces and signs. */
 const spelled = (name: string) =>
@@ -181,7 +234,9 @@ const spelled = (name: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
-const notHelpers = new Set(["hub", "project hub", "i", "me", "myself", "self"]);
+const notHelpers = new Set(["i", "self"]);
+/** Words that mean Hub, the owner, an agent that coordinates or the reader, anywhere in a name. */
+const notInNames = new Set(["hub", "owner", "coordinator", "you", "me", "myself"]);
 /**
  * Why an agent can't close this work on its word that a helper did it, or undefined when it
  * can say so. Hub can't see a helper, since it has the connection and the session of the agent
@@ -191,9 +246,10 @@ const notHelpers = new Set(["hub", "project hub", "i", "me", "myself", "self"]);
 export function helperWrong(p: Project, item: Item, who: Who, helper: string) {
   if (!sessionsCount(item, who) || agentTasks(p).has(item.id)) return helperWords.place;
   if (!ownWork(p, item, who)) return helperWords.known;
+  // Before anything was sent, the close itself says to send it with a review first.
+  if (deliveredNow(p, item.id) && !sentIt(p, item, who)) return helperWords.others;
   const name = spelled(helper);
   if (name === spelled(who.agent)) return helperWords.self;
-  const words = name.split(" ");
-  const taken = notHelpers.has(name) || words.includes("owner") || words.includes("you");
+  const taken = notHelpers.has(name) || name.split(" ").some((word) => notInNames.has(word));
   return taken ? helperWords.taken : undefined;
 }

@@ -1,9 +1,11 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
+import { helperLimit } from "../../packages/contracts/requests";
 import { type DocumentEntry, type Item, topics } from "../../packages/contracts/work";
 import type { SessionEvent } from "../../packages/contracts/workSession";
 import { author } from "../../packages/core";
 import { entryWords } from "../../packages/core/checks";
+import { quoted } from "../../packages/core/requests";
 import { madeFrom } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
@@ -44,7 +46,10 @@ export function summary(e: Entry) {
     return `${entryWords(w)} · ${w.item.title} · ${w.item.assignee?.name ?? "anyone"}, ${w.item.assignment.minutes} minutes`;
   if (w.type === "requirement") return `${entryWords(w)} · ${w.requirement.title}`;
   if (w.type === "level") return entryWords(w);
-  return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}`;
+  const helped = w.doneBy
+    ? ` · ${e.agent ?? "The agent"} says ${quoted(w.doneBy, helperLimit)} did the work`
+    : "";
+  return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}${helped}`;
 }
 /** The same with the titles at hand, so that a level names its area (B63). */
 export const entryLine = (e: Entry, items: ReadonlyMap<string, Item>) =>

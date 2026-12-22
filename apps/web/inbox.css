@@ -95,7 +95,7 @@ form.req-form{padding:0;gap:12px}
 @media(max-width:900px){.inbox-body[data-request]{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:650px){.inbox-keys{display:none}.inbox-body{padding:10px 12px 14px}.inbox-body[data-request] .inbox-detail{padding:14px}.req h2{font-size:19px}.req-side{grid-template-columns:minmax(0,1fr);gap:0}}
 .inbox-part,.now-part{display:block;font-size:12.5px;color:#53635e;overflow-wrap:anywhere}
-.req .req-spot,.req .req-part-of,.item-requests .req-part-of{margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
+.req .req-spot,.item-requests .req-spot,.req .req-part-of,.item-requests .req-part-of{margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
 .req-part-of .text-link{display:inline;padding:0;font-size:13.5px}
 /* A check of whole requirements (B62). A column, so that the answer can stay in sight at the bottom. */
 form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}

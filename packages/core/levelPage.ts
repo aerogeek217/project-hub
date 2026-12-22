@@ -2,6 +2,8 @@ import type { Project, WorkResult } from "../contracts";
 import type { Preferences } from "../contracts/preferences";
 import { type Item, type ReviewLevel, type ReviewSetting, reviewLevels } from "../contracts/work";
 import { ownerRows } from "./attention";
+import type { LeftWhy } from "./coordinatorPage";
+import { coordinatorWait, holdWords } from "./focus";
 import { itemKeys } from "./keys";
 import {
   closesItself,
@@ -13,7 +15,16 @@ import {
   stricter,
 } from "./levels";
 import { isPlan, takesPlans } from "./plans";
-import { listed, ownersToClose, requests } from "./requests";
+import {
+  forCoordinator,
+  heldQuestion,
+  leftToOwner,
+  listed,
+  openOn,
+  ownersToClose,
+  quoted,
+  requests,
+} from "./requests";
 import { lastPieceOf, requirementKey, requirements } from "./requirements";
 import type { Sends } from "./sends";
 import { agentTasks } from "./tiers";
@@ -21,8 +32,7 @@ import { workspace } from "./work";
 
 /**
  * What the screens say about how much the owner checks, and how a choice is saved
- * (B63, ADR 0044). The rules themselves are in levels.ts. Nothing here says more than
- * what is built: no agent is named to check until step 8.
+ * (B63, ADR 0044). The rules themselves are in levels.ts.
  */
 
 /** What each level means for the owner, after its name. */
@@ -32,10 +42,18 @@ export const levelMeans: Record<ReviewLevel, string> = {
   checkpoints:
     "Finished work comes to you to check. An agent that coordinates others may close small things itself, and Hub shows you which.",
   delegated:
-    "Agents check and finish each other's work. Until one does, it waits for you too. Of the pieces they finish, Hub picks about one in five for you to look at. With only one agent this saves you little, because no agent checks its own work.",
+    "An agent that coordinates the others checks finished work first, then closes it or sends it back. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at.",
 };
 export const alwaysYours =
-  "Whatever you choose, these always come to you: agents' questions, work they report a problem with, the last piece of a User requirement, changes to your requirements, actions that need your approval, and anything you marked “I'll check this myself”.";
+  "Whatever you choose, no agent can finish or decide these for you: agents' questions, work they report a problem with, the last piece of a User requirement, changes to your requirements, actions that need your approval, and anything you marked “I'll check this myself”.";
+/**
+ * Said where the owner leaves work to a coordinator and none could come. `coordinator` is
+ * whether an agent with full access is connected, and undefined while that isn't known.
+ */
+export const connectedLine = (levels: readonly ReviewLevel[], coordinator: boolean | undefined) =>
+  coordinator === false && levels.includes("delegated")
+    ? "No agent with full access is connected now, so finished work comes to you."
+    : undefined;
 /** What following the other projects comes to, as the default is now. */
 export const sameMeans = (standard: ReviewSetting | undefined) =>
   `That is ${levelNames[standard?.level ?? "checkpoints"]} now.`;
@@ -76,12 +94,13 @@ const isArea = (item: Item | undefined) =>
   !item.parent &&
   (item.suggestion === undefined || item.suggestion === "accepted");
 /**
- * An area's title for inside a sentence. Two characters set it apart, as `bdi` does on a page,
- * so one that is written from right to left never turns the words around it. Any of that kind
- * within the title go, or they would end it early.
+ * Someone else's text for inside a sentence, such as an area's title. Two characters set it apart,
+ * as `bdi` does on a page, so one written from right to left never turns the words around it. Any
+ * of that kind within it go, or they would end it early.
  */
+const apart = (text: string) => `\u2068${text.replace(/[\u2066-\u2069]/g, "")}\u2069`;
 const titleOf = (p: Project, area: string) =>
-  `\u2068${(workspace(p).items.get(area)?.title ?? "An area").replace(/[\u2066-\u2069]/g, "")}\u2069`;
+  apart(workspace(p).items.get(area)?.title ?? "An area");
 export type AreaChoice = {
   id: string;
   title: string;
@@ -194,8 +213,60 @@ export function waitingLine(
   standard: ReviewSetting | undefined,
   now: Date,
 ) {
-  const said = [checksLine(p, next, standard, now), ...plansLines(p, next, standard)];
+  const then = asIf(p, next);
+  const { items } = workspace(p);
+  const leaves = leavingIn(p, (item) => levelOf(then, item, items, standard).level, standard);
+  const said = [
+    checksLine(p, next, standard, now),
+    leavingLine(leaves),
+    ...plansLines(p, next, standard),
+  ];
   return said.filter((line) => line !== undefined).join(" ") || undefined;
+}
+/** Finished work that waits for a coordinator where the owner checks more from now on: whether one may still close it. */
+type Leaving = { closable: boolean };
+function leavingIn(
+  p: Project,
+  then: (item: Item) => ReviewLevel,
+  standard: ReviewSetting | undefined,
+): Leaving[] {
+  const { items } = workspace(p);
+  return [...items.values()].flatMap((item) => {
+    if (item.stage !== "Review" || !openOn(p, item).some(forCoordinator)) return [];
+    const level = then(item);
+    if (level === "delegated" || level === levelOf(p, item, items, standard).level) return [];
+    return [{ closable: level === "checkpoints" && !item.hold && !ownersToClose(p, item) }];
+  });
+}
+/** What becomes of it. It stays with coordinators, and Now shows it to the owner until one has settled it. */
+function leavingLine(leaves: Leaving[]) {
+  const n = leaves.length;
+  if (!n) return undefined;
+  const closable = leaves.filter((one) => one.closable).length;
+  if (n === 1)
+    return `1 finished piece waits for a coordinator, which ${
+      closable
+        ? "may still close it if it's small, and leaves it to you if not"
+        : "can't close it any more, only send it back or leave it to you"
+    }. Until then Now shows it to you.`;
+  return `${n} finished pieces wait for a coordinator, which ${
+    closable
+      ? `may still close ${closable === n ? "small ones" : "some of them"}, and leaves the rest to you`
+      : "can't close them any more, only send them back or leave them to you"
+  }. Until then Now shows them to you.`;
+}
+/** The same in Settings, for every project that goes by the default, when that changes. */
+export function defaultLine(
+  projects: readonly Project[],
+  was: ReviewSetting | undefined,
+  level: ReviewLevel,
+) {
+  return leavingLine(
+    projects.flatMap((p) => {
+      const { items } = workspace(p);
+      return leavingIn(p, (item) => levelOf(p, item, items, { level }).level, was);
+    }),
+  );
 }
 /** What a choice changes about plans (B63): what goes on without one, and who no longer waits for an answer. */
 function plansLines(p: Project, next: Chosen, standard: ReviewSetting | undefined) {
@@ -245,9 +316,11 @@ function checksLine(p: Project, next: Chosen, standard: ReviewSetting | undefine
   const then = asIf(p, next);
   const level = (of: Project, item: Item) => levelOf(of, item, items, standard).level;
   if (waiting.every((item) => level(p, item) === level(then, item))) return undefined;
-  // Nobody closes work on hold.
+  // Nobody closes work on hold, nor in Delegated what is with the owner already.
+  const theirs = (item: Item) => level(then, item) === "delegated" && !!leftToOwner(p, item);
   const open = waiting.filter(
-    (item) => !item.hold && !ownersToClose(p, item) && level(then, item) !== "hands-on",
+    (item) =>
+      !item.hold && !ownersToClose(p, item) && !theirs(item) && level(then, item) !== "hands-on",
   );
   const any = open.filter((item) => level(then, item) === "delegated").length;
   const small = open.length - any;
@@ -341,7 +414,57 @@ export function itemLine(
   if (closesItself(p, item, items, standard)) return "This closes once an agent says it's fixed.";
   const { level } = levelOf(p, item, items, standard);
   if (level === "hands-on") return "Only you can finish work here.";
+  if (level === "delegated" && leftToOwner(p, item)) return withOwner(item);
   return `Another agent may close this${level === "delegated" ? "" : " if it's small"}.`;
+}
+
+/** Why no agent closes work in Delegated that `leftToOwner` is about, in the owner's words. */
+const withOwner = ({ reviewer }: Item) =>
+  reviewer?.kind === "Human"
+    ? `Only you can finish this, since ${apart(reviewer.name)} is named to check it.`
+    : "Only you can finish this, since it came to you to check and you haven't answered yet.";
+
+/** What holds work that waits for a coordinator: the reason, or the question the owner has to answer. */
+export function heldLine(p: Project, item: Item) {
+  if (!item.hold) return undefined;
+  const question = heldQuestion(p, item);
+  return question ? `On hold until you answer ${quoted(question)}` : `${holdWords}: ${item.hold}`;
+}
+/**
+ * The row of work that waits for a coordinator, among agents' reviews: how it stands with that.
+ * Short enough for a narrow window to show all of it, but for a long reason.
+ */
+export function waitLine(p: Project, item: Item, why: LeftWhy | undefined) {
+  if (why === "yours") return `Yours to check${item.hold ? ", but on hold" : ""}`;
+  if (why === "nobody") return "No coordinator is connected";
+  if (why === "late") return "No coordinator for over a day";
+  return heldLine(p, item) ?? coordinatorWait;
+}
+/**
+ * Why work that waits for a coordinator shows, on its own page. `why` is what `leftWaiting`
+ * says of it: undefined while there is nothing for the owner to do. What holds it stands above
+ * this, in `heldLine`.
+ */
+export function waitWords(
+  p: Project,
+  item: Item,
+  standard: ReviewSetting | undefined,
+  why: LeftWhy | undefined,
+) {
+  if (why === "late") return "No coordinator has come for this in more than a day.";
+  if (why === "nobody") return "No agent that could check this is connected now.";
+  if (why === "yours") {
+    if (item.ownerCheck) return "You said you'd check this yourself.";
+    // An idea that was put away can wait here too, and is as much theirs as the rest.
+    const { hold: _hold, suggestion: _idea, ...free } = item;
+    const { items } = workspace(p);
+    return !ownersToClose(p, item) && levelOf(p, item, items, standard).level === "checkpoints"
+      ? "You check finished work here now. A coordinator may still close this if it's small."
+      : (itemLine(p, free, items, standard) ?? "This is yours to check now.");
+  }
+  if (item.hold)
+    return `A coordinator can check this once ${item.heldFor ? "you've answered" : "the hold is lifted"}.`;
+  return "An agent that coordinates the others can check this. Nothing for you to do.";
 }
 
 export type LevelChange = { area?: string; level: ReviewLevel | null };

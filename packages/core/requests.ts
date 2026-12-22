@@ -193,24 +193,25 @@ type Party = {
 /**
  * Whether sessions tell agents apart on some work (B63). This is the only place that says
  * so. In Delegated each session of a grant is an agent of its own, so that sessions on one
- * connection can check each other. At the other levels, and for epics and milestones, it
- * goes by grant and by name (B60, ADR 0043).
+ * connection can check each other. There everyone who worked on it in this round counts too,
+ * and not only the last. At the other levels, and for epics and milestones, it goes by grant
+ * and by name (B60, ADR 0043).
  */
-export function sessionsCount({ kind }: Item, { level }: Who) {
+export function sessionsCount({ kind }: Item, { level }: Pick<Who, "level">) {
   return level === "delegated" && (kind === "Issue" || kind === "Subtask");
 }
 /**
- * Whether two are the same agent: by grant or by name, and where sessions count only when
- * their session is the same too. A write without a session, such as a one-shot call or a
- * lease from before sessions, may have been any session's, so it counts as all of them.
- * An edit or a create doesn't say which grant wrote it. Then its name stands for the grant,
- * since every session of one goes by the same name.
+ * Whether two are the same agent: by grant or by name, and where sessions count by their
+ * session alone. One session is one agent, whatever grant or name it comes with, since the
+ * owner may give it another while it works. A write without a session, such as a one-shot
+ * call or a lease from before sessions, may have been any session's, so it counts as all of
+ * them.
  */
 function sameAgent(a: Party, b: Party, sessions: boolean) {
   const byName = !!a.agent && a.agent === b.agent;
   const byGrant = !!a.grant && a.grant === b.grant;
   if (!sessions || !a.session || !b.session) return byName || byGrant;
-  return a.session === b.session && (a.grant && b.grant ? byGrant : byName);
+  return a.session === b.session;
 }
 const party = ({ agent, client }: Who): Party => ({
   agent,
@@ -218,40 +219,60 @@ const party = ({ agent, client }: Who): Party => ({
   session: holderSession(client),
 });
 
+/** The writes with which an agent says that it did something on an item, or passes it on. */
+const saysDone = new Set(["review", "progress", "handoff"]);
 /**
  * Who did an item's work: whoever sent it to review last, holds its claim or held it
- * last, and its worker. The worker never grades its own work.
+ * last, and its worker. The worker never grades its own work. Where sessions count (`all`)
+ * so does everyone else who sent it to review, reported on it or handed it over since it was
+ * last To do or Done: somebody else's delivery on top doesn't make it another's work. An agent
+ * that moves it to Review by hand delivers it just the same, whoever claimed it before (B63).
  */
-function workedBy(p: Project, item: Item): Party[] {
+function workedBy(p: Project, item: Item, all: boolean): Party[] {
   let review: Party | undefined;
   let claim: Party | undefined;
+  let round: Party[] = [];
+  let stage: Item["stage"] | undefined;
   for (const entry of p.history) {
     const w = entry.work;
     if (!w || !("item" in w) || w.item.id !== item.id) continue;
-    if (w.type !== "review" && w.type !== "claim") continue;
-    const held = w.item.lease?.client;
+    const moved = stage !== undefined && stage !== "Review" && w.item.stage === "Review";
+    stage = w.item.stage;
     const { agent } = entry;
-    // From before B55 only the lease says which session it was.
-    const session = entry.session ?? (held ? holderSession(held) : undefined);
-    const grant = held ? grantOf(held) : undefined;
-    if (w.type === "review") review = { agent, session, grant: w.raise?.grant ?? grant };
-    else claim = { agent, session, grant };
+    const says = saysDone.has(w.type);
+    if (says || w.type === "claim") {
+      const held = w.item.lease?.client;
+      // From before B55 only the lease says which session it was.
+      const session = entry.session ?? (held ? holderSession(held) : undefined);
+      const grant = held ? grantOf(held) : undefined;
+      const by = { agent, session, grant };
+      if (w.type === "review") review = { ...by, grant: w.raise?.grant ?? grant };
+      else if (w.type === "claim") claim = by;
+      if (all && says && agent) round.push(by);
+    } else if (all && moved && agent) {
+      // The lease on it may be another's, so this doesn't say which grant it was.
+      round.push({ agent, session: entry.session });
+    }
+    if (w.item.stage === "To do" || w.item.stage === "Done") round = [];
   }
   const { worker, lease } = item;
   const did = [review, claim].flatMap((one) => one ?? []);
   if (lease) did.push({ grant: grantOf(lease.client), session: holderSession(lease.client) });
   // Its name alone, as after a handoff: of a worker that is there already more is known.
   if (worker && !did.some(({ agent }) => agent === worker.name)) did.push({ agent: worker.name });
-  return did;
+  return [...did, ...round];
 }
-/** Whether anyone of this name did an item's work, for a Review that would name them. */
-export const workedAs = (p: Project, item: Item, name: string) =>
-  workedBy(p, item).some(({ agent }) => agent === name);
+/**
+ * Whether anyone of this name did an item's work, for a Review that would name them. `who` is
+ * the agent that writes, for how much the owner checks there.
+ */
+export const workedAs = (p: Project, item: Item, name: string, who: Pick<Who, "level">) =>
+  workedBy(p, item, sessionsCount(item, who)).some(({ agent }) => agent === name);
 
-/** Whether an agent did an item's work. */
+/** Whether an agent did an item's work, or part of it. */
 export function didWork(p: Project, item: Item, who: Who) {
   const sessions = sessionsCount(item, who);
-  return workedBy(p, item).some((one) => sameAgent(one, party(who), sessions));
+  return workedBy(p, item, sessions).some((one) => sameAgent(one, party(who), sessions));
 }
 
 /**
@@ -263,6 +284,9 @@ export function mayReview(p: Project, r: Request, item: Item, who: Who) {
   if (forCoordinator(r)) return !ownWork(p, item, who);
   if (!named(r).includes(who.agent)) return false;
   if (r.raise.grant === grantOf(who.client) || r.by.agent === who.agent) return false;
+  // Nor its own under another grant: one session is one agent where sessions count (B63).
+  const { session } = r.by;
+  if (sessionsCount(item, who) && session && session === holderSession(who.client)) return false;
   return !didWork(p, item, who);
 }
 
@@ -333,6 +357,63 @@ export function deliveredNow(p: Project, id: string, until = Number.POSITIVE_INF
   return [...requests(p).values()]
     .filter((r) => r.on === id && r.via === "review" && r.revision >= from && r.revision <= until)
     .at(-1);
+}
+
+/**
+ * Whether an agent sent what is in Review itself, for its own work or a helper's. Not when it
+ * worked on it earlier and somebody else sent it since (B63).
+ */
+export function sentIt(p: Project, item: Item, who: Who) {
+  const delivered = deliveredNow(p, item.id);
+  if (!delivered) return false;
+  const by = { ...delivered.by, grant: delivered.raise.grant };
+  return sameAgent(by, party(who), sessionsCount(item, who));
+}
+
+/**
+ * The owner's checks on some work that they haven't answered, in the order asked: the one that
+ * is open, and those that ended without them, as when somebody claims the work or sends it
+ * again. Only since they last answered a check on it, or moved it themselves. What is with the
+ * owner stays with them until then (B63).
+ */
+export function unanswered(p: Project, id: string): Request[] {
+  let since = 0;
+  let stage: Item["stage"] | undefined;
+  for (const { actor, revision, work: w } of p.history) {
+    if (!w || !("item" in w) || w.item.id !== id) continue;
+    if (actor !== "Agent" && stage !== undefined && w.item.stage !== stage) since = revision;
+    stage = w.item.stage;
+  }
+  const checks = [...requests(p).values()].filter((r) => r.on === id && r.kind === "verify");
+  for (const { resolution: s } of checks)
+    if (s?.by.actor === "Owner") since = Math.max(since, s.revision);
+  return checks.filter((r) => r.revision > since && !isSpot(r));
+}
+/**
+ * Why no agent closes some work in Delegated because it is with the owner, or undefined (B63).
+ * An agent handed it to them, or reported a concern on it, and they haven't answered, whatever
+ * was sent since. Or it names a person to check it. Work that waits for them only because no
+ * coordinator was connected, or from before Delegated, an agent may still be first with. A
+ * concern in the latest review isn't here, since `ownersToClose` has it at every level.
+ */
+export function leftToOwner(p: Project, item: Item) {
+  if (item.reviewer?.kind === "Human")
+    return `This names ${item.reviewer.name} to check it, so no agent closes it.`;
+  const open = unanswered(p, item.id).reverse();
+  const handed = open.find((r) => r.via === "answer");
+  if (handed) {
+    const { agent } = handed.by;
+    return agent
+      ? `${agent} left this to the owner, and they haven't answered yet, so no agent closes it.`
+      : "The owner has taken this over to check, so no agent closes it.";
+  }
+  if (reportedOn(p, item.id).review.length) return undefined;
+  for (const { revision, by } of open) {
+    const work = p.history.find((e) => e.revision === revision)?.work;
+    if (work?.type !== "review" || !work.concerns?.length) continue;
+    return `${by.agent ?? "An agent"} reported ${concernText(work.concerns)} here, and the owner hasn't answered yet, so no agent closes it.`;
+  }
+  return undefined;
 }
 
 /** The concerns the latest review of an item reported, and those of agent tasks under it. */
@@ -448,6 +529,12 @@ export function reviewerOf({ reviewer }: Item) {
   const name = agentNamed.safeParse(reviewer.name);
   return name.success ? name.data : undefined;
 }
+/**
+ * Whether the agent some work names to review it had a hand in it itself in this round, so that
+ * no Review could be settled by it. Asked only in Delegated, where that counts (B63).
+ */
+export const reviewsItself = (p: Project, item: Item, name: string, who: Pick<Who, "level">) =>
+  sessionsCount(item, who) && workedAs(p, item, name, who);
 /** The other agents whose open Reviews keep an agent from closing work: its own it settles by that. */
 export function reviewsBefore(p: Project, item: Item, who: Who) {
   const others = openOn(p, item).filter((r) => r.kind === "review" && !mayReview(p, r, item, who));
@@ -488,12 +575,15 @@ function toOwner({ check, cites }: Item, free: boolean) {
 /**
  * How an agent goes on with work of its own that it can't close: where a helper may have
  * done it (`helped`), by saying so once the work was sent, and from a check that waits
- * for a coordinator by handing it to the owner (B63).
+ * for a coordinator by handing it to the owner. What another sent since isn't its helper's (B63).
  */
-function ownWays(p: Project, item: Item, helped: boolean, sent: boolean): string[] {
+function ownWays(p: Project, item: Item, who: Who): string[] {
   const request = openOn(p, item).find(forCoordinator)?.id;
   const over = request && `hand it to the owner with answer and approved, for request ${request}`;
-  if (!helped) return over ? [`Leave it to another agent, or ${over}.`] : [];
+  const sent = !!deliveredNow(p, item.id);
+  const others = sent && !sentIt(p, item, who);
+  if (!sessionsCount(item, who) || others)
+    return over ? [`Leave it to another agent, or ${over}.`] : [];
   if (!sent) return ["Send it with review first, which says what was done."];
   return [
     "If a helper of yours did it, check it, then close it with the helper's name in doneBy.",
@@ -506,10 +596,10 @@ function ownWays(p: Project, item: Item, helped: boolean, sent: boolean): string
  * Decision 2 of B60 (ADR 0044, "B60 notes"): may an agent close the owner's
  * work before the owner has checked it? On its own judgment, yes, unless the
  * owner marked the item to check it themselves, it is the last piece of a user
- * requirement (B62), the owner checks everything there themselves (B63), the
- * agent did the work or was alone on it, nobody has worked on it at all, or the
- * latest review of it or of an agent task under it reported a concern. The first
- * three are the hard guarantees: concerns are the agent's own report. `claimed` is
+ * requirement (B62), the owner checks everything there themselves or, in Delegated, it was left
+ * to them (B63), the agent did the work or was alone on it, nobody has worked on it at all, or
+ * the latest review of it or of an agent task under it reported a concern. The first
+ * four are the hard guarantees: concerns are the agent's own report. `claimed` is
  * whether the agent holds it with a live claim, which the caller has to say. `helper` is
  * whether it says that a helper of its own did what its session sent. In Delegated that
  * is taken at its word, and lifts the rule on its own work and nothing else (B63).
@@ -539,18 +629,18 @@ export function agentMayClose(
       ok: false,
       why: `The owner checks everything here themselves, so no agent closes it. ${toOwner(item, free)}`,
     };
+  const left = who.level === "delegated" ? leftToOwner(p, item) : undefined;
+  if (left) return { ok: false, why: `${left} ${toOwner(item, free)}` };
   const did = didWork(p, item, who);
   // An agent can't file work, or start it by hand, and close it with nobody else having
   // worked on it. Once another agent has, it may close it, as a coordinator does.
   const alone = aloneOn(p, item, who);
   if (did || alone) {
-    const helped = sessionsCount(item, who);
-    const sent = !!deliveredNow(p, item.id);
-    if (!helper || !helped || !sent) {
+    if (!helper || !sessionsCount(item, who) || !sentIt(p, item, who)) {
       const why = did
         ? "Work can't be closed by the agent that did it."
         : `Work can't be closed by the agent that ${alone} it until another agent has worked on it.`;
-      return { ok: false, why: [why, ...ownWays(p, item, helped, sent)].join(" ") };
+      return { ok: false, why: [why, ...ownWays(p, item, who)].join(" ") };
     }
   }
   if (untouched(p, item.id))
@@ -586,6 +676,10 @@ export function yourReviewWords(id: string) {
 /** The same where the check waits for any coordinator (B63). */
 export function coordinatorWords(id: string) {
   return `A check that waits for a coordinator is open on this. Close it with close, passing that check's ID as request: ${id}.`;
+}
+/** The same where this agent may settle both of two that are open: its own first (B63). */
+export function twoReviewsWords(first: string, then: string) {
+  return `Two reviews of this are open, and one close settles one of them. Settle ${first} first with answer and approved, then close this with request: ${then}.`;
 }
 
 /**

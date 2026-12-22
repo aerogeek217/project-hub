@@ -45,6 +45,8 @@ export function useActivity(open: boolean) {
     error,
     at,
     asked,
+    // An empty list says nothing before Hub's first answer. In the demo there never is one (B63).
+    coordinator: at === null ? undefined : state.grants.some((grant) => !grant.scope),
     update: (next: AccessState) => {
       seq.current++;
       set(next);

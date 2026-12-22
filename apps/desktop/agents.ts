@@ -34,6 +34,7 @@ import {
   dispatch,
   hiddenIn,
   historySince,
+  keyForId,
   keyOf,
   namesImages,
   type Owner,
@@ -532,7 +533,11 @@ export class Sessions {
       // Images go through review and decide, where Hub reads and checks them (B61).
       if (method === "work" && namesImages(value))
         return fail("invalid", { why: refusalWords.imagesInWork });
-      const data = inputs[method].parse(value);
+      const { data, error } = inputs[method].safeParse(value);
+      if (error) {
+        const why = hiddenIn(error) ?? (method === "work" ? keyForId(value, error) : undefined);
+        return fail("invalid", why ? { why } : {});
+      }
       const action = field(data, "action");
       const verb =
         typeof action === "string" ? action : (field(action, "type") ?? field(data, "type"));

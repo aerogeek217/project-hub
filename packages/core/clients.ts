@@ -211,6 +211,20 @@ export function whyNot(reason: string, why?: string) {
 export function hiddenIn(error: { issues: { message: string }[] }) {
   return error.issues.some((issue) => issue.message === hiddenText) ? hiddenText : undefined;
 }
+/**
+ * Why input was refused where it has a key and Hub takes an ID, as in the writes of `desktop`
+ * (B63). It doesn't look the key up, so it says the same whether or not there is such an item.
+ */
+export function keyForId(input: unknown, error: { issues: { path: PropertyKey[] }[] }) {
+  for (const { path } of error.issues) {
+    let value = input;
+    for (const step of path)
+      value = (value as Record<PropertyKey, unknown> | null | undefined)?.[step];
+    if (typeof value === "string" && parseKey(value))
+      return `${String(path.at(-1))} takes an ID here, not a key such as ${value.trim()}. queue, list and inspect give both.`;
+  }
+  return undefined;
+}
 /** Why input of the wrong shape was refused, where the reason alone says too little (B60, B61, B62). */
 function shapeWords(
   operation: string,
@@ -1049,7 +1063,8 @@ export function dispatch(
       const items = rows.map((row) => {
         const p = projects.find((one) => one.id === row.projectId);
         const item = p && workspace(p).items.get(row.id);
-        return p ? { ...row, ...closedGate(p, item), ...timing(p, item) } : row;
+        // Time that is over or paused stops nobody from checking what was finished (B63).
+        return p ? { ...row, ...(row.review ? {} : closedGate(p, item)), ...timing(p, item) } : row;
       });
       // What waits on the caller by name, so that an empty queue is not all there is (PH-15).
       const asked = projects.flatMap((p) => {

@@ -302,8 +302,10 @@ function reviewsFor(
  * Reviews that wait for it. Only a grant that can write asks questions, so only
  * one is shown the answers, and only full access can settle a Review (B60).
  * `standard` is the owner's default level, which every caller has to say: left out,
- * a row would call Hands-on Checkpoints without a sound (B63). Past the limit, work that
- * waits for the owner, and that this agent may only check first, is left out before the rest.
+ * a row would call Hands-on Checkpoints without a sound (B63). Past the limit what was sent to
+ * this agent stays: work it is only here to check is left out first, the newest first. Of that,
+ * first what waits for the owner anyway, then what waits for any coordinator, and last the
+ * Reviews that name it.
  * Titles are the owner's data; clients treat them as untrusted.
  */
 export function queueFor(
@@ -315,8 +317,12 @@ export function queueFor(
   { write = true, full = false }: { write?: boolean; full?: boolean } = {},
 ) {
   const rows: QueueRow[] = [];
-  /** Those here only because this agent may check them before the owner does. */
-  const extra = new Set<QueueRow>();
+  /** Those here only to be checked, by who else may: the owner, any coordinator, or nobody. */
+  const checks = {
+    owner: new Set<QueueRow>(),
+    any: new Set<QueueRow>(),
+    mine: new Set<QueueRow>(),
+  };
   for (const p of projects) {
     const keys = itemKeys(p);
     const since = new Map<string, string>();
@@ -338,11 +344,12 @@ export function queueFor(
     const answers = write ? answeredFor(p, agent) : new Map<string, Answered[]>();
     for (const [id, list] of answers) if (!since.has(id)) since.set(id, list[0]?.at ?? "");
     const reviews = full ? reviewsFor(p, agent, client, items, standard, now) : undefined;
-    const first = new Set<string>();
+    const toCheck = new Map<string, keyof typeof checks>();
     for (const [id, { at, review }] of reviews ?? []) {
       if (since.has(id)) continue;
       since.set(id, at);
-      if (!review.request) first.add(id);
+      const asked = requests(p).get(review.request ?? "");
+      toCheck.set(id, !asked ? "owner" : forCoordinator(asked) ? "any" : "mine");
     }
     for (const [id, at] of since) {
       const item = items.get(id);
@@ -350,7 +357,9 @@ export function queueFor(
       const answered = answers.get(id);
       const review = reviews?.get(id)?.review;
       const question = item?.heldFor ? requests(p).get(item.heldFor) : undefined;
-      if (!item || item.stage === "Done" || item.suggestion === "dismissed") continue;
+      if (!item || item.stage === "Done") continue;
+      // Put away, but finished all the same: it waits for a check like any other (B63).
+      if (item.suggestion === "dismissed" && !review) continue;
       const level = levelFor(p, item, items, standard);
       const plan = planOn(p, item, items, standard);
       const row: QueueRow = {
@@ -386,7 +395,8 @@ export function queueFor(
         dispatched: at,
       };
       rows.push(row);
-      if (first.has(id)) extra.add(row);
+      const kind = toCheck.get(id);
+      if (kind) checks[kind].add(row);
     }
   }
   // Dispatches in the same millisecond keep a stable order: by project, then key.
@@ -396,9 +406,14 @@ export function queueFor(
       a.project.localeCompare(b.project) ||
       a.key.localeCompare(b.key, undefined, { numeric: true }),
   );
-  const over = rows.length - queueLimit;
-  const dropped = new Set(over > 0 ? rows.filter((row) => extra.has(row)).slice(-over) : []);
-  return rows.filter((row) => !dropped.has(row)).slice(0, queueLimit);
+  let shown = rows;
+  for (const kind of [checks.owner, checks.any, checks.mine]) {
+    const over = shown.length - queueLimit;
+    if (over <= 0) break;
+    const dropped = new Set(shown.filter((row) => kind.has(row)).slice(-over));
+    shown = shown.filter((row) => !dropped.has(row));
+  }
+  return shown.slice(0, queueLimit);
 }
 
 export const windows = [

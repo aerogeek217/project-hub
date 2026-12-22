@@ -1,7 +1,15 @@
 import type { Project } from "../contracts";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { levelFor } from "./levels";
-import { forCoordinator, isSpot, openOn, ownersToClose, type Request, requests } from "./requests";
+import {
+  forCoordinator,
+  isSpot,
+  leftToOwner,
+  openOn,
+  ownersToClose,
+  type Request,
+  requests,
+} from "./requests";
 import { workspace } from "./work";
 
 /*
@@ -14,9 +22,10 @@ import { workspace } from "./work";
 const day = 86_400_000;
 /**
  * Why the owner may want to look at work that waits for a coordinator: it is theirs to check
- * by now, no agent that could check it is connected, or none has for more than a day.
+ * by now, no agent that could check it is connected, or none has for more than a day. `held` is
+ * either of the last two while the work is on hold, when no agent can check it.
  */
-export type LeftWhy = "yours" | "nobody" | "late";
+export type LeftWhy = "yours" | "held" | "nobody" | "late";
 export type LeftWaiting = {
   project: Project;
   item: Item;
@@ -25,9 +34,10 @@ export type LeftWaiting = {
   why: LeftWhy;
 };
 /**
- * The finished work nobody may come for, oldest first. A hold takes none of it out, since no
- * agent checks it until the hold is lifted. `coordinator` is whether an agent with full access
- * is connected, and undefined while that isn't known, when nothing is said of it.
+ * The finished work nobody may come for, oldest first. A hold takes none of it out, since an
+ * agent can put one on it too, and it would hide finished work from the owner. It only gives it
+ * a reason of its own. `coordinator` is whether an agent with full access is connected, and
+ * undefined while that isn't known, when nothing is said of it.
  */
 export function leftWaiting(
   projects: Project[],
@@ -44,9 +54,11 @@ export function leftWaiting(
       const request = item.stage === "Review" && openOn(project, item).find(forCoordinator);
       const level = request && levelFor(project, item, items, standard);
       if (!request || !level) continue;
-      const theirs = level !== "delegated" || ownersToClose(project, item);
+      const theirs =
+        level !== "delegated" || ownersToClose(project, item) || !!leftToOwner(project, item);
       const late = now - Date.parse(request.at) > day;
-      const why = theirs ? "yours" : coordinator === false ? "nobody" : late ? "late" : undefined;
+      const nobody = coordinator === false ? "nobody" : late ? "late" : undefined;
+      const why = theirs ? "yours" : nobody && item.hold ? "held" : nobody;
       if (why) rows.push({ project, item, request, since: request.at, why });
     }
   }
@@ -63,6 +75,7 @@ export function leftWords(rows: LeftWaiting[]) {
     return `${wait}. You may want to look at ${one ? "it" : "them"}.`;
   return {
     yours: `A coordinator still has ${pieces} that ${one ? "is" : "are"} yours to check.`,
+    held: `${pieces} ${one ? "is" : "are"} on hold, so no coordinator can check ${one ? "it" : "them"}.`,
     nobody: `${wait}, and no agent that could check ${one ? "it" : "them"} is connected.`,
     late: `${pieces} ${one ? "has" : "have"} waited more than a day for a coordinator.`,
   }[first.why];

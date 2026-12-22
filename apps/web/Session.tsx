@@ -9,13 +9,15 @@ import {
   type Handoff,
   type Outcome,
 } from "../../packages/core/closing";
+import { coordinatorWait } from "../../packages/core/focus";
 import { planWaits } from "../../packages/core/levels";
-import { concernWords } from "../../packages/core/requests";
+import { concernWords, doneByWords, forCoordinator } from "../../packages/core/requests";
 import { sessionBoard, startWords } from "../../packages/core/sessionBoard";
 import { workspace } from "../../packages/core/work";
 import { localTime } from "../../packages/core/workSession";
 import { load, submitWork } from "./catalog";
 import { type Refused, useKept } from "./DiscussionForm";
+import { Said } from "./Said";
 import { type Control, clock, OpenSession, StartForm, type Sync } from "./SessionBoard";
 import { Config } from "./Settings";
 import "./session.css";
@@ -374,6 +376,7 @@ function Facts({ row, time }: { row: Closing; time: (at: string) => string }) {
       {accepted && (
         <small>
           {row.outcome === "closed" ? "Closed" : "Accepted"} {time(accepted.at)} by {accepted.by}
+          {row.doneBy && <Said text={doneByWords(row.doneBy)} />}
         </small>
       )}
       {worker?.ended?.to && <small>Given to {worker.ended.to}</small>}
@@ -384,6 +387,8 @@ function Facts({ row, time }: { row: Closing; time: (at: string) => string }) {
           {mine.some((r) => r.kind === "decide") ? "Waits for your answer" : "Waits for your check"}
         </small>
       )}
+      {/* Nobody has checked it yet, and that isn't the owner's to do (B63). */}
+      {waits.some(forCoordinator) && <small>{coordinatorWait}</small>}
       {movedOn && <small>Taken up again {time(movedOn.at)}</small>}
     </>
   );

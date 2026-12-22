@@ -10,6 +10,7 @@ import { branchName, itemKeys } from "../../packages/core/keys";
 import { itemLine } from "../../packages/core/levelPage";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy } from "../../packages/core/project";
+import { doneByWords } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import {
   blockedBy,
@@ -27,6 +28,7 @@ import { Markdown } from "./Markdown";
 import { StartLine } from "./Plans";
 import { Pulls } from "./Pulls";
 import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
+import { Said } from "./Said";
 import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
@@ -449,7 +451,7 @@ export function Inspector({
             </button>
           </>
         )}
-        {/* An open check is passed or failed, above. Neither of these gives it a verdict (B60). */}
+        {/* An open check is settled above. Neither of these gives it a verdict (B60, B63). */}
         {item.stage === "Review" && !openCheck(project, item) && (
           <>
             <button type="button" disabled={!note.trim()} onClick={() => record("return")}>
@@ -502,7 +504,8 @@ export function Inspector({
               <article key={revision}>
                 <small>
                   v{revision} · {entryWords(work)}
-                  {work.unchecked && ", not checked by you"} · {author({ actor, agent, session })} ·{" "}
+                  {work.unchecked && ", not checked by you"} · {author({ actor, agent, session })}
+                  {work.doneBy && <Said text={doneByWords(work.doneBy)} />} ·{" "}
                   {new Date(at).toLocaleString()}
                 </small>
                 {work.raise?.decide && <PlainText text={work.raise.decide.question} />}

@@ -296,9 +296,9 @@ const plan = (id: string) => ({
 });
 const planFor = (p: Project, id: string) => openOn(p, id).find(isPlan)?.id;
 const agents: As[] = [
-  { client: "g/one", agent: "Builder" },
-  { client: "c/one", agent: "Coordinator" },
-  { client: "d/one", agent: "Third" },
+  { client: "g/build", agent: "Builder" },
+  { client: "c/lead", agent: "Coordinator" },
+  { client: "d/third", agent: "Third" },
 ];
 /**
  * One random write, as an action and who makes it. Many are refused, which is part of the
@@ -818,7 +818,7 @@ function hears(
   /** A clean review by the agent that has the work or a new one, or why there is none. */
   const deliver = () => {
     const has = agents.find((a) => a.client === look().lease?.client);
-    const by = has ?? { client: "z/one", agent: "Zed" };
+    const by = has ?? { client: "z/zed", agent: "Zed" };
     const claim = { type: "claim", id, worker: { kind: "Agent", name: "Zed" } };
     const review = { type: "review", id, note: "Ready", release: true };
     return (has ? undefined : attempt(claim, by)) ?? attempt(review, by);
@@ -1230,7 +1230,7 @@ test.each(each)(
             if (now.step(item) && item.stage === "To do") {
               const on = now.above(item) as Item;
               const free = now.level(id) || ["Doing", "Review"].includes(on.stage);
-              const reader = { agent: "Builder", client: "g/one", full: true, now: 0 };
+              const reader = { agent: "Builder", client: "g/build", full: true, now: 0 };
               const says = levelSays(p, item, items, b.state.standard, reader);
               const could = now.may(on.id) && !now.blocked(on.id);
               same(says === undefined, !!free || could, at);

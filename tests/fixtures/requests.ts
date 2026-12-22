@@ -37,7 +37,7 @@ export class RequestDesk {
     this.p = applyWork(
       this.p,
       cmd,
-      agent ? `${agent.toLowerCase()}/one` : "desktop-owner",
+      agent ? `${agent.toLowerCase()}/${agent.toLowerCase()}` : "desktop-owner",
       new Date(this.time(minutes)),
       agent,
       this.judged,

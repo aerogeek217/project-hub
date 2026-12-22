@@ -4,7 +4,6 @@ import { textLimits } from "../../packages/contracts/requests";
 import type { Draft } from "../../packages/core/answers";
 import {
   type Check,
-  checkText,
   concernSentence,
   nameOf,
   picturesIn,
@@ -52,9 +51,11 @@ import { Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
 import {
   Bugs,
+  bodyText,
   CheckBody,
   FollowUps,
   followUpsIn,
+  Handed,
   Meta,
   Open,
   once,
@@ -912,8 +913,9 @@ function Piece({ project, request: r, now }: { project: Project; request: Reques
   const answers = useAnswerDesk();
   return (
     <>
+      <Handed project={project} request={r} />
       <CheckBody
-        text={checkText(project, r)}
+        text={bodyText(project, r)}
         who={sentBy(project, r) ?? "An agent"}
         pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[r.on]} check now={now} />}

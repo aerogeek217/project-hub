@@ -539,6 +539,8 @@ export type LandedRow = {
   unchecked?: string;
   /** The agent that closed it, when you have looked at it since and passed it (B63). */
   checked?: string;
+  /** The helper that did the work, on the word of the agent that closed it (B63). */
+  doneBy?: string;
   /** The spot check on that close, by its request, while you haven't answered it (B63). */
   spot?: string;
   /** What it says of a picked close once you've passed all it is for, in place of the other three (B63). */
@@ -590,6 +592,7 @@ export function landed(projects: Project[], now: number, shown = landedShown) {
         at: close.at,
         by: close.actor === "Agent" ? author(close) : "you",
         ...(close.checked ? { checked: close.agent ?? "an agent" } : {}),
+        ...(close.doneBy ? { doneBy: close.doneBy } : {}),
         ...(since ? { since } : {}),
         ...(close.unchecked && !since ? { unchecked: close.agent ?? "an agent" } : {}),
         ...(close.spot && !since ? { spot: close.spot } : {}),

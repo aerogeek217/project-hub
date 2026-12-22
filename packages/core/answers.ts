@@ -5,9 +5,17 @@ import { clip } from "./index";
 import { itemKeys } from "./keys";
 import { planSaid, planSaved } from "./planPage";
 import { isPlan, planChoice } from "./plans";
-import { isSpot, listed, optionTitle, quoted, type Request, requests } from "./requests";
+import {
+  forCoordinator,
+  isSpot,
+  listed,
+  optionTitle,
+  quoted,
+  type Request,
+  requests,
+} from "./requests";
 import { requirements } from "./requirements";
-import { changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
+import { acceptedLast, changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
 import { workspace } from "./work";
 
 export { wentWords } from "./checks";
@@ -137,6 +145,15 @@ export function failAction(
 ): AnswerInput {
   return { type: "return", id: r.on, request: r.id, note: cleaned(note), bug };
 }
+/** The owner accepts what waits for a coordinator, as it is (B63). Follow-ups and bugs come only with a check of their own. */
+export const acceptAction = (r: Request) => passAction(r, [], []);
+/** Or it goes back with what has to change, and files no bug. */
+export const returnAction = (r: Request, note: string): AnswerInput => ({
+  type: "return",
+  id: r.on,
+  request: r.id,
+  note: cleaned(note),
+});
 
 export type Given = "answered" | "dismissed" | "passed" | "failed";
 function givenBy(action: AnswerInput): Given {
@@ -575,8 +592,8 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
           ? `Answered ${quoted(chosen)}.`
           : "Answered.",
       dismissed: "Question dismissed.",
-      passed: `${key} passed.`,
-      failed: `${key} failed.`,
+      passed: `${key} ${took(r) ? "accepted" : "passed"}.`,
+      failed: `${key} ${took(r) ? "returned" : "failed"}.`,
     }[e.given];
     return { text: `${said} Saving in ${undoMs / 1000} seconds.`, retry: false };
   }
@@ -605,8 +622,17 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
       };
     }
     // Work an agent closed was closed already, and the owner has looked at it now (B63).
-    const how = r && isSpot(r) ? "passed. It stays closed." : "passed and closed.";
-    return { text: [`${key} ${how}`, ...besides(e)].join(" "), retry: false };
+    const how =
+      r && isSpot(r)
+        ? "passed. It stays closed."
+        : `${took(r) ? "accepted" : "passed"} and closed.`;
+    // Accepted, the last piece leaves its requirement for the owner to check (B63).
+    const last = p && took(r) ? acceptedLast(p, e.on) : undefined;
+    return {
+      text: [`${key} ${how}`, ...(last?.text ?? []), ...besides(e)].join(" "),
+      ...(last ? { open: last.open } : {}),
+      retry: false,
+    };
   }
   const { text, ...rest } = refusedWords(e, p, r, key);
   // The pane shows another answer now, so this one is not offered again.
@@ -753,15 +779,16 @@ function refusedWords(
     };
   if (reason === "held") {
     const item = p && workspace(p).items.get(e.on);
+    const done = took(r) ? "accepted" : "passed";
     if (item?.heldFor)
       return {
-        text: `${key} waits for your decision, so it can't be passed. Answer the question first.`,
+        text: `${key} waits for your decision, so it can't be ${done}. Answer the question first.`,
         open: { request: item.heldFor, label: "Open the question" },
         retry: true,
       };
     if (item?.hold)
       return {
-        text: `${key} is on hold, so it can't be passed. Lift the hold first.`,
+        text: `${key} is on hold, so it can't be ${done}. Lift the hold first.`,
         open: { item: e.on, label: "Open" },
         retry: true,
       };
@@ -786,6 +813,8 @@ function refusedWords(
   return stuck ? { text: `${said} Open it and answer again.`, ...anew } : { text: said, ...again };
 }
 
+/** Whether it settles what waits for a coordinator: the owner accepts or returns that, and gives no check (B63). */
+const took = (r: Request | undefined) => !!r && forCoordinator(r);
 /** The option an answer chose, as the owner read it. */
 const chosenBy = (a: AnswerInput, r: Request | undefined) =>
   a.type === "answer" && a.choice !== undefined
@@ -806,8 +835,12 @@ export function answerAbout(e: Entry, p: Project | undefined): { key?: string; s
   const said = {
     answered: `${quoted(answer ?? "", 40)}${to && ` to${to}`}`,
     dismissed: `Dismiss${to}`,
-    passed: ups ? `Pass with ${count(ups, "follow-up", "follow-ups")}` : "Pass",
-    failed: "Fail",
+    passed: took(r)
+      ? "Accept as Done"
+      : ups
+        ? `Pass with ${count(ups, "follow-up", "follow-ups")}`
+        : "Pass",
+    failed: took(r) ? "Return for corrections" : "Fail",
   }[e.given];
   return { ...(p ? { key: answered(p, e) } : {}), said };
 }
@@ -818,14 +851,17 @@ export const nextLabel = (r: Request) => (isPlan(r) ? "Open the new plan" : "Ope
 function endedWords(e: Entry, p: Project, r: Request): Words {
   const { text, next: newer } = wentWords(p, r, true);
   const a = e.action;
-  const kept =
-    r.kind === "verify"
-      ? a.type === "return" || !!followUpsOf(a)
-      : isPlan(r) && a.type === "answer" && !!a.note;
+  const kept = isCheck(r)
+    ? a.type === "return" || !!followUpsOf(a)
+    : isPlan(r) && a.type === "answer" && !!a.note;
   // Where their note is, when it doesn't go along: that pane leads on to the new one.
-  const next = kept && !goesAlong(r) ? undefined : newer;
+  const next = kept && !(newer && showsIn(p, r, newer, !!followUpsOf(a))) ? undefined : newer;
+  // Who did the work, on an agent's word, is a sentence of its own, so this can't join it (B63).
+  const lost = r.resolution?.doneBy
+    ? `${text} So your answer wasn't saved.`
+    : `${text.replace(/\.$/, "")}, so your answer wasn't saved.`;
   return {
-    text: `${text.replace(/\.$/, "")}, so your answer wasn't saved.${kept ? " Your note is kept." : ""}`,
+    text: `${lost}${kept ? " Your note is kept." : ""}`,
     open: next
       ? { request: next, label: nextLabel(r) }
       : // Where the owner can read what they wrote, and take it along.
@@ -838,9 +874,19 @@ const followUpsOf = (a: AnswerInput) =>
 
 /**
  * Whether what the owner had typed for a check or a plan goes along to the next one: only when
- * nobody answered it. After an answer, also one from another window, it stays where it is.
+ * nobody answered it. After an answer, also one from another window, it stays where it is. A
+ * coordinator that left the work to them gave none (B63).
  */
-export const goesAlong = (r: Request) => r.resolution?.outcome === "ended";
+export const goesAlong = (r: Request) =>
+  r.resolution?.outcome === "ended" || (took(r) && !!r.resolution?.next);
+/**
+ * Whether the owner finds what they had typed again in `next`, the check that waits now. Work
+ * that waits for a coordinator has no place for follow-ups, so those stay to be read (B63).
+ */
+export const showsIn = (p: Project, r: Request, next: string, followUps: boolean) =>
+  goesAlong(r) && !(followUps && took(requests(p).get(next)));
+/** What the owner settles as a check: their own, or what waits for a coordinator (B63). */
+const isCheck = (r: Request) => r.kind === "verify" || took(r);
 /**
  * The earlier check on the same work whose unsent text belongs in this one:
  * the latest that ended with no verdict and has a draft, so what the owner had
@@ -848,11 +894,12 @@ export const goesAlong = (r: Request) => r.resolution?.outcome === "ended";
  * questions ends without an answer (B63).
  */
 export function carriedFrom(p: Project, r: Request, drafted: (request: string) => boolean) {
-  if (r.kind !== "verify" && !isPlan(r)) return undefined;
+  if (!isCheck(r) && !isPlan(r)) return undefined;
   return [...requests(p).values()]
     .filter(
       (one) =>
-        one.kind === r.kind &&
+        // A check can go from the owner to a coordinator and back, with what they'd have changed (B63).
+        (isCheck(r) ? isCheck(one) : one.kind === r.kind) &&
         one.on === r.on &&
         one.revision < r.revision &&
         goesAlong(one) &&

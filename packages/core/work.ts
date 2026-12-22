@@ -51,6 +51,7 @@ import {
   pickable,
   planWrong,
   startBars,
+  stillOwed,
   stricter,
   unplanned,
 } from "./levels";
@@ -77,8 +78,10 @@ import {
   requests,
   reviewerOf,
   reviewersIn,
+  reviewsItself,
   reviewsOpenWords,
   spotOn,
+  twoReviewsWords,
   type Who,
   workedAs,
   yourReviewWords,
@@ -515,8 +518,10 @@ function concernKept(p: Project, lost: NonNullable<ReturnType<typeof concernLost
   return `${who} reported ${said}, so only the owner puts it away. Send it to review, or ask them with decide.`;
 }
 /** A refusal that says why. */
-export const refused = (reason: "forbidden" | "limited" | "invalid" | "expired", words: string) =>
-  new WorkError(reason, undefined, undefined, undefined, words);
+export const refused = (
+  reason: "forbidden" | "limited" | "invalid" | "expired" | "claimed",
+  words: string,
+) => new WorkError(reason, undefined, undefined, undefined, words);
 /** The text a Decide carries. */
 function decideTexts(d: NonNullable<Raise["decide"]>) {
   return [
@@ -1434,7 +1439,7 @@ function update(
       const name = a.for;
       if (current.stage !== "Review" || !name) throw new WorkError("invalid");
       if (!me || didWork(p, current, me)) throw refused("forbidden", why.reviewAsker);
-      if (workedAs(p, current, name)) throw refused("forbidden", why.reviewWorker);
+      if (workedAs(p, current, name, me)) throw refused("forbidden", why.reviewWorker);
       if (name === agent) throw refused("forbidden", why.reviewSelf);
       if (checks.some((r) => r.kind === "verify") || reviewersIn(checks).includes(name))
         throw new WorkError("invalid");
@@ -1681,8 +1686,16 @@ function update(
         const wrong = me ? helperWrong(p, current, me, a.doneBy) : helperWords.owner;
         if (wrong) throw refused("invalid", wrong);
       }
-      if (active && active.client !== client && !(a.request && (owner || coordinated)))
+      if (active && active.client !== client && !(a.request && (owner || coordinated))) {
+        // Past the worker's claim goes only a close that says which check it settles (B63).
+        const waits = me && checks.find(forCoordinator);
+        if (waits)
+          throw refused(
+            "claimed",
+            `${current.worker?.name ?? "Somebody"} still has a claim on this. ${coordinatorWords(waits.id)}`,
+          );
         throw new WorkError("claimed");
+      }
       if (a.request) {
         // The owner passes a Verify. An agent closes only under `agentMayClose`,
         // below: on its judgment, or as the agent a Review names (B60). It says why not where
@@ -1852,9 +1865,9 @@ function update(
       // or a task under it reports a concern, a check is already open on it, or it is
       // the last piece of a user requirement (B62), or the owner checks everything here
       // and no check of the work it was found in is sure to show them the fix, or an agent has
-      // changed it since and has no go-ahead for that, or they are still owed a look at it
-      // where agents check each other (B63): then it goes to a check like the owner's work,
-      // from its own claim (B60).
+      // changed it since and has no go-ahead for that, or they are still owed a look at it or
+      // an answer on it where agents check each other (B63): then it goes to a check like the
+      // owner's work, from its own claim (B60).
       if (
         a.type === "review" &&
         (own ||
@@ -1865,7 +1878,7 @@ function update(
             !checks.length &&
             !lastPieceOf(p, current.id).length &&
             !(handsOn(current) && !fixCloses(p, current, items, judged?.standard)) &&
-            !(pickable(p, current, judged?.standard) && owed(p, current.id))))
+            !stillOwed(p, current, items, judged?.standard)))
       ) {
         const claim =
           active ?? (above ? coveringClaim(above, items, now) : null) ?? (late ? { client } : null);
@@ -1949,7 +1962,11 @@ function update(
         const verify = { ...a.verify, ...(a.candidate ? { candidate: a.candidate } : {}) };
         // A reviewer named in a way no agent can be named goes to the owner instead.
         const known = reviewerOf(current);
-        const reviewer = known !== agent && known !== current.worker?.name ? known : undefined;
+        const did =
+          known === agent ||
+          known === current.worker?.name ||
+          (known !== undefined && reviewsItself(p, current, known, { level: levelAt(current) }));
+        const reviewer = did ? undefined : known;
         const nobody = !current.reviewer || (known !== undefined && !reviewer);
         const connected = judged?.coordinator;
         const { concerns } = a;
@@ -2027,8 +2044,17 @@ function update(
         const yours =
           waiting.length === 1 && (forCoordinator(first) || mayReview(p, first, current, who));
         if (!yours && names.length) throw refused("forbidden", reviewsOpenWords(names));
+        if (!may.ok) throw refused("forbidden", may.why);
+        // One close settles one of them, so with a second it says which to settle first (B63).
+        if (about && yours)
+          throw refused(
+            "forbidden",
+            forCoordinator(first)
+              ? twoReviewsWords(about.id, first.id)
+              : twoReviewsWords(first.id, about.id),
+          );
         const words = forCoordinator(first) ? coordinatorWords : yourReviewWords;
-        throw refused("forbidden", may.ok ? words(first.id) : may.why);
+        throw refused("forbidden", words(first.id));
       }
       if (!may.ok) throw refused("forbidden", may.why);
       if (pickable(p, current, judged?.standard)) {

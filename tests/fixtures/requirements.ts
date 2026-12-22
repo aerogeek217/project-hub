@@ -17,9 +17,9 @@ export const builder = { kind: "Agent", name: "Builder" } as const;
 /** Who writes: the owner, or an agent by its client, `<grant>/<session>`, and name. */
 export type As = { client: string; agent?: string };
 export const owner: As = { client: "desktop-owner" };
-export const asBuilder: As = { client: "g/one", agent: "Builder" };
+export const asBuilder: As = { client: "g/build", agent: "Builder" };
 /** Another agent, with full access: core tells no kinds of grant apart. */
-export const asCoordinator: As = { client: "c/one", agent: "Coordinator" };
+export const asCoordinator: As = { client: "c/lead", agent: "Coordinator" };
 
 export function fixture(key: string | undefined = "PS") {
   const fields = { title: "Pocket Synth", ...(key ? { key } : {}) };

@@ -24,9 +24,12 @@ import {
   spotChecks,
 } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
+import type { LeftWaiting, LeftWhy } from "../../packages/core/coordinatorPage";
 import { pictureCount } from "../../packages/core/images";
+import { waitLine } from "../../packages/core/levelPage";
 import { isPlan } from "../../packages/core/plans";
 import {
+  forCoordinator,
   isSpot,
   quoted,
   type Request,
@@ -130,7 +133,13 @@ export function useOwnerRows(projects: Project[] | undefined) {
   return useMemo(() => ownerRows(projects ?? [], new Date()), [projects, day]);
 }
 
-type AgentRow = { kind: "agents"; title: string; line: string } & AgentReviewRow;
+type AgentRow = {
+  kind: "agents";
+  title: string;
+  line: string;
+  /** Why the owner may want to look, on work no coordinator has come for (B63). */
+  why?: LeftWhy | undefined;
+} & AgentReviewRow;
 /** A close Hub picked for the owner to look at, answered like any check of one piece of work (B63). */
 type SpotRow = { kind: "spot"; title: string; line: string; check: Check } & SpotCheckRow;
 type Row =
@@ -153,11 +162,21 @@ const tabOf: Record<Row["kind"], InboxTab> = {
 /** A row that is a request with an ID of its own, answered in its pane (B60). */
 const typed = (row: Row | undefined) =>
   row?.kind === "decide" || row?.kind === "verify" || row?.kind === "spot" ? row : undefined;
+/** Work that waits for a coordinator, which the owner can settle in its pane too (B63). */
+const waits = (row: Row | undefined) =>
+  row?.kind === "agents" && !!row.request && forCoordinator(row.request);
+/** The request whose answer the pane of a row gives. */
+const answered = (row: Row) =>
+  typed(row)?.request ?? (row.kind === "agents" ? row.request : undefined);
 const checkOf = (row: Row | undefined) =>
   row?.kind === "verify" || row?.kind === "spot" ? row.check : undefined;
 /** What a row is called. A plan is among the questions to decide, and says what it is (B63). */
 const labelOf = (row: Row) =>
-  row.kind === "decide" && row.request && isPlan(row.request) ? "Plan" : kindLabel[row.kind];
+  row.kind === "decide" && row.request && isPlan(row.request)
+    ? "Plan"
+    : waits(row)
+      ? "Waiting"
+      : kindLabel[row.kind];
 /** One column, where the pane is below the list. */
 const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const kindLabel: Record<Row["kind"], string> = {
@@ -207,6 +226,7 @@ export function Inbox({
   projects,
   inbox,
   rows: owner,
+  left,
   refresh,
   open,
   openSessions,
@@ -220,6 +240,8 @@ export function Inbox({
   projects: Project[];
   inbox: ReturnType<typeof useInbox>;
   rows: OwnerRow[];
+  /** Finished work no coordinator has come for (B63). */
+  left: LeftWaiting[];
   refresh: (projects: Project[]) => void;
   open: (p: Project, item?: string) => void;
   openSessions: () => void;
@@ -284,7 +306,7 @@ export function Inbox({
         ...r,
         kind: "spot",
         title: r.item.title,
-        line: uncheckedWords(r.closer),
+        line: uncheckedWords(r.closer, r.request.doneBy),
         check: alone(r.request),
       })),
     [projects, now, onSpot],
@@ -301,13 +323,15 @@ export function Inbox({
     () =>
       shown !== "agents"
         ? []
-        : agentReviews(projects).map((r) => ({
-            ...r,
-            kind: "agents",
-            title: r.item.title,
-            line: `In review by ${r.reviewer}`,
-          })),
-    [shown, projects],
+        : agentReviews(projects).map((r) => {
+            const { why } = left.find((one) => one.request.id === r.request?.id) ?? {};
+            const line =
+              r.request && forCoordinator(r.request)
+                ? waitLine(r.project, r.item, why)
+                : `In review by ${r.reviewer}`;
+            return { ...r, kind: "agents", title: r.item.title, line, why };
+          }),
+    [shown, projects, left],
   );
   const rows: Row[] =
     shown === "agents"
@@ -626,7 +650,8 @@ export function Inbox({
               const p = projectOf(row);
               const key =
                 row.kind === "approval" ? null : row.kind === "drop" ? row.note.key : row.key;
-              const under = answers.of(typed(row)?.request?.id ?? "")?.state;
+              const under = answers.of(answered(row)?.id ?? "")?.state;
+              const inPane = !!typed(row) || waits(row);
               return (
                 <li key={row.id}>
                   <button
@@ -659,10 +684,10 @@ export function Inbox({
                         setMine(row === current ? here : row.id);
                       if (k === "j" || k === "ArrowDown") move(event.currentTarget, 1);
                       else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
-                      else if (k === "a") typed(row) ? reach("answer") : void approve(row);
-                      else if (k === "d") typed(row) ? reach("refuse") : startDeny(row);
+                      else if (k === "a") inPane ? reach("answer") : void approve(row);
+                      else if (k === "d") inPane ? reach("refuse") : startDeny(row);
                       else if (k === "e") void snooze(row);
-                      else if (k === "Enter") typed(row) ? toPane() : openRow(row);
+                      else if (k === "Enter") inPane ? toPane() : openRow(row);
                       else return;
                       event.preventDefault();
                     }}
@@ -741,6 +766,7 @@ export function Inbox({
                 <AgentReviewPane
                   key={current.id}
                   row={current}
+                  why={current.why}
                   when={waited(current.since)}
                   now={now}
                   open={() => openRow(current)}

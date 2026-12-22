@@ -10,8 +10,9 @@ import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
 import { dispatchAction, queueFor, queueLimit } from "../packages/core/control";
 import { handedWords, leftButton, leftWaiting, leftWords } from "../packages/core/coordinatorPage";
-import { agentSays, helperWords, waitsFor, waitsSays } from "../packages/core/coordinators";
+import { agentSays, helperWords, saysTo, waitsFor, waitsSays } from "../packages/core/coordinators";
 import { focus, inAgentReview, reviewText, waiting } from "../packages/core/focus";
+import { itemKeys } from "../packages/core/keys";
 import { agentWords } from "../packages/core/levels";
 import { checkedWords, openOn, requests, spotOn, uncheckedWords } from "../packages/core/requests";
 import { facts } from "../packages/core/rollup";
@@ -80,11 +81,25 @@ const back = (b: Bench, id: string, as: As, more: object = {}) =>
   b.act({ type: "return", id, note: "It hums", ...more } as WorkInput, as);
 const hand = (b: Bench, id: string, request: string | undefined, as: As, more: object = {}) =>
   b.act({ type: "answer", id, request, outcome: "approved", ...more } as WorkInput, as);
+/**
+ * Writes that are only tried. Under an ID of its own, since what is read from a project's
+ * history is kept by ID.
+ */
+function aside(b: Bench, run: () => void) {
+  const { p } = b.state;
+  b.state.p = { ...p, id: crypto.randomUUID() };
+  try {
+    run();
+  } finally {
+    b.state.p = p;
+  }
+}
 /** The row this agent has in `queue` for an item, if it has one. */
 const row = (b: Bench, id: string, as: As, full = true) =>
   queueFor([b.state.p], as.agent ?? "", as.client, b.state.standard, now.getTime(), { full }).find(
     (one) => one.id === id,
   );
+const rowsOf = (b: Bench, id: string) => [lead, other].map((as) => !!row(b, id, as));
 /** What nobody may come for. `connected` is whether a coordinator is, or that Hub can't say yet. */
 const left = (b: Bench, connected: boolean | "unknown" = true, days = 0) =>
   leftWaiting([b.state.p], {
@@ -229,8 +244,13 @@ test("in Delegated each session is an agent of its own, and a write without one 
     did,
     did,
   ]);
-  // Nor one of another connection whose session has the same name: they are told apart together.
-  expect(tries(id, request, { client: "d/lead", agent: "Third" })).toBe("closed");
+  // Nor may the same session with another grant and under another name: the owner may give it
+  // full access while it works, and it stays the one that did it.
+  for (const as of [
+    { client: "d/lead", agent: "Third" },
+    { client: "d/lead", agent: "Coordinator" },
+  ])
+    expect(tries(id, request, as)).toBe(did);
   // Sent by a call without a session, it may have been any session's of that connection.
   const once = b.act(issue("Tune the filter"));
   const sent = b.deliver(once, bare);
@@ -255,7 +275,7 @@ test("in Delegated each session is an agent of its own, and a write without one 
   const alone = b.act(issue("Label the pots"), lead);
   b.move(alone, { stage: "Doing" }, lead);
   expect(refusal(() => close(b, alone, lead)).reason).toBe("invalid");
-  b.move(alone, { stage: "Review" }, lead);
+  b.move(alone, { stage: "Review" });
   expect(refusal(() => close(b, alone, lead)).why).toBe(
     "Work can't be closed by the agent that filed it until another agent has worked on it. Send it with review first, which says what was done.",
   );
@@ -301,6 +321,381 @@ test("work moved to Delegated since, and out of it, is judged by where it is now
   expect(row(b, id, lead)).toBeUndefined();
   close(b, id, mate);
   expect(b.item(id).stage).toBe("Done");
+});
+
+test("in Delegated everyone who had a hand in it this round did it, and at the other levels only the last", () => {
+  const did = "Work can't be closed by the agent that did it.";
+  const act = (b: Bench, id: string, type: string, as: As, more: object = {}) =>
+    b.act({ type, id, note: "Half way", ...more } as WorkInput, as);
+  const parts: [string, (b: Bench, id: string) => void][] = [
+    ["sent it before", (b, id) => b.deliver(id, lead)],
+    [
+      "reported on it",
+      (b, id) => {
+        claim(b, id, lead);
+        act(b, id, "progress", lead);
+        act(b, id, "release", lead);
+      },
+    ],
+    [
+      "handed it over",
+      (b, id) => {
+        claim(b, id, lead);
+        act(b, id, "handoff", lead, { worker: builder });
+      },
+    ],
+    [
+      "moved it to Review by hand",
+      (b, id) => {
+        claim(b, id, worker);
+        act(b, id, "release", worker);
+        b.move(id, { stage: "Review" }, lead);
+      },
+    ],
+  ];
+  for (const [name, part] of parts) {
+    const b = delegated();
+    const id = b.act(issue("Trim the oscillator"));
+    part(b, id);
+    const request = b.deliver(id, worker);
+    // Another session sent it, so it isn't this one's to say who did it either.
+    expect(
+      refusal(() => close(b, id, lead, { request })),
+      name,
+    ).toEqual({
+      reason: "forbidden",
+      why: `${did} Leave it to another agent, or hand it to the owner with answer and approved, for request ${request}.`,
+    });
+    expect(
+      refusal(() => close(b, id, lead, { request, doneBy: "Builder" })),
+      name,
+    ).toEqual({
+      reason: "invalid",
+      why: helperWords.others,
+    });
+    expect(row(b, id, lead)?.review, name).toEqual({
+      request,
+      by: "Builder (agent, worker)",
+      own: true,
+      says: saysTo("ownElsewhere", request),
+    });
+    // Nor is it asked for a second look that it couldn't give.
+    const ask = { type: "ask", id, kind: "review", for: "Coordinator" } as WorkInput;
+    expect(refusal(() => b.act(ask, other)).why, name).toBe(
+      "Another agent than the one that did the work must review it.",
+    );
+    // It can still send it back or hand it on, and anybody else can close it.
+    aside(b, () => {
+      back(b, id, lead, { request });
+      expect(b.item(id).stage, name).toBe("Doing");
+    });
+    close(b, id, mate, { request });
+    expect(b.item(id).stage, name).toBe("Done");
+  }
+
+  // A round ends once the work is To do or Done again. Then it is somebody else's from the start.
+  for (const stage of ["To do", "Done"]) {
+    const b = delegated();
+    const id = b.act(issue("Trim the oscillator"));
+    b.deliver(id, lead);
+    b.move(id, { stage });
+    b.move(id, { stage: "Doing" });
+    const request = b.deliver(id, worker);
+    close(b, id, lead, { request });
+    expect(b.item(id).stage, stage).toBe("Done");
+  }
+  // A claim it let go of again says nothing was done.
+  const b = delegated();
+  const id = b.act(issue("Trim the oscillator"));
+  claim(b, id, lead);
+  b.act({ type: "release", id }, lead);
+  close(b, id, lead, { request: b.deliver(id, worker) });
+
+  // Nothing changes where the owner checks, for a project without a level or with Checkpoints.
+  for (const set of [undefined, "checkpoints"] as const) {
+    const b = bench();
+    b.state.coordinator = true;
+    if (set) b.act(level(set));
+    const id = b.act(issue("Trim the oscillator"));
+    b.deliver(id, lead);
+    b.deliver(id, worker);
+    close(b, id, lead);
+    expect(b.item(id).stage).toBe("Done");
+  }
+});
+
+test("in Delegated a move to Review by hand is a delivery, unless the owner made it", () => {
+  const did = "Work can't be closed by the agent that did it.";
+  /** Claimed and let go of by one agent, and then moved to Review by another. */
+  const moved = (b: Bench, by: As, from: "Doing" | "To do" | "Done" = "Doing") => {
+    const id = b.act(issue("Trim the oscillator"));
+    claim(b, id);
+    b.act({ type: "release", id, note: "All done" }, worker);
+    if (from !== b.item(id).stage) b.move(id, { stage: from });
+    b.move(id, { stage: "Review" }, by);
+    expect([b.item(id).stage, waitsOn(b, id)]).toEqual(["Review", undefined]);
+    return id;
+  };
+  const b = delegated();
+  for (const from of ["Doing", "To do", "Done"] as const) {
+    const id = moved(b, lead, from);
+    // Its helper's work it sends with review first, since nothing says yet what was done.
+    for (const more of [{}, { doneBy: "Helper" }])
+      expect(refusal(() => close(b, id, lead, more)).why, from).toBe(
+        `${did} Send it with review first, which says what was done.`,
+      );
+    // Nor when somebody else claims it since and lets go of it again.
+    b.move(id, { stage: "Doing" }, other);
+    claim(b, id, other);
+    b.act({ type: "release", id }, other);
+    b.move(id, { stage: "Review" });
+    expect(refusal(() => close(b, id, lead)).why, from).toContain(did);
+    close(b, id, mate);
+    expect(b.item(id).stage, from).toBe("Done");
+  }
+  // From a call without a session it may have been any session's of that connection.
+  const loose = moved(b, bare);
+  for (const as of [lead, mate, bare])
+    expect(refusal(() => close(b, loose, as)).why).toContain(did);
+  close(b, loose, other);
+  // A move by the owner counts for nobody.
+  close(b, moved(b, owner), lead);
+  // An edit of work that is in Review already moves nothing.
+  const same = moved(b, owner);
+  b.move(same, { title: "Trim the filter" }, lead);
+  close(b, same, lead);
+  expect(b.item(same).stage).toBe("Done");
+  // Nothing changes where the owner checks.
+  for (const set of [undefined, "checkpoints"] as const) {
+    const b = bench();
+    b.state.coordinator = true;
+    if (set) b.act(level(set));
+    const id = moved(b, lead);
+    close(b, id, lead);
+    expect(b.item(id).stage).toBe("Done");
+  }
+});
+
+test("an agent that had a hand in it is nobody to review it first", () => {
+  const b = delegated();
+  const id = b.act(issue("Trim the oscillator", { reviewer: { kind: "Agent", name: "Third" } }));
+  const inspect = () => {
+    const reader = { agent: "Coordinator", client: lead.client, full: true, now: now.getTime() };
+    return agentSays(b.state.p, b.item(id), workspace(b.state.p).items, undefined, reader);
+  };
+  b.move(id, { stage: "Doing" });
+  expect(inspect()).toMatch(/^This names Third to review it first/);
+  claim(b, id, other);
+  b.act({ type: "progress", id, note: "Half way" }, other);
+  b.act({ type: "release", id }, other);
+  expect(inspect()).toBe(agentWords.delegated);
+  const request = b.deliver(id, worker);
+  expect(waitsOn(b, id)).toBe("coordinator");
+  close(b, id, lead, { request });
+});
+
+test("one session is one agent, also once the owner gives it full access", () => {
+  const b = delegated();
+  const id = b.act(issue("Trim the oscillator"));
+  const request = b.deliver(id, worker);
+  // The same session comes back with a grant of its own for the whole of Hub.
+  for (const agent of ["Builder", "Coordinator"]) {
+    const as: As = { client: "f/worker", agent };
+    expect(refusal(() => close(b, id, as, { request })).why, agent).toMatch(
+      /^Work can't be closed by the agent that did it\. If a helper of yours did it/,
+    );
+    expect(row(b, id, as)?.review, agent).toMatchObject({ own: true });
+    aside(b, () => {
+      close(b, id, as, { request, doneBy: "Tester" });
+      expect(b.state.p.history.at(-1)?.work, agent).toMatchObject({ doneBy: "Tester" });
+    });
+  }
+  // Nor does it answer a Review it asked for itself, under the other grant's name.
+  const as: As = { client: "f/mate", agent: "Second" };
+  const ask = { type: "ask", id, kind: "review", for: "Second" } as WorkInput;
+  aside(b, () => {
+    const asked = b.act(ask, mate);
+    expect(refusal(() => hand(b, id, asked, as)).reason).toBe("forbidden");
+    hand(b, id, asked, { client: "f/second", agent: "Second" });
+  });
+  // At the other levels it goes by grant and name, as before.
+  b.act(level("checkpoints"));
+  close(b, id, { client: "f/worker", agent: "Coordinator" }, { request });
+});
+
+/* What is with the owner */
+
+test("what is with the owner stays with them until they answer, whatever is sent since", () => {
+  const b = delegated();
+  const work = () => b.act(issue("Trim the oscillator"));
+  const send = (id: string, more: object = {}) =>
+    b.act({ type: "review", id, note: "Ready", release: true, ...more } as WorkInput, worker);
+  // Handed over by a coordinator, and then the worker sends it again: at once, or after a claim.
+  const handed = () => {
+    const id = work();
+    hand(b, id, b.deliver(id, worker), lead);
+    return id;
+  };
+  const claimed = () => {
+    const id = handed();
+    claim(b, id);
+    expect(check(b, id)).toBeUndefined();
+    return id;
+  };
+  // Sent back by an agent, which is no answer of the owner's.
+  const returned = () => {
+    const id = handed();
+    back(b, id, mate);
+    claim(b, id);
+    return id;
+  };
+  const problem = () => {
+    const id = work();
+    claim(b, id);
+    b.act({ type: "review", id, note: "Ready", concerns: ["failed-tests"] } as WorkInput, worker);
+    return id;
+  };
+  const alone = () => {
+    b.state.coordinator = false;
+    const id = work();
+    b.deliver(id, worker);
+    claim(b, id);
+    b.state.coordinator = true;
+    return id;
+  };
+  for (const [name, make] of Object.entries({ claimed, returned, problem, alone })) {
+    const id = make();
+    send(id);
+    expect(waitsOn(b, id), name).toBe("owner");
+    expect(waiting(b.item(id)), name).toBe(true);
+    // And again, for as long as they haven't answered.
+    b.deliver(id, worker);
+    expect(waitsOn(b, id), name).toBe("owner");
+    // Once they have, the next one is a coordinator's again.
+    back(b, id, owner, { request: check(b, id)?.id });
+    b.deliver(id, worker);
+    expect(waitsOn(b, id), name).toBe("coordinator");
+  }
+  // So it is when they move it themselves, or pass a look at work an agent closed.
+  const moved = claimed();
+  b.act({ type: "release", id: moved }, worker);
+  b.move(moved, { stage: "To do" });
+  b.deliver(moved, worker);
+  expect(waitsOn(b, moved)).toBe("coordinator");
+  const looked = alone();
+  send(looked);
+  b.state.pick = true;
+  close(b, looked, lead);
+  b.state.pick = false;
+  b.act({ type: "close", id: looked, request: spotOn(b.state.p, looked)?.id } as WorkInput);
+  b.move(looked, { stage: "Doing" }, worker);
+  b.deliver(looked, worker);
+  expect(waitsOn(b, looked)).toBe("coordinator");
+  // A look they still owe such work isn't that either. It has a rule of its own: the next close
+  // of the work is picked for certain.
+  const unseen = work();
+  b.deliver(unseen, worker);
+  b.state.pick = true;
+  close(b, unseen, lead, { request: check(b, unseen)?.id });
+  b.state.pick = false;
+  b.move(unseen, { stage: "Doing" }, worker);
+  b.deliver(unseen, worker);
+  expect(waitsOn(b, unseen)).toBe("coordinator");
+  close(b, unseen, lead, { request: check(b, unseen)?.id });
+  expect(spotOn(b.state.p, unseen)).toBeDefined();
+  // An agent the work names still comes before the owner.
+  const named = handed();
+  b.move(named, { reviewer: { kind: "Agent", name: "Third" } });
+  claim(b, named);
+  send(named);
+  expect(waitsOn(b, named)).toBe("Third");
+});
+
+test("what an agent left to the owner no agent closes, and it says who did", () => {
+  const b = delegated();
+  const says = (id: string, as = mate) => {
+    const reader = { agent: as.agent ?? "", client: as.client, full: true, now: now.getTime() };
+    return agentSays(b.state.p, b.item(id), workspace(b.state.p).items, undefined, reader);
+  };
+  const kept = (id: string, why: string) => {
+    for (const as of [mate, other, bare]) {
+      expect(row(b, id, as), as.client).toBeUndefined();
+      expect(says(id, as), as.client).toBe(agentWords.withOwner);
+      for (const write of [
+        () => close(b, id, as),
+        () => b.move(id, { stage: "Done" }, as),
+        () => close(b, id, as, { doneBy: "Builder" }),
+      ]) {
+        const { reason, why: said } = refusal(write);
+        if (reason === "forbidden") expect(said).toBe(`${why} It is already in Review for them.`);
+        // `doneBy` has no place on work another session did, whoever closes it.
+        else expect({ reason, why: said }).toEqual({ reason: "invalid", why: helperWords.known });
+      }
+    }
+    // It may still go back to be corrected.
+    aside(b, () => {
+      back(b, id, mate);
+      expect(b.item(id).stage).toBe("Doing");
+    });
+  };
+  const id = b.act(issue("Trim the oscillator"));
+  hand(b, id, b.deliver(id, worker), lead);
+  const left =
+    "Coordinator left this to the owner, and they haven't answered yet, so no agent closes it.";
+  kept(id, left);
+  // Nor after the worker has sent it again.
+  b.deliver(id, worker);
+  kept(id, left);
+  // And while it is back in work it says that only they close it.
+  claim(b, id);
+  b.act({ type: "release", id }, worker);
+  expect(says(id)).toBe(agentWords.owners);
+
+  // The owner took it over themselves.
+  const over = b.act(issue("Tune the filter"));
+  hand(b, over, b.deliver(over, worker), owner);
+  kept(over, "The owner has taken this over to check, so no agent closes it.");
+  // It names a person to check it, from the start or since it was sent.
+  const person = { reviewer: { kind: "Human", name: "Alex" } };
+  const named = b.act(issue("Cut the case", person));
+  b.deliver(named, worker);
+  kept(named, "This names Alex to check it, so no agent closes it.");
+  const since = b.act(issue("Paint the case"));
+  const request = b.deliver(since, worker);
+  b.move(since, person);
+  expect(row(b, since, lead)?.review).toMatchObject({ says: saysTo("handOver", request) });
+  expect(refusal(() => close(b, since, lead, { request })).why).toBe(
+    "This names Alex to check it, so no agent closes it. If it's right, hand it to them with answer and approved. If it isn't, return it.",
+  );
+  // An earlier review reported a problem the owner hasn't answered.
+  const problem = b.act(issue("Fit the jack"));
+  claim(b, problem);
+  const first = { type: "review", id: problem, note: "Ready", concerns: ["failed-tests"] };
+  b.act(first as WorkInput, worker);
+  b.act({ type: "review", id: problem, note: "Ready", release: true } as WorkInput, worker);
+  kept(
+    problem,
+    "Builder reported failed tests here, and the owner hasn't answered yet, so no agent closes it.",
+  );
+
+  // Where the owner has it only because nobody was connected, another agent may be first.
+  b.state.coordinator = false;
+  const alone = b.act(issue("Label the pots"));
+  b.deliver(alone, worker);
+  expect(row(b, alone, lead)?.review).toMatchObject({ says: waitsSays.first });
+  b.state.coordinator = true;
+  b.deliver(alone, worker);
+  expect(waitsOn(b, alone)).toBe("owner");
+  close(b, alone, lead);
+  expect(b.item(alone).stage).toBe("Done");
+  // And once the owner has answered, everything is as before.
+  b.deliver(id, worker);
+  back(b, id, owner, { request: check(b, id)?.id });
+  close(b, id, lead, { request: b.deliver(id, worker) });
+  // At Checkpoints none of this holds back a small fix, as before.
+  b.act(level("checkpoints"));
+  close(b, over, lead);
+  expect([b.item(id).stage, b.item(over).stage]).toEqual(["Done", "Done"]);
 });
 
 /* Settling it */
@@ -407,8 +802,12 @@ test("a coordinator's close or return ends the claim the worker still has", () =
     return { id, request };
   };
   const one = held();
-  // Without the request it is somebody else's live claim, as everywhere.
-  expect(refusal(() => close(b, one.id, lead)).reason).toBe("claimed");
+  // Without the request it is somebody else's live claim, as everywhere, but it is told what
+  // to do about that.
+  expect(refusal(() => close(b, one.id, lead))).toEqual({
+    reason: "claimed",
+    why: `Builder still has a claim on this. A check that waits for a coordinator is open on this. Close it with close, passing that check's ID as request: ${one.request}.`,
+  });
   expect(row(b, one.id, lead)?.review).toMatchObject({ request: one.request });
   close(b, one.id, lead, { request: one.request });
   expect(b.item(one.id)).toMatchObject({ stage: "Done", lease: null });
@@ -464,7 +863,7 @@ test("the owner accepts what waits for a coordinator by its request, over the wo
   expect(work).toMatchObject({ type: "close" });
   expect(work).not.toHaveProperty("unchecked");
   expect(facts(b.state.p).closed.get(id)).not.toHaveProperty("unchecked");
-  expect(settledWords(b.request(request))).toBe("approved by you");
+  expect(settledWords(b.request(request))).toBe("accepted by you");
   // One piece accepted says nothing of the whole requirement.
   expect(b.view(need)).toMatchObject({ status: "inWork" });
   expect(b.view(need).checked).toBeUndefined();
@@ -503,7 +902,7 @@ test("a hold keeps everyone from closing what waits, and an agent the work names
   // It isn't lost: after a day the owner reads that it still waits.
   expect(left(b, true, 2).map((one) => one.item.id)).toEqual([id]);
   b.act({ type: "unhold", id });
-  expect(row(b, id, lead)?.review).toMatchObject({ request, says: waitsSays.close });
+  expect(row(b, id, lead)?.review).toMatchObject({ request, says: saysTo("close", request) });
 
   // A second look by an agent somebody asks for comes first, and the rest of them wait.
   const asked = b.act({ type: "ask", id, kind: "review", for: "Third" } as WorkInput, lead);
@@ -513,8 +912,17 @@ test("a hold keeps everyone from closing what waits, and an agent the work names
   expect(refusal(() => close(b, id, lead, { request })).why).toBe(
     "A review by Third is still open.",
   );
+  // The one it names may settle both, one after the other, and is told in which order.
+  for (const one of [asked, request])
+    expect(refusal(() => close(b, id, other, { request: one })).why).toBe(
+      `Two reviews of this are open, and one close settles one of them. Settle ${asked} first with answer and approved, then close this with request: ${request}.`,
+    );
   hand(b, id, asked, other);
   expect(b.item(id).check).toEqual({ kind: "review", for: [] });
+  aside(b, () => {
+    close(b, id, other, { request });
+    expect(b.item(id).stage).toBe("Done");
+  });
   close(b, id, lead, { request });
   expect(b.item(id).stage).toBe("Done");
 });
@@ -577,6 +985,15 @@ test("the name of a helper is a short one that nobody takes for the owner, Hub o
     "me",
     "Myself",
     "I",
+    // Any word in it, whatever stands round it.
+    "Hub's checker",
+    "the-hub",
+    "PROJECT HUB (auto)",
+    "a coordinator",
+    "Coordinator 2",
+    "myself, really",
+    "checked by me",
+    "\u201cowner\u201d",
   ])
     expect(said(name), name).toEqual({ reason: "invalid", why: helperWords.taken });
   // Shapes no name has are refused with the write itself.
@@ -593,6 +1010,13 @@ test("the name of a helper is a short one that nobody takes for the owner, Hub o
     expect(helperNamed.safeParse(name).success, JSON.stringify(name)).toBe(false);
   for (const name of ["Builder", "hub-review", "code reviewer 2", "x".repeat(40), "\u5de5\u5320"])
     expect(helperNamed.safeParse(name).success, name).toBe(true);
+  // A word that only begins like one of them is an ordinary name.
+  for (const name of ["Hubert", "Youssef", "Meera", "Ownership checks"]) {
+    aside(b, () => {
+      close(b, id, lead, { request, doneBy: name });
+      expect(b.item(id).stage, name).toBe("Done");
+    });
+  }
   // A name that would close its own quotation marks can't.
   close(b, id, lead, { request, doneBy: "A\u201d B" });
   expect(uncheckedWords("Coordinator", facts(b.state.p).closed.get(id)?.doneBy)).toMatch(
@@ -642,7 +1066,7 @@ test("doneBy counts only in Delegated, on work Hub would else call the agent's o
     });
   // Work nobody sent has nothing to check yet.
   const filed = b.act(issue("Label the pots"), lead);
-  b.move(filed, { stage: "Review" }, lead);
+  b.move(filed, { stage: "Review" });
   expect(refusal(() => close(b, filed, lead, { doneBy: "Builder" })).why).toMatch(
     /^Work can't be closed by the agent that filed it .* Send it with review first/,
   );
@@ -678,8 +1102,14 @@ test("doneBy lifts nothing that is the owner's, a concern's or another agent's",
   expect(says(named).why).toBe("A review by Third is still open.");
   // What only the owner closes by now is handed to them, by whoever has it. The row says so.
   for (const { id, request } of [marked, last]) {
-    expect(row(b, id, mate)?.review).toMatchObject({ request, says: waitsSays.handOver });
-    expect(row(b, id, lead)?.review).toMatchObject({ own: true, says: waitsSays.ownHandOver });
+    expect(row(b, id, mate)?.review).toMatchObject({
+      request,
+      says: saysTo("handOver", request),
+    });
+    expect(row(b, id, lead)?.review).toMatchObject({
+      own: true,
+      says: saysTo("ownHandOver", request),
+    });
     expect(refusal(() => close(b, id, mate, { request })).why).toMatch(
       /The owner wants to check this item themselves\.|hand it to them with answer and approved/,
     );
@@ -726,7 +1156,7 @@ test("an agent that works alone hands what it did to the owner, or takes it back
     request,
     by: "Coordinator (agent, lead)",
     own: true,
-    says: waitsSays.own,
+    says: saysTo("own", request),
   });
   hand(b, id, request, lead, { note: "I'm the only one here" });
   // No verdict on its own work: the check ended, and the owner's is open with all that was said.
@@ -774,17 +1204,22 @@ test("when the owner changes the level, what waits stays with coordinators and c
   // Checkpoints: small fixes only, by grant and name again, and the rest is for the owner.
   b.act(level("checkpoints"));
   expect(left(b).map(({ why }) => why)).toEqual(["yours", "yours", "yours", "yours"]);
-  expect(row(b, one.id, lead)?.review).toMatchObject({ says: waitsSays.small });
-  expect(row(b, mine.id, lead)?.review).toMatchObject({ says: waitsSays.ownElsewhere });
-  expect(row(b, mine.id, mate)?.review).toMatchObject({ own: true, says: waitsSays.ownElsewhere });
+  expect(row(b, one.id, lead)?.review).toMatchObject({ says: saysTo("small", one.request) });
+  for (const as of [lead, mate])
+    expect(row(b, mine.id, as)?.review).toMatchObject({
+      own: true,
+      says: saysTo("ownElsewhere", mine.request),
+    });
   expect(refusal(() => close(b, mine.id, mate, { request: mine.request })).why).toBe(
     `Work can't be closed by the agent that did it. Leave it to another agent, or hand it to the owner with answer and approved, for request ${mine.request}.`,
   );
   close(b, one.id, lead, { request: one.request });
   // Hands-on: nobody closes it, and anybody can still pass it on or send it back.
   b.act(level("hands-on"));
-  expect(row(b, two.id, lead)?.review).toMatchObject({ says: waitsSays.handOver });
-  expect(row(b, mine.id, lead)?.review).toMatchObject({ says: waitsSays.ownHandOver });
+  expect(row(b, two.id, lead)?.review).toMatchObject({ says: saysTo("handOver", two.request) });
+  expect(row(b, mine.id, lead)?.review).toMatchObject({
+    says: saysTo("ownHandOver", mine.request),
+  });
   expect(refusal(() => close(b, two.id, lead, { request: two.request })).why).toBe(
     "The owner checks everything here themselves, so no agent closes it. If it's right, hand it to them with answer and approved. If it isn't, return it.",
   );
@@ -801,12 +1236,16 @@ test("every coordinator finds what waits in its queue, with what to do, and nobo
   const b = delegated();
   const id = b.act(issue("Trim the oscillator"));
   const request = b.deliver(id, worker);
-  const review = { request, by: "Builder (agent, worker)", says: waitsSays.close };
+  const review = { request, by: "Builder (agent, worker)", says: saysTo("close", request) };
   for (const as of [lead, mate, bare, other]) expect(row(b, id, as)?.review).toEqual(review);
   // A grant for one project can't settle anything, so it hears nothing of it.
   expect(row(b, id, other, false)).toBeUndefined();
   // The one that sent it finds it too, if it has full access, as its own.
-  expect(row(b, id, worker)?.review).toEqual({ ...review, own: true, says: waitsSays.own });
+  expect(row(b, id, worker)?.review).toEqual({
+    ...review,
+    own: true,
+    says: saysTo("own", request),
+  });
   // `inspect` says the same as the row, whatever it says.
   const { p } = b.state;
   for (const as of [lead, worker, other]) {
@@ -842,8 +1281,50 @@ test("past the limit a queue leaves out first what the owner has to check anyway
   });
   const shown = rows();
   expect(shown).toHaveLength(queueLimit);
-  expect(shown.filter((id) => theirs.includes(id))).toHaveLength(2);
+  expect(shown.filter((id) => theirs.includes(id))).toEqual(theirs.slice(0, 2));
   for (const id of [waits, ...mine]) expect(shown).toContain(id);
+  // With more of it than fits, what was sent to this agent stays, and of what it is only here to
+  // check the newest goes first: the owner's, then anybody's, and last what names this agent.
+  const names = { reviewer: { kind: "Agent", name: "Coordinator" } };
+  const asked = b.act(issue("Fit the jack", names));
+  b.deliver(asked, worker);
+  const late = b.act(issue("Tune it again"));
+  b.deliver(late, worker);
+  const dispatched = () => {
+    const id = b.act(issue("Print the label"));
+    b.act(dispatchAction(b.item(id), "Coordinator"));
+    return id;
+  };
+  mine.push(dispatched());
+  expect(rows()).toEqual(expect.arrayContaining([waits, asked, ...mine]));
+  expect(rows()).not.toContain(late);
+  mine.push(dispatched());
+  expect(rows()).toEqual(expect.arrayContaining([asked, ...mine]));
+  expect(rows()).not.toContain(waits);
+  mine.push(dispatched());
+  expect(rows()).toEqual(mine);
+});
+
+test("finished work that was put away before is still in every coordinator's queue", () => {
+  const b = delegated();
+  const id = b.act(issue("Trim the oscillator"));
+  b.act({ type: "dismiss", id }, other);
+  expect(rowsOf(b, id)).toEqual([false, false]);
+  claim(b, id);
+  const request = b.act({ type: "review", id, note: "Ready", release: true } as WorkInput, worker);
+  expect(b.item(id).suggestion).toBe("dismissed");
+  expect(waitsOn(b, id)).toBe("coordinator");
+  expect(row(b, id, lead)?.review).toMatchObject({
+    says: `Check this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or hand it to the owner with answer and approved when you can't tell. Pass request: ${request}.`,
+  });
+  expect(rowsOf(b, id)).toEqual([true, true]);
+  close(b, id, lead, { request });
+  expect(b.item(id).stage).toBe("Done");
+  // Put away before anybody finished it, it is in no queue, also when it was sent to an agent.
+  const sent = b.act(issue("Tune it", { assignee: { kind: "Agent", name: "Coordinator" } }));
+  expect(row(b, sent, lead)).toBeDefined();
+  b.act({ type: "dismiss", id: sent });
+  expect(rowsOf(b, sent)).toEqual([false, false]);
 });
 
 /* What the owner sees of it */
@@ -952,17 +1433,21 @@ test("two sessions of one connection check each other's work with nothing to set
     // The reply says how to go on when nobody else would come.
     expect(sent).toMatchObject({
       request: { kind: "review", for: "coordinator" },
-      says: waitsSays.own,
+      says: saysTo("own", request),
     });
     const queued = async (send: typeof one) => {
       const { items } = await send("queue", {});
       return (items as { id: string; review?: object }[]).find((r) => r.id === id)?.review;
     };
-    expect(await queued(one)).toMatchObject({ request, own: true, says: waitsSays.own });
-    expect(await queued(two)).toMatchObject({ request, says: waitsSays.close });
+    expect(await queued(one)).toMatchObject({
+      request,
+      own: true,
+      says: saysTo("own", request),
+    });
+    expect(await queued(two)).toMatchObject({ request, says: saysTo("close", request) });
     expect(await two("inspect", { ...write, id })).toMatchObject({
       level: "delegated",
-      levelSays: waitsSays.close,
+      levelSays: saysTo("close", request),
     });
     const work = (send: typeof one, action: object) =>
       send("desktop", {
@@ -970,6 +1455,20 @@ test("two sessions of one connection check each other's work with nothing to set
         input: { ...rev(), requestId: crypto.randomUUID(), action },
       });
     const closing = { type: "close", id, request, note: tried };
+    // A key where Hub takes an ID says so, whichever of the two it is and whether it exists.
+    const key = itemKeys(c.get()).get(id) as string;
+    for (const [wrong, field] of [
+      [{ ...closing, id: key }, "id"],
+      [{ ...closing, request: ` ${key} ` }, "request"],
+      [{ ...closing, id: "zz-9999" }, "id"],
+      [{ type: "return", id: key, request, note: "It hums" }, "id"],
+    ] as [Record<string, string>, string][])
+      expect(await work(two, wrong)).toMatchObject({
+        ok: false,
+        reason: "invalid",
+        why: `${field} takes an ID here, not a key such as ${wrong[field]?.trim()}. queue, list and inspect give both.`,
+      });
+    expect(await work(two, { ...closing, id: "nothing like it" })).not.toHaveProperty("why");
     expect(await work(one, closing)).toMatchObject({ ok: false, reason: "forbidden" });
     expect(await work(two, closing)).toMatchObject({ ok: true, result: { unchecked: true } });
     expect(c.item(id).stage).toBe("Done");

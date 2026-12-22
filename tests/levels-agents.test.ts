@@ -6,7 +6,7 @@ import { buildSync } from "esbuild";
 import { expect, test, vi } from "vitest";
 import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
 import { release, toolsLevel } from "../packages/contracts/clients";
-import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
+import { type ReviewLevel, type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
 import { dispatchAction, queueLimit } from "../packages/core/control";
 import { waitsSays } from "../packages/core/coordinators";
@@ -48,9 +48,9 @@ function readers(c: Catalog) {
       { projectId: c.id, ...reader },
       { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload },
     ) as Reply;
-  const scoped = { client: "s/one", name: "Scoped", write: true };
-  const builder = { client: "g/one", name: "Builder", write: true };
-  const full = { client: "c/one", name: "Coordinator", write: true, full: true };
+  const scoped = { client: "s/scoped", name: "Scoped", write: true };
+  const builder = { client: "g/build", name: "Builder", write: true };
+  const full = { client: "c/lead", name: "Coordinator", write: true, full: true };
   return {
     send,
     scoped,
@@ -321,7 +321,7 @@ test.each(places)(
       expect(refusal(() => c.act(review, asBuilder)).reason).toBe("held");
 
       // Another agent's review is named, and one's own is none to wait for.
-      const third = { client: "d/one", agent: "Third" };
+      const third = { client: "d/third", agent: "Third" };
       const asked = c.act(
         issue("Write the manual", { reviewer: { kind: "Agent", name: "Third" } }),
       );
@@ -332,7 +332,7 @@ test.each(places)(
       expect(says(asked)).toBe(waits ? alone : told);
       expect(says(asked, narrow)).toBe(scoped);
       expect(refusal(() => close(asked)).reason).toBe("forbidden");
-      const reviewer = { client: "d/one", name: "Third", write: true, full: true };
+      const reviewer = { client: "d/third", name: "Third", write: true, full: true };
       expect(says(asked, reviewer)).toBe(told);
       // With a second one open, neither closes it by settling its own.
       const second = c.act(
@@ -349,7 +349,7 @@ test.each(places)(
       expect(says(asked)).toBe(waits ? both : told);
       expect(says(asked, reviewer)).toBe(waits ? alone.replace("Third", "Auditor") : told);
       expect(refusal(() => close(asked, third, { request: first })).reason).toBe("forbidden");
-      const auditor = { client: "e/one", agent: "Auditor" };
+      const auditor = { client: "e/audit", agent: "Auditor" };
       c.act(
         { type: "answer", id: asked, request: second, outcome: "approved" } as WorkInput,
         auditor,
@@ -469,7 +469,7 @@ test("a bug's review is said to close it only where it does", async () => {
       expect(says(back)).toBe(one === "delegated" ? waitsSays.first : offer);
       // With another agent's review open on it.
       const asked = found();
-      c.move(asked, { stage: "Review" }, asBuilder);
+      c.move(asked, { stage: "Review" });
       c.act({ type: "ask", id: asked, kind: "review", for: "Third" } as WorkInput, asBuilder);
       expect(says(asked)).toBe(
         "This waits for a review by Third, so you can't close it before that is settled.",
@@ -590,7 +590,7 @@ test("an agent sends a plan, is told how it stands at every step, and starts onc
     const finding = c.act(issue("It hums", {}, { suggest: true }), asBuilder);
     const request2 = c.act(
       { type: "review", id, note: "Ready" },
-      { client: "s/one", agent: "Scoped" },
+      { client: "s/scoped", agent: "Scoped" },
     );
     const bug = { id: crypto.randomUUID(), title: "Hums" };
     c.act({ type: "return", id, request: request2, note: "Hums", bug });
@@ -891,6 +891,21 @@ async function descriptions() {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("the guide's example of a close is one, and it says what an approval is", () => {
+  const [example = ""] = /`(\{"method".*\})`/.exec(agentGuide)?.slice(1) ?? [];
+  const { method, input } = JSON.parse(example);
+  expect(method).toBe("work");
+  const id = crypto.randomUUID();
+  const { action, ...rest } = input;
+  // Everything but the IDs is as an agent would send it.
+  const filled = { ...rest, projectId: "p", requestId: id, action: { ...action, id, request: id } };
+  expect(workCommand.safeParse(filled).success).toBe(true);
+  expect(Object.keys(input)).toEqual(["projectId", "requestId", "expectedRevision", "action"]);
+  expect(Object.keys(action)).toEqual(["type", "id", "request", "note"]);
+  expect(agentGuide).toMatch(/`answer` with `outcome` `approved`.*That is no verdict: it hands/);
+  expect(agentGuide).toMatch(/A `timeGate` doesn't stop a check\./);
+});
 
 test("what agents read about the levels is the same everywhere, and promises nothing that isn't built", async () => {
   const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");

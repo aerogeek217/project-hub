@@ -331,6 +331,7 @@ export function Settings({
         {panel === "levels" ? (
           <LevelSettings
             projects={projects}
+            had={had}
             level={chosen ?? level}
             choose={(next) => {
               setChosen(next);

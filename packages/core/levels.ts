@@ -24,13 +24,17 @@ import {
   takesPlans,
 } from "./plans";
 import {
+  leftToOwner,
   listed,
-  openOn,
   ownersToClose,
   ownWork,
   requests,
   reviewerOf,
   reviewsBefore,
+  reviewsItself,
+  sentIt,
+  sessionsCount,
+  unanswered,
 } from "./requests";
 import { agentMade, agentTasks, madeIn, ownerOf, perProject, taskAmong } from "./tiers";
 
@@ -209,10 +213,24 @@ export function fixCloses(
   return asked && checkComes(p, bug, items, standard);
 }
 /**
+ * Whether the owner still has to see some work an agent does over: they are owed a look at it
+ * where agents check each other, or in Delegated it was with them and they haven't answered (B63).
+ */
+export function stillOwed(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  if (pickable(p, item, standard) && owed(p, item.id)) return true;
+  return levelOf(p, item, items, standard).level === "delegated" && !!unanswered(p, item.id).length;
+}
+/**
  * Whether a bug a failed check filed closes with the next review an agent sends of it, unless
  * that reports a problem. Not one in Review: that review has been sent, and it is at a check.
- * Nor one nobody would see the fix of, or that the owner is still owed a look at where agents
- * check each other. These are the conditions in `review` that `ownersToClose` doesn't cover.
+ * Nor one nobody would see the fix of, or that the owner is still owed a look at, or an answer
+ * on, where agents check each other. These are the conditions in `review` that `ownersToClose`
+ * doesn't cover.
  */
 export function closesItself(
   p: Project,
@@ -220,8 +238,7 @@ export function closesItself(
   items: ReadonlyMap<string, Item>,
   standard: ReviewSetting | undefined,
 ) {
-  if (!item.found || item.stage === "Review") return false;
-  if (pickable(p, item, standard) && owed(p, item.id)) return false;
+  if (!item.found || item.stage === "Review" || stillOwed(p, item, items, standard)) return false;
   const { level } = levelOf(p, item, items, standard);
   return level !== "hands-on" || fixCloses(p, item, items, standard);
 }
@@ -652,10 +669,6 @@ const planSays: Record<PlanState, string> = {
   approved: agentWords.planApproved,
   "turned-down": agentWords.planTurnedDown,
 };
-/** Whether the owner's check open on an item came with a review and names no person to do it (B63). */
-export const sentByWorker = (p: Project, item: Item) =>
-  item.reviewer?.kind !== "Human" &&
-  openOn(p, item).some((r) => r.kind === "verify" && r.via === "review");
 /**
  * What the level of an item means for the agent that reads it (B63). For work in Review,
  * `agentSays` in coordinators.ts comes first, so nothing else gives this to an agent. It comes with the
@@ -687,22 +700,26 @@ export function levelSays(
   if (open && item.found && level === "hands-on") return agentWords.bugHandsOn;
   if (closesItself(p, item, items, standard) && open) return agentWords.bug;
   if (level === "hands-on") return agentWords.handsOn;
+  // An agent handed it to them and they haven't answered, or it names a person to check it.
+  if (open && level === "delegated" && leftToOwner(p, item))
+    return item.check?.kind === "verify" ? agentWords.withOwner : agentWords.owners;
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
   const who = { agent, client, level };
-  if (open && ownWork(p, item, who))
-    return level === "delegated" && takesPlans(item) ? agentWords.ownDelegated : agentWords.own;
+  if (open && ownWork(p, item, who)) {
+    // What somebody else sent since is no helper's of this agent.
+    const helped = sessionsCount(item, who) && (item.stage !== "Review" || sentIt(p, item, who));
+    return helped ? agentWords.ownDelegated : agentWords.own;
+  }
   const names = reviewsBefore(p, item, who);
   if (names.length) return waitsWords(names);
   // Another's, since work this agent has a claim on is its own.
   const claimed = !!item.lease && Date.parse(item.lease.until) > now;
   // Its review will ask that agent first, unless it is the one working on it.
   const first = open && item.stage !== "Review" ? reviewerOf(item) : undefined;
-  if (first && first !== agent && !(claimed && item.worker?.name === first))
-    return reviewerWords(first);
+  const itself =
+    first && ((claimed && item.worker?.name === first) || reviewsItself(p, item, first, who));
+  if (first && first !== agent && !itself) return reviewerWords(first);
   if (claimed) return claimedWords(item.worker);
-  // An agent that wasn't sure has handed it to them, or the work names a person to check it.
-  if (level === "delegated" && item.check?.kind === "verify" && !sentByWorker(p, item))
-    return agentWords.withOwner;
   if (level === "delegated") return agentWords.delegated;
   return partDelegated(p, standard) ? agentWords.smallNote : agentWords.small;
 }

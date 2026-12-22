@@ -13,7 +13,7 @@ dialog.levels-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
 /* Closed while a save is out. A quick one never dims it. */
 .levels-dialog .levels-body[inert]{opacity:.6;transition-delay:.4s}
 /* It waits, empty, for what it says, so a screen reader hears it, and takes no room until then. */
-.levels-dialog .levels-body>p:empty{position:absolute}
+.levels-body>p:empty{position:absolute}
 .levels-choices{display:grid;gap:10px;min-width:0;margin:0;padding:0;border:0}
 .levels-choices legend{padding:0;font-size:13px;font-weight:650;color:#324942}
 .levels-settings .levels-choices legend{margin-bottom:10px}

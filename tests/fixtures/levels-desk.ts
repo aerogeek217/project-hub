@@ -14,6 +14,10 @@ export class LevelsDesk extends WholeCheckDesk {
   refuses = 0;
   /** How many of the next answers about the definitions get lost, each to a write that was saved. */
   forgets = 0;
+  /** Whether an agent with full access is connected, which the page asks the desktop too. */
+  connected = false;
+  /** Whether the page gets no answer about that, as before Hub knows it. */
+  silent = false;
   /** A project that has its own setting from the start. */
   readonly other = new RequirementDesk(new Date(2026, 11, 22, 12));
 
@@ -42,6 +46,38 @@ export class LevelsDesk extends WholeCheckDesk {
   /** The owner leaves the project to agents. */
   delegate(minutes = -290) {
     this.act({ type: "level", level: "delegated" }, minutes);
+  }
+  /** The owner starts a work session of so many minutes, and gives agents some work in it. */
+  session(minutes: number, length: number, work: [id: string, agent: string][]) {
+    const objectives = ["Ship it"];
+    const start = {
+      type: "start" as const,
+      objectives,
+      coordinator: null,
+      timeZone: "Europe/Berlin",
+      length: { type: "minutes" as const, minutes: length },
+    };
+    const session = this.act({ type: "session", action: start }, minutes);
+    const says = { objective: "Try it", verification: "It plays for an hour" };
+    const terms = { session, ...says, minutes: length, checkpoint: length };
+    for (const [id, name] of work) {
+      const to = { kind: "Agent" as const, name };
+      this.act({ type: "assign", id, to, was: null, terms }, minutes);
+    }
+  }
+  /** An agent that could check others' work connects, or its access ends. */
+  connect(connected = true) {
+    this.connected = connected;
+    this.judged = { ...this.judged, coordinator: connected };
+  }
+  /** Who is connected: Builder for this project alone, and a coordinator for everything. */
+  grants() {
+    if (this.silent) throw Error("Nothing answers");
+    const expires = Date.now() + 100 * 365 * 86_400_000;
+    const scope = { projectId: this.p.id, write: true, expires };
+    const builder = { id: "builder", name: "Builder", started: 0, scope };
+    const lead = { id: "coordinator", name: "Coordinator", started: 0 };
+    return this.connected ? [builder, lead] : [builder];
   }
   /**
    * Work that Builder sent and Coordinator closed, which Hub picked for the owner to look at

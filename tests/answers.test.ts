@@ -41,8 +41,8 @@ afterEach(() => {
 
 type As = { client: string; agent?: string };
 const owner: As = { client: "owner" };
-const builder: As = { client: "g/one", agent: "Builder" };
-const coordinator: As = { client: "c/one", agent: "Coordinator" };
+const builder: As = { client: "g/build", agent: "Builder" };
+const coordinator: As = { client: "c/lead", agent: "Coordinator" };
 const worker = { kind: "Agent", name: "Builder" } as const;
 const uuid = () => crypto.randomUUID();
 
@@ -225,7 +225,7 @@ test("nothing is sent before five seconds, and Undo sends nothing (B60)", async 
 test("a spot check waits five seconds, is undone and is answered as any check is (B63)", async () => {
   const d = new Desk();
   d.judged = { standard: { level: "delegated" }, pick: true };
-  const checker: As = { client: "c/one", agent: "Checker" };
+  const checker: As = { client: "c/check", agent: "Checker" };
   const picked = (title: string) => {
     const id = d.issue(title);
     d.deliver(id);

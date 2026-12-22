@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import { type Concern, type CriterionReport, requestLimits } from "../contracts/requests";
 import { requirementLimits } from "../contracts/requirements";
 import type { Item, WorkEvent } from "../contracts/work";
+import { handedWords } from "./coordinatorPage";
 import { inAgentReview, reviewersOf } from "./focus";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
@@ -12,7 +13,9 @@ import {
   concernsOf,
   concernText,
   deliveredNow,
+  doneByWords,
   drawsNothing,
+  forCoordinator,
   isSpot,
   listed,
   openOn,
@@ -104,8 +107,8 @@ export type CheckText = {
   concerns: Concern[];
   /** The review that passed the work on, by an agent or by you, with its note. */
   reviewed?: { by: string; note?: string };
-  /** The agent that closed the work, for a spot check, with what it says it checked (B63). */
-  closed?: { by: string; note?: string };
+  /** The agent that closed the work, for a spot check, with what it says it checked and who did it (B63). */
+  closed?: { by: string; note?: string; doneBy?: string };
 };
 /**
  * What a Verify or a Review tells the owner. "What changed" falls back to the
@@ -127,7 +130,15 @@ export function checkText(p: Project, r: Request): CheckText {
           reviewed: { by: passed.by.agent ?? "you", ...(passed.note ? { note: passed.note } : {}) },
         }
       : {}),
-    ...(isSpot(r) ? { closed: { by: closerOf(r), ...(r.note ? { note: r.note } : {}) } } : {}),
+    ...(isSpot(r)
+      ? {
+          closed: {
+            by: closerOf(r),
+            ...(r.note ? { note: r.note } : {}),
+            ...(r.doneBy ? { doneBy: r.doneBy } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -233,6 +244,13 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
     stays,
     more: Math.max(0, open.length - requestLimits.closes),
   };
+}
+
+/** The same where the owner accepts what waits for a coordinator, which closes no bug with it (B63). */
+export function bugsLeft(p: Project, r: Request): FoundBugs {
+  const bugs = foundBugs(p, r);
+  const open = bugs.open.map((item) => ({ item, why: "Stays open" }));
+  return { ...bugs, open: [], stays: [...open, ...bugs.stays] };
 }
 
 /** What the owner checks at once: the open checks on some work, and the requirements they answer. */
@@ -453,14 +471,15 @@ const lookedAt = perProject((p): ReadonlyMap<string, RequirementView[]> => {
   return out;
 });
 /** How such a close reads instead of "not checked by you". Undefined for any other. */
-export function sinceWords(p: Project, close: { agent?: string; spot?: string }) {
+export function sinceWords(p: Project, close: { agent?: string; spot?: string; doneBy?: string }) {
   const needs = close.spot && lookedAt(p).get(close.spot);
   if (!needs) return undefined;
   const names =
     needs.length > 3
       ? `all ${needs.length} requirements it is for`
       : listed(needs.map((view) => needName(p, view)));
-  return `Closed by ${close.agent ?? "an agent"}. You checked ${names} since.`;
+  const by = `Closed by ${close.agent ?? "an agent"}${doneByWords(close.doneBy)}`;
+  return `${by}. You checked ${names} since.`;
 }
 
 export type SpotCheckRow = {
@@ -521,7 +540,7 @@ export function settledWords(r: Request, p?: Project): string {
   if (!s) return r.for ? "waiting for a coordinator" : "waiting on you";
   const by = s.by.agent ?? "you";
   // An agent's close is never told as a check, whichever request it settled.
-  if (s.unchecked) return uncheckedWords(by);
+  if (s.unchecked) return uncheckedWords(by, s.doneBy);
   switch (s.outcome) {
     case "answered": {
       const { decide } = r.raise;
@@ -535,7 +554,10 @@ export function settledWords(r: Request, p?: Project): string {
     case "failed":
       return "you failed it";
     case "approved":
-      return `approved by ${by}`;
+      // The owner accepts what waits for a coordinator, in the button's own word (B63).
+      if (forCoordinator(r) && !s.by.agent) return `accepted by ${by}`;
+      // Handed on by a coordinator, it opened the owner's own check.
+      return forCoordinator(r) && s.next ? `left to you by ${by}` : `approved by ${by}`;
     case "changes":
       return `sent back by ${by}`;
     case "ended":
@@ -551,6 +573,8 @@ export function nameOf(p: Project, id: string) {
   const item = workspace(p).items.get(id);
   return itemKeys(p).get(id) ?? (item ? quoted(item.title, 60) : "This item");
 }
+/** Who did the work an agent closed, on that agent's word, as a sentence of its own (B63). */
+export const helperLine = (doneBy: string) => `${doneByWords(doneBy).replace(/^\. /, "")}.`;
 /** A requirement inside a sentence: its key, or its title in quotation marks (B62). */
 export const needName = (p: Project, view: RequirementView) =>
   p.key || view.record.ref ? requirementKey(p, view) : quoted(view.record.title, 60);
@@ -589,21 +613,37 @@ export function wentWords(
   }
   const by = s.by.agent ?? "You";
   // Sent again, by a new review or after taking the work back, there is a new check to answer.
+  const open = openOn(p, r.on).filter((one) => one.id !== r.id);
   const newer =
-    openOn(p, r.on).find((one) => one.kind === "verify" && one.id !== r.id) ?? spotOn(p, r.on);
+    open.find((one) => one.kind === "verify") ??
+    // The owner can settle what waits for a coordinator too, also when they had their own (B63).
+    open.find(forCoordinator) ??
+    spotOn(p, r.on);
   const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
   // An agent's close is never told as a check, whichever request it settled.
-  if (s.unchecked) return { text: `${uncheckedWords(by)}.`, ...to };
+  if (s.unchecked) return { text: `${uncheckedWords(by, s.doneBy)}.`, ...to };
   if (r.kind === "decide") return { text: "This question was already settled." };
+  // Left to the owner by a coordinator, which opened a check of their own in the same write (B63).
+  const left =
+    forCoordinator(r) &&
+    [...requests(p).values()].find((one) => one.on === r.on && one.revision === s.revision);
+  const handed = left && handedWords(p, left);
+  if (handed) return { text: handed, ...to };
   if (s.outcome === "changes") return { text: `${by} sent ${key} back.`, ...to };
-  if (s.outcome === "approved") return { text: `${by} approved ${key}.`, ...to };
-  if (newer)
+  if (s.outcome === "approved") {
+    const did = forCoordinator(r) && !s.by.agent ? "accepted" : "approved";
+    return { text: `${by} ${did} ${key}.`, ...to };
+  }
+  if (newer) {
+    // It was the owner's to check, and now an agent may come first (B63).
+    const moved = r.kind === "verify" && !isSpot(r) && forCoordinator(newer);
     return {
       text: isSpot(newer)
-        ? `${closerOf(newer)} closed ${key} again.`
-        : `${sentBy(p, newer) ?? "The agent"} sent ${key} for review again.`,
+        ? `${closerOf(newer)} closed ${key} again${doneByWords(newer.doneBy)}.`
+        : `${sentBy(p, newer) ?? "The agent"} sent ${key} for review again${moved ? ", this time to a coordinator" : ""}.`,
       ...to,
     };
+  }
   if (s.outcome !== "ended") return { text: `${key} was already checked.` };
   const soon = first ? " first" : "";
   const text = {
@@ -635,6 +675,8 @@ export function entryWords(work: WorkEvent, items?: ReadonlyMap<string, Item>): 
   if (work.type === "answer") {
     const outcome = work.resolve?.[0]?.outcome;
     if (outcome === "approved") return "Review approved";
+    // An agent that leaves what it did itself to the owner gives no verdict on it (B63).
+    if (outcome === "ended") return "Left to you";
     return outcome === "dismissed" ? "Question dismissed" : "Answer";
   }
   if (work.type === "keep") return "Picture kept";

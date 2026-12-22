@@ -1399,6 +1399,93 @@ app
         [ownFolders().join() === ownBefore, "the owner's own folder changed"],
       ] as const)
         if (!works) throw Error(`Pictures smoke failed: ${part}`);
+      // Review settings (B63), on the same project. Only the owner sets how much they check, over
+      // IPC, and no agent changes it or the default. In Hands-on a claim waits for a plan the owner
+      // has approved, and no agent closes what was done. In Delegated the coordinator finds the
+      // finished work in its queue, with what to do. The rest is further down, once all are gone.
+      const workman = await agents.open({
+        type: "grant",
+        name: "Smoke worker",
+        projectId,
+        write: true,
+      });
+      const from = (secret: string) => (operation: string, payload: Record<string, unknown>) =>
+        callOwner(secret, {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          operation,
+          payload,
+        }) as Promise<Record<string, unknown>>;
+      const works = from(workman.secret);
+      const level = (to: string) => owned({ type: "level", level: to });
+      /** A piece of the owner's, and what the worker does with it. */
+      const pieceOf = async (title: string, by = works) => {
+        const id = crypto.randomUUID();
+        await owned({ type: "create", fields: { kind: "Issue", title } }, id);
+        const to = (operation: string, payload: Record<string, unknown> = {}) =>
+          by(operation, { projectId, id, expectedRevision: revisionNow(), ...payload });
+        return { id, to };
+      };
+      const handsOn = await level("hands-on");
+      const leveledByAgent = await coordinate({ type: "level", level: "delegated" });
+      const looser = await from(coordinator.secret)("desktop", {
+        method: "preferences",
+        input: { ...store.preferences(), review: { level: "delegated" } },
+      });
+      const planned = await pieceOf("Swap the knob");
+      const early = await planned.to("claim");
+      const plan = await planned.to("decide", {
+        question: "Swap the knob for a metal one",
+        why: "Unscrew the old one, then fit the new one.",
+        plan: true,
+      });
+      const sent = requestOf(plan)?.id;
+      const approved = await owned({
+        type: "answer",
+        id: planned.id,
+        request: sent,
+        outcome: "answered",
+        choice: 0,
+      });
+      const started = await planned.to("claim");
+      const finished = await planned.to("review", review);
+      const closedInHandsOn = await coordinate({
+        type: "close",
+        id: planned.id,
+        note: "Looked at the knob",
+      });
+      const delegated = await level("delegated");
+      const shared = await pieceOf("Oil the hinge");
+      await shared.to("claim");
+      const oiled = await shared.to("review", review);
+      const queuedWork = await from(coordinator.secret)("queue", {});
+      const check = (Array.isArray(queuedWork.items) ? queuedWork.items : []).find(
+        (r: { id?: string }) => r.id === shared.id,
+      ) as { review?: { request?: string; says?: string } } | undefined;
+      const closedByCoordinator = await coordinate({
+        type: "close",
+        id: shared.id,
+        request: check?.review?.request,
+        note: "Read the change and ran the tests",
+      });
+      for (const [good, part] of [
+        [handsOn.ok && delegated.ok, "the owner's level"],
+        [leveledByAgent.reason === "forbidden", "an agent set a level"],
+        [looser.ok !== true && !store.preferences().review, "an agent changed the default"],
+        [early.reason === "forbidden" && typeof early.why === "string", "a claim before the plan"],
+        [plan.ok === true && !!sent && approved.ok, "the plan and the owner's yes"],
+        [started.ok === true, "a claim after the yes"],
+        [requestOf(finished)?.kind === "verify", "the owner's check in Hands-on"],
+        [closedInHandsOn.reason === "forbidden", "an agent closed work in Hands-on"],
+        [requestOf(oiled)?.kind === "review", "the check that waits for a coordinator"],
+        [typeof check?.review?.says === "string", "the coordinator's queue"],
+        [
+          (closedByCoordinator.result as { unchecked?: boolean } | undefined)?.unchecked === true &&
+            itemNow(shared.id)?.stage === "Done",
+          "the coordinator's close",
+        ],
+      ] as const)
+        if (!good) throw Error(`Review settings smoke failed: ${part}`);
       const later = agents.gate.hold(
         { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
         async () => false,
@@ -1412,6 +1499,15 @@ app
         revoked.decision !== "expired"
       )
         throw Error("Inbox smoke failed");
+      // Still Delegated, and no agent with full access is connected: finished work goes to the
+      // owner and waits for nobody else (B63).
+      const last = await agents.open({ type: "grant", name: "Smoke last", projectId, write: true });
+      const alone = await pieceOf("Tighten the screw", from(last.secret));
+      await alone.to("claim");
+      const tightened = await alone.to("review", review);
+      agents.close();
+      if (requestOf(tightened)?.kind !== "verify")
+        throw Error("Review settings smoke failed: the owner's check with nobody connected");
       if (
         !agentResult ||
         typeof agentResult !== "object" ||

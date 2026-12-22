@@ -6,6 +6,7 @@ import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
 import { sentBy } from "../../packages/core/checks";
+import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { awaitingDecision, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { areaLine } from "../../packages/core/levelPage";
@@ -90,6 +91,7 @@ import {
   type ProjectView,
 } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
+import { LeftLine } from "./Waiting";
 import { Workspace } from "./Workspace";
 
 type ProjectPageState = Extract<Page, { kind: "project" }>;
@@ -117,8 +119,10 @@ export function ProjectPage({
   nav,
   path,
   needs,
+  left,
   now,
   openNeed,
+  openLeft,
   projects,
   sync,
   agentWork,
@@ -136,9 +140,12 @@ export function ProjectPage({
   path: Crumb[];
   /** Needs you across projects, as the header and Now count them; the strip shows this project's. */
   needs: NeedRow[];
+  /** Finished work no coordinator has come for, across projects (B63). */
+  left: LeftWaiting[];
   /** The clock the header and Now share. */
   now: number;
   openNeed: (row: NeedRow) => void;
+  openLeft: (first: LeftWaiting) => void;
   /** All of them, for a discussion shared between two (PH-14). */
   projects: readonly Project[];
   /** When Hub last answered this window, in the app (PH-5). */
@@ -276,8 +283,10 @@ export function ProjectPage({
           page={page}
           nav={nav}
           needs={needs}
+          left={left}
           now={now}
           openNeed={openNeed}
+          openLeft={openLeft}
           openItem={openItem}
           sync={sync}
           agentWork={agentWork}
@@ -295,8 +304,10 @@ function Overview({
   page,
   nav,
   needs,
+  left,
   now,
   openNeed,
+  openLeft,
   openItem,
   sync,
   agentWork,
@@ -308,8 +319,10 @@ function Overview({
   page: ProjectPageState;
   nav: Navigation;
   needs: NeedRow[];
+  left: LeftWaiting[];
   now: number;
   openNeed: (row: NeedRow) => void;
+  openLeft: (first: LeftWaiting) => void;
   openItem: (item: string) => void;
   sync?: Sync | undefined;
   agentWork: boolean;
@@ -456,6 +469,7 @@ function Overview({
             <b>Next action</b> <Markdown inline text={project.nextAction} />
           </p>
         )}
+        <LeftLine left={left.filter((one) => one.project.id === project.id)} open={openLeft} />
       </div>
       <SessionPanel
         project={project}
