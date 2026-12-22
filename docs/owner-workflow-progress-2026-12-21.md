@@ -33,6 +33,7 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
   - When no agent that could decide is connected, it comes to the owner. When one is but doesn't come within a day, Now shows the owner that something waits.
   - **"Trust the coordinator"** (decided 22 December, for B63 step 8 and B64): in Delegated a coordinator may close what helpers inside its own session did. It says who did the work and what it checked, and Hub takes its word. Each session counts as an agent of its own there. An agent still never closes what it did itself.
   - The owner hasn't been asked about, and this doesn't change, what comes to them at every level: what the product must do, gated actions and what they reserved for themselves.
+- **The owner's own bugs** (decided 22 December, for B64): "if I report a bug, I'd expect it to be triaged and worked into the appropriate work package unless I identify it as a priority." The B64 plan says at its top how that is built.
 - **Ways of working:**
   - Work on this branch, because Hub is in daily use.
   - Open and merge pull requests without asking, but don't run the Release workflow each time.
