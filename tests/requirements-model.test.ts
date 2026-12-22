@@ -42,6 +42,8 @@ function told(p: Project) {
   const agentMade = new Set<string>();
   /** Requirements the owner said are met, as they read now. */
   const checked = new Set<string>();
+  /** The work of each that counted when the owner last said so. */
+  const seen = new Map<string, Set<string>>();
   /** Links whose work has left Done since the owner last checked the requirement. */
   const reopened = new Map<string, Set<string>>();
   const kindOf = (id: string | null) => (id ? items.get(id)?.kind : undefined);
@@ -69,17 +71,20 @@ function told(p: Project) {
       if (act !== "verify" || actor !== "Owner") continue;
       checked.add(id);
       reopened.delete(id);
+      const work = [...items.values()].filter((i) => i.cites?.includes(id) && counts(i));
+      seen.set(id, new Set(work.map((i) => i.id)));
     } else if (w && "item" in w) {
       const { item } = w;
       if (w.type === "create" && (actor === "Agent" || item.creator?.kind === "Agent"))
         agentMade.add(item.id);
       const was = items.get(item.id);
-      const left = was?.stage === "Done" && item.stage !== "Done" && counts(was);
+      const left = was?.stage === "Done" && item.stage !== "Done";
+      const counting = was && counts(was);
       items.set(item.id, item);
       for (const id of records.keys()) {
         const links = reopened.get(id) ?? new Set();
         if (!item.cites?.includes(id)) links.delete(item.id);
-        else if (left) links.add(item.id);
+        else if (left && (counting || seen.get(id)?.has(item.id))) links.add(item.id);
         if (links.size) reopened.set(id, links);
         else reopened.delete(id);
       }

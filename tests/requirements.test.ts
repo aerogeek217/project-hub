@@ -1079,6 +1079,28 @@ test("work that didn't count when it left Done leaves Verified alone (B62)", () 
   expect(b.view(id)).toMatchObject({ status: "inWork", reopened: [counted] });
 });
 
+test("work the owner checked takes Verified away when it's reopened, also once it's an agent's task (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune");
+  const epic = b.act({ type: "create", fields: { kind: "Epic", title: "Sound" } });
+  const under = b.act(issue("Oscillator"));
+  const fields = { kind: "Subtask", title: "Warm-up test", parent: epic } as const;
+  const task = b.act({ type: "create", fields, cites: [id] }, asBuilder);
+  b.move(task, { stage: "Done" });
+  b.verify([id]);
+  // The owner tidies it away under an issue, which makes it an agent's task.
+  b.move(task, { parent: under });
+  expect(b.view(id)).toMatchObject({ status: "verified", work: [], others: [task] });
+  b.move(task, { stage: "Doing" }, asCoordinator);
+  expect(b.view(id)).toMatchObject({ reopened: [task] });
+  expect(b.status(id)).not.toBe("verified");
+  // Checked again, it is no part of that check.
+  b.verify([id]);
+  b.deliver(task);
+  b.move(task, { stage: "Doing" }, asCoordinator);
+  expect(b.view(id)).toMatchObject({ status: "verified", reopened: [] });
+});
+
 test("the owner adds a link an agent made, which makes it the owner's (B62)", () => {
   const b = bench();
   const [id, other, third] = [b.need("Stay in tune"), b.need("Quiet"), b.need("Bright")];

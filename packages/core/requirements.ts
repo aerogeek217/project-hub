@@ -53,11 +53,11 @@ export type RequirementView = {
   checked?: { revision: number; at: string };
   /**
    * The same if it didn't, with the numbers of the criteria not met, of those it still
-   * has. It stands until every one of them is gone, or until work finished since the
+   * has. It ends for good once every one of them is gone, or once work finished since the
    * check has left all of it Done: that is a new state nobody has checked.
    */
   failed?: { revision: number; at: string; unmet: number[] };
-  /** Work that counted and has left Done since that check while linked, which is why the check no longer counts. */
+  /** Work that counted, then or at that check, and has left Done since while linked, which is why the check no longer counts. */
   reopened: string[];
   /**
    * All the work of a user requirement is Done and the owner hasn't checked this text,
@@ -141,7 +141,7 @@ const none: All = { views: new Map(), done: new Set() };
 type Link = {
   /** Whether an agent, and not the owner, last put the work in play for the requirement. */
   byAgent: boolean;
-  /** The revision the work last left Done at, while linked and while it counted. */
+  /** The revision the work last left Done at, while linked, if it counted or had been checked. */
   left?: number;
 };
 
@@ -154,6 +154,16 @@ function read(p: Project, madeByAgents: () => ReadonlySet<string>): All {
   const counted = (item: Item) => counts(item, taskAmong(item, items, made));
   /** By item, then by requirement. */
   const links = new Map<string, Map<string, Link>>();
+  /** The items linked to each requirement. */
+  const linked = new Map<string, Set<string>>();
+  /** The work that counted when the owner last checked each requirement. */
+  const covered = new Map<string, Set<string>>();
+  /** The work linked to a requirement that counts. */
+  const workOf = (id: string) =>
+    [...(linked.get(id) ?? [])].flatMap((one) => {
+      const item = items.get(one);
+      return item && counted(item) ? [item] : [];
+    });
   /** The revision each item last became Done at. */
   const finished = new Map<string, number>();
   /** Each requirement as it was when the latest change to it was proposed. */
@@ -196,17 +206,38 @@ function read(p: Project, madeByAgents: () => ReadonlySet<string>): All {
         reopened: [],
         ...(proposal ? { proposal } : {}),
       });
+      if (checked?.revision === revision)
+        covered.set(record.id, new Set(workOf(record.id).map((item) => item.id)));
     } else if ("item" in w) {
       const { item } = w;
       const was = items.get(item.id);
       const reopened = was?.stage === "Done" && item.stage !== "Done";
-      // Judged as it stood: an agent's task or a finding nobody had taken was no part of what
-      // the owner checked, whatever becomes of it later.
-      const left = reopened && counted(was) ? revision : undefined;
+      // Judged as it stood, now or when the owner checked it: an agent's task or a finding
+      // nobody had taken was no part of what they checked, whatever becomes of it later.
+      const counting = reopened && counted(was);
       if (item.stage === "Done" && was?.stage !== "Done") finished.set(item.id, revision);
       items.set(item.id, item);
       const had = links.get(item.id);
       links.delete(item.id);
+      for (const id of item.cites ?? []) {
+        const those = linked.get(id);
+        if (those) those.add(item.id);
+        else linked.set(id, new Set([item.id]));
+      }
+      for (const id of had?.keys() ?? [])
+        if (!item.cites?.includes(id)) linked.get(id)?.delete(item.id);
+      // Whatever comes later, a failed check has ended once its work is done anew.
+      for (const id of new Set([...(had?.keys() ?? []), ...(item.cites ?? [])])) {
+        const view = views.get(id);
+        if (!view?.failed) continue;
+        const since = view.failed.revision;
+        const work = workOf(id);
+        if (
+          work.every((one) => one.stage === "Done") &&
+          work.some((one) => (finished.get(one.id) ?? 0) > since)
+        )
+          delete view.failed;
+      }
       if (!item.cites) continue;
       // Whoever links work puts it in play, and so does whoever accepts it, restores
       // it or takes it out of Done, and the owner by adding a link that is there. The
@@ -214,7 +245,8 @@ function read(p: Project, madeByAgents: () => ReadonlySet<string>): All {
       const played = reopened || w.type === "accept";
       const now = item.cites.map((id): [string, Link] => {
         const link = had?.get(id);
-        const at = left ?? link?.left;
+        const left = counting || (reopened && covered.get(id)?.has(item.id));
+        const at = left ? revision : link?.left;
         const same = link && !played && !w.confirms?.includes(id);
         return [
           id,
@@ -242,9 +274,7 @@ function read(p: Project, madeByAgents: () => ReadonlySet<string>): All {
     if (record.state === "accepted") view.status = progress(view, items);
     if (failed) {
       const unmet = failed.unmet.filter((n) => record.criteria.some((c) => c.n === n));
-      const redone =
-        allDone(view, done) && view.work.some((id) => (finished.get(id) ?? 0) > failed.revision);
-      if (redone || (failed.unmet.length && !unmet.length)) delete view.failed;
+      if (failed.unmet.length && !unmet.length) delete view.failed;
       else view.failed = { ...failed, unmet };
     }
     const base = record.pending && proposedOn.get(record.id);

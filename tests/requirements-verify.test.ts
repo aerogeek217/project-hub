@@ -146,6 +146,56 @@ test("a failed criterion files a bug on the requirement and sends back only the 
   expect(b.view(tune).failed).toBeUndefined();
 });
 
+test("a failed check that has ended stays ended, whatever is linked or reopened later (B62)", () => {
+  const { b, tune, oscillator, warmUp, checks } = delivered();
+  const extra = b.act(issue("Stage tuner"));
+  // The first piece had been Done before. Only the second goes back.
+  b.act({ type: "close", id: oscillator, request: checks[0] });
+  b.verify([{ id: tune, met: false, unmet: [2] }], [checks[1]], {
+    note: "It drifts",
+    back: [checks[1]],
+  });
+  expect(b.view(tune)).toMatchObject({ failed: { unmet: [2] } });
+  b.act({ type: "close", id: warmUp, request: b.deliver(warmUp, third) });
+  const ended = () => {
+    expect(b.view(tune).failed).toBeUndefined();
+    return b.view(tune).unchecked;
+  };
+  expect(ended()).toBe(true);
+  // New work from an agent, work reopened and the fix's own link taken off say nothing new of it.
+  b.act({ type: "cite", id: extra, add: [tune] }, asCoordinator);
+  expect(ended()).toBeUndefined();
+  b.act({ type: "cite", id: extra, remove: [tune] });
+  b.move(oscillator, { stage: "Doing" });
+  expect(ended()).toBeUndefined();
+  b.act({ type: "close", id: oscillator, request: b.deliver(oscillator) });
+  b.act({ type: "cite", id: warmUp, remove: [tune] });
+  expect(ended()).toBe(true);
+  // The next one the owner fails stands again, until its own fix is in.
+  b.verify([{ id: tune, met: false, unmet: [1] }], [], { note: "Now it's sharp" });
+  expect(b.view(tune)).toMatchObject({ failed: { unmet: [1] } });
+  // Taking a link off is no fix, and neither is work that is Done already.
+  b.act({ type: "cite", id: warmUp, add: [tune] });
+  b.act({ type: "cite", id: warmUp, remove: [tune] });
+  expect(b.view(tune)).toMatchObject({ failed: { unmet: [1] } });
+  b.move(oscillator, { stage: "Doing" });
+  b.act({ type: "close", id: oscillator, request: b.deliver(oscillator) });
+  expect(ended()).toBe(true);
+});
+
+test("a whole check closes no bug of work it doesn't cover (B62)", () => {
+  const { b, tune, checks } = delivered();
+  const other = b.act(issue("Tighten the case"));
+  const [bug] = [crypto.randomUUID()];
+  const request = b.deliver(other);
+  b.act({ type: "return", id: other, note: "Rattles", request, bug: { id: bug, title: "Rattle" } });
+  b.act({ type: "cite", id: bug, add: [tune] });
+  const at = b.state.p.history.length;
+  expect(refusal(() => b.verify([tune], checks, { closes: [bug] })).why).toBeTruthy();
+  expect(b.state.p.history).toHaveLength(at);
+  expect(b.item(bug).stage).toBe("To do");
+});
+
 test("a requirement without criteria fails with a note, and one with them says which (B62)", () => {
   const b = bench();
   const [quiet, tune] = [
