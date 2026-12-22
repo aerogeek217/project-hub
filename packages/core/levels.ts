@@ -7,11 +7,13 @@ import {
   reviewLevels,
   type WorkCommand,
 } from "../contracts/work";
+import { blockedBy } from "./blockers";
 import { itemKeys } from "./keys";
 import {
   type GoAhead,
   goAhead,
   goAheadIn,
+  type Marks,
   marks,
   marksIn,
   notYet,
@@ -21,7 +23,7 @@ import {
   takesPlans,
 } from "./plans";
 import { listed, ownersToClose, ownWork, requests, reviewsBefore } from "./requests";
-import { agentMade, agentTasks, madeIn, perProject, taskAmong } from "./tiers";
+import { agentMade, agentTasks, madeIn, ownerOf, perProject, taskAmong } from "./tiers";
 
 /**
  * How much the owner checks (H36, ADR 0044, "B63 notes"). A level is judged at
@@ -179,6 +181,20 @@ export function checkComes(
 }
 
 /**
+ * Whether a bug may close on its own review in Hands-on: the next check shows the owner the fix,
+ * and it is still the bug their Fail asked for, or has a go-ahead. An agent that has reworded it
+ * sends a plan first, and doesn't finish it from To do instead. Once started it isn't asked for.
+ */
+export function fixCloses(
+  p: Project,
+  bug: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  const asked = bug.stage !== "To do" || goAhead(p, bug, items).state === "approved";
+  return asked && checkComes(p, bug, items, standard);
+}
+/**
  * Whether a bug a failed check filed closes with the next review an agent sends of it, unless
  * that reports a problem. Not one in Review: that review has been sent, and it is at a check.
  * Nor one nobody would see the fix of, or that the owner is still owed a look at where agents
@@ -193,7 +209,7 @@ export function closesItself(
   if (!item.found || item.stage === "Review") return false;
   if (pickable(p, item, standard) && owed(p, item.id)) return false;
   const { level } = levelOf(p, item, items, standard);
-  return level !== "hands-on" || checkComes(p, item, items, standard);
+  return level !== "hands-on" || fixCloses(p, item, items, standard);
 }
 
 /**
@@ -251,6 +267,34 @@ export function planWaits(
   return state === "approved" ? undefined : state;
 }
 /**
+ * Whether an agent may start on some work, as far as the owner's go-ahead goes. Never on what is
+ * Done, whatever was said to it since: taking it up again ends that.
+ */
+const mayStart = (marks: Marks, item: Item, items: ReadonlyMap<string, Item>) =>
+  item.stage !== "Done" && takenIn(item) && goAheadIn(marks, item, items).state === "approved";
+/**
+ * The owner's work an agent's own step waits for, where the owner checks everything: the
+ * nearest above it, while that is neither begun nor could be, for want of a go-ahead or because
+ * it waits for other work. Undefined when the step may start, and for anything that is no
+ * agent's step.
+ */
+function stepWaits(
+  p: Project,
+  step: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  const tasks = agentTasks(p);
+  if (!tasks.has(step.id)) return undefined;
+  if (levelOf(p, step, items, standard).level !== "hands-on") return undefined;
+  const on = ownerOf(step, items, tasks);
+  const free = begun(on) || (mayStart(marks(p), on, items) && !blockedBy(on, items).length);
+  return free ? undefined : on;
+}
+/** The keys of what some work still waits for. */
+const waitsOn = (p: Project, item: Item, items: ReadonlyMap<string, Item>) =>
+  blockedBy(item, items).map((id) => itemKeys(p).get(id) ?? id.slice(0, 8));
+/**
  * Why an agent's plan for `on` can't be asked, or undefined when it can. Whatever way it comes,
  * the owner reads a plan with Hub's own answers and nothing else to choose.
  */
@@ -283,6 +327,10 @@ export function planWrong(
  * every item and only at the result: a claim, an edit, work that is reopened, and begun work that
  * is moved there or goes along with its epic. `next` is the project with the write, so what the
  * write itself changed ends an approval too. Nothing about it is kept, as it may be refused.
+ *
+ * An agent's own step goes by the owner's work it is for, or all of that could be done in steps:
+ * it starts once that work is begun, or has a go-ahead and waits for nothing else. One an agent
+ * finishes from To do has started too. One that has begun can always be finished, unless it is moved to other work.
  */
 export function unplanned(
   p: Project,
@@ -294,35 +342,71 @@ export function unplanned(
   const strict = (item: Item, items: ReadonlyMap<string, Item>) =>
     levelOf(p, item, items, standard).level === "hands-on";
   const made = madeIn(next);
-  const there = (item: Item | undefined, items: Map<string, Item>) =>
-    !!item &&
-    begun(item) &&
-    takesPlans(item) &&
-    !taskAmong(item, items, made) &&
-    strict(item, items);
-  const began = [...after.values()].filter(
-    (item) => there(item, after) && !there(before.get(item.id), before),
-  );
+  const stepsIn = (items: Map<string, Item>) => {
+    const steps = [...items.values()].filter((i) => taskAmong(i, items, made));
+    const ids = new Set(steps.map((i) => i.id));
+    /** The work an agent's step is for, or undefined for anything else. */
+    return (item: Item) => (ids.has(item.id) ? ownerOf(item, items, ids) : undefined);
+  };
+  const [wasFor, isFor] = [stepsIn(before), stepsIn(after)];
+  /** Each item that has begun with this write, and the work whose go-ahead it needs. */
+  const began = [...after.values()].flatMap((item) => {
+    const was = before.get(item.id);
+    const on = isFor(item);
+    const had = !!was && begun(was);
+    if (!on) {
+      if (!begun(item) || !takesPlans(item) || !strict(item, after)) return [];
+      return had && !wasFor(was) && strict(was, before) ? [] : [{ item, on: item }];
+    }
+    if (item.stage === "To do" || begun(on) || !strict(item, after)) return [];
+    if (had && wasFor(was)?.id === on.id) return [];
+    return was && was.stage !== "To do" && item.stage === "Done" ? [] : [{ item, on }];
+  });
   if (!began.length) return undefined;
   // The write may have ended a plan that waits, by starting the work. It still counts here.
   const { plans } = marks(p);
   const now = { ...marksIn(next), plans };
-  const wrong = began.filter((item) => goAheadIn(now, item, after).state !== "approved");
-  const named = wrong.find((item) => item.id === wrote) ?? wrong[0];
-  return named && startWords(p, before.get(named.id) ?? named, before, standard);
+  const early = ({ on }: { on: Item }) => !mayStart(now, on, after);
+  // What the owner's own work waits for has its own refusal, at every level.
+  const wrong = began.filter(
+    (one) => early(one) || (one.on !== one.item && blockedBy(one.on, after).length > 0),
+  );
+  const named = wrong.find(({ item }) => item.id === wrote) ?? wrong[0];
+  if (!named) return undefined;
+  const { item, on } = named;
+  const words = early(named)
+    ? startWords(p, before.get(on.id) ?? on, before, standard)
+    : planWords.blocked(itemKeys(p).get(on.id) ?? on.id.slice(0, 8), waitsOn(p, on, after));
+  return on === item ? words : planWords.step(words);
+}
+/**
+ * The same for one piece of work as it is, before anything else is looked at: undefined when it
+ * is begun, needs no plan, or may start.
+ */
+export function startBars(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  if (!takesPlans(item) || begun(item)) return undefined;
+  return mayStart(marks(p), item, items) ? undefined : startWords(p, item, items, standard);
 }
 /**
  * What an agent does instead of starting some work, as it is before the write: send a plan,
  * from wherever it is, or wait for the owner's answer.
  */
-export function startWords(
+function startWords(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: ReviewSetting | undefined,
 ) {
   const key = itemKeys(p).get(item.id) ?? item.id.slice(0, 8);
-  if (levelOf(p, item, items, standard).level !== "hands-on") return planWords.movedIn(key);
+  if (levelOf(p, item, items, standard).level !== "hands-on") {
+    if (takenIn(item)) return planWords.movedIn(key);
+    return planWords[item.suggestion === "open" ? "findingIn" : "putAwayIn"](key);
+  }
   if (!takenIn(item)) return levelWords[item.suggestion === "open" ? "triage" : "restore"];
   // Approved as it is, it is what the same write changes that ends that.
   const why =
@@ -481,6 +565,29 @@ export const claimedWords = (worker: Item["worker"]) => {
   const who = owner ? "The owner" : (worker?.name ?? "Somebody else");
   return `${who} is working on this now, so you can't close it before they let go of it.`;
 };
+/** The same for an agent's own step, by how it stands with the owner's work it is for. */
+export const stepWords = {
+  needed: (key: string) =>
+    `This is a step of ${key}, which isn't in work: send a plan for ${key} first, with decide and plan: true, and don't start until the owner says go ahead.`,
+  waiting: (key: string) =>
+    `This is a step of ${key}, and a plan for that waits for the owner, so nobody starts until they say go ahead.`,
+  /** With a go-ahead, or needing none, what is left is the work it comes after. */
+  approved: (key: string, first: string[]) =>
+    `This is a step of ${key}, which waits for ${listed(first)}, so leave it until ${first.length > 1 ? "those are" : "that is"} Done.`,
+  "turned-down": (key: string) =>
+    `This is a step of ${key}, and the owner turned down the last plan for that. Read why with requests, then send a new one for ${key} with decide and plan: true.`,
+  triage: (key: string) =>
+    `This is a step of ${key}, which the owner hasn't taken in, so leave it.`,
+  done: (key: string) =>
+    `This is a step of ${key}, which is Done, so leave it unless that is taken up again.`,
+};
+/** What an agent is told of its own step that can't start yet, by the work `on` it is for. */
+function stepSays(p: Project, on: Item, items: ReadonlyMap<string, Item>) {
+  const key = itemKeys(p).get(on.id) ?? on.id.slice(0, 8);
+  if (on.stage === "Done") return stepWords.done(key);
+  if (!takenIn(on)) return stepWords.triage(key);
+  return stepWords[goAhead(p, on, items).state](key, waitsOn(p, on, items));
+}
 const planSays: Record<PlanState, string> = {
   needed: agentWords.planNeeded,
   waiting: agentWords.planWaiting,
@@ -491,7 +598,7 @@ const planSays: Record<PlanState, string> = {
  * What the level of an item means for the agent that reads it (B63). It comes with the
  * item, so a connector with an older guide learns it as well. `full` is full access, the
  * only kind of grant that can close the owner's work, and `now` tells a live claim from one
- * that has run out. Undefined for an agent's task.
+ * that has run out. Undefined for an agent's task, unless that can't start yet.
  */
 export function levelSays(
   p: Project,
@@ -501,7 +608,10 @@ export function levelSays(
   { agent, client, full, now }: { agent: string; client: string; full: boolean; now: number },
 ) {
   const level = levelFor(p, item, items, standard);
-  if (!level) return undefined;
+  if (!level) {
+    const on = item.stage === "To do" ? stepWaits(p, item, items, standard) : undefined;
+    return on && stepSays(p, on, items);
+  }
   const open = item.stage !== "Done";
   if (open && item.hold) return agentWords.held;
   // Before who closes it, since it can't be started yet.

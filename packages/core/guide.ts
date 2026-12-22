@@ -10,11 +10,11 @@ const howMuch = `## How much the owner checks
 
 The owner sets a level for each project, sometimes another for one area. \`queue\` and \`inspect\` give it as \`level\`, and \`inspect\` says in \`levelSays\` what it means for you. Hub refuses what it doesn't allow.
 
-- \`hands-on\`: the owner approves your plan and checks everything. Before you claim a To do issue, send the plan with \`decide\` and \`plan: true\`: what you'll change, how, and how they can tell that it works. Don't start until they say go ahead. \`plan\` in \`queue\` and \`inspect\` says where that stands: \`needed\`, \`waiting\`, \`approved\` or \`turned-down\`. An item without it needs no plan. No agent closes the owner's work, files new work past their triage or decides on findings here. Send what you finish to \`review\`.
+- \`hands-on\`: the owner approves your plan and checks everything. Before you claim a To do issue, send the plan with \`decide\` and \`plan: true\`: what you'll change, how, and how they can tell that it works. Don't start until they say go ahead. \`plan\` in \`queue\` and \`inspect\` says where that stands: \`needed\`, \`waiting\`, \`approved\` or \`turned-down\`. An item without it needs no plan, and a step of your own starts once the work above it may. No agent closes the owner's work, files new work past their triage or decides on findings here. Send what you finish to \`review\`.
 - \`checkpoints\`: the owner checks what you deliver. If you coordinate other agents with full access, you may close small, low-risk fixes with passing tests that someone else did. Everything else goes to the owner.
 - \`delegated\`: agents check each other's work, features and visible changes included. If you coordinate with full access, look at what others deliver, then close it or return it. When you aren't sure, leave it to the owner.
 
-A go-ahead is for the work as the owner read it. Change its title or description, or move it, and it needs a new plan. It changes no requirement either: use \`propose\` for that. If the owner has told you to start without a plan, ask them to move the work to Doing.
+A go-ahead is for the work as the owner read it. Change its title or description, move it, or take away something it waits for, and it needs a new plan. It changes no requirement either: use \`propose\` for that. If the owner has told you to start without a plan, ask them to move the work to Doing.
 
 When you close someone else's work, say in \`note\` what you checked and how. Hub refuses a close without that wherever part of the project is \`delegated\`. The owner looks at some of those closes later, marked \`spotCheck\` in \`requests\`. The work is Done and waits for nothing, only the owner answers, and if it isn't right it comes back as \`returned\`.
 

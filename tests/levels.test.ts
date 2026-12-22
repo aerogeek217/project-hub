@@ -23,8 +23,9 @@ import {
 import { details } from "../packages/core";
 import { foundBugs } from "../packages/core/checks";
 import { itemKeys } from "../packages/core/keys";
-import { levelOf, levelsIn } from "../packages/core/levels";
+import { levelOf, levelSays, levelsIn, stepWords } from "../packages/core/levels";
 import { preview } from "../packages/core/planning";
+import { planCovers, planSettled } from "../packages/core/planPage";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { configure } from "../packages/core/preferences";
 import { openOn, requests } from "../packages/core/requests";
@@ -1712,7 +1713,7 @@ const planned = {
   lapsed: (key: string) =>
     `The owner said go ahead for ${key}, but it has been changed, moved or finished since. Send a new plan with decide and plan: true, and claim it once they say go ahead.`,
   uncovered: (key: string, on: string) =>
-    `The owner's go-ahead for ${on} doesn't cover ${key}: it was added, changed, moved or finished since, or ${on} was. Send a plan for ${key} with decide and plan: true, and claim it once they say go ahead.`,
+    `The owner's go-ahead for ${on} doesn't cover ${key}: it was added, changed, moved, finished or reopened since, or ${on} was. Send a plan for ${key} with decide and plan: true, and claim it once they say go ahead.`,
   waiting: (key: string, on = key) =>
     `A plan for ${on} waits for the owner. Claim ${on === key ? "it" : key} once they say go ahead.`,
   down: (on: string) =>
@@ -1811,7 +1812,7 @@ test("no agent starts the owner's work in Hands-on without a plan they approved,
   for (const more of [{ title: "Fit two jacks" }, { description: "Both" }])
     expect(refusal(() => s.b.move(late, { stage: "Doing", ...more }, asBuilder))).toEqual(
       no(
-        "The owner said go ahead for PS-6 as it is. Claim it without changing its title, its description or where it is.",
+        "The owner said go ahead for PS-6 as it is. Claim it without changing its title, its description, where it is or what it waits for.",
       ),
     );
 });
@@ -1839,7 +1840,7 @@ test("what an agent moved to Review by hand elsewhere comes into Hands-on only w
   expect(refusal(() => b.act({ type: "close", id: bug }, asCoordinator)).reason).toBe("forbidden");
 });
 
-test("started work, bugs a check found, an agent's own steps and epics need no plan", () => {
+test("started work, bugs a check found and epics need no plan", () => {
   const b = bench();
   b.act(level("hands-on"));
   // The owner starts it by hand, and any agent goes on with it. They answered nothing.
@@ -1857,12 +1858,8 @@ test("started work, bugs a check found, an agent's own steps and epics need no p
   const bug = bugIn(b, id);
   expect([starts(b, id), starts(b, bug)]).toEqual([undefined, undefined]);
   expect(b.request(request).resolution?.outcome).toBe("failed");
-  // An agent's own step under work nobody has started, which stays To do.
-  const idle = b.act(issue("Tune the filter"));
-  const own = b.act(step("Draw it", idle), asBuilder);
-  claim(b, own);
-  expect([idle, own].map((one) => b.item(one).stage)).toEqual(["To do", "Doing"]);
   // What only holds work.
+  const idle = b.act(issue("Tune the filter"));
   for (const kind of ["Epic", "Milestone"])
     expect(
       starts(b, b.act({ type: "create", fields: { kind, title: "Beta" } } as WorkInput)),
@@ -1949,16 +1946,58 @@ test("an approval is for the work as the owner read it, and ends when that chang
       },
     ],
   ];
-  for (const [list, words] of [
+  // The same with something the work still waits for.
+  const blockedHolds: [string, Change][] = [
+    ["the owner takes away a blocker", (b, id) => b.move(id, { dependencies: [] })],
+    [
+      "an agent takes away one that is Done",
+      (b, id) => {
+        b.move(b.item(id).dependencies[0] as string, { stage: "Done" });
+        b.move(id, { dependencies: [] }, asBuilder);
+      },
+    ],
+    [
+      "an agent adds one and takes it away again",
+      (b, id, other) => {
+        const { dependencies } = b.item(id);
+        b.move(id, { dependencies: [...dependencies, other] }, asBuilder);
+        b.move(id, { dependencies }, asCoordinator);
+      },
+    ],
+  ];
+  const blockedEnds: [string, Change][] = [
+    ["an agent takes away a blocker", (b, id) => b.move(id, { dependencies: [] }, asBuilder)],
+    [
+      "an agent lets it start before that is Done",
+      (b, id) => {
+        const [dependency] = b.item(id).dependencies;
+        b.move(id, { retests: [{ dependency, candidate: "8c1941c" }] }, asCoordinator);
+      },
+    ],
+    [
+      "an agent takes it away, and puts it back",
+      (b, id) => {
+        const { dependencies } = b.item(id);
+        b.move(id, { dependencies: [] }, asBuilder);
+        b.move(id, { dependencies }, asBuilder);
+      },
+    ],
+  ];
+  for (const [list, words, waits] of [
     [holds, undefined],
-    [ends, planned.lapsed("PS-2")],
+    [ends, planned.lapsed("PS-3")],
+    [blockedHolds, undefined, true],
+    [blockedEnds, planned.lapsed("PS-3"), true],
   ] as const)
     for (const [name, change] of list) {
       const b = bench();
       const other = b.act(epic("Audio"));
+      const first = b.act(issue("Order the parts"));
       b.act(level("hands-on"));
-      const id = ready(b, b.act(issue("Trim the oscillator")));
+      const id = ready(b, b.act(issue("Trim the oscillator", { dependencies: [first] })));
+      if (!waits) b.move(first, { stage: "Done" });
       change(b, id, other);
+      if (b.item(first).stage !== "Done") b.move(first, { stage: "Done" });
       expect(starts(b, id), name).toBe(words);
       if (!words) continue;
       // Another go-ahead is one for the work as it is now.
@@ -2026,6 +2065,344 @@ test("an approval covers what is under the work, but nothing an agent puts there
   });
   b.move(inside, { parent: before });
   expect(starts(b, inside)).toBe(planned.needed(key(inside)));
+});
+
+test("a go-ahead for work covers nothing under it that was finished or put away by then", () => {
+  const cases: [string, (b: Bench, id: string) => void, (b: Bench, id: string, as?: As) => void][] =
+    [
+      [
+        "finished",
+        (b, id) => b.move(id, { stage: "Done" }),
+        (b, id, as = owner) => b.move(id, { stage: "To do" }, as),
+      ],
+      [
+        "put away",
+        (b, id) => b.act({ type: "dismiss", id }),
+        (b, id) => b.act({ type: "accept", id }),
+      ],
+    ];
+  for (const [name, over, back] of cases)
+    for (const by of name === "finished" ? [asBuilder, owner] : [owner]) {
+      const b = bench();
+      b.act(level("hands-on"));
+      const id = b.act(issue("Trim the oscillator"));
+      const part = b.act(step("Cut it", id));
+      over(b, part);
+      const request = plan(b, id);
+      // The owner's pane doesn't list it, so it can't start on what they say to that.
+      expect(planCovers(b.state.p, b.request(request))).toEqual([]);
+      say(b, id, request);
+      if (name === "finished")
+        for (const stage of ["Doing", "Review"])
+          expect(refusal(() => b.move(part, { stage }, asBuilder)).why, name).toMatch(
+            /^PS-2 is Done, and the owner approves plans here before work starts again\./,
+          );
+      back(b, part, by);
+      expect(starts(b, part), name).toBe(planned.uncovered("PS-2", "PS-1"));
+      expect(starts(b, id), name).toBeUndefined();
+      approve(b, part);
+      expect(starts(b, part), name).toBeUndefined();
+    }
+});
+
+test("no agent starts what the owner hasn't taken in, whatever they have said to the work above", () => {
+  for (const [away, why] of [
+    [false, words.triage],
+    [true, words.restore],
+  ] as const) {
+    const b = bench();
+    b.act(level("hands-on"));
+    const id = b.act(issue("Trim the oscillator"));
+    const { fields } = step("Rewrite it all", id) as Extract<WorkInput, { type: "create" }>;
+    const found = b.act({ type: "create", suggest: true, fields } as WorkInput, asCoordinator);
+    if (away) b.act({ type: "dismiss", id: found });
+    // Another piece has a plan of its own, which waits for its own answer.
+    const [other, plain] = [b.act(step("Cut it", id)), b.act(step("Sand it", id))];
+    const own = plan(b, other);
+    const request = plan(b, id);
+    expect(planCovers(b.state.p, b.request(request)).map((i) => i.id)).toEqual([plain]);
+    say(b, id, request);
+    const claims = (one: string) => refusal(() => claim(b, one, third));
+    expect(claims(found)).toEqual(no(why));
+    for (const stage of ["Doing", "Review"])
+      expect(refusal(() => b.move(found, { stage }, asCoordinator))).toEqual(no(why));
+    expect(claims(other)).toEqual(no(planned.waiting("PS-3")));
+    say(b, other, own, "no");
+    expect(claims(other)).toEqual(no(planned.down("PS-3")));
+    expect(starts(b, plain)).toBeUndefined();
+    // Taking it in isn't a go-ahead, and the owner didn't have it before them with the plan.
+    b.act({ type: "accept", id: found });
+    expect(starts(b, found)).toBe(planned.uncovered("PS-2", "PS-1"));
+    approve(b, found);
+    expect(starts(b, found)).toBeUndefined();
+  }
+});
+
+test("work the owner hasn't taken in comes to Hands-on only as To do, and the words say so", () => {
+  const b = bench();
+  const [audio, docs] = [b.act(epic("Audio")), b.act(epic("Docs"))];
+  b.act(level("hands-on", audio));
+  const { fields } = issue("Rewrite it all", { parent: docs }) as Extract<
+    WorkInput,
+    { type: "create" }
+  >;
+  const [open, away] = [0, 1].map(() =>
+    b.act({ type: "create", suggest: true, fields } as WorkInput, asCoordinator),
+  ) as [string, string];
+  claim(b, open);
+  b.act({ type: "dismiss", id: away });
+  const into = (one: string, more: object = {}) =>
+    refusal(() => b.move(one, { parent: audio, ...more }, asBuilder));
+  const starts = "The owner approves plans there before work starts";
+  const taken = no(
+    `${starts}, and they haven't taken in PS-3 yet. Leave it where it is, or move it there as To do for them to take in.`,
+  );
+  expect(into(open)).toEqual(taken);
+  expect(into(open, { stage: "Doing" })).toEqual(taken);
+  expect(into(away, { stage: "Doing" })).toEqual(
+    no(
+      `${starts}, and PS-4 was put away. Leave it where it is. If it should be done there, send it to their triage with issue, and say why.`,
+    ),
+  );
+  // What it says works: moved as To do, the owner can take it in, and then it takes a plan.
+  b.move(open, { parent: audio, stage: "To do" }, asBuilder);
+  expect(b.item(open)).toMatchObject({ parent: audio, suggestion: "open" });
+  b.act({ type: "accept", id: open });
+  approve(b, open);
+  claim(b, open);
+  // And so does filing anew what was put away.
+  const again = { ...fields, parent: audio };
+  b.act({ type: "create", suggest: true, fields: again } as WorkInput, asBuilder);
+});
+
+test("a bug an agent has reworded isn't finished without the plan it needs", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const id = ready(b, b.act(issue("Trim the oscillator")));
+  b.deliver(id);
+  const [bug, other, later] = [bugIn(b, id), "Rewrite the login", crypto.randomUUID()];
+  claim(b, id);
+  const send = () => b.act({ type: "review", id: bug, note: "Done", release: true }, asBuilder);
+  // As the owner asked for it, the claim on the work above closes it, also from To do.
+  const before = b.state.p;
+  send();
+  expect(b.item(bug).stage).toBe("Done");
+  b.state.p = before;
+  b.move(bug, { title: other }, asBuilder);
+  const needs = planned.uncovered("PS-2", "PS-1");
+  expect(refusal(send)).toEqual(no(needs));
+  expect(starts(b, bug, asBuilder)).toBe(needs);
+  // With a go-ahead it closes again, and the owner sees it in the next check of the work.
+  approve(b, bug);
+  send();
+  expect(b.item(bug).stage).toBe("Done");
+  const check = b.act({ type: "review", id, note: "Ready", release: true }, asBuilder);
+  expect(foundBugs(b.state.p, b.request(check)).fixed.map((i) => i.title)).toEqual([other]);
+  // Started before it was reworded, it is finished as started work is.
+  b.act({ type: "return", id, request: check, note: "Still", bug: { id: later, title: "Hums" } });
+  claim(b, later);
+  b.move(later, { title: other }, asBuilder);
+  b.act({ type: "review", id: later, note: "Done" }, asBuilder);
+  expect(b.item(later).stage).toBe("Done");
+  // Where the owner checks less nobody asks for one.
+  b.act(level("checkpoints"));
+  b.move(bug, { stage: "To do" });
+  claim(b, id);
+  b.move(bug, { title: "Again" }, asBuilder);
+  send();
+  expect(b.item(bug).stage).toBe("Done");
+});
+
+test("an agent's own step starts only when the owner's work above it may", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const area = b.act(epic("Audio"));
+  const id = b.act(issue("Trim the oscillator", { parent: area }));
+  const part = b.act(step("Cut it", id));
+  const own = (parent: string, title = "All of it") => b.act(step(title, parent), asCoordinator);
+  const [direct, nested, apart] = [own(id), own(id), own(part)];
+  b.move(nested, { parent: direct }, asCoordinator);
+  // It can be added at any time. Neither a claim, an edit nor a review of it goes round a plan.
+  const above = (why: string) => `A step of yours starts once the work above it may. ${why}`;
+  const tries = (one: string, as = asCoordinator) => {
+    const before = b.state.p;
+    const writes = [
+      () => claim(b, one, as),
+      ...["Doing", "Review", "Done"].map((stage) => () => b.move(one, { stage }, as)),
+    ];
+    const heard = writes.map((write) => {
+      try {
+        write();
+        return undefined;
+      } catch {
+        return refusal(write).why;
+      } finally {
+        b.state.p = before;
+      }
+    });
+    expect(new Set(heard).size).toBe(1);
+    return heard[0];
+  };
+  const says = (one: string) =>
+    levelSays(b.state.p, b.item(one), workspace(b.state.p).items, undefined, {
+      agent: "Coordinator",
+      client: asCoordinator.client,
+      full: true,
+      now: now.getTime(),
+    });
+  for (const one of [direct, nested]) {
+    expect(tries(one)).toBe(above(planned.needed("PS-2")));
+    expect(says(one)).toBe(stepWords.needed("PS-2"));
+  }
+  // The nearest of the owner's counts, and not what that is under.
+  expect(tries(apart)).toBe(above(planned.needed("PS-3")));
+  // A claim on the epic gives no way in either.
+  claim(b, area, asCoordinator);
+  const send = () => b.act({ type: "review", id: direct, note: "Done" }, asCoordinator);
+  expect(refusal(send).reason).toBe("expired");
+  expect(tries(direct)).toBe(above(planned.needed("PS-2")));
+  b.act({ type: "release", id: area, note: "Later" }, asCoordinator);
+  // A plan sent from the step is on the work above, as any question is.
+  const request = plan(b, direct);
+  expect(b.request(request)).toMatchObject({ on: id, kind: "decide" });
+  expect(tries(direct)).toBe(above(planned.waiting("PS-2")));
+  expect(says(direct)).toBe(stepWords.waiting("PS-2"));
+  say(b, id, request, "no");
+  expect(tries(direct)).toBe(above(planned.down("PS-2")));
+  expect(says(direct)).toBe(stepWords["turned-down"]("PS-2"));
+  approve(b, id);
+  for (const one of [direct, nested, apart])
+    expect([tries(one), says(one)]).toEqual([undefined, undefined]);
+
+  // Started work needs none, and what has begun can be finished whatever becomes of that work.
+  claim(b, id);
+  claim(b, direct);
+  b.act({ type: "release", id, note: "Later" }, asBuilder);
+  b.move(id, { stage: "To do" });
+  b.move(id, { title: "Trim them all" }, asBuilder);
+  expect(tries(nested, asBuilder)).toBe(above(planned.lapsed("PS-2")));
+  b.act({ type: "progress", id: direct, note: "Half way" }, asBuilder);
+  b.act({ type: "review", id: direct, note: "Done" }, asBuilder);
+  expect(b.item(direct).stage).toBe("Done");
+  // Finished, it isn't started again, nor is begun work taken along to other work.
+  expect(refusal(() => b.move(direct, { stage: "Doing" }, asCoordinator)).why).toBe(
+    above(planned.lapsed("PS-2")),
+  );
+  const open = b.act(issue("Tune the filter"));
+  const begun = b.act(issue("Fit the jack"));
+  b.move(begun, { stage: "Doing" });
+  const taken = own(begun);
+  claim(b, taken, asCoordinator);
+  expect(refusal(() => b.move(taken, { parent: open }, asCoordinator)).why).toBe(
+    above(planned.needed(keyOf(b, open))),
+  );
+  // Under finished work it waits for that to be taken up again.
+  b.move(begun, { stage: "Done" });
+  const late = own(begun);
+  expect(tries(late)).toMatch(/^A step of yours starts once .* PS-\d+ is Done, and the owner/);
+  // Also when a go-ahead for more than that came once it was finished.
+  const whole = b.act(issue("Wire it up"));
+  const wired = b.act(step("Strip the wires", whole));
+  b.move(wired, { stage: "Done" });
+  approve(b, whole);
+  expect(tries(own(wired))).toMatch(
+    /^A step of yours starts once .* PS-\d+ is Done, and the owner/,
+  );
+  expect(says(own(wired))).toBe(stepWords.done(keyOf(b, wired)));
+
+  // What the work above waits for, its steps wait for as well: the pane says that nobody starts
+  // on it until then. Once that is Done, or the owner lets it go, they start.
+  const [tube, dial] = [b.act(issue("Fit the tube")), b.act(issue("Fit the dial"))];
+  const later = b.act(issue("Tune it", { dependencies: [tube, dial] }));
+  const [lateStep, going] = [own(later), own(later)];
+  expect(tries(lateStep)).toBe(above(planned.needed(keyOf(b, later))));
+  approve(b, later);
+  const [at, tubeKey, dialKey] = [later, tube, dial].map((one) => keyOf(b, one)) as [
+    string,
+    string,
+    string,
+  ];
+  expect(tries(lateStep)).toBe(
+    above(
+      `${at} waits for ${tubeKey} and ${dialKey}, so nobody starts on it before those are Done.`,
+    ),
+  );
+  expect(says(lateStep)).toBe(stepWords.approved(at, [tubeKey, dialKey]));
+  expect(says(lateStep)).toBe(
+    `This is a step of ${at}, which waits for ${tubeKey} and ${dialKey}, so leave it until those are Done.`,
+  );
+  b.move(tube, { stage: "Done" });
+  expect(tries(lateStep)).toBe(
+    above(`${at} waits for ${dialKey}, so nobody starts on it before that is Done.`),
+  );
+  // A step that has begun goes on, also when the owner gives the work something to wait for.
+  b.move(dial, { stage: "Done" });
+  expect([tries(lateStep), says(lateStep)]).toEqual([undefined, undefined]);
+  claim(b, going, asCoordinator);
+  b.move(dial, { stage: "To do" });
+  expect(tries(lateStep)).toBe(
+    above(`${at} waits for ${dialKey}, so nobody starts on it before that is Done.`),
+  );
+  b.act({ type: "review", id: going, note: "Done" }, asCoordinator);
+  expect(b.item(going).stage).toBe("Done");
+  // The owner may let it go. Where they check less, a step waits for nothing but its own.
+  b.move(later, { dependencies: [tube] });
+  expect(tries(lateStep)).toBeUndefined();
+  b.move(later, { dependencies: [tube, dial] });
+  b.act(level("checkpoints"));
+  expect([tries(lateStep), says(lateStep)]).toEqual([undefined, undefined]);
+  b.act(level("hands-on"));
+  // Under a finding it waits for the owner to take that in.
+  const { fields } = issue("Drifts") as Extract<WorkInput, { type: "create" }>;
+  const found = b.act({ type: "create", suggest: true, fields } as WorkInput, asBuilder);
+  const early = own(found);
+  expect(tries(early)).toBe(above(words.triage));
+  expect(says(early)).toBe(stepWords.triage(keyOf(b, found)));
+
+  // Nothing of this holds at the other levels, under an epic, or under a bug the owner asked for.
+  for (const one of ["checkpoints", "delegated"] as const) {
+    b.act(level(one));
+    expect([tries(nested), says(nested)]).toEqual([undefined, undefined]);
+  }
+  b.act(level("hands-on"));
+  b.act(level("checkpoints", area));
+  expect(tries(nested)).toBeUndefined();
+  const failed = ready(b, b.act(issue("Solder it")));
+  b.deliver(failed);
+  expect(tries(own(bugIn(b, failed)))).toBeUndefined();
+});
+
+test("a refusal for want of a plan names the work the agent wrote to, else the first of it", () => {
+  const b = bench();
+  const [audio, docs] = [b.act(epic("Audio")), b.act(epic("Docs"))];
+  b.act(level("hands-on", audio));
+  // The piece is there before the work it is put under.
+  const first = b.act(issue("Write the manual", { parent: docs }));
+  const piece = b.act(step("Draw the cover", first));
+  const second = b.act(issue("Print it", { parent: docs }));
+  b.move(piece, { parent: second });
+  for (const one of [piece, second]) b.move(one, { stage: "Doing" });
+  const into = (one: string) => refusal(() => b.move(one, { parent: audio }, asBuilder));
+  expect(into(second)).toEqual(no(planned.movedIn("PS-5")));
+  expect(into(docs)).toEqual(no(planned.movedIn("PS-4")));
+});
+
+test("a go-ahead says what ended it only while the work can still be started", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const id = b.act(issue("Trim the oscillator"));
+  const request = plan(b, id);
+  const said = () => planSettled(b.state.p, b.request(request));
+  expect(said()).toBeUndefined();
+  say(b, id, request);
+  expect(said()).toBe("You said go ahead.");
+  // Once it is started nobody looks at the go-ahead any more, so a change of the words is no news.
+  claim(b, id);
+  b.move(id, { title: "Trim both" }, asBuilder);
+  expect(said()).toBe("You said go ahead.");
+  b.act({ type: "release", id, note: "Later" }, asBuilder);
+  b.move(id, { stage: "To do" });
+  expect(said()).toBe("You said go ahead, but Builder has changed PS-1 since.");
 });
 
 test("the newest answer to a plan counts, whichever agent sent it, and one that waits comes first", () => {
@@ -2122,6 +2499,22 @@ test("a plan nobody answered ends once there is nothing left to approve, and a l
         b.act({ type: "release", id, note: "Later" }, asBuilder);
       },
       "moved",
+    ],
+    [
+      "an agent takes away a blocker",
+      (b, id) => {
+        b.move(id, { dependencies: [b.act(issue("Order the parts"))] });
+        b.move(id, { dependencies: [] }, asBuilder);
+      },
+      "superseded",
+    ],
+    [
+      "the owner takes it away",
+      (b, id) => {
+        b.move(id, { dependencies: [b.act(issue("Order the parts"))] }, asBuilder);
+        b.move(id, { dependencies: [] });
+      },
+      undefined,
     ],
     ["the owner rewords it", (b, id) => b.move(id, { title: "Cut it" }), undefined],
     ["an agent ranks it", (b, id) => b.move(id, { lane: "Next" }, asBuilder), undefined],
@@ -2297,7 +2690,7 @@ test("no agent puts away or hides work a reported problem reaches the owner by, 
     b.act({ type: "dismiss", id: gone });
     b.act({ type: "accept", id: gone });
     const stay = no(
-      `PS-3 ${said}, and the owner sees that on PS-1. Leave it there, or send its review again without that once it's settled.`,
+      `PS-3 ${said}, and the owner sees that on PS-1. Leave it there. Or once it's settled, claim PS-1 and send the review of PS-3 again without it.`,
     );
     b.move(task, { stage: "To do" }, asBuilder);
     expect(put(task, asBuilder), name).toEqual(stay);
@@ -2389,10 +2782,10 @@ test("advice on held work says to wait for the hold", () => {
   send(bug, third);
   expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
   // A step's concern under finished work is refused, and its next review only once it's free.
-  const done = b.act(issue("Tune the filter"));
+  const done = ready(b, b.act(issue("Tune the filter")));
   const task = b.act(step("Measure it", done), asBuilder);
-  b.move(done, { stage: "Done" });
   claim(b, task);
+  b.move(done, { stage: "Done" });
   const concern = { concerns: ["security"] };
   const key = keyOf(b, done);
   expect(refusal(() => send(task, asBuilder, concern)).why).toBe(unseen(key, "is already Done"));
@@ -2562,6 +2955,48 @@ test("an export and a restore keep every level", async () => {
     ).toEqual([
       '    review level · Delegated for the project · Hands-on for PS-1 "Audio" · Delegated for PS-2 "Video"',
     ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an export says how each plan ended, in words of its own", async () => {
+  const dir = temp();
+  const home = join(dir, "home");
+  mkdirSync(home);
+  const c = await catalog(join(home, "catalog.sqlite"));
+  const ended = [
+    ["Started", (id: string) => c.move(id, { stage: "Doing" }), "the work was started"],
+    [
+      "Finished",
+      (id: string) => c.move(id, { stage: "Done" }),
+      "the work was finished or put away",
+    ],
+    [
+      "Put away",
+      (id: string) => c.act({ type: "dismiss", id }),
+      "the work was finished or put away",
+    ],
+    [
+      "Changed",
+      (id: string) => c.move(id, { description: "All of it" }, asBuilder),
+      "an agent changed the work",
+    ],
+  ] as const;
+  c.act(level("hands-on"));
+  for (const [line, change] of ended) {
+    const id = c.act(issue("Trim the oscillator"));
+    c.act({ type: "ask", id, kind: "decide", decide: planAsk(line, "Like this") }, asBuilder);
+    change(id);
+  }
+  c.store.close();
+  try {
+    await exportCatalog(home, join(dir, "export"));
+    const text = readFileSync(join(dir, "export", "projects.md"), "utf8");
+    for (const [line, , words] of ended)
+      expect(text).toMatch(
+        new RegExp(`Plan on PS-\\d+ · .*says "${line}" · ended by .+ at v\\d+: ${words}\\n`),
+      );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

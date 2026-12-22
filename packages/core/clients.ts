@@ -1289,6 +1289,7 @@ export function dispatch(
       const level = levelFor(p, item, items, standard);
       const reader = { agent: creator.name, client, full: !!grant.full, now: Date.now() };
       const plan = planOn(p, item, items, standard);
+      const says = levelSays(p, item, items, standard, reader);
       return {
         ok: true,
         requestId,
@@ -1299,7 +1300,8 @@ export function dispatch(
         description: item.description,
         stage: item.stage,
         ...placing(p, item, numbers),
-        ...(level ? { level, levelSays: levelSays(p, item, items, standard, reader) } : {}),
+        ...(level ? { level } : {}),
+        ...(says ? { levelSays: says } : {}),
         // How it stands with the plan the owner approves before work starts there (B63).
         ...(plan ? { plan: plan.state } : {}),
         dependencies: item.dependencies,

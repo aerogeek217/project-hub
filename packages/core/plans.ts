@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { decide, Resolution } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
-import type { Request } from "./requests";
+import { listed, type Request } from "./requests";
 import { perProject } from "./tiers";
 
 /**
@@ -42,12 +42,17 @@ export type Marks = {
   ended: ReadonlyMap<string, number>;
   /** When a failed check filed a bug. */
   found: ReadonlyMap<string, number>;
+  /** What an agent let an item start without: since when it waited for that, and until when. */
+  freed: ReadonlyMap<string, { since: number; at: number }[]>;
 };
 /**
  * What the history says about plans. An item stops being what the owner had read when an
- * agent files it, changes its title or description or moves it, and when it is Done or put
- * away, whoever does that. Nothing the owner does otherwise counts. Not kept, for a project as
- * a write would leave it: a refused write's result would otherwise answer for the next one.
+ * agent files it, changes its title or description or moves it, and when it is Done, put away
+ * or in their triage or comes from there, whoever does that: a plan sent meanwhile didn't list
+ * it. Nothing the owner does otherwise counts.
+ * A blocker an agent takes away is noted apart, as it only ends what was said while it was
+ * there. Not kept from one call to the next, for a project as a write would leave it: a
+ * refused write's result would otherwise answer for the next one.
  */
 export function marksIn(p: Project): Marks {
   const items = new Map<string, Item>();
@@ -55,13 +60,26 @@ export function marksIn(p: Project): Marks {
   const found = new Map<string, number>();
   const plans = new Map<string, Plan[]>();
   const byId = new Map<string, Plan>();
+  const waits = new Map<string, Map<string, number>>();
+  const freed = new Map<string, { since: number; at: number }[]>();
   for (const { revision, actor, work: w } of p.history) {
     if (!w || !("item" in w)) continue;
     const { item, raise } = w;
     const was = items.get(item.id);
+    const byAgent = actor === "Agent";
+    const since = waits.get(item.id);
+    for (const dep of byAgent ? unblocked(was, item, items) : [])
+      freed.set(item.id, [
+        ...(freed.get(item.id) ?? []),
+        { since: since?.get(dep) ?? 0, at: revision },
+      ]);
+    if (item.dependencies.length || since)
+      waits.set(
+        item.id,
+        new Map(item.dependencies.map((dep) => [dep, since?.get(dep) ?? revision])),
+      );
     items.set(item.id, item);
-    const over = item.stage === "Done" || item.suggestion === "dismissed";
-    if (over || (actor === "Agent" && changed(was, item))) ended.set(item.id, revision);
+    if (aside(item) || aside(was) || (byAgent && changed(was, item))) ended.set(item.id, revision);
     if (!was && item.found) found.set(item.id, revision);
     if (raise?.decide?.plan) {
       const plan = { id: raise.id, on: item.id, sent: revision };
@@ -76,10 +94,26 @@ export function marksIn(p: Project): Marks {
       else plans.set(plan.on, plans.get(plan.on)?.filter((one) => one !== plan) ?? []);
     }
   }
-  return { plans, ended, found };
+  return { plans, ended, found, freed };
 }
 /** The same for a project as it is, worked out once. */
 export const marks = perProject(marksIn);
+const isOver = (item: Item | undefined) =>
+  item?.stage === "Done" || item?.suggestion === "dismissed";
+/** Whether a go-ahead for the work above would leave an item out. */
+const aside = (item: Item | undefined) => isOver(item) || item?.suggestion === "open";
+/**
+ * What an item no longer waits for after a write though it isn't Done: taken off the list, or
+ * named as something the item only retests, which lets it start sooner. `items` is before it.
+ */
+function unblocked(was: Item | undefined, is: Item, items: ReadonlyMap<string, Item>) {
+  const retests = (item: Item, dep: string) => item.retests.some((r) => r.dependency === dep);
+  return (was?.dependencies ?? []).filter(
+    (dep) =>
+      items.get(dep)?.stage !== "Done" &&
+      (!is.dependencies.includes(dep) || (retests(is, dep) && !(was && retests(was, dep)))),
+  );
+}
 /** Whether a write changed what an item says or where it is, or made it. */
 export function changed(was: Item | undefined, is: Item) {
   return was?.title !== is.title || was.description !== is.description || was.parent !== is.parent;
@@ -87,12 +121,18 @@ export function changed(was: Item | undefined, is: Item) {
 /**
  * Why a plan that waits on an item ends with a write, since nothing is left to approve, or
  * undefined when it stays. So the owner is never asked about work that has been started,
- * finished or put away, or that an agent has changed since they were asked.
+ * finished or put away, or that an agent has changed or unblocked since they were asked.
  */
-export function planOver(was: Item, is: Item, byAgent: boolean): Resolution["why"] {
-  if (is.stage === "Done" || is.suggestion === "dismissed") return "closed";
+export function planOver(
+  was: Item,
+  is: Item,
+  byAgent: boolean,
+  items: ReadonlyMap<string, Item>,
+): Resolution["why"] {
+  if (isOver(is)) return "closed";
   if (is.stage !== "To do") return "moved";
-  return byAgent && changed(was, is) ? "superseded" : undefined;
+  const other = changed(was, is) || unblocked(was, is, items).length > 0;
+  return byAgent && other ? "superseded" : undefined;
 }
 /** The same in the plain words of an export. */
 export const planEndings: Record<NonNullable<Resolution["why"]>, string> = {
@@ -106,27 +146,31 @@ export const planEndings: Record<NonNullable<Resolution["why"]>, string> = {
 export const takesPlans = ({ kind }: Item) => kind === "Issue" || kind === "Subtask";
 /**
  * How it stands with the go-ahead for an item, wherever it is. A plan counts on the item or on
- * the work above it, up to the issue, while nothing between has ended it since it was sent. One
+ * the work above it, up to the issue, while nothing between has ended it since it was sent, and
+ * no agent has taken away what the owner knew the work would wait for when they answered. One
  * that waits comes first, or the owner's word that nobody starts would not hold. Then their
  * newest answer. A no needs a newer yes, whatever has changed since.
  */
 export function goAheadIn(
-  { plans, ended, found }: Marks,
+  { plans, ended, found, freed }: Marks,
   item: Item,
   items: ReadonlyMap<string, Item>,
 ): GoAhead {
+  const seen = new Set<string>();
+  /** Whether none of the work so far has lost a blocker it had when the owner said this. */
+  const waits = (said: number) =>
+    ![...seen].some((id) => freed.get(id)?.some(({ since, at }) => since <= said && at > said));
   const filed = found.get(item.id);
   if (filed !== undefined && (ended.get(item.id) ?? 0) <= filed)
     return { state: "approved", on: item.id, bug: true };
-  const seen = new Set<string>();
   let since = 0;
   let newest: (Required<Plan> & { holds: boolean }) | undefined;
   for (let at: Item | undefined = item; at && takesPlans(at) && !seen.has(at.id); ) {
     seen.add(at.id);
     since = Math.max(since, ended.get(at.id) ?? 0);
     for (const plan of plans.get(at.id) ?? []) {
-      const holds = plan.sent > since;
       const { answer } = plan;
+      const holds = plan.sent > since && (!answer || waits(answer.at));
       if (!answer) {
         if (holds) return { state: "waiting", on: at.id };
       } else if (!newest || answer.at > newest.answer.at) newest = { ...plan, answer, holds };
@@ -149,7 +193,7 @@ export const planWords = {
   lapsed: (key: string, on = key) =>
     on === key
       ? `The owner said go ahead for ${key}, but it has been changed, moved or finished since. Send a new plan ${send}`
-      : `The owner's go-ahead for ${on} doesn't cover ${key}: it was added, changed, moved or finished since, or ${on} was. Send a plan for ${key} ${send}`,
+      : `The owner's go-ahead for ${on} doesn't cover ${key}: it was added, changed, moved, finished or reopened since, or ${on} was. Send a plan for ${key} ${send}`,
   waiting: (key: string, on = key) =>
     `A plan for ${on} waits for the owner. Claim ${on === key ? "it" : key} once they say go ahead.`,
   turnedDown: (on: string) =>
@@ -158,8 +202,17 @@ export const planWords = {
     `${key} is Done, and the owner approves plans here before work starts again. Move it back to To do, then send a plan ${send}`,
   movedIn: (key: string) =>
     `The owner approves plans there before work starts. Leave ${key} where it is, or move it there as To do and then send a plan with decide and plan: true.`,
+  /** The same for work that can't have a plan yet, in the owner's triage or put away. */
+  findingIn: (key: string) =>
+    `The owner approves plans there before work starts, and they haven't taken in ${key} yet. Leave it where it is, or move it there as To do for them to take in.`,
+  putAwayIn: (key: string) =>
+    `The owner approves plans there before work starts, and ${key} was put away. Leave it where it is. If it should be done there, send it to their triage with issue, and say why.`,
   apart: (key: string) =>
-    `The owner said go ahead for ${key} as it is. Claim it without changing its title, its description or where it is.`,
+    `The owner said go ahead for ${key} as it is. Claim it without changing its title, its description, where it is or what it waits for.`,
+  /** An agent's own step, which goes by the work it is for. */
+  step: (why: string) => `A step of yours starts once the work above it may. ${why}`,
+  blocked: (key: string, first: string[]) =>
+    `${key} waits for ${listed(first)}, so nobody starts on it before ${first.length > 1 ? "those are" : "that is"} Done.`,
   held: "It is on hold too, so that has to be lifted first.",
   answers:
     "Hub writes the answers to a plan. Put the plan in question and why, with plan: true, and leave out options, recommend, default and blocks.",

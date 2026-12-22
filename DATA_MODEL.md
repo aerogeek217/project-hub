@@ -6,7 +6,7 @@ Schema 34 changes no tables. It stores how much the owner checks (B63). A `level
 
 An agent's close may raise a Verify with `spot`: a spot check, on work that is Done and waits on nobody. Only Hub sets the marker. The close entry holds it, so replay, backup and restore keep what was drawn. When it leaves the owner's list is worked out from its time, and what is still owed to the owner from the entries after it. Neither is stored.
 
-A Decide may carry `plan`: how an agent means to do some work, which the owner approves before anyone starts in Hands-on. It has Hub's own two options, and its answer no Decision document. Whether an approval still holds is worked out from the entries since the plan was sent, and never stored. A plan that has nothing left to approve ends with `superseded` (an agent changed or moved the work), `moved` (it was started) or `closed` (it was finished or put away).
+A Decide may carry `plan`: how an agent means to do some work, which the owner approves before anyone starts in Hands-on. It has Hub's own two options, and its answer no Decision document. Whether an approval still holds is worked out from the entries since the plan was sent, and never stored. That includes which prerequisites the work had when the owner answered. A plan that has nothing left to approve ends with `superseded` (an agent changed or moved the work, or took away a prerequisite that wasn't Done), `moved` (it was started) or `closed` (it was finished or put away).
 
 One more field is there so that the schema changes once, and Hub refuses a write that uses it until step 8 of B63 is built: `reviewer`, the agent who checks, on a delegated level or default.
 

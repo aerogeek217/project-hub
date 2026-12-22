@@ -33,13 +33,14 @@ import {
   timeGate,
   unstarted,
 } from "./assignments";
+import { blockedBy } from "./blockers";
 import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
   byHandWords,
-  checkComes,
   closesItself as closesByReview,
+  fixCloses,
   type Judged,
   levelOf,
   levelWords,
@@ -49,11 +50,11 @@ import {
   owed,
   pickable,
   planWrong,
-  startWords,
+  startBars,
   stricter,
   unplanned,
 } from "./levels";
-import { goAhead, isPlan, planChoice, planOver, planWords, takesPlans } from "./plans";
+import { isPlan, planChoice, planOver, planWords } from "./plans";
 import {
   agentMayClose,
   concernLost,
@@ -135,27 +136,7 @@ export function workspace(p: Project) {
   }
   return { items, documents };
 }
-/**
- * Prerequisites still open. A prerequisite is met when it is Done. One the item
- * lists as a retest is also met in Review, so its candidate can be checked
- * before the owner closes it, unless that prerequisite is on hold (B70,
- * ADR 0046, which amends B52), and only while the candidate its review
- * delivered is the one the retest names (B74).
- */
-export function blockedBy(item: Item, items: Map<string, Item>) {
-  const tested = new Map(item.retests.map((r) => [r.dependency, r.candidate]));
-  return item.dependencies.filter((id) => {
-    const dep = items.get(id);
-    if (dep?.stage === "Done") return false;
-    const named = tested.get(id);
-    return !(
-      dep?.stage === "Review" &&
-      !dep.hold &&
-      named !== undefined &&
-      named === dep.candidate
-    );
-  });
-}
+export { blockedBy };
 /**
  * The live claims on an item and on the subtasks above it, up to and including
  * their issue, nearest first (B59).
@@ -519,8 +500,11 @@ function concernKept(p: Project, lost: NonNullable<ReturnType<typeof concernLost
   const { on, step, concerns } = lost;
   const keys = itemKeys(p);
   const [key, said] = [keys.get(on.id) ?? on.id, concernText(concerns)];
-  if (!away)
-    return `${keys.get(step ?? on.id)} reported ${said}, and the owner sees that on ${key}. Leave it there, or send its review again without that once it's settled.`;
+  if (!away) {
+    const from = keys.get(step ?? on.id);
+    const again = step ? `the review of ${from}` : "its review";
+    return `${from} reported ${said}, and the owner sees that on ${key}. Leave it there. Or once it's settled, claim ${key} and send ${again} again without it.`;
+  }
   const who = step ? `A step under ${key}` : `The last review of ${key}`;
   return `${who} reported ${said}, so only the owner puts it away. Send it to review, or ask them with decide.`;
 }
@@ -1838,9 +1822,10 @@ function update(
       // filed closes the same way, unless the owner marked it to check, its review
       // or a task under it reports a concern, a check is already open on it, or it is
       // the last piece of a user requirement (B62), or the owner checks everything here
-      // and no check of the work it was found in is sure to show them the fix, or they are
-      // still owed a look at it where agents check each other (B63): then it goes to a check
-      // like the owner's work, from its own claim (B60).
+      // and no check of the work it was found in is sure to show them the fix, or an agent has
+      // changed it since and has no go-ahead for that, or they are still owed a look at it
+      // where agents check each other (B63): then it goes to a check like the owner's work,
+      // from its own claim (B60).
       if (
         a.type === "review" &&
         (own ||
@@ -1850,7 +1835,7 @@ function update(
             !reportedOn(p, current.id).tasks.length &&
             !checks.length &&
             !lastPieceOf(p, current.id).length &&
-            !(handsOn(current) && !checkComes(p, current, items, judged?.standard)) &&
+            !(handsOn(current) && !fixCloses(p, current, items, judged?.standard)) &&
             !(pickable(p, current, judged?.standard) && owed(p, current.id))))
       ) {
         const claim =
@@ -1892,7 +1877,10 @@ function update(
           current.found &&
           above &&
           coveringClaim(above, items, now)?.client === client;
-        throw covers ? refused("expired", why.claimBug) : new WorkError("expired");
+        if (!covers) throw new WorkError("expired");
+        // One an agent has changed needs a go-ahead before anyone can claim it (B63).
+        const early = handsOn(current) && startBars(p, current, items, judged?.standard);
+        throw early ? refused("forbidden", early) : refused("expired", why.claimBug);
       }
       if (active && active.client !== client) throw new WorkError("claimed");
       if (a.type === "handoff") {
@@ -1958,10 +1946,9 @@ function update(
     // What else bars the claim it is told to make comes first, also under a hold, and a plan
     // where it needs one.
     if (!active) claimable(item);
-    const idle = current.stage === "To do" || current.stage === "Done";
     const standard = judged?.standard;
-    if (idle && takesPlans(current) && goAhead(p, current, items).state !== "approved")
-      throw refused("forbidden", startWords(p, current, items, standard));
+    const early = startBars(p, current, items, standard);
+    if (early) throw refused("forbidden", early);
     const closes = closesByReview(p, current, items, standard);
     throw refused("forbidden", byHandWords(current, { claimed: !!active, closes }));
   }
@@ -1978,7 +1965,7 @@ function update(
     resolve.push({ id: spot.id, outcome: "ended", why: "moved" });
   // And a plan the owner hasn't answered, once nothing is left to approve (B63).
   const plan = openOn(p, current.id).find(isPlan);
-  const over = plan && planOver(current, item, !owner);
+  const over = plan && planOver(current, item, !owner, items);
   if (over) resolve.push({ id: plan.id, outcome: "ended", why: over });
   // An agent takes the owner's work to Done only under decision 2 of B60, and
   // the close is recorded as not checked by the owner. A Review comes first: no

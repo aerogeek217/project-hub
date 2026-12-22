@@ -11,7 +11,7 @@ import { dispatch } from "../packages/core/clients";
 import { dispatchAction, queueLimit } from "../packages/core/control";
 import { agentGuide } from "../packages/core/guide";
 import { itemLine } from "../packages/core/levelPage";
-import { agentWords } from "../packages/core/levels";
+import { agentWords, stepWords } from "../packages/core/levels";
 import { concernsOf } from "../packages/core/requests";
 import { issueStandard } from "../packages/core/standard";
 import { workspace } from "../packages/core/work";
@@ -545,6 +545,16 @@ test("an agent sends a plan, is told how it stands at every step, and starts onc
     expect(send(builder, "requests").requests).toEqual([
       expect.objectContaining({ id: request, plan: true, status: "open" }),
     ]);
+    // A step of its own goes by the work above it, and has neither a level nor a plan.
+    const step = { kind: "Subtask", title: "Draw it", parent: id } as const;
+    const task = c.act({ type: "create", fields: step }, asCoordinator);
+    const looks = () => send(builder, "inspect", { id: task });
+    expect(looks()).toMatchObject({ levelSays: stepWords.waiting("PS-1") });
+    expect([looks().plan, looks().level]).toEqual([undefined, undefined]);
+    const { revision } = c.get();
+    expect(send(builder, "claim", { id: task, expectedRevision: revision }).why).toBe(
+      "A step of yours starts once the work above it may. A plan for PS-1 waits for the owner. Claim it once they say go ahead.",
+    );
     // Turned down, with what should be different, and then a new one that is approved.
     const answer = (on: string, more: object) =>
       c.act({ type: "answer", id, request: on, outcome: "answered", ...more } as WorkInput);
@@ -560,6 +570,7 @@ test("an agent sends a plan, is told how it stands at every step, and starts onc
     const again = write("decide", { ...plan, why: "Clean the 741." }) as typeof sent;
     answer(again.request.id, { choice: 0 });
     expect(stands()).toEqual(["approved", agentWords.planApproved]);
+    expect(looks()).not.toHaveProperty("levelSays");
     // The no it has read is gone from there since it sent the new one.
     expect(answered()).toMatchObject([{ plan: true, choice: "Go ahead" }]);
     expect(write("claim", {}, scoped)).toMatchObject({ ok: true });

@@ -37,6 +37,8 @@ type Plan = {
   on: string;
   changed: Set<string>;
   said?: { go: boolean; order: number };
+  /** What each item waited for when they answered. */
+  waits?: Map<string, Set<string>>;
 };
 /** Strictest first, so that a higher place is a looser one. */
 const strict = ["hands-on", "checkpoints", "delegated"] as const;
@@ -58,8 +60,9 @@ function told(p: Project, standard: ReviewSetting | undefined) {
   const due = new Map<string, "look" | "again">();
   /**
    * Every plan as sent, with what the owner said of it, in the order they did, and what isn't as
-   * they had read it any more: what an agent filed, reworded or moved since, and what anybody
-   * finished or put away.
+   * they had read it any more: what an agent filed, reworded or moved since, what an agent let
+   * start without something it waited for as they answered, and what was finished, put away or
+   * in their triage at any time since.
    */
   const plans: Plan[] = [];
   let answers = 0;
@@ -75,19 +78,28 @@ function told(p: Project, standard: ReviewSetting | undefined) {
     const had = items.get(item.id);
     const was = had?.stage;
     const reads = (i?: Item) => JSON.stringify([i?.title, i?.description, i?.parent]);
+    const aside = (i?: Item) => !!i && (i.stage === "Done" || /open|dis/.test(i.suggestion ?? ""));
     if (item.found && !had) asked.add(item.id);
-    else if (
-      ["Done"].includes(item.stage) ||
-      item.suggestion === "dismissed" ||
-      (actor === "Agent" && reads(had) !== reads(item))
-    ) {
+    else if ([had, item].some(aside) || (actor === "Agent" && reads(had) !== reads(item))) {
       asked.delete(item.id);
       for (const plan of plans) plan.changed.add(item.id);
     }
+    // Something it no longer waits for, though that isn't done.
+    for (const dep of had?.dependencies ?? []) {
+      if (item.dependencies.includes(dep)) continue;
+      for (const plan of plans) {
+        const knew = plan.said ? plan.waits?.get(item.id)?.has(dep) : plan.on === item.id;
+        if (knew && actor === "Agent" && items.get(dep)?.stage !== "Done")
+          plan.changed.add(item.id);
+        plan.waits?.get(item.id)?.delete(dep);
+      }
+    }
     for (const { id, outcome, choice } of w.resolve ?? []) {
       const plan = plans.find((one) => one.id === id);
-      if (plan && outcome === "answered") plan.said = { go: choice === 0, order: ++answers };
-      else if (plan) plans.splice(plans.indexOf(plan), 1);
+      if (plan && outcome === "answered") {
+        plan.said = { go: choice === 0, order: ++answers };
+        plan.waits = new Map([...items.values()].map((i) => [i.id, new Set(i.dependencies)]));
+      } else if (plan) plans.splice(plans.indexOf(plan), 1);
       else if (actor === "Owner" && outcome !== "ended" && reported.has(item.id))
         reported.set(item.id, "known");
     }
@@ -195,6 +207,24 @@ function told(p: Project, standard: ReviewSetting | undefined) {
     above,
     goAhead,
     begun,
+    /**
+     * Whether an agent may start work of the owner's, as it is or once it is begun: it is theirs
+     * by now and not Done, and they said go ahead.
+     */
+    may: (id: string) =>
+      !/open|dismissed/.test(items.get(id)?.suggestion ?? "") &&
+      items.get(id)?.stage !== "Done" &&
+      ["asked", "approved"].includes(goAhead(id)),
+    /** Whether work still waits for other work: not for a candidate in Review that it retests. */
+    blocked: (id: string) => {
+      const { dependencies = [], retests = [] } = items.get(id) ?? {};
+      return dependencies.some((one) => {
+        const dep = items.get(one);
+        const named = retests.find(({ dependency }) => dependency === one)?.candidate;
+        const tested = dep?.stage === "Review" && !dep.hold && named && named === dep.candidate;
+        return dep?.stage !== "Done" && !tested;
+      });
+    },
     plans,
     /** What `inspect` is to say of the plan for an item, or nothing where none is needed. */
     plan: (id: string) => {
@@ -246,7 +276,7 @@ function told(p: Project, standard: ReviewSetting | undefined) {
 }
 
 /** So many runs of so many seeds each, short enough to stay well within a test's time. */
-const runs = 25;
+const runs = 27;
 const seeds = 4;
 /** How much an owner tends to check: this and that, little, or most of it. */
 const moods = ["any", "easy", "keen"] as const;
@@ -359,6 +389,7 @@ function anyWrite(
     plan(id),
     { type: "edit", id, fields: { ...now, title: `${item.title}, again` } },
     { type: "answer", id, request: request ?? id, outcome: "answered", choice: pick([0, 1]) },
+    { type: "edit", id, fields: { ...now, dependencies: chance(0.6) ? [] : [pick(items).id] } },
   ];
   const go = { type: "answer", id, request: planned, outcome: "answered", choice: 0 };
   const no = { ...go, choice: 1, note: "Not that way" };
@@ -499,6 +530,21 @@ function follow(
       return { action: { type: "claim", id: on(), worker } as WorkInput, by: as };
     };
     const reword = (as: As, on: () => string) => () => words(as, on())();
+    const waits = (as: As, on: () => string[]) => () => ({
+      action: { type: "edit", id, fields: { ...stands(id), dependencies: on() } } as WorkInput,
+      by: as,
+    });
+    const somewhere = () => {
+      const others = [...workspace(b.state.p).items.values()].filter(
+        (i) => i.kind === "Issue" && i.id !== id && i.stage !== "Done",
+      );
+      return pick(others)?.id ?? id;
+    };
+    const taken = () => ({ action: { type: "accept", id: newest() } as WorkInput, by: owner });
+    const finish = (as: As, on: () => string) => () => ({
+      action: { type: "review", id: on(), note: "Ready", release: true } as WorkInput,
+      by: as,
+    });
     return pick([
       // Approved, and taken up by whoever.
       [say(id), ...send(id, other)],
@@ -516,7 +562,36 @@ function follow(
       // Nobody waits for the owner's answer once they are done with the work, and a late one is
       // refused.
       [stage(owner, pick(["Doing", "Done"])), late, ...send(id)],
+      [stage(owner, "Doing"), late, ...send(id)],
       [write(owner, { type: "dismiss", id }), late],
+      // What it waits for is taken away by an agent, or by the owner, or it is done.
+      [
+        waits(owner, () => [...(stands(id).dependencies ?? []), somewhere()]),
+        say(id),
+        waits(other, () => []),
+        ...send(id).slice(0, 1),
+      ],
+      [
+        waits(owner, () => [...(stands(id).dependencies ?? []), somewhere()]),
+        say(id),
+        waits(owner, () => []),
+        ...send(id).slice(0, 1),
+      ],
+      [waits(one, () => [somewhere()]), waits(other, () => []), late],
+      // What is under it was finished or a finding when the plan was sent, or is a step.
+      [
+        say(id, { outcome: "dismissed" }),
+        write(owner, part),
+        () => stage(owner, "Done", newest())(),
+        sends(id),
+        say(id),
+        () => stage(other, pick(["To do", "Doing"]), newest())(),
+        start(one, newest),
+      ],
+      [write(one, { ...part, suggest: true }), say(id), start(other, newest)],
+      [write(one, { ...part, suggest: true }), say(id), taken, start(other, newest)],
+      [write(one, part), start(one, newest), say(id), start(one, newest), finish(one, newest)],
+      [write(one, part), say(id, not), start(one, newest), finish(one, newest)],
       [words(other), late, ...send(id).slice(0, 1)],
       [...send(id, other).slice(0, 1), say(id, { outcome: "dismissed" }), ...goes(id)],
     ]);
@@ -577,7 +652,13 @@ function follow(
       ...send(id, other),
     ];
     const reopened = [...send(bug), ...reopen(bug), ...send(bug), ...send(id, other)];
+    // Reworded under a claim on the work above it, and then finished from To do.
+    const [take, deliver] = send(id, other);
+    const sly = [take, words(other, bug), ...send(bug, other).slice(1), deliver].flatMap(
+      (one) => one ?? [],
+    );
     return pick([
+      sly,
       [...accepted, ...send(bug)],
       [...send(bug), ...send(id, other)],
       twice,
@@ -667,7 +748,9 @@ const seen = { agent: 0, owner: 0, stricter: 0, defaults: 0, concerns: 0 };
  */
 const heard = { offers: 0, refuses: 0, held: 0, waits: 0, back: 0, busy: 0, fixed: 0, plans: 0 };
 /** How work of the owner's began in Hands-on, and what became of the plans for it. */
-const starts = { approved: 0, asked: 0, owner: 0 };
+const starts = { approved: 0, asked: 0, owner: 0, steps: 0, blocked: 0 };
+/** Steps of agents' own that had to wait for the owner's work above them, by how that stood. */
+const waited = { needed: 0, waiting: 0, "turned-down": 0 };
 const plans = { yes: 0, no: 0, dismissed: 0, moved: 0, closed: 0, superseded: 0, late: 0 };
 /** Fixes that closed themselves in Hands-on: how many the next check listed, and what became of the rest. */
 const fixes = { listed: 0, reopened: 0, accepted: 0, looser: 0 };
@@ -730,6 +813,9 @@ function hears(
     const review = { type: "review", id, note: "Ready", release: true };
     return (has ? undefined : attempt(claim, by)) ?? attempt(review, by);
   };
+  // What it still waits for would bar the claim first. The owner may take that away.
+  if (look().dependencies.length)
+    attempt({ type: "edit", id, fields: { ...fieldsOf(look()), dependencies: [] } }, owner);
   if (look().stage !== "Review" && chance(0.25)) {
     const reviewer = { kind: "Agent", name: pick(agents).agent };
     attempt({ type: "edit", id, fields: { ...fieldsOf(look()), reviewer } }, owner);
@@ -867,6 +953,16 @@ test.each(each)(
             expect(/^A plan for/.test(why), where).toBe(said === "waiting");
             expect(/turned down/.test(why), where).toBe(said === "turned-down");
           }
+          if (action.type === "claim" && /^A step of yours starts once/.test(why)) {
+            const step = was.items.get(action.id);
+            const on = step && was.above(step)?.id;
+            // For want of a go-ahead for the work above, or of work that comes before that.
+            if (/, so nobody starts on it before /.test(why))
+              expect(on && was.may(on) && was.blocked(on), where).toBe(true);
+            else expect(on && was.may(on), where).toBe(false);
+            const said = on && was.plan(on);
+            if (said && said !== "approved") waited[said as "needed"]++;
+          }
           continue;
         }
         const after = b.state.p;
@@ -926,7 +1022,9 @@ test.each(each)(
             fixes.reopened++;
           }
           const waiting = [...unshown].filter(([, work]) => work === item.id).map(([bug]) => bug);
-          const answered = !by.agent && resolve?.some((r) => r.outcome !== "ended");
+          // An answer to a plan is none to a check.
+          const checked = resolve?.filter(({ id }) => requests(after).get(id)?.kind !== "decide");
+          const answered = !by.agent && checked?.some((r) => r.outcome !== "ended");
           if (answered) expect(waiting, where).toEqual([]);
           const asks = raise?.kind === "verify" && !raise.spot;
           const over = item.stage === "Done" || item.suggestion === "dismissed";
@@ -999,7 +1097,23 @@ test.each(each)(
           const [had, has] = [was.goAhead(id), now.goAhead(id)];
           expect(["approved", "asked"], `${where}, ${id} was ${had}`).toContain(had);
           expect(has, `${where}, ${id}`).toBe(had);
+          // Nor anything they haven't taken in, whatever they said to the work above it.
+          expect([was.may(id), now.may(id)], `${where}, ${id}`).toEqual([true, true]);
           starts[had as "approved"]++;
+        }
+        // An agent's own step starts, or is finished from To do, only while the owner's work it is
+        // for is begun or may be, and waits for no other work. One that was begun for that work goes on whatever comes of it.
+        for (const [id, item] of now.items) {
+          if (!by.agent || !now.step(item) || item.stage === "To do" || now.level(id)) continue;
+          const old = was.items.get(id);
+          const on = now.above(item);
+          const began = old && old.stage !== "To do";
+          const same = began && was.step(old) && was.above(old)?.id === on?.id;
+          if ((same && old.stage !== "Done") || (began && item.stage === "Done")) continue;
+          const busy = ["Doing", "Review"].includes(on?.stage ?? "");
+          const free = now.may(on?.id ?? "") && !now.blocked(on?.id ?? "");
+          expect(busy || free, `${where}, step ${id}`).toBe(true);
+          starts.steps++;
         }
         if (by.agent) {
           seen.agent++;
@@ -1090,6 +1204,16 @@ test.each(each)(
             same(spotOn(p, id)?.id, now.spots.get(id), at);
             same(owed(p, id), now.due.get(id), at);
             same(planOn(p, item, items, b.state.standard)?.state, now.plan(id), at);
+            // An agent reads what its own step waits for exactly when it can't be claimed for that.
+            if (now.step(item) && item.stage === "To do") {
+              const on = now.above(item) as Item;
+              const free = now.level(id) || ["Doing", "Review"].includes(on.stage);
+              const reader = { agent: "Builder", client: "g/one", full: true, now: 0 };
+              const says = levelSays(p, item, items, b.state.standard, reader);
+              const could = now.may(on.id) && !now.blocked(on.id);
+              same(says === undefined, !!free || could, at);
+              if (!free && now.may(on.id) && !could) starts.blocked++;
+            }
             if (now.spots.has(id)) same(item.stage, "Done", at);
           }
       }
@@ -1113,8 +1237,11 @@ test("the writes above came to what they are here to try, and not only to refusa
     expect(heard[what as keyof typeof heard], what).toBeGreaterThanOrEqual(times);
   for (const [why, times] of Object.entries({ accepted: 3, looser: 3, itself: 3, asked: 3 }))
     expect(sent[why as keyof typeof sent], why).toBeGreaterThanOrEqual(times);
-  for (const [how, times] of Object.entries({ approved: 40, asked: 40, owner: 30 }))
+  const begins = { approved: 40, asked: 40, owner: 30, steps: 8, blocked: 15 };
+  for (const [how, times] of Object.entries(begins))
     expect(starts[how as keyof typeof starts], how).toBeGreaterThanOrEqual(times);
+  for (const [how, times] of Object.entries({ needed: 3, waiting: 3, "turned-down": 1 }))
+    expect(waited[how as keyof typeof waited], how).toBeGreaterThanOrEqual(times);
   const ends = { yes: 40, no: 3, dismissed: 3, moved: 4, closed: 6, superseded: 6, late: 30 };
   for (const [how, times] of Object.entries(ends))
     expect(plans[how as keyof typeof plans], how).toBeGreaterThanOrEqual(times);
