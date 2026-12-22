@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(21);
+        expect(rows[1].result.tools).toHaveLength(26);
         const pictures = rows[1].result.tools.find((t: { name: string }) => t.name === "images");
         expect(pictures.inputSchema.required ?? []).toEqual([]);
         // Where to save, what stays out, and what to do when the folder is out of reach (B61).
@@ -247,6 +247,134 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           type: "handoff",
           item: { lease: null, worker: { name: "Sam" } },
         });
+        // The coordinator's feed (PH-7): who the work went to, and an acknowledgement
+        // that writes no history. A cursor reads on from a new process.
+        const feed = await run(full.secret, "feed", { projectId: p.id, waiting: true });
+        expect(feed).toMatchObject({
+          ok: true,
+          events: [{ event: 5, id, kind: "handoff", to: "Sam", state: "waiting", note: "Ready" }],
+        });
+        const dealt = { projectId: p.id, id, event: 5, requestId: crypto.randomUUID() };
+        for (let i = 0; i < 2; i++)
+          expect(await run(full.secret, "acknowledge", dealt)).toMatchObject({
+            ok: true,
+            revision: 5,
+            acknowledged: { by: mode },
+          });
+        expect(await run(full.secret, "feed", { projectId: p.id, waiting: true })).toMatchObject({
+          events: [],
+        });
+        expect(await run(write.secret, "feed", { waiting: true })).toMatchObject({
+          events: [{ event: 5, acknowledged: [{ by: mode }] }],
+        });
+        expect(await run(write.secret, "feed", { after: feed.cursor })).toMatchObject({
+          events: [],
+          more: false,
+        });
+        expect(await run(read.secret, "feed", {})).toMatchObject({ reason: "forbidden" });
+        // The closing handoff (PH-9) is there only once a session has ended.
+        expect(await run(write.secret, "closing", {})).toMatchObject({
+          reason: "unavailable",
+          why: expect.stringContaining("No work session has ended"),
+        });
+        expect(await run(read.secret, "closing", {})).toMatchObject({ reason: "forbidden" });
+        // One agent asks, another answers, and a reading grant follows along (PH-13).
+        const asked = await run(write.secret, "discuss", {
+          requestId: crypto.randomUUID(),
+          action: {
+            type: "start",
+            kind: "question",
+            subject: "Unit?",
+            body: "Knots or metres?",
+            to: { kind: "Agent", name: mode },
+            audience: "project",
+          },
+        });
+        expect(asked).toMatchObject({ ok: true, message: { number: 1 }, state: "open" });
+        const reply = {
+          projectId: p.id,
+          requestId: crypto.randomUUID(),
+          discussion: asked.discussion,
+          action: { type: "reply", to: null, body: "Knots", answer: true },
+        };
+        for (let i = 0; i < 2; i++)
+          expect(await run(full.secret, "discuss", reply)).toMatchObject({
+            ok: true,
+            message: { id: reply.requestId, number: 2 },
+            answered: true,
+          });
+        expect(await run(read.secret, "discussions", { after: asked.discussion })).toMatchObject({
+          changes: [
+            { type: "reply", body: "Knots", by: { name: mode, session: `interfaces-${mode}` } },
+          ],
+          more: false,
+        });
+        // Whoever asked finds the answer, and says it is dealt with (PH-15).
+        const found = await run(write.secret, "queue", {});
+        expect(found.asked).toMatchObject([
+          { event: `answer@${reply.requestId}`, discussion: asked.discussion },
+        ]);
+        expect((await run(write.secret, "feed", { mine: true })).discussions).toHaveLength(1);
+        const done = { id: asked.discussion, event: found.asked[0].event };
+        expect(
+          await run(write.secret, "acknowledge", { requestId: crypto.randomUUID(), ...done }),
+        ).toMatchObject({ ok: true, state: "waiting" });
+        expect((await run(write.secret, "queue", {})).asked).toEqual([]);
+        expect(await run(read.secret, "discuss", { ...reply, projectId: undefined })).toMatchObject(
+          { reason: "forbidden" },
+        );
+        // One discussion shared with another project, whose grant gets that and no more (PH-14).
+        const other = db.save({
+          version: 2,
+          requestId: crypto.randomUUID(),
+          expectedRevision: 0,
+          fields: { title: `${mode} guest` },
+        });
+        const guest = await sessions.open({
+          type: "grant",
+          name: "Guest",
+          projectId: other.id,
+          write: true,
+        });
+        const one = { id: asked.discussion };
+        expect(await run(guest.secret, "discussions", one)).toMatchObject({
+          reason: "unavailable",
+        });
+        const sharing = {
+          projectId: p.id,
+          requestId: crypto.randomUUID(),
+          discussion: asked.discussion,
+          action: { type: "share", guest: { project: other.id, name: null }, from: null, seen: 1 },
+        };
+        expect(
+          await run(write.secret, "discuss", { ...sharing, projectId: undefined }),
+        ).toMatchObject({ reason: "forbidden" });
+        expect(await run(full.secret, "discuss", sharing)).toMatchObject({ ok: true });
+        const thanks = { type: "reply", to: null, body: "Noted", audience: "shared" };
+        const noted = { requestId: crypto.randomUUID(), discussion: asked.discussion };
+        expect(await run(guest.secret, "discuss", { ...noted, action: thanks })).toMatchObject({
+          ok: true,
+          message: { number: 3 },
+        });
+        expect((await run(guest.secret, "discussions", one)).discussion).toMatchObject({
+          messages: [{ number: 3, body: "Noted" }],
+          shared: { from: { title: mode }, hidden: 2 },
+        });
+        expect(
+          (await run(write.secret, "discussions", { ...one, from: 3 })).discussion.messages,
+        ).toMatchObject([{ by: { name: "Guest", project: { title: `${mode} guest` } } }]);
+        sessions.close(guest.id);
+        expect(await run(guest.secret, "discussions", one)).toMatchObject({
+          reason: "unavailable",
+        });
+        expect(db.get(p.id)?.revision).toBe(5);
+        // While the owner has paused agents the feed answers, and acknowledging waits.
+        sessions.pause(true);
+        expect(await run(write.secret, "feed", {})).toMatchObject({ ok: true });
+        expect(
+          await run(write.secret, "acknowledge", { id, event: 5, requestId: crypto.randomUUID() }),
+        ).toMatchObject({ reason: "paused" });
+        sessions.pause(false);
         now += 3600000;
         expect(await run(write.secret, "list", {})).toMatchObject({ reason: "unavailable" });
       } finally {
@@ -258,7 +386,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
     db.close();
     rmSync(dir, { force: true, recursive: true });
   }
-}, 30000);
+}, 60000);
 
 test("harness issue standard requires scope, acceptance, claim and review evidence", async () => {
   const db = await openCatalog(":memory:");

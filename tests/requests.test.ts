@@ -1543,7 +1543,7 @@ test("a refused part of a composed write leaves nothing behind (B60)", async () 
   }
 });
 
-test("a v22 catalog opens at 25 with nothing converted (B60, B62, B63)", async () => {
+test("a v22 catalog opens at the current schema with nothing converted (B60)", async () => {
   const dir = temp();
   const path = join(dir, "catalog.sqlite");
   const c = await catalog(path);
@@ -1592,7 +1592,7 @@ test("a v22 catalog opens at 25 with nothing converted (B60, B62, B63)", async (
     // Only the version moved. The v22 catalog was saved first.
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(25);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(34);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -1606,7 +1606,7 @@ test("a v22 catalog opens at 25 with nothing converted (B60, B62, B63)", async (
   }
 });
 
-test("a v25 backup with answered requests restores and inspects clean (B60, B62, B63)", async () => {
+test("a backup with answered requests restores and inspects clean (B60)", async () => {
   const dir = temp();
   const path = join(dir, "catalog.sqlite");
   const c = await catalog(path);
@@ -1616,7 +1616,7 @@ test("a v25 backup with answered requests restores and inspects clean (B60, B62,
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 25 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 34 });
     // Restoring inspects the copy: its schema, integrity and every artifact it names.
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);

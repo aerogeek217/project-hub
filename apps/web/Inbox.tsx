@@ -201,6 +201,8 @@ const workErrors: Record<string, string> = {
   unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
   forbidden: "Hub wouldn't accept this change. Nothing was saved.",
   limited: "Too many requests are open in this project. Nothing was saved.",
+  mismatch: "The retest names another candidate now. Open the item to see it.",
+  started: "This check has started. Record a new retest for another candidate.",
 };
 
 export function Inbox({

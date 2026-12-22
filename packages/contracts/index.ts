@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
+import type { DiscussionRequest, DiscussionResult, DiscussionsWaiting } from "./discussions";
 import type { DraftRequest, DraftResult } from "./inference";
 import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
@@ -147,13 +148,20 @@ export const workResult = z.discriminatedUnion("ok", [
       "held",
       "reserved",
       "unscoped",
+      "mismatch",
+      "started",
+      // Another work session is open; this one has ended (PH-2).
+      "open",
+      "over",
+      // The work session this item is timed in is paused (PH-4).
+      "sessionPaused",
       "conflict",
       "cycle",
       // Not yours to answer or close; too many open requests (B60).
       "forbidden",
       "limited",
     ]),
-    /** Why, in plain words, for `forbidden` and `limited` (B60). */
+    /** Why, in plain words, for `forbidden`, `limited`, a work session and its time (B60, PH-2, PH-4). */
     why: z.string().min(1).max(500).optional(),
   }),
 ]);
@@ -250,6 +258,10 @@ export interface Portfolio {
    * Takes a project ID, an opaque document ID or a query, never a path.
    */
   docs?(input: DocsRequest): Promise<DocsResult>;
+  /** A project's discussions (ADR 0052, PH-12); desktop only, not a client method. */
+  discuss?(input: DiscussionRequest): Promise<DiscussionResult>;
+  /** What waits on the owner in discussions, across projects (PH-15); desktop only as well. */
+  discussionsWaiting?(): Promise<DiscussionsWaiting>;
   /**
    * Pictures agents name on requests (ADR 0044, B61); desktop only, not a client
    * method. Takes a project, a request and a place in its list, never a path.

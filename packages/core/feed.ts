@@ -1,0 +1,235 @@
+import type { Project } from "../contracts";
+import type { RequirementEvent } from "../contracts/requirements";
+import type { Item, WorkEvent } from "../contracts/work";
+import { waitsForWorker } from "./assignments";
+import { author } from "./index";
+import { requests } from "./requests";
+import { agentTasks, perProject } from "./tiers";
+
+/**
+ * The feed a coordinator reads (PH-7, ADR 0053): what happened to the work in a
+ * project, and what still waits for someone. Each event is one history entry,
+ * so nothing is stored for it and nothing here changes any work.
+ */
+
+type Kind =
+  /** Work delivered for someone to check. */
+  | "review"
+  /** Work given to someone, or sent back for corrections. */
+  | "handoff"
+  /** Unfinished work whose claim was released, or a hold. */
+  | "blocker"
+  /** Something that waits for the owner, or that the owner decided. */
+  | "decision"
+  /** Work that closed. */
+  | "result"
+  /** Everything else on an item: claims, notes, edits. */
+  | "progress";
+/** What ends the wait. An event without one asks nothing of anyone. */
+type Until =
+  /** Its check is settled, a newer review replaces it, or the work leaves Review. */
+  | "checked"
+  /** Someone works on the item again, or it changes stage. */
+  | "taken"
+  /** Its request is settled. */
+  | "settled"
+  /** The hold is lifted, or replaced. */
+  | "lifted"
+  /** The owner accepts or dismisses the suggestion. */
+  | "triaged";
+type ItemWork = Extract<WorkEvent, { item: Item }>;
+type Happened = {
+  /** The revision that wrote it, which never changes. */
+  event: number;
+  at: string;
+  by: string;
+  /** The agent session that wrote it. */
+  session?: string;
+  kind: Kind;
+  /** The item or the requirement it is about. */
+  about: string;
+  /** Who it waits on: the owner, a name, or nobody in particular. */
+  to: string | null;
+  /** The request it opened, or the question it answered. */
+  request?: string;
+  state: "waiting" | "settled" | "info";
+  /** The entry that ended the wait. */
+  settled?: { event: number; type: string; by: string };
+};
+/** `type` is the history entry's own, and `work` the entry, with the item as it left it. */
+export type ItemEvent = Happened & { type: ItemWork["type"]; work: ItemWork };
+export type FeedEvent = ItemEvent | (Happened & { type: "requirement"; work: RequirementEvent });
+
+/** The writes that take an item up again. */
+const takes = new Set(["claim", "progress", "review", "release", "handoff"]);
+const owner = "owner";
+
+/** What an entry is, who it waits on and until when. `prev` is the item before it. */
+function reading(
+  work: ItemWork,
+  prev: Item | undefined,
+  task: boolean,
+  askedBy: (request: string) => string | null,
+): { kind: Kind; to?: string | null; until?: Until; request?: string } {
+  const { type, item, raise } = work;
+  // A step of an agent's own work closes by itself. It is news only with a concern.
+  if (item.stage === "Done" && prev?.stage !== "Done")
+    return { kind: task && !work.concerns ? "progress" : "result" };
+  if (raise?.kind === "decide")
+    return { kind: "decision", to: owner, until: "settled", request: raise.id };
+  const delivered = type === "review" || prev?.stage !== "Review";
+  if (raise || (item.stage === "Review" && delivered)) {
+    const { reviewer } = item;
+    const named = raise ? raise.for?.name : reviewer?.kind === "Agent" ? reviewer.name : null;
+    return {
+      kind: "review",
+      to: named ?? owner,
+      until: "checked",
+      ...(raise ? { request: raise.id } : {}),
+    };
+  }
+  switch (type) {
+    case "answer": {
+      const settled = work.resolve?.find((r) => r.outcome !== "ended");
+      if (settled?.outcome === "approved") return { kind: "review" };
+      return {
+        kind: "decision",
+        to: settled ? askedBy(settled.id) : null,
+        until: "taken",
+        ...(settled ? { request: settled.id } : {}),
+      };
+    }
+    case "return":
+    case "handoff":
+      return { kind: "handoff", to: item.worker?.name ?? null, until: "taken" };
+    case "assign":
+      // New terms for work somebody already holds are routine (PH-3).
+      return waitsForWorker(work)
+        ? { kind: "handoff", to: item.assignee?.name ?? null, until: "taken" }
+        : { kind: "progress" };
+    case "release":
+      // Released after its review: the review is what waits.
+      return item.stage === "Review" || item.stage === "Done"
+        ? { kind: "progress" }
+        : { kind: "blocker", until: "taken" };
+    case "hold":
+      return { kind: "blocker", until: "lifted" };
+    case "unhold":
+      return { kind: "blocker" };
+    case "create":
+      return item.suggestion === "open"
+        ? { kind: "decision", to: owner, until: "triaged" }
+        : { kind: "progress" };
+    case "accept":
+    case "dismiss":
+      return { kind: "decision" };
+    default:
+      return { kind: "progress" };
+  }
+}
+/** Whether a later entry on the item ends an event's wait. */
+function ends(e: ItemEvent & { until?: Until }, work: ItemWork) {
+  const { item } = work;
+  const settles = !!e.request && !!work.resolve?.some((r) => r.id === e.request);
+  switch (e.until) {
+    case "checked":
+      return settles || item.stage !== "Review" || work.type === "review";
+    case "taken":
+      return (
+        takes.has(work.type) ||
+        work.type === "assign" ||
+        item.stage !== e.work.item.stage ||
+        item.suggestion === "dismissed"
+      );
+    case "settled":
+      return settles;
+    case "lifted":
+      return !item.hold || work.type === "hold";
+    case "triaged":
+      return item.suggestion !== "open";
+    default:
+      return true;
+  }
+}
+/**
+ * What the owner decided about a requirement, or is asked to (B62). A change of
+ * words that means the same is routine.
+ */
+function requirementReading({ act, same }: RequirementEvent): Pick<Happened, "kind" | "to"> {
+  return { kind: same ? "progress" : "decision", to: act === "propose" ? owner : null };
+}
+/** Every event on a project's items and requirements, oldest first. Cached per project. */
+export const feedEvents = perProject((p): readonly FeedEvent[] => {
+  const tasks = agentTasks(p);
+  const asked = requests(p);
+  const askedBy = (id: string) => asked.get(id)?.by.agent ?? null;
+  const items = new Map<string, Item>();
+  const waiting = new Map<string, (ItemEvent & { until?: Until })[]>();
+  /** The proposal that waits on each requirement. A later one takes its place. */
+  const proposed = new Map<string, FeedEvent>();
+  const out: FeedEvent[] = [];
+  for (const entry of p.history) {
+    const { work, revision, at, session } = entry;
+    const by = author(entry);
+    const mark = { event: revision, at, by, ...(session ? { session } : {}) };
+    if (work?.type === "requirement") {
+      const { id, state, pending } = work.requirement;
+      const before = proposed.get(id);
+      const waits = state === "proposed" || !!pending;
+      if (before && (work.act === "propose" || !waits)) {
+        before.state = "settled";
+        before.settled = { event: revision, type: work.act, by };
+        proposed.delete(id);
+      }
+      const event: FeedEvent = {
+        ...mark,
+        type: work.type,
+        work,
+        about: id,
+        ...requirementReading(work),
+        state: work.act === "propose" && waits ? "waiting" : "info",
+      };
+      out.push(event);
+      if (event.state === "waiting") proposed.set(id, event);
+      continue;
+    }
+    if (!work || !("item" in work)) continue;
+    const { id } = work.item;
+    const open = (waiting.get(id) ?? []).filter((e) => {
+      if (!ends(e, work)) return true;
+      e.state = "settled";
+      e.settled = { event: revision, type: work.type, by };
+      return false;
+    });
+    const { until, to = null, ...what } = reading(work, items.get(id), tasks.has(id), askedBy);
+    items.set(id, work.item);
+    const event: ItemEvent = {
+      ...mark,
+      type: work.type,
+      work,
+      about: id,
+      to,
+      ...what,
+      state: until ? "waiting" : "info",
+    };
+    out.push(event);
+    if (until) open.push(Object.assign(event, { until }));
+    waiting.set(id, open);
+  }
+  return out;
+});
+
+/**
+ * A place in the feed to read on from: a revision, and the time it was written.
+ * The time tells a catalog restored from a backup from the one it was read in.
+ */
+export function cursorAt(p: Project, revision: number) {
+  const entry = p.history.find((e) => e.revision === revision);
+  return `${revision}:${entry ? Date.parse(entry.at) : 0}`;
+}
+/** The revision to read on from, or undefined when it is not in this history. */
+export function placeOf(p: Project, after: number | string) {
+  const revision = Number(String(after).split(":")[0]);
+  if (revision > p.revision) return undefined;
+  return typeof after === "string" && after !== cursorAt(p, revision) ? undefined : revision;
+}

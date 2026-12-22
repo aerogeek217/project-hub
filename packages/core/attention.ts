@@ -36,9 +36,9 @@ export type OwnerRow = {
 
 /**
  * History entries that change nobody's turn: notes, files, a hold, a released
- * reservation, a question and its answer, the owner's mark, and a link to a
- * requirement. A handoff or review stays the last word on who an item waits on
- * (B60, B62, B70, B72).
+ * reservation, a question and its answer, the owner's mark, a link to a
+ * requirement, and a change to a retest or to what an item writes. A handoff or
+ * review stays the last word on who an item waits on (B60, B62, B70, B72, B75).
  */
 const aside: ReadonlySet<string> = new Set([
   "comment",
@@ -50,6 +50,9 @@ const aside: ReadonlySet<string> = new Set([
   "ask",
   "answer",
   "keep",
+  "retest",
+  "writes",
+  "assign",
   "cite",
 ]);
 

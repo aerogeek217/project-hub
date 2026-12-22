@@ -2460,8 +2460,8 @@ function setLevels(c: Awaited<ReturnType<typeof catalog>>) {
   return { audio: audio as string, video: video as string, inside };
 }
 
-test.each([18, 19, 20, 21, 22, 23, 24])(
-  "schema 25 backs up schema %i for rollback, and converts nothing",
+test.each([24, 25, 26, 27, 28, 29, 30, 31, 32, 33])(
+  "schema 34 backs up schema %i for rollback, and converts nothing",
   async (from) => {
     const dir = temp();
     const path = join(dir, "catalog.sqlite");

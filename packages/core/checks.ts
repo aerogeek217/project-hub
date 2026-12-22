@@ -639,6 +639,7 @@ export function entryWords(work: WorkEvent, items?: ReadonlyMap<string, Item>): 
   if (work.type === "keep") return "Picture kept";
   if (work.type === "ownerCheck")
     return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";
+  if (work.type === "assign") return work.item.assignment ? "Assignment" : "Assignment removed";
   if (work.type === "cite") return "Requirement links";
   if (work.type === "requirement") return requirementWords(work);
   if (work.type === "level") return levelSet(work, items);

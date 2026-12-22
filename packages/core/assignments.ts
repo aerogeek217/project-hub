@@ -1,0 +1,404 @@
+import type { Project } from "../contracts";
+import type { Assignment, AssignmentTerms } from "../contracts/assignment";
+import type { Item, Participant, WorkEvent } from "../contracts/work";
+import type { WorkSession } from "../contracts/workSession";
+import { author } from "./index";
+import { ownerOf, perProject } from "./tiers";
+import { openSession, projectSessions, sessionClock } from "./workSession";
+
+/**
+ * The rules of timed assignments (PH-3, ADR 0054): what an `assign` leaves on
+ * the item, how it stands at a given time, and whether its time lets work start
+ * or go on (PH-4, ADR 0055). Every time is passed in.
+ */
+
+const minute = 60_000;
+type Refusal =
+  /** The item, the follow-up or the numbers do not fit. */
+  | "invalid"
+  /** The session named is not the open one. */
+  | "over"
+  /** The time allowed is not the one the caller read. */
+  | "mismatch"
+  /** It has started, so it can't be taken away. */
+  | "started"
+  /** Whoever does the work asked for more time for it. */
+  | "forbidden";
+export class AssignmentError extends Error {
+  constructor(public reason: Refusal) {
+    super(reason);
+  }
+}
+/** Why an assignment was refused, in plain words. */
+export const assignmentWords: Record<Refusal, string> = {
+  invalid:
+    "That assignment doesn't fit. It needs an accepted issue or subtask in To do or Doing that isn't an agent's own task, a follow-up that is another such item, and a checkpoint no longer than the time allowed.",
+  over: "That work session isn't open. Assign work in the session that list gives as workSession.",
+  mismatch: "The time allowed has changed since you read it. Read the item again first.",
+  started:
+    "This assignment has started, so it can't be taken away while its session is open. Assign it again with other terms.",
+  forbidden:
+    "You have worked on this assignment, so you can't add to your own time or take its limit away. Ask the coordinator or the owner.",
+};
+
+/**
+ * Why an item's time does not let work start or go on: it is over, or the owner
+ * has paused the session (`paused` alone means that every agent is). `cutoff` is
+ * when the time ends or ended, and `cutoffBy` what sets it.
+ */
+export type TimeGate = {
+  reason: "over" | "sessionPaused";
+  cutoff: string;
+  cutoffBy: "assignment" | "session";
+};
+/** When an assignment's time and its session's end. Without a start it has no limit of its own. */
+function limits(a: Assignment, s: WorkSession) {
+  const started = a.started ? Date.parse(a.started) : null;
+  return {
+    started,
+    limit: started === null ? null : started + a.minutes * minute,
+    sessionEnd: Date.parse(s.finished ?? s.end),
+  };
+}
+/**
+ * The gate on an item with an assignment, or null while its time is running.
+ * Work without one is untimed. An agent's task has no assignment: ask for the
+ * owner's work it belongs to (PH-4).
+ */
+export function timeGate(p: Project, item: Item, now: Date): TimeGate | null {
+  const a = item.assignment;
+  const s = a && projectSessions(p).get(a.session);
+  if (!a || !s) return null;
+  const { limit, sessionEnd } = limits(a, s);
+  const { phase } = sessionClock(s, now);
+  const cutoff = limit === null ? sessionEnd : Math.min(limit, sessionEnd);
+  const over = phase === "finished" || phase === "over" || now.getTime() >= cutoff;
+  if (!over && phase !== "paused") return null;
+  return {
+    reason: over ? "over" : "sessionPaused",
+    cutoff: new Date(cutoff).toISOString(),
+    cutoffBy: cutoff === limit ? "assignment" : "session",
+  };
+}
+/** Why the gate refused, for the agent that met it. */
+export function gateWords({ reason, cutoff }: TimeGate) {
+  const last =
+    "If you were working on it, you can still write a last progress note, a review, a handoff or a release. None of them gives more time.";
+  return reason === "over"
+    ? `The time for this work ended at ${cutoff}. Don't start it or go on with it. ${last} Only the coordinator or the owner can give more.`
+    : `The owner has paused this work's session. Don't start it or go on with it until they resume it. ${last}`;
+}
+/**
+ * The client whose claim on work in Doing ran out, when nobody has claimed,
+ * released, handed over, sent back or moved it since, or given it to another
+ * worker. It may still say where the work stands once the gate is closed (PH-4).
+ */
+export function lastHolder(p: Project, item: Item) {
+  for (const { work } of [...ownEntries(p, item.id)].reverse()) {
+    const { lease, stage, worker, assignee } = work.item;
+    if (stage !== "Doing" || worker?.name !== item.worker?.name) return null;
+    if (work.type === "assign" && assignee && assignee.name !== worker?.name) return null;
+    if (lease) return lease.client;
+    if (work.type === "release" || work.type === "handoff") return null;
+  }
+  return null;
+}
+
+type ItemWork = Extract<WorkEvent, { item: Item }>;
+export type ItemEntry = Project["history"][number] & { work: ItemWork };
+/**
+ * The entries that tell of each item, oldest first: its own, and those of the work
+ * under it at the time. Kept per project, so asking for one item does not read
+ * all of history.
+ */
+export const entriesOf = perProject((p): ReadonlyMap<string, readonly ItemEntry[]> => {
+  const out = new Map<string, ItemEntry[]>();
+  const parents = new Map<string, string | null>();
+  for (const entry of p.history) {
+    const { work } = entry;
+    if (!work || !("item" in work)) continue;
+    parents.set(work.item.id, work.item.parent);
+    for (let up: string | null = work.item.id; up; up = parents.get(up) ?? null) {
+      const entries = out.get(up);
+      if (entries) entries.push(entry as ItemEntry);
+      else out.set(up, [entry as ItemEntry]);
+    }
+  }
+  return out;
+});
+/** The entries of one item, without those of the work under it. */
+export const ownEntries = (p: Project, id: string) =>
+  (entriesOf(p).get(id) ?? []).filter(({ work }) => work.item.id === id);
+/** The writes that report on held work, or start or end a claim. */
+const reports = new Set(["claim", "progress", "review", "release", "handoff"]);
+
+/** One worker's hold on an item, from its claim to how it ended. */
+export type Stint = {
+  worker: Participant | null;
+  session: string | null;
+  from: string;
+  /** The last report while it held the item, on the item or on a task under it. */
+  last: { at: string; type: string; by: string };
+  ended: {
+    /** `lapsed`: the claim ran out and nobody said why. The others are deliberate. */
+    how: "lapsed" | "released" | "handedOff" | "reviewed" | "returned" | "ended";
+    at: string;
+    /** Who it was handed to. */
+    to?: string;
+    /** The entry that ended it, which has its note. */
+    revision?: number;
+  } | null;
+};
+/** Everyone who has held an item, oldest first, and how each hold ended. */
+export function stints(p: Project, id: string, now: Date): Stint[] {
+  const out: Stint[] = [];
+  type Open = Stint & { until: number; agent?: string; delivered?: boolean };
+  let open: Open | undefined;
+  /** The one whose claim ran out last, while nobody has claimed since. */
+  let gone: Open | undefined;
+  const lapse = (at: number) => {
+    if (!open || open.until > at) return;
+    // A claim that runs out after its review was not abandoned.
+    const how = open.delivered ? "reviewed" : "lapsed";
+    open.ended = { how, at: new Date(open.until).toISOString() };
+    gone = open;
+    open = undefined;
+  };
+  for (const entry of entriesOf(p).get(id) ?? []) {
+    const { work, at, revision } = entry;
+    const { item, type } = work;
+    lapse(Date.parse(at));
+    const session = entry.session ?? null;
+    const last = { at, type, by: author(entry) };
+    if (item.id !== id) {
+      // A report on a step of the work, by the session that holds it or held it last.
+      const by = open ?? gone;
+      if (by && reports.has(type) && by.session === session && by.agent === entry.agent)
+        by.last = last;
+      continue;
+    }
+    if (type === "claim" && item.lease) {
+      const until = Date.parse(item.lease.until);
+      open = { worker: item.worker, session, from: at, last, ended: null, until };
+      if (entry.agent) open.agent = entry.agent;
+      gone = undefined;
+      out.push(open);
+      continue;
+    }
+    // Once time is up the last holder can still report without a claim (PH-4).
+    const late = !open && reports.has(type) ? gone : undefined;
+    if (late) {
+      late.last = last;
+      if (type === "progress") continue;
+      open = late;
+    }
+    if (!open) continue;
+    if (reports.has(type)) open.last = last;
+    open.delivered = item.stage === "Review";
+    if (item.lease) {
+      open.until = Date.parse(item.lease.until);
+      continue;
+    }
+    const how =
+      type === "release" && !open.delivered
+        ? "released"
+        : type === "handoff"
+          ? "handedOff"
+          : type === "review" || type === "release"
+            ? "reviewed"
+            : type === "return"
+              ? "returned"
+              : "ended";
+    open.ended = {
+      how,
+      at,
+      revision,
+      ...(how === "handedOff" && item.worker ? { to: item.worker.name } : {}),
+    };
+    open = undefined;
+  }
+  lapse(now.getTime());
+  return out;
+}
+
+/** Work that can be assigned, or follow: accepted, and neither an agent's step nor finished. */
+function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
+  return (
+    !!item &&
+    (item.kind === "Issue" || item.kind === "Subtask") &&
+    (item.stage === "To do" || item.stage === "Doing") &&
+    (item.suggestion === undefined || item.suggestion === "accepted") &&
+    !tasks.has(item.id)
+  );
+}
+/**
+ * The assignment an `assign` leaves on an item, or null when it takes one away.
+ * `held` says whether somebody has a live claim on it or on a step of it. Whether
+ * the caller has worked on it goes by session, as workers share names.
+ */
+export function nextAssignment(
+  p: Project,
+  current: Item,
+  a: { was: number | null; terms: AssignmentTerms | null },
+  write: {
+    id: string;
+    now: Date;
+    items: Map<string, Item>;
+    tasks: ReadonlySet<string>;
+    held: boolean;
+    client?: string;
+  },
+): Assignment | null {
+  const { now, items, tasks } = write;
+  const { terms } = a;
+  const before = current.assignment;
+  if (!assignable(current, tasks)) throw new AssignmentError("invalid");
+  if ((before?.minutes ?? null) !== a.was) throw new AssignmentError("mismatch");
+  if (!terms) {
+    if (!before) throw new AssignmentError("invalid");
+    if (before.started) {
+      // Once its session is over it can't start afresh, so the item may go back to
+      // ordinary work. Not by whoever it limited (PH-4).
+      if (openSession(projectSessions(p), now)?.id === before.session)
+        throw new AssignmentError("started");
+      if (write.client !== undefined && heldBy(p, current.id, write.client, before.started))
+        throw new AssignmentError("forbidden");
+    }
+    return null;
+  }
+  if (openSession(projectSessions(p), now)?.id !== terms.session) throw new AssignmentError("over");
+  if (
+    (terms.checkpoint ?? 0) > terms.minutes ||
+    (terms.followUp &&
+      (terms.followUp === current.id || !assignable(items.get(terms.followUp), tasks)))
+  )
+    throw new AssignmentError("invalid");
+  const assigned = now.toISOString();
+  // The same session's time goes on. Another session is a new assignment.
+  const same = before?.session === terms.session ? before : undefined;
+  if (same?.started && terms.minutes > same.minutes && write.client !== undefined)
+    if (heldBy(p, current.id, write.client, same.started)) throw new AssignmentError("forbidden");
+  return {
+    ...terms,
+    id: same?.id ?? write.id,
+    assigned,
+    started: same?.started ?? (write.held ? assigned : null),
+  };
+}
+/** Whether a client has held an item at any time since an instant. */
+function heldBy(p: Project, id: string, client: string, since: string) {
+  return ownEntries(p, id).some(({ work }, i, all) => {
+    const { lease } = work.item;
+    if (lease?.client !== client) return false;
+    // A claim counts for as long as it stood: the next entry says how it went on.
+    const next = all[i + 1];
+    const until = Math.min(
+      Date.parse(lease.until),
+      next ? Date.parse(next.at) : Number.POSITIVE_INFINITY,
+    );
+    return until > Date.parse(since);
+  });
+}
+/**
+ * The work above an agent's step whose time has not started: the step can't start
+ * before it, or that time would never run (PH-4).
+ */
+export function unstarted(item: Item, items: Map<string, Item>, tasks: ReadonlySet<string>) {
+  const above = ownerOf(item, items, tasks);
+  return above.assignment && !above.assignment.started ? above : null;
+}
+/** The first claim starts the assignment's time. The gate has let it through, so its session is open. */
+export const startAssignment = (a: Assignment, now: Date): Assignment =>
+  a.started ? a : { ...a, started: now.toISOString() };
+
+type State =
+  /** Assigned, and nobody has claimed it since. */
+  | "scheduled"
+  | "working"
+  | "lapsed"
+  | "released"
+  | "handedOff"
+  | "returned"
+  | "review"
+  | "done"
+  /** Nobody holds it, for another reason, such as a move by hand. */
+  | "stopped";
+/** Where an item stands after its last hold. `started` is whether its time has begun. */
+export const stateOf = (item: Item, started: boolean, last: Stint | undefined): State => {
+  if (item.stage === "Done") return "done";
+  if (item.stage === "Review") return "review";
+  if (!started || !last) return "scheduled";
+  if (!last.ended) return "working";
+  const { how } = last.ended;
+  // A review that is not in Review any more was sent back.
+  if (how === "reviewed") return "returned";
+  return how === "ended" ? "stopped" : how;
+};
+/** How an item's assignment stands at a given time, or undefined when it has none. */
+export function assignmentClock(p: Project, item: Item, now: Date) {
+  const a = item.assignment;
+  const s = a && projectSessions(p).get(a.session);
+  if (!a || !s) return undefined;
+  const at = now.getTime();
+  const left = (until: number) => Math.max(0, Math.floor((until - at) / minute));
+  const held = stints(p, item.id, now);
+  const last = held.at(-1);
+  const { started, limit, sessionEnd } = limits(a, s);
+  // Work that has not started has no cutoff until its session is over.
+  const cutoff =
+    limit !== null ? Math.min(limit, sessionEnd) : at >= sessionEnd ? sessionEnd : null;
+  const state = stateOf(item, started !== null, last);
+  // Only work in someone's hands owes a report, also when their claim ran out.
+  const reported = last ? Date.parse(last.last.at) : 0;
+  const owes =
+    started !== null &&
+    (state === "working" || state === "lapsed") &&
+    // A report at the cutoff or later is the final one, and a pause asks for none (PH-4).
+    !(cutoff !== null && reported >= cutoff) &&
+    timeGate(p, item, now)?.reason !== "sessionPaused";
+  const next =
+    a.checkpoint && owes && cutoff !== null
+      ? Math.min(Math.max(reported, started) + a.checkpoint * minute, cutoff)
+      : null;
+  const again = a.reassess && started !== null ? Date.parse(a.assigned) : null;
+  const reassess =
+    again === null || started === null || !a.reassess
+      ? null
+      : Math.max(again, started) + a.reassess * minute;
+  const iso = (time: number | null) => (time === null ? null : new Date(time).toISOString());
+  return {
+    state,
+    started: a.started,
+    cutoff: iso(cutoff),
+    cutoffBy:
+      cutoff === null ? null : cutoff === limit ? ("assignment" as const) : ("session" as const),
+    /** Three times that run apart. A renewed claim moves only its own. */
+    minutesLeft: {
+      session: Math.floor(sessionClock(s, now).left / minute),
+      assignment: limit === null ? a.minutes : left(limit),
+      claim: item.lease ? left(Date.parse(item.lease.until)) : null,
+    },
+    checkpoint: a.checkpoint
+      ? {
+          every: a.checkpoint,
+          last: started !== null && last ? last.last : null,
+          next: iso(next),
+          overdue: next !== null && at >= next,
+        }
+      : null,
+    reassess: a.reassess
+      ? {
+          every: a.reassess,
+          at: iso(reassess),
+          due: reassess !== null && at >= reassess && state !== "review" && state !== "done",
+        }
+      : null,
+    /** Who stopped, when and how, while nobody works on it. */
+    stopped: started !== null && state !== "scheduled" ? (last ?? null) : null,
+    workers: held,
+  };
+}
+export type AssignmentClock = NonNullable<ReturnType<typeof assignmentClock>>;
+/** Whether an entry assigned the item to someone who has yet to claim it. */
+export const waitsForWorker = (work: ItemWork) =>
+  work.type === "assign" && !!work.item.assignment && !!work.item.assignee && !work.item.lease;

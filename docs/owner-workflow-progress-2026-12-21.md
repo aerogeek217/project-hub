@@ -6,8 +6,9 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
 
 - **The development branch** is `claude/hopeful-ride-4rpxq9`.
 - **Already merged into main:** B62, requirements (PR #44), B61, pictures in checks, and B67, pull request evidence (PR #43), B60 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
-- **On the branch, going into the next pull request:** B63, review settings, which is being built. Its plan is [b63-plan-2026-12-22.md](b63-plan-2026-12-22.md): nine steps, schema 25, tools level 9. Steps 1 to 3 are built: the levels, who may set them, what Hands-on and Delegated refuse, and spot checks in core. Nothing sets a level on screen before step 5, and step 6 gives spot checks their place there.
-- **Still to build:** B63, B64, B65, B68 and B69, in that order (see After B62).
+- **On the branch, going into the next pull request:** B63, review settings, and B68, release notes. The plans are [b63-plan-2026-12-22.md](b63-plan-2026-12-22.md), with schema 34 and tools level 19, and [b68-plan-2026-12-22.md](b68-plan-2026-12-22.md). B68 is done. Of B63's nine steps 1 to 7 are in: the levels and their screens, spot checks, and plans in Hands-on. Fixes from the reviews of step 7, and step 8, coordinators in Delegated, are being built. Then come the records.
+- **Main was merged into the branch on 22 December,** with work sessions, discussions and the coordinator feed (B75 to B87). It has schemas up to 33 and tools levels up to 18. New records start at ADR 0063, backlog B88 and requirement W17.
+- **Still to build after that:** B64, B65 and B69, in that order (see After B62).
 - **CI on GitHub** runs only on pull requests, on Ubuntu, macOS and Windows. The Release workflow isn't run for each pull request, by the owner's choice.
 
 ## What the owner has decided

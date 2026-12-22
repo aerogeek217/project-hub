@@ -357,7 +357,7 @@ export function concernLost(
   }
   return undefined;
 }
-const concernWords: Record<Concern, string> = {
+export const concernWords: Record<Concern, string> = {
   "failed-tests": "failed tests",
   "skipped-tests": "skipped tests",
   security: "a security-sensitive change",

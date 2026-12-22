@@ -1,0 +1,752 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { expect, test } from "vitest";
+import { Sessions } from "../apps/desktop/agents";
+import {
+  type DiscussionRequest,
+  discussionResult,
+  discussionsWaiting,
+} from "../packages/contracts/discussions";
+import { discussionDesk, waitingForOwner } from "../packages/core/discussionDesk";
+import { mentions, notices } from "../packages/core/discussionInbox";
+import { readDiscussion } from "../packages/core/discussions";
+import { exportCatalog } from "../packages/sqlite/export";
+import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { at, bench, iso, type Reply, setClock, uuid } from "./timed";
+
+/* What waits for whom in discussions, and what was given out (PH-15). */
+setClock();
+type Bench = Awaited<ReturnType<typeof bench>>;
+const systems = { kind: "Agent", name: "Systems" };
+const owner = { kind: "Owner" };
+const question = {
+  type: "start",
+  kind: "question",
+  subject: "Who owns airspeed?",
+  body: "Which unit do you publish?",
+  to: systems as object | null,
+  audience: "project",
+};
+function talk({ ask, p, store }: Bench) {
+  const write = (who: string, discussion: string | null, action: object, more: Reply = {}) =>
+    ask(p, who, "discuss", { ...(discussion ? { discussion } : {}), action }, more);
+  const start = (who: string, more: object = {}) =>
+    write(who, null, { ...question, ...more }).discussion as string;
+  const reply = (who: string, discussion: string, body: string, more: object = {}) => {
+    const sent = write(who, discussion, { type: "reply", to: null, body, ...more });
+    if (!sent.ok) throw Error(JSON.stringify(sent));
+    return sent.message.id as string;
+  };
+  const read = (who: string, payload: object = {}, more: Reply = {}) =>
+    ask(p, who, "discussions", payload, more);
+  const resolve = (who: string, id: string, more: object = {}) => {
+    const { revision, resolution } = read(who, { id }).discussion;
+    return write(who, id, {
+      type: "resolve",
+      text: "Knots",
+      rationale: "The panel shows knots",
+      seen: revision,
+      ...(resolution ? { replaces: resolution.id } : {}),
+      ...more,
+    });
+  };
+  const feed = (who: string, payload: object = {}, more: Reply = {}) =>
+    ask(p, who, "feed", payload, more);
+  /** What the feed has for a session, as `kind state`. */
+  const kinds = (who: string, payload: object = { mine: true }) =>
+    feed(who, payload).discussions.map((d: Reply) => `${d.kind} ${d.state}`);
+  const deal = (who: string, id: string, event: string, more: Reply = {}) =>
+    ask(p, who, "acknowledge", { id, event }, more);
+  const run = discussionDesk(store as never);
+  const desk = (request: DiscussionRequest) => {
+    const result = run(request);
+    if (!result.ok) throw Error(result.reason);
+    // The window gets it through this contract, which allows nothing more.
+    expect(discussionResult.parse(result)).toEqual(result);
+    return result;
+  };
+  const says = (discussion: string | null, action: object) =>
+    desk({
+      type: "write",
+      command: { requestId: uuid(), projectId: p, discussion, action } as never,
+    });
+  const waits = () =>
+    discussionsWaiting.parse(waitingForOwner(store as never, store.discussedProjects()));
+  return { write, start, reply, read, resolve, feed, kinds, deal, desk, says, waits };
+}
+
+test("an agent with an empty queue finds a question to its name, and the reply reaches who asked (PH-15)", async () => {
+  const b = await bench();
+  const { p, get, ask, issue } = b;
+  const { start, reply, feed, kinds, resolve, write } = talk(b);
+  const work = issue("Airspeed");
+  const before = get(p);
+  const id = start("App/one");
+  write("App/one", id, { type: "link", item: work });
+  start("App/one", { kind: "update", subject: "Routine", to: null, body: "All well" });
+  start("App/one", { kind: "update", subject: "Told", body: "For you to know" });
+
+  // Systems was away: a new session, and nothing in the queue.
+  at(30);
+  const queue = ask(p, "Systems/new", "queue");
+  expect(queue.items).toEqual([]);
+  expect(queue).toMatchObject({
+    moreAsked: false,
+    asked: [
+      {
+        projectId: p,
+        project: "Demo",
+        event: `question@${id}`,
+        kind: "question",
+        state: "waiting",
+        discussion: id,
+        subject: "Who owns airspeed?",
+        link: `hub:discussion/${id}/${id}`,
+        message: { id, number: 1 },
+        by: { kind: "Agent", name: "App", session: "one" },
+        at: iso(0),
+        to: systems,
+        body: "Which unit do you publish?",
+        items: [{ id: work, key: "DE-1" }],
+        given: null,
+      },
+    ],
+  });
+  expect(JSON.stringify(queue)).not.toContain("g-App");
+  // The same in the feed, where Hub now says when it was first given out.
+  at(31);
+  const [row] = feed("Systems/new", { mine: true }).discussions;
+  expect(row).toEqual({
+    ...queue.asked[0],
+    projectId: undefined,
+    project: undefined,
+    given: iso(30),
+  });
+  expect(kinds("Systems/new")).toEqual(["question waiting"]);
+
+  // Whoever asked has nothing to do yet. The answer is theirs to settle.
+  expect(kinds("App/two")).toEqual([]);
+  const answer = reply("Systems/new", id, "In knots.", { answer: true });
+  expect(kinds("Systems/new")).toEqual([]);
+  expect(feed("App/two", { mine: true }).discussions).toMatchObject([
+    {
+      event: `answer@${answer}`,
+      state: "waiting",
+      link: `hub:discussion/${id}/${answer}`,
+      message: { number: 2 },
+      to: { kind: "Agent", name: "App" },
+      replyTo: { number: 1, body: "Which unit do you publish?" },
+      body: "In knots.",
+    },
+  ]);
+  resolve("App/two", id, { answer });
+  expect(kinds("App/two")).toEqual([]);
+  // The one who answered learns how it ended, once.
+  const [outcome] = feed("Systems/new", { mine: true }).discussions;
+  expect(outcome).toMatchObject({
+    kind: "outcome",
+    state: "info",
+    to: null,
+    body: "Knots",
+    rationale: "The panel shows knots",
+    link: `hub:discussion/${id}/${answer}`,
+  });
+  expect(outcome).not.toHaveProperty("message");
+  // None of it is an entry, or changed any work.
+  expect(get(p)).toEqual(before);
+  b.store.close();
+});
+
+test("acknowledging takes it from the feed and settles nothing (PH-15)", async () => {
+  const b = await bench();
+  const { p, get } = b;
+  const { start, reply, read, feed, kinds, deal, resolve, write } = talk(b);
+  const id = start("App/one");
+  const event = `question@${id}`;
+  const { revision } = get(p);
+  at(1);
+  const requestId = uuid();
+  const done = deal("Systems/a", id, event, { requestId });
+  expect(done).toMatchObject({
+    ok: true,
+    id,
+    event,
+    acknowledged: { by: "Systems", at: iso(1) },
+    state: "waiting",
+    revision,
+  });
+  at(2);
+  // Sent again, and from another session of that name: the first stands.
+  expect(deal("Systems/a", id, event, { requestId })).toMatchObject({
+    acknowledged: { at: iso(1) },
+  });
+  expect(deal("Systems/b", id, event)).toMatchObject({ acknowledged: { at: iso(1) } });
+  expect(kinds("Systems/b")).toEqual([]);
+  // It is still open for everyone.
+  expect(read("Systems/b", { waiting: true }).discussions).toMatchObject([
+    { id, state: "open", answered: false },
+  ]);
+  // Another name still has it, as something that waits on Systems.
+  expect(feed("Lead/a").discussions).toMatchObject([{ event, to: systems }]);
+  expect(kinds("Lead/a")).toEqual([]);
+  expect(deal("Lead/a", id, event).acknowledged.by).toBe("Lead");
+  expect(feed("Lead/a").discussions).toEqual([]);
+
+  // One that is over needs no record, and what is not there is refused.
+  const other = start("App/one", { subject: "Second" });
+  reply("Systems/a", other, "Done", { answer: true });
+  const late = deal("Lead/a", other, `question@${other}`);
+  expect(late).toMatchObject({ ok: true, state: "settled" });
+  expect(late).not.toHaveProperty("acknowledged");
+  expect(deal("Lead/a", uuid(), event)).toMatchObject({ reason: "unavailable" });
+  expect(deal("Lead/a", id, `answer@${id}x`)).toMatchObject({ reason: "invalid" });
+  expect(deal("Lead/a", id, event, { write: false })).toMatchObject({ reason: "forbidden" });
+
+  // An outcome closes it. Asked again, it is a new event.
+  resolve("App/one", id);
+  expect(kinds("Systems/a", {})).toEqual(["outcome info"]);
+  const { resolution } = read("App/one", { id }).discussion;
+  write("App/one", id, { type: "reopen", resolution: resolution.id, reason: "Mach too?" });
+  expect(feed("Systems/a", { mine: true }).discussions).toMatchObject([
+    {
+      event: `question@${resolution.id}`,
+      state: "waiting",
+      reopened: { by: { name: "App" }, reason: "Mach too?" },
+    },
+  ]);
+  // Marked as seen in the first round, it still asks again in the second.
+  expect(write("Systems/a", id, { type: "acknowledge", message: id }).ok).toBe(true);
+  expect(kinds("Systems/a")).toEqual(["question waiting"]);
+  deal("Systems/a", id, `question@${resolution.id}`);
+  expect(kinds("Systems/a")).toEqual([]);
+  b.store.close();
+});
+
+test("a question to nobody in particular is for all, and one to another is for a coordinator (PH-15)", async () => {
+  const b = await bench();
+  const { start, feed, kinds, reply, write, read } = talk(b);
+  const open = start("App/one", { to: null, subject: "Anyone?" });
+  at(1);
+  start("App/one", { to: { kind: "Human", name: "Pat" }, subject: "Pat?" });
+  at(2);
+  start("App/one", { to: owner, subject: "Owner?" });
+  at(3);
+  start("App/one", { kind: "decision", subject: "Which bus?" });
+  expect(kinds("Nav/a")).toEqual(["question waiting"]);
+  // What waits on the reader comes first, then what waits on others.
+  const all = feed("Systems/a").discussions;
+  expect(all.map((d: Reply) => [d.kind, d.to?.name ?? d.to?.kind ?? null])).toEqual([
+    ["question", null],
+    ["decision", "Systems"],
+    ["question", "Pat"],
+    ["question", "Owner"],
+  ]);
+  expect(kinds("App/two", {})).toEqual([]);
+  // The queue has only what waits on the name itself.
+  expect(b.ask(b.p, "Systems/a", "queue").asked).toMatchObject([{ kind: "decision" }]);
+  expect(b.ask(b.p, "Nav/a", "queue").asked).toEqual([]);
+  // Hub does not know what a person has seen, and says no more of its own reader.
+  const rows = feed("Nav/a").discussions;
+  expect(rows.map((d: Reply) => d.delivery)).toEqual([undefined, undefined, "queued", "delivered"]);
+  // Seen in the discussion is dealt with, and answered is over for all.
+  write("Nav/a", open, { type: "acknowledge", message: open });
+  expect(kinds("Nav/b")).toEqual([]);
+  expect(kinds("Systems/a")).toEqual(["question waiting", "decision waiting"]);
+  reply("Lead/a", open, "Me", { answer: true });
+  expect(kinds("Systems/a")).toEqual(["decision waiting"]);
+  // A second agent of the asker's name is asked, when it is put to that name.
+  const twin = start("App/one", { to: { kind: "Agent", name: "app" }, subject: "Twin?" });
+  expect(kinds("App/two")).toEqual(["answer waiting"]);
+  const grant = { client: "other/two" };
+  expect(feed("App/two", { mine: true }, grant).discussions.map((d: Reply) => d.event)).toContain(
+    `question@${twin}`,
+  );
+  expect(read("App/one", { waiting: true }).discussions).toEqual([]);
+  b.store.close();
+});
+
+test("replies are news for who they reply to, until they have gone on from there (PH-15)", async () => {
+  const b = await bench();
+  const { start, reply, kinds, feed, read, deal, resolve, write } = talk(b);
+  const id = start("App/one");
+  const first = reply("Systems/a", id, "Which panel?");
+  expect(kinds("App/one")).toEqual(["reply info"]);
+  // To someone else in a discussion App started: still news for App, not for Nav.
+  const nav = reply("Nav/a", id, "The left one", { to: first });
+  expect(kinds("App/one")).toEqual(["reply info", "reply info"]);
+  expect(kinds("Systems/a")).toEqual(["question waiting", "reply info"]);
+  expect(kinds("Nav/a")).toEqual([]);
+  // Hub gave App both, so writing here says App knew. What comes later is new.
+  reply("App/one", id, "Both");
+  expect(kinds("App/two")).toEqual([]);
+  const later = reply("Systems/a", id, "Then knots");
+  expect(kinds("App/two")).toEqual(["reply info"]);
+  expect(feed("App/two", { mine: true, waiting: true }).discussions).toEqual([]);
+  // Written before Hub gave it out: the reader may not have known.
+  const early = reply("Nav/a", id, "Or metres?");
+  reply("App/two", id, "Hm");
+  expect(feed("App/two", { mine: true }).discussions.map((d: Reply) => d.event)).toEqual([
+    `reply@${early}`,
+  ]);
+  expect(later).not.toBe(early);
+  deal("App/two", id, `reply@${early}`);
+  expect(kinds("App/two")).toEqual([]);
+  // A direct reply to it does the same as acknowledging, given out or not.
+  const more = reply("Nav/a", id, "Metres it is");
+  reply("App/two", id, "No", { to: more });
+  expect(kinds("App/two")).toEqual([]);
+  // A namesake on another grant is one of the two. What they say is not news.
+  b.ask(
+    b.p,
+    "App/x",
+    "discuss",
+    { discussion: id, action: { type: "reply", to: null, body: "Me too" } },
+    { client: "other/x" },
+  );
+  expect(kinds("App/two")).toEqual([]);
+  // An outcome ends what was said before it. Those who took part hear of it.
+  reply("Nav/a", id, "Last word");
+  resolve("Systems/a", id);
+  expect(kinds("App/two")).toEqual(["outcome info"]);
+  expect(kinds("Nav/a")).toEqual(["outcome info"]);
+  // News is not in the queue.
+  expect(b.ask(b.p, "Nav/a", "queue").asked).toEqual([]);
+  expect(kinds("Systems/b")).toEqual([]);
+  expect(kinds("Lead/a")).toEqual([]);
+  // Replaced: only the one that stands is news. Reopened: those who are not asked hear of that.
+  resolve("App/one", id, { text: "Metres" });
+  expect(feed("Nav/a", { mine: true }).discussions).toMatchObject([{ body: "Metres" }]);
+  expect(kinds("App/two")).toEqual([]);
+  const { resolution } = read("App/one", { id }).discussion;
+  write("App/one", id, { type: "reopen", resolution: resolution.id, reason: "Both again" });
+  expect(feed("Nav/a", { mine: true }).discussions).toMatchObject([
+    { event: `reopened@${resolution.id}`, state: "info", reopened: { reason: "Both again" } },
+  ]);
+  expect(kinds("App/two")).toEqual([]);
+  expect(kinds("Systems/b")).toEqual(["question waiting"]);
+  expect(nav).not.toBe(first);
+  // Going on in it is enough for that, and for an outcome that was given out.
+  reply("Nav/a", id, "Right");
+  expect(kinds("Nav/a")).toEqual([]);
+  resolve("Systems/a", id, { text: "Both" });
+  reply("Nav/a", id, "Not knowing");
+  expect(kinds("Nav/a")).toEqual(["outcome info"]);
+  reply("Nav/a", id, "Knowing");
+  expect(kinds("Nav/a")).toEqual([]);
+  // Whoever asked hears of it without a word more from them.
+  const quiet = start("Quiet/one");
+  resolve("Systems/a", quiet);
+  expect(kinds("Quiet/two")).toEqual(["outcome info"]);
+  write("Quiet/two", quiet, { type: "watch", how: "mute" });
+  expect(kinds("Quiet/two")).toEqual([]);
+  b.store.close();
+});
+
+test("a mention waits on the name in it, until it is dealt with (PH-15)", async () => {
+  const known = ["Systems", "Systems Two", "Nav", "A.B", "Über"];
+  const said = (text: string) => [...mentions(text, known)];
+  expect(said("Ask @systems, please")).toEqual(["systems"]);
+  expect(said("@Systems Two and @nav.")).toEqual(["systems two", "nav"]);
+  expect(said("me@systems.example, @Systemsy, @Systems-9, @Systems_1, @AxB")).toEqual([]);
+  expect(said("(@A.B) @ÜBER")).toEqual(["a.b", "über"]);
+  expect(said("Systems, no sign")).toEqual([]);
+  expect([...mentions("@anyone", [])]).toEqual([]);
+
+  const b = await bench();
+  const { start, reply, kinds, feed, deal, resolve, says } = talk(b);
+  const id = start("App/one", { kind: "update", to: null, body: "Bus moved, @Nav and @nobody" });
+  expect(kinds("Nav/a")).toEqual(["mention waiting"]);
+  expect(kinds("Systems/a")).toEqual([]);
+  expect(kinds("App/two")).toEqual([]);
+  // Writing elsewhere in it is not enough, since the mention asks for something.
+  reply("Nav/a", id, "Noted elsewhere", { to: reply("App/one", id, "More") });
+  expect(kinds("Nav/a")).toEqual(["mention waiting"]);
+  deal("Nav/a", id, `mention@${id}`);
+  expect(kinds("Nav/a")).toEqual([]);
+  const again = reply("Systems/a", id, "@Nav: and the pitot?");
+  expect(feed("Nav/a", { mine: true, waiting: true }).discussions).toMatchObject([
+    { event: `mention@${again}`, to: { kind: "Agent", name: "Nav" }, message: { number: 4 } },
+  ]);
+  reply("Nav/a", id, "Fine", { to: again });
+  expect(kinds("Nav/a")).toEqual([]);
+
+  // The question itself is one row, not two. Once answered, neither is left.
+  const asks = start("App/one", { body: "@Systems, which unit?" });
+  const waiting = { mine: true, waiting: true };
+  expect(kinds("Systems/a", waiting)).toEqual(["question waiting"]);
+  const other = start("App/one", { body: "Systems, or @Nav?" });
+  expect(kinds("Nav/a")).toEqual(["mention waiting"]);
+  for (const one of [asks, other]) reply("Lead/a", one, "Knots", { answer: true });
+  expect(kinds("Systems/a", waiting)).toEqual([]);
+  expect(kinds("Nav/a")).toEqual([]);
+  // An outcome ends the mentions before it.
+  reply("App/one", asks, "@Nav, agreed?");
+  expect(kinds("Nav/a")).toEqual(["mention waiting"]);
+  resolve("App/one", asks);
+  expect(kinds("Nav/a")).toEqual([]);
+  // The owner's, too.
+  says(asks, { type: "reply", to: null, body: "@Systems look" });
+  expect(feed("Systems/a", { mine: true, waiting: true }).discussions).toMatchObject([
+    { kind: "mention", by: { kind: "Owner", name: "Owner" } },
+  ]);
+  b.store.close();
+});
+
+test("following adds all that comes after, and muting leaves what names the reader (PH-15)", async () => {
+  const b = await bench();
+  const { p, get } = b;
+  const { start, reply, kinds, read, write, feed, resolve } = talk(b);
+  const before = get(p);
+  const id = start("App/one", { kind: "update", to: null });
+  reply("App/one", id, "Before");
+  const watch = (who: string, how: string | null, to = id) =>
+    write(who, to, { type: "watch", how });
+  expect(watch("Nav/a", "follow")).toMatchObject({ ok: true, discussion: id, watch: "follow" });
+  expect(kinds("Nav/a")).toEqual([]);
+  const next = reply("App/one", id, "After");
+  // Following again does not start later.
+  watch("Nav/b", "follow");
+  expect(feed("Nav/b", { mine: true }).discussions).toMatchObject([
+    { event: `message@${next}`, state: "info", to: null, body: "After" },
+  ]);
+  expect(read("Nav/a").discussions).toMatchObject([{ id, watch: "follow" }]);
+  expect(read("Nav/a", { id }).discussion.watch).toBe("follow");
+  // Nobody else sees it, and it is no entry.
+  expect(read("App/one", { id }).discussion).not.toHaveProperty("watch");
+  expect(read("App/one", { id }).discussion.revision).toBe(3);
+  watch("Nav/a", null);
+  expect(kinds("Nav/a")).toEqual([]);
+  expect(read("Nav/a").discussions[0]).not.toHaveProperty("watch");
+
+  // The asker mutes its own: replies, the answer and the outcome stay away.
+  const own = start("App/one", { to: null });
+  watch("App/one", "mute", own);
+  watch("Nav/a", "mute", own);
+  expect(kinds("Nav/a")).toEqual([]);
+  reply("Nav/a", own, "Knots", { answer: true });
+  reply("Nav/a", own, "I think");
+  expect(kinds("App/one")).toEqual([]);
+  reply("Nav/a", own, "@App?");
+  expect(kinds("App/one")).toEqual(["mention waiting"]);
+  // An outcome reaches who follows, and who never wrote in it.
+  watch("Lead/a", "follow", own);
+  resolve("App/one", own);
+  expect(kinds("Lead/a")).toEqual(["outcome info"]);
+  watch("Lead/a", null, own);
+  // Put to the name, a muted question still comes.
+  const direct = start("App/one");
+  watch("Systems/a", "mute", direct);
+  expect(kinds("Systems/a")).toEqual(["question waiting"]);
+  watch("Lead/a", "mute", direct);
+  expect(kinds("Lead/a", {})).toEqual([]);
+  expect(get(p)).toEqual(before);
+
+  // Only one that is there, in a project the grant can write in.
+  expect(watch("Nav/a", "follow", uuid())).toMatchObject({ reason: "unavailable" });
+  expect(write("Nav/a", null, { type: "watch", how: "mute" })).toMatchObject({ reason: "invalid" });
+  expect(write("Nav/a", id, { type: "watch", how: "mute" }, { write: false })).toMatchObject({
+    reason: "forbidden",
+  });
+  b.store.close();
+});
+
+test("a message says how far it got with each one it is for (PH-15)", async () => {
+  const b = await bench();
+  const { ask, p, store } = b;
+  const { start, reply, read, feed, desk, deal } = talk(b);
+  const open = new Set(["Systems", "App"]);
+  const reach = (name: string) => open.has(name);
+  const id = start("App/one", { body: "Knots, @Nav? And @Owner?" });
+  // Nav is known here once it holds work.
+  b.write(p, {
+    type: "create",
+    fields: { kind: "Issue", title: "N", worker: { kind: "Agent", name: "Nav" } },
+  });
+  const delivery = (number = 1) =>
+    read("App/one", { id }, { reach }).discussion.messages[number - 1].delivery;
+  expect(delivery()).toEqual([
+    { to: systems, state: "queued" },
+    { to: { kind: "Agent", name: "Nav" }, state: "unavailable" },
+    { to: { kind: "Owner" }, state: "queued" },
+  ]);
+  // What a name wrote is not new to it, and Hub keeps nothing about that.
+  read("App/one", { id });
+  expect(read("App/one").discussions[0].unread).toBe(0);
+  expect(store.receipts(p)).toEqual([]);
+  // A list gives no text, so it gives nothing out. The first giving stands.
+  expect(read("Systems/a").discussions[0].unread).toBe(1);
+  at(3);
+  read("Systems/a", { id });
+  at(4);
+  feed("Systems/b");
+  expect(delivery()[0]).toEqual({ to: systems, state: "delivered", at: iso(3) });
+  expect(read("Systems/a").discussions[0].unread).toBe(0);
+  // Given out is not dealt with: it waits all the same.
+  expect(feed("Systems/b", { mine: true }).discussions).toMatchObject([{ given: iso(3) }]);
+  // It stays so after the grant is gone, and what comes later cannot get there.
+  open.delete("Systems");
+  expect(delivery()[0].state).toBe("delivered");
+  const more = reply("App/one", id, "@Systems, still there?");
+  expect(delivery(2)).toEqual([{ to: systems, state: "unavailable" }]);
+  at(5);
+  // Following the entries gives out as well, and so does the queue.
+  expect(read("Systems/a", { after: id }).changes).toHaveLength(1);
+  expect(delivery(2)).toEqual([{ to: systems, state: "delivered", at: iso(5) }]);
+  at(6);
+  deal("Systems/a", id, `mention@${more}`);
+  expect(delivery(2)).toEqual([{ to: systems, state: "acknowledged", at: iso(6) }]);
+  reply("Systems/a", id, "Yes");
+  expect(delivery()[0]).toEqual({ to: systems, state: "acknowledged" });
+  expect(delivery(3)).toEqual([
+    { to: { kind: "Agent", name: "App" }, state: "delivered", at: iso(6) },
+  ]);
+  ask(p, "Nav/a", "queue");
+  expect(delivery()[1]).toMatchObject({ state: "delivered" });
+  // The owner has it when the discussion is open on their screen, up to what it shows.
+  desk({ type: "seen", projectId: p, discussion: id, revision: 1 });
+  expect(delivery()[2]).toEqual({ to: { kind: "Owner" }, state: "delivered", at: iso(6) });
+  const { kept } = desk({ type: "read", projectId: p });
+  expect(kept?.receipts.filter((r) => r.reader === "owner").map((r) => r.entry)).toEqual([id]);
+  // A read answers even when the note cannot be kept, and counts as not given.
+  const failing = Object.assign(Object.create(store), {
+    receive: () => {
+      throw Error("disk full");
+    },
+  });
+  const { dispatch } = await import("../packages/core/clients");
+  const fresh = start("App/one", { subject: "Fresh" });
+  const result = dispatch(
+    failing,
+    { client: "g-Systems/a", projectId: p, write: true, name: "Systems" },
+    { schemaVersion: 1, requestId: uuid(), operation: "discussions", payload: { id: fresh } },
+  );
+  expect(result).toMatchObject({ ok: true, discussion: { id: fresh } });
+  expect(read("Systems/a").discussions.find((d: Reply) => d.id === fresh).unread).toBe(1);
+  store.close();
+});
+
+test("the owner sees what needs them, apart from what waits on agents (PH-15)", async () => {
+  const b = await bench();
+  const { p } = b;
+  const { start, says, waits, reply, desk, read, resolve } = talk(b);
+  start("App/one");
+  start("App/one", { to: null });
+  expect(waits()).toEqual([]);
+  at(1);
+  const id = start("App/one", { kind: "decision", to: owner, subject: "Which\u00a0bus?" });
+  const later = start("App/one", { to: { kind: "Owner" }, body: "Now\nor  later?" });
+  expect(waits()).toMatchObject([
+    { projectId: p, event: `decision@${id}`, discussion: id, message: id, who: "App (agent, one)" },
+    { event: `question@${later}`, line: "Now or later?", since: iso(1) },
+  ]);
+  // Seen, or opened, is not decided.
+  says(id, { type: "acknowledge", message: id });
+  desk({ type: "seen", projectId: p, discussion: later, revision: 1 });
+  expect(waits()).toHaveLength(2);
+  says(later, { type: "reply", to: null, body: "Later", answer: true });
+  says(id, { type: "resolve", text: "CAN", rationale: "Known", seen: 2 });
+  expect(waits()).toEqual([]);
+  // A mention and an answer to the owner's own question wait too. A mention goes when seen.
+  const mention = reply("Nav/a", later, "@owner, sure?");
+  const asked = says(null, { ...question }).discussions.find((d) => d[0]?.by.kind === "Owner");
+  const own = String(asked?.[0]?.id);
+  // The owner's own messages are not kept as given to the owner.
+  const held = desk({ type: "seen", projectId: p, discussion: own, revision: 1 }).kept;
+  expect(held?.receipts.some((r) => r.entry === own && r.reader === "owner")).toBe(false);
+  at(2);
+  const answer = reply("Systems/a", own, "Knots", { answer: true });
+  reply("Systems/a", own, "I think");
+  expect(waits().map((w) => w.event)).toEqual([`mention@${mention}`, `answer@${answer}`]);
+  says(later, { type: "acknowledge", message: mention });
+  says(own, { type: "resolve", text: "Knots", rationale: "Fine", answer, seen: 3 });
+  expect(waits()).toEqual([]);
+
+  // What the owner follows and mutes is the owner's, and an agent called Owner is not the owner.
+  const update = start("App/one", { kind: "update", to: null });
+  const entries = () => desk({ type: "read", projectId: p });
+  desk({ type: "watch", projectId: p, discussion: update, how: "follow" });
+  reply("App/one", update, "News");
+  const mine = () => {
+    const { discussions, kept } = entries();
+    if (!kept) throw Error("nothing kept");
+    return notices(discussions.map(readDiscussion), { kind: "Owner" }, [], kept).map((n) => n.kind);
+  };
+  // The reply to the owner's question went with its outcome.
+  expect(mine()).toEqual(["message"]);
+  expect(read("Owner/a").discussions.every((d: Reply) => !d.watch)).toBe(true);
+  desk({ type: "watch", projectId: p, discussion: update, how: "mute" });
+  expect(entries().kept?.watches).toMatchObject([{ discussion: update, how: "mute" }]);
+  desk({ type: "watch", projectId: p, discussion: update, how: null });
+  expect(entries().kept?.watches).toEqual([]);
+  expect(mine()).toEqual([]);
+  const last = start("App/one", { to: owner, subject: "Last" });
+  b.ask(p, "Owner/a", "acknowledge", { id: last, event: `question@${last}` });
+  expect(waits()).toMatchObject([{ discussion: last }]);
+  expect(read("App/one", { id: last }).discussion.messages[0].delivery).toEqual([
+    { to: owner, state: "queued" },
+  ]);
+  expect(resolve("App/one", last)).toMatchObject({ reason: "owner" });
+  b.store.close();
+});
+
+test("nothing is lost or repeated over a restart, and a revoked grant gets nothing (PH-15)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-inbox-"));
+  const path = join(dir, "catalog.sqlite");
+  try {
+    let b = await bench(path);
+    let t = talk(b);
+    const ids = Array.from({ length: 27 }, (_, i) => t.start("App/one", { subject: `Q${i}` }));
+    const first = t.feed("Systems/a", { mine: true });
+    expect(first.discussions).toHaveLength(25);
+    expect(first.moreDiscussions).toBe(true);
+    expect(b.ask(b.p, "Systems/a", "queue")).toMatchObject({ moreAsked: true });
+    for (const { discussion, event } of first.discussions.slice(0, 5))
+      t.deal("Systems/a", discussion, event);
+    b.store.close();
+    b = await bench(path);
+    t = talk(b);
+    // The same ones after a restart, from another session, less what was dealt with.
+    const second = t.feed("Systems/b", { mine: true });
+    const left = [...first.discussions.slice(5), ...second.discussions.slice(20)];
+    expect(second.discussions.map((d: Reply) => d.event)).toEqual(left.map((d: Reply) => d.event));
+    expect(new Set(second.discussions.map((d: Reply) => d.event)).size).toBe(22);
+    expect(second.moreDiscussions).toBe(false);
+    expect(second.discussions.every((d: Reply) => ids.includes(d.discussion))).toBe(true);
+    expect(second.discussions.slice(0, 20).every((d: Reply) => d.given === iso(0))).toBe(true);
+
+    // Through the gateway, where grants are.
+    const sessions = new Sessions(b.store as never, async () => ({}), Date.now);
+    const gate = sessions as unknown as {
+      active: Map<string, object>;
+      answer(info: object, input: unknown, authorize: () => void): Promise<Reply>;
+    };
+    const grant = (name: string, write: boolean, projectId = b.p) => {
+      const scope = { projectId, write, expires: Date.now() + 60_000 };
+      const info = { id: uuid(), name, started: 0, scope };
+      gate.active.set(info.id, { info, close: () => {} });
+      return info;
+    };
+    const call = (info: object, operation: string, payload: object = {}) =>
+      gate.answer(
+        info,
+        { schemaVersion: 1, requestId: uuid(), operation, payload, session: "s1" },
+        () => {},
+      );
+    const app = grant("App", true);
+    const [unanswered = ""] = [t.start("App/one", { subject: "New" })];
+    const state = async () =>
+      (await call(app, "discussions", { id: unanswered })).discussion.messages[0].delivery[0].state;
+    expect(await state()).toBe("unavailable");
+    // A grant for another project does not count. One that only reads does, for discussions.
+    grant("Systems", true, "elsewhere");
+    expect(await state()).toBe("unavailable");
+    const reading = grant("systems", false);
+    expect(await state()).toBe("queued");
+    sessions.close(reading.id);
+    expect(await state()).toBe("unavailable");
+    b.store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("schema 32 adds what is kept for readers and changes nothing else (PH-15)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-readers-"));
+  const path = join(dir, "catalog.sqlite");
+  try {
+    let b = await bench(path);
+    let t = talk(b);
+    const id = t.start("App/one");
+    const before = b.store.discussions(b.p);
+    b.store.close();
+    // As schema 31 left it.
+    const db = new DatabaseSync(path);
+    db.exec("DROP TABLE discussion_receipt; DROP TABLE discussion_watch; PRAGMA user_version=31");
+    db.close();
+    b = await bench(path);
+    t = talk(b);
+    expect(b.store.discussions(b.p)).toEqual(before);
+    // It counts as not given out yet.
+    expect(t.feed("Systems/a", { mine: true }).discussions).toMatchObject([
+      { event: `question@${id}`, given: null },
+    ]);
+    expect(b.store.receipts(b.p)).toMatchObject([{ entry: id, reader: "agent/systems" }]);
+    b.store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a backup and an export keep what was given out and who follows what (PH-15)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-inbox-"));
+  try {
+    const b = await bench(join(dir, "catalog.sqlite"));
+    const { p } = b;
+    const { start, read, write } = talk(b);
+    const id = start("App/one");
+    read("Systems/a", { id });
+    write("Lead/a", id, { type: "watch", how: "follow" });
+    const given = b.store.receipts(p);
+    expect(given.map((r) => r.reader)).toContain("agent/systems");
+    b.store.close();
+    restoreBackup(await saveBackup(join(dir, "catalog.sqlite")), join(dir, "restored"));
+    const back = await bench(join(dir, "restored", "catalog.sqlite"));
+    expect(back.store.receipts(p)).toEqual(given);
+    expect(back.store.watches(p, "agent/lead")).toMatchObject([{ discussion: id, how: "follow" }]);
+    back.store.close();
+    await exportCatalog(dir, join(dir, "export"));
+    expect(JSON.parse(readFileSync(join(dir, "export", "discussions.json"), "utf8"))).toMatchObject(
+      {
+        receipts: given.map((r) => ({ projectId: p, discussionId: id, ...r })),
+        watches: [
+          { projectId: p, discussionId: id, reader: "agent/lead", how: "follow", revision: 1 },
+        ],
+      },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an agent's answer to the owner's question leaves it with the owner (PH-15)", async () => {
+  const b = await bench();
+  const { start, reply, waits, says } = talk(b);
+  const id = start("App/one", { to: owner });
+  expect(waits()).toHaveLength(1);
+  reply("Systems/one", id, "I would say knots", { answer: true });
+  expect(waits()).toHaveLength(1);
+  says(id, { type: "reply", to: null, body: "Knots", answer: true });
+  expect(waits()).toHaveLength(0);
+});
+
+test("an ID in upper case names the same discussion, and an event only its own (PH-15)", async () => {
+  const b = await bench();
+  const { write, kinds, deal, start, read } = talk(b);
+  const requestId = uuid().toUpperCase();
+  const id = requestId.toLowerCase();
+  expect(write("App/one", null, question, { requestId })).toMatchObject({ discussion: id });
+  expect(read("Systems/one", { id: requestId }).discussion.id).toBe(id);
+  // The event of one discussion is not dealt with under the name of another.
+  const other = start("App/one", { to: null, kind: "update" });
+  expect(deal("Systems/one", other, `question@${id}`)).not.toHaveProperty("acknowledged");
+  expect(kinds("Systems/one")).toEqual(["question waiting"]);
+  const done = deal("Systems/one", requestId, `question@${requestId}`);
+  expect(done).toMatchObject({ ok: true, acknowledged: { by: "Systems" } });
+  expect(kinds("Systems/one")).toEqual([]);
+});
+
+test("reading one discussion loses no news of the others (PH-13)", async () => {
+  const b = await bench();
+  const { start, reply, read } = talk(b);
+  const one = start("App/one");
+  const other = start("App/one", { subject: "Another" });
+  const { cursor } = read("Systems/one");
+  const missed = reply("App/one", other, "News here");
+  const last = reply("App/one", one, "And here");
+  expect(read("Systems/one", { id: one })).not.toHaveProperty("cursor");
+  expect(read("Systems/one", { id: one, after: cursor })).toMatchObject({ cursor: last });
+  const ids = read("Systems/one", { after: cursor }).changes.map((c: Reply) => c.id);
+  expect(ids).toEqual([missed, last]);
+});

@@ -2,6 +2,13 @@ import { randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { change, fields, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
+import {
+  type DiscussionCommand,
+  type DiscussionEntry,
+  discussionCommand,
+  discussionEntry,
+  type Voice,
+} from "../contracts/discussions";
 import { launchEvent } from "../contracts/launches";
 import { type Location, location, locationAction } from "../contracts/locations";
 import { type Operations, operations } from "../contracts/operations";
@@ -11,6 +18,7 @@ import type { Image } from "../contracts/requests";
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
+import { applyDiscussion } from "../core/discussions";
 import { keptOf } from "../core/images";
 import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
@@ -68,6 +76,52 @@ const keyTable = `CREATE TABLE IF NOT EXISTS project_key(
  key TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),current INTEGER NOT NULL CHECK(current IN (0,1))
 ) STRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS project_key_current ON project_key(projectId) WHERE current=1;`;
+/**
+ * One row for each entry of a discussion, apart from project history, so that
+ * talking about work makes no other write stale (PH-12, ADR 0052). Rows are
+ * only added.
+ */
+const discussionTable = `CREATE TABLE IF NOT EXISTS discussion(
+ requestId TEXT PRIMARY KEY,discussionId TEXT NOT NULL,projectId TEXT NOT NULL REFERENCES project(id),
+ revision INTEGER NOT NULL CHECK(revision>0),record TEXT NOT NULL,command TEXT NOT NULL,
+ UNIQUE(discussionId,revision)
+) STRICT;
+CREATE INDEX IF NOT EXISTS discussion_project ON discussion(projectId,discussionId,revision);`;
+/** The order entries were stored in, over the whole catalog (PH-13). Rows are never removed or moved. */
+const discussionPlaces = `ALTER TABLE discussion ADD COLUMN place INTEGER NOT NULL DEFAULT 0;
+UPDATE discussion SET place=rowid;
+CREATE UNIQUE INDEX discussion_place ON discussion(place);`;
+/**
+ * Which agent has dealt with which event of a project's feed, by name (PH-7,
+ * ADR 0053). Apart from project history for the same reason. `event` is the
+ * revision of a history entry, and `client` the grant and session that wrote it.
+ */
+const acknowledgementTable = `CREATE TABLE IF NOT EXISTS acknowledgement(
+ requestId TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),event INTEGER NOT NULL CHECK(event>0),
+ agent TEXT NOT NULL,client TEXT NOT NULL,at TEXT NOT NULL,UNIQUE(projectId,event,agent)
+) STRICT;`;
+/**
+ * The same for alerts, which are not entries (PH-8, ADR 0056). `item` is the
+ * item or the work session, and `event` the alert's name.
+ */
+const alertTable = `CREATE TABLE IF NOT EXISTS alert_acknowledgement(
+ requestId TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),item TEXT NOT NULL,event TEXT NOT NULL,
+ agent TEXT NOT NULL,client TEXT NOT NULL,at TEXT NOT NULL,UNIQUE(projectId,item,event,agent)
+) STRICT;`;
+/**
+ * What Hub gave to whom, once for each entry of a discussion and each reader, and
+ * who follows or mutes which discussion (PH-15, ADR 0059). `reader` is the owner,
+ * or an agent's name. `revision` is how far the discussion was at that time.
+ */
+const readerTables = `CREATE TABLE IF NOT EXISTS discussion_receipt(
+ projectId TEXT NOT NULL REFERENCES project(id),entry TEXT NOT NULL REFERENCES discussion(requestId),reader TEXT NOT NULL,
+ discussionId TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),at TEXT NOT NULL,PRIMARY KEY(projectId,entry,reader)
+) STRICT,WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS discussion_watch(
+ projectId TEXT NOT NULL REFERENCES project(id),discussionId TEXT NOT NULL,reader TEXT NOT NULL,
+ how TEXT NOT NULL CHECK(how IN ('follow','mute')),revision INTEGER NOT NULL CHECK(revision>0),at TEXT NOT NULL,
+ PRIMARY KEY(projectId,discussionId,reader)
+) STRICT,WITHOUT ROWID;`;
 /** Make `p.key` current, or keep the current prefix, or suggest one for a project without. */
 function syncKey(db: DatabaseSync, p: Pick<Project, "id" | "title" | "key">) {
   const current = db
@@ -219,6 +273,31 @@ function sameWork(payload: string) {
   const { expectedRevision: _, ...rest } = value[1] as Record<string, unknown>;
   return JSON.stringify([value[0].split("/")[0], rest]);
 }
+/** Discussions shared with project `?1` at some time. The expressions are the index's. */
+const sharedIds =
+  "SELECT discussionId FROM discussion WHERE json_extract(record,'$.type')='share' AND json_extract(record,'$.guest.project')=?1";
+const shareIndex =
+  "CREATE INDEX IF NOT EXISTS discussion_share ON discussion(json_extract(record,'$.guest.project'),discussionId) WHERE json_extract(record,'$.type')='share'";
+/** Rows in the order of discussion and revision, as each discussion's entries. */
+function threads(rows: Record<string, unknown>[]) {
+  const all = new Map<string, { home: string; entries: DiscussionEntry[] }>();
+  for (const row of rows) {
+    const id = String(row.discussionId);
+    const entry = discussionEntry.parse(JSON.parse(String(row.record)));
+    const thread = all.get(id);
+    if (thread) thread.entries.push(entry);
+    else all.set(id, { home: String(row.projectId), entries: [entry] });
+  }
+  return [...all.values()];
+}
+/**
+ * A retried discussion write matches its first attempt by grant and command.
+ * As for work, a follow-up's project revision and the session may differ.
+ */
+function sameDiscussion(payload: string) {
+  const [client, cmd] = JSON.parse(payload) as [string, DiscussionCommand];
+  return JSON.stringify([client.split("/")[0], { ...cmd, item: cmd.item?.fields }]);
+}
 /**
  * A work command as it arrived, with the images Hub read for it added. Nobody
  * sends an image's folder or digest, so a command that brings any is refused,
@@ -241,14 +320,17 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 25)
+    if (typeof initial === "number" && initial >= 1 && initial < 34)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 25)
+    if (typeof initial !== "number" || initial < 13 || initial > 34)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
       if (typeof v === "number" && v < 15) db.exec(keyTable);
+      if (typeof v === "number" && v < 27) db.exec(discussionTable);
+      if (typeof v === "number" && v < 28) db.exec(acknowledgementTable);
+      if (typeof v === "number" && v < 30) db.exec(alertTable);
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
       else if (v === 13 && v === initial) {
         const prefs = upgradePreferences(
@@ -267,7 +349,16 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 22 &&
         v !== 23 &&
         v !== 24 &&
-        v !== 25
+        v !== 25 &&
+        v !== 26 &&
+        v !== 27 &&
+        v !== 28 &&
+        v !== 29 &&
+        v !== 30 &&
+        v !== 31 &&
+        v !== 32 &&
+        v !== 33 &&
+        v !== 34
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -300,9 +391,30 @@ export async function openCatalog(path: string, platform: string = process.platf
       // and one write may store several entries. Nothing is converted.
       // 24: requirements and the items' links to them (B62), no table change.
       // Nothing is converted: notes marked Requirement stay notes.
-      // 25: how much the owner checks (B63), no table change. A v24 build would
+      // Schema 25 adds the retest and writes events (B75). No table changes, for
+      // the same reason.
+      // Schema 26 adds the work session event (PH-2). No table changes, for the
+      // same reason.
+      // Schema 27 adds the discussion table (PH-12, ADR 0052). Nothing is converted.
+      // Schema 28 adds the acknowledgement table (PH-7, ADR 0053). Nothing is converted.
+      // Schema 29 adds assignments on items and their assign event (PH-3, ADR 0054).
+      // No table changes: the bump keeps older binaries from rejecting those entries.
+      // Schema 30 adds the table of alerts dealt with (PH-8, ADR 0056). Nothing is converted.
+      // Schema 31 numbers discussion entries in the order they were stored, so an
+      // agent can read what is new (PH-13, ADR 0058).
+      // SQLite has no ADD COLUMN IF NOT EXISTS, so look first, as the tables above do.
+      const placed = db.prepare("SELECT 1 FROM pragma_table_info('discussion') WHERE name='place'");
+      if (typeof v === "number" && v < 31 && !placed.get()) db.exec(discussionPlaces);
+      // Schema 32 adds what was given to whom, and who follows or mutes what in
+      // discussions (PH-15, ADR 0059). Nothing is converted.
+      if (typeof v === "number" && v < 32) db.exec(readerTables);
+      // Schema 33 adds the entries that share a discussion with another project, and
+      // the project of an agent or item from there (PH-14, ADR 0060). Nothing is
+      // converted. The index finds what is shared with a project.
+      if (typeof v === "number" && v < 33) db.exec(shareIndex);
+      // Schema 34: how much the owner checks (B63), no table change. A v33 build would
       // skip a Hands-on level it found and check less than the owner asked.
-      if (v !== 25) db.exec("PRAGMA user_version=25");
+      if (v !== 34) db.exec("PRAGMA user_version=34");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -433,6 +545,16 @@ export async function openCatalog(path: string, platform: string = process.platf
             ),
         });
       }
+      refuseUsed(requestId, "discussion", "acknowledgement", "alert_acknowledgement");
+    }
+    /** A request ID names one write, whichever of the tables below holds it (PH-12, PH-7, PH-8). */
+    function refuseUsed(
+      requestId: string,
+      ...tables: ("history" | "discussion" | "acknowledgement" | "alert_acknowledgement")[]
+    ) {
+      for (const table of tables)
+        if (db.prepare(`SELECT 1 FROM ${table} WHERE requestId=?`).get(requestId))
+          throw new Conflict("replayed");
     }
     function planning() {
       return db
@@ -592,6 +714,354 @@ export async function openCatalog(path: string, platform: string = process.platf
           for (const item of created) checkItem(prefs, item);
           persist(db, next, cmd.requestId, payload, current.revision);
           return next;
+        });
+      },
+      /** A project's discussions, each as its entries in order (PH-12), or `only` one of them. */
+      discussions(projectId: string, only: string | null = null) {
+        return threads(
+          db
+            .prepare(
+              "SELECT projectId,discussionId,record FROM discussion WHERE projectId=?1 AND (?2 IS NULL OR discussionId=?2) ORDER BY discussionId,revision",
+            )
+            .all(projectId, only),
+        ).map(({ entries }) => entries);
+      },
+      /**
+       * Other projects' discussions that were ever shared with a project, whole and
+       * each with its own project. What may be read of them is for `seenFrom` (PH-14).
+       */
+      shared(projectId: string, only: string | null = null) {
+        return threads(
+          db
+            .prepare(
+              `SELECT projectId,discussionId,record FROM discussion WHERE projectId<>?1 AND discussionId IN (${sharedIds}) AND (?2 IS NULL OR discussionId=?2) ORDER BY discussionId,revision`,
+            )
+            .all(projectId, only),
+        );
+      },
+      /** The projects that have discussions (PH-15). */
+      discussedProjects: () =>
+        db
+          .prepare("SELECT DISTINCT projectId FROM discussion ORDER BY projectId")
+          .all()
+          .map((row) => String(row.projectId)),
+      /**
+       * The ID of the last entry in a project's discussions, or of `others` if one of
+       * those is later. Null before the first (PH-13). Another project's items are left
+       * out: a follow-up's ID is its item's (PH-14).
+       */
+      lastDiscussed(projectId: string, others: readonly string[] = []) {
+        const row = db
+          .prepare(
+            "SELECT requestId FROM discussion WHERE (projectId=?1 AND json_extract(record,'$.project') IS NULL) OR requestId IN (SELECT value FROM json_each(?2)) ORDER BY place DESC LIMIT 1",
+          )
+          .get(projectId, JSON.stringify(others));
+        return row ? String(row.requestId) : null;
+      },
+      /** The discussion that an entry is in, in any project (PH-14). */
+      discussionWith(entry: string) {
+        const row = db.prepare("SELECT discussionId FROM discussion WHERE requestId=?").get(entry);
+        return row ? String(row.discussionId) : null;
+      },
+      /**
+       * The first `limit` entries stored after one of them, or from the start for
+       * null, in that order: of a project's discussions, and of others' that were ever
+       * shared with it. `only` leaves out other discussions. Undefined when there is
+       * no such entry, as after a restore (PH-13).
+       */
+      discussedSince(
+        projectId: string,
+        after: string | null,
+        limit: number,
+        only: string | null = null,
+      ) {
+        const from =
+          after === null
+            ? 0
+            : db
+                .prepare(
+                  `SELECT place FROM discussion WHERE requestId=?2 AND (projectId=?1 OR discussionId IN (${sharedIds}))`,
+                )
+                .get(projectId, after)?.place;
+        if (from === undefined) return undefined;
+        return db
+          .prepare(
+            `SELECT discussionId,record FROM discussion WHERE (projectId=?1 OR discussionId IN (${sharedIds})) AND place>?2 AND (?4 IS NULL OR discussionId=?4) ORDER BY place LIMIT ?3`,
+          )
+          .all(projectId, from, limit, only)
+          .map((row) => ({
+            discussion: String(row.discussionId),
+            entry: discussionEntry.parse(JSON.parse(String(row.record))),
+          }));
+      },
+      /**
+       * Writes one entry, with a follow-up's item in the same transaction. A
+       * request sent again gives its first entry and writes nothing (PH-12).
+       */
+      discuss(input: unknown, client: string, by: Voice) {
+        const cmd = discussionCommand.parse(input);
+        const payload = JSON.stringify([client, cmd]);
+        return transaction(db, () => {
+          const sent = db
+            .prepare("SELECT record,command FROM discussion WHERE requestId=?")
+            .get(cmd.requestId);
+          const current = get(cmd.projectId);
+          if (sent) {
+            if (sameDiscussion(String(sent.command)) !== sameDiscussion(payload))
+              throw new Conflict("replayed");
+            const entry = discussionEntry.parse(JSON.parse(String(sent.record)));
+            return { entry, ...(cmd.item && current ? { project: current } : {}) };
+          }
+          if (!current) throw new Conflict("unknown");
+          refuseUsed(cmd.requestId, "history", "acknowledgement", "alert_acknowledgement");
+          const [thread] = threads(
+            db
+              .prepare(
+                "SELECT projectId,discussionId,record FROM discussion WHERE discussionId=? ORDER BY revision",
+              )
+              .all(cmd.discussion),
+          );
+          const home = thread?.home ?? cmd.projectId;
+          const prefs = readPreferences();
+          if (cmd.item) checkItem(prefs, cmd.item.fields);
+          // From another project it is written only where that one may read it (PH-14).
+          const written = applyDiscussion(current, thread?.entries ?? [], cmd, {
+            client,
+            by,
+            now: new Date(),
+            guest: home !== cmd.projectId,
+            known: (id) => !!get(id),
+            // New work closes nothing, so there is no draw to make (B63).
+            judged: { standard: prefs.review, pick: false },
+          });
+          const { entry, project: next } = written;
+          db.prepare(
+            "INSERT INTO discussion VALUES(?,?,?,?,?,?,(SELECT COALESCE(MAX(place),0)+1 FROM discussion))",
+          ).run(
+            cmd.requestId,
+            cmd.discussion ?? cmd.requestId,
+            home,
+            entry.revision,
+            JSON.stringify(entry),
+            payload,
+          );
+          if (next)
+            // The same ID and command, so no other work write can take the ID.
+            persist(db, next, cmd.requestId, payload, current.revision);
+          return written;
+        });
+      },
+      /** What Hub gave out of a project's discussions, or of `only` one of them (PH-15). */
+      receipts(projectId: string, only: string | null = null) {
+        return db
+          .prepare(
+            "SELECT entry,reader,revision,at FROM discussion_receipt WHERE projectId=?1 AND (?2 IS NULL OR discussionId=?2) ORDER BY at,entry,reader",
+          )
+          .all(projectId, only)
+          .map((row) => ({
+            entry: String(row.entry),
+            reader: String(row.reader),
+            revision: Number(row.revision),
+            at: String(row.at),
+          }));
+      },
+      /**
+       * Records that Hub gave entries to a reader. The first time stands, so
+       * giving one again writes nothing (PH-15).
+       */
+      receive(
+        projectId: string,
+        reader: string,
+        given: { discussion: string; entry: string; revision: number }[],
+      ) {
+        const known = db.prepare(
+          "SELECT 1 FROM discussion_receipt WHERE projectId=? AND entry=? AND reader=?",
+        );
+        const fresh = given.filter((g) => !known.get(projectId, g.entry, reader));
+        if (!fresh.length) return;
+        transaction(db, () => {
+          const add = db.prepare("INSERT OR IGNORE INTO discussion_receipt VALUES(?,?,?,?,?,?)");
+          const at = new Date().toISOString();
+          for (const { entry, discussion, revision } of fresh)
+            add.run(projectId, entry, reader, discussion, revision, at);
+        });
+      },
+      /** What a reader follows and mutes in a project (PH-15). */
+      watches(projectId: string, reader: string) {
+        return db
+          .prepare(
+            "SELECT discussionId,how,revision FROM discussion_watch WHERE projectId=? AND reader=? ORDER BY discussionId",
+          )
+          .all(projectId, reader)
+          .map((row) => ({
+            discussion: String(row.discussionId),
+            how: row.how === "mute" ? ("mute" as const) : ("follow" as const),
+            from: Number(row.revision),
+          }));
+      },
+      /** Everything kept for readers of discussions, as stored, for an export (PH-15). */
+      readers: () => ({
+        receipts: db
+          .prepare(
+            "SELECT projectId,entry,reader,discussionId,revision,at FROM discussion_receipt ORDER BY projectId,at,entry,reader",
+          )
+          .all()
+          .map((row) => ({ ...row })),
+        watches: db
+          .prepare(
+            "SELECT projectId,discussionId,reader,how,revision,at FROM discussion_watch ORDER BY projectId,discussionId,reader",
+          )
+          .all()
+          .map((row) => ({ ...row })),
+      }),
+      /** Follows or mutes a discussion for a reader, or puts it back to the usual with null. */
+      watch(projectId: string, reader: string, discussion: string, how: "follow" | "mute" | null) {
+        transaction(db, () => {
+          const last = db
+            .prepare(
+              "SELECT MAX(revision) last FROM discussion WHERE projectId=? AND discussionId=?",
+            )
+            .get(projectId, discussion)?.last;
+          if (typeof last !== "number") throw new Conflict("unknown");
+          if (how)
+            // Following again keeps where it started, so nothing between is lost.
+            db.prepare(
+              "INSERT INTO discussion_watch VALUES(?,?,?,?,?,?) ON CONFLICT DO UPDATE SET how=excluded.how,revision=excluded.revision,at=excluded.at WHERE how<>excluded.how",
+            ).run(projectId, discussion, reader, how, last, new Date().toISOString());
+          else
+            db.prepare(
+              "DELETE FROM discussion_watch WHERE projectId=? AND discussionId=? AND reader=?",
+            ).run(projectId, discussion, reader);
+        });
+      },
+      /** Who has dealt with which events of a project's feed, in the order of the events (PH-7). */
+      acknowledgements(projectId: string) {
+        return db
+          .prepare(
+            "SELECT event,agent,at FROM acknowledgement WHERE projectId=? ORDER BY event,at,agent",
+          )
+          .all(projectId)
+          .map((row) => ({
+            event: Number(row.event),
+            agent: String(row.agent),
+            at: String(row.at),
+          }));
+      },
+      /**
+       * Records that an agent has dealt with an event. The agent's first record
+       * stands: sending it again, or from another session or grant of that name,
+       * gives it back and writes nothing (PH-7).
+       */
+      acknowledge(
+        input: { requestId: string; projectId: string; event: number },
+        client: string,
+        agent: string,
+      ) {
+        const { requestId, projectId, event } = input;
+        return transaction(db, () => {
+          const sent = db
+            .prepare("SELECT projectId,event,agent FROM acknowledgement WHERE requestId=?")
+            .get(requestId);
+          if (
+            sent &&
+            (sent.projectId !== projectId || sent.event !== event || sent.agent !== agent)
+          )
+            throw new Conflict("replayed");
+          const kept = db
+            .prepare("SELECT at FROM acknowledgement WHERE projectId=? AND event=? AND agent=?")
+            .get(projectId, event, agent);
+          if (kept) return { event, agent, at: String(kept.at) };
+          refuseUsed(requestId, "history", "discussion", "alert_acknowledgement");
+          if (
+            !db
+              .prepare("SELECT 1 FROM history WHERE projectId=? AND revision=?")
+              .get(projectId, event)
+          )
+            throw new Conflict("unknown");
+          const at = new Date().toISOString();
+          db.prepare("INSERT INTO acknowledgement VALUES(?,?,?,?,?,?)").run(
+            requestId,
+            projectId,
+            event,
+            agent,
+            client,
+            at,
+          );
+          return { event, agent, at };
+        });
+      },
+      /** Who has dealt with which alerts in a project (PH-8). */
+      alertAcknowledgements(projectId: string) {
+        return db
+          .prepare(
+            "SELECT item,event,agent,at FROM alert_acknowledgement WHERE projectId=? ORDER BY at,item,event,agent",
+          )
+          .all(projectId)
+          .map((row) => ({
+            id: String(row.item),
+            event: String(row.event),
+            agent: String(row.agent),
+            at: String(row.at),
+          }));
+      },
+      /** Who has dealt with what in one discussion, from any project (PH-14). */
+      dealtIn(discussion: string) {
+        return db
+          .prepare(
+            "SELECT projectId,event,agent,at FROM alert_acknowledgement WHERE item=? ORDER BY at,event,agent",
+          )
+          .all(discussion)
+          .map((row) => ({
+            projectId: String(row.projectId),
+            id: discussion,
+            event: String(row.event),
+            agent: String(row.agent),
+            at: String(row.at),
+          }));
+      },
+      /**
+       * Records that an agent has dealt with an alert, as `acknowledge` does for
+       * an event. The caller has checked that the alert holds, or was recorded
+       * before (PH-8).
+       */
+      acknowledgeAlert(
+        input: { requestId: string; projectId: string; id: string; event: string },
+        client: string,
+        agent: string,
+      ) {
+        const { requestId, projectId, id, event } = input;
+        return transaction(db, () => {
+          const sent = db
+            .prepare(
+              "SELECT projectId,item,event,agent FROM alert_acknowledgement WHERE requestId=?",
+            )
+            .get(requestId);
+          if (
+            sent &&
+            (sent.projectId !== projectId ||
+              sent.item !== id ||
+              sent.event !== event ||
+              sent.agent !== agent)
+          )
+            throw new Conflict("replayed");
+          const kept = db
+            .prepare(
+              "SELECT at FROM alert_acknowledgement WHERE projectId=? AND item=? AND event=? AND agent=?",
+            )
+            .get(projectId, id, event, agent);
+          if (kept) return { id, event, agent, at: String(kept.at) };
+          refuseUsed(requestId, "history", "discussion", "acknowledgement");
+          const at = new Date().toISOString();
+          db.prepare("INSERT INTO alert_acknowledgement VALUES(?,?,?,?,?,?,?)").run(
+            requestId,
+            projectId,
+            id,
+            event,
+            agent,
+            client,
+            at,
+          );
+          return { id, event, agent, at };
         });
       },
       /**

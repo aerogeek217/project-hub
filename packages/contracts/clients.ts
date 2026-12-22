@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { discussionKinds, discussionWrites, madeId, watching } from "./discussionActions";
 import { concernList, line, option, prose, requestLimits, textLimits } from "./requests";
 import { requirementFor } from "./requirements";
 import { candidate, resources } from "./work";
@@ -8,6 +9,24 @@ const id = z.uuid();
 const ref = z.union([id, z.string().regex(/^[A-Za-z][A-Za-z0-9]{1,5}-[1-9][0-9]{0,5}$/)]);
 const write = { id: ref, expectedRevision: z.number().int().positive() };
 const note = z.string().trim().min(1).max(2000);
+/** A link to a message, as Hub writes it. */
+const messageAddress = z
+  .string()
+  .toLowerCase()
+  .regex(/^hub:discussion\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/);
+/** The name of an alert: its kind, and the time it is about or the revision that freed the work (PH-8). */
+const alertName = z
+  .string()
+  .regex(
+    /^(?:(?:late|cutoff|deadline|reassess)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|ready@\d{1,15})$/,
+  );
+/** The name of what waits in a discussion, or of news there: its kind and the entry it is about (PH-15). */
+export const noticeName = z
+  .string()
+  .toLowerCase()
+  .regex(
+    /^(?:question|decision|mention|answer|reply|outcome|reopened|message|shared)@[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
+  );
 /**
  * A requirement by its key, such as PS-R3, or by the owner's own ID for it, such as
  * H33 (B62). Loose, like all an agent sends about requirements: core says that a
@@ -150,6 +169,70 @@ export const operations = {
     offset: z.int().nonnegative().optional(),
   }),
   /**
+   * What happened to the work in a project, oldest first, for an agent that
+   * coordinates others (PH-7, ADR 0053). `after` is the last reply's cursor, or
+   * a revision. `waiting` leaves only what still waits and the caller has not
+   * acknowledged, `mine` only what waits on the caller, and `progress` adds
+   * claims, notes and other routine entries. Every reply also gives the alerts
+   * the caller has not dealt with (PH-8, ADR 0056); `lead` is how many minutes
+   * before a cutoff or a deadline they start. Read-only.
+   */
+  feed: z.strictObject({
+    after: z.union([z.int().nonnegative(), z.string().regex(/^\d{1,15}:\d{1,15}$/)]).optional(),
+    waiting: z.boolean().optional(),
+    mine: z.boolean().optional(),
+    progress: z.boolean().optional(),
+    lead: z.int().min(1).max(1440).optional(),
+  }),
+  /**
+   * Record that the caller has dealt with one event on an item (PH-7), or with
+   * one alert, by its name (PH-8), or with one thing in a discussion, whose ID is
+   * then `id` (PH-15). It takes no project revision and changes nothing about the
+   * work or the discussion.
+   */
+  acknowledge: z.strictObject({
+    id: ref,
+    event: z.union([z.int().positive(), alertName, noticeName]),
+  }),
+  /**
+   * The closing handoff of a work session that has ended (PH-9, ADR 0057): the
+   * latest, or the one named. Read-only.
+   */
+  closing: z.strictObject({
+    session: id.optional(),
+    offset: z.int().nonnegative().optional(),
+  }),
+  /**
+   * Find, read and follow a project's discussions (PH-13, ADR 0058). `id` reads
+   * one, from a message on. `after`, a cursor from an earlier reply, gives what
+   * was written since. Otherwise it lists. Read-only.
+   */
+  discussions: z.strictObject({
+    id: z.union([madeId, messageAddress]).optional(),
+    from: z.int().positive().optional(),
+    after: z.union([madeId, z.literal("start")]).optional(),
+    text: z.string().trim().min(1).max(200).optional(),
+    show: z.enum(["open", "resolved"]).optional(),
+    kind: z.enum(discussionKinds).optional(),
+    /** Discussions this item is linked to. */
+    item: ref.optional(),
+    /** Discussions put to this name, or to `owner`. */
+    to: z.string().trim().min(1).max(80).optional(),
+    /** Open, without an answer, and put to the caller's name or to nobody. */
+    waiting: z.boolean().optional(),
+    offset: z.int().nonnegative().optional(),
+  }),
+  /** Write in a discussion, or start one by leaving `discussion` out (PH-13). */
+  discuss: z.strictObject({
+    discussion: madeId.optional(),
+    action: z.discriminatedUnion("type", [
+      ...discussionWrites,
+      z.strictObject({ type: z.literal("link"), item: ref }),
+      /** The caller's name follows or mutes it. Nothing is written in it (PH-15). */
+      z.strictObject({ type: z.literal("watch"), how: watching.nullable() }),
+    ]),
+  }),
+  /**
    * The folder to save pictures in for the owner, with the limits (B61). It needs
    * write access, since the path holds the owner's user name. It may make the
    * folder, and changes nothing in the catalog.
@@ -191,6 +274,9 @@ export const reads = new Set<string>([
   "inspect",
   "queue",
   "requests",
+  "feed",
+  "closing",
+  "discussions",
   "images",
   "requirements",
 ]);
@@ -253,7 +339,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 9;
+export const toolsLevel = 19;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

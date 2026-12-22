@@ -30,6 +30,7 @@ import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, Conflict, list } from "../../packages/core";
 import {
+  claimLost,
   dispatch,
   hiddenIn,
   historySince,
@@ -39,9 +40,11 @@ import {
   type PictureSource,
   type Pictures,
   picturesFor,
+  type Reach,
   refusalWords,
   whyNot,
 } from "../../packages/core/clients";
+import { fold } from "../../packages/core/discussions";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
 import { InvalidPlan } from "../../packages/core/planning";
@@ -164,6 +167,32 @@ export async function planReply(
     const reason =
       e instanceof Conflict ? "conflict" : e instanceof InvalidPlan ? "invalid" : "storage";
     return { ok: false, reason };
+  }
+}
+/**
+ * The desktop's reply to a work write, from the owner's window or from an agent
+ * with full access. An agent whose claim is not its own any more is told so, as
+ * by the `claim` tool, though the write that made it stands (PH-6).
+ */
+export function workReply(
+  store: Pick<Owner, "get" | "work">,
+  caller: Caller,
+  ...args: unknown[]
+): WorkResult {
+  const input = workCommand.safeParse(args[0]);
+  if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
+  const by = caller.holder ?? caller.client ?? "desktop-owner";
+  try {
+    const project = store.work(input.data, by, agentName(caller));
+    const { action, projectId } = input.data;
+    const lost =
+      caller.client && action.type === "claim"
+        ? claimLost(store.get(projectId) ?? project, action.id, by)
+        : null;
+    return lost ? { ok: false, ...lost } : { ok: true, project };
+  } catch (e) {
+    // A refusal an agent can't act on from its reason alone says why (B60).
+    return workFailure(e);
   }
 }
 /**
@@ -298,6 +327,20 @@ export class Sessions {
     this.paused = on;
     if (on) this.gate.close(undefined, "paused");
   }
+  /**
+   * Whether an agent of this name has an open grant that can read a project's
+   * feed (PH-8), or its discussions, which any grant for it can (PH-15).
+   */
+  private reaches(name: string, projectId: string, discussions = false) {
+    return [...this.active.values()].some(
+      ({ info: { name: held, scope } }) =>
+        (held === name || (discussions && fold(held) === fold(name))) &&
+        (!scope ||
+          (scope.projectId === projectId &&
+            (discussions || scope.write) &&
+            scope.expires > this.now())),
+    );
+  }
   close(id?: string) {
     for (const [key, channel] of this.active) {
       if (id && key !== id) continue;
@@ -414,8 +457,9 @@ export class Sessions {
           full: !info.scope,
         };
         const issued = { ...request, payload: args };
+        const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
         const send = (found?: Pictures) => {
-          const reply = dispatch(this.db, grant, issued, found);
+          const reply = dispatch(this.db, grant, issued, found, reach);
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changes++;
           return reply;

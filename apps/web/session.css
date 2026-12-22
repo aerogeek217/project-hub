@@ -1,0 +1,40 @@
+/* The work session on the project page (PH-5, PH-9). Amber only on [data-tone=wait], as in project.css. */
+.project-overview>.project-session{padding:12px 0 16px;border-top:1px solid #eef1ee}
+.project-session .section-head{margin-bottom:0}
+.handoff{margin-top:10px;padding:14px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb;font-size:13.5px}
+.handoff p{margin:0 0 8px}
+.handoff h3{margin:12px 0 4px;font-size:13px;color:#17221f}
+.handoff ul{margin:0 0 8px;padding-left:18px}
+.project-session .handoff-rows{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px}
+.handoff-rows li{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.handoff-rows small{font-size:12.5px;color:#4a5a55;overflow-wrap:anywhere;white-space:pre-line}
+.handoff-rows .handoff-open{color:#17221f;font-weight:650}
+.handoff-rows .text-link{text-align:left;overflow-wrap:anywhere}
+
+/* The open session: one line of controls, what the owner looks up in a grid, then the work. */
+.project-session>.text-link[data-control=start]{padding:0}
+.session-phase{font-weight:650;color:#155747}
+.session-phase[data-phase=paused]{color:#17221f}
+.session-controls{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.session-goals{margin:8px 0;padding-left:18px;font-size:13.5px;max-width:72ch;overflow-wrap:anywhere}
+.session-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px 18px;margin:10px 0;padding:12px 14px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb}
+.session-facts>div{min-width:0}
+.session-facts dt{font-size:12px;color:#53635e}
+.session-facts dd{margin:2px 0 0;font-size:13.5px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.session-facts dd strong{font-size:17px;color:#17221f}
+.session-facts dd small{display:block;font-size:12px}
+.session-due{color:#17221f;font-weight:650}
+.session-said{margin:8px 0;font-size:13px;color:#33433f}
+.session-effect{min-height:1.4em;margin:0;font-size:13px}
+.session-groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:4px 22px;align-items:start}
+.session-groups h3,.session-groups summary{margin:10px 0 6px;font-size:13px;font-weight:650;color:#17221f}
+.session-groups ul{margin:0 0 8px}
+.project-session .handoff-rows .session-due{color:#17221f;font-weight:650}
+.project-session .discussion-form{display:grid;gap:12px;max-width:560px;margin:12px 0;padding:14px;border:1px solid #e4e9e5;border-radius:10px;background:white}
+.project-session .discussion-form>*,.project-session .discussion-form label{min-width:0;margin:0}
+.project-session .discussion-form textarea,.project-session .discussion-form input,.project-session .discussion-form select{width:100%;box-sizing:border-box}
+.project-session .discussion-form footer{display:flex;justify-content:flex-end;gap:8px}
+.item-session{display:flex;flex-direction:column;gap:2px;padding:10px 12px!important;border:1px solid #e4e9e5;border-radius:8px;background:white}
+.item-session h4{margin:0 0 2px;font-size:13px;color:#17221f}
+.item-session small{font-size:12.5px;color:#4a5a55;overflow-wrap:anywhere;white-space:pre-line}
+.item-session .session-due{color:#17221f}

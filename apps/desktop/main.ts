@@ -39,6 +39,7 @@ import type { PlanningResult } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
 import { connectSetup } from "../../packages/core/connect";
+import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
@@ -63,7 +64,7 @@ import {
   type Handler,
   planReply,
   Sessions,
-  workFailure,
+  workReply,
 } from "./agents";
 import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
@@ -405,6 +406,19 @@ app
         return result;
       });
 
+    // Discussions (ADR 0052, PH-12). Renderer only, not a client method: agents
+    // have tools of their own (PH-13).
+    const discuss = discussionDesk(store);
+    ipcMain.handle("portfolio:discuss", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      return discuss(args[0]);
+    });
+    ipcMain.handle("portfolio:discussions-waiting", (event, ...args) => {
+      authorize(event);
+      if (args.length) throw Error("Invalid request");
+      return waitingForOwner(store, store.discussedProjects());
+    });
     register("destinations", async (event, ...args) => {
       event.authorize();
       const parsed = moveCommand.safeParse(args[0]);
@@ -616,21 +630,7 @@ app
     });
     register("work", (event, ...args): WorkResult => {
       event.authorize();
-      const input = workCommand.safeParse(args[0]);
-      if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
-      try {
-        return {
-          ok: true,
-          project: store.work(
-            input.data,
-            event.holder ?? event.client ?? "desktop-owner",
-            agentName(event),
-          ),
-        };
-      } catch (e) {
-        // A refusal an agent can't act on from its reason alone says why (B60).
-        return workFailure(e);
-      }
+      return workReply(store, event, ...args);
     });
     register("save", (event, ...args): Result => {
       event.authorize();
@@ -826,19 +826,19 @@ app
               : action.type === "remember"
                 ? "Remember full access for this app?"
                 : action.write
-                  ? "Allow issue updates for one hour?"
-                  : "Allow issue listing for one hour?",
+                  ? "Allow issue updates and discussion posts for one hour?"
+                  : "Allow issue listing and reading discussions for one hour?",
           detail: [
             `Agent · ${action.name}`,
             action.type === "session"
-              ? "All current and future projects, private notes, planning, linked paths, history and settings. The holder can read and change data as you, including creating projects and closing issues. Native confirmations still apply to moves, launches and paid requests. Access ends on revoke or app exit."
+              ? "All current and future projects, private notes, planning, linked paths, history, discussions and settings. The holder can read and change data as you, including creating projects, closing issues and sharing a discussion with another project. Native confirmations still apply to moves, launches and paid requests. Access ends on revoke or app exit."
               : action.type === "remember"
-                ? "All current and future projects, private notes, planning, linked paths, history and settings, whenever Project Hub is open, until you revoke it. The app can read and change data as you, including creating projects and closing issues. Native confirmations still apply to moves, launches and paid requests.\n\nHub keeps this app's grant in a file in its data folder that only your user account can read, and reopens it each time Hub starts. Any program running as you can read that file and use the grant while Hub is open. Revoke removes the file."
+                ? "All current and future projects, private notes, planning, linked paths, history, discussions and settings, whenever Project Hub is open, until you revoke it. The app can read and change data as you, including creating projects, closing issues and sharing a discussion with another project. Native confirmations still apply to moves, launches and paid requests.\n\nHub keeps this app's grant in a file in its data folder that only your user account can read, and reopens it each time Hub starts. Any program running as you can read that file and use the grant while Hub is open. Revoke removes the file."
                 : [
                     titled(p?.title ?? ""),
                     action.write
-                      ? "Share work descriptions, recent activity and the path of Hub's picture folder. Allow issue creation, claims, progress, review, questions, handoff and release."
-                      : "Share the project title and work list, including titles and dependency IDs.",
+                      ? "Share work descriptions, recent activity, requirements, the work session with its goals, the path of Hub's picture folder, and discussions, including those another project shares with this one. Allow issue creation, claims, progress, review, questions, handoff and release, proposing requirements, and writing in discussions."
+                      : "Share the project title, the work list, including titles and dependency IDs, the titles of requirements, the work session with its times, goals and coordinator, and discussions, including those another project shares with this one, which it can read and not write in.",
                   ].join("\n"),
             action.type === "remember"
               ? "Use only with an app you trust. A connected model may receive returned data."
@@ -907,6 +907,18 @@ app
         return idea.ok&&skill.ok&&(await window.portfolio.planning()).length===2&&draft.ok&&draft.text==="Test context [Brief v3]"&&edited.ok&&work.ok&&(await window.portfolio.list()).projects[0].history[2].work.item.title==="Smoke issue"
       }await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
+      // Discussions (PH-12): written over their own channel, once for each request, as the owner.
+      const discussed = await win.webContents.executeJavaScript(
+        `(async()=>{const p=(await window.portfolio.list()).projects[0]
+        const command={requestId:crypto.randomUUID(),projectId:p.id,discussion:null,action:{type:"start",kind:"question",subject:"Smoke?",body:"Is it on?",to:null,audience:"project"}}
+        const first=await window.portfolio.discuss({type:"write",command})
+        const again=await window.portfolio.discuss({type:"write",command})
+        if(!first.ok||!again.ok||again.discussions.length!==1||again.discussions[0].length!==1)return false
+        if((await window.portfolio.discuss({type:"write",command:{...command,by:{kind:"Owner"}}})).reason!=="invalid")return false
+        const read=await window.portfolio.discuss({type:"read",projectId:p.id})
+        return read.ok&&read.discussions[0][0].by.kind==="Owner"&&(await window.portfolio.list()).projects[0].revision===p.revision})()`,
+      );
+      if (!discussed) throw Error("Discussions smoke failed");
       // Docs (B66): malformed requests, a path and an unknown project reject; the smoke
       // project has no linked locations, so it lists and searches without reading a folder.
       const documented = await win.webContents.executeJavaScript(

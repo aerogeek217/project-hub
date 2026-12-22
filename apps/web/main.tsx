@@ -13,13 +13,14 @@ import { Header, type MoreItem } from "./Header";
 import { Inbox, tabFor, useInbox, useOwnerRows } from "./Inbox";
 import { Issues } from "./Issues";
 import { MoveDialog } from "./Moves";
-import { Now, useNow, useNowData } from "./Now";
+import { Now, useDiscussionsWaiting, useNow, useNowData } from "./Now";
 import { PictureHost } from "./Pictures";
 import { type Destination, Planning } from "./Planning";
 import { ProjectPage } from "./Project";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { Queue } from "./Queue";
 import { formPlace } from "./Requirements";
+import { Changes } from "./SessionBoard";
 import { Config, Options, Settings, settings } from "./Settings";
 import {
   type Crumb,
@@ -59,6 +60,7 @@ import "./project.css";
 import "./pictures.css";
 import "./pulls.css";
 import "./docs.css";
+import "./discussions.css";
 import "./requirements.css";
 import "./levels.css";
 import "./release.css";
@@ -181,6 +183,7 @@ function App() {
         setConfig(stored);
         setProjects(projects);
         setEntries(records);
+        setFailed(false);
       })
       .catch(() => setFailed(true));
   }, []);
@@ -190,8 +193,13 @@ function App() {
     editing ||
     preferences ||
     page.kind === "issues" ||
-    // A project's overview refreshes like Now; its sub-pages hold their own edits.
-    (page.kind === "project" && !!page.view && page.view !== "release") ||
+    // A project's overview refreshes like Now; its sub-pages hold their own edits. The
+    // forms in Discussions keep what is typed, and show work that was linked meanwhile.
+    // Release notes keep what is typed too (B68).
+    (page.kind === "project" &&
+      !!page.view &&
+      page.view !== "discussions" &&
+      page.view !== "release") ||
     discovering ||
     planning ||
     queue ||
@@ -206,6 +214,7 @@ function App() {
         setConfig(stored);
         adopt(rows);
         setEntries(records);
+        setFailed(false);
         synced.current = changes;
       })
       .catch(() => {
@@ -224,7 +233,16 @@ function App() {
   const rank = useRank(prefs);
   const holds = useHoldsByProject(harness);
   // Needs you, Moving and Landed once for the header, Now and project pages (B58).
-  const nowData = useNowData({ projects, inbox, owner: ownerRows, now: tick, harness, holds });
+  const discussions = useDiscussionsWaiting(projects, changes);
+  const nowData = useNowData({
+    projects,
+    inbox,
+    owner: ownerRows,
+    now: tick,
+    harness,
+    holds,
+    discussions,
+  });
   const [health, setShown] = useHealth();
   // The clock moves with each catalog, view or harness change, so a new day shows up.
   const now = useMemo(() => new Date(), [projects, view, harness.now]);
@@ -356,6 +374,9 @@ function App() {
     else if (row.kind === "triage") {
       const p = projects?.find((item) => item.id === row.projectId);
       if (p) row.requirement ? openRequirement(p, row.requirement) : open(p);
+    } else if (row.message && row.projectId) {
+      const { discussion, id: message } = row.message;
+      nav.go({ kind: "project", id: row.projectId, view: "discussions", discussion, message });
     } else nav.go({ kind: "inbox", tab: "all", id: row.id });
   }
   // Ctrl+K opens the palette, / focuses the portfolio filter or else opens the palette, and
@@ -680,23 +701,39 @@ function App() {
           !failed && <p>Loading projects…</p>
         ) : page.kind === "project" ? (
           current ? (
-            <ProjectPage
-              key={page.id}
-              page={page}
-              nav={nav}
-              path={projectPath(current)}
-              needs={nowData.needs}
-              now={tick}
-              openNeed={openNeed}
-              agentWork={agentWork}
-              showAgentWork={showAgentWork}
-              agents={() => nav.go({ kind: "agents", projectId: current.id })}
-              promotion={entries?.find((e) => e.projectId === current.id)}
-              showPlanning={showPlanning}
-              project={current}
-              update={put}
-              edit={() => setEditing("current")}
-            />
+            <Changes.Provider value={changes}>
+              <ProjectPage
+                key={page.id}
+                page={page}
+                nav={nav}
+                path={projectPath(current)}
+                needs={nowData.needs}
+                now={tick}
+                openNeed={openNeed}
+                projects={projects}
+                sync={
+                  // Asked every four seconds, so half a minute without an answer is not chance.
+                  bridge
+                    ? {
+                        at: activity.at,
+                        stale:
+                          failed ||
+                          activity.error ||
+                          (!!activity.asked && tick - activity.asked > 30_000),
+                      }
+                    : undefined
+                }
+                agentWork={agentWork}
+                showAgentWork={showAgentWork}
+                agents={() => nav.go({ kind: "agents", projectId: current.id })}
+                promotion={entries?.find((e) => e.projectId === current.id)}
+                showPlanning={showPlanning}
+                project={current}
+                update={put}
+                edit={() => setEditing("current")}
+                access={activity.state}
+              />
+            </Changes.Provider>
           ) : (
             <section className="page" aria-label="Project not found">
               <Crumbs path={[home]} current="Project not found" back={nav.back} />
@@ -708,6 +745,9 @@ function App() {
             projects={projects}
             refresh={adopt}
             open={openProject}
+            openDiscussion={(id, discussion) =>
+              nav.go({ kind: "project", id, view: "discussions", discussion })
+            }
             agentWork={agentWork}
             showAgentWork={showAgentWork}
             crumbs={<Crumbs path={[home]} current="All work" back={nav.back} />}

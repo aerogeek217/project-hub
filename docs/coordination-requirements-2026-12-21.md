@@ -98,6 +98,16 @@ The owner's "Changes requested:" comment (ADR 0032) stays as it is and uses the 
 
 **As built** ([ADR 0049](adr/0049-retest-candidates.md)). Schema 22. `review` takes an optional `candidate`, and a review without one clears the record. In Review a missing candidate blocks the retest like a different one, and the refusal gives `delivered`. The flag is `recheck` in `list` and `inspect`, and it stays on a retest that is Done. Two limits on the agreed text. A prerequisite that is Done meets its dependents whatever the candidates, because accepted work is often tested from the merged result; the retest is flagged, not refused. Work accepted with no candidate flags nothing, because everything accepted before this version has none and cannot be reviewed again. At upgrade, a prerequisite in Review unlocks no retest until it is reviewed again with a candidate.
 
+## B75 · Single-field work actions
+
+Added on 21 December 2026 after B72 to B74 were installed. Astra asked on AI-14 at revision 368 for a one-write retest operation and a resources-only action, so a coordinator need not resend unrelated fields.
+
+1. `retest` moves one retest of one item to another candidate, with the current candidate as a precondition and a history entry that keeps the old and the new value.
+2. Only a check that has not started can be moved. A started or finished one keeps what its verdict tested, and a fresh check is a linked follow-up.
+3. `writes` sets what an item writes and nothing else.
+
+**As built** ([ADR 0050](adr/0050-single-field-work-actions.md)). Schema 25, moved from 23 as B60 and B62 merged first. Both are `work` actions for the owner and full access. A stale precondition answers `mismatch` and a started check `started`. `retest` also adds or removes a retest with `null`. Hub does not create the follow-up: the coordinator records it as a new retest issue. On Astra's review at revision 388, a check that ever left To do is not moved, also after it is shelved again. A live claim keeps what it protects: only the holder changes its list, and only by adding to it, while narrowing, clearing or releasing by `writes`, an edit or `unreserve` is `claimed` until the claim is released.
+
 ## Compatibility and rollback
 
 - Old clients keep working: every new field is optional and every new reply field is additive.

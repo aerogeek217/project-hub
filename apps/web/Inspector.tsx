@@ -21,11 +21,13 @@ import {
 } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
+import { ItemDiscussions } from "./Discussions";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
 import { StartLine } from "./Plans";
 import { Pulls } from "./Pulls";
 import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
+import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -37,6 +39,7 @@ export function Inspector({
   send,
   edit,
   sessions = [],
+  openDiscussion,
 }: {
   item: Item;
   items: Map<string, Item>;
@@ -46,6 +49,8 @@ export function Inspector({
   edit: () => void;
   /** Harness sessions linked to this item, read-only (ADR 0030). */
   sessions?: SessionView[];
+  /** Open a discussion the item is linked to or came from (PH-12). */
+  openDiscussion?: (id: string) => void;
 }) {
   const prefs = useContext(Config);
   const answers = useAnswerDesk();
@@ -71,6 +76,7 @@ export function Inspector({
   const { id, lease } = item;
   // An edit replaces every field. Stored-only values such as the hold stay out of it.
   const fields = fieldsOf(item);
+  const keys = useMemo(() => itemKeys(project), [project]);
   const live = lease && Date.parse(lease.until) > now;
   const blocked = blockedBy(item, items);
   // An agent's task says so, wherever it opens (B59).
@@ -174,6 +180,7 @@ export function Inspector({
           lift={() => void send({ type: "unhold", id })}
         />
       )}
+      <ItemSession project={project} item={item} now={now} keys={keys} />
       {servedBy(project, item).map((view) => (
         <p className="work-serves" key={view.record.id}>
           For{" "}
@@ -191,6 +198,7 @@ export function Inspector({
       <ItemRequests project={project} item={item} now={now} />
       <Pulls project={project} items={[id]} now={now} />
       {item.description && <Markdown text={item.description} />}
+      {openDiscussion && <ItemDiscussions project={project} item={id} open={openDiscussion} />}
       <div className="pair">
         <label>
           Move to stage
@@ -325,17 +333,16 @@ export function Inspector({
       {item.resources && (
         <p>
           Writes · {item.resources.length ? item.resources.join(", ") : "nothing"}
-          {reserved(item).length > 0 && (
-            <>
-              {" · reserved "}
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => send({ type: "unreserve", id })}
-              >
-                Release reservation
-              </button>
-            </>
+          {reserved(item).length > 0 && " · reserved "}
+          {/* A live claim keeps what it protects: release the claim first (B75). */}
+          {reserved(item).length > 0 && !live && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => send({ type: "unreserve", id })}
+            >
+              Release reservation
+            </button>
           )}
         </p>
       )}
