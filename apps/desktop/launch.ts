@@ -3,6 +3,7 @@ import { launchAction } from "../../packages/contracts/launches";
 import { Conflict } from "../../packages/core";
 import { InvalidLaunch, launches, prepare } from "../../packages/core/launches";
 import { sameDirectory } from "../../packages/core/locations";
+import { titled } from "../../packages/core/pulls";
 import { execute, resolveLaunch } from "../../packages/platform/launch";
 import type { openCatalog } from "../../packages/sqlite";
 
@@ -40,7 +41,7 @@ export async function manageLaunch(
     if (!directory || directory.path.length > 600) return { ok: false, reason: "unavailable" };
     const before = clock();
     const prompt = [
-      `Project · ${JSON.stringify(project.title.replace(/[\p{Cc}\p{Cf}]/gu, " "))} · revision ${rev}`,
+      `Project · ${titled(project.title)} · revision ${rev}`,
       `${item.name} · ${item.origin} · ${item.adapter} v1`,
       `Runtime · ${process.execPath}`,
       `Working directory · ${directory.path}`,

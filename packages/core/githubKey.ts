@@ -1,5 +1,5 @@
-import type { GithubKey, GithubStop } from "../contracts/pulls";
-import { problemWords } from "./pulls";
+import type { GithubKey, GithubStop, PullsResult } from "../contracts/pulls";
+import { problemWords, pullWords, quotable } from "./pulls";
 
 /**
  * Everything the owner reads about reading GitHub and the GitHub key, in one
@@ -35,13 +35,14 @@ export const keySteps = (account: string) => [
 /** What to know before making one. */
 export const keyNotes = [
   "For an organization, one of its owners may have to approve the key first.",
-  "The key ends after 90 days. Hub tells you a week before.",
+  "The key ends after 90 days. Hub says so a week before, if GitHub gives it the date.",
 ];
 
 /** What a native prompt says, and its button beside Cancel. */
 export type Prompt = { message: string; detail: string; yes: string };
 const paragraphs = (...lines: string[]) => lines.join("\n\n");
-const plain = (title: string) => title.replace(/[\p{Cc}\p{Cf}]/gu, " ");
+/** A project by its title, which an agent can write: it can't end the quotation or start a line. */
+const projectNamed = (title: string) => `“${quotable(title, 60)}”`;
 
 export function allowPrompt(repo: string, title: string, keyed: boolean): Prompt {
   const learns =
@@ -49,7 +50,7 @@ export function allowPrompt(repo: string, title: string, keyed: boolean): Prompt
   return {
     message: `Show pull requests from ${repo}?`,
     detail: paragraphs(
-      `When you open a check or an issue in “${plain(title)}”, or press Refresh, Hub will read this repository's pull requests and their checks from GitHub. It never changes anything there.`,
+      `When you open a check or an issue in ${projectNamed(title)}, or press Refresh, Hub will read this repository's pull requests and their checks from GitHub. It never changes anything there.`,
       keyed
         ? `This repository is private, so Hub sends your saved GitHub key for ${accountOf(repo)} each time. ${learns} Hub sends no files or project details.`
         : `${learns} Hub sends no key, file or project details.`,
@@ -61,7 +62,7 @@ export function allowPrompt(repo: string, title: string, keyed: boolean): Prompt
 export const linkPrompt = (repo: string, title: string): Prompt => ({
   message: `Link the private repository ${repo}?`,
   detail: paragraphs(
-    `Hub asks GitHub for this repository once, with your saved key for ${accountOf(repo)}, and links it to “${plain(title)}”.`,
+    `Hub asks GitHub for this repository once, with your saved key for ${accountOf(repo)}, and links it to ${projectNamed(title)}. Another repository linked to the project now is replaced, and Hub stops reading it.`,
     "Its name, main branch and numbers of stars and open issues are kept in the project's history, so they are also in backups, exports and what agents with full access can read.",
   ),
   yes: "Link",
@@ -69,7 +70,8 @@ export const linkPrompt = (repo: string, title: string): Prompt => ({
 export const savePrompt = (account: string): Prompt => ({
   message: `Save your GitHub key for ${account}?`,
   detail: paragraphs(
-    "Hub takes the key you copied, clears the clipboard, and locks the key away for your user account on this computer. It never shows it again. Clipboard history or sync may still keep a copy.",
+    `Hub reads pull requests and their checks from your private repositories under ${account} with it, and sends it only to GitHub.`,
+    "Hub takes the key you copied, locks it away for your user account on this computer and then clears the clipboard. It never shows it again. Clipboard history or sync may still keep a copy.",
     "Hub can't tell whether a key can also change things on GitHub, so save only one that is set to read.",
     "Nothing is sent now. A key saved for this account before is replaced.",
   ),
@@ -78,18 +80,17 @@ export const savePrompt = (account: string): Prompt => ({
 export const removePrompt = (account: string): Prompt => ({
   message: `Remove your GitHub key for ${account}?`,
   detail: paragraphs(
-    "Hub deletes the key, stops reading the private repositories it was for, and deletes what it read from them.",
+    "Hub deletes the key, stops reading the private repositories it was for, and deletes the pull requests it read from them.",
     "The key still works until you delete it on GitHub too.",
   ),
   yes: "Remove key",
 });
 
+const dayOf = (at: number) => new Intl.DateTimeFormat("en-GB", { dateStyle: "long" }).format(at);
+const timeOf = (at: number) => new Intl.DateTimeFormat("en-GB", { timeStyle: "short" }).format(at);
 /** One line about a key. */
 export function keyWords({ account, state, endsAt }: GithubKey) {
-  const day =
-    endsAt === undefined
-      ? "soon"
-      : `on ${new Intl.DateTimeFormat("en-GB", { dateStyle: "long" }).format(endsAt)}`;
+  const day = endsAt === undefined ? "soon" : `on ${dayOf(endsAt)}`;
   const again = "Make a new one and save it.";
   switch (state) {
     case "missing":
@@ -104,6 +105,9 @@ export function keyWords({ account, state, endsAt }: GithubKey) {
       return `GitHub refused your key for ${account}. It may have ended or been deleted. ${again}`;
   }
 }
+/** Said after removing a key whose file can't be deleted just now. */
+export const keyClearing =
+  "Hub no longer uses the key. It couldn't delete its file yet, and will finish clearing up.";
 /** Why nothing came of saving a key or linking a repository. */
 export const stopWords: Record<GithubStop, string> = {
   ...problemWords,
@@ -111,5 +115,82 @@ export const stopWords: Record<GithubStop, string> = {
   changed: "The project changed meanwhile. Try again.",
   missing: "Save a GitHub key for this account first.",
   nokey: "There is no GitHub key on the clipboard. Copy the key and try again.",
+  older:
+    "The key you copied is of an older kind that can change things on GitHub, so Hub didn't take it. It is still on the clipboard. Make a new one.",
   unsealed: "This computer can't lock a key away safely, so Hub won't save one.",
+  unsaved: "Hub couldn't save the key, which is still on the clipboard. Try again.",
+  uncleared:
+    "The key is saved, but Hub couldn't clear the clipboard. Copy something else, so the key isn't left there.",
 };
+
+/**
+ * A key in the list of keys, in a few words: its account stands beside them. Only
+ * one with a file is in that list, so a missing one is there and can't be read.
+ */
+export function keyState({ state, endsAt }: GithubKey) {
+  if (state === "missing") return "Can't be read";
+  if (state === "ended") return "Has ended";
+  if (state === "refused") return "Refused by GitHub";
+  return endsAt === undefined ? "Saved" : `Saved, ends ${dayOf(endsAt)}`;
+}
+/** Where setting up a private repository goes on after something stopped it. */
+export function setupStep(stopped: GithubStop): "key" | "link" | "public" | "none" {
+  if (stopped === "unsealed") return "none";
+  if (stopped === "public") return "public";
+  const key = ["missing", "nokey", "older", "unsaved", "classic", "refused", "locked"];
+  return key.includes(stopped) ? "key" : "link";
+}
+/** The same line while setting up, with what to do when it isn't on screen already. */
+export function setupWords(stopped: GithubStop) {
+  const said = stopWords[stopped];
+  if (stopped === "limited") return `${said} Try again in an hour.`;
+  if (stopped === "blocked") return `${said} Try again in a few minutes.`;
+  if (stopped === "denied") return `${said} Check its name.`;
+  if (stopped === "unsealed") return `${said} Public repositories work without one.`;
+  return ["offline", "slow", "unreadable"].includes(stopped) ? `${said} Try again.` : said;
+}
+
+/** The way on from a notice: allow reading, link a repository, see to the key, or set it up as private. */
+export type PullsNext = "allow" | "link" | "key" | "private";
+/** The project's key is one GitHub can't be asked with. */
+const useless = ({ key }: PullsResult) =>
+  !!key && ["missing", "ended", "refused"].includes(key.state);
+/**
+ * The one line above the pull requests of some work, with the way on when there
+ * is one, so a key or a failure is said once and not on every row. Undefined when
+ * all is well, and for a project the owner has not set up unless an agent linked
+ * a pull request.
+ */
+export function pullsNotice(r: PullsResult): { text?: string; next?: PullsNext } | undefined {
+  const { access, key, linked, problem, stopped } = r;
+  if (access === "unlinked") return linked ? { next: "link" } : undefined;
+  if (access === "off") {
+    if (stopped === "public")
+      return {
+        text: "This repository is public now, so Hub can read it without a key.",
+        next: "allow",
+      };
+    if (!linked) return undefined;
+    return key && useless(r) ? { text: keyWords(key), next: "key" } : { next: "allow" };
+  }
+  if (key && useless(r)) return { text: keyWords(key), next: "key" };
+  if (problem) {
+    const { reason, until } = problem;
+    const text = problemWords[reason];
+    if (until !== undefined) return { text: `${text} Try again after ${timeOf(until)}.` };
+    if (reason === "denied" && !key) return { text, next: "private" };
+    return ["refused", "reach", "classic", "locked"].includes(reason)
+      ? { text, next: "key" }
+      : { text };
+  }
+  return key?.state === "soon" ? { text: keyWords(key), next: "key" } : undefined;
+}
+/** The last read fell short, so what shows may be old. */
+export const fellShort = (r: PullsResult) => !!r.problem || !!r.stopped || useless(r);
+/** Said on a check with no pull request to show. Never "none" while Hub has not been able to look. */
+export function noPulls(r: PullsResult) {
+  if (r.access !== "on" || r.rows.length) return undefined;
+  if (r.elsewhere) return pullWords.elsewhere;
+  if (fellShort(r)) return undefined;
+  return r.at === undefined ? pullWords.unread : pullWords.none;
+}

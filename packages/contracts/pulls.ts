@@ -57,6 +57,8 @@ export const pullLimits = {
   /** The shortest and longest wait after GitHub says its limit is reached. */
   minWaitMs: 60_000,
   maxWaitMs: 60 * 60_000,
+  /** The wait after GitHub turns an account's sign-ins away. It doesn't say how long it does. */
+  blockedMs: 5 * 60_000,
 } as const;
 export type PullLimits = { [K in keyof typeof pullLimits]: number };
 
@@ -140,9 +142,10 @@ export type SavedPull = z.infer<typeof savedPull>;
 /**
  * Why a read fell short: no answer; GitHub does not show the repository; its
  * hourly limit is reached; no answer in time; or an answer too large or not as
- * documented. With a key: GitHub refused it; it does not reach the repository or
- * one of its parts; it is of the kind that can write; it can't be unsealed; or
- * the repository is public now and needs none.
+ * documented. With a key: GitHub refused it; GitHub turns the account's sign-ins
+ * away for a while; it does not reach the repository or one of its parts; it is
+ * of the kind that can write; it can't be unsealed; or the repository is public
+ * now and needs none.
  */
 export const pullReason = z.enum([
   "offline",
@@ -151,6 +154,7 @@ export const pullReason = z.enum([
   "slow",
   "unreadable",
   "refused",
+  "blocked",
   "reach",
   "classic",
   "locked",
@@ -160,7 +164,7 @@ export type PullReason = z.infer<typeof pullReason>;
 export const pullProblem = z.strictObject({
   reason: pullReason,
   at: time,
-  /** When GitHub may be asked again, for `limited`. */
+  /** When GitHub may be asked again, for `limited` and `blocked`. */
   until: time.optional(),
 });
 export type PullProblem = z.infer<typeof pullProblem>;
@@ -180,12 +184,14 @@ export const savedPulls = z.strictObject({
 export type SavedPulls = z.infer<typeof savedPulls>;
 /**
  * One project's permission, with what was last read. It is for one repository,
- * linked once: `link` is the project revision that linked it, so unlinking ends
- * it for good, even when the same repository is linked again.
+ * linked once: `link` is the project revision that linked it and `linkedAt` the
+ * time, so unlinking ends it for good, even when the same repository is linked
+ * again or an older catalog is restored.
  */
 export const pullsPermission = z.strictObject({
   repo: repoName,
   link: z.int().positive(),
+  linkedAt: time,
   allowedAt: time,
   /** The yes was to read a private repository with its account's saved key. Without this, without one. */
   key: z.literal(true).optional(),
@@ -229,15 +235,19 @@ export type GithubKey = z.infer<typeof githubKey>;
 /**
  * Why nothing came of saving a key or linking a private repository: the owner
  * said no; the project changed meanwhile; no key is saved for the account; the
- * clipboard holds no GitHub key; this computer can't seal one; or a reason of
- * the read itself.
+ * clipboard holds no GitHub key, or one of the older kind; this computer can't
+ * seal one; it could not be saved; or a reason of the read itself. `uncleared`
+ * is the exception: the key is saved, and is still on the clipboard too.
  */
 export const githubStop = z.enum([
   "cancelled",
   "changed",
   "missing",
   "nokey",
+  "older",
   "unsealed",
+  "unsaved",
+  "uncleared",
   ...pullReason.options,
 ]);
 export type GithubStop = z.infer<typeof githubStop>;
@@ -252,14 +262,20 @@ export type GithubKeysRequest = z.input<typeof githubKeysRequest>;
 export const githubKeysResult = z.strictObject({
   /** This computer can seal a key. Without that none is saved. */
   secure: z.boolean(),
+  /** Those with a file here. One that can't be read is `missing`, and can be removed. */
   keys: githubKey.array(),
+  /** Something removed is still on disk, because its file is in use. Hub no longer uses it. */
+  clearing: z.literal(true).optional(),
   stopped: githubStop.optional(),
 });
 export type GithubKeysResult = z.infer<typeof githubKeysResult>;
 
 export const pullsRequest = z.discriminatedUnion("type", [
-  /** What was last read. Sends nothing. */
-  z.strictObject({ type: z.literal("status"), projectId, itemIds }),
+  /**
+   * What was last read. Sends nothing. Without items it says only how the project
+   * stands: whether a repository is linked, private and allowed.
+   */
+  z.strictObject({ type: z.literal("status"), projectId, itemIds: itemIds.optional() }),
   /** Read what is not fresh, once the owner has allowed it. `refresh` reads it all again. */
   z.strictObject({
     type: z.literal("check"),
@@ -315,6 +331,8 @@ export const pullsResult = z
     /** When the list was last read. */
     at: time.optional(),
     problem: pullProblem.optional(),
+    /** Turned off, but what was read is still on disk, because its file is in use. */
+    clearing: z.literal(true).optional(),
     /** Why `link` linked nothing. */
     stopped: githubStop.optional(),
   })

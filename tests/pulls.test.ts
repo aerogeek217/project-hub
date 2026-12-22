@@ -681,7 +681,9 @@ test("a read asks for the list, then a linked one it leaves out, then their chec
   expect(
     pullsFile.parse({
       version: 1,
-      projects: { [state.p.id]: { repo, link: 2, allowedAt: noon, saved: got.saved } },
+      projects: {
+        [state.p.id]: { repo, link: 2, linkedAt: noon, allowedAt: noon, saved: got.saved },
+      },
     }),
   ).toBeTruthy();
 });

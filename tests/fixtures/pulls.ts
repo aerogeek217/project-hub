@@ -78,7 +78,7 @@ export const link = (number: number, name = repo) => `https://github.com/${name}
  */
 export function pocket(profile: string, now: () => number = () => noon) {
   const turn = (text: string) => [...text].reverse().join("");
-  const held = { text: "", cleared: 0, sealing: true, opening: true, sealed: 0 };
+  const held = { text: "", cleared: 0, clears: true, sealing: true, opening: true, sealed: 0 };
   const keys = githubKeys({
     profile,
     now,
@@ -96,6 +96,7 @@ export function pocket(profile: string, now: () => number = () => noon) {
     clipboard: {
       read: async () => held.text,
       clear: async () => {
+        if (!held.clears) throw Error(`Can't clear ${held.text}`);
         held.text = "";
         held.cleared++;
       },

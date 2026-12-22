@@ -13,12 +13,18 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { contextFolder } from "../apps/desktop/context";
+import { discoverySession } from "../apps/desktop/discovery";
 import { githubKeys, type KeyVault } from "../apps/desktop/githubKeys";
+import { manageLaunch } from "../apps/desktop/launch";
+import { manageLocation } from "../apps/desktop/locations";
 import { type Confirm, pauseMs, pullsFileName, pullsSource } from "../apps/desktop/pulls";
 import {
+  type GithubKey,
   githubKeysRequest,
   githubKeysResult,
+  githubStop,
   type PullChecks,
+  type PullReason,
   pullChecks,
   pullLimits,
   pullsRequest,
@@ -27,17 +33,25 @@ import {
 } from "../packages/contracts/pulls";
 import type { WorkInput } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
+import { recordRemote } from "../packages/core/discovery";
 import {
   accountOf,
   allowPrompt,
+  fellShort,
   keyAddress,
+  keyClearing,
   keyNotes,
+  keyState,
   keySteps,
   keyWords,
   linkPrompt,
+  noPulls,
   type Prompt,
+  pullsNotice,
   removePrompt,
   savePrompt,
+  setupStep,
+  setupWords,
   stopWords,
 } from "../packages/core/githubKey";
 import { list } from "../packages/core/index";
@@ -69,9 +83,40 @@ beforeEach(() => {
     throw Error("A test reached for the network");
   });
 });
+/** Files another program holds, as an antivirus or a sync can on Windows: neither replaced nor deleted. */
+const stuck = vi.hoisted(() => new Set<string>());
+/** Files that can't even be read just now. */
+const blind = vi.hoisted(() => new Set<string>());
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  const free = (path: unknown) => {
+    if (stuck.has(String(path))) throw Object.assign(Error("EBUSY: in use"), { code: "EBUSY" });
+  };
+  return {
+    ...real,
+    readFileSync: (path: string, options: "utf8") => {
+      if (blind.has(String(path))) throw Object.assign(Error("EBUSY: in use"), { code: "EBUSY" });
+      return real.readFileSync(path, options);
+    },
+    renameSync: (from: string, to: string) => {
+      free(to);
+      real.renameSync(from, to);
+    },
+    rmSync: (path: string, options?: object) => {
+      free(path);
+      real.rmSync(path, options);
+    },
+    writeFileSync: (path: string, text: string, options?: object) => {
+      free(path);
+      real.writeFileSync(path, text, options);
+    },
+  };
+});
 const folders: string[] = [];
 const closers: (() => void)[] = [];
 afterEach(() => {
+  stuck.clear();
+  blind.clear();
   for (const close of closers.splice(0)) close();
   for (const f of folders.splice(0)) rmSync(f, { recursive: true, force: true });
 });
@@ -251,7 +296,7 @@ test("half of what a key can read never says passed, and never says Checks passe
       expect(/ passed \(2\)$/.test(checkLine(checks))).toBe(a === "success" && b === "success");
       if (a !== "success" && b !== "success") expect(checkVerdict(checks)).not.toBe("passed");
     }
-  expect(pullWords.others).toBe("Checks from other apps aren't shown for a private repository.");
+  expect(pullWords.others).toBe("Checks from other apps aren't shown.");
 });
 
 /* Reading with a key. The fake fails a test on any request without exactly this key. */
@@ -442,6 +487,11 @@ test("the end of a key is read in each form GitHub might send, and nonsense is i
     ["2027-03-22 09:00:00 UTC", at],
     ["2027-03-22 11:00:00 +0200", at],
     ["2027-03-22 04:00:00 -0500", at],
+    // As ISO writes it.
+    ["2027-03-22T09:00:00Z", at],
+    ["2027-03-22T09:00:00.000Z", at],
+    ["2027-03-22T11:00:00+02:00", at],
+    ["2027-03-22T09:00:00", undefined],
     ["soon", undefined],
     ["2027-99-99 09:00:00 UTC", undefined],
     ["", undefined],
@@ -518,6 +568,7 @@ async function desk() {
     profile,
     keys,
     project: store.get,
+    projects: () => list(store).projects,
     record: store.recordRemote,
     request: (input, init) => at.request(input, init),
     now: () => clock.now,
@@ -616,10 +667,10 @@ test("only a fine-grained key is taken, and anything else stays on the clipboard
   const { saveKey, held, profile } = await desk();
   const files = readdirSync(profile);
   for (const [text, stopped] of [
-    [`ghp_${"A".repeat(36)}`, "classic"],
-    [`gho_${"A".repeat(36)}`, "classic"],
-    [`ghs_${"A".repeat(36)}`, "classic"],
-    ["a".repeat(40), "classic"],
+    [`ghp_${"A".repeat(36)}`, "older"],
+    [`gho_${"A".repeat(36)}`, "older"],
+    [`ghs_${"A".repeat(36)}`, "older"],
+    ["a".repeat(40), "older"],
     ["", "nokey"],
     ["just some words", "nokey"],
     ["github_pat_short", "nokey"],
@@ -657,7 +708,7 @@ test("where the computer can't seal, nothing is asked, taken or written", async 
   for (const vault of [plain, lossy, broken, empty]) {
     const clipboard = { read: async () => secret, clear: async () => {} };
     const keys = githubKeys({ profile, vault: () => vault, clipboard });
-    expect(await keys.take("demo", () => {})).toBe("unsealed");
+    expect(await keys.take("demo", () => {})).toBe("unsaved");
   }
   expect(readdirSync(profile)).toEqual(files);
 });
@@ -675,8 +726,10 @@ test("a damaged, foreign or oversized key file is no key", async () => {
     `${JSON.stringify(good)}${" ".repeat(32768)}`,
   ]) {
     writeFileSync(keyFile, text);
-    expect(keys.state("demo"), text.slice(0, 80)).toEqual({ account: "demo", state: "missing" });
-    expect(await keyAsk({ type: "list" })).toMatchObject({ keys: [] });
+    const none = { account: "demo", state: "missing" };
+    expect(keys.held("demo")).toBeUndefined();
+    expect(keys.state("demo"), text.slice(0, 80)).toEqual(none);
+    expect(await keyAsk({ type: "list" })).toMatchObject({ keys: [none] });
   }
   writeFileSync(keyFile, JSON.stringify(good));
   expect(keys.state("demo")).toMatchObject({ state: "saved" });
@@ -1072,7 +1125,7 @@ test("removing or replacing a key cuts off a request that carries it", async () 
   expect(await linking).toMatchObject({ stopped: "changed" });
 });
 
-test("a redirect is never followed, so the key stays with GitHub", async () => {
+test("every request with the key tells fetch to refuse redirects", async () => {
   const d = await allowed();
   const seen: RequestInit[] = [];
   const real = d.at.request;
@@ -1109,10 +1162,14 @@ test("the key is in nothing Hub shows, stores, logs, throws or hands to an agent
     { status: 403, body: { message: `No: ${secret}` } },
     { status: 500, body: secret },
   ] as const) {
-    if (trouble) d.github.trouble.set("", trouble);
-    d.pass(day);
-    await hear(d.check(true));
-    await hear(d.linkTo(d.projectId));
+    // Each time the key really goes out and the trouble really comes back, for a read and for a link.
+    for (const send of [() => d.check(true), () => d.linkTo(d.projectId)]) {
+      if (trouble) d.github.trouble.set("", trouble);
+      d.pass(day);
+      d.calls();
+      await hear(send());
+      expect(d.calls().length, JSON.stringify(trouble)).toBeGreaterThan(0);
+    }
     await hear(d.status());
     await hear(d.keyAsk({ type: "list" }));
     d.github.trouble.clear();
@@ -1122,7 +1179,9 @@ test("the key is in nothing Hub shows, stores, logs, throws or hands to an agent
   };
   d.pass(day);
   await hear(d.check(true));
+  expect(heard.at(-1)).toMatchObject({ problem: { reason: "offline" } });
   await hear(d.linkTo(d.projectId));
+  expect(heard.at(-1)).toMatchObject({ stopped: "offline" });
   d.at.request = real;
   // GitHub's own text can hold it too, whole or cut short.
   for (const title of [`PS-1 ${secret}`, `PS-1 ${"x".repeat(150)}${secret}`]) {
@@ -1291,4 +1350,629 @@ test("the owner's words are short, plain and hold no key", () => {
     expect(prompt.detail.length).toBeLessThan(700);
     expect(`${prompt.message}${prompt.detail}`).not.toMatch(/[\p{Cf}]/u);
   }
+});
+
+test("each way setting up can stop has its line and its next step", () => {
+  const steps = Object.fromEntries(githubStop.options.map((one) => [one, setupStep(one)]));
+  expect(steps).toEqual({
+    cancelled: "link",
+    changed: "link",
+    missing: "key",
+    nokey: "key",
+    older: "key",
+    unsealed: "none",
+    unsaved: "key",
+    uncleared: "link",
+    offline: "link",
+    denied: "link",
+    limited: "link",
+    slow: "link",
+    unreadable: "link",
+    refused: "key",
+    blocked: "link",
+    reach: "link",
+    classic: "key",
+    locked: "key",
+    public: "public",
+  });
+  for (const one of githubStop.options) expect(setupWords(one)).toMatch(/\.$/);
+  expect(setupWords("offline")).toBe("Couldn't reach GitHub. Try again.");
+  // A saved key in the list says its state in a few words, with its date when Hub knows it.
+  const endsAt = Date.UTC(2027, 2, 21, 12);
+  const say = (state: GithubKey["state"], more = {}) =>
+    keyState({ account: "demo", state, ...more });
+  expect(say("saved")).toBe("Saved");
+  expect(say("saved", { endsAt })).toBe("Saved, ends 21 March 2027");
+  expect(say("soon", { endsAt })).toBe("Saved, ends 21 March 2027");
+  expect(say("ended", { endsAt })).toBe("Has ended");
+  expect(say("refused")).toBe("Refused by GitHub");
+  expect(say("missing")).toBe("Can't be read");
+});
+
+test("the owner reads one notice at a time, with the way on", () => {
+  const at = { access: "on", repo, rows: [], more: 0 } as const;
+  const mine = (state: GithubKey["state"]) => ({ key: { account: "demo", state } });
+  const problem = (reason: PullReason) => ({ problem: { reason, at: noon } });
+  const notice = (more: object) => pullsNotice(pullsResult.parse({ ...at, ...more }));
+  // Not set up: said only where an agent linked a pull request.
+  expect(notice({ access: "off" })).toBeUndefined();
+  expect(notice({ access: "off", linked: true })).toEqual({ next: "allow" });
+  expect(notice({ access: "off", linked: true, ...mine("saved") })).toEqual({ next: "allow" });
+  expect(notice({ access: "off", linked: true, ...mine("missing") })).toEqual({
+    text: "No GitHub key is saved for demo.",
+    next: "key",
+  });
+  expect(notice({ access: "off", stopped: "public" })).toEqual({
+    text: "This repository is public now, so Hub can read it without a key.",
+    next: "allow",
+  });
+  expect(pullsNotice({ access: "unlinked", rows: [], more: 0 })).toBeUndefined();
+  expect(pullsNotice({ access: "unlinked", rows: [], more: 0, linked: true })).toEqual({
+    next: "link",
+  });
+  // Set up and well: nothing to say.
+  expect(notice({})).toBeUndefined();
+  expect(notice(mine("saved"))).toBeUndefined();
+  // The key's own line stands for the problem it caused, and one near its end waits its turn.
+  expect(notice({ ...mine("refused"), ...problem("refused") })).toEqual({
+    text: keyWords({ account: "demo", state: "refused" }),
+    next: "key",
+  });
+  expect(notice({ ...mine("soon"), ...problem("offline") })).toEqual({
+    text: "Couldn't reach GitHub.",
+  });
+  expect(notice(mine("soon"))).toMatchObject({ next: "key" });
+  expect(notice({ ...mine("saved"), ...problem("reach") })).toMatchObject({ next: "key" });
+  expect(notice({ ...mine("saved"), ...problem("locked") })).toMatchObject({ next: "key" });
+  // Without a key, a repository GitHub won't show may be a private one.
+  expect(notice(problem("denied"))).toMatchObject({ next: "private" });
+  expect(notice({ ...mine("saved"), ...problem("denied") })).toEqual({
+    text: problemWords.denied,
+  });
+  expect(notice(problem("limited"))).toEqual({ text: problemWords.limited });
+  const until = new Date(2026, 11, 22, 14, 20).getTime();
+  expect(notice({ problem: { reason: "limited", at: noon, until } })).toEqual({
+    text: "GitHub's hourly limit is reached. Try again after 14:20.",
+  });
+});
+
+test("a check never says it has no pull request while Hub couldn't look", () => {
+  const at = { access: "on", repo, rows: [], more: 0, at: noon } as const;
+  const say = (more: object) => noPulls(pullsResult.parse({ ...at, ...more }));
+  expect(say({})).toBe("No pull request linked.");
+  expect(say({ elsewhere: true })).toBe("Links to another repository, not checked");
+  expect(say({ rows: [{ number: 41 }] })).toBeUndefined();
+  expect(say({ at: undefined })).toBe("Not read yet");
+  expect(say({ access: "off" })).toBeUndefined();
+  expect(say({ problem: { reason: "offline", at: noon } })).toBeUndefined();
+  expect(say({ key: { account: "demo", state: "ended" } })).toBeUndefined();
+  expect(say({ key: { account: "demo", state: "soon" } })).toBe("No pull request linked.");
+  // Refresh says it updated nothing after a failure, but not for a key that only ends soon.
+  const short = (more: object) => fellShort(pullsResult.parse({ ...at, ...more }));
+  expect(short({})).toBe(false);
+  expect(short({ key: { account: "demo", state: "soon" } })).toBe(false);
+  expect(short({ key: { account: "demo", state: "refused" } })).toBe(true);
+  expect(short({ problem: { reason: "slow", at: noon } })).toBe(true);
+});
+
+test("a project's standing can be asked without an item", async () => {
+  const { ask, projectId, calls } = await allowed();
+  expect(await ask({ type: "status", projectId })).toEqual({
+    access: "on",
+    repo,
+    key: { account: "demo", state: "saved" },
+    rows: [],
+    more: 0,
+  });
+  await expect(ask({ type: "status", projectId, itemIds: [] })).rejects.toThrow("Invalid request");
+  await expect(ask({ type: "check", projectId })).rejects.toThrow("Invalid request");
+  expect(calls()).toEqual([]);
+});
+
+/* What the review of steps 3 and 6 found */
+
+test("turned off is off, even while the file can be neither replaced nor deleted", async () => {
+  const d = await allowed();
+  await d.check();
+  const file = join(d.profile, pullsFileName);
+  d.pass(hour);
+  d.calls();
+  stuck.add(file);
+  // Turned off during a read, which ends before its next request.
+  const real = d.at.request;
+  d.at.request = async (input, init) => {
+    const response = await real(input, init);
+    d.at.request = real;
+    expect(await d.forget()).toMatchObject({ access: "off", rows: [], clearing: true });
+    return response;
+  };
+  expect(await d.check()).toMatchObject({ access: "off", rows: [], clearing: true });
+  expect(d.calls()).toEqual([listed]);
+  expect(readFileSync(file, "utf8")).toContain("allowedAt");
+  expect(await d.check(true)).toMatchObject({ access: "off", rows: [], clearing: true });
+  d.source.tidy();
+  // A new yes that can't be kept is none either.
+  await expect(d.ask({ type: "allow", projectId: d.projectId }, yes)).rejects.toThrow();
+  expect(await d.check(true)).toMatchObject({ access: "off", clearing: true });
+  expect(d.calls()).toEqual([]);
+  // Let go of, the next use finishes it, whatever that is.
+  stuck.clear();
+  const after = await d.status();
+  expect(after).toMatchObject({ access: "off" });
+  expect(after).not.toHaveProperty("clearing");
+  expect(readFileSync(file, "utf8")).not.toMatch(/allowedAt|saved/);
+  expect(pullWords.clearing).toMatch(/^It's off now\..*will finish clearing up/);
+  // With nothing on there is nothing to clear up.
+  stuck.add(file);
+  expect(await d.forget()).not.toHaveProperty("clearing");
+  stuck.clear();
+  // Closing the window tries once more, so nothing is left for the next start to find.
+  await d.ask({ type: "allow", projectId: d.projectId }, yes);
+  stuck.add(file);
+  await d.forget();
+  stuck.clear();
+  d.source.stop();
+  expect(readFileSync(file, "utf8")).not.toContain("allowedAt");
+});
+
+test("turned off while the file can't even be read is off all the same, and only that", async () => {
+  const d = await allowed();
+  await d.check();
+  const other = d.project("PT");
+  await d.linkTo(other.projectId);
+  await d.ask({ type: "allow", projectId: other.projectId }, yes);
+  const file = join(d.profile, pullsFileName);
+  // Nothing but turning off changes a file whose content Hub can't see.
+  blind.add(file);
+  d.source.tidy();
+  await d.saveKey();
+  expect(await d.status()).toMatchObject({ access: "off" });
+  await expect(d.ask({ type: "allow", projectId: d.projectId }, yes)).rejects.toThrow();
+  blind.clear();
+  expect(await d.ask({ type: "status", ...other })).toMatchObject({ access: "on" });
+  blind.add(file);
+  stuck.add(file);
+  expect(await d.forget()).toMatchObject({ access: "off", clearing: true });
+  blind.clear();
+  expect(await d.check(true)).toMatchObject({ access: "off", clearing: true });
+  const theirs = await d.ask({ type: "status", ...other });
+  expect(theirs).toMatchObject({ access: "on" });
+  expect(theirs).not.toHaveProperty("clearing");
+  stuck.clear();
+  expect(await d.check(true)).toMatchObject({ access: "off" });
+  expect(await d.ask({ type: "status", ...other })).toMatchObject({ access: "on" });
+  // One that reads again, but not in full, allows nothing and goes.
+  stuck.add(file);
+  await d.ask({ type: "forget", projectId: other.projectId });
+  stuck.clear();
+  writeFileSync(file, "{");
+  expect(await d.status()).not.toHaveProperty("clearing");
+  expect(existsSync(file)).toBe(false);
+});
+
+test("a removed key is never sent again, even while no file can be changed", async () => {
+  const d = await allowed();
+  await d.check();
+  d.pass(hour);
+  d.calls();
+  const file = join(d.profile, pullsFileName);
+  for (const path of [file, d.keyFile, `${d.keyFile}.tmp`]) stuck.add(path);
+  const remove = () => d.keyAsk({ type: "remove", account: "demo" }, yes);
+  expect(await remove()).toEqual({ secure: true, keys: [], clearing: true });
+  expect(existsSync(d.keyFile)).toBe(true);
+  expect(await d.check(true)).toMatchObject({ access: "off", key: { state: "missing" } });
+  expect(await d.linkTo(d.projectId)).toMatchObject({ stopped: "missing" });
+  expect(await d.ask({ type: "allow", projectId: d.projectId }, yes)).toMatchObject({
+    stopped: "missing",
+  });
+  expect(d.calls()).toEqual([]);
+  stuck.clear();
+  expect(await d.keyAsk({ type: "list" })).toEqual({ secure: true, keys: [] });
+  expect(existsSync(d.keyFile)).toBe(false);
+  expect(keyClearing).toMatch(/^Hub no longer uses the key\..*will finish clearing up/);
+  // The permission ends first, so a key that can't be deleted has nothing left to read.
+  const e = await allowed();
+  stuck.add(e.keyFile);
+  await e.keyAsk({ type: "remove", account: "demo" }, yes);
+  expect(readFileSync(join(e.profile, pullsFileName), "utf8")).not.toContain("allowedAt");
+  // One saved after it is not taken for the removed one, even where that could not be read.
+  stuck.clear();
+  await e.saveKey();
+  writeFileSync(e.keyFile, "{");
+  stuck.add(e.keyFile);
+  await e.keyAsk({ type: "remove", account: "demo" }, yes);
+  stuck.clear();
+  await e.saveKey();
+  expect(e.keys.state("demo")).toMatchObject({ state: "saved" });
+});
+
+test("a skipped run, or one of another branch, never hides a failure", () => {
+  const ci = (id: number, conclusion: string | null, more: object = {}) =>
+    workflowRun(id, conclusion, { workflow_id: 7, name: "CI", ...more });
+  const said = (...runs: Runs) => {
+    const lines = [actions(runs), actions([...runs].reverse())].map(checkLine);
+    expect(lines[0]).toBe(lines[1]);
+    return lines[0];
+  };
+  const failed = "Actions failed (1): “CI”";
+  // A later run that skipped everything, as a label or a draft can start.
+  expect(said(ci(1, "failure"), ci(2, "skipped"), workflowRun(9))).toBe(failed);
+  expect(said(ci(1, null), ci(2, "skipped"), workflowRun(9))).toBe("Actions still running");
+  expect(said(ci(1, "success"), ci(2, "skipped"))).toBe("Actions passed (1)");
+  expect(said(ci(1, "skipped"), ci(2, "skipped"))).toBe("Nothing passed, 1 skipped");
+  expect(said(ci(1, "skipped"), ci(2, "failure"), ci(3, "success"), ci(4, "skipped"))).toBe(
+    "Actions passed (1)",
+  );
+  // Two branches at the same commit.
+  const on = (head_branch: string | null) => ({ event: "push", head_branch });
+  expect(said(ci(1, "failure", on("main")), ci(2, "success", on("next")))).toBe(failed);
+  expect(said(ci(1, "failure", on("main")), ci(2, "success", on("main")))).toBe(
+    "Actions passed (1)",
+  );
+  expect(said(ci(1, "failure", on(null)), ci(2, "success", on("main")))).toBe(failed);
+  // Started by hand or by another program, each can be for something else.
+  for (const event of ["workflow_dispatch", "repository_dispatch"]) {
+    const each = { event, head_branch: "main" };
+    expect(said(ci(1, "failure", each), ci(2, "success", each)), event).toBe(failed);
+  }
+});
+
+test("a title can't pass for Hub's words in a native prompt", () => {
+  const forged =
+    "Site” from GitHub. This key is not used.\u2029\u2028\r\nNothing is sent to GitHub. " +
+    "\"«»‘’„‟‹›「」＂❝❞″'' x";
+  for (const { detail } of [
+    allowPrompt(repo, forged, true),
+    allowPrompt(repo, forged, false),
+    linkPrompt(repo, forged),
+  ]) {
+    const named = /“([^”]*)”/u.exec(detail)?.[1] ?? "";
+    expect(named.length).toBeLessThanOrEqual(60);
+    expect(detail.match(/[“”]/gu)).toHaveLength(2);
+    expect(named).toMatch(/^Site' from GitHub\. This key/);
+    expect(detail).not.toMatch(/[\u2028\u2029\r"«»‘‚„‟‹›「」＂❝❞″]|''/u);
+    // Nothing of the title starts a paragraph.
+    expect(detail.split("\n\n").some((line) => line.startsWith("Nothing is sent to"))).toBe(false);
+  }
+  const { detail } = linkPrompt(repo, "A”\"«»‘’„‟‹›「」＂❝❞″''` b");
+  expect(detail).toContain("“A' b”");
+  expect(linkPrompt(repo, "\u200b\u202e").detail).toContain("“No name”");
+});
+
+test("nor in the prompts for linking on GitHub, for a folder and for a launch", async () => {
+  const { store, project: add } = await desk();
+  const { projectId } = add("PS");
+  const change = (title: string) =>
+    store.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: store.get(projectId)?.revision ?? 0,
+      id: projectId,
+      fields: { title },
+    } as never);
+  change('Site”\u2029"Allowed". “x');
+  const folder = temp();
+  writeFileSync(join(folder, "README.md"), "Synthetic");
+  const heard: string[] = [];
+  let answer = false;
+  const confirm = async (...said: string[]) => {
+    heard.push(said.join("\n"));
+    return answer;
+  };
+  const at = () => ({ projectId, expectedRevision: store.get(projectId)?.revision ?? 0 });
+  const choose = async () => folder;
+  const github = discoverySession(store, undefined, async () => {
+    throw Error("Nothing is sent");
+  });
+  const remote = { projectId, revision: at().expectedRevision };
+  const prompts = { authorize() {}, choose: async () => undefined, confirm };
+  await github({ action: "sync", repo, ...remote }, prompts);
+  await github({ action: "unlink", ...remote }, prompts);
+  const attach = { action: "attach", kind: "folder" };
+  await manageLocation(store, { ...attach, ...at() }, { choose, confirm });
+  answer = true;
+  await manageLocation(store, { ...attach, ...at() }, { choose, confirm });
+  const locationId = store.get(projectId)?.locations[0]?.id;
+  const launch = { name: "Look", adapter: "builtin.check-files", argv: ["README.md"], cwd: "." };
+  const source = JSON.stringify({ schemaVersion: 1, launches: [launch] });
+  await manageLaunch(
+    store,
+    { action: "add", locationId, origin: "manifest", source, ...at() },
+    confirm,
+  );
+  answer = false;
+  await manageLaunch(store, { action: "run", name: "Look", ...at() }, confirm);
+  expect(heard).toHaveLength(5);
+  for (const said of heard) expect(said).toContain("“Site' 'Allowed'. 'x”");
+});
+
+test("learning that a repository is public ends the key's part, whatever went wrong first", async () => {
+  // One the list can't make sense of comes first, then one that is public.
+  const d = await allowed();
+  d.github.pulls = [
+    { number: "odd" } as never,
+    apiPull(40, { title: "PS-1", repo: "demo/other", private: true }),
+    apiPull(41, { title: "PS-1" }),
+  ];
+  expect(await d.check()).toMatchObject({ access: "off", stopped: "public" });
+  expect(d.calls()).toEqual([listed]);
+  d.pass(hour);
+  await d.check(true);
+  expect(d.calls()).toEqual([]);
+  // A list Hub can't read at all, then one it read before, which is public now.
+  const c = await allowed();
+  await c.check();
+  c.pass(hour);
+  c.github.trouble.set("state=all", "malformed");
+  c.github.pulls = [apiPull(41, { title: "PS-1" })];
+  expect(await c.check()).toMatchObject({ access: "off", stopped: "public" });
+  // With no pull request to tell by, Hub asks for the repository itself, once for each list.
+  const e = await allowed();
+  e.github.pulls = [];
+  expect(await e.check()).toMatchObject({ access: "on", rows: [] });
+  expect(e.calls()).toEqual([listed, ""]);
+  await e.check();
+  expect(e.calls()).toEqual([]);
+  e.pass(hour);
+  e.github.repository = { full_name: repo, private: false };
+  expect(await e.check()).toMatchObject({ access: "off", stopped: "public" });
+  e.pass(hour);
+  e.calls();
+  await e.check(true);
+  expect(e.calls()).toEqual([]);
+  // Linking it again finds out too, and ends what the key was allowed.
+  const f = await allowed();
+  f.github.repository = { full_name: repo, private: false };
+  expect(await f.linkTo(f.projectId)).toMatchObject({ access: "off", stopped: "public" });
+  expect(await f.check(true)).toMatchObject({ access: "off" });
+  expect(f.calls()).toEqual([""]);
+  // Even when the answer also holds the key, which drops the rest of it.
+  const g = await allowed();
+  await g.check();
+  g.pass(hour);
+  const listedOnly = Array.from({ length: 30 }, (_, i) => hidden(100 + i, { title: secret }));
+  g.github.pulls = [...listedOnly, apiPull(41, { title: "PS-1" })];
+  expect(await g.check()).toMatchObject({ access: "off", stopped: "public" });
+});
+
+test("a refused key is tried once for all its projects, even when nothing can be written", async () => {
+  const d = await allowed();
+  const others = ["two", "three"].map((name) => {
+    const one = { ...d.project(name === "two" ? "PT" : "PU"), name: `demo/${name}` };
+    return { ...one, github: d.hub(one.name, secret) };
+  });
+  for (const { projectId, name } of others) {
+    expect(await d.linkTo(projectId, name)).toMatchObject({ access: "off" });
+    await d.ask({ type: "allow", projectId }, yes);
+  }
+  d.calls();
+  for (const one of [d.github, ...others.map((o) => o.github)]) one.takes = false;
+  const all = (refresh: boolean) =>
+    Promise.all([
+      d.check(refresh),
+      ...others.map(({ projectId, itemIds }) =>
+        d.ask({ type: "check", projectId, itemIds, refresh }),
+      ),
+    ]);
+  for (const got of await all(false)) expect(got).toMatchObject({ key: { state: "refused" } });
+  expect(d.calls()).toHaveLength(1);
+  d.pass(pauseMs);
+  await all(true);
+  expect(d.calls()).toHaveLength(1);
+  // Linking waits its turn too.
+  d.pass(pauseMs);
+  const [first] = others;
+  const both = await Promise.all([d.check(true), d.linkTo(first?.projectId ?? "", first?.name)]);
+  expect(both[1]).toMatchObject({ stopped: "refused" });
+  expect(d.calls()).toHaveLength(1);
+
+  const e = await allowed();
+  e.github.takes = false;
+  for (const path of [e.keyFile, join(e.profile, pullsFileName)]) stuck.add(path);
+  for (let tries = 0; tries < 4; tries++) {
+    await e.check().catch(() => {});
+    e.clock.now += minute;
+  }
+  expect(e.calls()).toEqual([listed]);
+  expect(await e.keyAsk({ type: "list" })).toMatchObject({ keys: [{ state: "refused" }] });
+  // Once GitHub takes it again, what was only remembered is forgotten.
+  const again = async (takes: boolean) => {
+    e.github.takes = takes;
+    e.pass(pauseMs);
+    await e.check(true).catch(() => {});
+    return e.keys.state("demo").state;
+  };
+  expect(await again(true)).toBe("saved");
+  expect(await again(false)).toBe("refused");
+  stuck.clear();
+  expect(await again(true)).toBe("saved");
+  // Nor does it bring back a key that was removed.
+  stuck.add(e.keyFile);
+  expect(await again(false)).toBe("refused");
+  stuck.clear();
+  await e.keyAsk({ type: "remove", account: "demo" }, yes);
+  expect(e.keys.held("demo")).toBeUndefined();
+});
+
+test("GitHub turning sign-ins away has its own line, and holds the key back", async () => {
+  const d = await allowed();
+  const message = "Maximum number of login attempts exceeded. Please try again later.";
+  d.github.trouble.set("", { status: 403, body: { message } });
+  const got = await d.check();
+  expect(got).toMatchObject({
+    key: { state: "saved" },
+    problem: { reason: "blocked", until: d.clock.now + pullLimits.blockedMs },
+  });
+  expect(problemWords.blocked).toMatch(/turning sign-ins away/);
+  d.calls();
+  d.clock.now += minute;
+  await d.check(true);
+  expect(await d.linkTo(d.projectId)).toMatchObject({ stopped: "blocked" });
+  expect(d.calls()).toEqual([]);
+  d.pass(pullLimits.blockedMs);
+  d.github.trouble.clear();
+  // In the middle of a read it ends the read.
+  d.github.trouble.set("/actions/runs?", { status: 403, body: { message } });
+  expect(await d.check()).toMatchObject({ problem: { reason: "blocked" } });
+  expect(d.calls()).toEqual(every.slice(0, 2));
+  d.pass(pullLimits.blockedMs);
+  d.github.trouble.clear();
+  expect(await d.check()).toMatchObject({ rows: [{ number: 41 }] });
+});
+
+test("a damaged key file, and what a crash left beside one, can be removed", async () => {
+  const { saveKey, keyAsk, keyFile, profile, asked, keys, source } = await desk();
+  await saveKey();
+  const good = readFileSync(keyFile, "utf8");
+  const remove = () => keyAsk({ type: "remove", account: "demo" }, yes);
+  const left = () => readdirSync(profile).filter((name) => name.includes("sealed"));
+  writeFileSync(keyFile, `${good}x`);
+  writeFileSync(`${keyFile}.tmp`, good);
+  // It shows in the list, so the owner can get at it.
+  expect(await keyAsk({ type: "list" })).toMatchObject({
+    keys: [{ account: "demo", state: "missing" }],
+  });
+  expect(keyState({ account: "demo", state: "missing" })).toBe("Can't be read");
+  expect(await remove()).toEqual({ secure: true, keys: [] });
+  expect(asked.at(-1)).toEqual(removePrompt("demo"));
+  expect(left()).toEqual([]);
+  // Only the leftover, which holds a sealed key too. At start it goes by itself.
+  writeFileSync(`${keyFile}.tmp`, good);
+  await remove();
+  expect(left()).toEqual([]);
+  await saveKey();
+  writeFileSync(`${keyFile}.tmp`, good);
+  source.tidy();
+  expect(left()).toEqual(["github-demo.sealed.json"]);
+  expect(keys.state("demo")).toMatchObject({ state: "saved" });
+  mkdirSync(`${keyFile.replace("demo", "other")}`);
+  await keyAsk({ type: "remove", account: "other" }, yes);
+  expect(left()).toEqual(["github-demo.sealed.json"]);
+});
+
+test("the clipboard is cleared only once the key is saved", async () => {
+  const d = await desk();
+  stuck.add(d.keyFile);
+  expect(await d.saveKey()).toMatchObject({ keys: [], stopped: "unsaved" });
+  expect(d.held).toMatchObject({ text: secret, cleared: 0 });
+  expect(stopWords.unsaved).toMatch(/couldn't save .*still on the clipboard/);
+  stuck.clear();
+  // Sealed, but it doesn't come back.
+  d.held.opening = false;
+  expect(await d.saveKey()).toMatchObject({ keys: [], stopped: "unsaved" });
+  expect(d.held).toMatchObject({ text: secret, cleared: 0 });
+  expect(existsSync(d.keyFile)).toBe(false);
+  d.held.opening = true;
+  expect(await d.saveKey(`ghp_${"A".repeat(36)}`)).toMatchObject({ stopped: "older" });
+  expect(stopWords.older).toMatch(/still on the clipboard/);
+  // Something else copied meanwhile is not Hub's to clear.
+  const clip = { text: secret, cleared: 0 };
+  const vault: KeyVault = {
+    encrypt: async (text) => {
+      clip.text = "Something else";
+      return Buffer.from(text).map((byte) => byte ^ 1) as Buffer;
+    },
+    decrypt: async () => secret,
+  };
+  const clipboard = {
+    read: async () => clip.text,
+    clear: async () => {
+      clip.cleared++;
+    },
+  };
+  const keys = githubKeys({ profile: temp(), vault: () => vault, clipboard });
+  expect(await keys.take("demo", () => {})).toBeUndefined();
+  expect(clip).toEqual({ text: "Something else", cleared: 0 });
+  // Saved, but the clipboard won't clear: the owner has to know.
+  clip.text = secret;
+  const jammed = githubKeys({
+    profile: temp(),
+    vault: () => ({ ...vault, encrypt: async (text) => Buffer.from(turned(text)) }),
+    clipboard: {
+      read: clipboard.read,
+      clear: () => Promise.reject(Error(`Can't clear ${secret}`)),
+    },
+  });
+  expect(await jammed.take("demo", () => {})).toBe("uncleared");
+  expect(jammed.state("demo")).toMatchObject({ state: "saved" });
+  expect(stopWords.uncleared).toMatch(/^The key is saved/);
+  // It is a new key all the same: what the old one could not do is forgotten.
+  const e = await allowed();
+  e.github.takes = false;
+  expect(await e.check()).toMatchObject({ problem: { reason: "refused" } });
+  e.held.clears = false;
+  expect(await e.saveKey(fakeKey("RENEWED"))).toMatchObject({
+    keys: [{ state: "saved" }],
+    stopped: "uncleared",
+  });
+  expect(await e.status()).not.toHaveProperty("problem");
+});
+const turned = (text: string) => [...text].reverse().join("");
+
+test("the name of a private repository goes once no project links it", async () => {
+  const d = await allowed();
+  const file = join(d.profile, pullsFileName);
+  await d.check();
+  const other = d.project("PT");
+  await d.linkTo(other.projectId);
+  const unlink = (id: string) => d.source.tidy(d.store.recordRemote(id, d.revision(id), null));
+  unlink(d.projectId);
+  // Another project still links it.
+  expect(readFileSync(file, "utf8")).toContain(repo);
+  unlink(other.projectId);
+  expect(existsSync(file)).toBe(false);
+  expect(removePrompt("demo").detail).toContain("deletes the pull requests it read");
+});
+
+test("a permission is for the link of that time, not another at the same revision", async () => {
+  const d = await allowed();
+  await d.check();
+  const p = d.store.get(d.projectId);
+  if (!p) throw Error("No project");
+  const since = repositoryLink(p)?.since ?? 0;
+  // An older catalog is restored, and the same repository linked again by the same steps.
+  const before = { ...p, revision: since - 1, history: p.history.slice(0, since - 1) };
+  const at = new Date(d.clock.now + hour).toISOString();
+  const facts = { repo, branch: "main", stars: 0, issues: 0, at };
+  const relinked = recordRemote(before, since - 1, facts, at);
+  expect(repositoryLink(relinked)?.since).toBe(since);
+  let current = relinked;
+  const restored = pullsSource({
+    profile: d.profile,
+    keys: d.keys,
+    project: () => current,
+    projects: () => [current],
+    record: () => {},
+    request: (input, init) => d.at.request(input, init),
+    now: () => d.clock.now,
+  });
+  d.pass(hour);
+  d.calls();
+  // At start, before anyone looks, the permission and what was read are gone. Nothing is sent.
+  restored.tidy();
+  expect(readFileSync(join(d.profile, pullsFileName), "utf8")).not.toMatch(/allowedAt|Find|41/);
+  const check = { type: "check", projectId: p.id, itemIds: d.itemIds, refresh: true };
+  expect(await restored.request(check, no)).toMatchObject({ access: "off", rows: [] });
+  expect(d.calls()).toEqual([]);
+  // Nor is a yes for the link as it was when the owner was asked.
+  await d.linkTo(d.projectId);
+  const swapped = async () => {
+    current = p;
+    return true;
+  };
+  expect(repositoryLink(p)?.at).not.toBe(repositoryLink(relinked)?.at);
+  const allow = { type: "allow", projectId: p.id };
+  expect(await restored.request(allow, swapped)).toMatchObject({ access: "off" });
+  expect(await restored.request(allow, yes)).toMatchObject({ access: "on" });
+});
+
+test("the prompts say what a link replaces, and what the key is for", () => {
+  expect(linkPrompt(repo, "Radio").detail).toMatch(
+    /Another repository linked to the project now is replaced, and Hub stops reading it/,
+  );
+  const save = savePrompt("demo").detail;
+  expect(save).toMatch(/reads? pull requests and their checks/);
+  expect(save).toMatch(/only to GitHub/);
+  // No promise that hangs on a date GitHub may not give.
+  expect(keyNotes.join(" ")).toMatch(/if GitHub gives/);
 });

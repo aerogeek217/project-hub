@@ -45,6 +45,7 @@ import { generate } from "../../packages/core/inference";
 import { PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
 import { InvalidPlan } from "../../packages/core/planning";
+import { titled } from "../../packages/core/pulls";
 import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
@@ -356,6 +357,7 @@ app
       profile,
       readOnly: smoke,
       project: store.get,
+      projects: () => list(store).projects,
       record: store.recordRemote,
       // Sealed as the AI keys are, and never given to the window (B67).
       keys: githubKeys({
@@ -369,6 +371,8 @@ app
       }),
       request: askGithub,
     });
+    // Permissions whose link has gone, and what was left to delete. Nothing is sent.
+    pulls.tidy();
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
     for (const [channel, run] of [
@@ -842,7 +846,7 @@ app
               : action.type === "remember"
                 ? "All current and future projects, private notes, planning, linked paths, history and settings, whenever Project Hub is open, until you revoke it. The app can read and change data as you, including creating projects and closing issues. Native confirmations still apply to moves, launches and paid requests.\n\nHub keeps this app's grant in a file in its data folder that only your user account can read, and reopens it each time Hub starts. Any program running as you can read that file and use the grant while Hub is open. Revoke removes the file."
                 : [
-                    JSON.stringify(p?.title.replace(/[\p{Cc}\p{Cf}]/gu, " ")),
+                    titled(p?.title ?? ""),
                     action.write
                       ? "Share work descriptions, recent activity and the path of Hub's picture folder. Allow issue creation, claims, progress, review, questions, handoff and release."
                       : "Share the project title and work list, including titles and dependency IDs.",
@@ -1336,6 +1340,7 @@ app
         const keyed = pullsSource({
           profile: fixture,
           project: store.get,
+          projects: () => list(store).projects,
           record: store.recordRemote,
           keys: smokeKeys,
           request: askGithub,

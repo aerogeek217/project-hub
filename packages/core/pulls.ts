@@ -31,11 +31,14 @@ export const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerC
  * link. Unlinking it, or linking another, ends it, and a later link is new.
  */
 export function repositoryLink(p: Project) {
-  let link: { repo: string; since: number } | undefined;
-  for (const { github, revision } of p.history) {
+  let link: { repo: string; since: number; at: number } | undefined;
+  for (const { github, revision, at } of p.history) {
     if (github === undefined) continue;
-    const since = github && link && sameRepo(link.repo, github.repo) ? link.since : revision;
-    link = github ? { repo: github.repo, since } : undefined;
+    const from =
+      github && link && sameRepo(link.repo, github.repo)
+        ? { since: link.since, at: link.at }
+        : { since: revision, at: Date.parse(at) };
+    link = github ? { repo: github.repo, ...from } : undefined;
   }
   return link;
 }
@@ -58,6 +61,18 @@ export function plainLine(text: string, max: number) {
     .trimEnd();
   return line.length > max ? `${clip(line, max - 1)}…` : line;
 }
+
+/** Every mark that opens or closes a quotation, and those that look like one. */
+const marks =
+  /[\p{Quotation_Mark}`\u00b4\u02b9-\u02bf\u02c8\u02ca\u02cb\u02dd\u02ee\u02f4-\u02f6\u05f3\u05f4\u2032-\u2037\u2057\u275b-\u2760\u276e\u276f\u3003\u{1f676}-\u{1f678}]+/gu;
+/**
+ * Someone else's name inside “ ” of Hub's: one short line with no quotation mark
+ * in it, so it can't end early and pass for Hub's words.
+ */
+export const quotable = (name: string, max: number) =>
+  plainLine(name, max).replace(marks, "'") || "No name";
+/** A project's title as a native prompt says it: an agent can write one. Titles have 160 characters at most. */
+export const titled = (title: string) => `“${quotable(title, 160)}”`;
 
 /**
  * A full pull request address as text. The number must end there: 41x, 41%20,
@@ -292,6 +307,7 @@ const actionsAnswer = z.object({
       event: z.string(),
       run_number: id,
       run_attempt: id.nullish(),
+      head_branch: z.string().nullish(),
       name: z.string().nullish(),
       head_sha: z.string(),
       status: z.string().nullish(),
@@ -310,30 +326,33 @@ const jobsAnswer = z.object({
     })
     .array(),
 });
+/** Runs started by hand or by another program: each can be for something else, so every one counts. */
+const single = new Set(["workflow_dispatch", "repository_dispatch"]);
 /**
  * A commit's workflow runs, or undefined when they were not read. Only the
- * latest of a workflow for one event counts, as on GitHub's own page, so a new
- * run replaces an older one. Another workflow, or the same one started by
- * another event, never does.
+ * latest of a workflow for one event and branch counts, so a new run replaces an
+ * older one. One that was skipped replaces only another skipped one: it says
+ * nothing of what the earlier run found.
  */
 export function readRuns(sha: string, data: unknown) {
   const answer = actionsAnswer.safeParse(data).data;
   if (!answer?.workflow_runs.every((run) => run.head_sha === sha)) return undefined;
-  const latest = new Map<string, (typeof answer.workflow_runs)[number]>();
+  const latest = new Map<string, { run: (typeof answer.workflow_runs)[number]; said: string }>();
   for (const run of answer.workflow_runs) {
-    const key = `${run.workflow_id} ${run.event}`;
+    const { workflow_id, event, head_branch, run_number, run_attempt } = run;
+    const about = [workflow_id, event, head_branch ?? null, single.has(event) && run_number];
+    const key = JSON.stringify(about);
+    const said = saidBy(run);
     const other = latest.get(key);
     const later = other
-      ? run.run_number - other.run_number || (run.run_attempt ?? 1) - (other.run_attempt ?? 1)
+      ? Number(other.said === "skipped") - Number(said === "skipped") ||
+        run_number - other.run.run_number ||
+        (run_attempt ?? 1) - (other.run.run_attempt ?? 1)
       : 1;
-    if (later > 0) latest.set(key, run);
+    if (later > 0) latest.set(key, { run, said });
   }
   return {
-    runs: [...latest.values()].map((run) => ({
-      id: run.id,
-      name: run.name ?? "",
-      said: saidBy(run),
-    })),
+    runs: [...latest.values()].map(({ run, said }) => ({ id: run.id, name: run.name ?? "", said })),
     partial: answer.total_count > answer.workflow_runs.length,
   };
 }
@@ -418,13 +437,12 @@ export function checkWords(checks: PullChecks | undefined): {
 }
 /**
  * The same as one line of plain text, for a place that can't set names apart.
- * Each name stands in quotation marks and holds none itself, so it can't end
- * early and pass for Hub's words.
+ * Each name stands in quotation marks and holds none itself.
  */
 export function checkLine(checks: PullChecks | undefined) {
   const { text, failing } = checkWords(checks);
   const names = failing.map(({ name, how }) => {
-    const quoted = `“${name.replace(/\p{Quotation_Mark}/gu, "'")}”`;
+    const quoted = `“${quotable(name, pullLimits.check)}”`;
     return how === "failed" ? quoted : `${quoted} ${how}`;
   });
   return names.length ? `${text}: ${names.join(", ")}` : text;
@@ -443,6 +461,7 @@ export const problemWords: Record<PullReason, string> = {
   slow: "GitHub took too long to answer.",
   unreadable: "GitHub's answer was too large or not what Hub expected.",
   refused: "GitHub refused your key. It may have ended or been deleted.",
+  blocked: "GitHub is turning sign-ins away for a while, after too many it refused.",
   reach:
     "Your key can't read all of this repository. Check that it covers the repository, that it can read pull requests, Actions and commit statuses, and that it has been approved.",
   classic: "This key is of an older kind that can change things on GitHub. Make a new one.",
@@ -456,8 +475,10 @@ export const pullWords = {
   changed: "Changed since this was sent to you",
   missing: "GitHub has no pull request with this number",
   unread: "Not read yet",
-  /** Beside every result read with a key. */
-  others: "Checks from other apps aren't shown for a private repository.",
+  /** Once beside results read with a key, which can't see them. */
+  others: "Checks from other apps aren't shown.",
+  /** Turned off while the file that holds the permission and the results can't be changed. */
+  clearing: "It's off now. Hub couldn't delete what it read yet, and will finish clearing up.",
 };
 export const linkedWords = (by: string | undefined) => (by ? `Linked by ${by}` : "Linked");
 /** The address as text to copy, never a link. */

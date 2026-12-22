@@ -36,7 +36,7 @@ import {
   readPulls,
   readRepository,
 } from "../../packages/platform/pulls";
-import { type GithubKeys, writePrivate } from "./githubKeys";
+import { type GithubKeys, sameKey, writePrivate } from "./githubKeys";
 
 export const pullsFileName = "pulls-v1.json";
 /** The largest file Hub reads or writes. */
@@ -52,6 +52,8 @@ export type PullsSourceOptions = {
   profile: string;
   /** The project as it is now, or undefined when there is none. */
   project(projectId: string): Project | undefined;
+  /** Every project, to forget private repositories that none links any more. */
+  projects(): readonly Project[];
   /** Links a repository to the project in the catalog. Throws `Conflict` when the project changed. */
   record(projectId: string, revision: number, remote: Remote): unknown;
   keys: GithubKeys;
@@ -66,14 +68,26 @@ const within = (at: number | undefined, span: number, now: number) =>
   at !== undefined && at <= now && now - at < span;
 
 /** The permissions by project ID, and the linked repositories GitHub said are private. */
-type Kept = { projects: Map<string, PullsPermission>; private: Set<string> };
+type Kept = {
+  projects: Map<string, PullsPermission>;
+  private: Set<string>;
+  /** The file is there and could not be read just now, so these are not all, and must not replace it. */
+  unread?: true;
+};
 /**
  * The permissions and what was last read, in one file of the profile only the
- * owner can read. It is read afresh each time, so it alone says what is allowed,
- * and a file Hub can't read in full allows nothing.
+ * owner can read. It is read afresh each time, and one Hub can't read in full
+ * allows nothing. Memory can only take away: a permission that ended while the
+ * file could not be changed is refused at every use, and each use tries again to
+ * bring the file in line.
  */
 function permissionFile(profile: string, readOnly: boolean) {
   const path = join(profile, pullsFileName);
+  /**
+   * Projects whose permission ended while the file could not be changed. Every
+   * write that succeeds clears it, so one still here is never about a newer yes.
+   */
+  const ended = new Set<string>();
   /** Results of another repository are dropped, and a wait ends within the hour GitHub may ask for. */
   function trusted({ saved, ...allowed }: PullsPermission): PullsPermission {
     if (!saved || !sameRepo(saved.repo, allowed.repo)) return allowed;
@@ -83,13 +97,19 @@ function permissionFile(profile: string, readOnly: boolean) {
     return { ...allowed, saved: { ...saved, problem: { ...problem, until } } };
   }
   /** In a map, so a project ID such as `constructor` finds nothing of JavaScript's own. */
-  function load(): Kept {
-    const nothing = { projects: new Map(), private: new Set<string>() };
+  function read(): Kept {
+    const nothing: Kept = { projects: new Map(), private: new Set() };
     if (readOnly) return nothing;
+    let text: string;
     try {
-      const info = lstatSync(path);
-      if (!info.isFile() || info.size > fileBytes) return nothing;
-      const file = pullsFile.parse(JSON.parse(readFileSync(path, "utf8")));
+      const info = lstatSync(path, { throwIfNoEntry: false });
+      if (!info?.isFile() || info.size > fileBytes) return nothing;
+      text = readFileSync(path, "utf8");
+    } catch {
+      return { ...nothing, unread: true };
+    }
+    try {
+      const file = pullsFile.parse(JSON.parse(text));
       return {
         projects: new Map(Object.entries(file.projects).map(([id, one]) => [id, trusted(one)])),
         private: new Set(file.private),
@@ -98,13 +118,41 @@ function permissionFile(profile: string, readOnly: boolean) {
       return nothing;
     }
   }
+  /** What stands. Every other function here starts from this, so none can bring an ended one back. */
+  function load(): Kept {
+    const kept = read();
+    for (const id of ended) kept.projects.delete(id);
+    if (ended.size && !kept.unread) settle(kept);
+    return kept;
+  }
+  /** Brings the file in line. One that can't be rewritten is deleted, and one that can't be either is left for the next use. */
+  function settle(kept: Kept) {
+    try {
+      save(kept);
+    } catch {
+      try {
+        clear();
+      } catch {
+        // In use, as by an antivirus or a sync. `ended` stands until it can be changed.
+      }
+    }
+  }
+  /** Ends permissions, with what was read. Never throws, and they are off from here on. */
+  function end(kept: Kept, ids: readonly string[]) {
+    if (kept.unread && !ids.length) return;
+    // While the file can't be read there is no telling whether it holds one.
+    for (const id of ids) if (kept.projects.delete(id) || kept.unread) ended.add(id);
+    settle(kept);
+  }
   function clear() {
     rmSync(path, { force: true });
+    ended.clear();
     rmSync(`${path}.tmp`, { force: true, recursive: true });
   }
   /** Writes it whole. Too much to hold drops the oldest results first. */
-  function save({ projects: all, private: hidden }: Kept, current?: string) {
+  function save({ projects: all, private: hidden, unread }: Kept, current?: string) {
     if (readOnly) return;
+    if (unread) throw Error("The file could not be read");
     if (!all.size && !hidden.size) return clear();
     const oldest = [...all.keys()]
       .filter((id) => id !== current && all.get(id)?.saved)
@@ -125,12 +173,19 @@ function permissionFile(profile: string, readOnly: boolean) {
       next = text();
     }
     writePrivate(path, next);
+    ended.clear();
   }
-  return { load, save, clear };
+  return {
+    load,
+    save,
+    end,
+    /** What ended, for this project or any, may still be in the file. */
+    clearing: (id?: string) => (id === undefined ? ended.size > 0 : ended.has(id)),
+  };
 }
 
 /**
- * GitHub's hourly limit for one way of asking, shared by every project that asks
+ * What GitHub still allows one way of asking, shared by every project that asks
  * that way: this internet address without a key, or the owner of a key. `most`
  * is what one read may send.
  */
@@ -138,7 +193,7 @@ function allowance(now: () => number, most: number) {
   let quota: PullQuota | undefined;
   let limited: PullProblem | undefined;
   const holds = (problem: PullProblem | undefined): problem is PullProblem =>
-    problem?.reason === "limited" &&
+    (problem?.reason === "limited" || problem?.reason === "blocked") &&
     problem.until !== undefined &&
     problem.at <= now() &&
     now() < problem.until;
@@ -178,7 +233,9 @@ export function pullsSource(o: PullsSourceOptions) {
   const now = o.now ?? Date.now;
   const { keys } = o;
   const file = permissionFile(o.profile, !!o.readOnly);
+  /** By project ID, or `key` and the account whose key is used. */
   const queues = new Map<string, Promise<unknown>>();
+  const queueOf = (account: string) => `key ${account}`;
   const running = new Set<Running>();
   /** When each project was last read by Refresh. */
   const refreshed = new Map<string, number>();
@@ -231,6 +288,7 @@ export function pullsSource(o: PullsSourceOptions) {
     return (
       !!link &&
       allowed?.link === link.since &&
+      allowed.linkedAt === link.at &&
       sameRepo(allowed.repo, link.repo) &&
       !!allowed.key === isPrivate(kept, link.repo)
     );
@@ -243,35 +301,36 @@ export function pullsSource(o: PullsSourceOptions) {
   function halt(why: string, which: (one: Running) => boolean = () => true) {
     for (const one of running) if (which(one)) one.stop.abort(Error(why));
   }
-  /** Ends permissions, with what was read. A file that can't be rewritten is deleted instead. */
+  /** Ends permissions, with what was read, and stops their reads. */
   function end(ids: string[], kept = file.load()) {
-    for (const id of ids) {
-      kept.projects.delete(id);
-      refreshed.delete(id);
-    }
+    for (const id of ids) refreshed.delete(id);
     halt("Permission ended", (one) => ids.includes(one.projectId));
-    try {
-      file.save(kept);
-    } catch {
-      file.clear();
-    }
+    file.end(kept, ids);
   }
-  /** Ends every permission that no longer stands, and writes what `changed`. */
+  /**
+   * Ends every permission that no longer stands, forgets private repositories
+   * that no project links any more, and writes what `changed`.
+   */
   function sweep(kept: Kept, changed = true) {
+    const linked = new Set(o.projects().map((p) => repositoryLink(p)?.repo.toLowerCase()));
+    const unlinked = [...kept.private].filter((repo) => !linked.has(repo));
+    for (const repo of unlinked) kept.private.delete(repo);
     const gone = [...kept.projects.keys()].filter((id) => {
       const p = o.project(id);
       return !p || !stands(p, kept.projects.get(id), kept);
     });
-    if (changed || gone.length) end(gone, kept);
+    if (changed || unlinked.length || gone.length) end(gone, kept);
   }
   /**
-   * After a link changed elsewhere: ends the permissions it took with it. A
-   * project linked there was read without a key, so its repository is public.
-   * Never throws, since the link itself has already changed and a permission
-   * without it allows nothing.
+   * At start, and after a link changed elsewhere: ends the permissions that went
+   * with it, and deletes what was left to delete. A project `linked` there was
+   * read without a key, so its repository is public. Sends nothing, and never
+   * throws, since the link itself has already changed and a permission without
+   * it allows nothing.
    */
   function tidy(linked?: Project) {
     try {
+      keys.tidy();
       const kept = file.load();
       const link = linked && repositoryLink(linked);
       sweep(kept, !!link && kept.private.delete(link.repo.toLowerCase()));
@@ -279,12 +338,20 @@ export function pullsSource(o: PullsSourceOptions) {
       // The next request for the project ends it.
     }
   }
-  /** One at a time per project; a request that waited finds what the last one read. */
-  function serial<T>(projectId: string, run: () => Promise<T>) {
-    const next = (queues.get(projectId) ?? Promise.resolve()).catch(() => {}).then(run);
-    queues.set(projectId, next);
+  /** GitHub says a repository is public, so it needs no key, and a yes to reading it without one. */
+  function published(repo: string) {
+    const kept = file.load();
+    if (kept.private.delete(repo.toLowerCase())) sweep(kept);
+  }
+  /**
+   * One at a time for each project, and with a key for each account, so a key
+   * GitHub refuses is tried once. One that waited finds what the last one read.
+   */
+  function serial<T>(queue: string, run: () => Promise<T>) {
+    const next = (queues.get(queue) ?? Promise.resolve()).catch(() => {}).then(run);
+    queues.set(queue, next);
     const done = () => {
-      if (queues.get(projectId) === next) queues.delete(projectId);
+      if (queues.get(queue) === next) queues.delete(queue);
     };
     next.then(done, done);
     return next;
@@ -308,6 +375,7 @@ export function pullsSource(o: PullsSourceOptions) {
       ...(elsewhere ? { elsewhere } : {}),
       ...(allowed?.saved?.at === undefined ? {} : { at: allowed.saved.at }),
       ...(problem ? { problem } : {}),
+      ...(file.clearing(p.id) ? { clearing: true } : {}),
       ...(stopped ? { stopped } : {}),
     });
   }
@@ -325,12 +393,14 @@ export function pullsSource(o: PullsSourceOptions) {
     // The yes is for the repository in the prompt, by the link it had then, read as it said.
     if (
       still?.since === link.since &&
+      still.at === link.at &&
       sameRepo(still.repo, link.repo) &&
       isPrivate(kept, link.repo) === keyed
     ) {
       const allowed = {
         repo: still.repo,
         link: still.since,
+        linkedAt: still.at,
         allowedAt: Math.round(now()),
         ...(keyed ? { key: true as const } : {}),
       };
@@ -341,7 +411,7 @@ export function pullsSource(o: PullsSourceOptions) {
   }
 
   /** A saved key, until it is replaced or removed. */
-  const same = (used: GithubKeyFile) => keys.held(used.account)?.sealed === used.sealed;
+  const same = (used: GithubKeyFile) => sameKey(used, keys.held(used.account));
   /** Runs one read with its own stop. `holds` is asked again before every request. */
   async function guarded<T>(
     about: Omit<Running, "stop">,
@@ -378,9 +448,19 @@ export function pullsSource(o: PullsSourceOptions) {
     if (p.revision !== cmd.revision) return stopped("changed");
     if (!keys.held(account)) return stopped("missing");
     if (!(await ask(confirm, linkPrompt(cmd.repo, p.title)))) return stopped("cancelled");
+    return serial(queueOf(account), () => readAndLink(cmd, account, stopped));
+  }
+  async function readAndLink(
+    cmd: Extract<PullsRequest, { type: "link" }>,
+    account: string,
+    stopped: (why: GithubStop) => PullsResult,
+  ) {
+    open();
+    const p = projectOf(cmd.projectId);
     const used = keys.held(account);
     if (!used) return stopped("missing");
-    if (waiting(file.load(), account)) return stopped("limited");
+    const wait = waiting(file.load(), account);
+    if (wait) return stopped(wait.reason);
     if (within(used.refusedAt, pauseMs, now())) return stopped("refused");
     const holds = () => same(used) && projectOf(p.id).revision === cmd.revision;
     const got = await guarded({ projectId: p.id, account }, holds, async (options) => {
@@ -394,6 +474,7 @@ export function pullsSource(o: PullsSourceOptions) {
     if (got === "stopped") return stopped("changed");
     limitOf(account).note(got.quota, got.problem);
     keys.note(used, got.key);
+    if (got.problem?.reason === "public") published(cmd.repo);
     if (!got.remote) return stopped(got.problem?.reason ?? "unreadable");
     if (!holds()) return stopped("changed");
     try {
@@ -453,7 +534,10 @@ export function pullsSource(o: PullsSourceOptions) {
         { project: p, itemIds, ...(saved ? { saved } : {}), refresh: again },
         { ...options, ...(secret ? { key: { account, secret } } : {}) },
       );
-      return secret && shows(secret, read) ? { ...read, ...failed("unreadable") } : read;
+      if (!secret || !shows(secret, read)) return read;
+      // None of it is kept, but that the repository is public still ends the key's part.
+      const reason = read.saved.problem?.reason === "public" ? "public" : "unreadable";
+      return { ...read, ...failed(reason) };
     }).finally(() => {
       if (again) refreshed.set(projectId, now());
     });
@@ -463,13 +547,11 @@ export function pullsSource(o: PullsSourceOptions) {
     limitOf(account).note("quota" in got ? got.quota : undefined, problem);
     if (used && problem?.reason !== "locked") keys.note(used, "key" in got ? got.key : undefined);
     if (!holds()) return view(projectId, itemIds);
-    const kept = file.load();
     if (problem?.reason === "public") {
-      // Public now, so it needs no key, and a yes to reading it without one.
-      kept.private.delete(allowed.repo.toLowerCase());
-      sweep(kept);
+      published(allowed.repo);
       return view(projectId, itemIds, "public");
     }
+    const kept = file.load();
     if (!isDeepStrictEqual(got.saved, saved)) {
       kept.projects.set(projectId, { ...allowed, saved: got.saved });
       file.save(kept, projectId);
@@ -478,17 +560,21 @@ export function pullsSource(o: PullsSourceOptions) {
   }
 
   /** The saved keys, as the window may know them. */
-  const known = (stopped?: GithubStop): GithubKeysResult =>
-    githubKeysResult.parse({
+  function known(stopped?: GithubStop): GithubKeysResult {
+    const list = keys.list();
+    if (file.clearing()) file.load();
+    return githubKeysResult.parse({
       secure: keys.secure(),
-      keys: keys.list(),
+      keys: list,
+      ...(keys.clearing() || file.clearing() ? { clearing: true } : {}),
       ...(stopped ? { stopped } : {}),
     });
+  }
   async function saveKey(account: string, confirm: Confirm) {
     if (!keys.secure()) return known("unsealed");
     if (!(await ask(confirm, savePrompt(account)))) return known("cancelled");
     const stopped = await keys.take(account, open);
-    if (stopped) return known(stopped);
+    if (stopped && stopped !== "uncleared") return known(stopped);
     halt("Key replaced", (one) => one.account === account);
     // What the old key could not do says nothing of the new one, so opening may read again.
     const kept = file.load();
@@ -499,12 +585,12 @@ export function pullsSource(o: PullsSourceOptions) {
         kept.projects.set(id, { ...allowed, saved: rest });
       }
     sweep(kept);
-    return known();
+    return known(stopped);
   }
+  /** Nothing here throws once the owner said yes: first the reads end, then the key goes. */
   async function removeKey(account: string, confirm: Confirm) {
-    if (!keys.held(account)) return known();
+    if (!keys.exists(account)) return known();
     if (!(await ask(confirm, removePrompt(account)))) return known("cancelled");
-    keys.remove(account);
     halt("Key removed", (one) => one.account === account);
     const kept = file.load();
     const used = [...kept.projects].filter(([, allowed]) => wayOf(allowed) === account);
@@ -513,6 +599,7 @@ export function pullsSource(o: PullsSourceOptions) {
         used.map(([id]) => id),
         kept,
       );
+    keys.remove(account);
     return known();
   }
 
@@ -531,10 +618,13 @@ export function pullsSource(o: PullsSourceOptions) {
         return view(p.id);
       }
       const { itemIds } = cmd;
+      if (!itemIds) return view(p.id);
       const items = itemNumbers(p);
       if (!itemIds.some((id) => items.has(id))) throw Error("Unknown item");
       if (cmd.type === "status") return view(p.id, itemIds);
-      return serial(p.id, () => check(p.id, itemIds, !!cmd.refresh));
+      const allowed = permission(p);
+      const queue = allowed?.key ? queueOf(accountOf(allowed.repo)) : p.id;
+      return serial(queue, () => check(p.id, itemIds, !!cmd.refresh));
     },
     /** The owner's GitHub keys, for the window: saved, replaced or removed, never shown. */
     async keys(input: unknown, confirm: Confirm): Promise<GithubKeysResult> {
@@ -549,10 +639,12 @@ export function pullsSource(o: PullsSourceOptions) {
     tidy,
     /** Stops every read under way, as when the page crashes. */
     cancel: () => halt("Stopped"),
-    /** The window has closed: nothing is read, asked or kept from here on. */
+    /** The window has closed: nothing is read, asked or kept from here on. What had to go is tried once more. */
     stop() {
       closed = true;
       halt("Stopped");
+      if (file.clearing()) file.load();
+      if (keys.clearing()) keys.tidy();
     },
   };
 }

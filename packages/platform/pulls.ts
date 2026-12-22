@@ -58,7 +58,15 @@ export type KeyNews = { endsAt?: number; taken?: true; refused?: true };
 export type PullQuota = { left: number; resetsAt: number };
 type Failure = { reason: PullReason | "missing"; until?: number };
 /** After one of these GitHub is not asked again in the same read. */
-const ends = new Set<Failure["reason"]>(["offline", "limited", "slow", "refused", "classic"]);
+const ends = new Set<Failure["reason"]>([
+  "offline",
+  "limited",
+  "slow",
+  "refused",
+  "blocked",
+  "classic",
+  "public",
+]);
 
 /** A whole number from a header, or undefined. */
 function whole(response: Response, name: string) {
@@ -70,15 +78,18 @@ const redirected = (error: unknown) =>
   error instanceof Error && error.cause instanceof Error && /redirect/i.test(error.cause.message);
 
 /**
- * When the key ends, from GitHub's header: `2027-03-22 09:00:00 UTC`, or with an
- * offset. Its form is not documented, so one Hub can't read says nothing.
+ * When the key ends, from GitHub's header: `2027-03-22 09:00:00 UTC`, with an
+ * offset, or as ISO writes it. Its form is not documented, so one Hub can't read
+ * says nothing.
  */
 function endOf(response: Response) {
   const said = response.headers.get("github-authentication-token-expiration") ?? "";
   const [, day, clock, zone = ""] =
-    /^([0-9]{4}-[0-9]{2}-[0-9]{2}) ([0-9]{2}:[0-9]{2}:[0-9]{2}) (UTC|[+-][0-9]{4})$/.exec(said) ??
-    [];
-  const at = Date.parse(`${day}T${clock}${zone === "UTC" ? "Z" : zone.replace(/(..)$/, ":$1")}`);
+    /^([0-9]{4}-[0-9]{2}-[0-9]{2})[ T]([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]+)? ?(UTC|Z|[+-][0-9]{2}:?[0-9]{2})$/.exec(
+      said,
+    ) ?? [];
+  const offset = /^[+-]/.test(zone) ? zone.replace(/:?(..)$/, ":$1") : "Z";
+  const at = Date.parse(`${day}T${clock}${offset}`);
   return at >= 0 ? at : undefined;
 }
 const timedOut = (error: unknown) => error instanceof Error && error.name === "TimeoutError";
@@ -114,6 +125,9 @@ function connection(repo: string, options: PullsOptions, limits: PullLimits) {
         if (timedOut(error)) throw error;
       };
       const said = status === 403 ? await metadata(response, 65536).catch(words) : undefined;
+      // After several refused keys GitHub turns a good one away too, for a while.
+      if (key && /login attempts exceeded/i.test(String(said?.message)))
+        return { reason: "blocked", until: until(now() + limits.blockedMs) };
       if (status === 429 || /rate limit/i.test(String(said?.message)))
         return { reason: "limited", until: until() };
       return { reason: key ? "reach" : "denied" };
@@ -236,8 +250,9 @@ export const mostRequests = (keyed: boolean) =>
 
 /**
  * Reads what is not fresh for these items: the project's latest pull requests,
- * a linked one the list leaves out, and the checks of those shown. At most
- * `mostRequests`. Answers with everything to keep, the earlier results it could not
+ * a linked one the list leaves out, and the checks of those shown. With a key and
+ * no pull request at all, the repository itself, to learn whether it is still
+ * private. At most `mostRequests`. Answers with everything to keep, the earlier results it could not
  * replace included, each with its own time. Asks for no permission: the caller
  * has it already.
  */
@@ -309,7 +324,7 @@ export async function readPulls(
     const listed = Array.isArray(got.data)
       ? got.data.slice(0, limits.list).map((one) => readPull(one, repo, names, now(), keyed))
       : [undefined];
-    const no = listed.find((one) => one === "denied" || one === "public");
+    const no = (["public", "denied"] as const).find((one) => listed.includes(one));
     if (no) {
       fail({ reason: no });
       return false;
@@ -390,9 +405,22 @@ export async function readPulls(
     return !ended;
   }
 
+  /** Whether a private repository with no pull request to tell by is public now. False as above. */
+  async function stillPrivate() {
+    const got = await ask("", limits.pullBytes);
+    if ("reason" in got) {
+      if (ends.has(got.reason)) fail(got);
+      return !ends.has(got.reason);
+    }
+    if (repositoryAnswer.safeParse(got.data).data?.private !== false) return true;
+    fail({ reason: "public" });
+    return false;
+  }
+
   async function read() {
     if (refresh) missing = [];
-    if (refresh || stale(at)) {
+    const again = refresh || stale(at);
+    if (again) {
       if (!(await list())) return;
       // Whatever the list said, the missing ones are asked for again.
       missing = [];
@@ -407,6 +435,8 @@ export async function readPulls(
       asked.add(row.number);
       if (!(await one(row.number))) return;
     }
+    // Then nothing below is asked for either, so the read stays well within its limit.
+    if (keyed && again && !done.size && !(await stillPrivate())) return;
     for (const { pull } of shown())
       if (pull && (refresh || (stale(pull.checks?.at) && !settled(pull, limits))))
         if (!(await checks(pull))) return;

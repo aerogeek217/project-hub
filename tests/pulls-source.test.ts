@@ -49,6 +49,8 @@ type Bench = ReturnType<typeof bench>;
 /** With no key saved a public repository is all there is to read. */
 const publicOnly = (profile: string) => ({
   keys: pocket(profile).keys,
+  /** Asked only about private repositories, and there are none. */
+  projects: () => [],
   record: () => {
     throw Error("Nothing links here");
   },
@@ -200,7 +202,10 @@ test("the file is the owner's alone, holds no text it should not, and is written
   await check();
   if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
   expect(readdirSync(profile)).toEqual([pullsFileName]);
-  expect(saved().projects[projectId]).toMatchObject({ repo, link: 2, allowedAt: noon });
+  expect(saved().projects[projectId]).toEqual({
+    ...{ repo, link: 2, linkedAt: noon, allowedAt: noon },
+    saved: expect.anything(),
+  });
   const text = readFileSync(file, "utf8");
   for (const gone of ["UNIQUE-BODY-TEXT", "UNIQUE-OUTPUT-TEXT", "http", "example.invalid"])
     expect(text).not.toContain(gone);
@@ -389,6 +394,10 @@ test("a damaged, oversized or unknown file reads as permission off", async () =>
       () => holds({ ...good, projects: { [projectId]: { ...entry, repo: "demo/other" } } }),
     ],
     ["another link", () => holds({ ...good, projects: { [projectId]: { ...entry, link: 1 } } })],
+    [
+      "a link of another time",
+      () => holds({ ...good, projects: { [projectId]: { ...entry, linkedAt: noon - 1 } } }),
+    ],
     ["another project", () => holds({ ...good, projects: { other: entry } })],
     ["a damaged neighbour", () => holds({ ...good, projects: { ...good.projects, other: 1 } })],
     ["too large", () => writeFileSync(file, JSON.stringify(good) + " ".repeat(fileBytes))],
@@ -650,7 +659,13 @@ test("the file stays within a megabyte, dropping the oldest results and no permi
   // Other projects fill the file, the first one longest ago, until one more line is too much.
   for (let i = 0; size() < fileBytes; i++) {
     const results = { repo, at: noon + i, pulls: [] as SavedPull[], missing: [] };
-    data.projects[`other-${i}`] = { repo, link: 2, allowedAt: noon, saved: results };
+    data.projects[`other-${i}`] = {
+      repo,
+      link: 2,
+      linkedAt: noon,
+      allowedAt: noon,
+      saved: results,
+    };
     for (let n = 1; n <= pullLimits.kept && size() < fileBytes; n++) results.pulls.push(pull(n));
     if (size() >= fileBytes) results.pulls.pop();
     if (results.pulls.length < pullLimits.kept) break;

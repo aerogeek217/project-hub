@@ -42,7 +42,10 @@ const fine = /^github_pat_[A-Za-z0-9_]{20,244}$/;
 /** GitHub's other kinds of token. All of them can write, or belong to an app. */
 const other = /^(?:gh[a-z]_[A-Za-z0-9_]+|[a-f0-9]{40})$/;
 const fileName = (account: string) => `github-${account}.sealed.json`;
-const fileNames = /^github-([a-z0-9][a-z0-9-]{0,38})\.sealed\.json$/;
+const fileNames = /^github-([a-z0-9][a-z0-9-]{0,38})\.sealed\.json(\.tmp)?$/;
+/** The same saved key. Some computers seal the same text to the same bytes, so its time counts too. */
+export const sameKey = (a: GithubKeyFile, b: GithubKeyFile | undefined) =>
+  a.sealed === b?.sealed && a.savedAt === b.savedAt;
 
 /**
  * The owner's GitHub keys, one for each account, each in its own sealed file of
@@ -52,9 +55,13 @@ const fileNames = /^github-([a-z0-9][a-z0-9-]{0,38})\.sealed\.json$/;
 export function githubKeys(o: GithubKeysOptions) {
   const now = o.now ?? Date.now;
   const pathOf = (account: string) => join(o.profile, fileName(account));
+  /** Keys removed whose file could not be deleted yet. They are refused, and tried again on each use. */
+  const removed = new Map<string, GithubKeyFile | undefined>();
+  /** What GitHub said of a key when it could not be written down: above all, that it refused it. */
+  const unwritten = new Map<string, GithubKeyFile>();
 
   /** The saved file of an account. One that does not read in full is no key. */
-  function held(account: string): GithubKeyFile | undefined {
+  function read(account: string): GithubKeyFile | undefined {
     if (o.readOnly) return undefined;
     try {
       const path = pathOf(account);
@@ -65,6 +72,31 @@ export function githubKeys(o: GithubKeysOptions) {
     } catch {
       return undefined;
     }
+  }
+  /** Deletes an account's key and what a crash left beside it. Remembers it when it can't. */
+  function erase(account: string, file: GithubKeyFile | undefined) {
+    removed.set(account, file);
+    try {
+      for (const path of [`${pathOf(account)}.tmp`, pathOf(account)])
+        rmSync(path, { force: true, recursive: true });
+      removed.delete(account);
+    } catch {
+      // In use, as by an antivirus or a sync. The next use tries again.
+    }
+  }
+  /** An account's key as Hub may use it, with what GitHub last said of it. */
+  function held(account: string) {
+    const file = read(account);
+    if (removed.has(account)) {
+      const gone = removed.get(account);
+      if (!file || !gone || sameKey(file, gone)) {
+        erase(account, gone);
+        return undefined;
+      }
+      removed.delete(account);
+    }
+    const said = unwritten.get(account);
+    return file && said && sameKey(file, said) ? said : file;
   }
   function state(account: string): GithubKey {
     const file = held(account);
@@ -81,33 +113,47 @@ export function githubKeys(o: GithubKeysOptions) {
             : "saved";
     return { account, state: said, ...(endsAt === undefined ? {} : { endsAt }) };
   }
+  /** Tries again to delete what was removed. */
+  function finish() {
+    for (const account of [...removed.keys()]) held(account);
+  }
   function list() {
     if (o.readOnly) return [];
-    return readdirSync(o.profile)
-      .flatMap((name) => fileNames.exec(name)?.[1] ?? [])
-      .filter(held)
+    finish();
+    const names = readdirSync(o.profile).flatMap((name) => fileNames.exec(name)?.[1] ?? []);
+    // One that can't be read is listed too, so the owner can remove it.
+    return [...new Set(names)]
       .sort()
-      .map(state);
+      .map(state)
+      .filter(({ account }) => !removed.has(account));
   }
   /**
-   * Takes the key from the clipboard, clears it there and seals it. `still`
-   * throws once the window has closed. Why nothing was saved, or undefined.
+   * Takes the key from the clipboard, seals it, and once it is saved clears it
+   * there. `still` throws once the window has closed. Why nothing was saved, or
+   * that the clipboard would not clear, or undefined.
    */
   async function take(account: string, still: () => void): Promise<GithubStop | undefined> {
     const vault = o.readOnly ? undefined : o.vault();
     if (!vault) return "unsealed";
     const text = (await o.clipboard.read()).trim();
     still();
-    if (!fine.test(text)) return other.test(text) ? "classic" : "nokey";
-    await o.clipboard.clear();
+    if (!fine.test(text)) return other.test(text) ? "older" : "nokey";
     const sealed = await seal(vault, text);
     still();
-    if (!sealed) return "unsealed";
+    if (!sealed) return "unsaved";
     const file = { version: 1, account, sealed, savedAt: Math.round(now()) };
     try {
       writePrivate(pathOf(account), JSON.stringify(githubKeyFile.parse(file)));
     } catch {
-      throw Error("The key was not saved");
+      return "unsaved";
+    }
+    removed.delete(account);
+    unwritten.delete(account);
+    try {
+      // Something else copied meanwhile is not Hub's to clear.
+      if ((await o.clipboard.read()).trim() === text) await o.clipboard.clear();
+    } catch {
+      return "uncleared";
     }
     return undefined;
   }
@@ -133,7 +179,7 @@ export function githubKeys(o: GithubKeysOptions) {
   /** Keeps what GitHub said of a key, unless it has been replaced or removed since. */
   function note(used: GithubKeyFile, news: KeyNews | undefined) {
     const file = held(used.account);
-    if (file?.sealed !== used.sealed) return;
+    if (!file || !sameKey(file, used)) return;
     const { endsAt, refusedAt: before, ...rest } = file;
     const end = news?.endsAt ?? endsAt;
     // A read that never got an answer says nothing about a key refused before.
@@ -146,8 +192,10 @@ export function githubKeys(o: GithubKeysOptions) {
     if (JSON.stringify(next) === JSON.stringify(file)) return;
     try {
       writePrivate(pathOf(used.account), JSON.stringify(next));
+      unwritten.delete(used.account);
     } catch {
-      // Only the date is lost. The key and what it may do have not changed.
+      // Remembered for this session, so a refused key is not tried again and again.
+      unwritten.set(used.account, next);
     }
   }
   return {
@@ -159,10 +207,31 @@ export function githubKeys(o: GithubKeysOptions) {
     take,
     open,
     note,
+    /** Whether there is anything to remove: a key, a damaged file or what a crash left. */
+    exists: (account: string) =>
+      !o.readOnly &&
+      !removed.has(account) &&
+      [pathOf(account), `${pathOf(account)}.tmp`].some((path) =>
+        lstatSync(path, { throwIfNoEntry: false }),
+      ),
+    /** Never throws. From here on the key is not used, even while its file can't be deleted. */
     remove(account: string) {
       if (o.readOnly) return;
-      rmSync(pathOf(account), { force: true });
-      rmSync(`${pathOf(account)}.tmp`, { force: true, recursive: true });
+      erase(account, read(account));
+    },
+    /** A removed key's file is still there. */
+    clearing: () => removed.size > 0,
+    /** Tries again to delete what was removed, and deletes what a crash left beside a key. */
+    tidy() {
+      if (o.readOnly) return;
+      finish();
+      for (const name of readdirSync(o.profile))
+        if (fileNames.exec(name)?.[2])
+          try {
+            rmSync(join(o.profile, name), { force: true, recursive: true });
+          } catch {
+            // In use. It is sealed, and the next start tries again.
+          }
     },
   };
 }
