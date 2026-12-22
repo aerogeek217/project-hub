@@ -149,13 +149,17 @@ function LevelsDialog({
     setFailed(undefined);
   }
   const changed = !sameChosen(base, next);
+  /** What is chosen for the project, which is always there to take the focus. */
+  const start = () => dialog.current?.querySelector<HTMLElement>("input:checked")?.focus();
   useEffect(() => {
     dialog.current?.showModal();
-    dialog.current?.querySelector<HTMLElement>("input:checked")?.focus();
+    start();
   }, []);
   useEffect(() => {
-    // Save had the focus and is gone.
-    if (moved && document.activeElement === document.body) goOn.current?.focus();
+    // Save had the focus and is gone, or the button of a notice that is over by itself.
+    if (document.activeElement !== document.body) return;
+    if (moved) goOn.current?.focus();
+    else start();
   }, [moved]);
   /** Closed by itself, so that focus goes back to the button that opened it. */
   const shut = () => dialog.current?.close();
@@ -188,8 +192,8 @@ function LevelsDialog({
   const own = Object.keys(next.areas).length;
   const closed = closedLine(project, now.getTime());
   const lost = lostWords(project, base, draft);
-  // One that only met other levels is told by those.
-  const error = failed && (!moved || failed.partly) ? failed.text : undefined;
+  // The notice of other levels says why it stopped and what to do, so only what was saved is left.
+  const error = moved ? failed?.partly : failed?.text;
   return (
     <dialog
       ref={dialog}
@@ -266,7 +270,10 @@ function LevelsDialog({
         {lost && <p role="alert">{lost}</p>}
         {moved && (
           <div className="req-moved">
-            <p role="alert">{movedWords(project, base, stored)} What you chose isn't saved yet.</p>
+            <p role="alert">
+              {movedWords(project, base, stored)}{" "}
+              {failed?.partly ? "The rest of what you chose" : "What you chose"} isn't saved yet.
+            </p>
             <button
               type="button"
               ref={goOn}
@@ -276,7 +283,7 @@ function LevelsDialog({
                 setFailed(undefined);
                 setAsked(false);
                 // The button is gone with the notice it is in.
-                dialog.current?.querySelector<HTMLElement>("input:checked")?.focus();
+                start();
               }}
             >
               Go on with my choices

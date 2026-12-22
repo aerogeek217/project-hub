@@ -3,7 +3,8 @@ import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
-import type { Project } from "../packages/contracts";
+import { type Project, project } from "../packages/contracts";
+import { requestLimits } from "../packages/contracts/requests";
 import {
   type ReviewLevel,
   type WorkInput,
@@ -24,6 +25,7 @@ import {
   wentWords,
 } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
+import { queueFor } from "../packages/core/control";
 import { imageReferences, picturesGo } from "../packages/core/images";
 import { landed } from "../packages/core/now";
 import { checkedWords, openOn, requests, spotOn, uncheckedWords } from "../packages/core/requests";
@@ -498,8 +500,30 @@ test("the picked closes come oldest first in their list, and before the others i
 test("ignored spot checks leave agents room to ask", () => {
   const b = free();
   const id = b.act(issue("Trim the oscillator"));
-  for (let n = 0; n < 100; n++) picked(b);
-  expect(spotChecks([b.state.p], now.getTime())).toHaveLength(100);
+  // As many as a project may have open requests, put into the history as copies of one, since
+  // that many writes take seconds.
+  const from = b.state.p.history.length;
+  const one = picked(b);
+  const entries = JSON.stringify(b.state.p.history.slice(from));
+  const { history } = b.state.p;
+  const copies = Array.from({ length: requestLimits.open - 1 }, () => {
+    let text = entries;
+    for (const [name] of entries.matchAll(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g))
+      if (text.includes(name)) text = text.replaceAll(name, crypto.randomUUID());
+    return JSON.parse(text);
+  }).flat();
+  const all = [...history, ...copies].map((entry, i) => {
+    const { work } = entry;
+    const revision = i + 1;
+    return {
+      ...entry,
+      revision,
+      work: work?.item ? { ...work, item: { ...work.item, revision } } : work,
+    };
+  });
+  b.state.p = project.parse({ ...b.state.p, revision: all.length, history: all });
+  expect(spotOn(b.state.p, one.id)?.id).toBe(one.spot);
+  expect(spotChecks([b.state.p], now.getTime())).toHaveLength(requestLimits.open);
   const decide = {
     question: "Which op-amp?",
     options: [{ title: "Old" }, { title: "New" }],
@@ -507,6 +531,21 @@ test("ignored spot checks leave agents room to ask", () => {
   };
   b.act({ type: "ask", id, kind: "decide", decide } as WorkInput, asBuilder);
   expect(ownerRows([b.state.p], now)).toHaveLength(1);
+});
+
+test("work filed again as an epic or a milestone closes with neither a draw nor a note", () => {
+  // SECURITY says so under what can still go wrong, so it hears of it when this changes.
+  const b = free();
+  const { id } = picked(b);
+  reopen(b, id, asBuilder);
+  for (const kind of ["Epic", "Milestone"]) {
+    const again = b.act({ type: "create", fields: { kind, title: "Trim it" } } as WorkInput, third);
+    b.move(again, { stage: "Doing" }, asBuilder);
+    b.deliver(again);
+    b.act({ type: "close", id: again }, asCoordinator);
+    expect(last(b.state.p)).toMatchObject({ type: "close", unchecked: true });
+    expect(spotOn(b.state.p, again)).toBeUndefined();
+  }
 });
 
 /* What agents can do about one */
@@ -598,6 +637,20 @@ test("failed work and an unanswered spot check are picked for certain", () => {
 
   // Sent back by the owner: from a spot check, from an ordinary check, and with no check named.
   const ways: ((id: string) => void)[] = [
+    // Moved back by hand, or taken over, with a check open or with none.
+    ...["Doing", "To do"].map((stage) => (one: string) => {
+      b.deliver(one);
+      b.move(one, { stage });
+    }),
+    (one) => {
+      b.move(one, { stage: "Review" }, asBuilder);
+      b.move(one, { stage: "Doing" });
+    },
+    (one) => {
+      b.deliver(one);
+      b.act({ type: "claim", id: one, worker: { kind: "Human", name: "Owner" } });
+      b.act({ type: "release", id: one, note: "Not like this" });
+    },
     (one) => {
       b.state.pick = true;
       b.deliver(one);
@@ -628,6 +681,17 @@ test("failed work and an unanswered spot check are picked for certain", () => {
     reopen(b, one, asBuilder);
     expect(undrawn(one), `way ${i}, passed`).toBeUndefined();
   }
+  // Moving it on to Review, or changing it there, sends nothing back.
+  const kept = b.act(issue("Label the case"));
+  b.move(kept, { stage: "Doing" });
+  b.move(kept, { stage: "Review" });
+  b.move(kept, { title: "Label the lid" });
+  b.state.pick = false;
+  b.act({ type: "claim", id: kept, worker: builder }, asBuilder);
+  expect(b.item(kept).stage).toBe("Doing");
+  b.act({ type: "review", id: kept, note: "Ready", release: true }, asBuilder);
+  close(b, kept);
+  expect(spotOn(b.state.p, kept)).toBeUndefined();
   // An agent's own return owes the owner nothing.
   const back = b.act(issue("Trim the envelope"));
   b.deliver(back);
@@ -648,6 +712,46 @@ test("nothing is owed once no part of the project is left to agents", () => {
   b.act({ type: "close", id }, asCoordinator);
   expect(b.item(id).stage).toBe("Done");
   expect(spotOn(b.state.p, id)).toBeUndefined();
+});
+
+test("a bug the owner was owed a look at closes itself again once nothing is left to agents", () => {
+  for (const lower of [level(null), level("checkpoints")]) {
+    const b = free();
+    const { id, spot } = picked(b);
+    const bug = fail(b, id, spot);
+    // The owner reopens the fix, so they are owed a look at it.
+    b.deliver(bug);
+    reopen(b, bug, owner);
+    b.deliver(bug);
+    expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+    b.act(lower);
+    b.deliver(bug);
+    // Where no close is picked nothing can be owed, so it is a bug like any other.
+    expect(b.item(bug).stage).toBe("Done");
+    expect(spotOn(b.state.p, bug)).toBeUndefined();
+  }
+});
+
+test("a picked close takes in no answer of the owner's, as any close", () => {
+  const queued = [true, false].map((pick) => {
+    const b = free();
+    b.state.pick = pick;
+    const id = b.act(issue("Trim the oscillator"));
+    const decide = { question: "Which op-amp?", options: [], fallback: "Old" };
+    const request = b.act({ type: "ask", id, kind: "decide", decide } as WorkInput, asCoordinator);
+    const decision = { id: crypto.randomUUID() };
+    b.act({ type: "answer", id, request, outcome: "answered", note: "The new one", decision });
+    b.deliver(id);
+    close(b, id);
+    expect(!!spotOn(b.state.p, id)).toBe(pick);
+    reopen(b, id, owner);
+    const rows = queueFor([b.state.p], "Coordinator", "c/one", undefined, now.getTime(), {
+      write: true,
+      full: true,
+    });
+    return rows.map((row) => row.answered?.map((one) => one.note));
+  });
+  expect(queued).toEqual([[["The new one"]], [["The new one"]]]);
 });
 
 /* What else goes on around one */
@@ -705,6 +809,10 @@ test("a spot check neither holds up the check of its requirement nor counts for 
   b.verify([need], [sent]);
   expect(b.status(need)).toBe("verified");
   expect(spotOn(b.state.p, one.id)?.id).toBe(one.spot);
+  // An ordinary check is on work that was never Done, so its Fail leaves Verified as it is.
+  const later = b.act(issue("Tune the mixer", {}, { cites: [need] }));
+  fail(b, later, b.deliver(later));
+  expect(b.status(need)).toBe("verified");
   // Its Fail reopens the work and with it the requirement, and the bug serves it too.
   const reopened = (() => {
     const was = b.state.p;
@@ -715,7 +823,7 @@ test("a spot check neither holds up the check of its requirement nor counts for 
   })();
   const bug = fail(b, one.id, one.spot);
   expect(b.status(need)).toBe(reopened);
-  expect(b.status(need)).not.toBe("verified");
+  expect(b.status(need)).toBe("inWork");
   expect(b.item(bug).cites).toEqual([need]);
   expect(piecesDone(b.state.p, view())).toBe(1);
 });

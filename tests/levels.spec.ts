@@ -47,9 +47,17 @@ async function open(page: Page, d: LevelsDesk, width = 1280, days = 0) {
     if (d.unread) throw Error("Nothing answers");
     return d.projects();
   });
-  await page.exposeFunction("hubWork", (cmd: unknown) => d.work(cmd));
+  await page.exposeFunction("hubWork", async (cmd: unknown) => {
+    const result = d.work(cmd);
+    await d.slow;
+    return result;
+  });
   // An error is told as it is over IPC: by its message.
-  await page.exposeFunction("hubSettings", (input?: unknown) => d.settings(input ?? undefined));
+  await page.exposeFunction("hubSettings", async (input?: unknown) => {
+    const stored = d.settings(input ?? undefined);
+    if (input) await d.slow;
+    return stored;
+  });
   await page.addInitScript(() => {
     const hub = window as unknown as {
       hubProjects: () => Promise<unknown[]>;
@@ -96,6 +104,28 @@ async function meanwhile(page: Page, write: () => void) {
   await page.evaluate(() => (window as unknown as { changed: () => void }).changed());
   await page.clock.runFor(5000);
 }
+
+/** Keeps what became of each write from the page, until what it returns is called. */
+function slowly(d: LevelsDesk) {
+  let answer = () => {};
+  d.slow = new Promise<void>((go) => {
+    answer = go;
+  });
+  return () => {
+    d.slow = undefined;
+    answer();
+  };
+}
+/** An area's title as it stands inside a sentence. */
+const apart = (title: string) => `\u2068${title}\u2069`;
+/** Opens Settings on how much the owner checks. */
+async function openSettings(page: Page) {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await button(settings(page), "How much you check").click();
+  return settings(page);
+}
+const unsaved =
+  "You haven't saved what you chose. Save it, or press Cancel to leave things as they were.";
 
 test("the owner sets a level for a project and one area (B63)", async ({ page }) => {
   const d = await desk();
@@ -193,9 +223,7 @@ test("the default reaches projects without their own (B63)", async ({ page }) =>
   // Closing asks first, from any page of Settings.
   await button(box, "Priorities").click();
   await page.keyboard.press("Escape");
-  await expect(box.getByRole("alert")).toHaveText(
-    "You haven't saved what you chose. Save it, or press Cancel to leave things as they were.",
-  );
+  await expect(box.getByRole("alert")).toHaveText(unsaved);
   await expect(radio(box, "Delegated")).toBeChecked();
   // One that never arrives says so, and goes again.
   d.refuses = 1;
@@ -302,14 +330,14 @@ test("a save that fails keeps the choices, and levels changed elsewhere are show
   d.down = 2;
   await button(box, "Save").click();
   await expect(box.getByRole("alert")).toHaveText(
-    "Hub couldn't confirm it for the project, and it isn't saved for Sound yet. Try again.",
+    `Hub couldn't confirm it for the project, and it isn't saved for ${apart("Sound")} yet. Try again.`,
   );
   await expect(radio(box, "Hands-on")).toBeChecked();
   await expect(area(box, "Sound")).toHaveValue("delegated");
   await expect(button(box, "Save")).toBeFocused();
   // Another window sets a level meanwhile: the owner sees it before anything of theirs is written.
   await meanwhile(page, () => d.act({ type: "level", level: "checkpoints", capability: power }, 2));
-  await expect(box.getByRole("alert")).toContainText("Power is Checkpoints now.");
+  await expect(box.getByRole("alert")).toContainText(`${apart("Power")} is Checkpoints now.`);
   await expect(button(box, "Save")).toHaveCount(0);
   await expect(button(box, "Go on with my choices")).toBeFocused();
   expect(d.sent).toEqual([]);
@@ -334,6 +362,216 @@ test("a save that fails keeps the choices, and levels changed elsewhere are show
   await expect(button(box, "Go on with my choices")).toBeFocused();
   await button(box, "Cancel").click();
   await expect(checks(page)).toHaveText("Your checks: Delegated, 1 area differs");
+});
+
+test("no way out of Settings drops a default the owner hasn't saved (B63)", async ({ page }) => {
+  const d = await desk();
+  d.levels();
+  await open(page, d);
+  // One watched folder, which its page in Settings can open for review.
+  await page.evaluate(() => {
+    const id = "7d3cbb3e-6a2e-4c8e-9f63-0a3f4f1f2a11";
+    const at = { rootDevice: "1", device: "1", fileId: "1" };
+    const location = { id, kind: "folder", path: "/synthetic", platform: "linux", ...at };
+    const root = { location, enabled: true, minutes: 60, exclusions: [] };
+    const hub = window as unknown as { portfolio: object };
+    Object.assign(hub.portfolio, { discover: async () => ({ kind: "watches", roots: [root] }) });
+  });
+  const box = await openSettings(page);
+  await radio(box, "Delegated").check();
+  const mine = button(box, "How much you check, not saved");
+  const outs = [
+    () => button(box, "Close settings").click(),
+    () => page.keyboard.press("Escape"),
+    () => button(box, "Agent access").click(),
+    () => button(box, "Discover projects").click(),
+    () => button(box, "Rescan and review").click(),
+  ];
+  for (const out of outs) {
+    await button(box, "Watched folders").click();
+    await expect(button(box, "Rescan and review")).toBeVisible();
+    await out();
+    await expect(box.getByRole("alert")).toHaveText(unsaved);
+    await expect(radio(box, "Delegated")).toBeChecked();
+    // What was pressed may be gone with its page.
+    await expect(mine).toBeFocused();
+  }
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  // Cancel is how they leave it, and then every way out just goes.
+  await button(box, "Cancel").click();
+  await expect(box).toHaveCount(0);
+  expect(d.prefs.review).toBeUndefined();
+  await openSettings(page);
+  await button(box, "Watched folders").click();
+  await button(box, "Rescan and review").click();
+  await expect(box).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+});
+
+test("Settings saves the default with the other definitions, and says how it went (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.levels();
+  await open(page, d);
+  const box = settings(page);
+  const name = box.getByRole("textbox", { name: "Name 1", exact: true });
+  /** Chooses a default and gives the first priority another name. */
+  async function both(level: string, title: string) {
+    await openSettings(page);
+    await radio(box, level).check();
+    await button(box, "Priorities").click();
+    await name.fill(title);
+  }
+  const save = () => button(box, "Save settings").click();
+  await both("Hands-on", "Urgent");
+  // Nothing is chosen or typed any more until the save is answered: it would be dropped then.
+  const answer = slowly(d);
+  await save();
+  await expect(box.locator(".plan-split")).toHaveAttribute("inert", "");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeVisible();
+  answer();
+  await expect(box).toHaveCount(0);
+  expect(d.prefs.review).toEqual({ level: "hands-on" });
+  expect(d.prefs.priorities[0]?.name).toBe("Urgent");
+  // The item's line follows it where the project and the area have none.
+  await openProject(page);
+  await openPage(page, /^All work/);
+  await view(page)
+    .getByRole("button", { name: /Tune the filter/ })
+    .first()
+    .click();
+  await expect(view(page).locator(".owner-check p")).toHaveText("Only you can finish work here.");
+
+  // Its answer lost, it is still known to be saved.
+  await both("Delegated", "Now");
+  d.forgets = 1;
+  await save();
+  await expect(box).toHaveCount(0);
+  expect(d.prefs.review).toEqual({ level: "delegated" });
+  expect(d.prefs.priorities[0]?.name).toBe("Now");
+
+  // Another window was first: nothing of that is overwritten, and Cancel is the way on.
+  await both("Hands-on", "First");
+  const statuses = d.prefs.statuses.map((s, i) => (i ? s : { ...s, name: "Someday" }));
+  d.settings({ ...d.prefs, statuses });
+  await save();
+  await expect(box.getByRole("alert")).toHaveText(
+    "Your settings changed in another window meanwhile. Press Cancel, then open Settings again to see what is saved now.",
+  );
+  expect(d.prefs.priorities[0]?.name).toBe("Now");
+  await button(box, "Cancel").click();
+  await expect(box).toHaveCount(0);
+  await openSettings(page);
+  await expect(radio(box, "Delegated")).toBeChecked();
+
+  // Another window set the default, and the owner settles on the same: there is nothing to save.
+  await radio(box, "Checkpoints").check();
+  d.settings({ ...d.prefs, review: { level: "hands-on" } });
+  const { revision } = d.prefs;
+  await save();
+  await expect(box.getByRole("alert")).toContainText("This changed to Hands-on in another window");
+  await radio(box, "Hands-on").check();
+  await save();
+  await expect(box).toHaveCount(0);
+  expect(d.prefs.revision).toBe(revision);
+});
+
+test("the dialog waits for its save, and keeps what a part of it did (B63)", async ({ page }) => {
+  const d = await desk();
+  const { sound } = d.levels();
+  await open(page, d);
+  await openProject(page);
+  await checks(page).click();
+  const box = dialog(page);
+  const body = box.locator(".levels-body");
+  await radio(box, "Hands-on").check();
+  await box.getByText("Areas", { exact: true }).click();
+  await area(box, "Sound").selectOption("Delegated");
+  await expect(body).not.toHaveAttribute("inert");
+  // The second of the two writes never gets there, asked twice.
+  const write = d.work.bind(d);
+  let writes = 0;
+  d.work = (cmd) => {
+    writes++;
+    return writes === 2 || writes === 3 ? { ok: false, reason: "storage" } : write(cmd);
+  };
+  const answer = slowly(d);
+  await button(box, "Save").click();
+  await expect(button(box, "Saving…")).toBeVisible();
+  await expect(body).toHaveAttribute("inert", "");
+  await page.keyboard.press("Escape");
+  await button(box, "Close").click();
+  await expect(box).toBeVisible();
+  answer();
+  await expect(box.getByRole("alert")).toHaveText(
+    `Saved for the project. Hub couldn't confirm it for ${apart("Sound")}. Try again.`,
+  );
+  await expect(body).not.toHaveAttribute("inert");
+  // What was saved is no change of somebody else's, and only the rest goes again.
+  await expect(button(box, "Go on with my choices")).toHaveCount(0);
+  await expect(area(box, "Sound")).toHaveValue("delegated");
+  await button(box, "Save").click();
+  await expect(box).toHaveCount(0);
+  expect(d.sent).toEqual([
+    { type: "level", level: "hands-on" },
+    { type: "level", level: "delegated", capability: sound },
+  ]);
+
+  // Another window sets a level between two writes: what was saved is said with what changed.
+  await checks(page).click();
+  await radio(box, "Checkpoints").check();
+  await area(box, "Sound").selectOption("Hands-on");
+  let first = true;
+  d.work = (cmd) => {
+    const result = write(cmd);
+    if (!first) return result;
+    first = false;
+    d.act({ type: "level", level: "delegated" }, 5);
+    return { ok: false, reason: "storage" };
+  };
+  await button(box, "Save").click();
+  await expect(box.getByRole("alert")).toHaveText([
+    `Saved for ${apart("Sound")}, but not for the project.`,
+    "How much you check here changed while you had this open. The project is Delegated now. The rest of what you chose isn't saved yet.",
+  ]);
+  await expect(button(box, "Go on with my choices")).toBeFocused();
+  await button(box, "Go on with my choices").click();
+  await expect(box.getByRole("alert")).toHaveCount(0);
+  await button(box, "Save").click();
+  await expect(checks(page)).toHaveText("Your checks: Checkpoints, 1 area differs");
+});
+
+test("an area that goes while the dialog is open is named, and focus stays in the dialog (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { power } = d.levels();
+  await open(page, d);
+  await openProject(page);
+  await checks(page).click();
+  const box = dialog(page);
+  await box.getByText("Areas", { exact: true }).click();
+  await area(box, "Power").selectOption("Hands-on");
+  await meanwhile(page, () => d.act({ type: "dismiss", id: power }, 2));
+  await expect(area(box, "Power")).toHaveCount(0);
+  await expect(box.getByRole("alert")).toHaveText(
+    `${apart("Power")} isn't an area of this project any more, so it can't have its own setting.`,
+  );
+  // The notice of a change elsewhere takes the place of Save, and goes once that is what they chose.
+  await radio(box, "Hands-on").check();
+  await button(box, "Save").focus();
+  await meanwhile(page, () => d.act({ type: "level", level: "delegated" }, 3));
+  await expect(button(box, "Go on with my choices")).toBeFocused();
+  await meanwhile(page, () => d.act({ type: "level", level: "hands-on" }, 4));
+  await expect(button(box, "Go on with my choices")).toHaveCount(0);
+  await expect(radio(box, "Hands-on")).toBeChecked();
+  await expect(radio(box, "Hands-on")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(checks(page)).toBeFocused();
+  expect(d.sent).toEqual([]);
 });
 
 test("the demo sets how much you check, for a project and by default (B63)", async ({ page }) => {

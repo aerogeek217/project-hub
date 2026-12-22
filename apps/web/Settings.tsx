@@ -61,6 +61,9 @@ export function Mark({
 }
 /** Pages and tools Settings opens in its place (B58). */
 export type SettingsTarget = "access" | "sessions" | "sources" | "discover";
+/** Whether both hold the same definitions, whichever write they are from. */
+const alike = (a: Preferences, b: Preferences) =>
+  JSON.stringify({ ...a, revision: 1 }) === JSON.stringify({ ...b, revision: 1 });
 export function Settings({
   review,
   projects,
@@ -88,6 +91,7 @@ export function Settings({
   const [chosen, setChosen] = useState<ReviewLevel>();
   const level = had?.level ?? "checkpoints";
   const unsaved = chosen !== undefined && chosen !== level;
+  const levelsTab = useRef<HTMLButtonElement>(null);
   const [removing, remove] = useState("");
   const [panel, panelSet] = useState("definitions");
   const [tab, choose] = useState<Group>("statuses");
@@ -139,10 +143,15 @@ export function Settings({
     if (!unsaved) return go();
     panelSet("levels");
     say(unsavedLevels);
+    // What was pressed may be gone with the page it was on.
+    levelsTab.current?.focus();
   }
   async function save() {
+    // As it was, or as another window has set the default since: nothing is left to save.
+    if (!unsaved && p === original) return close();
     wait(true);
     say("");
+    let sent: Preferences | undefined;
     try {
       if (unsaved && p === original) {
         const done = await saveDefault({ read: settings, write: settings }, had, chosen);
@@ -153,18 +162,19 @@ export function Settings({
         if (stored) setHad(stored.review);
         return say(done.text);
       }
-      const updated = await settings(
-        preferences.parse(unsaved ? { ...p, review: { level: chosen } } : p),
-      );
+      sent = preferences.parse(unsaved ? { ...p, review: { level: chosen } } : p);
+      const updated = await settings(sent);
       saved(updated, await load());
       close();
     } catch {
-      const now = unsaved ? await settings().catch(() => undefined) : undefined;
-      // Another window was first, so trying these again would only be refused again.
+      const now = await settings().catch(() => undefined);
       if (now && now.revision !== original.revision) {
         saved(now, await load().catch(() => projects));
+        // They were saved, and only the answer was lost.
+        if (sent && alike(now, sent)) return close();
+        // Another window was first, so trying these again would only be refused again.
         return say(
-          "Your settings changed in another window meanwhile. Close this and open it again to see what is saved now.",
+          "Your settings changed in another window meanwhile. Press Cancel, then open Settings again to see what is saved now.",
         );
       }
       say(
@@ -203,7 +213,8 @@ export function Settings({
           <X size={18} />
         </button>
       </div>
-      <div className="plan-split">
+      {/* Closed while a save is out: what is chosen or typed then would go with the dialog. */}
+      <div className="plan-split" inert={busy}>
         <div className="plan-index">
           {keys.map((key) => (
             <button
@@ -226,6 +237,7 @@ export function Settings({
           <button
             type="button"
             className="ticket"
+            ref={levelsTab}
             aria-pressed={panel === "levels"}
             onClick={() => {
               panelSet("levels");
@@ -330,7 +342,7 @@ export function Settings({
         ) : panel === "ai" ? (
           <Providers />
         ) : panel === "watch" ? (
-          <WatchSettings review={review} />
+          <WatchSettings review={(id) => leave(() => review(id))} />
         ) : panel === "context" ? (
           <ContextSettings projects={projects} />
         ) : panel === "backup" ? (

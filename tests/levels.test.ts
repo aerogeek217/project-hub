@@ -65,6 +65,9 @@ const words = {
   did: "Work can't be closed by the agent that did it.",
 };
 const no = (why: string) => ({ reason: "forbidden", why });
+/** An agent's own step reports a concern under work the owner is done with. */
+const unseen = (key: string, how: string) =>
+  `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, then send this review again without it.`;
 /** An agent's close where the owner checks everything, and what to do instead. */
 const handsOn = (instead = "It is already in Review for them.") =>
   no(`The owner checks everything here themselves, so no agent closes it. ${instead}`);
@@ -261,6 +264,18 @@ function closeCases(set: (b: Bench, area: string) => void) {
     const task = b.act(step("Measure it", id), asBuilder);
     return () => b.act({ type: "review", id: task, note: "Done" }, asBuilder);
   });
+  run("an agent's own task under finished work reports a concern", (b, area) => {
+    const id = made(b, area);
+    const task = b.act(step("Measure it", id), asBuilder);
+    b.move(id, { stage: "Done" });
+    claim(b, task);
+    const review = { type: "review", id: task, note: "Done", concerns: ["security"] } as const;
+    return () => b.act({ ...review, concerns: [...review.concerns] }, asBuilder);
+  });
+  run("an agent moves it to Review by hand", (b, area) => {
+    const id = made(b, area);
+    return () => b.move(id, { stage: "Review" }, asBuilder);
+  });
   run("an agent finishes the area itself", (b, area) => {
     b.move(area, { stage: "Doing", worker: builder }, asBuilder);
     return () => done(b, area);
@@ -357,6 +372,12 @@ test("a project without a level behaves as before", () => {
     ["a bug on work with the owner's mark is fixed", "review Review for verify"],
     ["a bug that is a last piece is fixed", "review Review for verify"],
     ["an agent's own task is done", "review Done"],
+    // The one case here that isn't as before B63: it closed, and nobody saw the concern.
+    [
+      "an agent's own task under finished work reports a concern",
+      { reason: "invalid", why: unseen("PS-2", "is already Done") },
+    ],
+    ["an agent moves it to Review by hand", "edit Review"],
     ["an agent finishes the area itself", "edit Done unchecked"],
     ["an agent adds the owner's work", "create To do"],
     [
@@ -990,15 +1011,15 @@ test("a bug a check found closes itself only when the next check of the failed w
   b.deliver(id);
   const [first, second, late, put] = ["Drifts", "Hums", "Clicks", "Pops"].map((title) => {
     const bug = bugIn(b, id, title);
-    b.deliver(id);
+    if (title !== "Pops") b.deliver(id);
     return bug;
   }) as [string, string, string, string];
-  // The failed work waits for its next check, or goes back once more: either way it is open.
+  // The failed work is back with the agent, so its next check is still to come and lists them.
   b.deliver(first, third);
-  expect(b.item(first).stage).toBe("Done");
-  b.act({ type: "return", id, note: "Again", request: openOn(b.state.p, id)[0]?.id });
   b.deliver(second, third);
-  expect(b.item(second).stage).toBe("Done");
+  expect([first, second].map((bug) => b.item(bug).stage)).toEqual(["Done", "Done"]);
+  const fixed = foundBugs(b.state.p, b.request(b.deliver(id))).fixed.map((i) => i.id);
+  expect(fixed).toEqual([first, second]);
   // Accepted with a bug still open, nobody would look at the fix.
   b.act({ type: "close", id, request: b.deliver(id) });
   // The claim on the work above doesn't do for a check of its own.
@@ -1061,6 +1082,237 @@ test("a bug closes itself in Hands-on only when the failed work is the owner's t
   expect(isAgentTask(b.state.p, task)).toBe(true);
   b.deliver(found, third);
   expect(b.item(found)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+});
+
+test("a bug on a bug gets its own check in Hands-on, whatever is marked", () => {
+  for (const marked of [false, true]) {
+    const b = bench();
+    b.act(level("hands-on"));
+    const id = b.act(issue("Trim the oscillator", {}, marked ? { ownerCheck: true } : {}));
+    b.deliver(id);
+    const bug = bugIn(b, id);
+    // Something in the fix sends it to the owner, who finds a bug in that.
+    claim(b, bug, third);
+    const review = { type: "review", id: bug, note: "Ready", release: true } as const;
+    b.act({ ...review, concerns: ["security"] }, third);
+    const next = bugIn(b, bug, "Hums");
+    // The bug the owner marked closes itself once they clear the mark, and shows them nothing.
+    if (marked) b.act({ type: "ownerCheck", id: next, on: false });
+    const check = b.deliver(next, third);
+    expect(b.item(next)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+    expect(b.request(check)).toMatchObject({ kind: "verify", on: next, for: null });
+    if (marked) b.act({ type: "ownerCheck", id: bug, on: false });
+    // The first closes itself as before: the check of the work lists it, and not the other.
+    b.deliver(bug, third);
+    expect(b.item(bug).stage).toBe("Done");
+    expect(foundBugs(b.state.p, b.request(b.deliver(id))).fixed.map((i) => i.id)).toEqual([bug]);
+  }
+});
+
+test("a bug on a step an agent made gets its own check in Hands-on, marked or not", () => {
+  const b = bench();
+  b.act(level("hands-on"));
+  const id = b.act(issue("Trim the oscillator"));
+  const area = b.act(epic("Audio"));
+  const made = b.act({
+    ...step("Measure it", area),
+    creator: { kind: "Agent", name: "Third" },
+  } as WorkInput);
+  // The owner's own work here, by where it is, and by the mark under the issue.
+  const bugs = [area, id].map((parent, i) => {
+    if (i) b.act({ type: "ownerCheck", id: made, on: true });
+    b.move(made, { parent });
+    b.deliver(made);
+    const bug = bugIn(b, made);
+    if (i) b.act({ type: "ownerCheck", id: bug, on: false });
+    expect(isAgentTask(b.state.p, made)).toBe(false);
+    b.deliver(bug, third);
+    return bug;
+  });
+  for (const bug of bugs)
+    expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+  // An issue an agent filed is no step, wherever it goes, so a bug on it closes itself.
+  const finding = b.act(issue("It hums", {}, { suggest: true }), third);
+  b.act({ type: "accept", id: finding });
+  b.deliver(finding);
+  const fix = bugIn(b, finding);
+  b.deliver(fix, third);
+  expect(b.item(fix).stage).toBe("Done");
+  // With the mark gone it is a step again, and closes itself with no check of anybody's.
+  b.act({ type: "ownerCheck", id: made, on: false });
+  b.deliver(made);
+  expect(b.item(made).stage).toBe("Done");
+});
+
+test("a fix never slips past an answer that is on its way", () => {
+  // The owner read the check with the bug still open, and answers it after the fix.
+  for (const verdict of ["close", "return"] as const) {
+    const b = bench();
+    b.act(level("hands-on"));
+    const id = b.act(issue("Trim the oscillator"));
+    b.deliver(id);
+    const bug = bugIn(b, id);
+    const request = b.deliver(id);
+    expect(foundBugs(b.state.p, b.request(request)).open.map((i) => i.id)).toEqual([bug]);
+    const own = b.deliver(bug, third);
+    expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+    b.act({ type: verdict, id, request, note: "Fine" });
+    // Whatever they said of the work, the fix still waits for them.
+    expect(b.request(own).resolution).toBeUndefined();
+  }
+  // Moved there by the owner's hand, the work may be accepted at any moment as well.
+  const b = bench();
+  b.act(level("hands-on"));
+  const id = b.act(issue("Trim the oscillator"));
+  b.deliver(id);
+  const bug = bugIn(b, id);
+  b.move(id, { stage: "Review" });
+  b.deliver(bug, third);
+  expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+});
+
+test("work gets to Review in Hands-on only with a review, and the words say how from anywhere", () => {
+  const by = "Moved to Review by hand, this would wait for the owner with nothing to check.";
+  const hold = { type: "hold", reason: "Not yet" } as const;
+  const doing = (b: Bench, more: object = {}) => {
+    const id = b.act(issue("Trim the oscillator", more));
+    b.move(id, { stage: "Doing" });
+    return id;
+  };
+  const claimed = (b: Bench) => {
+    const id = b.act(issue("Trim the oscillator"));
+    claim(b, id);
+    return id;
+  };
+  const reopened = (b: Bench, id: string) => b.move(id, { stage: "Doing" }, asBuilder);
+  const free = (b: Bench, id: string) => b.act({ type: "unhold", id });
+  const send = (b: Bench, id: string) =>
+    b.act({ type: "review", id, note: "Ready", release: true }, asBuilder);
+  type Step = (b: Bench, id: string) => unknown;
+  /** Where it stands, what an agent is told there, and what that comes to. */
+  const states: [string, (b: Bench) => string, string, Step[]][] = [
+    ["To do", (b) => b.act(issue("Trim it")), "Claim it, then send it with review.", [claim, send]],
+    ["Doing", doing, "Claim it, then send it with review.", [claim, send]],
+    ["claimed", claimed, "Send it with review instead.", [send]],
+    [
+      "claimed and on hold",
+      (b) => {
+        const id = claimed(b);
+        b.act({ ...hold, id });
+        return id;
+      },
+      "Send it with review instead.",
+      [send],
+    ],
+    ...[doing, (b: Bench) => b.act(issue("Trim it"))].map(
+      (make, i): [string, (b: Bench) => string, string, Step[]] => [
+        `on hold ${i}`,
+        (b) => {
+          const id = make(b);
+          b.act({ ...hold, id });
+          return id;
+        },
+        "It is on hold. Once the hold is lifted, claim it, then send it with review.",
+        [free, claim, send],
+      ],
+    ),
+    [
+      "Done",
+      (b) => {
+        const id = doing(b);
+        b.move(id, { stage: "Done" });
+        return id;
+      },
+      "Move it back to Doing and claim it, then send it with review.",
+      [reopened, claim, send],
+    ],
+    ["an epic", (b) => b.act(epic("Audio")), "Claim it, then send it with review.", [claim, send]],
+    [
+      "a finding in triage",
+      (b) => b.act(issue("It hums", {}, { suggest: true }), asBuilder),
+      "Claim it, then send it with review.",
+      [claim, send],
+    ],
+  ];
+  for (const [name, make, advice, steps] of states) {
+    const b = bench();
+    b.act(level("hands-on"));
+    const id = make(b);
+    const before = b.state.p;
+    const byHand = refusal(() => b.move(id, { stage: "Review" }, asBuilder));
+    expect(byHand, name).toEqual(no(`${by} ${advice}`));
+    expect(b.state.p).toBe(before);
+    for (const one of steps) one(b, id);
+    expect(b.item(id), name).toMatchObject({ stage: "Review", check: { kind: "verify" } });
+    expect(openOn(b.state.p, id), name).toHaveLength(1);
+  }
+  // Where a claim would be refused too, the agent hears that at once, and not to claim it.
+  const stuck: [string, (b: Bench) => string][] = [
+    [
+      "blocked",
+      (b) => {
+        const first = doing(b);
+        b.move(first, { stage: "Done" });
+        const id = doing(b, { dependencies: [first] });
+        b.move(first, { stage: "Doing" });
+        return id;
+      },
+    ],
+    [
+      "unscoped",
+      (b) => {
+        const id = doing(b);
+        b.act({ type: "scope", required: true });
+        return id;
+      },
+    ],
+    [
+      "reserved",
+      (b) => {
+        const id = doing(b, { resources: ["src/audio"] });
+        b.act({ type: "unreserve", id, note: "Reconciled" });
+        claim(b, b.act(issue("Tune it", { resources: ["src/audio"] })), third);
+        return id;
+      },
+    ],
+  ];
+  for (const [reason, make] of stuck) {
+    const b = bench();
+    b.act(level("hands-on"));
+    const id = make(b);
+    expect(refusal(() => b.move(id, { stage: "Review" }, asBuilder)).reason).toBe(reason);
+    expect(refusal(() => claim(b, id)).reason).toBe(reason);
+  }
+  // The same on hold: once that is lifted, the claim it is told to make is taken.
+  {
+    const b = bench();
+    b.act(level("hands-on"));
+    const first = b.act(issue("Fit the jack"));
+    const id = b.act(issue("Trim it", { dependencies: [first] }));
+    b.act({ ...hold, id });
+    const byHand = () => refusal(() => b.move(id, { stage: "Review" }, asBuilder));
+    expect(byHand().reason).toBe("blocked");
+    b.move(first, { stage: "Done" });
+    expect(byHand().why).toContain("Once the hold is lifted, claim it");
+    for (const one of [free, claim, send]) one(b, id);
+    expect(openOn(b.state.p, id)).toHaveLength(1);
+  }
+  // On its way into Hands-on it is the same. The owner, an agent's own step and every other
+  // level are as before, and an edit of work that is in Review already is no move there.
+  const b = bench();
+  const area = b.act(epic("Audio"));
+  b.act(level("hands-on", area));
+  const id = doing(b);
+  expect(refusal(() => b.move(id, { stage: "Review", parent: area }, asBuilder))).toEqual(
+    no(`${by} Claim it, then send it with review.`),
+  );
+  b.move(id, { stage: "Review" }, asBuilder);
+  b.move(id, { parent: area, title: "Trim it" }, asBuilder);
+  b.move(id, { stage: "Doing" });
+  b.move(id, { stage: "Review" });
+  const task = b.act(step("Measure it", id), asBuilder);
+  b.move(task, { stage: "Review" }, asBuilder);
+  expect([id, task].map((one) => b.item(one).stage)).toEqual(["Review", "Review"]);
 });
 
 test("a bug on put-away work gets its own check in Hands-on", () => {
@@ -1321,6 +1573,16 @@ test("closing in Delegated needs a note", () => {
   expect(refusal(() => close("Tried\u202e it"))).toEqual({ reason: "invalid", why: hiddenText });
   // A reason that holds for this agent or this work comes first.
   expect(refusal(() => close(undefined, asBuilder))).toEqual(no(words.did));
+  // On hold, doing as either says would only be refused as `held`.
+  b.act({ type: "hold", id, reason: "Not yet" });
+  const held = "It is on hold. Once the hold is lifted, close it with";
+  expect(refusal(() => close())).toEqual({
+    reason: "invalid",
+    why: `${held} a note that says what you checked and how. It may be all the owner sees.`,
+  });
+  expect(refusal(byEdit)).toEqual(no(`${held} close and a note, from Review.`));
+  expect(refusal(() => close("Played it for an hour"))).toMatchObject({ reason: "held" });
+  b.act({ type: "unhold", id });
   close("Played it for an hour at 30 °C; tests pass at 8c1941c");
   expect(b.state.p.history.at(-1)).toMatchObject({
     actor: "Agent",

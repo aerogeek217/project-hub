@@ -25,6 +25,7 @@ import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
+  byHandWords,
   checkComes,
   type Judged,
   levelOf,
@@ -436,6 +437,9 @@ const why = {
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
+/** Why an agent's step can't report a concern under work the owner is done with (B63). */
+const concernUnseen = (key: string, how: string) =>
+  `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, then send this review again without it.`;
 /** A refusal that says why. */
 export const refused = (reason: "forbidden" | "limited" | "invalid" | "expired", words: string) =>
   new WorkError(reason, undefined, undefined, undefined, words);
@@ -1085,6 +1089,12 @@ function update(
   const levelAt = (i: Item) => levelOf(p, i, items, judged?.standard).level;
   /** Whether an agent writes where the owner checks everything themselves (B63). */
   const handsOn = (i: Item) => !owner && levelAt(i) === "hands-on";
+  /** Refuses what bars any claim of work as it would be, beside a hold and a live claim (B52, B72). */
+  const claimable = (work: Item, others = share()) => {
+    refuseBlocked(work, items);
+    if (required && work.resources === undefined) throw new WorkError("unscoped");
+    refuseReserved(work, items, others);
+  };
   /**
    * Agent text that becomes a request's content hides nothing from the owner.
    * The contract checks the request fields; this covers the notes the generic
@@ -1611,7 +1621,6 @@ function update(
         const barred = holdBarring(workAbove(current, items), client, now);
         if (barred) throw new WorkError("held", undefined, barred);
       }
-      refuseBlocked(item, items);
       item.worker = a.worker;
       item.stage = "Doing";
       delete item.stageId;
@@ -1620,8 +1629,7 @@ function update(
       // hand, and may declare what it will write (B72).
       if (a.resources) item.resources = a.resources;
       delete item.unreserved;
-      if (required && item.resources === undefined) throw new WorkError("unscoped");
-      refuseReserved(item, items, share);
+      claimable(item, share);
       break;
     }
     default: {
@@ -1661,6 +1669,19 @@ function update(
         if (barred) throw new WorkError("held", undefined, barred);
         // No check opens, so nobody would be shown them (B61).
         if (images) throw refused("invalid", why.imagesNowhere);
+        // A concern on an agent's step counts for the owner's work above it. Once they are done
+        // with that, no check of it is to come, so nobody would see the concern (B63).
+        if (own && a.concerns?.length) {
+          const above = ownerOf(current, items, agentTasks(p));
+          const how =
+            above.suggestion === "dismissed"
+              ? "was put away"
+              : above.stage === "Done"
+                ? "is already Done"
+                : undefined;
+          const key = itemKeys(p).get(above.id) ?? above.id.slice(0, 8);
+          if (how) throw refused("invalid", concernUnseen(key, how));
+        }
         item.stage = "Done";
         delete item.stageId;
         delete item.unreserved;
@@ -1735,6 +1756,14 @@ function update(
       }
     }
   }
+  // In Hands-on an agent's work comes to the owner with a review, and so with a check that says
+  // what was done and lists what was fixed. That counts where the write puts it (B63).
+  const toReview = item.stage === "Review" && current.stage !== "Review" && a.type !== "review";
+  if (toReview && !own && handsOn(item)) {
+    // What else bars the claim it is told to make comes first, also under a hold.
+    if (!active) claimable(item);
+    throw refused("forbidden", byHandWords(current, !!active));
+  }
   // Work that leaves Review without a verdict ends its open checks (B60).
   const settled = new Set(resolve.map((r) => r.id));
   const left = checks.filter((r) => !settled.has(r.id));
@@ -1776,7 +1805,7 @@ function update(
         // The close says what was checked, and may be picked for the owner to look at. Nothing
         // refused here depends on the draw, the write's ID included, or an agent could tell
         // from a refusal, or send closes that only go through when they aren't picked (B63).
-        const missing = noteMissing(a);
+        const missing = noteMissing(a, current);
         if (missing) throw refused(missing.reason, missing.words);
         fresh(requestId);
         if (judged?.pick || owed(p, current.id))

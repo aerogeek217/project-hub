@@ -329,9 +329,20 @@ export function listed(words: string[]) {
 /**
  * Whether only the owner may close an item at every level, as things stand: they marked
  * it, it may be the last piece of a user requirement, or a concern was reported on it.
+ * A concern of its own review counts while that review is what waits. Once the work is
+ * back out of Review the next one replaces it, and only those of the tasks under it stay.
  */
 export function ownersToClose(p: Project, item: Item) {
-  return !!(item.ownerCheck || lastPieceOf(p, item.id).length || concernsOf(p, item.id).length);
+  const { review, tasks } = reportedOn(p, item.id);
+  const concerned = tasks.length > 0 || (item.stage === "Review" && review.length > 0);
+  return !!item.ownerCheck || lastPieceOf(p, item.id).length > 0 || concerned;
+}
+/** The other agents whose open Reviews keep an agent from closing work: its own it settles by that. */
+export function reviewsBefore(p: Project, item: Item, agent: string, client: string) {
+  const others = openOn(p, item).filter(
+    (r) => r.kind === "review" && !mayReview(p, r, item, agent, client),
+  );
+  return [...new Set(others.flatMap((r) => (r.for ? [r.for.name] : [])))];
 }
 /** Concerns in words: "failed tests and a security-sensitive change". */
 export function concernText(concerns: Concern[]) {

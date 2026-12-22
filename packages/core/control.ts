@@ -199,7 +199,8 @@ const takesUp = new Set(["claim", "progress", "review", "release", "handoff"]);
  * dismissed, by the item they are on, until an agent of that name works on the
  * item, or the task it asked from, again, or raises another request there. By
  * name, as `returned` is: the grant that asked may have expired and been
- * renewed by the time the owner answers. A comment takes nothing in (B60).
+ * renewed by the time the owner answers. A comment takes nothing in (B60), and
+ * neither does a close, whether Hub picks it for a spot check or not (B63).
  */
 function answeredFor(p: Project, agent: string) {
   const out = new Map<string, Answered[]>();
@@ -214,8 +215,8 @@ function answeredFor(p: Project, agent: string) {
   const wrote = new Map<string, number>();
   for (const entry of p.history) {
     const w = entry.work;
-    if (w && "item" in w && entry.agent === agent && (takesUp.has(w.type) || w.raise))
-      wrote.set(w.item.id, entry.revision);
+    if (!w || !("item" in w) || entry.agent !== agent) continue;
+    if (takesUp.has(w.type) || (w.raise && !w.raise.spot)) wrote.set(w.item.id, entry.revision);
   }
   for (const r of settled) {
     const s = r.resolution;

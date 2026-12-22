@@ -8,8 +8,8 @@ import {
   type WorkCommand,
 } from "../contracts/work";
 import { itemKeys } from "./keys";
-import { ownersToClose, ownWork, requests } from "./requests";
-import { agentTasks, perProject } from "./tiers";
+import { listed, ownersToClose, ownWork, requests, reviewsBefore } from "./requests";
+import { agentMade, agentTasks, perProject } from "./tiers";
 
 /**
  * How much the owner checks (H36, ADR 0044, "B63 notes"). A level is judged at
@@ -54,8 +54,13 @@ export const levelWords = {
     "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
   promote:
     "The owner checks everything, so only they make a project of an idea. Add what you have to the idea as a turn, and leave the rest to them.",
+  byHand: "Moved to Review by hand, this would wait for the owner with nothing to check.",
   closeWithNote: "Close this with close and a note, once it is in Review.",
+  heldWithNote:
+    "It is on hold. Once the hold is lifted, close it with close and a note, from Review.",
   note: "Say in note what you checked and how. It may be all the owner sees.",
+  heldNote:
+    "It is on hold. Once the hold is lifted, close it with a note that says what you checked and how. It may be all the owner sees.",
   spot: "Only the owner answers a spot check.",
   putAway: "Hub picked this work for the owner to look at, so only they put it away.",
 } as const;
@@ -137,10 +142,14 @@ export function levelWrong(
 /**
  * Whether the owner's next check of the work a bug was found in is sure to come and to
  * list the bug. In Hands-on a bug closes on its own review only then, or nobody would
- * look at the fix. So that work hasn't been put away, nor been Done at any time since the
- * bug was filed: once the owner has accepted it, an agent could reopen it for the bug to
- * close and never send it to them again. And it is theirs to check, in Hands-on as well,
- * or an agent could close it.
+ * look at the fix. So that work:
+ * - is in Hands-on too, or an agent could close it.
+ * - can't close itself, as another bug can and a step an agent made. Not even when the
+ *   owner marked it, since they may clear the mark after this bug has closed.
+ * - hasn't been put away, nor been Done since the bug was filed: once the owner accepted
+ *   it, an agent could reopen it for the bug to close and never send it to them again.
+ * - isn't in Review. The owner may have read that check with the bug still open, and their
+ *   answer may be on its way: then neither it nor the next check would show them the fix.
  */
 export function checkComes(
   p: Project,
@@ -149,12 +158,30 @@ export function checkComes(
   standard: ReviewSetting | undefined,
 ) {
   const failed = items.get(requests(p).get(bug.found ?? "")?.on ?? "");
-  if (!failed || failed.suggestion === "dismissed" || agentTasks(p).has(failed.id)) return false;
+  if (!failed || failed.suggestion === "dismissed" || failed.stage === "Review") return false;
+  if (failed.found || (failed.kind === "Subtask" && agentMade(p).has(failed.id))) return false;
   if (levelOf(p, failed, items, standard).level !== "hands-on") return false;
   const since = p.history.findIndex(({ work: w }) => w && "item" in w && w.item.id === bug.id);
   return !p.history
     .slice(since)
     .some(({ work: w }) => w && "item" in w && w.item.id === failed.id && w.item.stage === "Done");
+}
+
+/**
+ * Why an agent can't move work to Review by hand where the owner checks everything: it
+ * would wait for them with no check, and so with no word of what was done and fixed. It
+ * says how to send it from where it is. `claimed` is when this agent has it, which a hold
+ * doesn't stop. The caller looks first at what else bars a claim.
+ */
+export function byHandWords({ stage, hold }: Item, claimed: boolean) {
+  const how = claimed
+    ? "Send it with review instead."
+    : hold
+      ? "It is on hold. Once the hold is lifted, claim it, then send it with review."
+      : stage === "Done"
+        ? "Move it back to Doing and claim it, then send it with review."
+        : "Claim it, then send it with review.";
+  return `${levelWords.byHand} ${how}`;
 }
 
 /**
@@ -184,7 +211,8 @@ function partDelegated(p: Project, standard: ReviewSetting | undefined) {
 /**
  * What is still owed to the owner on some work, so that the next close that may be
  * picked is: `look` when a spot check on it ended before they answered, `again` when
- * they sent it back or reopened it. Nothing once they pass or close it themselves.
+ * they sent it back, moved it back out of Review by hand or reopened it. Nothing once
+ * they pass or close it themselves.
  */
 export function owed(p: Project, id: string): "look" | "again" | undefined {
   const known = requests(p);
@@ -196,7 +224,9 @@ export function owed(p: Project, id: string): "look" | "again" | undefined {
     stage = w.item.stage;
     const owner = actor === "Owner";
     const spot = w.resolve?.find((r) => known.get(r.id)?.raise.spot)?.outcome;
-    if (owner && (w.type === "return" || (was === "Done" && stage !== "Done"))) due = "again";
+    const undone = stage === "To do" || stage === "Doing";
+    if (owner && ((was === "Review" && undone) || (was === "Done" && stage !== "Done")))
+      due = "again";
     else if (spot === "ended") due = "look";
     else if (owner && stage === "Done" && (was !== "Done" || spot === "passed")) due = undefined;
   }
@@ -206,12 +236,16 @@ export function owed(p: Project, id: string): "look" | "again" | undefined {
 /**
  * What an agent's close that may be picked still lacks, or undefined. The note is all
  * the owner has for work they don't look at, so it says something and hides nothing,
- * and only `close` asks for one.
+ * and only `close` asks for one. Work on hold can't be closed either way, so it says that.
  */
-export function noteMissing(a: Action) {
-  if (a.type !== "close") return { reason: "forbidden" as const, words: levelWords.closeWithNote };
+export function noteMissing(a: Action, { hold }: Item) {
+  if (a.type !== "close")
+    return {
+      reason: "forbidden" as const,
+      words: hold ? levelWords.heldWithNote : levelWords.closeWithNote,
+    };
   if (!a.note || drawsNothing(a.note))
-    return { reason: "invalid" as const, words: levelWords.note };
+    return { reason: "invalid" as const, words: hold ? levelWords.heldNote : levelWords.note };
   return inert(a.note) ? undefined : { reason: "invalid" as const, words: hiddenText };
 }
 
@@ -259,6 +293,7 @@ export function levelFor(
 }
 /** What a level means for an agent, in one sentence. None may promise what Hub would refuse. */
 export const agentWords = {
+  held: "This is on hold, so nobody closes it until the hold is lifted. Read this again then.",
   owners:
     "As it stands only the owner closes this, whatever the level here, so send it to review once it's finished.",
   bug: "A failed check found this bug, so its review closes it unless something in it has to go to the owner.",
@@ -279,6 +314,11 @@ export const agentWords = {
   delegated:
     "Agents check each other's work here: look at what someone else delivers, then close it with a note that says what you checked and how, send it back, or leave it to the owner.",
 } as const;
+/** The same for work that other agents still have to review. */
+export const waitsWords = (names: string[]) =>
+  names.length === 1
+    ? `This waits for a review by ${names[0]}, so you can't close it before that is settled.`
+    : `This waits for reviews by ${listed(names)}, so you can't close it before those are settled.`;
 /**
  * What the level of an item means for the agent that reads it (B63). It comes with the
  * item, so a connector with an older guide learns it as well. `full` is full access, the
@@ -294,11 +334,14 @@ export function levelSays(
   const level = levelFor(p, item, items, standard);
   if (!level) return undefined;
   const open = item.stage !== "Done";
+  if (open && item.hold) return agentWords.held;
   if (open && ownersToClose(p, item)) return agentWords.owners;
   if (open && item.found) return level === "hands-on" ? agentWords.bugHandsOn : agentWords.bug;
   if (level === "hands-on") return agentWords.handsOn;
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
   if (open && ownWork(p, item, agent, client)) return agentWords.own;
+  const names = reviewsBefore(p, item, agent, client);
+  if (names.length) return waitsWords(names);
   if (level === "delegated") return agentWords.delegated;
   return partDelegated(p, standard) ? agentWords.smallNote : agentWords.small;
 }

@@ -9,11 +9,13 @@ import {
   levelOf,
   levelsIn,
   levelWords,
+  owed,
+  pickable,
   sameSetting,
   stricter,
 } from "./levels";
 import { listed, ownersToClose, requests } from "./requests";
-import { lastPieceOf, requirementKey } from "./requirements";
+import { lastPieceOf, requirementKey, requirements } from "./requirements";
 import type { Sends } from "./sends";
 import { agentTasks } from "./tiers";
 import { workspace } from "./work";
@@ -74,7 +76,13 @@ const isArea = (item: Item | undefined) =>
   item?.kind === "Epic" &&
   !item.parent &&
   (item.suggestion === undefined || item.suggestion === "accepted");
-const titleOf = (p: Project, area: string) => workspace(p).items.get(area)?.title ?? "An area";
+/**
+ * An area's title for inside a sentence. Two characters set it apart, as `bdi` does on a page,
+ * so one that is written from right to left never turns the words around it. Any of that kind
+ * within the title go, or they would end it early.
+ */
+const titleOf = (p: Project, area: string) =>
+  `\u2068${(workspace(p).items.get(area)?.title ?? "An area").replace(/[\u2066-\u2069]/g, "")}\u2069`;
 export type AreaChoice = {
   id: string;
   title: string;
@@ -163,9 +171,24 @@ function asIf(p: Project, chosen: Chosen): Project {
   };
 }
 /**
+ * Whether agents can't close all of this work, though they may close each piece as it is now:
+ * closing the others would leave one as the last piece of a user requirement (`lastPieceOf`).
+ */
+function oneStays(p: Project, open: Item[], items: ReadonlyMap<string, Item>) {
+  const ids = new Set(open.map((item) => item.id));
+  return [...requirements(p).values()].some(
+    ({ record, work, byAgent }) =>
+      record.for === "user" &&
+      record.state === "accepted" &&
+      work.some((id) => ids.has(id)) &&
+      work.every((id) => ids.has(id) || items.get(id)?.stage === "Done" || byAgent.includes(id)),
+  );
+}
+/**
  * What a choice means for the work that waits for the owner now, the same work Needs
  * you lists, or undefined when it changes nothing for any of it. It all stays with
- * them, so what differs is who may close it first.
+ * them, so what differs is who may close it first. It never says more than agents could
+ * close, and gives a number only where that is how many.
  */
 export function waitingLine(
   p: Project,
@@ -185,9 +208,12 @@ export function waitingLine(
   const then = asIf(p, next);
   const level = (of: Project, item: Item) => levelOf(of, item, items, standard).level;
   if (waiting.every((item) => level(p, item) === level(then, item))) return undefined;
-  const open = waiting.filter((item) => !ownersToClose(p, item)).map((item) => level(then, item));
-  const any = open.filter((l) => l === "delegated").length;
-  const small = open.filter((l) => l === "checkpoints").length;
+  // Nobody closes work on hold.
+  const open = waiting.filter(
+    (item) => !item.hold && !ownersToClose(p, item) && level(then, item) !== "hands-on",
+  );
+  const any = open.filter((item) => level(then, item) === "delegated").length;
+  const small = open.length - any;
   const n = waiting.length;
   if (n === 1)
     return `The piece waiting for you stays with you, ${
@@ -199,8 +225,15 @@ export function waitingLine(
     }.`;
   const stay = `The ${n} pieces waiting for you stay with you`;
   if (!any && !small) return `${stay}, and no agent can close them.`;
-  const which =
-    any === n ? "them" : small === n ? "small ones" : small ? "some of them" : `${any} of them`;
+  const which = oneStays(p, open, items)
+    ? `${open.length === 2 ? "one" : "some"} of them`
+    : any === n
+      ? "them"
+      : small === n
+        ? "small ones"
+        : small
+          ? "some of them"
+          : `${any} of them`;
   return `${stay}, but another agent may close ${which} first.`;
 }
 /**
@@ -249,6 +282,23 @@ export function closedLine(p: Project, now: number) {
 }
 
 /**
+ * Whether a bug a failed check filed closes with the next review an agent sends of it, unless
+ * that reports a problem. Not one in Review: that review has been sent, and it is at a check.
+ * Nor one nobody would see the fix of, or that the owner is still owed a look at where agents
+ * check each other. These are the conditions in `review` that `ownersToClose` doesn't cover.
+ */
+function closesItself(
+  p: Project,
+  item: Item,
+  items: Map<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  if (!item.found || item.stage === "Review") return false;
+  if (pickable(p, item, standard) && owed(p, item.id)) return false;
+  const { level } = levelOf(p, item, items, standard);
+  return level !== "hands-on" || checkComes(p, item, items, standard);
+}
+/**
  * Under "I'll check this myself": who may close this piece of work as things stand.
  * Undefined where that tick says it already, and for anything but open work of the
  * owner's: an area, an idea or an agent's own step.
@@ -262,15 +312,14 @@ export function itemLine(
   const planned = item.suggestion === undefined || item.suggestion === "accepted";
   if ((item.kind !== "Issue" && item.kind !== "Subtask") || !planned) return undefined;
   if (item.stage === "Done" || item.ownerCheck || agentTasks(p).has(item.id)) return undefined;
+  if (item.hold) return "Nobody can finish this while it's on hold.";
   const last = lastPieceOf(p, item.id).map((view) => requirementKey(p, view));
   if (last.length)
     return `Only you can finish this, since it may be the last piece of ${listed(last)}.`;
   if (ownersToClose(p, item))
     return "Only you can finish this, since an agent reported a problem with it.";
+  if (closesItself(p, item, items, standard)) return "This closes once an agent says it's fixed.";
   const { level } = levelOf(p, item, items, standard);
-  // A bug a failed check filed closes with its own review, unless nobody would see the fix.
-  if (item.found && (level !== "hands-on" || checkComes(p, item, items, standard)))
-    return "This closes once an agent says it's fixed.";
   if (level === "hands-on") return "Only you can finish work here.";
   return `Another agent may close this${level === "delegated" ? "" : " if it's small"}.`;
 }
@@ -281,8 +330,11 @@ export type LevelChange = { area?: string; level: ReviewLevel | null };
  * never leaves any work where the owner checks less than both before and after them all,
  * since agents write in between and a later one may fail: the project first when it gets
  * stricter and last when it doesn't, and areas get a level before others lose theirs.
+ * One inside another loses its own last, or its work would fall to the other's level
+ * just before that goes too.
  */
 export function changesIn(
+  p: Project,
   was: Chosen,
   next: Chosen,
   standard: ReviewSetting | undefined,
@@ -294,19 +346,27 @@ export function changesIn(
   const project = all.includes(undefined) ? [{ level: next.own }] : [];
   const [from, to] = [applying(was, standard), applying(next, standard)];
   const first = from !== to && stricter(from, to) === to;
+  const { items } = workspace(p);
+  const depth = (area = "") => {
+    const above = new Set([area]);
+    for (let at = items.get(area)?.parent; at && !above.has(at); at = items.get(at)?.parent)
+      above.add(at);
+    return above.size;
+  };
   return [
     ...(first ? project : []),
     ...areas.filter((change) => change.level),
-    ...areas.filter((change) => !change.level),
+    ...areas.filter((change) => !change.level).sort((a, b) => depth(a.area) - depth(b.area)),
     ...(first ? [] : project),
   ];
 }
 
 /** Why Hub refused to change a level, for `saveLevels` to say with what was saved. */
 export function levelRefusal({ reason, why }: Extract<WorkResult, { ok: false }>) {
-  if (reason === "conflict") return "The project changed just now.";
+  if (reason === "conflict") return movedOn;
   return why === levelWords.area ? gone : (why ?? "");
 }
+const movedOn = "The project changed just now.";
 const gone = "Not an area any more.";
 export type LevelsSaved = {
   ok: boolean;
@@ -314,13 +374,13 @@ export type LevelsSaved = {
   base: Chosen;
   /** What was saved and what wasn't, when something wasn't. */
   text?: string;
-  /** Some of it was saved before the rest failed. */
-  partly?: true;
+  /** How far it came, when some of it was saved before the rest failed: `text` without what to do now. */
+  partly?: string;
 };
 /**
  * Saves a choice, each level in a write of its own, and stops at the first that fails.
- * A write goes again on a newer project only while its levels are what the owner chose
- * from, so a level another window set is never overwritten unseen.
+ * A write goes out, or goes again on a newer project, only while the levels there are what
+ * the owner chose from, so one another window set is never overwritten unseen.
  */
 export async function saveLevels(
   p: Project,
@@ -330,7 +390,7 @@ export async function saveLevels(
   send: Sends["send"],
 ): Promise<LevelsSaved> {
   let base = was;
-  const changes = changesIn(was, next, standard);
+  const changes = changesIn(p, was, next, standard);
   for (const [i, change] of changes.entries()) {
     const { area, level } = change;
     const from = base;
@@ -342,13 +402,17 @@ export async function saveLevels(
           : { action: { type: "level", level, ...(area ? { capability: area } : {}) } },
       (now) => sameChosen(chosenIn(now), from) || sameChosen(chosenIn(now), to),
     );
-    if (!sent.ok) {
-      const name = (one: LevelChange) => (one.area ? titleOf(p, one.area) : "the project");
-      const [saved, rest] = [changes.slice(0, i).map(name), changes.slice(i + 1).map(name)];
-      const text = failedWords(saved, name(change), rest, sent);
-      return { ok: false, base, text, ...(i ? { partly: true } : {}) };
-    }
+    /** Stops here, with what of the choice was saved by then. */
+    const stop = (at: number, why: { text: string; unsure?: string }): LevelsSaved => {
+      const names = changes.map((one) => (one.area ? titleOf(p, one.area) : "the project"));
+      const said = failedWords(names.slice(0, at), names[at] ?? "", names.slice(at + 1), why);
+      return { ok: false, base, ...said };
+    };
+    if (!sent.ok) return stop(i, sent);
     base = to;
+    // The page may have learned meanwhile of a level another window set.
+    if (i + 1 < changes.length && !sameChosen(chosenIn(sent.project), base))
+      return stop(i + 1, { text: movedOn });
   }
   return { ok: true, base };
 }
@@ -357,19 +421,21 @@ function failedWords(
   failed: string,
   rest: string[],
   { text, unsure }: { text: string; unsure?: string },
-) {
+): { text: string; partly?: string } {
+  const say = (what: string, why = "") => ({
+    text: [what, why, "Try again."].filter(Boolean).join(" "),
+    ...(saved.length ? { partly: what } : {}),
+  });
   if (unsure !== undefined) {
-    if (!saved.length && !rest.length)
-      return "Hub couldn't confirm that this was saved. Try again.";
+    if (!saved.length && !rest.length) return say("Hub couldn't confirm that this was saved.");
     const before = saved.length ? `Saved for ${listed(saved)}. ` : "";
     const after = rest.length ? `, and it isn't saved for ${listed(rest)} yet` : "";
-    return `${before}Hub couldn't confirm it for ${failed}${after}. Try again.`;
+    return say(`${before}Hub couldn't confirm it for ${failed}${after}.`);
   }
   const what = saved.length
     ? `Saved for ${listed(saved)}, but not for ${listed([failed, ...rest])}.`
     : "Nothing was saved.";
-  const why = text === gone ? `${failed} isn't an area of this project any more.` : text;
-  return [what, why, "Try again."].filter(Boolean).join(" ");
+  return say(what, text === gone ? `${failed} isn't an area of this project any more.` : text);
 }
 
 /** What changed about the levels elsewhere while the owner was choosing. */

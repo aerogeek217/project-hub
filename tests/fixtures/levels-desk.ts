@@ -10,6 +10,8 @@ export class LevelsDesk extends WholeCheckDesk {
   prefs = defaults();
   /** How many of the next writes to the definitions never get there. */
   refuses = 0;
+  /** How many of the next answers about the definitions get lost, each to a write that was saved. */
+  forgets = 0;
   /** A project that has its own setting from the start. */
   readonly other = new RequirementDesk(new Date(2026, 11, 22, 12));
 
@@ -29,6 +31,10 @@ export class LevelsDesk extends WholeCheckDesk {
       throw Error("Nothing answers");
     }
     this.prefs = configure(this.prefs, input, this.projects(), () => {}, undefined);
+    if (this.forgets > 0) {
+      this.forgets--;
+      throw Error("The answer is lost");
+    }
     return this.prefs;
   }
   /** The owner leaves the project to agents. */
