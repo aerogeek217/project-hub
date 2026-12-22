@@ -9,6 +9,7 @@ import { type Request, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { applyWork, WorkError, workspace } from "../../packages/core/work";
 import { openCatalog } from "../../packages/sqlite";
+import { noDefault } from "./levels";
 
 /* Synthetic projects with requirements, in memory or in temporary catalogs only (B62). */
 export const now = new Date(2026, 11, 22, 12);
@@ -16,9 +17,9 @@ export const builder = { kind: "Agent", name: "Builder" } as const;
 /** Who writes: the owner, or an agent by its client, `<grant>/<session>`, and name. */
 export type As = { client: string; agent?: string };
 export const owner: As = { client: "desktop-owner" };
-export const asBuilder: As = { client: "g/one", agent: "Builder" };
+export const asBuilder: As = { client: "g/build", agent: "Builder" };
 /** Another agent, with full access: core tells no kinds of grant apart. */
-export const asCoordinator: As = { client: "c/one", agent: "Coordinator" };
+export const asCoordinator: As = { client: "c/lead", agent: "Coordinator" };
 
 export function fixture(key: string | undefined = "PS") {
   const fields = { title: "Pocket Synth", ...(key ? { key } : {}) };
@@ -98,7 +99,12 @@ function writes(act: Act, get: () => Project) {
   return { need, change, set, propose, cite, move, deliver, settle, verify };
 }
 export function bench(key?: string) {
-  const state = { p: fixture(key) };
+  /**
+   * `standard` is the default for every project, which the owner may change at any time,
+   * and `pick` the draw for the writes to come: whether a close may be a spot check (B63).
+   * `coordinator` is whether an agent with full access is connected.
+   */
+  const state = { p: fixture(key), coordinator: false, ...noDefault };
   const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
     const cmd = workCommand.parse({
       projectId: state.p.id,
@@ -106,7 +112,8 @@ export function bench(key?: string) {
       expectedRevision: state.p.revision,
       action,
     });
-    state.p = applyWork(state.p, cmd, as.client, now, as.agent);
+    const { standard, pick, coordinator } = state;
+    state.p = applyWork(state.p, cmd, as.client, now, as.agent, { standard, pick, coordinator });
     return cmd.requestId;
   };
   const read = reads(() => state.p);
@@ -146,8 +153,8 @@ export function refusal(write: () => unknown): {
   throw Error("Not refused");
 }
 export const temp = () => mkdtempSync(join(tmpdir(), "hub-requirements-"));
-export async function catalog(path = ":memory:") {
-  const store = await openCatalog(path);
+export async function catalog(path = ":memory:", coordinator?: () => boolean) {
+  const store = await openCatalog(path, undefined, coordinator);
   const p = store.save({
     version: 2,
     requestId: crypto.randomUUID(),

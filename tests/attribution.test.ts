@@ -139,7 +139,7 @@ test("desktop write replies carry a summary, not the project's history (B47)", a
   }
 });
 
-test.each([18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32])(
+test.each([18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33])(
   "the current schema backs up %i for rollback",
   async (from) => {
     const dir = temp();
@@ -209,7 +209,7 @@ test.each([18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32])(
       old.close();
       (await openCatalog(path)).close();
       const check = new DatabaseSync(path);
-      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(33);
+      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(34);
       check.close();
       const [backup] = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
       const restored = join(dir, "restored");

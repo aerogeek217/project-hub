@@ -5,7 +5,7 @@ import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
-import { picturesIn } from "./checks";
+import { picturesIn, sinceWords } from "./checks";
 import {
   holdWords,
   inAgentReview,
@@ -18,6 +18,7 @@ import {
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { pictureCount } from "./images";
 import { author, holderSession } from "./index";
+import { isPlan } from "./plans";
 import { type RequirementView, requirementKey } from "./requirements";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
 import { portfolioRow } from "./table";
@@ -34,6 +35,7 @@ import { localDay } from "./work";
 export type NeedKind =
   | "approve"
   | "session"
+  | "plan"
   | "decide"
   | "discuss"
   | "verify"
@@ -45,6 +47,7 @@ export type NeedKind =
 export const needWords: Record<NeedKind, string> = {
   approve: "Approve",
   session: "Session",
+  plan: "Plan",
   decide: "Decide",
   discuss: "Discussion",
   verify: "Verify",
@@ -154,7 +157,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
   const fromOwner = (r: OwnerRow): NeedRow => {
     const pictures = r.check ? picturesIn(r.check.requests) : pictureCount(r.request);
     return {
-      kind: r.kind,
+      kind: r.request && isPlan(r.request) ? "plan" : r.kind,
       id: r.id,
       title: r.title,
       ...(r.key ? { key: r.key } : {}),
@@ -260,6 +263,8 @@ export type NeedFilter = (typeof needFilters)[number]["id"];
 const filterOf: Record<NeedKind, NeedFilter> = {
   approve: "approve",
   session: "session",
+  // The owner decides on a plan, so it is under Decide and says what it is on its row (B63).
+  plan: "decide",
   decide: "decide",
   discuss: "discuss",
   verify: "verify",
@@ -532,11 +537,21 @@ export type LandedRow = {
   by: string;
   /** The agent that closed it before you checked it, by its plain name (B60). */
   unchecked?: string;
+  /** The agent that closed it, when you have looked at it since and passed it (B63). */
+  checked?: string;
+  /** The helper that did the work, on the word of the agent that closed it (B63). */
+  doneBy?: string;
+  /** The spot check on that close, by its request, while you haven't answered it (B63). */
+  spot?: string;
+  /** What it says of a picked close once you've passed all it is for, in place of the other three (B63). */
+  since?: string;
 };
 /**
  * Top-level work moved to Done in the last seven days, newest first, after any
  * work an agent closed before you checked it, subtasks and epics included, so
- * the limit never hides one behind work you closed yourself (B60). A requirement
+ * the limit never hides one behind work you closed yourself (B60). The closes Hub
+ * picked for you to look at come before the rest of those, but for one you have
+ * looked at since with all it is for (B63). A requirement
  * you verified has one row, which stands for the work that answer closed too
  * (B62). `work` counts every piece and `verified` those requirements. Each
  * project's closures are cached newest first, so a project with nothing in the
@@ -568,6 +583,7 @@ export function landed(projects: Project[], now: number, shown = landedShown) {
       work++;
       if (told.has(item.id) && !close.unchecked) continue;
       const key = f.keys.get(item.id);
+      const since = sinceWords(p, close);
       all.push({
         project: p,
         item,
@@ -575,12 +591,17 @@ export function landed(projects: Project[], now: number, shown = landedShown) {
         ...(key ? { key } : {}),
         at: close.at,
         by: close.actor === "Agent" ? author(close) : "you",
-        ...(close.unchecked ? { unchecked: close.agent ?? "an agent" } : {}),
+        ...(close.checked ? { checked: close.agent ?? "an agent" } : {}),
+        ...(close.doneBy ? { doneBy: close.doneBy } : {}),
+        ...(since ? { since } : {}),
+        ...(close.unchecked && !since ? { unchecked: close.agent ?? "an agent" } : {}),
+        ...(close.spot && !since ? { spot: close.spot } : {}),
       });
     }
   }
   all.sort(
     (a, b) =>
+      Number(!!b.spot) - Number(!!a.spot) ||
       Number(!!b.unchecked) - Number(!!a.unchecked) ||
       b.at.localeCompare(a.at) ||
       a.project.title.localeCompare(b.project.title),
@@ -628,6 +649,13 @@ export type LineContext = {
   needs: NeedRow[];
   moving: MovingRow[];
 };
+/** How much waits on the owner in each project: what Now, project pages and Portfolio count (B88). */
+export function needsByProject(rows: NeedRow[]) {
+  const needs = new Map<string, number>();
+  for (const r of rows) if (r.projectId) needs.set(r.projectId, (needs.get(r.projectId) ?? 0) + 1);
+  return needs;
+}
+
 /**
  * One line per project for the Projects table: for a project that is not
  * Active, its revisit date first; then Next up's first item not on hold, or
@@ -637,9 +665,7 @@ export type LineContext = {
  */
 export function projectLines(projects: Project[], ctx: LineContext): ProjectLine[] {
   const today = localDay(ctx.now);
-  const needs = new Map<string, number>();
-  for (const r of ctx.needs)
-    if (r.projectId) needs.set(r.projectId, (needs.get(r.projectId) ?? 0) + 1);
+  const needs = needsByProject(ctx.needs);
   const agents = new Map<string, MovingRow[]>();
   for (const r of ctx.moving) agents.set(r.project.id, [...(agents.get(r.project.id) ?? []), r]);
   const lines = projects.map((p): ProjectLine => {

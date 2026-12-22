@@ -3,6 +3,7 @@ import {
   type MouseEvent,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -12,6 +13,7 @@ import type { Project } from "../../packages/contracts";
 import { requestLimits, textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
 import {
+  acceptAction,
   answerAbout,
   answerAction,
   bugTitle,
@@ -20,27 +22,42 @@ import {
   dismissAction,
   failAction,
   followUpLines,
+  nextLabel,
   passAction,
+  returnAction,
+  showsIn,
   titleMax,
   wentWords,
 } from "../../packages/core/answers";
 import {
   type AgentReviewRow,
+  bugsLeft,
   type Check,
   type CheckText,
   checksOf,
   checkText,
   concernSentence,
+  concernsIn,
   cutText,
   type FoundBugs,
   foundBugs,
+  helperLine,
+  reportedSince,
   sentBy,
   settledWords,
+  wholeText,
 } from "../../packages/core/checks";
-import { decisionWords } from "../../packages/core/focus";
+import { handedWords, type LeftWhy } from "../../packages/core/coordinatorPage";
+import { keptWords } from "../../packages/core/drafts";
+import { coordinatorWait, decisionWords, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
+import { heldLine, waitWords } from "../../packages/core/levelPage";
+import { isPlan } from "../../packages/core/plans";
 import {
+  doneByWords,
+  forCoordinator,
   heldQuestion,
+  isSpot,
   openOn,
   optionTitle,
   quoted,
@@ -48,13 +65,21 @@ import {
   requests,
 } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
-import { endedCheck, partsOf, shares } from "../../packages/core/wholeCheck";
+import {
+  type Criterion,
+  endedCheck,
+  lastPieceWords,
+  partsOf,
+  reportedIn,
+  shares,
+} from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
 import { aboutOf, useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { FoldedPictures, Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
 import { Parts, Said } from "./Said";
+import { Config } from "./Settings";
 import { age, ago } from "./time";
 
 /**
@@ -101,6 +126,23 @@ export function PlainText({
   );
 }
 
+/** The owner's own words, without the mark an agent's text has. */
+export function OwnText({ text }: { text: string }) {
+  return (
+    <div className="req-own">
+      <PlainText text={text} />
+    </div>
+  );
+}
+/** A plan in full. Nothing of it is behind a button, since a go-ahead is for all of it (B63). */
+export function PlanText({ text }: { text: string }) {
+  return (
+    <span className="req-said">
+      <span className="req-text">{wholeText(text)}</span>
+    </span>
+  );
+}
+
 /** Where to get a build, as text to copy. Hub never opens or runs it, and never links it. */
 export function CopyText({ text, label }: { text: string; label: string }) {
   const [said, say] = useState("");
@@ -121,10 +163,11 @@ export function CopyText({ text, label }: { text: string; label: string }) {
 }
 
 /** One request asked by itself: a question, or a piece of work on its own. */
-const alone = (r: Request): Check => ({ requests: [r], requirements: [], closes: [] });
+export const alone = (r: Request): Check => ({ requests: [r], requirements: [], closes: [] });
 /**
  * The draft for a question or a check: this pane's copy, kept by the window as it changes. The
  * last function takes up what there is for another check, for a pane that goes on with that.
+ * With `kept` it reads what the window kept again, and not this copy, which can be only a part.
  */
 export function useDraft(p: Project, check: Check) {
   const answers = useAnswerDesk();
@@ -136,8 +179,9 @@ export function useDraft(p: Project, check: Check) {
       set(next);
       answers.keep(aboutOf(check).request, next);
     },
-    (next: Check) => {
-      const taken = answers.draft(p, next, { request: aboutOf(check).request, draft });
+    (next: Check, kept = false) => {
+      const now = kept ? undefined : { request: aboutOf(check).request, draft };
+      const taken = answers.draft(p, next, now);
       set(taken);
       return taken;
     },
@@ -186,6 +230,19 @@ export function useGive(p: Project, check: Check) {
 export const once = (e: MouseEvent) => {
   if (e.detail > 1) e.preventDefault();
 };
+/**
+ * A form opens and closes under the pointer, so the second click of a double-click does neither.
+ * Its press lands on whatever the first one brought there, in the form or below it, and would
+ * take the focus from the field that opened. So it moves the focus only within that field.
+ */
+export const onePress = (act: () => void) => (e: MouseEvent) => {
+  if (e.detail > 1) return;
+  const second = (next: globalThis.MouseEvent) => {
+    if (next.detail > 1 && next.target !== document.activeElement) next.preventDefault();
+  };
+  addEventListener("mousedown", second, { capture: true, once: true });
+  act();
+};
 export const saving = <p className="req-saving">Your answer is being saved.</p>;
 /** Focus follows a form: its first field as it opens, and the button that opened it on Cancel. */
 export function useOpened(open: boolean) {
@@ -206,7 +263,7 @@ export function Meta({ parts }: { parts: ReactNode[] }) {
     </p>
   );
 }
-type PaneProps = {
+export type PaneProps = {
   project: Project;
   request: Request;
   item: Item;
@@ -324,7 +381,7 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
                 <button type="submit" className="primary" onClick={once}>
                   Dismiss question
                 </button>
-                <button type="button" onClick={() => update({ form: undefined })}>
+                <button type="button" onClick={onePress(() => update({ form: undefined }))}>
                   Cancel
                 </button>
               </div>
@@ -349,7 +406,7 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
                   className="soft"
                   data-refuse
                   ref={dismissal.opener}
-                  onClick={() => update({ form: "dismiss" })}
+                  onClick={onePress(() => update({ form: "dismiss" }))}
                 >
                   Dismiss…
                 </button>
@@ -374,13 +431,69 @@ export function Open({ label, open }: { label: string; open: () => void }) {
     </button>
   );
 }
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <section className="req-section">
       <h3>{title}</h3>
       {children}
     </section>
   );
+}
+
+/** What agents say of a criterion. Their word is told as theirs, and never looks like a result. */
+export function Reports({ criterion, keyed }: { criterion: Criterion; keyed: boolean }) {
+  const { reports, untested } = criterion;
+  if (!reports.length && !untested) return null;
+  return (
+    <div className="whole-reports">
+      {untested && (
+        <small data-said="untested">
+          <bdi>{untested}</bdi>
+        </small>
+      )}
+      {reports.map((one) => (
+        <div key={`${one.key}:${one.who}`}>
+          <small data-said={one.said}>
+            <bdi>{one.who}</bdi>
+            {one.text.slice(one.who.length)}
+            {keyed && (
+              <>
+                {" · "}
+                <Said text={one.key} />
+              </>
+            )}
+          </small>
+          {one.evidence && <PlainText text={one.evidence} max={[220, 4]} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** What the worker says of each criterion its work is for, in a spot check. In a whole one they are the check itself. */
+function Reported({
+  project,
+  request: r,
+  who,
+}: {
+  project: Project;
+  request: Request;
+  who: string;
+}) {
+  return reportedIn(project, r).map(({ view, criteria }) => (
+    <Section key={view.record.id} title={`What ${who} says of ${requirementKey(project, view)}`}>
+      <ol className="whole-criteria">
+        {criteria.map((one) => (
+          <li key={one.n} value={one.n}>
+            <div className="whole-criterion">
+              <p>{one.text}</p>
+              <Reports criterion={one} keyed={false} />
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Section>
+  ));
 }
 
 /**
@@ -456,9 +569,18 @@ export function CheckBody({
 }
 
 const wholeLabel = "Check it whole";
-/** The check of whole requirements that has this work in it, once one is ready (B62). */
-const wholeWith = (p: Project, check: Check) =>
-  checksOf(p).find((one) => one.requirements.length > 0 && shares(one, check));
+/**
+ * The check of whole requirements that has this work in it, once one is ready (B62). Work with
+ * a spot check is Done, so the whole only counts it (B63).
+ */
+const wholeWith = (p: Project, check: Check) => {
+  const done = check.requests.filter(isSpot).map((r) => r.on);
+  const counts = (one: Check) =>
+    one.requirements.some((view) => view.work.some((id) => done.includes(id)));
+  return checksOf(p).find(
+    (one) => one.requirements.length > 0 && (shares(one, check) || counts(one)),
+  );
+};
 /**
  * What the work of a check is part of and the check doesn't ask about (B62), each
  * with a way there: to the whole of it once all its pieces are ready. That can
@@ -520,27 +642,139 @@ export function PartOfLines({
   );
 }
 
-/** Work to check: what an agent delivered, how to try it, and Pass or Fail. */
+type News = { said: string | undefined; look: () => void };
+/** What agents have reported since, beside the answer it stops: the work can't be passed or accepted. */
+function NewsLine({ news, id, what }: { news: News | undefined; id: string; what: string }) {
+  return (
+    <>
+      <p className="sr-only" role="status">
+        {news && `This check has changed, so it can't be ${what} now.`}
+      </p>
+      {news && (
+        <div className="req-news">
+          <p id={id}>{news.said}</p>
+          <div className="actions">
+            <button type="button" className="soft" onClick={news.look}>
+              Show what changed
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+/**
+ * What agents report about a check while the owner has it open (B60). What they read stays as it
+ * is: a new problem is said beside the answer and stops a Pass until they ask to see it, as on a
+ * check of whole requirements. One that came first when an answer wasn't saved is marked as well.
+ */
+function useConcerns(project: Project, r: Request) {
+  const answers = useAnswerDesk();
+  const live = { said: concernSentence(project, r), all: concernsIn(project, [r]) };
+  const [read, setRead] = useState(live);
+  const [before, setBefore] = useState<readonly string[] | undefined>(() => {
+    const had = answers.of(r.id);
+    return had?.state === "refused" ? had.concerns : undefined;
+  });
+  const fresh = reportedSince(project, r, read.all).length > 0;
+  const shown = fresh ? read : live;
+  const title = useRef<HTMLHeadingElement>(null);
+  const [to, goTo] = useState(false);
+  useEffect(() => {
+    if (!to) return;
+    title.current?.focus();
+    goTo(false);
+  }, [to]);
+  const look = () => {
+    setBefore(read.all);
+    setRead(live);
+    goTo(true);
+  };
+  const changed = !!before && shown.all.some((one) => !before.includes(one));
+  return {
+    concerns: shown.said && (
+      <>
+        {changed && (
+          <section className="whole-changed" aria-label="Changed since you read it">
+            <h3 tabIndex={-1} ref={title}>
+              Changed since you read it
+            </h3>
+            <p>{shown.said}</p>
+          </section>
+        )}
+        {!changed && <p className="req-concerns">{shown.said}</p>}
+      </>
+    ),
+    news: fresh ? { said: live.said, look } : undefined,
+  };
+}
+
+/** The text of a check, without what `Handed` says of it already. */
+export function bodyText(p: Project, r: Request): CheckText {
+  const text = checkText(p, r);
+  if (!handedWords(p, r)) return text;
+  const { reviewed: _said, ...rest } = text;
+  return rest;
+}
+/** That a coordinator had this check before it came to the owner, and why it left it to them (B63). */
+export function Handed({ project, request: r }: { project: Project; request: Request }) {
+  const words = handedWords(project, r);
+  const by = r.by.agent ?? "";
+  if (!words) return null;
+  return (
+    <>
+      <p className="req-spot">
+        <bdi>{by}</bdi>
+        {words.slice(by.length)}
+      </p>
+      {r.note && (
+        <Section title={`${by}'s note`}>
+          <PlainText text={r.note} />
+        </Section>
+      )}
+    </>
+  );
+}
+
+/**
+ * Work to check: what an agent delivered, how to try it, and Pass or Fail. A spot check is the
+ * same for work an agent closed, and says first that it can be left (B63).
+ */
 export function VerifyPane({ project, request: r, item, when, now, open }: PaneProps) {
   const who = sentBy(project, r) ?? "An agent";
+  const text = bodyText(project, r);
   const key = itemKeys(project).get(item.id);
-  const concerns = concernSentence(project, r);
+  const { concerns, news } = useConcerns(project, r);
   return (
     <div className="req">
-      <p className="req-kind">Check this work</p>
+      <p className="req-kind">{text.closed ? "Spot check" : "Check this work"}</p>
       <h2 tabIndex={-1}>
         {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
       </h2>
       <Meta parts={[who, project.title, ago(when)]} />
+      {text.closed && (
+        <p className="req-spot">
+          <bdi>{r.by.agent ?? "An agent"}</bdi> closed this without your check.{" "}
+          {text.closed.doneBy && <Said text={`${helperLine(text.closed.doneBy)} `} />}Hub picked it
+          for you to look at. If you leave it, it stays closed.
+        </p>
+      )}
+      <Handed project={project} request={r} />
+      {text.closed?.note && (
+        <Section title={`${text.closed.by}'s note`}>
+          <PlainText text={text.closed.note} />
+        </Section>
+      )}
       <PartOfLines project={project} check={alone(r)} />
-      {concerns && <p className="req-concerns">{concerns}</p>}
+      {concerns}
+      {text.closed && <Reported project={project} request={r} who={who} />}
       <CheckBody
-        text={checkText(project, r)}
+        text={text}
         who={who}
         pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[item.id]} check now={now} />}
       />
-      <VerifyAnswer project={project} request={r} item={item} />
+      <VerifyAnswer project={project} request={r} item={item} news={news} />
       <Open label={key ?? item.title} open={open} />
     </div>
   );
@@ -639,8 +873,8 @@ export function Bugs({
           {bugs.stays.map(({ item: b, why }) => line(b, why))}
           {bugs.more > 0 && (
             <p>
-              {bugs.more} more {bugs.more === 1 ? "stays" : "stay"} open. One Pass closes up to{" "}
-              {requestLimits.closes}.
+              {bugs.more} more {bugs.more === 1 ? "stays" : "stay"} open.
+              {bugs.open.length > 0 && ` One Pass closes up to ${requestLimits.closes}.`}
             </p>
           )}
         </>
@@ -654,13 +888,19 @@ export function VerifyAnswer({
   project,
   request: r,
   item,
+  news,
   aside = false,
 }: Pick<PaneProps, "project" | "request" | "item"> & {
+  /** What an agent reported since they read it, which they have to see before a Pass. */
+  news: News | undefined;
   /** Another button is the main one here, so Pass is an ordinary one. */
   aside?: boolean;
 }) {
+  const id = useId();
   const [draft, update] = useDraft(project, alone(r));
   const { under, give, alert } = useGive(project, alone(r));
+  // A browser takes the focus from a disabled button, and an agent's write must not. So the press does nothing.
+  const wait = { "aria-disabled": !!news, "aria-describedby": news && id };
   const failing = draft.form === "fail";
   const adding = draft.form === "followUps";
   const wrong = useOpened(failing);
@@ -673,7 +913,7 @@ export function VerifyAnswer({
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
   const worker = item.worker?.name;
   const cancel = (
-    <button type="button" onClick={() => update({ form: undefined })}>
+    <button type="button" onClick={onePress(() => update({ form: undefined }))}>
       Cancel
     </button>
   );
@@ -694,7 +934,7 @@ export function VerifyAnswer({
         if (failing) {
           const note = cleaned(draft.wrong ?? "");
           if (note) give(failAction(r, note, { id: crypto.randomUUID(), title: bugTitle(bug) }));
-        } else if (!item.hold && !(adding && unfit)) pass(adding ? titles : []);
+        } else if (!item.hold && !news && !(adding && unfit)) pass(adding ? titles : []);
       }}
     >
       <Bugs project={project} bugs={bugs} draft={draft} update={update} failing={failing} />
@@ -705,6 +945,7 @@ export function VerifyAnswer({
             : `${key} is on hold, so it can't be passed. Lift the hold first.`}
         </p>
       )}
+      <NewsLine news={news} id={id} what="passed" />
       {failing ? (
         <>
           <label className="req-field">
@@ -755,6 +996,7 @@ export function VerifyAnswer({
               type="submit"
               className={aside ? "soft" : "primary"}
               disabled={!titles.length || !!unfit || !!item.hold}
+              {...wait}
               onClick={once}
             >
               Pass and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
@@ -769,6 +1011,7 @@ export function VerifyAnswer({
             className={aside ? "soft" : "primary"}
             data-answer
             disabled={!!item.hold}
+            {...wait}
             onClick={once}
           >
             Pass
@@ -777,8 +1020,11 @@ export function VerifyAnswer({
             type="button"
             className="soft"
             disabled={!!item.hold}
+            {...wait}
             ref={ups.opener}
-            onClick={() => update({ form: "followUps" })}
+            onClick={onePress(() => {
+              if (!news) update({ form: "followUps" });
+            })}
           >
             Pass with follow-ups…
           </button>
@@ -787,7 +1033,7 @@ export function VerifyAnswer({
             className="soft"
             data-refuse
             ref={wrong.opener}
-            onClick={() => update({ form: "fail" })}
+            onClick={onePress(() => update({ form: "fail" }))}
           >
             Fail…
           </button>
@@ -798,19 +1044,190 @@ export function VerifyAnswer({
   );
 }
 
-/** Work an agent is reviewing: the same text, with nothing to answer. */
+/**
+ * The owner settles work that waits for a coordinator (B63): accepted as Done, or back with what
+ * has to change. Nobody asks them to, so neither is the main button.
+ */
+function WaitAnswer({
+  project,
+  request: r,
+  item,
+  news,
+}: Pick<PaneProps, "project" | "request" | "item"> & {
+  /** What an agent reported since they read it, which they have to see before they accept it. */
+  news: News | undefined;
+}) {
+  const id = useId();
+  const [draft, update] = useDraft(project, alone(r));
+  const { under, give, alert } = useGive(project, alone(r));
+  const back = draft.form === "fail";
+  const wrong = useOpened(back);
+  const key = itemKeys(project).get(item.id) ?? "this work";
+  const worker = item.worker?.name;
+  const note = cleaned(draft.wrong ?? "");
+  // On hold it can't be accepted, so what that would leave waits as well.
+  const last = item.hold ? undefined : lastPieceWords(project, item.id);
+  if (under) return saving;
+  return (
+    <form
+      className="req-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (back) {
+          if (note) give(returnAction(r, note));
+        } else if (!item.hold && !news) give(acceptAction(r));
+      }}
+    >
+      <Bugs
+        project={project}
+        bugs={bugsLeft(project, r)}
+        draft={draft}
+        update={update}
+        failing={back}
+      />
+      {item.hold && (
+        <p className="req-stopped">
+          {item.heldFor
+            ? `${key} waits for your decision, so it can't be accepted yet. Answer the question first.`
+            : `${key} is on hold, so it can't be accepted. Lift the hold first.`}
+        </p>
+      )}
+      <NewsLine news={news} id={id} what="accepted" />
+      {last && !back && (
+        <p className="req-spot" id={`${id}-last`}>
+          <Said text={last} />
+        </p>
+      )}
+      {back ? (
+        <>
+          <label className="req-field">
+            What has to change
+            <textarea
+              ref={wrong.field}
+              required
+              maxLength={textLimits.note}
+              value={draft.wrong ?? ""}
+              onChange={(e) => update({ wrong: e.target.value })}
+            />
+          </label>
+          <p className="hint">
+            Sends {key} back
+            {worker && (
+              <>
+                {" "}
+                to <bdi>{worker}</bdi>
+              </>
+            )}
+            .
+          </p>
+          <div className="actions">
+            <button type="submit" className="primary" disabled={!note} onClick={once}>
+              Return for corrections
+            </button>
+            <button type="button" onClick={onePress(() => update({ form: undefined }))}>
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="actions">
+          <button
+            type="submit"
+            className="soft"
+            data-answer
+            disabled={!!item.hold}
+            aria-disabled={!!news}
+            aria-describedby={
+              [news && id, last && `${id}-last`].filter(Boolean).join(" ") || undefined
+            }
+            onClick={once}
+          >
+            Accept as Done
+          </button>
+          <button
+            type="button"
+            className="soft"
+            data-refuse
+            ref={wrong.opener}
+            onClick={onePress(() => update({ form: "fail" }))}
+          >
+            Return for corrections…
+          </button>
+        </div>
+      )}
+      {alert}
+    </form>
+  );
+}
+/** Work that waits for a coordinator: what was sent, why it shows, and a way to settle it right here (B63). */
+function WaitPane({
+  project,
+  request: r,
+  item,
+  why,
+  when,
+  now,
+  open,
+}: PaneProps & { why: LeftWhy | undefined }) {
+  const { review } = useContext(Config);
+  const { concerns, news } = useConcerns(project, r);
+  const who = sentBy(project, r);
+  const key = itemKeys(project).get(item.id);
+  return (
+    <div className="req">
+      <p className="req-kind">{coordinatorWait}</p>
+      <h2 tabIndex={-1}>
+        {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
+      </h2>
+      <Meta parts={[who, project.title, waited(when)]} />
+      {item.hold && (
+        <p className="req-stopped">
+          {item.heldFor ? (
+            <Said text={heldLine(project, item) ?? ""} />
+          ) : (
+            <>
+              {holdWords}: <bdi>{item.hold}</bdi>
+            </>
+          )}
+        </p>
+      )}
+      <p className="req-stopped">{waitWords(project, item, review, why)}</p>
+      <p className="req-spot">
+        You can {item.hold ? "" : "accept it or "}return it yourself at any time.
+      </p>
+      <PartOfLines project={project} check={alone(r)} />
+      {concerns}
+      <CheckBody
+        text={checkText(project, r)}
+        who={who ?? "the agent"}
+        pictures={<Pictures project={project} request={r} />}
+        pulls={<Pulls project={project} items={[item.id]} check now={now} />}
+      />
+      <WaitAnswer project={project} request={r} item={item} news={news} />
+      <Open label={key ?? item.title} open={open} />
+    </div>
+  );
+}
+const waited = (when: string) => when && `Waiting ${when === "just now" ? "since just now" : when}`;
+
+/** Work an agent is reviewing: the same text, with nothing to answer unless it waits for any that comes. */
 export function AgentReviewPane({
   row,
+  why,
   when,
   now,
   open,
 }: {
   row: AgentReviewRow;
+  /** Why the owner may want to look, on work no coordinator has come for (B63). */
+  why?: LeftWhy | undefined;
   when: string;
   now: number;
   open: () => void;
 }) {
   const { project, item, key, request, reviewer, requester } = row;
+  if (request && forCoordinator(request))
+    return <WaitPane {...{ project, request, item, why, when, now, open }} />;
   return (
     <div className="req">
       <p className="req-kind">
@@ -819,13 +1236,7 @@ export function AgentReviewPane({
       <h2 tabIndex={-1}>
         {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
       </h2>
-      <Meta
-        parts={[
-          requester,
-          project.title,
-          when && `Waiting ${when === "just now" ? "since just now" : when}`,
-        ]}
-      />
+      <Meta parts={[requester, project.title, waited(when)]} />
       <p className="req-stopped">{reviewer} is reviewing this. Nothing for you to do.</p>
       {request && (
         <CheckBody
@@ -851,12 +1262,14 @@ export function EndedPane({
   project,
   request: r,
   check,
+  now,
   open,
 }: {
   project: Project;
   request: Request;
   /** The check of whole requirements it was in, as the owner had it open (B62). */
   check?: Check | undefined;
+  now: number;
   open: () => void;
 }) {
   const answers = useAnswerDesk();
@@ -864,12 +1277,12 @@ export function EndedPane({
   const whole = check?.requirements.length ? check : undefined;
   const [view] = whole?.requirements ?? [];
   const key = view ? requirementKey(project, view) : itemKeys(project).get(r.on);
-  const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r);
+  const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r, false, now);
   const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
-  const kept = [draft?.why, draft?.dismissal, draft?.wrong, draft?.followUps]
-    .map((one) => cleaned(one ?? ""))
-    .filter(Boolean)
-    .join("\n\n");
+  const kept = keptWords(draft ?? {});
+  // It is in the new one too, or it stands here to read and copy.
+  const ups = !!cleaned(draft?.followUps ?? "");
+  const along = !!next && (!!whole || showsIn(project, r, next, ups));
   const state = answers.of(r.id)?.state;
   // Settled by the owner's own answer, perhaps: the window finds out in a moment.
   const under = state === "waiting" || state === "sending";
@@ -882,7 +1295,7 @@ export function EndedPane({
   }, [under]);
   return (
     <div className="req">
-      <p className="req-kind">{r.kind === "decide" ? "Question" : "Check"}</p>
+      <p className="req-kind">{kindName(r)}</p>
       <h2 tabIndex={-1} ref={heading}>
         {r.raise.decide?.question ?? (
           <>
@@ -896,25 +1309,24 @@ export function EndedPane({
       ) : (
         <p className="req-stopped">
           <Said text={text} />
-          {kept && next ? " Your note is kept." : ""}
+          {kept && along ? " Your note is kept." : ""}
         </p>
       )}
-      {under ? null : next ? (
+      {!under && next && (
         <div className="actions">
           <button
             type="button"
             className="primary"
-            onClick={() => answers.open(project.id, { request: next, label: "Open the new check" })}
+            onClick={() => answers.open(project.id, { request: next, label: nextLabel(r) })}
           >
-            Open the new check
+            {nextLabel(r)}
           </button>
         </div>
-      ) : (
-        kept && (
-          <Section title="Your note">
-            <CopyText text={kept} label="your note" />
-          </Section>
-        )
+      )}
+      {!under && kept && !along && (
+        <Section title="Your note">
+          <CopyText text={kept} label="your note" />
+        </Section>
       )}
       <Open label={key ?? item?.title ?? "the work"} open={open} />
     </div>
@@ -924,6 +1336,25 @@ export function EndedPane({
 /** Settled requests shown in an item's panel before Show all. */
 const settledShown = 5;
 const kindWords = { decide: "Question", verify: "Check", review: "Agent review" } as const;
+/** A spot check has its own name, since it asks for nothing, and so has a plan (B63). */
+const kindName = (r: Request) =>
+  isSpot(r) ? "Spot check" : isPlan(r) ? "Plan" : kindWords[r.kind];
+
+/** A settled plan and the owner's note to it, to read again on the work: Hub writes no document for one. */
+function FoldedPlan({ request: { raise, resolution } }: { request: Request }) {
+  const note = resolution?.note;
+  return (
+    <details className="req-fold">
+      <summary>{note ? "The plan and your note" : "The plan"}</summary>
+      <PlanText text={raise.decide?.why ?? ""} />
+      {note && (
+        <Section title="What you wanted different">
+          <OwnText text={note} />
+        </Section>
+      )}
+    </details>
+  );
+}
 
 /** A question that holds work: said in amber, asked in the agent's words, with a way to answer. */
 export function DecisionHold({
@@ -962,6 +1393,34 @@ export function DecisionHold({
   );
 }
 
+/** As on its own page: why it came to the owner, before the buttons that settle it. */
+function ItemCheck({ project, request: r, item }: Pick<PaneProps, "project" | "request" | "item">) {
+  const { concerns, news } = useConcerns(project, r);
+  const spot = isSpot(r);
+  if (forCoordinator(r))
+    return (
+      <>
+        {concerns}
+        <PartOfLines project={project} check={alone(r)} />
+        <WaitAnswer project={project} request={r} item={item} news={news} />
+      </>
+    );
+  return (
+    <>
+      <Handed project={project} request={r} />
+      {concerns}
+      <PartOfLines project={project} check={alone(r)} main={!spot} />
+      <VerifyAnswer
+        project={project}
+        request={r}
+        item={item}
+        news={news}
+        aside={!spot && !!wholeWith(project, alone(r))}
+      />
+    </>
+  );
+}
+
 /**
  * The requests on an item, in its panel: the open ones, with a way to answer
  * each, then how the last ones went. An open check is passed or failed right
@@ -986,19 +1445,23 @@ export function ItemRequests({
     .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));
   if (!open.length && !settled.length) return null;
   const row = (r: Request) => {
-    const who = r.kind === "decide" ? r.by.agent : sentBy(project, r);
+    const spot = !r.resolution && isSpot(r);
+    const who = spot
+      ? `Closed by ${r.by.agent ?? "an agent"}${doneByWords(r.doneBy)}`
+      : r.kind === "decide"
+        ? r.by.agent
+        : sentBy(project, r);
     const when = ago(age(Date.parse(r.resolution?.at ?? r.at), now));
-    const concerns = r.kind === "verify" && !r.resolution && concernSentence(project, r);
     return (
       <li key={r.id}>
         <div className="item-request">
           <div>
-            <span className="req-kind">{kindWords[r.kind]}</span>
+            <span className="req-kind">{kindName(r)}</span>
             {r.raise.decide && <PlainText text={r.raise.decide.question} />}
             <small>
               <Parts parts={[who, when]} /> ·{" "}
-              <span data-tone={!r.resolution && !r.for ? "wait" : undefined}>
-                <Said text={settledWords(r)} />
+              <span data-tone={!r.resolution && !r.for && !spot ? "wait" : undefined}>
+                <Said text={settledWords(r, project)} />
               </span>
             </small>
           </div>
@@ -1007,26 +1470,17 @@ export function ItemRequests({
               type="button"
               className="soft"
               data-nav={`request:${r.id}`}
-              aria-label={`Open the ${kindWords[r.kind].toLowerCase()}`}
+              aria-label={`Open the ${kindName(r).toLowerCase()}`}
               onClick={() => answers.open(project.id, { request: r.id, label: "Open" })}
             >
               Open
             </button>
           )}
         </div>
+        {r.resolution && isPlan(r) && <FoldedPlan request={r} />}
         <FoldedPictures project={project} request={r} />
-        {!r.resolution && r.kind === "verify" && (
-          <>
-            {/* As on its own page: why it came to the owner, before the buttons that settle it. */}
-            {concerns && <p className="req-concerns">{concerns}</p>}
-            <PartOfLines project={project} check={alone(r)} main />
-            <VerifyAnswer
-              project={project}
-              request={r}
-              item={item}
-              aside={!!wholeWith(project, alone(r))}
-            />
-          </>
+        {!r.resolution && (r.kind === "verify" || forCoordinator(r)) && (
+          <ItemCheck project={project} request={r} item={item} />
         )}
       </li>
     );
@@ -1047,6 +1501,6 @@ export function ItemRequests({
   );
 }
 
-/** The owner's open check on an item, which only Pass and Fail settle. */
+/** The open check on an item that the owner settles among its requests: their own, or one that waits for a coordinator. */
 export const openCheck = (project: Project, item: Item) =>
-  openOn(project, item).find((r) => r.kind === "verify");
+  openOn(project, item).find((r) => r.kind === "verify" || forCoordinator(r));

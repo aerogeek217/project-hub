@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { change, fields, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
@@ -22,6 +22,7 @@ import { applyDiscussion } from "../core/discussions";
 import { keptOf } from "../core/images";
 import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
+import { promoteWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
 import { preparePlan, replayPlan } from "../core/planning";
@@ -33,6 +34,8 @@ import { budget, ledgerSchema } from "./ledger";
 import { readKept, writeKept } from "./pictures";
 import { saveBackup } from "./recovery";
 
+/** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
+export const drawn = () => randomInt(spotEvery) === 0;
 function transaction<T>(db: DatabaseSync, run: () => T) {
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -310,17 +313,25 @@ function workOf(input: unknown, agent?: string, images?: readonly Image[]) {
   if (action.type !== "review" && action.type !== "ask") throw new WorkError("invalid");
   return workCommand.parse({ ...cmd, action: { ...action, images } });
 }
-export async function openCatalog(path: string, platform: string = process.platform) {
+/**
+ * `coordinator` says whether an agent with full access is connected, at the time of a write.
+ * Without it none is, and finished work goes to the owner to check (B63).
+ */
+export async function openCatalog(
+  path: string,
+  platform: string = process.platform,
+  coordinator: () => boolean = () => false,
+) {
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 33)
+    if (typeof initial === "number" && initial >= 1 && initial < 34)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 33)
+    if (typeof initial !== "number" || initial < 13 || initial > 34)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -354,7 +365,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 30 &&
         v !== 31 &&
         v !== 32 &&
-        v !== 33
+        v !== 33 &&
+        v !== 34
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -408,7 +420,9 @@ export async function openCatalog(path: string, platform: string = process.platf
       // the project of an agent or item from there (PH-14, ADR 0060). Nothing is
       // converted. The index finds what is shared with a project.
       if (typeof v === "number" && v < 33) db.exec(shareIndex);
-      if (v !== 33) db.exec("PRAGMA user_version=33");
+      // Schema 34: how much the owner checks (B63), no table change. A v33 build would
+      // skip a Hands-on level it found and check less than the owner asked.
+      if (v !== 34) db.exec("PRAGMA user_version=34");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -575,20 +589,23 @@ export async function openCatalog(path: string, platform: string = process.platf
             current: r.current === 1,
           })),
       preferences: readPreferences,
-      configure(input: unknown) {
+      /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
+      configure(input: unknown, agent: string | undefined) {
         return transaction(db, () => {
           const next = configure(
             readPreferences(),
             input,
             portfolio.all().map((row) => project.parse(unpack(row))),
             (p) => persist(db, p, null, null),
+            agent,
           );
           db.prepare("UPDATE definitions SET record=? WHERE id=1").run(JSON.stringify(next));
           return next;
         });
       },
       planning,
-      async plan(input: unknown, authorize?: () => void) {
+      /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
+      async plan(input: unknown, agent: string | undefined, authorize?: () => void) {
         const cmd = planningCommand.parse(input);
         const entries = planning();
         const prior = replayPlan(entries, cmd);
@@ -599,6 +616,11 @@ export async function openCatalog(path: string, platform: string = process.platf
         return transaction(db, () => {
           const replayed = replayPlan(planning(), cmd);
           if (replayed) return replayed;
+          // The default is read in this transaction, so none can change between (B63).
+          if (agent !== undefined && cmd.action.type === "promote") {
+            const wrong = promoteWrong(readPreferences().review);
+            if (wrong) throw refused("forbidden", wrong);
+          }
           if (entry.projectId && get(entry.projectId)) throw new Conflict();
           if (versions[0]) checkFields(readPreferences(), versions[0]);
           for (const p of versions) persist(db, p, null, null);
@@ -681,19 +703,24 @@ export async function openCatalog(path: string, platform: string = process.platf
           const current = get(cmd.projectId);
           if (!current) throw new Conflict("unknown");
           check?.(current);
+          const prefs = readPreferences();
           if (cmd.action.type === "create" || cmd.action.type === "edit")
-            checkItem(readPreferences(), cmd.action.fields);
-          const next = applyWork(current, cmd, client, new Date(), agent);
+            checkItem(prefs, cmd.action.fields);
+          // The default is read in this transaction, so none can change between, and the draw
+          // is made in it for every agent's write, whatever it is: by now the agent has sent
+          // it, and sent again it gets its first result (B63).
+          const next = applyWork(current, cmd, client, new Date(), agent, {
+            standard: prefs.review,
+            pick: agent !== undefined && drawn(),
+            coordinator: agent !== undefined && coordinator(),
+          });
           // A composed write stores every entry, and the items it creates ahead
           // of its own, a Fail's bug or a Pass's follow-ups, meet the same
           // definitions as a create (B60).
           const created = next.history
             .slice(current.history.length, -1)
             .flatMap(({ work }) => (work?.type === "create" ? [work.item] : []));
-          if (created.length) {
-            const prefs = readPreferences();
-            for (const item of created) checkItem(prefs, item);
-          }
+          for (const item of created) checkItem(prefs, item);
           persist(db, next, cmd.requestId, payload, current.revision);
           return next;
         });
@@ -804,7 +831,8 @@ export async function openCatalog(path: string, platform: string = process.platf
               .all(cmd.discussion),
           );
           const home = thread?.home ?? cmd.projectId;
-          if (cmd.item) checkItem(readPreferences(), cmd.item.fields);
+          const prefs = readPreferences();
+          if (cmd.item) checkItem(prefs, cmd.item.fields);
           // From another project it is written only where that one may read it (PH-14).
           const written = applyDiscussion(current, thread?.entries ?? [], cmd, {
             client,
@@ -812,6 +840,8 @@ export async function openCatalog(path: string, platform: string = process.platf
             now: new Date(),
             guest: home !== cmd.projectId,
             known: (id) => !!get(id),
+            // New work closes nothing, so there is no draw to make (B63).
+            judged: { standard: prefs.review, pick: false },
           });
           const { entry, project: next } = written;
           db.prepare(

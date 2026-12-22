@@ -1,7 +1,8 @@
 import type { Project } from "../contracts";
-import { folded, type Item, type WorkEvent } from "../contracts/work";
+import { folded, type Item, type ReviewSetting, type WorkEvent } from "../contracts/work";
 import { assignmentClock, type Stint, timeGate } from "./assignments";
 import { feedEvents } from "./feed";
+import { planOn } from "./levels";
 import { agentTasks, perProject } from "./tiers";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
@@ -86,14 +87,28 @@ export class Paths {
     return out;
   }
 }
+type Bars = {
+  /**
+   * The entry that last freed each item that something held back, while nobody
+   * has taken it up since. What held it back: a hold, a prerequisite, another
+   * item's reservation, the Later lane, or that the owner had not accepted it.
+   */
+  freed: ReadonlyMap<string, Freed>;
+  /** What one of those holds back now. */
+  barred: ReadonlySet<string>;
+  /** The entry with which an item was new, or somebody last had it, or it was last delivered or closed. */
+  begun: ReadonlyMap<string, number>;
+  /** The entry that last put an item where it is. */
+  placed: ReadonlyMap<string, number>;
+  /** The entries that wait, or waited, on their own item in the feed. An alert would repeat one. */
+  told: ReadonlySet<number>;
+};
 /**
- * The entry that last freed each item that something held back, while nobody
- * has taken it up since. What held it back: a hold, a prerequisite, another
- * item's reservation, the Later lane, or that the owner had not accepted it.
+ * What the history says of each item that can wait for something. How much the owner checks
+ * isn't in it, since the default for that changes without a revision.
  */
-const freed = perProject((p): ReadonlyMap<string, Freed> => {
+const bars = perProject((p): Bars => {
   const tasks = agentTasks(p);
-  // An entry that waits on the same item in the feed tells it already.
   const told = new Set(feedEvents(p).flatMap((e) => (e.state === "info" ? [] : [e.event])));
   const items = new Map<string, Item>();
   /** What each open item writes, and what each item holds now. */
@@ -102,6 +117,8 @@ const freed = perProject((p): ReadonlyMap<string, Freed> => {
   const waiting = new Map<string, Set<string>>();
   const holding = new Paths();
   const barred = new Set<string>();
+  const begun = new Map<string, number>();
+  const placed = new Map<string, number>();
   const out = new Map<string, Freed>();
   const isOpen = (i: Item) => i.stage === "To do" || i.stage === "Doing";
   const isBarred = (i: Item) =>
@@ -125,6 +142,8 @@ const freed = perProject((p): ReadonlyMap<string, Freed> => {
     const { item, type } = work;
     const before = items.get(item.id);
     items.set(item.id, item);
+    if (!before || !isOpen(item) || item.lease) begun.set(item.id, revision);
+    if (before?.parent !== item.parent || before.kind !== item.kind) placed.set(item.id, revision);
     const [was, holds] = [before ? reserved(before) : [], reserved(item)];
     holding.set(item.id, holds);
     writes.set(item.id, isOpen(item) ? (item.resources ?? []) : []);
@@ -139,20 +158,58 @@ const freed = perProject((p): ReadonlyMap<string, Freed> => {
       const open = isOpen(i);
       if ((i.kind !== "Issue" && i.kind !== "Subtask") || tasks.has(i.id)) continue;
       const held = !!i.lease && Date.parse(i.lease.until) > Date.parse(at);
-      const bars = open && isBarred(i);
-      if (!open || bars || held) out.delete(i.id);
-      else if (barred.has(i.id) && !(i.id === item.id && told.has(revision)))
-        out.set(i.id, { at, event: revision, type, id: item.id });
+      const stuck = open && isBarred(i);
+      if (!open || stuck || held) out.delete(i.id);
+      else if (barred.has(i.id)) out.set(i.id, { at, event: revision, type, id: item.id });
       // Work that closed or went to review starts afresh when it comes back.
-      if (bars) barred.add(i.id);
+      if (stuck) barred.add(i.id);
       else barred.delete(i.id);
     }
   }
-  return out;
+  return { freed: out, barred, begun, placed, told };
 });
+/**
+ * The entry since which an agent could start some work that had to wait, or undefined when it
+ * has to wait still, never had to, or was taken up since. Where the owner approves plans first
+ * (B63) that is the later of two: what held the work back going away, and their yes. A yes to a
+ * plan for the work above it counts when the item was there to be freed by it. The caller looks
+ * at the time of timed work.
+ */
+export function freeSince(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+): Freed | undefined {
+  const { freed, barred, begun, placed } = bars(p);
+  const free = freed.get(item.id);
+  const plan = planOn(p, item, items, standard);
+  if (!plan) return free;
+  const { since } = plan;
+  if (plan.state !== "approved" || !since || barred.has(item.id)) return undefined;
+  if (free && free.event > since.event) return free;
+  if (since.event < (begun.get(item.id) ?? 0)) return undefined;
+  // Put under the approved work only later, it isn't what the yes let start.
+  for (let at: Item | undefined = item; at && at.id !== since.on; ) {
+    if (since.event < (placed.get(at.id) ?? 0)) return undefined;
+    at = at.parent ? items.get(at.parent) : undefined;
+  }
+  const entry = p.history.find((e) => e.revision === since.event);
+  return entry?.work && { at: entry.at, event: since.event, type: entry.work.type, id: since.on };
+}
 
-/** Every alert that holds at a given time, in the order of the times they are about. */
-export function alertsOf(p: Project, now: Date, lead = usualLead): Alert[] {
+/**
+ * Every alert that holds at a given time, in the order of the times they are about. `standard`
+ * is how much the owner checks by default: in Hands-on, work isn't ready until they have
+ * approved a plan for it (B63). A yes to that plan is in the feed already, and one to a plan for
+ * the work above it frees this item with no entry of its own.
+ */
+export function alertsOf(
+  p: Project,
+  now: Date,
+  standard: ReviewSetting | undefined,
+  lead = usualLead,
+): Alert[] {
   const at = now.getTime();
   const near = (time: string) => at >= Date.parse(time) - lead * minute;
   const out: Alert[] = [];
@@ -171,11 +228,13 @@ export function alertsOf(p: Project, now: Date, lead = usualLead): Alert[] {
     if (item.stage !== "To do" && item.stage !== "Doing") continue;
     const { id } = item;
     const gate = timeGate(p, item, now);
-    const since = freed(p).get(id);
-    if (since && !gate) {
-      const { at, ...because } = since;
+    const since = gate ? undefined : freeSince(p, item, items, standard);
+    // An entry that waits on the same item in the feed tells it already.
+    if (since && !(since.id === id && bars(p).told.has(since.event))) {
+      const { at, event, type } = since;
       const to = item.assignee?.name ?? null;
-      out.push({ event: `ready@${since.event}`, kind: "ready", id, at, to, because });
+      const because = { event, type, id: since.id };
+      out.push({ event: `ready@${event}`, kind: "ready", id, at, to, because });
     }
     const clock = assignmentClock(p, item, now);
     const last = clock?.workers.at(-1);

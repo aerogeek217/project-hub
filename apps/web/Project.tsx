@@ -6,9 +6,12 @@ import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
 import { sentBy } from "../../packages/core/checks";
+import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { awaitingDecision, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
+import { areaLine } from "../../packages/core/levelPage";
 import { type NeedRow, needWords } from "../../packages/core/now";
+import { isPlan } from "../../packages/core/plans";
 import {
   type AreaRow,
   agentMark,
@@ -54,14 +57,16 @@ import {
   useFocus,
 } from "./Focus";
 import { SessionsPanel } from "./Harness";
-import { summary } from "./Knowledge";
+import { entryLine } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
+import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
 import { ago } from "./Now";
 import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
 import { Pulls } from "./Pulls";
+import { ReleaseNotes } from "./ReleaseNotes";
 import { DecisionHold } from "./Requests";
 import {
   addIn,
@@ -86,6 +91,7 @@ import {
   type ProjectView,
 } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
+import { LeftLine } from "./Waiting";
 import { Workspace } from "./Workspace";
 
 type ProjectPageState = Extract<Page, { kind: "project" }>;
@@ -113,8 +119,10 @@ export function ProjectPage({
   nav,
   path,
   needs,
+  left,
   now,
   openNeed,
+  openLeft,
   projects,
   sync,
   agentWork,
@@ -132,9 +140,12 @@ export function ProjectPage({
   path: Crumb[];
   /** Needs you across projects, as the header and Now count them; the strip shows this project's. */
   needs: NeedRow[];
+  /** Finished work no coordinator has come for, across projects (B63). */
+  left: LeftWaiting[];
   /** The clock the header and Now share. */
   now: number;
   openNeed: (row: NeedRow) => void;
+  openLeft: (first: LeftWaiting) => void;
   /** All of them, for a discussion shared between two (PH-14). */
   projects: readonly Project[];
   /** When Hub last answered this window, in the app (PH-5). */
@@ -158,6 +169,8 @@ export function ProjectPage({
       work: openWork(project),
       // Linked-folder docs are not counted: Hub reads them only when Docs opens (B66).
       linked: docsBridge() && project.locations.length > 0,
+      // Notes are made of requirements, so there are none without (B68).
+      notes: mapsRequirements(project),
     }),
     [project],
   );
@@ -235,6 +248,7 @@ export function ProjectPage({
     );
   else if (view === "tools")
     sub = <OperationsView project={project} update={update} back={overview} />;
+  else if (view === "release") sub = <ReleaseNotes key={project.id} project={project} />;
   else if (view === "details")
     sub = (
       <Details
@@ -256,6 +270,7 @@ export function ProjectPage({
             <Mark rows={prefs.statuses} id={project.status} />
           </small>
         </Crumbs>
+        <ChecksButton project={project} standard={prefs.review} update={update} />
       </div>
       {view ? (
         <>
@@ -268,8 +283,10 @@ export function ProjectPage({
           page={page}
           nav={nav}
           needs={needs}
+          left={left}
           now={now}
           openNeed={openNeed}
+          openLeft={openLeft}
           openItem={openItem}
           sync={sync}
           agentWork={agentWork}
@@ -287,8 +304,10 @@ function Overview({
   page,
   nav,
   needs,
+  left,
   now,
   openNeed,
+  openLeft,
   openItem,
   sync,
   agentWork,
@@ -300,8 +319,10 @@ function Overview({
   page: ProjectPageState;
   nav: Navigation;
   needs: NeedRow[];
+  left: LeftWaiting[];
   now: number;
   openNeed: (row: NeedRow) => void;
+  openLeft: (first: LeftWaiting) => void;
   openItem: (item: string) => void;
   sync?: Sync | undefined;
   agentWork: boolean;
@@ -448,6 +469,7 @@ function Overview({
             <b>Next action</b> <Markdown inline text={project.nextAction} />
           </p>
         )}
+        <LeftLine left={left.filter((one) => one.project.id === project.id)} open={openLeft} />
       </div>
       <SessionPanel
         project={project}
@@ -525,6 +547,7 @@ function Overview({
                     <RequirementLine
                       key={row.id}
                       row={row}
+                      checks={areaLine(project, row.id)}
                       chosen={view?.record.id}
                       area={chosenArea?.id}
                       choose={(pick) => (pick.requirement || pick.area ? choose(pick) : clear())}
@@ -538,6 +561,7 @@ function Overview({
                   <AreaLine
                     key={row.area.id}
                     row={row}
+                    checks={areaLine(project, row.area.id)}
                     items={items}
                     keys={keys}
                     item={chosenItem?.id}
@@ -698,6 +722,7 @@ function Overview({
 /** One area: its name, how much is done and its open work as chips with the stage in words. */
 function AreaLine({
   row,
+  checks,
   items,
   keys,
   item,
@@ -706,6 +731,8 @@ function AreaLine({
   clear,
 }: {
   row: AreaRow;
+  /** What the owner checks here, when the area has its own setting (B63). */
+  checks?: string;
   items: Map<string, Item>;
   keys: Map<string, string>;
   item?: string;
@@ -729,6 +756,7 @@ function AreaLine({
           {a.title}
         </button>
         <small>{done} done</small>
+        {checks && <small>{checks}</small>}
       </div>
       {chips.length ? (
         <ul className="chips" aria-label={`${a.title}: open work`}>
@@ -936,7 +964,8 @@ function WorkDetail({
         <p className="work-request" key={r.id}>
           {r.kind === "decide" ? (
             <>
-              <bdi>{r.by.agent ?? "An agent"}</bdi> asks:{" "}
+              <bdi>{r.by.agent ?? "An agent"}</bdi>{" "}
+              {isPlan(r) ? "wants to start on this:" : "asks:"}{" "}
               <q>
                 <bdi>{r.raise.decide?.question}</bdi>
               </q>{" "}
@@ -950,7 +979,7 @@ function WorkDetail({
             data-nav={`request:${r.id}`}
             onClick={() => answers.open(project.id, { request: r.id, label: "Open" })}
           >
-            {r.kind === "decide" ? "Answer" : "Check it"}
+            {isPlan(r) ? "Read the plan" : r.kind === "decide" ? "Answer" : "Check it"}
           </button>
         </p>
       ))}
@@ -1093,7 +1122,7 @@ function ProjectLinks({
 }: {
   top?: boolean;
   current?: ProjectView;
-  counts: { docs: number; work: number; linked: boolean };
+  counts: { docs: number; work: number; linked: boolean; notes: boolean };
   show: (view?: ProjectView) => void;
 }) {
   const link = (view: ProjectView | undefined, label: string) => (
@@ -1110,7 +1139,7 @@ function ProjectLinks({
       </button>
     </li>
   );
-  const more = current === "plan" || current === "tools";
+  const more = current === "plan" || current === "tools" || current === "release";
   return (
     <nav
       className={top ? "project-links top" : "project-links"}
@@ -1120,7 +1149,7 @@ function ProjectLinks({
       <ul>
         {top && link(undefined, "Overview")}
         {link("docs", counts.linked ? "Docs" : `Docs (${counts.docs})`)}
-        {link("work", `All work (${counts.work})`)}
+        {link("work", `All work (${counts.work} open)`)}
         {link("discussions", "Discussions")}
         {link("history", "History")}
         {link("details", "Details and locations")}
@@ -1130,6 +1159,7 @@ function ProjectLinks({
             <ul>
               {link("plan", "Plan")}
               {link("tools", "Tools & runs")}
+              {counts.notes && link("release", "Release notes")}
             </ul>
           </details>
         </li>
@@ -1143,6 +1173,7 @@ function History({ project }: { project: Project }) {
   const prefs = useContext(Config);
   const [limit, setLimit] = useState(historyShown);
   const entries = project.history.slice().reverse();
+  const { items } = workspace(project);
   return (
     <section className="project-history" aria-labelledby="project-history">
       <h2 id="project-history">Change history ({project.history.length})</h2>
@@ -1154,7 +1185,7 @@ function History({ project }: { project: Project }) {
           {item.github !== undefined && (
             <p>{item.github ? `GitHub · ${item.github.repo}` : "GitHub unlinked"}</p>
           )}
-          {item.work && <p>{summary(item)}</p>}
+          {item.work && <p>{entryLine(item, items)}</p>}
           {item.after.key && item.before?.key !== item.after.key && (
             <p>Key prefix · {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}</p>
           )}

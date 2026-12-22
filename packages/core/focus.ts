@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
-import { listed } from "./requests";
+import { listed, waitsForCoordinator } from "./requests";
 import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, returned, workspace } from "./work";
 
@@ -113,7 +113,7 @@ export function nextHold(next: { held?: boolean; waits?: boolean }) {
 export const returnedWords = "Returned for corrections";
 
 /**
- * In an agent's review, such as a coordinator's: a Review is open on it or,
+ * In an agent's review, by one it names or by any coordinator: a Review is open on it or,
  * without a check, its reviewer is an agent. Kept out of Needs you and its
  * counts, and never amber.
  */
@@ -121,12 +121,18 @@ export function inAgentReview(item: Item) {
   if (item.stage !== "Review") return false;
   return item.check ? item.check.kind === "review" : item.reviewer?.kind === "Agent";
 }
-/** The agents reviewing an item: those its open Reviews name, else its agent reviewer (B60). */
+/**
+ * The agents reviewing an item: those its open Reviews name, else its agent reviewer (B60).
+ * None while it waits for any coordinator: see `waitsForCoordinator`.
+ */
 export function reviewersOf(item: Item): string[] {
   if (!inAgentReview(item)) return [];
   if (item.check?.kind === "review") return item.check.for;
   return item.reviewer ? [item.reviewer.name] : [];
 }
+
+/** How work reads that waits for any agent that coordinates (B63). */
+export const coordinatorWait = "Waiting for a coordinator";
 
 /** Who a waiting item waits on: the person its reviewer field names, else you. */
 export function reviewerName(item: Item) {
@@ -135,10 +141,11 @@ export function reviewerName(item: Item) {
 
 /**
  * Work that waits, or is in Review, in words: a decision first, then "In review
- * by <agent>" for an agent's review, else who it waits on.
+ * by <agent>" for an agent's review, or that it waits for a coordinator, else who it waits on.
  */
 export function reviewText(item: Item) {
   if (awaitingDecision(item)) return decisionWords;
+  if (waitsForCoordinator(item)) return coordinatorWait;
   return inAgentReview(item)
     ? `In review by ${listed(reviewersOf(item))}`
     : `Waiting on ${reviewerName(item)}`;

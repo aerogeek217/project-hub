@@ -7,8 +7,10 @@ import { fieldsOf } from "../../packages/core/control";
 import { awaitingDecision } from "../../packages/core/focus";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
+import { itemLine } from "../../packages/core/levelPage";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy } from "../../packages/core/project";
+import { doneByWords } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import {
   blockedBy,
@@ -23,8 +25,10 @@ import { copyText } from "./copy";
 import { ItemDiscussions } from "./Discussions";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
+import { StartLine } from "./Plans";
 import { Pulls } from "./Pulls";
 import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
+import { Said } from "./Said";
 import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
@@ -79,6 +83,8 @@ export function Inspector({
   const blocked = blockedBy(item, items);
   // An agent's task says so, wherever it opens (B59).
   const mark = agentMark(project, item);
+  // Who may close it as things stand, by how much the owner checks here (B63).
+  const checks = itemLine(project, item, items, prefs.review);
   // Other items in Doing or Review that write the same files (B72).
   const taken =
     item.stage === "Done" ? [] : reservedBy(item, items, sharing(project, Date.now(), true));
@@ -276,7 +282,11 @@ export function Inspector({
             />
             I'll check this myself
           </label>
-          <small id={`${id}-owner-check`}>Agents can't close it.</small>
+          <small id={`${id}-owner-check`}>
+            {item.ownerCheck ? "Agents can't close it." : "Then agents can't close it."}
+          </small>
+          {checks && <p>{checks}</p>}
+          <StartLine project={project} item={item} />
         </div>
       )}
       {awaitingDecision(item) ? null : item.hold ? (
@@ -441,7 +451,7 @@ export function Inspector({
             </button>
           </>
         )}
-        {/* An open check is passed or failed, above. Neither of these gives it a verdict (B60). */}
+        {/* An open check is settled above. Neither of these gives it a verdict (B60, B63). */}
         {item.stage === "Review" && !openCheck(project, item) && (
           <>
             <button type="button" disabled={!note.trim()} onClick={() => record("return")}>
@@ -494,7 +504,8 @@ export function Inspector({
               <article key={revision}>
                 <small>
                   v{revision} · {entryWords(work)}
-                  {work.unchecked && ", not checked by you"} · {author({ actor, agent, session })} ·{" "}
+                  {work.unchecked && ", not checked by you"} · {author({ actor, agent, session })}
+                  {work.doneBy && <Said text={doneByWords(work.doneBy)} />} ·{" "}
                   {new Date(at).toLocaleString()}
                 </small>
                 {work.raise?.decide && <PlainText text={work.raise.decide.question} />}

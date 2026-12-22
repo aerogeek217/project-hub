@@ -4,6 +4,7 @@ import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { recordRemote } from "../../packages/core/discovery";
 import { requests } from "../../packages/core/requests";
 import { applyWork, workspace } from "../../packages/core/work";
+import { noDefault } from "./levels";
 
 /* What the pull request tests share (B67): a synthetic project linked to a synthetic repository. */
 export const noon = Date.parse("2026-12-21T12:00:00Z");
@@ -48,7 +49,7 @@ export function bench(link: string | null = repo, id: string = crypto.randomUUID
       expectedRevision: state.p.revision,
       action,
     });
-    state.p = applyWork(state.p, cmd, as.client, new Date(state.now), as.agent);
+    state.p = applyWork(state.p, cmd, as.client, new Date(state.now), as.agent, noDefault);
     return cmd.requestId;
   };
   /** Files an issue and gives its ID. Its key is PS and its place in line. */

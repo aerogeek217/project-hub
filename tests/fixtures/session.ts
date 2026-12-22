@@ -1,6 +1,7 @@
 import { type Project, project } from "../../packages/contracts";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyWork } from "../../packages/core/work";
+import { noDefault } from "./levels";
 
 /** Projects with a work session, written by the rules every write follows (PH-9). */
 export const nine = Date.parse("2026-12-21T14:00:00.000Z");
@@ -39,6 +40,7 @@ function written(steps: Step[]): Project {
       by?.client ?? "demo-owner",
       new Date(nine + minutes * 60_000),
       by?.agent,
+      noDefault,
     );
   return p;
 }

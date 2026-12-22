@@ -6,7 +6,16 @@ import type { Item } from "../contracts/work";
 import { type ImageReference, imageNameRule, nameOf } from "./evaluation";
 import { clip } from "./index";
 import { folderKey, itemNumbers, prefixesOf } from "./keys";
-import { drawsNothing, isCheck, quoted, type Request, requests } from "./requests";
+import {
+  drawsNothing,
+  isCheck,
+  isSpot,
+  quoted,
+  type Request,
+  requests,
+  spotDays,
+  spotUntil,
+} from "./requests";
 import { agentTasks, ownerOf, perProject } from "./tiers";
 
 /**
@@ -212,14 +221,20 @@ export function imageFolders(p: Pick<Project, "id" | "key" | "history">) {
  * was last needed, or none while it still is. A request needs its images until
  * it is settled. A check on an item needs all that were ever named there: with
  * two Reviews open the first settles the request that names them, and the last
- * hands them to the owner's Verify.
+ * hands them to the owner's Verify. A spot check needs them until it leaves the
+ * owner's list, also when nobody has answered it by then: else one that the owner
+ * ignores would keep them for ever (B63).
  */
 export function imageReferences(projects: readonly Project[]): ImageReference[] {
   const out: ImageReference[] = [];
   for (const p of projects) {
     const all = [...requests(p).values()];
     const settledAt = (r: (typeof all)[number]) =>
-      r.resolution ? Date.parse(r.resolution.at) : Number.POSITIVE_INFINITY;
+      r.resolution
+        ? Date.parse(r.resolution.at)
+        : isSpot(r)
+          ? spotUntil(r)
+          : Number.POSITIVE_INFINITY;
     /** When each item's last check was settled: never, while one is open. */
     const checked = new Map<string, number>();
     for (const r of all)
@@ -357,19 +372,35 @@ export function pictureFit(picture: Size, frame: Size) {
 
 const { keepDays } = evaluationLimits;
 /**
+ * Whether Hub has deleted the pictures of a spot check: nobody answered it for so long, though
+ * they may have since (B63).
+ */
+const goneBefore = (r: Pick<Request, "at" | "resolution">, now: number) =>
+  (r.resolution ? Date.parse(r.resolution.at) : now) >= spotUntil(r) + keepDays * 86_400_000;
+/**
  * What stands in place of a picture that can't show. `broken` is one the window
  * could not decode. With `ask` the agent can still send it again, and with
- * `retry` another try may work.
+ * `retry` another try may work. `spot` is the spot check it came with: its work is
+ * closed, so nothing is sent again, and in the end Hub deletes its pictures without
+ * an answer (B63).
  */
 export function pictureWords(
   problem: PictureProblem | "broken",
   answered: boolean,
+  spot?: Pick<Request, "at" | "resolution">,
+  now = Date.now(),
 ): { text: string; ask?: true; retry?: true } {
   switch (problem) {
     case "gone":
-      return answered
-        ? { text: `This picture is gone. Hub deletes pictures ${keepDays} days after an answer.` }
-        : { text: "This picture is gone.", ask: true };
+      if (spot && goneBefore(spot, now))
+        return {
+          text: `This picture is gone. Hub deletes the pictures of a spot check ${spotDays + keepDays} days after the work was closed.`,
+        };
+      if (answered)
+        return {
+          text: `This picture is gone. Hub deletes pictures ${keepDays} days after an answer.`,
+        };
+      return { text: "This picture is gone.", ...(spot ? {} : { ask: true }) };
     case "lost":
       return {
         text: "Hub's kept copy of this picture is missing or damaged, and the original is gone. An older backup may still have it.",
@@ -412,9 +443,18 @@ const notKept: Record<KeepProblem, string> = {
 };
 /** What came of a Keep that kept nothing. */
 export const keepRefused = (problem: KeepProblem) => `Nothing was kept: ${notKept[problem]}.`;
-/** When Hub deletes a request's pictures. */
-export function picturesGo(r: Pick<Request, "for" | "resolution">) {
-  const after = r.resolution ? "the answer" : r.for ? "the review ends" : "you answer";
+/**
+ * When Hub deletes a request's pictures, or undefined when it has: those of a spot check that
+ * waited for too long. Without `now` one that is open is told as if it were new.
+ */
+export function picturesGo(
+  r: Pick<Request, "at" | "for" | "raise" | "resolution">,
+  now = Number.NEGATIVE_INFINITY,
+) {
+  if (isSpot(r) && goneBefore(r, now)) return undefined;
+  const waits = r.for ? "the review ends" : "you answer";
+  const spot = `you answer, or ${spotDays + keepDays} days after the work was closed`;
+  const after = r.resolution ? "the answer" : isSpot(r) ? spot : waits;
   return `Hub deletes these ${keepDays} days after ${after}, unless you keep them.`;
 }
 

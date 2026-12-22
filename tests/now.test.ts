@@ -34,6 +34,7 @@ import { requests } from "../packages/core/requests";
 import { facts, isTop, shownUnder, tasksOf } from "../packages/core/rollup";
 import { portfolioRow } from "../packages/core/table";
 import { applyWork, workspace } from "../packages/core/work";
+import { noDefault } from "./fixtures/levels";
 
 /* Synthetic projects, requests and sessions only (B58). */
 const base = new Date(2026, 2, 14, 12).getTime();
@@ -65,7 +66,7 @@ class Build {
       expectedRevision: this.p.revision,
       action,
     });
-    this.p = applyWork(this.p, cmd, client, at(min), by);
+    this.p = applyWork(this.p, cmd, client, at(min), by, noDefault);
     return this;
   }
   /** Create an issue and return its ID. */

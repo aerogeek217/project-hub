@@ -10,11 +10,13 @@ import {
   type Preferences,
   preferences,
 } from "../../packages/contracts/preferences";
-import { stages } from "../../packages/contracts/work";
+import { type ReviewLevel, stages } from "../../packages/contracts/work";
+import { saveDefault } from "../../packages/core/levelPage";
 import { references } from "../../packages/core/preferences";
 import { ContextSettings } from "./ContextFolder";
 import { demo, demoSettings, load } from "./catalog";
 import { Help } from "./Help";
+import { LevelSettings, unsavedLevels } from "./Levels";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { WatchSettings } from "./Watches";
@@ -59,6 +61,9 @@ export function Mark({
 }
 /** Pages and tools Settings opens in its place (B58). */
 export type SettingsTarget = "access" | "sessions" | "sources" | "discover";
+/** Whether both hold the same definitions, whichever write they are from. */
+const alike = (a: Preferences, b: Preferences) =>
+  JSON.stringify({ ...a, revision: 1 }) === JSON.stringify({ ...b, revision: 1 });
 export function Settings({
   review,
   projects,
@@ -77,8 +82,16 @@ export function Settings({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
-  const original = useContext(Config);
+  const config = useContext(Config);
+  // As they were when Settings opened, which the changes made here start from.
+  const [original] = useState(config);
   const [p, set] = useState(original);
+  // How much the owner checks by default (B63): what they chose from, and what they chose.
+  const [had, setHad] = useState(original.review);
+  const [chosen, setChosen] = useState<ReviewLevel>();
+  const level = had?.level ?? "checkpoints";
+  const unsaved = chosen !== undefined && chosen !== level;
+  const levelsTab = useRef<HTMLButtonElement>(null);
   const [removing, remove] = useState("");
   const [panel, panelSet] = useState("definitions");
   const [tab, choose] = useState<Group>("statuses");
@@ -124,15 +137,84 @@ export function Settings({
     if (row) next.splice(i + by, 0, row);
     replace(next);
   }
+  /** Goes elsewhere, but not past a default the owner chose and hasn't saved (B63). */
+  function leave(go: () => void) {
+    if (busy) return;
+    if (!unsaved) return go();
+    panelSet("levels");
+    say(unsavedLevels);
+    // What was pressed may be gone with the page it was on.
+    levelsTab.current?.focus();
+  }
+  async function save() {
+    // As it was, or as another window has set the default since: nothing is left to save.
+    if (!unsaved && p === original) return close();
+    wait(true);
+    say("");
+    let sent: Preferences | undefined;
+    try {
+      if (unsaved && p === original) {
+        const done = await saveDefault({ read: settings, write: settings }, had, chosen);
+        const { stored } = done;
+        // What the page shows is what is stored, also when another window changed it.
+        if (stored) saved(stored, await load().catch(() => projects));
+        if (done.ok) return close();
+        if (stored) setHad(stored.review);
+        return say(done.text);
+      }
+      sent = preferences.parse(unsaved ? { ...p, review: { level: chosen } } : p);
+      const updated = await settings(sent);
+      saved(updated, await load());
+      close();
+    } catch {
+      const now = await settings().catch(() => undefined);
+      if (now && now.revision !== original.revision) {
+        saved(now, await load().catch(() => projects));
+        // They were saved, and only the answer was lost.
+        if (sent && alike(now, sent)) return close();
+        // Another window was first, so trying these again would only be refused again.
+        return say(
+          "Your settings changed in another window meanwhile. Press Cancel, then open Settings again to see what is saved now.",
+        );
+      }
+      say(
+        "Could not save. Check duplicate or empty names, defaults and removals. Release active claims before reassigning issue priorities.",
+      );
+    } finally {
+      wait(false);
+    }
+  }
   return (
-    <dialog className="wide work studio settings" ref={ref} aria-label="Settings" onClose={close}>
+    <dialog
+      className="wide work studio settings"
+      ref={ref}
+      aria-label="Settings"
+      onClose={close}
+      onCancel={(e) => {
+        if (!unsaved && !busy) return;
+        e.preventDefault();
+        leave(close);
+      }}
+      onKeyDown={(e) => {
+        // Before the browser hears it: pressed twice, it would close a dialog that asks to stay.
+        if (e.key !== "Escape" || e.defaultPrevented || (!unsaved && !busy)) return;
+        e.preventDefault();
+        leave(close);
+      }}
+    >
       <div className="row studio-head">
         <h2>Settings</h2>
-        <button type="button" className="soft" aria-label="Close settings" onClick={close}>
+        <button
+          type="button"
+          className="soft"
+          aria-label="Close settings"
+          onClick={() => leave(close)}
+        >
           <X size={18} />
         </button>
       </div>
-      <div className="plan-split">
+      {/* Closed while a save is out: what is chosen or typed then would go with the dialog. */}
+      <div className="plan-split" inert={busy}>
         <div className="plan-index">
           {keys.map((key) => (
             <button
@@ -152,6 +234,18 @@ export function Settings({
               {groups[key]}
             </button>
           ))}
+          <button
+            type="button"
+            className="ticket"
+            ref={levelsTab}
+            aria-pressed={panel === "levels"}
+            onClick={() => {
+              panelSet("levels");
+              say("");
+            }}
+          >
+            How much you check{unsaved && ", not saved"}
+          </button>
           {!demo && (
             <button
               type="button"
@@ -206,28 +300,50 @@ export function Settings({
             <legend>Open</legend>
             {agents && (
               <>
-                <button type="button" className="ticket" onClick={() => open("access")}>
+                <button
+                  type="button"
+                  className="ticket"
+                  onClick={() => leave(() => open("access"))}
+                >
                   Agent access
                 </button>
-                <button type="button" className="ticket" onClick={() => open("sessions")}>
+                <button
+                  type="button"
+                  className="ticket"
+                  onClick={() => leave(() => open("sessions"))}
+                >
                   Agent sessions
                 </button>
-                <button type="button" className="ticket" onClick={() => open("sources")}>
+                <button
+                  type="button"
+                  className="ticket"
+                  onClick={() => leave(() => open("sources"))}
+                >
                   Session sources
                 </button>
               </>
             )}
-            <button type="button" className="ticket" onClick={() => open("discover")}>
+            <button type="button" className="ticket" onClick={() => leave(() => open("discover"))}>
               Discover projects
             </button>
           </fieldset>
         </div>
-        {panel === "places" ? (
+        {panel === "levels" ? (
+          <LevelSettings
+            projects={projects}
+            had={had}
+            level={chosen ?? level}
+            choose={(next) => {
+              setChosen(next);
+              say("");
+            }}
+          />
+        ) : panel === "places" ? (
           <PlaceSettings />
         ) : panel === "ai" ? (
           <Providers />
         ) : panel === "watch" ? (
-          <WatchSettings review={review} />
+          <WatchSettings review={(id) => leave(() => review(id))} />
         ) : panel === "context" ? (
           <ContextSettings projects={projects} />
         ) : panel === "backup" ? (
@@ -400,31 +516,13 @@ export function Settings({
           </div>
         )}
       </div>
-      {panel === "definitions" && (
+      {(panel === "definitions" || panel === "levels") && (
         <footer>
           {message && <span role="alert">{message}</span>}
-          <button type="button" onClick={close}>
+          <button type="button" disabled={busy} onClick={close}>
             Cancel
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            className="primary"
-            onClick={async () => {
-              wait(true);
-              try {
-                const updated = await settings(preferences.parse(p));
-                saved(updated, await load());
-                close();
-              } catch {
-                say(
-                  "Could not save. Check duplicate or empty names, defaults and removals. Release active claims before reassigning issue priorities.",
-                );
-              } finally {
-                wait(false);
-              }
-            }}
-          >
+          <button type="button" disabled={busy} className="primary" onClick={() => void save()}>
             Save settings
           </button>
         </footer>

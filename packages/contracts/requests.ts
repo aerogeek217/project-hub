@@ -64,6 +64,15 @@ export const visible = (max: number) =>
  * file through work.ts and so cannot be imported here.
  */
 export const agentNamed = line(80);
+/**
+ * The helper an agent says did the work it closes: the agent's word, never Hub's (B63).
+ * Core refuses one that reads as Hub, the owner or the agent itself.
+ */
+export const helperLimit = 40;
+export const helperNamed = line(helperLimit).refine(
+  (name) => !drawsNothing(name) && /[\p{L}\p{N}]/u.test(name),
+  "A helper's name has a letter or a digit in it",
+);
 
 export const requestLimits = {
   /** Open requests in one project. */
@@ -120,7 +129,10 @@ export const option = z.strictObject({
 /**
  * A question for the owner. No options is an open question, answered in the
  * owner's note. `recommend` is the agent's pick, by index. `fallback` is what
- * happens if the owner does not answer.
+ * happens if the owner does not answer. `plan` marks how an agent means to do
+ * the work, for the owner to approve before anyone starts (B63): Hub's own two
+ * options, and no pick of the agent's. `question` is the plan in one line and
+ * `why` the plan itself.
  */
 export const decide = z
   .strictObject({
@@ -133,8 +145,9 @@ export const decide = z
       .max(requestLimits.options - 1)
       .optional(),
     fallback: prose(textLimits.fallback),
+    plan: z.literal(true).optional(),
   })
-  .refine((d) => d.recommend === undefined || d.recommend < d.options.length, {
+  .refine((d) => d.recommend === undefined || (!d.plan && d.recommend < d.options.length), {
     path: ["recommend"],
   });
 /**
@@ -171,8 +184,9 @@ export const verifyFields = z.strictObject({
 });
 /**
  * What an agent reports about its own review. Any concern sends the work to the
- * owner: no agent may close it. Self-reported, so the owner's mark is the only
- * hard guarantee (decision 2 of B60).
+ * owner: no agent may close it. Self-reported, so what holds whatever an agent
+ * says is the owner's mark (B60), the last piece of a user requirement (B62) and
+ * Hands-on (B63).
  */
 export const concerns = [
   "failed-tests",
@@ -206,19 +220,26 @@ export type Image = z.infer<typeof image>;
 /** An image kept in managed storage, by its SHA-256. */
 const artifact = z.strictObject({ key: z.string().regex(/^[a-f0-9]{64}$/), type: imageType });
 
+/** Who a Review waits on: the agent it names, or any agent that coordinates (B63). */
+const reviewer = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("Agent"), name }),
+  z.strictObject({ kind: z.literal("Coordinator") }),
+]);
 /**
  * Opens a request on the item of the event that carries it. `id` is the raising
- * write's request ID. `for` is the agent a Review waits on, or null for the
+ * write's request ID. `for` is who a Review waits on, or null for the
  * owner. `grant` is the raiser's grant, which says whose request it is and is
  * never shown to agents. `about` is the agent task a Decide was raised from.
  * `blocks` marks a Decide that holds the work. A Review keeps the worker's
- * `verify` for the owner's Verify that its approval opens.
+ * `verify` for the owner's Verify that its approval opens. `spot` marks a Verify
+ * as a spot check: a look at work an agent closed, which is Done and waits on
+ * nobody. Only core sets it, on an agent's `close` (B63).
  */
 export const raise = z
   .strictObject({
     id,
     kind: z.enum(requestKinds),
-    for: z.strictObject({ kind: z.literal("Agent"), name }).nullable(),
+    for: reviewer.nullable(),
     grant: z.string().min(1).max(128),
     about: id.optional(),
     blocks: z.literal(true).optional(),
@@ -228,7 +249,10 @@ export const raise = z
       .strictObject({ what: prose(textLimits.field).optional(), candidate: candidate.optional() })
       .optional(),
     images: image.array().max(requestLimits.images).optional(),
+    spot: z.literal(true).optional(),
   })
+  .refine((r) => !r.spot || r.kind === "verify")
+  .refine((r) => !r.decide?.plan || r.decide.options.length === 2)
   .refine((r) =>
     r.kind === "decide"
       ? !!r.decide && !r.verify && !r.review && r.for === null
@@ -249,7 +273,12 @@ export const outcomes = [
   "ended",
 ] as const;
 export type Outcome = (typeof outcomes)[number];
-/** Why a check ended without a verdict. */
+/**
+ * Why a request ended without an answer. For a check: a later review replaced it, the work
+ * was closed or sent back, or it left Review otherwise. For a plan there was nothing left to
+ * approve: an agent changed the work (`superseded`), it was finished or put away (`closed`),
+ * or it was started (`moved`) (B63).
+ */
 export const endings = ["superseded", "closed", "returned", "moved"] as const;
 /**
  * Settles a request. The owner's note is the settling event's note. `decision`
@@ -278,13 +307,14 @@ export type Resolution = z.infer<typeof resolution>;
 
 /**
  * The check open on an item in Review: the owner's Verify, or Reviews by the
- * named agents. Kept beside the hold, so an edit keeps it.
+ * named agents. With no name it waits for any agent that coordinates (B63). Kept
+ * beside the hold, so an edit keeps it.
  */
 export const check = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("verify") }),
   z.strictObject({
     kind: z.literal("review"),
-    for: name.array().min(1).max(requestLimits.reviewsPerItem),
+    for: name.array().max(requestLimits.reviewsPerItem),
   }),
 ]);
 /**

@@ -8,6 +8,7 @@ import {
   type Voice,
 } from "../contracts/discussions";
 import { author, Conflict } from "./index";
+import type { Judged } from "./levels";
 import { applyWork, workspace } from "./work";
 
 /** The rules of a project's discussions (PH-12, ADR 0052). */
@@ -419,6 +420,8 @@ export function applyDiscussion(
     /** Whether the discussion is another project's, which shares it with this one. */
     guest?: boolean;
     known?: (project: string) => boolean;
+    /** How a follow-up's item is judged, as for any write (B63). */
+    judged: Judged;
   },
 ): { entry: DiscussionEntry; project?: Project } {
   const { requestId, projectId, item } = cmd;
@@ -440,7 +443,7 @@ export function applyDiscussion(
     ...(creator ? { creator, suggest: true as const } : {}),
   };
   const work = { requestId, projectId, expectedRevision, action };
-  return { entry, project: applyWork(p, work, client, now, creator?.name) };
+  return { entry, project: applyWork(p, work, client, now, creator?.name, write.judged) };
 }
 /** Discussions an item is linked to, or was created from, the last written to first. */
 export function linkedTo(discussions: readonly Discussion[], item: string) {

@@ -386,7 +386,7 @@ test("issue tools say what blocks, show holds, and accept retests (B70)", async 
   expect(read("inspect", { id: "DE-3" })).toMatchObject({
     blockedBy: [{ key: "DE-1", stage: "Review", held: true }],
   });
-  const rows2 = queueFor([store.get(p.id) as Project], "Builder", "g/b", Date.now());
+  const rows2 = queueFor([store.get(p.id) as Project], "Builder", "g/b", undefined, Date.now());
   expect(rows2).toEqual([]);
   owner({
     type: "edit",
@@ -398,8 +398,8 @@ test("issue tools say what blocks, show holds, and accept retests (B70)", async 
       assignee: { kind: "Agent", name: "Builder" },
     },
   });
-  expect(queueFor([store.get(p.id) as Project], "Builder", "g/b", Date.now())).toMatchObject([
-    { key: "DE-2", blocked: 1, hold: "Wait for the merge" },
-  ]);
+  expect(
+    queueFor([store.get(p.id) as Project], "Builder", "g/b", undefined, Date.now()),
+  ).toMatchObject([{ key: "DE-2", blocked: 1, hold: "Wait for the merge" }]);
   store.close();
 });

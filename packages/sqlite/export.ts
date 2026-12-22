@@ -7,7 +7,9 @@ import { author, list } from "../core";
 import { readDiscussion, whoFrom } from "../core/discussions";
 import { itemKeys } from "../core/keys";
 import { launches } from "../core/launches";
-import { type Request, requests } from "../core/requests";
+import { levelNames, levelsIn } from "../core/levels";
+import { isPlan, planEndings } from "../core/plans";
+import { isSpot, type Request, requests } from "../core/requests";
 import { hubKey, type RequirementStatus, requirements } from "../core/requirements";
 import { workspace } from "../core/work";
 import { projectSessions } from "../core/workSession";
@@ -38,19 +40,23 @@ const endingWords = {
 function requestLine(r: Request, key: (id: string) => string) {
   const d = r.raise.decide;
   const parts = [
-    `request · ${kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.name}` : ""}`,
+    `request · ${isSpot(r) ? "Spot check" : isPlan(r) ? "Plan" : kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.kind === "Agent" ? r.for.name : "a coordinator"}` : ""}`,
     `raised by ${author(r.by)} at v${r.revision}${r.from ? " on approving a Review" : ""}`,
   ];
-  if (d) parts.push(`asks ${JSON.stringify(d.question)}`);
+  if (d) parts.push(`${isPlan(r) ? "says" : "asks"} ${JSON.stringify(d.question)}`);
   const images = r.raise.images?.map((i) => JSON.stringify(i.name));
   if (images?.length) parts.push(`images ${images.join(", ")}`);
   const s = r.resolution;
-  if (!s) return [...parts, "open"].join(" · ");
+  if (!s) return [...parts, isSpot(r) ? "not answered, waits on nobody" : "open"].join(" · ");
   let settled = `${outcomeWords[s.outcome]} by ${author(s.by)} at v${s.revision}`;
-  if (s.why) settled += `: ${endingWords[s.why]}`;
+  if (s.why) {
+    const words = isPlan(r) ? planEndings : endingWords;
+    settled += `: ${isSpot(r) ? "the work was reopened" : words[s.why]}`;
+  }
   const chosen = d && s.choice !== undefined ? d.options[s.choice] : undefined;
   const more = [
     ...(s.unchecked ? ["not checked by the owner"] : []),
+    ...(s.doneBy ? [`says ${JSON.stringify(s.doneBy)} did the work`] : []),
     ...(chosen ? [`chose ${JSON.stringify(chosen.title)}`] : []),
     ...(s.bug ? [`filed bug ${key(s.bug)}`] : []),
     ...(s.followUps?.length ? [`added follow-ups ${s.followUps.map(key).join(", ")}`] : []),
@@ -76,6 +82,20 @@ function requestLines(p: Project) {
     return `    kept image · ${JSON.stringify(name)} on ${key(work.item.id)} · kept by ${author(entry)} at v${entry.revision} · ${type} · ${artifact}`;
   });
   return [...asked, ...kept];
+}
+/** How much the owner checks here, where they set it: for the project and for its areas (B63). */
+function levelLines(p: Project) {
+  const { own, areas } = levelsIn(p);
+  const { items } = workspace(p);
+  const keys = itemKeys(p);
+  const set = [
+    ...(own ? [`${levelNames[own.level]} for the project`] : []),
+    ...[...areas].map(
+      ([id, { level }]) =>
+        `${levelNames[level]} for ${keys.get(id) ?? id.slice(0, 8)} ${JSON.stringify(items.get(id)?.title ?? "")}`,
+    ),
+  ];
+  return set.length ? [`    review level · ${set.join(" · ")}`] : [];
 }
 const statusWords: Record<RequirementStatus, string> = {
   proposed: "proposed",
@@ -202,6 +222,7 @@ export async function exportCatalog(profile: string, destination: string) {
           lines.push(`    launch · ${JSON.stringify(launch)}`);
         }
         const { items, documents } = workspace(p);
+        lines.push(...levelLines(p));
         for (const item of items.values()) lines.push(`    work · ${JSON.stringify(item)}`);
         for (const doc of documents.values()) lines.push(`    knowledge · ${JSON.stringify(doc)}`);
         lines.push(...requirementLines(p));

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import type { SessionInput } from "../../packages/contracts/workSession";
@@ -9,12 +9,17 @@ import {
   type Handoff,
   type Outcome,
 } from "../../packages/core/closing";
-import { concernWords } from "../../packages/core/requests";
+import { coordinatorWait } from "../../packages/core/focus";
+import { planWaits } from "../../packages/core/levels";
+import { concernWords, doneByWords, forCoordinator } from "../../packages/core/requests";
 import { sessionBoard, startWords } from "../../packages/core/sessionBoard";
+import { workspace } from "../../packages/core/work";
 import { localTime } from "../../packages/core/workSession";
 import { load, submitWork } from "./catalog";
 import { type Refused, useKept } from "./DiscussionForm";
+import { Said } from "./Said";
 import { type Control, clock, OpenSession, StartForm, type Sync } from "./SessionBoard";
+import { Config } from "./Settings";
 import "./session.css";
 
 /** What came of an item, in the order the owner reads it: what is open first. */
@@ -59,6 +64,7 @@ export function SessionPanel({
   openItem: (id: string) => void;
   update: (p: Project) => void;
 }) {
+  const { review } = useContext(Config);
   const panel = useRef<HTMLElement>(null);
   // Still open when the owner comes back from an item in it.
   const [shown, setShown] = useKept(`${project.id}:handoff`, false);
@@ -68,7 +74,7 @@ export function SessionPanel({
   // The page's clock, or the deadline itself once the countdown reaches it.
   const [now, setNow] = useState(tick);
   useEffect(() => setNow(tick), [tick]);
-  const board = useMemo(() => sessionBoard(project, new Date(now)), [project, now]);
+  const board = useMemo(() => sessionBoard(project, new Date(now), review), [project, now, review]);
   const handoff = useMemo(() => {
     const at = new Date(now);
     const last = endedSessions(project, at)[0];
@@ -246,7 +252,13 @@ function HandoffView({
   now: number;
   open: (id: string) => void;
 }) {
+  const { review } = useContext(Config);
   const { session, ended, rows, triage, next, updated } = handoff;
+  const { items } = workspace(project);
+  const start = (i: Item) => {
+    const plan = planWaits(project, i, items, review);
+    return startWords(project, i, new Date(now), (id) => keys.get(id) ?? "", plan);
+  };
   const zone = session.timeZone;
   const day = localTime(session.start, zone).date;
   const late = rows.reduce((n, r) => n + r.late.length, 0);
@@ -314,7 +326,7 @@ function HandoffView({
             {next.map((i) => (
               <li key={i.id}>
                 {link(i)}
-                <small>{startWords(project, i, new Date(now), (id) => keys.get(id) ?? "")}</small>
+                <small>{start(i)}</small>
               </li>
             ))}
           </ul>
@@ -364,6 +376,7 @@ function Facts({ row, time }: { row: Closing; time: (at: string) => string }) {
       {accepted && (
         <small>
           {row.outcome === "closed" ? "Closed" : "Accepted"} {time(accepted.at)} by {accepted.by}
+          {row.doneBy && <Said text={doneByWords(row.doneBy)} />}
         </small>
       )}
       {worker?.ended?.to && <small>Given to {worker.ended.to}</small>}
@@ -374,6 +387,8 @@ function Facts({ row, time }: { row: Closing; time: (at: string) => string }) {
           {mine.some((r) => r.kind === "decide") ? "Waits for your answer" : "Waits for your check"}
         </small>
       )}
+      {/* Nobody has checked it yet, and that isn't the owner's to do (B63). */}
+      {waits.some(forCoordinator) && <small>{coordinatorWait}</small>}
       {movedOn && <small>Taken up again {time(movedOn.at)}</small>}
     </>
   );

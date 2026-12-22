@@ -97,6 +97,26 @@ test("an open session shows its time, its workers and what waits, as the items d
   await expect(detail).toContainText("Asked for: Check the parser");
 });
 
+test("work isn't free to start before its plan is approved, on the panel and the item (B63, PH-5)", async ({
+  page,
+}) => {
+  await open(page, (await fixture()).running(), 44.5);
+  const waits = panelOf(page).getByRole("region", { name: "Not started" });
+  await expect(waits).toContainText("Free to start since 09:40");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const box = page.getByRole("dialog", { name: "Settings" });
+  await box.getByRole("button", { name: "How much you check", exact: true }).click();
+  await box.getByRole("radio", { name: "Hands-on", exact: true }).check();
+  await box.getByRole("button", { name: "Save settings", exact: true }).click();
+  await expect(box).toHaveCount(0);
+  await expect(waits).toContainText("Needs a plan you've approved");
+  await expect(waits).not.toContainText("Free to start");
+  await waits.getByRole("listitem").first().getByRole("button").click();
+  await expect(
+    view(page).getByRole("region", { name: "In the work session · Not started" }),
+  ).toContainText("Needs a plan you've approved");
+});
+
 test("the countdown runs by itself, and the panel closes with the deadline (PH-5)", async ({
   page,
 }) => {

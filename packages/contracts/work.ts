@@ -5,6 +5,7 @@ import {
   check,
   concernList,
   decide,
+  helperNamed,
   image,
   kept,
   prose,
@@ -175,6 +176,19 @@ const followUps = z
   .max(requestLimits.followUps);
 /** Bugs earlier checks filed that a Pass closes. */
 const closes = id.array().max(requestLimits.closes);
+/** How closely the owner follows the work on something, loosest last (H36, B63). */
+export const reviewLevels = ["hands-on", "checkpoints", "delegated"] as const;
+const level = z.enum(reviewLevels);
+export type ReviewLevel = z.infer<typeof level>;
+/** How much the owner checks, for one project, one area or every project without its own (B63). */
+export const reviewSetting = z.strictObject({ level });
+export type ReviewSetting = z.infer<typeof reviewSetting>;
+/** A level for the project, or for the area `capability`. `null` follows the level above again. */
+const levelFields = {
+  type: z.literal("level"),
+  level: level.nullable(),
+  capability: id.optional(),
+};
 /** The bug a Fail files. */
 const bug = z.strictObject({ id, title, note: prose(textLimits.note).optional() });
 const unique = (ids: string[]) => new Set(ids).size === ids.length;
@@ -281,7 +295,8 @@ const action = z.discriminatedUnion("type", [
    * Accept work in Review as Done, keeping every field. Not `accept`, which
    * takes an agent's idea into the plan (B73). With `request` it passes that
    * Verify, adding `followUps` and closing the bugs in `closes`, or closes on a
-   * named reviewer's Review (B60).
+   * Review (B60), which the owner does on one that waits for a coordinator (B63). With `doneBy` an agent says that a helper of its own did what
+   * its session sent, which Hub can't see (B63).
    */
   z
     .strictObject({
@@ -291,6 +306,11 @@ const action = z.discriminatedUnion("type", [
       request: id.optional(),
       followUps: followUps.optional(),
       closes: closes.optional(),
+      doneBy: helperNamed
+        .optional()
+        .describe(
+          "Where the level is delegated: the name of the helper of yours that did what your own session sent. Hub records it as your word.",
+        ),
     })
     .refine((a) => !a.request || (a.note?.length ?? 0) <= textLimits.note)
     .refine((a) => !!a.request || (!a.followUps?.length && !a.closes?.length)),
@@ -377,6 +397,7 @@ const action = z.discriminatedUnion("type", [
   citeAction,
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
+  z.strictObject(levelFields).describe("Only the owner sets how much they check."),
   /** The owner starts, pauses, resumes, extends or finishes a work session (PH-2). */
   z.strictObject({ type: z.literal("session"), action: sessionAction }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
@@ -389,8 +410,6 @@ export const workCommand = z.strictObject({
   expectedRevision: revision,
   action,
 });
-/** How closely the owner follows a project's work (H36). */
-export const reviewLevels = ["hands-on", "checkpoints", "delegated"] as const;
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
@@ -398,12 +417,7 @@ export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   sessionEvent,
   requirementEvent,
-  /** A review level, for the project or for one capability. Room for B63: no action writes it. */
-  z.strictObject({
-    type: z.literal("level"),
-    level: z.enum(reviewLevels),
-    capability: id.optional(),
-  }),
+  z.strictObject(levelFields),
   z
     .strictObject({
       type: z.enum([
@@ -443,6 +457,8 @@ export const workEvent = z.discriminatedUnion("type", [
       concerns: concernList.optional(),
       /** Closed by the entry's agent, not checked by the owner (B60). */
       unchecked: z.literal(true).optional(),
+      /** The helper that did the work, on the word of the agent that closed it (B63). */
+      doneBy: helperNamed.optional(),
       /** An image the owner kept from a request (B61). */
       kept: kept.optional(),
       /** For `retest`: the prerequisite, and its candidate before and after (B75). */
@@ -458,6 +474,7 @@ export const workEvent = z.discriminatedUnion("type", [
       confirms: cited.optional(),
     })
     .refine((e) => (e.type === "keep") === (e.kept !== undefined))
+    .refine((e) => !e.doneBy || (e.type === "close" && !!e.unchecked))
     .refine((e) => !e.confirms || e.type === "cite")
     .refine((e) => e.confirms?.every((id) => e.item.cites?.includes(id)) ?? true),
 ]);

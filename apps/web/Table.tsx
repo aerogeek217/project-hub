@@ -7,7 +7,7 @@ import { display, historical, type Preferences } from "../../packages/contracts/
 import { nextHold } from "../../packages/core/focus";
 import type { SessionHold } from "../../packages/core/harness";
 import {
-  attentionReasons,
+  attentionLabel,
   type BuiltInView,
   builtInViews,
   type PortfolioRow,
@@ -94,8 +94,11 @@ export function rowsFor(
   health: Record<string, Availability>,
   rank: (id: string) => number,
   now: Date,
+  needs: Map<string, number>,
 ) {
-  return projects.map((p) => portfolioRow(p, { now, rank, holds: holds.get(p.id), health }));
+  return projects.map((p) =>
+    portfolioRow(p, { now, rank, holds: holds.get(p.id), health, needs: needs.get(p.id) }),
+  );
 }
 
 const storageKey = "hub.views.v1";
@@ -483,7 +486,7 @@ function Row({
           <ul className="reasons" aria-label="Needs attention">
             {row.attention.map((a) => (
               <li key={a} data-reason={a}>
-                {attentionReasons[a]}
+                {attentionLabel(row, a)}
               </li>
             ))}
           </ul>

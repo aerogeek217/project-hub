@@ -12,7 +12,7 @@ async function projectLink(page: Page, name: ProjectLink) {
     if (!(await more.evaluate((d) => (d as HTMLDetailsElement).open)))
       await more.locator("summary").click();
   }
-  await links.getByRole("link", { name: new RegExp(`^${name}( \\(\\d+\\))?$`) }).click();
+  await links.getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) }).click();
 }
 /** The header on every page (B58). */
 const header = (page: Page) => page.getByRole("banner");
@@ -1620,7 +1620,7 @@ test("the project page maps areas, next up and ideas, and closes back to Now (B5
   await expect(d.locator(".next-up")).toContainText("Resonance");
   await expect(d.locator(".next-up")).not.toContainText("Case sketch");
   await expect(d.locator(".idea-chips")).toContainText("Case sketch");
-  await expect(d.getByRole("link", { name: "All work (3)" })).toBeVisible();
+  await expect(d.getByRole("link", { name: "All work (3 open)" })).toBeVisible();
   await page.setViewportSize({ width: 360, height: 740 });
   const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -3949,6 +3949,18 @@ test("Now shows what needs you, what is moving and what landed (B58)", async ({ 
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(table.getByRole("button", { name: "Synth", exact: true })).toBeFocused();
 
+  // Portfolio counts the same, on its cards and in its table (B88).
+  await portfolio(page);
+  const card = (title: string) => page.locator(".card", { hasText: title }).locator(".card-meta");
+  await expect(card("Lamp")).toContainText("3 waiting on you");
+  await expect(card("Synth")).toContainText("2 waiting on you");
+  await expect(card("Synth").getByText("2 waiting on you")).toHaveCSS("color", amber);
+  await page.screenshot({ path: "test-results/portfolio-needs.png", fullPage: true });
+  await page.getByRole("button", { name: "Table view" }).click();
+  await expect(page.getByRole("row", { name: /Lamp/ })).toContainText("3 waiting on you");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(now).toBeVisible();
+
   // Pausing is not amber; nothing is amber except what waits on you, here or in the header.
   await agents.getByRole("button", { name: "Pause all agents" }).click();
   await expect(agents.getByRole("button", { name: "Resume agents" })).toBeVisible();
@@ -4122,7 +4134,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(detail).toBeVisible();
   // Open in All work, then Back returns to the chosen chip's detail.
   await detail.getByRole("button", { name: "Open in All work" }).click();
-  await expect(d.getByRole("link", { name: "All work (8)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (8 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4164,7 +4176,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const links = d.getByRole("navigation", { name: "More about this project" });
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
-    "All work (8)",
+    "All work (8 open)",
     "Discussions",
     "History",
     "Details and locations",
@@ -4255,7 +4267,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
 
   // All work on the project: the issue carries the roll-up and its owner subtask shows; the task does not.
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (8)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (8 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4350,7 +4362,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   expect(await d.getByRole("region", { name: "Up next" }).textContent()).toBe(upNext);
   expect(await map.locator(".section-head").textContent()).toBe(areas);
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (8)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (8 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );

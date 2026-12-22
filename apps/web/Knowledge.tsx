@@ -1,11 +1,14 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { type DocumentEntry, topics } from "../../packages/contracts/work";
+import { helperLimit } from "../../packages/contracts/requests";
+import { type DocumentEntry, type Item, topics } from "../../packages/contracts/work";
 import type { SessionEvent } from "../../packages/contracts/workSession";
 import { author } from "../../packages/core";
 import { entryWords } from "../../packages/core/checks";
+import { quoted } from "../../packages/core/requests";
 import { madeFrom } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
+import { workspace } from "../../packages/core/work";
 import { localTime } from "../../packages/core/workSession";
 import { Markdown } from "./Markdown";
 import type { Send } from "./WorkForm";
@@ -42,16 +45,22 @@ export function summary(e: Entry) {
   if (w.type === "assign" && w.item.assignment)
     return `${entryWords(w)} · ${w.item.title} · ${w.item.assignee?.name ?? "anyone"}, ${w.item.assignment.minutes} minutes`;
   if (w.type === "requirement") return `${entryWords(w)} · ${w.requirement.title}`;
-  if (w.type === "level") return `${entryWords(w)} · ${w.level}`;
-  return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}`;
+  if (w.type === "level") return entryWords(w);
+  const helped = w.doneBy
+    ? ` · ${e.agent ?? "The agent"} says ${quoted(w.doneBy, helperLimit)} did the work`
+    : "";
+  return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}${helped}`;
 }
-function Source({ entry }: { entry?: Entry }) {
+/** The same with the titles at hand, so that a level names its area (B63). */
+export const entryLine = (e: Entry, items: ReadonlyMap<string, Item>) =>
+  e.work?.type === "level" ? entryWords(e.work, items) : summary(e);
+function Source({ entry, items }: { entry?: Entry; items: ReadonlyMap<string, Item> }) {
   if (!entry) return <p>Source unavailable</p>;
   const w = entry.work;
   return (
     <details>
       <summary>
-        Source · v{entry.revision} · {summary(entry)}
+        Source · v{entry.revision} · {entryLine(entry, items)}
       </summary>
       <small>
         {author(entry)} · {new Date(entry.at).toLocaleString()}
@@ -110,6 +119,7 @@ export function Knowledge({
   );
   const doc = docs.find((d) => d.id === selected) ?? docs[0];
   const history = project.history.slice().reverse();
+  const { items } = workspace(project);
   const editing = mode === "create" ? undefined : mode;
   const before = editing?.doc;
   if (mode)
@@ -155,7 +165,7 @@ export function Knowledge({
           <select name="source" required defaultValue={before?.revision}>
             {history.map((e) => (
               <option value={e.revision} key={e.revision}>
-                v{e.revision} · {summary(e)}
+                v{e.revision} · {entryLine(e, items)}
               </option>
             ))}
           </select>
@@ -243,7 +253,7 @@ export function Knowledge({
               </div>
             )}
             <Markdown text={doc.body} />
-            <Source entry={history.find((e) => e.revision === doc.source)} />
+            <Source entry={history.find((e) => e.revision === doc.source)} items={items} />
             <h3>Document activity</h3>
             {history
               .filter((e) => e.work?.type === "document" && e.work.document.id === doc.id)
@@ -264,7 +274,10 @@ export function Knowledge({
                         v{revision} · {w.document.title}
                       </b>
                       <Markdown text={w.document.body} />
-                      <Source entry={history.find((e) => e.revision === w.document.source)} />
+                      <Source
+                        entry={history.find((e) => e.revision === w.document.source)}
+                        items={items}
+                      />
                     </article>
                   ),
               )}

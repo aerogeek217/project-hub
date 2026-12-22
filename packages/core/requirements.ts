@@ -332,8 +332,8 @@ export const requirements = (p: Project) => all(p).views;
  * a user requirement (decision of 21 December 2026). One the owner has verified is
  * no exception: they check the new work, and passing it leaves Verified as it is.
  */
-export function finishes(p: Project, item: string): RequirementView[] {
-  const { views, done } = all(p);
+export const finishes = (p: Project, item: string) => finishedWith(all(p), item);
+function finishedWith({ views, done }: All, item: string): RequirementView[] {
   if (done.has(item)) return [];
   return [...views.values()].filter(
     (view) =>
@@ -349,6 +349,12 @@ export function finishes(p: Project, item: string): RequirementView[] {
  */
 export const lastPieceOf = (p: Project, item: string) =>
   finishes(p, item).filter((view) => view.record.for === "user");
+/** The same once a write is in. `next` may never be saved, so nothing about it is kept (B63). */
+export const lastPieceIn = (next: Project, item: string) =>
+  finishedWith(
+    read(next, () => madeIn(next)),
+    item,
+  ).filter((view) => view.record.for === "user");
 /**
  * The user requirements a write leaves with all their work Done that weren't so
  * before it, verified ones included: what no agent's write may do, whichever write

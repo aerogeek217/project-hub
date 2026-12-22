@@ -29,6 +29,7 @@ import {
 } from "../../packages/core/workSession";
 import { load } from "./catalog";
 import { type Refused, text, useKept, WriteForm } from "./DiscussionForm";
+import { Config } from "./Settings";
 
 /* The open work session on the project page, and its controls (PH-5, ADR 0061). */
 
@@ -324,7 +325,11 @@ export function ItemSession({
 }) {
   const id = useId();
   const project = useLatest(shown);
-  const found = useMemo(() => sessionRow(project, itemId, new Date(now)), [project, itemId, now]);
+  const { review } = useContext(Config);
+  const found = useMemo(
+    () => sessionRow(project, itemId, new Date(now), review),
+    [project, itemId, now, review],
+  );
   if (!found) return null;
   const { session, row } = found;
   const zone = session.timeZone;

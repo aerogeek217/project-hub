@@ -90,13 +90,19 @@ export type PortfolioRow = Static & {
   /** Locations not available at the last check, or null when not checked yet. */
   missing: number | null;
   revisitDue: boolean;
+  /** How much waits on the owner, as Now counts it (B88). */
+  needs: number;
   attention: Attention[];
 };
+/** Why a row needs attention, with the number when that is known (B88). */
+export const attentionLabel = (row: Pick<PortfolioRow, "needs">, reason: Attention) =>
+  reason === "waiting" && row.needs ? `${row.needs} waiting on you` : attentionReasons[reason];
 export type RowContext = {
   now: Date;
   rank: (priority: string) => number;
   holds?: SessionHold[];
   health?: Record<string, Availability>;
+  needs?: number;
 };
 export function portfolioRow(p: Project, ctx: RowContext): PortfolioRow {
   const s = project(p, ctx.rank);
@@ -109,13 +115,14 @@ export function portfolioRow(p: Project, ctx: RowContext): PortfolioRow {
       : null;
   const revisitDue = !!p.revisitDate && p.revisitDate <= localDay(ctx.now);
   const attention: Attention[] = [];
-  if (s.waiting) attention.push("waiting");
+  const needs = ctx.needs ?? 0;
+  if (s.waiting || needs) attention.push("waiting");
   if (holds.some((h) => h.needsYou)) attention.push("session");
   if (s.blocked.length) attention.push("blocked");
   if (revisitDue) attention.push("revisit");
   if (missing) attention.push("missing");
   if (p.status === "Active" && !s.next) attention.push("noNext");
-  return { ...s, project: p, sessions: holds.length, missing, revisitDue, attention };
+  return { ...s, project: p, sessions: holds.length, missing, revisitDue, needs, attention };
 }
 
 export const builtInViews = [

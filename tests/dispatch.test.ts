@@ -198,15 +198,15 @@ test("the queue lists open dispatched items oldest first within the grant's scop
     act(a, dispatchAction(item(a, other), "Reviewer"));
     act(a, dispatchAction(item(a, done), "Builder"));
     act(a, { type: "edit", id: done, fields: { ...fieldsOf(item(a, done)), stage: "Done" } });
-    const all = queueFor([fresh(a), fresh(b)], "Builder", "c1");
+    const all = queueFor([fresh(a), fresh(b)], "Builder", "c1", undefined);
     expect(all.map((r) => r.title)).toEqual(["First", "Second"]);
     expect(all[0]).toMatchObject({ project: "Beta", stage: "To do", mine: false, blocked: 0 });
-    expect(queueFor([fresh(a)], "Builder", "c1").map((r) => r.id)).toEqual([second]);
+    expect(queueFor([fresh(a)], "Builder", "c1", undefined).map((r) => r.id)).toEqual([second]);
     // Reassigning removes an item from the old queue and dates it from the new dispatch.
     await new Promise((resolve) => setTimeout(resolve, 5));
     act(a, dispatchAction(item(a, second), "Reviewer"));
-    expect(queueFor([fresh(a)], "Builder", "c1")).toEqual([]);
-    expect(queueFor([fresh(a)], "Reviewer", "c1").map((r) => r.title)).toEqual([
+    expect(queueFor([fresh(a)], "Builder", "c1", undefined)).toEqual([]);
+    expect(queueFor([fresh(a)], "Reviewer", "c1", undefined).map((r) => r.title)).toEqual([
       "Other agent",
       "Second",
     ]);
@@ -301,6 +301,7 @@ test("pausing ends held requests as paused and leaves leases running (B35)", asy
         throw Error("unexpected");
       },
       all: () => [],
+      preferences: () => ({}),
     },
     () => undefined,
   );

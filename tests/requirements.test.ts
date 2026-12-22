@@ -122,7 +122,7 @@ test("a v23 catalog opens at the current schema with nothing converted, notes ma
     }
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(33);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(34);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -146,7 +146,7 @@ test("a backup with requirements restores and inspects clean (B62)", async () =>
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 33 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 34 });
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
     const again = await openCatalog(join(restored, "catalog.sqlite"));
@@ -283,7 +283,7 @@ test("requirement keys and own IDs never pass for an item's key (B62)", async ()
     const inspect = (id: string) =>
       dispatch(
         c.store,
-        { client: "g/one", projectId: c.id, write: true, name: "Builder" },
+        { client: "g/build", projectId: c.id, write: true, name: "Builder" },
         { schemaVersion: 1, requestId: crypto.randomUUID(), operation: "inspect", payload: { id } },
       );
     expect(inspect("PS-1")).toMatchObject({ ok: true, id: work });
@@ -668,6 +668,7 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       settle: "Only the owner settles what is proposed for a requirement.",
       unlink: "Only the owner removes a link between work and a requirement.",
       verify: "Only the owner says whether a requirement is met.",
+      level: "Only the owner sets how much they check.",
     };
     const refused: [object, string | undefined][] = [
       [{ type: "requirement", fields: { title: "Mine" } }, why.write],
@@ -688,6 +689,10 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       ]),
       [{ type: "cite", id: work, remove: [id] }, why.unlink],
       [{ type: "cite", id: work, add: [mine], remove: [id] }, why.unlink],
+      // Nor a review level, for the project or an area, nor away again (B63).
+      [{ type: "level", level: "delegated" }, why.level],
+      [{ type: "level", level: null }, why.level],
+      [{ type: "level", level: "hands-on", capability: work }, why.level],
     ];
     const agent = await sessions.open({ type: "session", name: "Builder" });
     const desktop = (action: object) =>
@@ -718,9 +723,8 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       expect(await desktop({ type: "requirement", id, state: "dropped", ...extra })).toMatchObject({
         ok: false,
       });
-    // Nothing sets a review level, for anyone. An edit carries neither a link nor an ID.
+    // An edit carries neither a link nor an ID.
     for (const action of [
-      { type: "level", level: "delegated" },
       // Only the owner says that a change was only of wording.
       { type: "propose", of: mine, fields: { title: "Mine" }, why: "Typo", same: true },
       { type: "edit", id: work, fields: { kind: "Issue", title: "Trim", cites: [mine] } },
@@ -739,11 +743,20 @@ test("neither a promoted plan nor a published team draft carries a requirement o
   const c = await catalog();
   try {
     const ideaId = crypto.randomUUID();
-    await c.store.plan({
-      requestId: ideaId,
-      expected: 0,
-      action: { type: "idea", title: "Garden", category: "Design", prompt: "", text: "A planter" },
-    });
+    await c.store.plan(
+      {
+        requestId: ideaId,
+        expected: 0,
+        action: {
+          type: "idea",
+          title: "Garden",
+          category: "Design",
+          prompt: "",
+          text: "A planter",
+        },
+      },
+      undefined,
+    );
     const draft = preview(c.store.planning(), ideaId);
     const promote = (more: object) => ({
       requestId: crypto.randomUUID(),
@@ -756,9 +769,9 @@ test("neither a promoted plan nor a published team draft carries a requirement o
       { issues: [{ title: "Build it", lane: "Now", cites }] },
     ]) {
       expect(planningCommand.safeParse(promote(more)).success).toBe(false);
-      await expect(c.store.plan(promote(more))).rejects.toThrow();
+      await expect(c.store.plan(promote(more), undefined)).rejects.toThrow();
     }
-    const { projectId } = await c.store.plan(promote({}));
+    const { projectId } = await c.store.plan(promote({}), undefined);
     const made = c.store.get(projectId ?? "") as Project;
     expect(workspace(made).documents.size).toBe(3);
     expect(requirements(made).size).toBe(0);
@@ -784,7 +797,7 @@ test("an agent adds a link but can't remove one (B62)", () => {
   b.act({ type: "claim", id: work, worker: builder }, asBuilder);
   // Somebody else's claim doesn't stop a link, as it would an edit.
   b.cite(work, [id], asCoordinator);
-  expect(b.item(work)).toMatchObject({ cites: [id], stage: "Doing", lease: { client: "g/one" } });
+  expect(b.item(work)).toMatchObject({ cites: [id], stage: "Doing", lease: { client: "g/build" } });
   expect(b.state.p.history.at(-1)).toMatchObject({ actor: "Agent", agent: "Coordinator" });
   b.cite(work, [id, other]);
   expect(b.item(work).cites).toEqual([id, other]);
@@ -2024,7 +2037,7 @@ test("a link changes nobody's turn, and history names requirement entries (B62)"
   const idea = b.propose({ title: "Quiet when idle" });
   // An agent sees from these lines whether what it is building has changed.
   expect(historySince(b.state.p, since).history).toMatchObject([
-    { type: "cite", key: "PS-1", by: "Coordinator (agent, one)" },
+    { type: "cite", key: "PS-1", by: "Coordinator (agent, lead)" },
     {
       type: "requirement",
       act: "propose",

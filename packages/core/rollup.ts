@@ -22,8 +22,14 @@ export type Closed = {
   actor: "Owner" | "Migration" | "Agent";
   agent?: string;
   session?: string;
-  /** Closed by that agent before the owner checked it (B60). */
+  /** Closed by that agent before the owner checked it, and not checked since (B60). */
   unchecked?: true;
+  /** The helper that did the work, on the word of the agent that closed it (B63). */
+  doneBy?: string;
+  /** Closed by that agent, and the owner has looked at it since and passed it (B63). */
+  checked?: true;
+  /** The spot check on this close, while the owner hasn't answered it (B63). */
+  spot?: string;
 };
 export type Facts = {
   /** Every item, both tiers, so dependencies on hidden agent tasks still resolve. */
@@ -51,8 +57,8 @@ export type Facts = {
   top: { done: number; total: number };
   /**
    * What Landed reads, newest first: top-level work that is Done, with its latest
-   * close and its time, and any other work whose latest close the owner did not
-   * check, such as a subtask or an epic (B60).
+   * close and its time, and any other work whose latest close was an agent's that
+   * the owner did not check, such as a subtask or an epic (B60), or checked later (B63).
    */
   landings: { item: Item; close: Closed; at: number }[];
   /** Reviews sent back for corrections that nobody has claimed since (B73). */
@@ -110,7 +116,15 @@ export const facts = perProject((p): Facts => {
         ...(entry.agent ? { agent: entry.agent } : {}),
         ...(entry.session ? { session: entry.session } : {}),
         ...(w.unchecked ? { unchecked: true as const } : {}),
+        ...(w.doneBy ? { doneBy: w.doneBy } : {}),
+        ...(w.raise?.spot ? { spot: w.raise.id } : {}),
       });
+    // A Pass on its spot check says that the owner has looked. The agent closed it still.
+    const close = closed.get(id);
+    if (close?.spot && w.resolve?.some((r) => r.id === close.spot && r.outcome === "passed")) {
+      const { unchecked: _since, spot: _answered, ...rest } = close;
+      closed.set(id, { ...rest, checked: true });
+    }
     stage.set(id, w.item.stage);
   }
   const children = new Map<string, Item[]>();
@@ -139,7 +153,7 @@ export const facts = perProject((p): Facts => {
   const landings: Facts["landings"] = [];
   for (const [id, close] of closed) {
     const item = items.get(id);
-    if (item?.stage === "Done" && (isTop(item, items, agent) || close.unchecked))
+    if (item?.stage === "Done" && (isTop(item, items, agent) || close.unchecked || close.checked))
       landings.push({ item, close, at: Date.parse(close.at) });
   }
   landings.sort((a, b) => b.at - a.at);

@@ -17,7 +17,7 @@ import { workspace } from "../../packages/core/work";
 
 /** A project's sub-pages, under its one-page overview (B58). */
 export type ProjectView =
-  "work" | "docs" | "discussions" | "history" | "details" | "plan" | "tools";
+  "work" | "docs" | "discussions" | "history" | "details" | "plan" | "tools" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
@@ -63,7 +63,8 @@ export type Page =
         | "handoffs"
         | "revisits"
         | "all"
-        | "agents";
+        | "agents"
+        | "spots";
       /** A row to open selected and focused, as Now opens a request (B58). */
       id?: string;
       /** Set anew to open the same page on a row again, as the answer bar does (B60). */

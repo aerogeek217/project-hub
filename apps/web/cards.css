@@ -10,7 +10,8 @@
 .card .key{font-size:11px;font-weight:650;color:#155747;border:1px solid #cfe0d8;border-radius:4px;padding:0 4px;margin-right:2px}
 .card-meta{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:12px;color:#63716d;margin-top:6px}
 .card-meta .warn{color:#9a3d12;font-weight:600}
-.card-meta .work{color:#155747}
+.card-meta .wait{color:#7a4600;font-weight:650}
+.card-meta .work{color:#155747;font-size:inherit}
 .tick{position:absolute;top:10px;right:10px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#174e43;color:white}
 .grid[data-density=M]{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .grid[data-density=S]{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}

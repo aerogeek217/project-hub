@@ -5,6 +5,7 @@ import { ownerRows } from "../packages/core/attention";
 import { historySince } from "../packages/core/clients";
 import { applyWork, recheck, reserved, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { noDefault } from "./fixtures/levels";
 
 const now = new Date(2026, 11, 21, 12);
 const worker = { kind: "Agent", name: "Builder" } as const;
@@ -28,7 +29,8 @@ function bench() {
       expectedRevision: state.p.revision,
       action,
     });
-    state.p = applyWork(state.p, cmd, client, at, client.includes("/") ? "Builder" : undefined);
+    const agent = client.includes("/") ? "Builder" : undefined;
+    state.p = applyWork(state.p, cmd, client, at, agent, noDefault);
     return cmd.requestId;
   };
   const items = () => workspace(state.p).items;

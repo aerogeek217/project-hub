@@ -102,7 +102,8 @@ export function demoSettings(input?: Preferences) {
     (legacy ? upgradePreferences(JSON.parse(legacy)) : defaults());
   if (!input) return current;
   const updated = new Map<string, Project>();
-  const definitions = configure(current, input, data.projects, (p) => updated.set(p.id, p));
+  const write = (p: Project) => updated.set(p.id, p);
+  const definitions = configure(current, input, data.projects, write, undefined);
   localStorage.setItem(
     key,
     JSON.stringify({
@@ -158,6 +159,8 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
           now: new Date(),
           guest: row.projectId !== p.id,
           known: (id) => !!get(id),
+          // Only the owner writes here, whatever they set.
+          judged: { standard: undefined, pick: false },
         });
         const next = { ...row, entries: [...row.entries, entry] };
         const discussions = [...all.filter((d) => d !== row), next];

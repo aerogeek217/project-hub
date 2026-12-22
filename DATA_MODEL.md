@@ -1,6 +1,18 @@
 # Data model
 
-## Implemented schema v33
+## Implemented schema v34
+
+Schema 34 changes no tables. It stores how much the owner checks (B63). A `level` entry in the project's history sets it for the project, or for one area when it names a `capability`, a top-level epic. `level` is hands-on, checkpoints or delegated, or null to follow the level above again, and the newest entry counts. The default for every project without its own is `review` in the definitions record, and absent means Checkpoints. Which level a piece of work has is worked out from the nearest epic above it and never stored.
+
+An agent's close may raise a Verify with `spot`: a spot check, on work that is Done and waits on nobody. Only Hub sets the marker. The close entry holds it, so replay, backup and restore keep what was drawn. When it leaves the owner's list is worked out from its time, and what is still owed to the owner from the entries after it. Neither is stored.
+
+A Decide may carry `plan`: how an agent means to do some work, which the owner approves before anyone starts in Hands-on. It has Hub's own two options, and its answer no Decision document. Whether an approval still holds is worked out from the entries since the plan was sent, and never stored. That includes which prerequisites the work had when the owner answered. A plan that has nothing left to approve ends with `superseded` (an agent changed or moved the work, or took away a prerequisite that wasn't Done), `moved` (it was started) or `closed` (it was finished or put away).
+
+A Review may be for any coordinator: `for` is then `{ kind: "Coordinator" }` with no name, and the item's `check` a review with an empty `for`. A close may carry `doneBy`, the helper an agent says did the work. It is stored only with `unchecked`, as that agent's word. Which agents were connected isn't stored, only what came of it: who the check waited for. A level names no agent who checks.
+
+Nothing is converted. Backups need no new check. The export has the entries and the default in its JSON files, and projects.md names the levels a project has. Upgrade backs up schemas 1–33 first. To roll back: a v33 build refuses a v34 catalog, since it would skip a Hands-on level it found, so restore the pre-upgrade backup with the old build. Levels are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
+
+## Schema v33
 
 Schema 33 adds no table (PH-14, ADR 0060). A discussion has two more entries: `share`, with `guest` (`project` and `name`, or null for everyone there) and `from`, a message ID or null, and `unshare`, with the ID of the entry it ends. `by.project`, and `project` on `link` and `followUp`, name the project it was written from when that is another one. The row keeps the discussion's own `projectId`, also for a guest's entry, while a follow-up's item goes into the guest project's history. The index `discussion_share` finds what is shared with a project. In `discussion_receipt` and `discussion_watch` a guest's `reader` is `agent:`, the project's ID, `/` and the name, beside the discussion's own `projectId`. A backup is taken first. To roll back, restore it with the matching build.
 
@@ -34,7 +46,7 @@ Schema 24 changes no tables. It stores requirements and the links from work to t
 
 A review's request may carry `criteria` in its `verify`, up to 80, each a requirement, a criterion's number, `met` (yes, no or untested) and optional evidence of up to 500 characters. It is the agent's report, and no status is read from it.
 
-An item may carry `cites`, up to 16 requirement IDs. A new item event, `cite`, changes them and nothing else. Its `confirms` names links an agent had put in play that the owner added too, which makes them the owner's. An edit keeps them. An item's `ref`, its ID in the owner's documents, is reserved for B69, and a `level` entry, a review level for the project or one capability, for B63. Nothing writes either.
+An item may carry `cites`, up to 16 requirement IDs. A new item event, `cite`, changes them and nothing else. Its `confirms` names links an agent had put in play that the owner added too, which makes them the owner's. An edit keeps them. An item's `ref`, its ID in the owner's documents, is reserved for B69, and nothing writes it. A `level` entry was reserved here for B63, which gave it its present shape in schema 25.
 
 A requirement's number is its position among the project's first requirement entries, as for items, and its key puts an R before it: PS-R3. Status, which work counts, who last put a link in play, a failed check and work that is all done with nobody having checked it are read from history and never stored.
 

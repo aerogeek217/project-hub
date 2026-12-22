@@ -1,10 +1,19 @@
 import type { Project } from "../contracts";
-import { type Item, type WorkInput, workFields } from "../contracts/work";
+import {
+  type Item,
+  type ReviewLevel,
+  type ReviewSetting,
+  type WorkInput,
+  workFields,
+} from "../contracts/work";
+import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { awaitingDecision, counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
-import { author, brief } from "./index";
+import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { deliveredNow, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
+import { levelFor, levelOf, partDelegated, planOn } from "./levels";
+import type { PlanState } from "./plans";
+import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
@@ -149,6 +158,10 @@ export type QueueRow = {
   title: string;
   stage: Item["stage"];
   lane: string;
+  /** How much the owner checks there (B63). None on an agent's own task. */
+  level?: ReviewLevel;
+  /** Whether the owner has approved a plan for it, where they do that before work starts (B63). */
+  plan?: PlanState;
   blocked: number;
   /** The owner's reason when the item is on hold (B70), and the question that holds it (B60). */
   hold?: string;
@@ -166,8 +179,11 @@ export type QueueRow = {
   requirements?: string[];
   /** Questions this agent asked on it that the owner has settled since it last worked there (B60). */
   answered?: Answered[];
-  /** A Review waiting for this agent: the request to settle, and who delivered the work (B60). */
-  review?: { request: string; by: string | null };
+  /**
+   * A check waiting for this agent: the request to settle, and who delivered the work (B60).
+   * One that waits for any coordinator says what to do about it (B63).
+   */
+  review?: { request: string; by: string | null } | WaitsFor;
 };
 /** The bug a failed check filed with a return (B60). */
 export type FoundBug = { id: string; key: string; title: string };
@@ -179,6 +195,8 @@ export type Answered = {
   at: string;
   /** The task it was asked from, when it was. */
   about?: string;
+  /** It was a plan: "Go ahead" means that the work may start (B63). */
+  plan?: true;
   /** The title of the option the owner chose. */
   choice?: string;
   note?: string;
@@ -204,7 +222,8 @@ const takesUp = new Set(["claim", "progress", "review", "release", "handoff"]);
  * dismissed, by the item they are on, until an agent of that name works on the
  * item, or the task it asked from, again, or raises another request there. By
  * name, as `returned` is: the grant that asked may have expired and been
- * renewed by the time the owner answers. A comment takes nothing in (B60).
+ * renewed by the time the owner answers. A comment takes nothing in (B60), and
+ * neither does a close, whether Hub picks it for a spot check or not (B63).
  */
 function answeredFor(p: Project, agent: string) {
   const out = new Map<string, Answered[]>();
@@ -219,8 +238,8 @@ function answeredFor(p: Project, agent: string) {
   const wrote = new Map<string, number>();
   for (const entry of p.history) {
     const w = entry.work;
-    if (w && "item" in w && entry.agent === agent && (takesUp.has(w.type) || w.raise))
-      wrote.set(w.item.id, entry.revision);
+    if (!w || !("item" in w) || entry.agent !== agent) continue;
+    if (takesUp.has(w.type) || (w.raise && !w.raise.spot)) wrote.set(w.item.id, entry.revision);
   }
   for (const r of settled) {
     const s = r.resolution;
@@ -238,6 +257,7 @@ function answeredFor(p: Project, agent: string) {
       outcome: s.outcome as Answered["outcome"],
       at: s.at,
       ...(r.raise.about ? { about: keys.get(r.raise.about) ?? r.raise.about } : {}),
+      ...(d.plan ? { plan: true as const } : {}),
       ...(s.choice !== undefined && d.options[s.choice]
         ? { choice: d.options[s.choice]?.title }
         : {}),
@@ -248,15 +268,32 @@ function answeredFor(p: Project, agent: string) {
   }
   return out;
 }
-/** The open Reviews in a project that this agent may settle, by the item in Review (B60). */
-function reviewsFor(p: Project, agent: string, client: string, items: Map<string, Item>) {
+/**
+ * The checks in a project that wait for this agent, by the item in Review: those that name
+ * it (B60), and those that wait for any coordinator (B63).
+ */
+function reviewsFor(
+  p: Project,
+  agent: string,
+  client: string,
+  items: Map<string, Item>,
+  standard: ReviewSetting | undefined,
+  now: number,
+) {
   const out = new Map<string, { at: string; review: NonNullable<QueueRow["review"]> }>();
+  const shared = partDelegated(p, standard);
   for (const r of requests(p).values()) {
     const item = items.get(r.on);
-    if (r.resolution || !item || !mayReview(p, r, item, agent, client)) continue;
-    const delivered = deliveredNow(p, r.on);
-    const by = delivered ? author(delivered.by) : (item.worker?.name ?? null);
-    out.set(r.on, { at: r.at, review: { request: r.id, by } });
+    if (r.resolution || !item || forCoordinator(r)) continue;
+    const { level } = levelOf(p, item, items, standard);
+    if (!mayReview(p, r, item, { agent, client, level, shared })) continue;
+    out.set(r.on, { at: r.at, review: { request: r.id, by: deliveredBy(p, item) } });
+  }
+  for (const item of items.values()) {
+    const waits = waitsFor(p, item, items, standard, { agent, client, now });
+    if (!waits || out.has(item.id)) continue;
+    const { at, ...review } = waits;
+    out.set(item.id, { at, review });
   }
   return out;
 }
@@ -265,16 +302,28 @@ function reviewsFor(p: Project, agent: string, client: string, items: Map<string
  * returned to it, the questions it asked that the owner has settled, and the
  * Reviews that wait for it. Only a grant that can write asks questions, so only
  * one is shown the answers, and only full access can settle a Review (B60).
+ * `standard` is the owner's default level, which every caller has to say: left out,
+ * a row would call Hands-on Checkpoints without a sound (B63). Past the limit what was sent to
+ * this agent stays: work it is only here to check is left out first, the newest first. Of that,
+ * first what waits for the owner anyway, then what waits for any coordinator, and last the
+ * Reviews that name it.
  * Titles are the owner's data; clients treat them as untrusted.
  */
 export function queueFor(
   projects: Project[],
   agent: string,
   client: string,
+  standard: ReviewSetting | undefined,
   now = Date.now(),
   { write = true, full = false }: { write?: boolean; full?: boolean } = {},
 ) {
   const rows: QueueRow[] = [];
+  /** Those here only to be checked, by who else may: the owner, any coordinator, or nobody. */
+  const checks = {
+    owner: new Set<QueueRow>(),
+    any: new Set<QueueRow>(),
+    mine: new Set<QueueRow>(),
+  };
   for (const p of projects) {
     const keys = itemKeys(p);
     const since = new Map<string, string>();
@@ -295,16 +344,26 @@ export function queueFor(
     // Review that waits for it, until that is settled or ends (B60).
     const answers = write ? answeredFor(p, agent) : new Map<string, Answered[]>();
     for (const [id, list] of answers) if (!since.has(id)) since.set(id, list[0]?.at ?? "");
-    const reviews = full ? reviewsFor(p, agent, client, items) : undefined;
-    for (const [id, { at }] of reviews ?? []) if (!since.has(id)) since.set(id, at);
+    const reviews = full ? reviewsFor(p, agent, client, items, standard, now) : undefined;
+    const toCheck = new Map<string, keyof typeof checks>();
+    for (const [id, { at, review }] of reviews ?? []) {
+      if (since.has(id)) continue;
+      since.set(id, at);
+      const asked = requests(p).get(review.request ?? "");
+      toCheck.set(id, !asked ? "owner" : forCoordinator(asked) ? "any" : "mine");
+    }
     for (const [id, at] of since) {
       const item = items.get(id);
       const back = sentBack.get(id);
       const answered = answers.get(id);
       const review = reviews?.get(id)?.review;
       const question = item?.heldFor ? requests(p).get(item.heldFor) : undefined;
-      if (!item || item.stage === "Done" || item.suggestion === "dismissed") continue;
-      rows.push({
+      if (!item || item.stage === "Done") continue;
+      // Put away, but finished all the same: it waits for a check like any other (B63).
+      if (item.suggestion === "dismissed" && !review) continue;
+      const level = levelFor(p, item, items, standard);
+      const plan = planOn(p, item, items, standard);
+      const row: QueueRow = {
         projectId: p.id,
         project: p.title,
         revision: p.revision,
@@ -313,6 +372,8 @@ export function queueFor(
         title: item.title,
         stage: item.stage,
         lane: item.lane,
+        ...(level ? { level } : {}),
+        ...(plan ? { plan: plan.state } : {}),
         blocked: blockedBy(item, items).length,
         ...(item.hold ? { hold: item.hold } : {}),
         ...(question ? { request: requestRef(question) } : {}),
@@ -333,18 +394,27 @@ export function queueFor(
         claimedUntil: item.lease?.until ?? null,
         mine: item.lease?.client === client && live(item, now),
         dispatched: at,
-      });
+      };
+      rows.push(row);
+      const kind = toCheck.get(id);
+      if (kind) checks[kind].add(row);
     }
   }
   // Dispatches in the same millisecond keep a stable order: by project, then key.
-  return rows
-    .sort(
-      (a, b) =>
-        (a.dispatched ?? "").localeCompare(b.dispatched ?? "") ||
-        a.project.localeCompare(b.project) ||
-        a.key.localeCompare(b.key, undefined, { numeric: true }),
-    )
-    .slice(0, queueLimit);
+  rows.sort(
+    (a, b) =>
+      (a.dispatched ?? "").localeCompare(b.dispatched ?? "") ||
+      a.project.localeCompare(b.project) ||
+      a.key.localeCompare(b.key, undefined, { numeric: true }),
+  );
+  let shown = rows;
+  for (const kind of [checks.owner, checks.any, checks.mine]) {
+    const over = shown.length - queueLimit;
+    if (over <= 0) break;
+    const dropped = new Set(shown.filter((row) => kind.has(row)).slice(-over));
+    shown = shown.filter((row) => !dropped.has(row));
+  }
+  return shown.slice(0, queueLimit);
 }
 
 export const windows = [

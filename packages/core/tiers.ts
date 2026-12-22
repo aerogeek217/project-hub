@@ -105,7 +105,7 @@ export function isAgentTask(p: Project, item: Item | string) {
  * owner's, else its nearest ancestor in the owner's tier. A parent loop, which
  * validation refuses, gives back the item itself.
  */
-export function ownerOf(item: Item, items: Map<string, Item>, agent: ReadonlySet<string>) {
+export function ownerOf(item: Item, items: ReadonlyMap<string, Item>, agent: ReadonlySet<string>) {
   let current = item;
   const seen = new Set<string>();
   while (agent.has(current.id) && !seen.has(current.id)) {

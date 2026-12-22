@@ -20,8 +20,12 @@ import { launchAction } from "../../packages/contracts/launches";
 import { locationAction } from "../../packages/contracts/locations";
 import { moveCommand } from "../../packages/contracts/moves";
 import { operationRequest } from "../../packages/contracts/operations";
-import { planningCommand } from "../../packages/contracts/planning";
-import { preferences } from "../../packages/contracts/preferences";
+import {
+  type PlanningEntry,
+  type PlanningResult,
+  planningCommand,
+} from "../../packages/contracts/planning";
+import { type Preferences, preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
 import { type Catalog, Conflict, list } from "../../packages/core";
@@ -30,6 +34,7 @@ import {
   dispatch,
   hiddenIn,
   historySince,
+  keyForId,
   keyOf,
   namesImages,
   type Owner,
@@ -43,7 +48,8 @@ import {
 import { fold } from "../../packages/core/discussions";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
-import { requests } from "../../packages/core/requests";
+import { InvalidPlan } from "../../packages/core/planning";
+import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { WorkError, workspace } from "../../packages/core/work";
@@ -115,6 +121,55 @@ export function workFailure(e: unknown): WorkResult {
   const why = whyNot(e.reason, e.why);
   return { ok: false, reason: e.reason, ...(why ? { why } : {}) };
 }
+/** Where the definitions are kept, as far as `definitionsReply` needs to know. */
+type Definitions = {
+  preferences: () => Preferences;
+  configure: (input: unknown, agent: string | undefined) => Preferences;
+};
+/**
+ * The definitions, or what a write leaves of them, by whoever calls. An agent that
+ * tries to change how much the owner checks is told that it can't, as for any
+ * refused write (B63). Every other failure says no more than it did.
+ */
+export function definitionsReply(caller: Caller, store: Definitions, input: unknown) {
+  const agent = agentName(caller);
+  try {
+    return input === undefined ? store.preferences() : store.configure(input, agent);
+  } catch (e) {
+    if (agent !== undefined && e instanceof WorkError && e.why) return workFailure(e);
+    throw Error("Invalid or protected definitions");
+  }
+}
+/** Where ideas and plans are kept, as far as `planReply` needs to know. */
+type Plans = {
+  plan: (
+    input: unknown,
+    agent: string | undefined,
+    authorize: () => void,
+  ) => Promise<PlanningEntry>;
+};
+/**
+ * What came of a write to the ideas and plans, by whoever calls. An agent that may not
+ * make a project of an idea is told why, as for any refused write (B63).
+ */
+export async function planReply(
+  caller: Caller,
+  store: Plans,
+  input: unknown,
+): Promise<PlanningResult> {
+  const parsed = planningCommand.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "invalid" };
+  try {
+    const entry = await store.plan(parsed.data, agentName(caller), caller.authorize);
+    return { ok: true, entry };
+  } catch (e) {
+    if (e instanceof WorkError && e.reason === "forbidden" && e.why)
+      return { ok: false, reason: "forbidden", why: e.why };
+    const reason =
+      e instanceof Conflict ? "conflict" : e instanceof InvalidPlan ? "invalid" : "storage";
+    return { ok: false, reason };
+  }
+}
 /**
  * The desktop's reply to a work write, from the owner's window or from an agent
  * with full access. An agent whose claim is not its own any more is told so, as
@@ -154,7 +209,9 @@ function compact(result: unknown, itemId?: string, requestId?: string, criteria 
   if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
   const changed = p as Project;
   const item = itemId ? workspace(changed).items.get(itemId) : undefined;
-  const opened = requestId ? requests(changed).get(requestId) : undefined;
+  const raised = requestId ? requests(changed).get(requestId) : undefined;
+  // It isn't told that Hub picked its close for the owner to look at. `requests` shows it (B63).
+  const opened = raised && !isSpot(raised) ? raised : undefined;
   const last = changed.history.at(-1)?.work;
   const about =
     requestId && last?.type === "requirement"
@@ -182,9 +239,7 @@ function compact(result: unknown, itemId?: string, requestId?: string, criteria 
       : {}),
     // An agent only proposes, so what it touched waits for the owner.
     ...(about ? { requirement: proposedReply(changed, about) } : {}),
-    ...(opened
-      ? { request: { id: opened.id, kind: opened.kind, for: opened.for?.name ?? "owner" } }
-      : {}),
+    ...(opened ? { request: requestRef(opened) } : {}),
     // Closed by this agent, not checked by the owner.
     ...(last && "unchecked" in last && last.unchecked ? { unchecked: true } : {}),
     ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
@@ -261,6 +316,10 @@ export class Sessions {
       changes: this.changes,
       paused: this.paused,
     };
+  }
+  /** Whether any agent with full access is connected, so that finished work can wait for one (B63). */
+  coordinator() {
+    return [...this.active.values()].some(({ info }) => !info.scope);
   }
   /**
    * Pause or resume every agent (ADR 0033). Reads stay answered; writes and
@@ -474,7 +533,11 @@ export class Sessions {
       // Images go through review and decide, where Hub reads and checks them (B61).
       if (method === "work" && namesImages(value))
         return fail("invalid", { why: refusalWords.imagesInWork });
-      const data = inputs[method].parse(value);
+      const { data, error } = inputs[method].safeParse(value);
+      if (error) {
+        const why = hiddenIn(error) ?? (method === "work" ? keyForId(value, error) : undefined);
+        return fail("invalid", why ? { why } : {});
+      }
       const action = field(data, "action");
       const verb =
         typeof action === "string" ? action : (field(action, "type") ?? field(data, "type"));

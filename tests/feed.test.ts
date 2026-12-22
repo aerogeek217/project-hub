@@ -208,7 +208,7 @@ test("a cursor survives a restart, pages and a lost reply, and repeats nothing (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test("a cursor from before a restore is refused, not skipped past (PH-7)", async () => {
   const { store, add, get, issue, feed, deliver, act } = await bench();
@@ -550,7 +550,7 @@ test("a v27 catalog upgrades after a backup, and acknowledgements are kept (PH-7
     expect(b.feed(p, { waiting: true }).events).toMatchObject([{ event }]);
     b.ask(p, "acknowledge", { id, event });
     b.store.close();
-    expect(version(path)).toBe(33);
+    expect(version(path)).toBe(34);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));

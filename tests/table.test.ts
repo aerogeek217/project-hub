@@ -2,7 +2,14 @@ import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { portfolioRow, reviveView, sortRows, viewRows } from "../packages/core/table";
+import {
+  attentionLabel,
+  type PortfolioRow,
+  portfolioRow,
+  reviveView,
+  sortRows,
+  viewRows,
+} from "../packages/core/table";
 import { applyWork } from "../packages/core/work";
 
 /* Synthetic projects only (B32). */
@@ -89,6 +96,14 @@ test("each Needs attention reason is named and views keep the right rows (B32)",
     [],
   ]);
   expect(rows[0]?.blocked).toEqual([{ key: "BL-2", title: "Assemble" }]);
+  // What waits on the owner is a number once it is known, also on a project with no such work (B88).
+  const asked = portfolioRow(due, { ...ctx, needs: 3 });
+  expect(asked.attention).toEqual(["waiting", "revisit"]);
+  expect(asked.attention.map((a) => attentionLabel(asked, a))).toEqual([
+    "3 waiting on you",
+    "Revisit due",
+  ]);
+  expect(attentionLabel(rows[1] as PortfolioRow, "waiting")).toBe("Waiting on a person");
   expect(rows[2]).toMatchObject({ agents: 1, sessions: 1 });
   // A location not checked yet is unknown, never reported missing.
   expect(portfolioRow(drive, ctx)).toMatchObject({ missing: null, attention: [] });

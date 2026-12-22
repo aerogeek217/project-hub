@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
-import type { Item } from "../contracts/work";
+import type { Item, ReviewSetting } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
-import { alertsOf } from "./alerts";
+import { freeSince } from "./alerts";
 import {
   type AssignmentClock,
   assignmentClock,
@@ -12,6 +12,8 @@ import {
   timeGate,
 } from "./assignments";
 import { holdWords, onHold, reviewText, waiting } from "./focus";
+import { planWaits } from "./levels";
+import type { PlanState } from "./plans";
 import { openOn } from "./requests";
 import { agentTasks } from "./tiers";
 import { blockedBy, gateOf, reservedBy, sharing, workspace } from "./work";
@@ -46,8 +48,13 @@ export type BoardRow = {
   holds: Stint[];
   /** What it needs from the owner. */
   owner: "answer" | "check" | null;
-  /** When the last thing that kept it from starting went away, while nobody has claimed it. */
+  /**
+   * When the last thing that kept it from starting went away, while nobody has claimed it. Where
+   * its plan had to be approved, that can be the owner's yes (B63).
+   */
   freed: string | null;
+  /** Where its plan stands, while that keeps an agent from starting it (B63). */
+  plan: PlanState | null;
 };
 export type Board = {
   session: WorkSession;
@@ -103,8 +110,9 @@ function rowOf(
   session: WorkSession,
   item: Item,
   now: Date,
-  freed: ReadonlyMap<string, string>,
+  standard: ReviewSetting | undefined,
 ): BoardRow {
+  const { items } = workspace(p);
   const timed = item.assignment?.session === session.id;
   const clock = (timed && assignmentClock(p, item, now)) || null;
   const holds = clock?.workers ?? stints(p, item.id, now);
@@ -119,24 +127,28 @@ function rowOf(
       : waiting(item)
         ? "check"
         : null,
-    freed: freed.get(item.id) ?? null,
+    freed: (!timeGate(p, item, now) && freeSince(p, item, items, standard)?.at) || null,
+    plan: planWaits(p, item, items, standard) ?? null,
   };
 }
-/** When the last thing in the way of an item went, for those that can start now. */
-const freedAt = (p: Project, now: Date) =>
-  new Map(alertsOf(p, now).flatMap((a) => (a.kind === "ready" ? [[a.id, a.at] as const] : [])));
-/** One item in the open session, for its detail, or null when it has no part in one. */
-export function sessionRow(p: Project, id: string, now: Date) {
+/**
+ * One item in the open session, for its detail, or null when it has no part in one. `standard`
+ * is how much the owner checks by default.
+ */
+export function sessionRow(p: Project, id: string, now: Date, standard: ReviewSetting | undefined) {
   const session = openSession(projectSessions(p), now);
   const item = session && members(p, session, now).find((i) => i.id === id);
-  return session && item ? { session, row: rowOf(p, session, item, now, freedAt(p, now)) } : null;
+  return session && item ? { session, row: rowOf(p, session, item, now, standard) } : null;
 }
 /** The open session as it stands, or null when none is open. */
-export function sessionBoard(p: Project, now: Date): Board | null {
+export function sessionBoard(
+  p: Project,
+  now: Date,
+  standard: ReviewSetting | undefined,
+): Board | null {
   const session = openSession(projectSessions(p), now);
   if (!session) return null;
-  const freed = freedAt(p, now);
-  const rows = members(p, session, now).map((item) => rowOf(p, session, item, now, freed));
+  const rows = members(p, session, now).map((item) => rowOf(p, session, item, now, standard));
   const order = (r: BoardRow) => boardGroups.indexOf(r.group);
   rows.sort((a, b) => order(a) - order(b));
   const counts = Object.fromEntries(boardGroups.map((g) => [g, 0])) as Board["counts"];
@@ -199,8 +211,19 @@ type Names = {
   /** An item by its key. */
   key: (id: string) => string;
 };
-/** Whether an item could start now, or the first thing in its way. */
-export function startWords(p: Project, item: Item, now: Date, key: Names["key"]) {
+const planLines: Record<Exclude<PlanState, "approved">, string> = {
+  needed: "Needs a plan you've approved",
+  waiting: "Its plan waits for your answer",
+  "turned-down": "Needs a new plan, as you turned down the last one",
+};
+/** Whether an agent could start an item now, or the first thing in its way. */
+export function startWords(
+  p: Project,
+  item: Item,
+  now: Date,
+  key: Names["key"],
+  plan: PlanState | null | undefined,
+) {
   const { items } = workspace(p);
   const names = (ids: string[]) => ids.map(key).join(", ");
   if (item.lease && Date.parse(item.lease.until) > now.getTime())
@@ -213,6 +236,7 @@ export function startWords(p: Project, item: Item, now: Date, key: Names["key"])
   const gate = gateOf(p, item, items, now);
   if (gate?.reason === "sessionPaused") return "Its work session is paused";
   if (gate) return "Needs a new work session and a new assignment";
+  if (plan && plan !== "approved") return planLines[plan];
   return "Can start";
 }
 /** What a row says of its work, below the title. */
@@ -280,9 +304,10 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
   } else if (last && group === "review")
     out.push({ text: `Delivered ${time(changed("Review") ?? last.last.at)} by ${who}` });
   if (group === "waiting" || group === "free") {
-    const start = startWords(p, item, now, key);
+    const start = startWords(p, item, now, key, row.plan);
     // It was freed only when nothing at all stands in its way (ADR 0056).
-    out.push({ text: row.freed ? `Free to start since ${time(row.freed)}` : start });
+    const text = row.freed ? `Free to start since ${time(row.freed)}` : start;
+    out.push({ text, ...(text === planLines.waiting ? { tone: "wait" as const } : {}) });
   }
   if (group === "working" || group === "lapsed") {
     const { checkpoint, reassess } = clock ?? {};
@@ -301,7 +326,9 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
           : { text: `Look at the plan again ${time(reassess.at)}` },
       );
   }
-  if (row.owner === "answer") out.push({ text: "Waits for your answer", tone: "wait" });
+  // Once is enough where the plan's own line has said it.
+  const asked = out.some((l) => l.text === planLines.waiting);
+  if (row.owner === "answer" && !asked) out.push({ text: "Waits for your answer", tone: "wait" });
   else if (group === "review" && !onHold(item))
     out.push({ text: reviewText(item), ...(row.owner ? { tone: "wait" as const } : {}) });
   if (onHold(item) && group !== "waiting" && group !== "free")

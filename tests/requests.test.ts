@@ -41,6 +41,7 @@ import { applyWork, returned, WorkError, workspace } from "../packages/core/work
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { noDefault } from "./fixtures/levels";
 
 const now = new Date(2026, 11, 21, 12);
 const builder = { kind: "Agent", name: "Builder" } as const;
@@ -69,7 +70,7 @@ function bench() {
       expectedRevision: state.p.revision,
       action,
     });
-    state.p = applyWork(state.p, cmd, as.client, now, as.agent);
+    state.p = applyWork(state.p, cmd, as.client, now, as.agent, noDefault);
     return cmd.requestId;
   };
   const item = (id: string) => workspace(state.p).items.get(id);
@@ -1488,10 +1489,8 @@ test("a refused part of a composed write leaves nothing behind (B60)", async () 
     // The work sits in a lane the owner added, which its bug takes on.
     const prefs = c.store.preferences();
     const lane = crypto.randomUUID();
-    c.store.configure({
-      ...prefs,
-      lanes: [...prefs.lanes, { id: lane, name: "Soon", color: "#218467" }],
-    });
+    const lanes = [...prefs.lanes, { id: lane, name: "Soon", color: "#218467" }];
+    c.store.configure({ ...prefs, lanes }, undefined);
     const id = crypto.randomUUID();
     c.write(issue("Garage selection", { lane }), owner, id);
     c.write({ type: "claim", id, worker: builder }, asBuilder);
@@ -1593,7 +1592,7 @@ test("a v22 catalog opens at the current schema with nothing converted (B60)", a
     // Only the version moved. The v22 catalog was saved first.
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(33);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(34);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -1617,7 +1616,7 @@ test("a backup with answered requests restores and inspects clean (B60)", async 
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 33 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 34 });
     // Restoring inspects the copy: its schema, integrity and every artifact it names.
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
@@ -1634,7 +1633,7 @@ test("a backup with answered requests restores and inspects clean (B60)", async 
     } finally {
       reopened.close();
     }
-    // A catalog already at 24 opens without another backup.
+    // A catalog already at 25 opens without another backup.
     expect(existsSync(join(restored, "catalog.sqlite.backups"))).toBe(false);
   } finally {
     rmSync(dir, { recursive: true, force: true });

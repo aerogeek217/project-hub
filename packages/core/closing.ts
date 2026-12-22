@@ -5,7 +5,7 @@ import type { Item, WorkEvent } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
 import { assignmentClock, entriesOf, type Stint, stints } from "./assignments";
 import { author, clip } from "./index";
-import { type Request, requests } from "./requests";
+import { isSpot, type Request, requests } from "./requests";
 import { agentTasks } from "./tiers";
 import { recheck, workspace } from "./work";
 import { projectSessions, sessionClock } from "./workSession";
@@ -62,6 +62,8 @@ export type Closing = {
       } & Reported)
     | null;
   accepted: Entry | null;
+  /** The helper that did the work, on the word of the agent that closed it (B63). */
+  doneBy: string | null;
   /** The worker's words when they let go of it, or the reason it was sent back. */
   note: string | null;
   /** Questions and checks that still wait. */
@@ -107,6 +109,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
   const [start, end] = [Date.parse(session.start), Date.parse(ended)];
   const tasks = agentTasks(p);
   const asked = [...requests(p).values()];
+  const spots = new Set(asked.filter(isSpot).map((r) => r.id));
   type Seen = {
     item: Item;
     assignment: Assignment | null;
@@ -114,6 +117,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
     worked: boolean;
     delivered: Closing["delivered"];
     accepted: Entry | null;
+    doneBy: string | null;
     /** An agent closed it, or nobody checked it. */
     unchecked: boolean;
     note: string | null;
@@ -147,6 +151,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
       worked: false,
       delivered: null,
       accepted: null,
+      doneBy: null,
       unchecked: false,
       note: null,
       late: [],
@@ -168,9 +173,15 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
         ...reported(work),
       };
     }
-    if (item.stage !== "Done") now.accepted = null;
-    else if (before?.stage !== "Done") {
+    const looked = entry.actor === "Owner" && work.resolve?.some((r) => spots.has(r.id));
+    if (item.stage !== "Done") {
+      now.accepted = null;
+      now.doneBy = null;
+    }
+    // The owner looked at what an agent closed, and it is right (B63).
+    else if (before?.stage !== "Done" || looked) {
       now.accepted = mark;
+      now.doneBy = work.doneBy ?? null;
       now.unchecked = entry.actor === "Agent" || !!work.unchecked;
     }
     // The words that go with where it now stands, not with a routine note.
@@ -205,11 +216,13 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
       worker,
       owed: clock ? owedBy(clock, worker) : null,
       ...row,
-      // A check on held work waits for the hold, not for whoever checks.
+      // A check on held work waits for the hold, not for whoever checks. A spot check
+      // waits on nobody (B63).
       waits: asked.filter(
         (r) =>
           r.on === item.id &&
           !r.resolution &&
+          !isSpot(r) &&
           r.revision < cut &&
           (r.kind === "decide" || !items.get(item.id)?.hold),
       ),

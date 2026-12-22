@@ -20,23 +20,39 @@ import {
   agentReviews,
   type Check,
   picturesIn,
+  type SpotCheckRow,
+  spotChecks,
 } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
+import type { LeftWaiting, LeftWhy } from "../../packages/core/coordinatorPage";
 import { pictureCount } from "../../packages/core/images";
-import { quoted, requests } from "../../packages/core/requests";
+import { waitLine } from "../../packages/core/levelPage";
+import { isPlan } from "../../packages/core/plans";
+import {
+  forCoordinator,
+  isSpot,
+  quoted,
+  type Request,
+  requests,
+  uncheckedWords,
+} from "../../packages/core/requests";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
 import { focusPlace, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
+import { PlanPane } from "./Plans";
 import { OwnerOpened } from "./Pulls";
-import { AgentReviewPane, DecidePane, EndedPane, VerifyPane } from "./Requests";
+import { AgentReviewPane, alone, DecidePane, EndedPane, VerifyPane } from "./Requests";
 import { Parts } from "./Said";
 import { Config } from "./Settings";
 import { age } from "./time";
 import { WholeCheck } from "./WholeCheck";
 
-/** Agent reviews come last: they wait on nobody, so they have no count and are not in All (B60). */
+/**
+ * Agent reviews and spot checks come last: they wait on nobody, so they have no count and are
+ * not in All (B60, B63).
+ */
 export const inboxTabs = [
   { id: "decide", label: "Decide" },
   { id: "verify", label: "Verify" },
@@ -46,8 +62,13 @@ export const inboxTabs = [
   { id: "revisits", label: "Revisits" },
   { id: "all", label: "All" },
   { id: "agents", label: "Agent reviews" },
+  { id: "spots", label: "Spot checks" },
 ] as const;
 export type InboxTab = (typeof inboxTabs)[number]["id"];
+/** The tab that has a request to itself, or All. */
+export const tabFor = (r: Request | undefined) =>
+  !r ? "all" : r.kind === "review" ? "agents" : isSpot(r) ? "spots" : "all";
+const apart = (tab: InboxTab) => tab === "agents" || tab === "spots";
 const pollMs = 2000;
 
 /**
@@ -112,12 +133,21 @@ export function useOwnerRows(projects: Project[] | undefined) {
   return useMemo(() => ownerRows(projects ?? [], new Date()), [projects, day]);
 }
 
-type AgentRow = { kind: "agents"; title: string; line: string } & AgentReviewRow;
+type AgentRow = {
+  kind: "agents";
+  title: string;
+  line: string;
+  /** Why the owner may want to look, on work no coordinator has come for (B63). */
+  why?: LeftWhy | undefined;
+} & AgentReviewRow;
+/** A close Hub picked for the owner to look at, answered like any check of one piece of work (B63). */
+type SpotRow = { kind: "spot"; title: string; line: string; check: Check } & SpotCheckRow;
 type Row =
   | { kind: "approval"; id: string; request: PendingRequest }
   | { kind: "drop"; id: string; note: DroppedNote }
   | OwnerRow
-  | AgentRow;
+  | AgentRow
+  | SpotRow;
 const tabOf: Record<Row["kind"], InboxTab> = {
   approval: "approvals",
   drop: "handoffs",
@@ -127,13 +157,26 @@ const tabOf: Record<Row["kind"], InboxTab> = {
   handoff: "handoffs",
   revisit: "revisits",
   agents: "agents",
+  spot: "spots",
 };
 /** A row that is a request with an ID of its own, answered in its pane (B60). */
 const typed = (row: Row | undefined) =>
-  row?.kind === "decide" || row?.kind === "verify" ? row : undefined;
-const checkOf = (row: Row | undefined) => (row?.kind === "verify" ? row.check : undefined);
-/** Keys that scroll the page. */
-const scrollKeys = new Set([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"]);
+  row?.kind === "decide" || row?.kind === "verify" || row?.kind === "spot" ? row : undefined;
+/** Work that waits for a coordinator, which the owner can settle in its pane too (B63). */
+const waits = (row: Row | undefined) =>
+  row?.kind === "agents" && !!row.request && forCoordinator(row.request);
+/** The request whose answer the pane of a row gives. */
+const answered = (row: Row) =>
+  typed(row)?.request ?? (row.kind === "agents" ? row.request : undefined);
+const checkOf = (row: Row | undefined) =>
+  row?.kind === "verify" || row?.kind === "spot" ? row.check : undefined;
+/** What a row is called. A plan is among the questions to decide, and says what it is (B63). */
+const labelOf = (row: Row) =>
+  row.kind === "decide" && row.request && isPlan(row.request)
+    ? "Plan"
+    : waits(row)
+      ? "Waiting"
+      : kindLabel[row.kind];
 /** One column, where the pane is below the list. */
 const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const kindLabel: Record<Row["kind"], string> = {
@@ -145,6 +188,7 @@ const kindLabel: Record<Row["kind"], string> = {
   handoff: "Handoff",
   revisit: "Revisit",
   agents: "In review",
+  spot: "Spot check",
 };
 
 function since(row: Row, now: number) {
@@ -182,6 +226,7 @@ export function Inbox({
   projects,
   inbox,
   rows: owner,
+  left,
   refresh,
   open,
   openSessions,
@@ -195,6 +240,8 @@ export function Inbox({
   projects: Project[];
   inbox: ReturnType<typeof useInbox>;
   rows: OwnerRow[];
+  /** Finished work no coordinator has come for (B63). */
+  left: LeftWaiting[];
   refresh: (projects: Project[]) => void;
   open: (p: Project, item?: string) => void;
   openSessions: () => void;
@@ -249,27 +296,51 @@ export function Inbox({
     ...inbox.drops.map((note) => ({ kind: "drop" as const, id: `drop:${note.id}`, note })),
     ...owner,
   ];
-  // Older reviews have their tab only while there are any.
-  const tabs = inboxTabs.filter((t) => t.id !== "reviews" || all.some((r) => r.kind === "review"));
+  // What came up in the pane last. It says whether what comes up next is the owner's doing.
+  const up = useRef<{ row?: string | undefined; requests?: (string | undefined)[] }>({});
+  // One the owner has in front of them stays past its two weeks, for as long as it is.
+  const onSpot = tab === "spots" ? selected : undefined;
+  const picked = useMemo<SpotRow[]>(
+    () =>
+      spotChecks(projects, now, onSpot).map((r) => ({
+        ...r,
+        kind: "spot",
+        title: r.item.title,
+        line: uncheckedWords(r.closer, r.request.doneBy),
+        check: alone(r.request),
+      })),
+    [projects, now, onSpot],
+  );
+  // Older reviews and spot checks have their tab only while there are any. The owner can answer
+  // the last spot check there, and stays until they leave.
+  const some = {
+    reviews: all.some((r) => r.kind === "review"),
+    spots: picked.length > 0 || tab === "spots",
+  };
+  const tabs = inboxTabs.filter(({ id }) => (id === "reviews" || id === "spots" ? some[id] : true));
   const shown = tabs.some((t) => t.id === tab) ? tab : "all";
   const reviewing = useMemo<AgentRow[]>(
     () =>
       shown !== "agents"
         ? []
-        : agentReviews(projects).map((r) => ({
-            ...r,
-            kind: "agents",
-            title: r.item.title,
-            line: `In review by ${r.reviewer}`,
-          })),
-    [shown, projects],
+        : agentReviews(projects).map((r) => {
+            const { why } = left.find((one) => one.request.id === r.request?.id) ?? {};
+            const line =
+              r.request && forCoordinator(r.request)
+                ? waitLine(r.project, r.item, why)
+                : `In review by ${r.reviewer}`;
+            return { ...r, kind: "agents", title: r.item.title, line, why };
+          }),
+    [shown, projects, left],
   );
   const rows: Row[] =
     shown === "agents"
       ? reviewing
-      : shown === "all"
-        ? all
-        : all.filter((r) => tabOf[r.kind] === shown);
+      : shown === "spots"
+        ? picked
+        : shown === "all"
+          ? all
+          : all.filter((r) => tabOf[r.kind] === shown);
   /**
    * The request the owner had open, once it has left the list without an answer
    * from this window: another request must not take its place under their hands.
@@ -292,9 +363,7 @@ export function Inbox({
       if (!selected.startsWith(`${project.id}:`)) continue;
       const request = requests(project).get(selected.slice(project.id.length + 1));
       if (!request || answers.savedHere(request.id) || savedAny(kept)) return undefined;
-      return (request.kind === "review") === (shown === "agents")
-        ? { project, request }
-        : undefined;
+      return tabFor(request) === (apart(shown) ? shown : "all") ? { project, request } : undefined;
     }
     return undefined;
   })();
@@ -322,36 +391,13 @@ export function Inbox({
   renew.current = false;
   // When the picked row has gone, the next one comes up with its own check and not with what was held.
   const pane = here && held.current?.id === here ? held.current : undefined;
+  // What shows is picked, also the first row when the owner picked none. They may be reading it
+  // without touching anything, and an agent's write must not put another under their hands.
   useEffect(() => {
-    if (selected && here && here !== selected) select(here);
-  }, [selected, here]);
-  // With nothing picked the first row shows, and a write could put another there. Once the owner
-  // is on what shows, by focus, a click or scrolling, it is picked, and stays.
-  useEffect(() => {
-    if (selected || !here) return;
-    const hold = () => select(here);
-    const inPane = (e: Event) => {
-      if (detail.current?.contains(e.target as Node)) hold();
-    };
-    const byKey = (e: KeyboardEvent) => {
-      const typing = (e.target as Element).closest?.("input,textarea,select,button,dialog");
-      if (scrollKeys.has(e.key) && !typing) hold();
-    };
-    const listen = [
-      ["focusin", inPane],
-      ["pointerdown", inPane],
-      ["wheel", hold],
-      ["touchmove", hold],
-      ["keydown", byKey],
-    ] as [string, EventListener][];
-    for (const [type, act] of listen) window.addEventListener(type, act, { passive: true });
-    return () => {
-      for (const [type, act] of listen) window.removeEventListener(type, act);
-    };
+    if (here && here !== selected) select(here);
   }, [selected, here]);
   // What comes up because of the owner is theirs. What was up before says whether it was, also
   // while its pane still says that it ended, until the reply to the owner's answer is here.
-  const up = useRef<{ row?: string | undefined; requests?: (string | undefined)[] }>({});
   useEffect(() => {
     const before = up.current;
     const request = current && "request" in current ? current.request?.id : ended?.request.id;
@@ -383,7 +429,8 @@ export function Inbox({
   useEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
-      if (id && narrow())
+      // One that has ended has no row to take the focus, only its pane.
+      if (id && (narrow() || ended))
         detail.current?.querySelector("h2")?.setAttribute("data-initial-focus", "");
     } else if (id) {
       renew.current = true;
@@ -552,7 +599,7 @@ export function Inbox({
               }}
             >
               {t.label}
-              {t.id !== "agents" && (
+              {!apart(t.id) && (
                 <>
                   {" "}
                   <span>{counts(t.id)}</span>
@@ -585,7 +632,9 @@ export function Inbox({
         <p className="empty">
           {shown === "agents"
             ? "No agent is reviewing anything."
-            : "Nothing is waiting on you here."}
+            : shown === "spots"
+              ? "There are no more spot checks."
+              : "Nothing is waiting on you here."}
         </p>
       ) : (
         <div
@@ -601,7 +650,8 @@ export function Inbox({
               const p = projectOf(row);
               const key =
                 row.kind === "approval" ? null : row.kind === "drop" ? row.note.key : row.key;
-              const under = answers.of(typed(row)?.request?.id ?? "")?.state;
+              const under = answers.of(answered(row)?.id ?? "")?.state;
+              const inPane = !!typed(row) || waits(row);
               return (
                 <li key={row.id}>
                   <button
@@ -623,10 +673,7 @@ export function Inbox({
                     onFocus={() => {
                       // Focus on the row that shows already can be Hub's, or the window's when it
                       // comes back to the front. A click or a key on it says that the owner is there.
-                      if (row === current) {
-                        if (!selected) select(row.id);
-                        return;
-                      }
+                      if (row === current) return;
                       select(row.id);
                       setMine(row.id);
                     }}
@@ -637,10 +684,10 @@ export function Inbox({
                         setMine(row === current ? here : row.id);
                       if (k === "j" || k === "ArrowDown") move(event.currentTarget, 1);
                       else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
-                      else if (k === "a") typed(row) ? reach("answer") : void approve(row);
-                      else if (k === "d") typed(row) ? reach("refuse") : startDeny(row);
+                      else if (k === "a") inPane ? reach("answer") : void approve(row);
+                      else if (k === "d") inPane ? reach("refuse") : startDeny(row);
                       else if (k === "e") void snooze(row);
-                      else if (k === "Enter") typed(row) ? toPane() : openRow(row);
+                      else if (k === "Enter") inPane ? toPane() : openRow(row);
                       else return;
                       event.preventDefault();
                     }}
@@ -649,7 +696,7 @@ export function Inbox({
                       className="inbox-kind"
                       data-tone={row.kind === "approval" ? "wait" : undefined}
                     >
-                      {kindLabel[row.kind]}
+                      {labelOf(row)}
                     </span>
                     <span className="inbox-main">
                       <strong>
@@ -708,6 +755,7 @@ export function Inbox({
                 project={ended.project}
                 request={ended.request}
                 check={kept}
+                now={now}
                 open={() => open(ended.project, ended.request.on)}
               />
             </aside>
@@ -718,6 +766,7 @@ export function Inbox({
                 <AgentReviewPane
                   key={current.id}
                   row={current}
+                  why={current.why}
                   when={waited(current.since)}
                   now={now}
                   open={() => openRow(current)}
@@ -744,7 +793,7 @@ export function Inbox({
               </OwnerOpened.Provider>
             </aside>
           )}
-          {current && !asked && current.kind !== "agents" && (
+          {current && !asked && current.kind !== "agents" && current.kind !== "spot" && (
             <aside className="inbox-detail" aria-label="Details" ref={detail}>
               {current.kind === "approval" ? (
                 <>
@@ -946,7 +995,7 @@ function RequestPane({
   now,
   open,
 }: {
-  row: OwnerRow;
+  row: OwnerRow | SpotRow;
   check: Check | undefined;
   /** What the owner had read of it when they picked it again. */
   was: Read | undefined;
@@ -964,7 +1013,7 @@ function RequestPane({
   const request = picked && (requests(project).get(picked.id) ?? picked);
   const item = request && workspace(project).items.get(request.on);
   if (!item) return null;
-  const Pane = row.kind === "decide" ? DecidePane : VerifyPane;
+  const Pane = isPlan(request) ? PlanPane : row.kind === "decide" ? DecidePane : VerifyPane;
   return (
     <Pane
       project={project}

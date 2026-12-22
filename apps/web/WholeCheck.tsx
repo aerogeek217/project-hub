@@ -4,13 +4,12 @@ import { textLimits } from "../../packages/contracts/requests";
 import type { Draft } from "../../packages/core/answers";
 import {
   type Check,
-  checkText,
   concernSentence,
   nameOf,
   picturesIn,
   sentBy,
 } from "../../packages/core/checks";
-import { splitWords } from "../../packages/core/drafts";
+import { goneWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
 import { listed, type Request } from "../../packages/core/requests";
 import { type RequirementView, requirementKey } from "../../packages/core/requirements";
@@ -32,7 +31,6 @@ import {
 import {
   askedApart,
   type Change,
-  type Criterion,
   changesSince,
   checkNow,
   criteriaOf,
@@ -53,15 +51,19 @@ import { Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
 import {
   Bugs,
+  bodyText,
   CheckBody,
   FollowUps,
   followUpsIn,
+  Handed,
   Meta,
   Open,
   once,
+  onePress,
   onlySpace,
   PartOfLines,
   PlainText,
+  Reports,
   saving,
   useDraft,
   useGive,
@@ -86,7 +88,7 @@ type Place = "box" | "note" | "ups" | "fail" | "add" | "moved";
  * again when the answer grows or is lifted over it. One the owner had scrolled away
  * from stays where it is: they are reading, and nothing else moves the page.
  */
-function useClearOfAnswer(form: RefObject<HTMLFormElement | null>) {
+export function useClearOfAnswer(form: RefObject<HTMLFormElement | null>) {
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const [page, answer] = [form.current, row.current];
@@ -204,7 +206,10 @@ export function WholeCheck({
    */
   const [before, setBefore] = useState<Read | undefined>(() => {
     const had = answers.of(aboutOf(check).request);
-    const said = had?.state === "refused" && had.action.type === "verify" ? had.action : undefined;
+    const said =
+      had?.state === "refused" && had.action.type === "verify"
+        ? { ...had.action, concerns: had.concerns }
+        : undefined;
     return draft.about ?? said ?? was;
   });
   /** Ticks that no longer said what they had were taken out. It stays said while they go on. */
@@ -227,17 +232,21 @@ export function WholeCheck({
   const update = (patch: Partial<Draft>) => change({ ...patch, about: read });
   const { under, give, alert } = useGive(project, shown.check);
   // Words that go out with an answer on one of its pieces aren't taken from there. Once the owner
-  // takes that back they are free again.
+  // takes that back they are free again. An answer on this keeps all it says as well, also what
+  // is asked in another check since: when it isn't given after all, that goes there, and not
+  // with the first letter typed over it here.
   const { list } = answers;
   const about = aboutOf(shown.check);
   const ahead = answers.before(about);
-  const awaited = useRef<string>(undefined);
+  const awaited = useRef<{ id: string; own: boolean }>(undefined);
   useEffect(() => {
     const had = awaited.current;
-    awaited.current = ahead && ahead.request !== about.request ? ahead.id : undefined;
-    if (!had || ahead || list.some((e) => e.id === had)) return;
-    const taken = takeUp(shown.check);
+    awaited.current = ahead && { id: ahead.id, own: ahead.request === about.request };
+    const left = had && list.find((e) => e.id === had.id);
+    if (!had || ahead || (left && !(had.own && left.state === "refused"))) return;
+    const taken = takeUp(shown.check, had.own);
     if (taken.cleared) setCleared(taken.cleared);
+    if (taken.went) setWent(taken.went);
   });
   const [to, goTo] = useState<Place>();
   useEffect(() => {
@@ -274,6 +283,7 @@ export function WholeCheck({
   // With no piece left to check there is nothing to show, and each has its own check.
   const showing = !same && live.requirements.length > 0 && (live.requests.length > 0 || !page);
   const doubt = useMemo(() => doubts(then, current), [then, current]);
+  const gone = goneWords(project, { cleared, went }, !!(draft.wrong || draft.followUps));
   /** What a button that does nothing now is stopped by, and what speaks against a Pass. */
   const why = (stopped: boolean, pass = false) =>
     [stopped && `${id}-moved`, pass && doubt && `${id}-doubt`].filter(Boolean).join(" ") ||
@@ -380,29 +390,22 @@ export function WholeCheck({
           />
         </>
       )}
-      {(since.length > 0 || cleared || went) && (
+      {(since.length > 0 || gone.length > 0) && (
         <section className="whole-changed" aria-label="Changed since you read it">
           <h3 tabIndex={-1} data-place="moved">
             Changed since you read it
           </h3>
           <Changes list={since} />
-          {cleared && (
-            <p>
-              {cleared === "all" ? "What you ticked" : "Some of what you ticked"} is cleared, since
-              it was about something that changed.
-              {(draft.wrong || draft.followUps) && " What you wrote is kept."}
+          {gone.map((line) => (
+            <p key={line}>
+              <Said text={line} />
             </p>
-          )}
-          {went && (
-            <p>
-              <Said text={splitWords(project, went)} />
-            </p>
-          )}
+          ))}
         </section>
       )}
       {page && <PartOfLines project={project} check={current} />}
       {requests.map((r) => {
-        const concerns = concernSentence(project, r);
+        const concerns = concernSentence(then, r);
         return (
           concerns && (
             <p className="req-concerns" key={r.id}>
@@ -544,7 +547,7 @@ export function WholeCheck({
                   >
                     {goes.size ? "Fail and send back" : "Fail and file a bug"}
                   </button>
-                  <button type="button" onClick={cancel}>
+                  <button type="button" onClick={onePress(cancel)}>
                     Cancel
                   </button>
                 </>
@@ -560,7 +563,7 @@ export function WholeCheck({
                   >
                     Pass and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
                   </button>
-                  <button type="button" onClick={cancel}>
+                  <button type="button" onClick={onePress(cancel)}>
                     Cancel
                   </button>
                 </>
@@ -582,11 +585,11 @@ export function WholeCheck({
                     data-place="add"
                     aria-disabled={!!stop}
                     aria-describedby={why(!!stop)}
-                    onClick={() => {
+                    onClick={onePress(() => {
                       if (stop) return;
                       update({ form: "followUps" });
                       goTo("ups");
-                    }}
+                    })}
                   >
                     Pass with follow-ups…
                   </button>
@@ -597,7 +600,7 @@ export function WholeCheck({
                     data-place="fail"
                     aria-disabled={stop === "any"}
                     aria-describedby={why(stop === "any")}
-                    onClick={openFail}
+                    onClick={onePress(openFail)}
                   >
                     Fail…
                   </button>
@@ -772,36 +775,6 @@ function Need({
   );
 }
 
-/** What agents say of a criterion. Their word is told as theirs, and never looks like a result. */
-function Reports({ criterion, keyed }: { criterion: Criterion; keyed: boolean }) {
-  const { reports, untested } = criterion;
-  if (!reports.length && !untested) return null;
-  return (
-    <div className="whole-reports">
-      {untested && (
-        <small data-said="untested">
-          <bdi>{untested}</bdi>
-        </small>
-      )}
-      {reports.map((one) => (
-        <div key={`${one.key}:${one.who}`}>
-          <small data-said={one.said}>
-            <bdi>{one.who}</bdi>
-            {one.text.slice(one.who.length)}
-            {keyed && (
-              <>
-                {" · "}
-                <Said text={one.key} />
-              </>
-            )}
-          </small>
-          {one.evidence && <PlainText text={one.evidence} max={[220, 4]} />}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /**
  * Work for these requirements that was done before this check, so it isn't asked about. What an
  * agent closed before the owner checked it says so here as well.
@@ -940,8 +913,9 @@ function Piece({ project, request: r, now }: { project: Project; request: Reques
   const answers = useAnswerDesk();
   return (
     <>
+      <Handed project={project} request={r} />
       <CheckBody
-        text={checkText(project, r)}
+        text={bodyText(project, r)}
         who={sentBy(project, r) ?? "An agent"}
         pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[r.on]} check now={now} />}

@@ -49,6 +49,9 @@
 .req .req-meta,.req .hint{font-size:12.5px;color:#63716d}
 .req .req-stopped{font-size:13.5px;font-weight:600;color:#22332f}
 :is(.req,.item-requests) .req-concerns{margin:0;font-weight:600;background:#f3f5f3;border-radius:8px;padding:8px 12px}
+:is(.req,.item-requests) .req-news{display:grid;gap:8px}
+:is(.req,.item-requests) .req-news p{margin:0;font-size:13.5px;font-weight:600;color:#22332f}
+.req-form [aria-disabled=true]{opacity:.55;cursor:default}
 .req-section{display:grid;gap:4px}
 .req .req-section h3,.req .req-default b{font-size:12.5px;font-weight:650;letter-spacing:0;text-transform:none;color:#40534e}
 .req-said{display:block;min-width:0}
@@ -92,7 +95,7 @@ form.req-form{padding:0;gap:12px}
 @media(max-width:900px){.inbox-body[data-request]{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:650px){.inbox-keys{display:none}.inbox-body{padding:10px 12px 14px}.inbox-body[data-request] .inbox-detail{padding:14px}.req h2{font-size:19px}.req-side{grid-template-columns:minmax(0,1fr);gap:0}}
 .inbox-part,.now-part{display:block;font-size:12.5px;color:#53635e;overflow-wrap:anywhere}
-.req .req-part-of,.item-requests .req-part-of{margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
+.req .req-spot,.item-requests .req-spot,.req .req-part-of,.item-requests .req-part-of{margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
 .req-part-of .text-link{display:inline;padding:0;font-size:13.5px}
 /* A check of whole requirements (B62). A column, so that the answer can stay in sight at the bottom. */
 form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -114,7 +117,9 @@ form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
 .whole-criteria{padding:0;list-style-position:outside;display:grid;gap:10px;padding-left:22px}
 .whole-criteria>li{padding-left:2px;font-weight:600;color:#40534e}
 .whole-criterion{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:start;font-weight:400;color:#22332f}
-.whole-criterion>p{font-size:14px;font-weight:600;line-height:1.45}
+.whole-criterion>p{font-size:14px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+/* A spot check lists what its worker said of the criteria, outside a whole check. */
+.req .whole-criteria{margin:0}
 .whole-reports{grid-column:1/-1;display:grid;gap:4px;font-size:13px}
 .whole-reports small{font-size:12.5px;color:#53635e}
 /* An agent's yes is its own word, and stays quiet. What speaks against a pass stands out by its weight. */
@@ -130,8 +135,9 @@ form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
 .whole-earlier details{margin:0}
 .whole-earlier summary{font-size:13px}
 .whole-changed{display:grid;gap:10px;border:1px solid #cfe0d8;border-radius:10px;background:#f4f9f6;padding:12px 14px}
-.whole .whole-changed{padding:12px 14px}
-.whole-changed p{font-size:13.5px}
+:is(.req,.item-requests) .whole-changed{padding:12px 14px}
+:is(.req,.item-requests) .whole-changed h3{margin:0;padding:0;border:0;font-size:15px;letter-spacing:0;text-transform:none;color:#17221f;outline:none}
+:is(.req,.item-requests) .whole-changed p{margin:0;font-size:13.5px}
 .whole-diff{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 16px;margin-top:8px}
 .whole-diff>b{grid-column:1/-1;font-size:12.5px;font-weight:650;color:#40534e}
 .whole-diff small{font-size:12px;color:#53635e}
@@ -158,6 +164,11 @@ form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
    news scrolls, and the buttons under it stay. */
 .whole-answer{position:sticky;bottom:0;z-index:2;display:flex;flex-direction:column;gap:8px;min-width:0;max-height:50vh;background:white;border-top:1px solid #e4e9e5;padding:12px 0}
 .whole-answer>*{flex:none}
+/* While it is held at the bottom there is more to read below, so the text fades out over it. At the
+   end it is in its own place, and nothing fades. A browser that can't tell shows no fade. */
+.whole-answer{container-type:scroll-state}
+.whole-answer::before{content:"";position:absolute;inset:-17px 0 auto;height:16px;background:inherit;mask:linear-gradient(transparent,#000);opacity:0;pointer-events:none}
+@container scroll-state(stuck:bottom){.whole-answer::before{opacity:1}}
 .whole-answer>.whole-news{flex:0 1 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-height:0;overflow-y:auto;margin:-4px;padding:4px}
 .whole-doubt{font-size:13.5px;font-weight:600;color:#22332f}
 .map-detail .whole-answer{background:#fbfcfb}
@@ -168,15 +179,31 @@ html:has(.answer) .whole-answer{bottom:calc(var(--answers,92px) + 20px)}
 .whole-answer [aria-disabled=true]{opacity:.55;cursor:default}
 .whole-open{display:flex;flex-wrap:wrap;gap:4px 16px}
 /* A short window, or a page zoomed far in, has no room to spare for it. */
-@media(max-height:480px){.whole .whole-answer{position:static;max-height:none}}
+@media(max-height:480px){:is(.whole,.req-plan) .whole-answer{position:static;max-height:none}}
 /* --whole-answer is its height, from WholeCheck: what has focus never hides behind it. Its own controls
    stand in that room, so they count as standing above it, or focus on one would move the page. */
 @media not all and (max-height:480px){
 html:has(.whole-answer){scroll-padding-bottom:calc(var(--whole-answer,110px) + 12px)}
 html:has(.whole-answer):has(.answer){scroll-padding-bottom:calc(var(--whole-answer,110px) + var(--answers,92px) + 32px)}
-.whole-answer :is(button,summary){scroll-margin:calc(var(--whole-answer,110px) + 1px) 0 calc(-1px - var(--whole-answer,110px))}
+/* Chromium keeps the line being typed in the page's room, and a note in the answer never is: typing would move the page. */
+html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
+.whole-answer :is(button,summary,textarea){scroll-margin:calc(var(--whole-answer,110px) + 1px) 0 calc(-1px - var(--whole-answer,110px))}
 }
 @media(max-width:650px){.whole-criterion{grid-template-columns:minmax(0,1fr)}.whole-answer .actions{gap:6px}.whole-answer .actions>button{padding:0 11px}}
+/* A plan (B63): a column as well, for the same answer at the bottom. The note to a no is written in it, with the plan above. */
+form.req-plan{display:flex;flex-direction:column;gap:12px}
+.req .req-plan-work{font-size:14.5px;font-weight:600;color:#40534e;overflow-wrap:anywhere}
+.req-plan-before{display:grid;gap:4px;background:#f3f5f3;border-radius:8px;padding:8px 12px;font-size:13.5px}
+.req-plan-before p{font-weight:600}
+.req .req-plan-brief{font-size:15px;font-weight:600}
+.req-own .req-text{border-left:0;padding-left:0}
+.req-plan .whole-answer{max-height:none}
+.req-plan .whole-answer textarea{max-height:24vh}
+.req-plan .whole-answer .actions>button{padding-block:5px}
+.req-plan .req-open{align-self:flex-start}
+.item-requests .req-fold{margin:0;min-width:0}
+.req-fold summary{font-size:13px}
+.req-fold[open]{display:grid;gap:8px}
 /* Requests in an item's panel and on the project page: the same parts, in less room. */
 .work .item-requests{padding:0;margin:14px 0}
 .item-requests h3{margin:0 0 8px;padding:0;border:0}

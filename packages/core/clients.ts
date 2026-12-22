@@ -3,11 +3,12 @@ import { envelope, type Grant, noticeName, operations, release } from "../contra
 import type { DiscussionCommand, DiscussionEntry, Voice } from "../contracts/discussions";
 import { evaluationLimits, imageType } from "../contracts/evaluation";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
-import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
+import type { DocumentEntry, Item, ReviewSetting, WorkInput } from "../contracts/work";
 import { type Alert, alertsOf } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
+import { agentSays, waitsFor } from "./coordinators";
 import { readerKey } from "./discussionInbox";
 import {
   cursorOf,
@@ -32,7 +33,9 @@ import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { isCheck, openOn, type Request, requestRef, requests } from "./requests";
+import { claimWaits, levelFor, planOn, planWaits } from "./levels";
+import { isPlan, planAsk, planWords } from "./plans";
+import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import {
   citedKeys,
@@ -47,7 +50,7 @@ import {
   unmetAt,
   wholeRequirement,
 } from "./requirementTools";
-import { rollupOf, tasksOf } from "./rollup";
+import { facts, rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
 import {
   blockedBy,
@@ -84,6 +87,11 @@ export interface Owner extends DiscussionShelf {
     check?: (p: Project) => void,
     images?: readonly Image[],
   ): Project;
+  /**
+   * The owner's definitions, for how much they check in a project without a level of its
+   * own (B63). Not optional: without it agents would be told less than Hub refuses.
+   */
+  preferences(): { review?: ReviewSetting };
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
@@ -182,6 +190,7 @@ export const refusalWords = {
     "Give images as a list of up to 12, each with name, and side and pair if you need them.",
   imagesInOption:
     "Name images in one list beside the question, not inside an option. Use the option's title, or a short form of it, as pair.",
+  noDefault: "Say in default what happens if the owner doesn't answer.",
   imagesElsewhere: "Only review and decide take images.",
   imagesInWork: "Name images with the review or decide tool, which checks them.",
   requirementList:
@@ -201,6 +210,20 @@ export function whyNot(reason: string, why?: string) {
 /** Why input was refused as invalid, when hidden characters in the owner's text are why (B60). */
 export function hiddenIn(error: { issues: { message: string }[] }) {
   return error.issues.some((issue) => issue.message === hiddenText) ? hiddenText : undefined;
+}
+/**
+ * Why input was refused where it has a key and Hub takes an ID, as in the writes of `desktop`
+ * (B63). It doesn't look the key up, so it says the same whether or not there is such an item.
+ */
+export function keyForId(input: unknown, error: { issues: { path: PropertyKey[] }[] }) {
+  for (const { path } of error.issues) {
+    let value = input;
+    for (const step of path)
+      value = (value as Record<PropertyKey, unknown> | null | undefined)?.[step];
+    if (typeof value === "string" && parseKey(value))
+      return `${String(path.at(-1))} takes an ID here, not a key such as ${value.trim()}. queue, list and inspect give both.`;
+  }
+  return undefined;
 }
 /** Why input of the wrong shape was refused, where the reason alone says too little (B60, B61, B62). */
 function shapeWords(
@@ -411,6 +434,23 @@ function readiness(
     ...(item.ownerCheck ? { ownerCheck: true } : {}),
   };
 }
+/**
+ * Whether an agent could claim some work now and start on it, given its `readiness`. In Review
+ * it can't be started: a claim would only take it back from its check. A claim can say itself
+ * what it writes, so a list that is missing is nothing in its way (B72).
+ */
+function canStart(
+  p: Project,
+  item: Item,
+  items: Map<string, Item>,
+  standard: ReviewSetting | undefined,
+  { blockedBy: unmet, hold, reservedBy: taken, timeGate: closed }: ReturnType<typeof readiness>,
+) {
+  if (item.stage !== "To do" && item.stage !== "Doing") return false;
+  const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
+  if (held || unmet || hold || taken || closed || item.suggestion === "dismissed") return false;
+  return !claimWaits(p, item, items, standard);
+}
 /** The time that keeps work on an item from starting or going on, or nothing (PH-4). */
 function closedGate(p: Project, item: Item | undefined, items = workspace(p).items) {
   const gate = item && item.stage !== "Done" ? gateOf(p, item, items, new Date()) : null;
@@ -490,6 +530,8 @@ function settled(
       ...(s.next ? { next: s.next } : {}),
       // Closed by an agent, not checked by the owner (B60).
       ...(s.unchecked ? { unchecked: true } : {}),
+      // That agent's word on who did the work, not Hub's (B63).
+      ...(s.doneBy ? { saysDoneBy: s.doneBy } : {}),
     },
   };
 }
@@ -503,7 +545,9 @@ function requestRow(p: Project, r: Request, items: Map<string, Item>) {
     by: author(r.by),
     at: r.at,
     ...(r.raise.decide ? { question: r.raise.decide.question } : {}),
+    ...(isPlan(r) ? { plan: true } : {}),
     ...(r.raise.blocks ? { blocks: true } : {}),
+    ...(isSpot(r) ? { spotCheck: true } : {}),
     status: "open" as string,
     ...settled(p, r, items),
   };
@@ -560,6 +604,7 @@ function wholeRequest(
           options: d.options,
           ...(d.recommend !== undefined ? { recommend: d.recommend } : {}),
           default: d.fallback,
+          ...(d.plan ? { plan: true } : {}),
         }
       : {}),
     ...(r.raise.blocks ? { blocks: true } : {}),
@@ -567,23 +612,21 @@ function wholeRequest(
     ...(review && Object.keys(review).length ? { review } : {}),
     ...delivered(p, r),
     ...(r.from ? { from: r.from } : {}),
+    ...(isSpot(r) ? { spotCheck: true } : {}),
     status: "open" as string,
     ...settled(p, r, items, documents),
   };
 }
-/** Whether the last close of an item was an agent's, not checked by the owner (B60). */
+/** The last close of an item, when it was an agent's and the owner hasn't checked it since (B60, B63). */
 function closedUnchecked(p: Project, id: string) {
-  let stage: string | undefined;
-  let last: Project["history"][number] | undefined;
-  for (const entry of p.history) {
-    const w = entry.work;
-    if (!w || !("item" in w) || w.item.id !== id) continue;
-    if (w.item.stage === "Done" && stage !== "Done") last = entry;
-    stage = w.item.stage;
-  }
-  const w = last?.work;
-  return last && w && "unchecked" in w && w.unchecked
-    ? { by: author(last), at: last.at, revision: last.revision }
+  const close = facts(p).closed.get(id);
+  return close?.unchecked
+    ? {
+        by: author(close),
+        at: close.at,
+        revision: close.revision,
+        ...(close.doneBy ? { saysDoneBy: close.doneBy } : {}),
+      }
     : undefined;
 }
 /** The Decide whose question holds an item or the work above it with this hold (B60). */
@@ -647,7 +690,12 @@ function timing(p: Project, item: Item | undefined, now = new Date()) {
   return { assignment: { ...rest, for: item.assignee, ...(end ? { stopped: end } : {}) } };
 }
 /** The whole assignment: also its terms, the note it stopped with and who has held the item (PH-3). */
-function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
+function wholeAssignment(
+  p: Project,
+  item: Item | undefined,
+  standard: ReviewSetting | undefined,
+  now = new Date(),
+) {
   const clock = item && assignmentClock(p, item, now);
   const a = item?.assignment;
   if (!clock || !item || !a) return {};
@@ -655,12 +703,7 @@ function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
   const end = stopped && endOf(p, stopped, true);
   const { items } = workspace(p);
   const next = a.followUp ? items.get(a.followUp) : undefined;
-  const {
-    blockedBy: unmet,
-    hold,
-    reservedBy: taken,
-    timeGate: closed,
-  } = next ? readiness(p, next, items, itemNumbers(p), new Map()) : {};
+  const state = next && readiness(p, next, items, itemNumbers(p), new Map());
   return {
     assignment: {
       ...rest,
@@ -670,21 +713,15 @@ function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
       objective: a.objective,
       verification: a.verification,
       minutes: a.minutes,
-      ...(next
+      ...(next && state
         ? {
             followUp: {
               id: next.id,
               key: keyOf(p, next.id),
               title: next.title,
               stage: next.stage,
-              // Whether a claim on it could start now.
-              ready:
-                next.stage === "To do" &&
-                next.suggestion !== "dismissed" &&
-                !unmet &&
-                !hold &&
-                !taken &&
-                !closed,
+              // Whether a claim on it could start now, its plan included (B63).
+              ready: canStart(p, next, items, standard, state),
             },
           }
         : {}),
@@ -1021,11 +1058,13 @@ export function dispatch(
           : [];
       if (projectId && !projects.length) return fail("unavailable");
       const { write, full } = grant;
-      const rows = queueFor(projects, creator.name, client, Date.now(), { write, full });
+      const { review } = db.preferences();
+      const rows = queueFor(projects, creator.name, client, review, Date.now(), { write, full });
       const items = rows.map((row) => {
         const p = projects.find((one) => one.id === row.projectId);
         const item = p && workspace(p).items.get(row.id);
-        return p ? { ...row, ...closedGate(p, item), ...timing(p, item) } : row;
+        // Time that is over or paused stops nobody from checking what was finished (B63).
+        return p ? { ...row, ...(row.review ? {} : closedGate(p, item)), ...timing(p, item) } : row;
       });
       // What waits on the caller by name, so that an empty queue is not all there is (PH-15).
       const asked = projects.flatMap((p) => {
@@ -1279,6 +1318,12 @@ export function dispatch(
       const ready = readiness(p, item, items, numbers, returned(p));
       // What a check of whole requirements found wanting, with the owner's note (B62).
       const back = ready.returned;
+      // How much the owner checks here, and what that means for this agent (B63).
+      const { review: standard } = db.preferences();
+      const level = levelFor(p, item, items, standard);
+      const caller = { agent: creator.name, client, full: !!grant.full, now: Date.now() };
+      const plan = planOn(p, item, items, standard);
+      const says = agentSays(p, item, items, standard, caller);
       return {
         ok: true,
         requestId,
@@ -1289,6 +1334,10 @@ export function dispatch(
         description: item.description,
         stage: item.stage,
         ...placing(p, item, numbers),
+        ...(level ? { level } : {}),
+        ...(says ? { levelSays: says } : {}),
+        // How it stands with the plan the owner approves before work starts there (B63).
+        ...(plan ? { plan: plan.state } : {}),
         dependencies: item.dependencies,
         ...(item.retests.length
           ? {
@@ -1302,7 +1351,7 @@ export function dispatch(
         ...(back ? { returned: { ...back, ...unmetAt(p, back.revision) } } : {}),
         ...servedBy(p, item, creator.name),
         ...holding(item, client, lastLeaseEvents(p)),
-        ...wholeAssignment(p, item),
+        ...wholeAssignment(p, item, standard),
         tasks,
         rollup: rollupOf(p, item),
         ...(asked.length ? { requests: asked } : {}),
@@ -1365,11 +1414,11 @@ export function dispatch(
           request: wholeRequest(p, r, items, documents),
         };
       }
-      // Open ones first, oldest first; then the settled, latest first.
-      const open = all.filter((r) => !r.resolution);
-      const done = all
-        .filter((r) => r.resolution)
-        .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));
+      // Open ones first, oldest first; then the settled, latest first. A spot check waits on
+      // nobody, so it isn't open here: it is among those, by when the work was closed (B63).
+      const open = all.filter((r) => !r.resolution && !isSpot(r));
+      const since = (r: Request) => r.resolution?.revision ?? r.revision;
+      const done = all.filter((r) => r.resolution || isSpot(r)).sort((a, b) => since(b) - since(a));
       const ordered = [...open, ...done];
       const rows = ordered.slice(offset, offset + requestPage).map((r) => requestRow(p, r, items));
       return {
@@ -1418,7 +1467,7 @@ export function dispatch(
       const delivery: Delivery = (all) =>
         all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
       const kept = db.alertAcknowledgements?.(projectId) ?? [];
-      const alerts = alertsOf(p, now, lead)
+      const alerts = alertsOf(p, now, db.preferences().review, lead)
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
@@ -1457,6 +1506,7 @@ export function dispatch(
       const now = new Date();
       const id = session ?? endedSessions(p, now)[0]?.id;
       const h = id ? closingHandoff(p, id, now) : null;
+      const { review } = db.preferences();
       if (!h) {
         const open = !!id && projectSessions(p).has(id);
         return fail(
@@ -1500,10 +1550,12 @@ export function dispatch(
         next: h.next.slice(0, closingPage).map((item) => {
           const state = readiness(p, item, items, numbers, sentBack);
           const { holder } = holding(item, client, last);
+          const plan = planWaits(p, item, items, review);
           return {
             ...named(item),
-            ready:
-              !holder && !state.blockedBy && !state.hold && !state.reservedBy && !state.timeGate,
+            ready: canStart(p, item, items, review, state),
+            // The owner approves a plan before this work starts (B63).
+            ...(plan ? { plan } : {}),
             holder,
             ...state,
             ...(state.hold ? { hold: masked(state.hold) } : {}),
@@ -1625,7 +1677,8 @@ export function dispatch(
         const item = p && workspace(p).items.get(id);
         if (!p || !db.acknowledgeAlert || !(item || projectSessions(p).has(id)))
           return fail("unavailable");
-        const holds = alertsOf(p, new Date(), Number.POSITIVE_INFINITY).some(
+        const { review } = db.preferences();
+        const holds = alertsOf(p, new Date(), review, Number.POSITIVE_INFINITY).some(
           (a) => a.id === id && a.event === event,
         );
         const before = db
@@ -1687,14 +1740,14 @@ export function dispatch(
       // caller's live claim on the item, or on the task it asks from or the work above
       // that: core checks it inside the write, so a retry is answered from its first
       // attempt (B60).
-      const {
-        question,
-        why,
-        options = [],
-        recommend,
-        default: fallback,
-        blocks,
-      } = operations.decide.parse(payload);
+      const asked = operations.decide.parse(payload);
+      const { question, why, options = [], recommend, default: fallback, blocks } = asked;
+      if (asked.plan) {
+        // Hub writes what the owner can answer to a plan, and what holds until they do (B63).
+        const own = asked.options ?? recommend ?? fallback;
+        if (own !== undefined || blocks) return fail("invalid", planWords.answers);
+        if (!why) return fail("invalid", planWords.empty);
+      } else if (fallback === undefined) return fail("invalid", refusalWords.noDefault);
       if (recommend !== undefined && recommend >= options.length)
         return fail("invalid", "recommend is the number of one of your options, counting from 0.");
       const action: WorkInput = {
@@ -1702,13 +1755,16 @@ export function dispatch(
         id,
         kind: "decide",
         ...(blocks ? { blocks } : {}),
-        decide: {
-          question,
-          ...(why ? { why } : {}),
-          options,
-          ...(recommend !== undefined ? { recommend } : {}),
-          fallback,
-        },
+        decide:
+          asked.plan && why
+            ? planAsk(question, why)
+            : {
+                question,
+                ...(why ? { why } : {}),
+                options,
+                ...(recommend !== undefined ? { recommend } : {}),
+                fallback: fallback ?? "",
+              },
       };
       const updated = db.work(
         { projectId, requestId, expectedRevision, action },
@@ -1730,6 +1786,7 @@ export function dispatch(
         // Whether this question holds the work, and the hold it is under: its own,
         // or one the owner set before, which stays (B70).
         ...(r?.raise.blocks ? { blocks: true } : {}),
+        ...(r && isPlan(r) ? { plan: true } : {}),
         ...(hold ? { hold } : {}),
       };
     }
@@ -1831,6 +1888,14 @@ export function dispatch(
     // A review of the owner's work says which check it opened: the owner's Verify,
     // or the named agent's Review first (B60).
     const opened = operation === "review" ? requests(result).get(requestId) : undefined;
+    const sent = workspace(result).items.get(id);
+    // One that waits for a coordinator says how to go on if nobody else would come (B63).
+    const { review: standard } = db.preferences();
+    const caller = { agent: creator.name, client, now: Date.now() };
+    const waits =
+      opened && sent && grant.full
+        ? waitsFor(result, sent, workspace(result).items, standard, caller)
+        : undefined;
     return {
       ok: true,
       requestId,
@@ -1839,8 +1904,9 @@ export function dispatch(
       // Why this write renewed nothing, when its time is over or paused (PH-4).
       ...closedGate(now, current),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
-      ...(operation === "claim" ? wholeAssignment(now, current) : timing(now, current)),
+      ...(operation === "claim" ? wholeAssignment(now, current, standard) : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
+      ...(waits ? { says: waits.says } : {}),
       // What the work is linked to now, or that nobody reads what the review said of it (B62).
       ...(reports
         ? opened

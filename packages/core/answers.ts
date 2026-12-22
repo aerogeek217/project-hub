@@ -1,11 +1,21 @@
 import type { Project, WorkResult } from "../contracts";
 import { type WorkInput, workCommand } from "../contracts/work";
-import { nameOf, needName, wentWords } from "./checks";
+import { concernsIn, nameOf, needName, reportedSince, wentWords } from "./checks";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
-import { listed, optionTitle, quoted, type Request, requests } from "./requests";
+import { planSaid, planSaved } from "./planPage";
+import { isPlan, planChoice } from "./plans";
+import {
+  forCoordinator,
+  isSpot,
+  listed,
+  optionTitle,
+  quoted,
+  type Request,
+  requests,
+} from "./requests";
 import { requirements } from "./requirements";
-import { changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
+import { acceptedLast, changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
 import { workspace } from "./work";
 
 export { wentWords } from "./checks";
@@ -27,10 +37,12 @@ const tries = 3;
 /** What the owner has typed or chosen for a request, kept while they look elsewhere and after Undo. */
 export type Draft = {
   /** The form open in the pane. */
-  form?: "dismiss" | "followUps" | "fail";
+  form?: "dismiss" | "followUps" | "fail" | "no";
   choice?: number;
-  /** Why, or the owner's own answer when a question has no options. */
+  /** Why, or the owner's own answer when a question has no options. What a plan should have different (B63). */
   why?: string;
+  /** They wrote that about an earlier plan for the same work, and haven't touched it since. */
+  earlier?: true;
   /** The note with a dismissal. */
   dismissal?: string;
   followUps?: string;
@@ -90,11 +102,11 @@ const noted = (note: string | undefined) => {
   const text = cleaned(note ?? "");
   return text ? { note: text } : {};
 };
-/** `decision` is the ID of the Decision document the answer writes. */
+/** `decision` is the ID of the Decision document the answer writes. A plan's answer writes none (B63). */
 export function answerAction(
   r: Request,
   { choice, why }: Pick<Draft, "choice" | "why">,
-  decision: string,
+  decision?: string,
 ): AnswerInput {
   return {
     type: "answer",
@@ -103,9 +115,13 @@ export function answerAction(
     outcome: "answered",
     ...(choice === undefined ? {} : { choice }),
     ...noted(why),
-    decision: { id: decision },
+    ...(decision ? { decision: { id: decision } } : {}),
   };
 }
+/** The owner's answer to a plan (B63): go ahead, or not like this with what should be different. */
+export const goAction = (r: Request) => answerAction(r, { choice: planChoice.go });
+export const noAction = (r: Request, why: string) =>
+  answerAction(r, { choice: planChoice.no, why });
 export function dismissAction(r: Request, note?: string): AnswerInput {
   return { type: "answer", id: r.on, request: r.id, outcome: "dismissed", ...noted(note) };
 }
@@ -129,6 +145,15 @@ export function failAction(
 ): AnswerInput {
   return { type: "return", id: r.on, request: r.id, note: cleaned(note), bug };
 }
+/** The owner accepts what waits for a coordinator, as it is (B63). Follow-ups and bugs come only with a check of their own. */
+export const acceptAction = (r: Request) => passAction(r, [], []);
+/** Or it goes back with what has to change, and files no bug. */
+export const returnAction = (r: Request, note: string): AnswerInput => ({
+  type: "return",
+  id: r.on,
+  request: r.id,
+  note: cleaned(note),
+});
 
 export type Given = "answered" | "dismissed" | "passed" | "failed";
 function givenBy(action: AnswerInput): Given {
@@ -137,9 +162,12 @@ function givenBy(action: AnswerInput): Given {
     return action.requirements.every((one) => one.met) ? "passed" : "failed";
   return action.type === "close" ? "passed" : "failed";
 }
-/** Why an answer was not saved. `ended` is a request someone else settled or ended first. */
+/**
+ * Why an answer was not saved. `ended` is a request someone else settled or ended first, and
+ * `reported` a problem an agent reported on work it would have closed.
+ */
 export type Refusal = {
-  reason: Extract<WorkResult, { ok: false }>["reason"] | "ended" | "gone";
+  reason: Extract<WorkResult, { ok: false }>["reason"] | "ended" | "gone" | "reported";
   why?: string;
 };
 export type Entry = {
@@ -155,12 +183,14 @@ export type Entry = {
   /** The project's revision when it was given. */
   readonly since: number;
   readonly given: Given;
+  /** The problems reported on that work when it was given, as `concernsIn` has them. */
+  readonly concerns: readonly string[];
   readonly action: AnswerInput;
   readonly state: "waiting" | "sending" | "saved" | "refused";
   readonly refusal?: Refusal;
   /** Bugs the Pass was to close that someone else closed first, so it left them out. */
   readonly already?: readonly string[];
-  /** The owner changed the refused answer since, so this one is not sent again. */
+  /** What the refused answer says is no longer what its pane does, so this one is not sent again. */
   readonly edited?: true;
 };
 
@@ -169,7 +199,37 @@ const pending = (e: Entry) => e.state === "waiting" || e.state === "sending";
 /** Whether an answer is about a request, or about a requirement by its ID. */
 const about = (e: Entry, id: string) => e.request === id || !!e.with?.includes(id);
 /** The requests it settles. */
-const settles = (e: Entry) => (e.action.type === "verify" ? e.action.requests : [e.request]);
+const settles = ({ action: a, request }: Pick<Entry, "action" | "request">) =>
+  a.type === "verify" ? a.requests : [request];
+/** The work it checks. None for a question. */
+const checks = (p: Project, e: Entry) =>
+  e.action.type === "answer" ? [] : settles(e).flatMap((id) => requests(p).get(id)?.on ?? []);
+/** The work whose plan it answers (B63). */
+const plans = (p: Project, e: Entry) => {
+  const r = requests(p).get(e.request);
+  return r && isPlan(r) ? [r.on] : [];
+};
+
+/**
+ * A problem an agent reported on work this answer closes, after the owner gave it, with who it
+ * was: they'd close it unread (B60). Work that goes back needs no other look for that.
+ */
+function reportedFirst(p: Project, e: Entry): string | undefined {
+  const { action: a } = e;
+  if (a.type !== "close" && a.type !== "verify") return undefined;
+  const back = a.type === "verify" ? (a.back ?? []) : [];
+  const known = requests(p);
+  const news = settles(e).flatMap((id) => {
+    const r = back.includes(id) ? undefined : known.get(id);
+    const who = r ? reportedSince(p, r, e.concerns) : [];
+    return r && who.length ? [{ who, on: nameOf(p, r.on) }] : [];
+  });
+  const who = [...new Set(news.flatMap((one) => one.who))];
+  const what = who.length > 1 || news.length > 1 ? "problems" : "a problem";
+  return news.length
+    ? `${listed(who)} reported ${what} with ${listed(news.map((one) => one.on))}`
+    : undefined;
+}
 
 /**
  * The same for a check of whole requirements, whose entry in the history names what it
@@ -201,6 +261,7 @@ function wholeStanding(p: Project, e: Entry, a: Extract<AnswerInput, { type: "ve
  * Where the request an answer is for stands: open, settled by this very answer,
  * ended some other way, or gone. An answer that writes a document or a bug
  * names it by an ID of its own, so another window's answer never passes for it.
+ * One that writes neither, as to a plan, is this one when it says all the same.
  */
 function standing(p: Project | undefined, e: Entry): "open" | "mine" | "ended" | "gone" {
   if (p && e.action.type === "verify") return wholeStanding(p, e, e.action);
@@ -208,11 +269,18 @@ function standing(p: Project | undefined, e: Entry): "open" | "mine" | "ended" |
   if (!r) return "gone";
   const s = r.resolution;
   if (!s) return "open";
-  if (s.by.actor !== "Owner" || s.outcome !== e.given) return "ended";
   const a = e.action;
+  // On what waits for a coordinator, accepting approves that Review and returning asks for
+  // changes. Taking it over approves it too, and opens the owner's own check next (B63).
+  const review =
+    (a.type === "close" && s.outcome === "approved" && !s.next) ||
+    (a.type === "return" && s.outcome === "changes" && s.note === a.note);
+  if (s.by.actor !== "Owner" || (s.outcome !== e.given && !review)) return "ended";
   const same =
     a.type === "answer"
-      ? s.decision === a.decision?.id
+      ? a.decision
+        ? s.decision === a.decision.id
+        : s.choice === a.choice && s.note === a.note
       : a.type === "return"
         ? s.bug === a.bug?.id
         : (s.followUps ?? []).join() === (a.followUps ?? []).map((f) => f.id).join();
@@ -321,6 +389,8 @@ export class Outbox {
       action,
     });
     if (!command.success) return "invalid";
+    const known = requests(p);
+    const asked = settles({ action, request }).flatMap((one) => known.get(one) ?? []);
     for (const e of this.entries) if (e.state === "waiting") this.dispatch(e.id);
     this.entries = [
       // A saved line has been read, or has had its time. A refused answer stays until it is settled.
@@ -333,6 +403,7 @@ export class Outbox {
         on: action.type === "verify" ? request : action.id,
         since: p.revision,
         given: givenBy(action),
+        concerns: concernsIn(p, asked),
         action: command.data.action as AnswerInput,
         state: "waiting",
       },
@@ -397,7 +468,24 @@ export class Outbox {
     this.entries = this.entries.filter((e) => e.id !== id);
     this.effects.changed();
   }
+  /**
+   * A check that is saved is the last word on its work, so what was refused before it has had
+   * its time. So is the answer to a plan on the plans before it.
+   */
+  private outdated(saved: Entry | undefined) {
+    const p = saved && this.effects.project(saved.projectId);
+    if (!p) return;
+    const same = (of: typeof checks) => {
+      const work = new Set(of(p, saved));
+      return (e: Entry) => of(p, e).some((item) => work.has(item));
+    };
+    const [checked, planned] = [same(checks), same(plans)];
+    this.entries = this.entries.filter(
+      (e) => e.state !== "refused" || e.projectId !== p.id || !(checked(e) || planned(e)),
+    );
+  }
   private set(id: string, state: Entry["state"], refusal?: Refusal) {
+    if (state === "saved") this.outdated(this.entries.find((e) => e.id === id));
     this.entries = this.entries.map((e) => {
       if (e.id !== id) return e;
       if (state === "saved") {
@@ -432,6 +520,11 @@ export class Outbox {
     for (let left = tries; left > 0; left--) {
       const p = this.effects.project(entry.projectId);
       if (settled() || !p) return;
+      const problem = reportedFirst(p, entry);
+      if (problem) {
+        this.set(id, "refused", { reason: "reported", why: problem });
+        return;
+      }
       entry = lighter(entry, p);
       this.entries = this.entries.map((e) => (e.id === id ? entry : e));
       let result: WorkResult;
@@ -488,13 +581,19 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
   const r = p && requests(p).get(e.request);
   const a = e.action;
   if (e.state === "sending") return { text: "Saving your answer…", retry: false };
+  // A dismissed one is told as any question is.
+  const plan = p && r && isPlan(r) && a.type === "answer" && e.given === "answered" && { p, r };
   if (e.state === "waiting") {
     const chosen = chosenBy(a, r);
     const said = {
-      answered: chosen ? `Answered ${quoted(chosen)}.` : "Answered.",
+      answered: plan
+        ? planSaid(plan.p, plan.r, a.choice)
+        : chosen
+          ? `Answered ${quoted(chosen)}.`
+          : "Answered.",
       dismissed: "Question dismissed.",
-      passed: `${key} passed.`,
-      failed: `${key} failed.`,
+      passed: `${key} ${took(r) ? "accepted" : "passed"}.`,
+      failed: `${key} ${took(r) ? "returned" : "failed"}.`,
     }[e.given];
     return { text: `${said} Saving in ${undoMs / 1000} seconds.`, retry: false };
   }
@@ -505,6 +604,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
           text: `Question dismissed. ${r?.by.agent ?? "The agent"} will see it.`,
           retry: false,
         };
+      if (plan) return { text: planSaved(plan.p, plan.r, a.choice), retry: false };
       return {
         text: "Answer saved. The decision is in Docs.",
         ...(a.decision ? { open: { doc: a.decision.id, label: "Open it" } } : {}),
@@ -521,12 +621,23 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
         retry: false,
       };
     }
-    return { text: [`${key} passed and closed.`, ...besides(e)].join(" "), retry: false };
+    // Work an agent closed was closed already, and the owner has looked at it now (B63).
+    const how =
+      r && isSpot(r)
+        ? "passed. It stays closed."
+        : `${took(r) ? "accepted" : "passed"} and closed.`;
+    // Closed by itself, the last piece leaves its requirement for the owner to check (B63).
+    const last = p && r && !isSpot(r) ? acceptedLast(p, e.on) : undefined;
+    return {
+      text: [`${key} ${how}`, ...(last?.text ?? []), ...besides(e)].join(" "),
+      ...(last ? { open: last.open } : {}),
+      retry: false,
+    };
   }
   const { text, ...rest } = refusedWords(e, p, r, key);
   // The pane shows another answer now, so this one is not offered again.
   return e.edited && rest.retry
-    ? { ...rest, text: `${text} You've changed it since, so answer again.`, retry: false }
+    ? { ...rest, text: `${text} It has changed since, so answer again.`, retry: false }
     : { text, ...rest };
 }
 /** What a Pass did besides: follow-ups it added, and bugs it closed or found closed. */
@@ -616,22 +727,21 @@ function wholeRefused(a: Whole, e: Entry, p: Project): Words | undefined {
     (one) => one.stops === "any" || (one.stops === "pass" && e.given === "passed"),
   );
   if (!moved.length) return undefined;
-  const known = requests(p);
-  const next = a.requests.find((id) => {
-    const r = known.get(id);
-    return r && !r.resolution;
-  });
-  const [first] = a.requirements;
-  const wrote = e.given === "failed" || followUpsOf(a) > 0;
   return {
-    text: `${shortWords(moved)} Your answer wasn't saved.${wrote ? " What you wrote is kept." : ""}`,
-    ...(next
-      ? { open: { request: next, label: "Read it again" } }
-      : first
-        ? { open: { requirement: first.id, label: "Open" } }
-        : {}),
+    text: `${shortWords(moved)} Your answer wasn't saved.${wroteWords(e)}`,
+    open: readAgain(e, p),
     retry: false,
   };
+}
+const wroteWords = (e: Entry) =>
+  e.given === "failed" || followUpsOf(e.action) > 0 ? " What you wrote is kept." : "";
+/** Where the owner reads again what they answered: a check of it that waits still, or else what it is about. */
+function readAgain(e: Entry, p: Project): Target {
+  const known = requests(p);
+  const next = settles(e).find((id) => known.get(id) && !known.get(id)?.resolution);
+  if (next) return { request: next, label: "Read it again" };
+  const at = e.action.type === "verify" ? { requirement: e.request } : { request: e.request };
+  return { ...at, label: "Open" };
 }
 /** Why an answer was not saved, and what can be done about it. */
 function refusedWords(
@@ -642,6 +752,12 @@ function refusedWords(
 ): Words {
   const reason = e.refusal?.reason;
   const why = e.refusal?.why;
+  if (reason === "reported" && p)
+    return {
+      text: `${why} in the meantime, so your answer wasn't saved.${wroteWords(e)}`,
+      open: readAgain(e, p),
+      retry: false,
+    };
   const moved = p && e.action.type === "verify" ? wholeRefused(e.action, e, p) : undefined;
   if (moved) return moved;
   const [piece] = settles(e);
@@ -663,15 +779,16 @@ function refusedWords(
     };
   if (reason === "held") {
     const item = p && workspace(p).items.get(e.on);
+    const done = took(r) ? "accepted" : "passed";
     if (item?.heldFor)
       return {
-        text: `${key} waits for your decision, so it can't be passed. Answer the question first.`,
+        text: `${key} waits for your decision, so it can't be ${done}. Answer the question first.`,
         open: { request: item.heldFor, label: "Open the question" },
         retry: true,
       };
     if (item?.hold)
       return {
-        text: `${key} is on hold, so it can't be passed. Lift the hold first.`,
+        text: `${key} is on hold, so it can't be ${done}. Lift the hold first.`,
         open: { item: e.on, label: "Open" },
         retry: true,
       };
@@ -696,6 +813,8 @@ function refusedWords(
   return stuck ? { text: `${said} Open it and answer again.`, ...anew } : { text: said, ...again };
 }
 
+/** Whether it settles what waits for a coordinator: the owner accepts or returns that, and gives no check (B63). */
+const took = (r: Request | undefined) => !!r && forCoordinator(r);
 /** The option an answer chose, as the owner read it. */
 const chosenBy = (a: AnswerInput, r: Request | undefined) =>
   a.type === "answer" && a.choice !== undefined
@@ -716,20 +835,37 @@ export function answerAbout(e: Entry, p: Project | undefined): { key?: string; s
   const said = {
     answered: `${quoted(answer ?? "", 40)}${to && ` to${to}`}`,
     dismissed: `Dismiss${to}`,
-    passed: ups ? `Pass with ${count(ups, "follow-up", "follow-ups")}` : "Pass",
-    failed: "Fail",
+    passed: took(r)
+      ? "Accept as Done"
+      : ups
+        ? `Pass with ${count(ups, "follow-up", "follow-ups")}`
+        : "Pass",
+    failed: took(r) ? "Return for corrections" : "Fail",
   }[e.given];
   return { ...(p ? { key: answered(p, e) } : {}), said };
 }
 
+/** What leads from a check or a plan that has ended to the one that waits now. */
+export const nextLabel = (r: Request) => (isPlan(r) ? "Open the new plan" : "Open the new check");
 /** Why an answer had nothing left to answer, and where to go from there. */
 function endedWords(e: Entry, p: Project, r: Request): Words {
-  const { text, next } = wentWords(p, r, true);
+  const { text, next: newer } = wentWords(p, r, true);
   const a = e.action;
-  const kept = r.kind === "verify" && (a.type === "return" || !!followUpsOf(a));
+  const kept = isCheck(r)
+    ? a.type === "return" || !!followUpsOf(a)
+    : isPlan(r) && a.type === "answer" && !!a.note;
+  // Where their note is, when it doesn't go along: that pane leads on to the new one.
+  const next = kept && !(newer && showsIn(p, r, newer, !!followUpsOf(a))) ? undefined : newer;
+  // Who did the work, on an agent's word, is a sentence of its own, so this can't join it (B63).
+  const lost = r.resolution?.doneBy
+    ? `${text} So your answer wasn't saved.`
+    : `${text.replace(/\.$/, "")}, so your answer wasn't saved.`;
   return {
-    text: `${text.replace(/\.$/, "")}, so your answer wasn't saved.${kept ? " Your note is kept." : ""}`,
-    open: next ? { request: next, label: "Open the new check" } : { item: e.on, label: "Open" },
+    text: `${lost}${kept ? " Your note is kept." : ""}`,
+    open: next
+      ? { request: next, label: nextLabel(r) }
+      : // Where the owner can read what they wrote, and take it along.
+        { ...(kept ? { request: e.request } : { item: e.on }), label: "Open" },
     retry: false,
   };
 }
@@ -737,19 +873,36 @@ const followUpsOf = (a: AnswerInput) =>
   a.type === "close" || a.type === "verify" ? (a.followUps?.length ?? 0) : 0;
 
 /**
+ * Whether what the owner had typed for a check or a plan goes along to the next one: only when
+ * nobody answered it. After an answer, also one from another window, it stays where it is. A
+ * coordinator that left the work to them gave none (B63).
+ */
+export const goesAlong = (r: Request) =>
+  r.resolution?.outcome === "ended" || (took(r) && !!r.resolution?.next);
+/**
+ * Whether the owner finds what they had typed again in `next`, the check that waits now. Work
+ * that waits for a coordinator has no place for follow-ups, so those stay to be read (B63).
+ */
+export const showsIn = (p: Project, r: Request, next: string, followUps: boolean) =>
+  goesAlong(r) && !(followUps && took(requests(p).get(next)));
+/** What the owner settles as a check: their own, or what waits for a coordinator (B63). */
+const isCheck = (r: Request) => r.kind === "verify" || took(r);
+/**
  * The earlier check on the same work whose unsent text belongs in this one:
  * the latest that ended with no verdict and has a draft, so what the owner had
- * typed about the last round is there for the next.
+ * typed about the last round is there for the next. The same for a plan, which alone of the
+ * questions ends without an answer (B63).
  */
 export function carriedFrom(p: Project, r: Request, drafted: (request: string) => boolean) {
-  if (r.kind !== "verify") return undefined;
+  if (!isCheck(r) && !isPlan(r)) return undefined;
   return [...requests(p).values()]
     .filter(
       (one) =>
-        one.kind === "verify" &&
+        // A check can go from the owner to a coordinator and back, with what they'd have changed (B63).
+        (isCheck(r) ? isCheck(one) : one.kind === r.kind) &&
         one.on === r.on &&
         one.revision < r.revision &&
-        one.resolution?.outcome === "ended" &&
+        goesAlong(one) &&
         drafted(one.id),
     )
     .at(-1)?.id;

@@ -688,7 +688,7 @@ test("a restart keeps it, an export names it only where it belongs, and schema 3
     expect(wrote.ok).toBe(true);
     store.close();
     const again = new DatabaseSync(path);
-    expect(again.prepare("PRAGMA user_version").get()?.user_version).toBe(33);
+    expect(again.prepare("PRAGMA user_version").get()?.user_version).toBe(34);
     again.close();
     const back = await bench(path);
     expect(

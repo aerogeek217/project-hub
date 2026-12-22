@@ -15,15 +15,20 @@ import {
   failAction,
   followUpLines,
   freshest,
+  goAction,
+  noAction,
   Outbox,
   passAction,
   undoMs,
   wentWords,
 } from "../packages/core/answers";
+import { fieldsOf } from "../packages/core/control";
 import { needsYou } from "../packages/core/now";
-import { openOn, requests } from "../packages/core/requests";
+import { planAsk } from "../packages/core/plans";
+import { openOn, type Request, requests } from "../packages/core/requests";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { noDefault } from "./fixtures/levels";
 
 /* Synthetic projects in memory only; the clock is fake (B60). */
 const start = new Date(2026, 11, 21, 12);
@@ -36,8 +41,8 @@ afterEach(() => {
 
 type As = { client: string; agent?: string };
 const owner: As = { client: "owner" };
-const builder: As = { client: "g/one", agent: "Builder" };
-const coordinator: As = { client: "c/one", agent: "Coordinator" };
+const builder: As = { client: "g/build", agent: "Builder" };
+const coordinator: As = { client: "c/lead", agent: "Coordinator" };
 const worker = { kind: "Agent", name: "Builder" } as const;
 const uuid = () => crypto.randomUUID();
 
@@ -57,6 +62,8 @@ class Desk {
   left: string[] = [];
   changes = 0;
   written = new Map<string, Project>();
+  /** How agents' writes are judged. */
+  judged = noDefault;
   outbox: Outbox;
   constructor() {
     const fields = { title: "Synth", key: "SY", status: "Active" };
@@ -95,7 +102,7 @@ class Desk {
       expectedRevision: this.p.revision,
       action,
     });
-    this.p = applyWork(this.p, cmd, as.client, new Date(), as.agent);
+    this.p = applyWork(this.p, cmd, as.client, new Date(), as.agent, this.judged);
     return id;
   }
   look() {
@@ -134,9 +141,19 @@ class Desk {
       builder,
     );
   }
+  /** A plan, which agents send where the owner checks everything (B63). */
+  plan(on: string, question = "Swap the op-amp") {
+    const decide = planAsk(question, "A TL072 for the 741.");
+    return this.act({ type: "ask", id: on, kind: "decide", decide }, builder);
+  }
   deliver(on: string, note = "Ready") {
     this.act({ type: "claim", id: on, worker }, builder);
     return this.act({ type: "review", id: on, note, release: true }, builder);
+  }
+  item(id: string) {
+    const item = workspace(this.p).items.get(id);
+    if (!item) throw Error("missing");
+    return item;
   }
   request(id: string) {
     const r = requests(this.p).get(id);
@@ -203,6 +220,149 @@ test("nothing is sent before five seconds, and Undo sends nothing (B60)", async 
   expect(d.changes).toBe(changes + 1);
   // It stays known as saved here, so the page can move on to the next request.
   expect(d.outbox.savedHere(ask)).toBe(true);
+});
+
+test("a spot check waits five seconds, is undone and is answered as any check is (B63)", async () => {
+  const d = new Desk();
+  d.judged = { standard: { level: "delegated" }, pick: true };
+  const checker: As = { client: "c/check", agent: "Checker" };
+  const picked = (title: string) => {
+    const id = d.issue(title);
+    d.deliver(id);
+    return { id, spot: d.act({ type: "close", id, note: "Tried it" }, checker) };
+  };
+  const [one, two, three] = ["Map the encoder", "Tune it", "Label it"].map(picked) as [
+    ReturnType<typeof picked>,
+    ReturnType<typeof picked>,
+    ReturnType<typeof picked>,
+  ];
+  d.look();
+  expect(d.pass(one.spot)).toBe("posted");
+  await vi.advanceTimersByTimeAsync(undoMs - 1);
+  expect(d.outbox.undo(one.spot)).toBe(true);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect([d.sent.length, d.verdicts(one.spot)]).toEqual([0, 0]);
+  // The work was closed already, so a Pass doesn't say that it closed it.
+  d.pass(one.spot);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect([d.verdicts(one.spot), d.state(one.spot)]).toEqual([1, "saved"]);
+  expect(d.words(one.spot)).toEqual({ text: "SY-1 passed. It stays closed.", retry: false });
+  d.fail(two.spot);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.request(two.spot).resolution).toMatchObject({ outcome: "failed" });
+  expect(d.words(two.spot)?.text).toBe("SY-2 is back with Builder, with bug SY-4.");
+  // Reopened by an agent while the answer waits, it is told as that, and nothing is lost.
+  d.fail(three.spot);
+  d.act(
+    { type: "edit", id: three.id, fields: { kind: "Issue", title: "Label it", stage: "Doing" } },
+    builder,
+  );
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.state(three.spot)).toBe("refused");
+  expect(d.words(three.spot)?.text).toMatch(/^Builder reopened SY-3 first, so your /);
+});
+
+test("a plan is answered in the owner's words, with no document, and undone as any answer is (B63)", async () => {
+  const d = new Desk();
+  const id = d.issue("Trim the oscillator");
+  d.act({ type: "level", level: "hands-on" });
+  const plan = d.plan(id);
+  d.look();
+  d.answer(plan, goAction(d.request(plan)));
+  expect(d.words(plan)?.text).toBe("You said go ahead with SY-1. Saving in 5 seconds.");
+  await vi.advanceTimersByTimeAsync(undoMs - 1);
+  d.outbox.undo(plan);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect([d.sent.length, d.request(plan).resolution]).toEqual([0, undefined]);
+  // A no takes what they wrote with it, and there is no document to open for either.
+  d.answer(plan, noAction(d.request(plan), "Keep the 741"));
+  expect(d.words(plan)?.text).toBe("You turned down the plan for SY-1. Saving in 5 seconds.");
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.request(plan).resolution).toMatchObject({ choice: 1, note: "Keep the 741" });
+  expect(d.words(plan)).toEqual({ text: "Builder gets your note.", retry: false });
+  const second = d.plan(id, "Trim it by hand");
+  d.look();
+  d.answer(second, goAction(d.request(second)));
+  // The reply is lost, and what is saved is known for this answer all the same.
+  d.next = ["lost"];
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.words(second)).toEqual({ text: "Builder can start on SY-1.", retry: false });
+  expect([d.verdicts(second), workspace(d.p).documents.size]).toEqual([1, 0]);
+  expect(d.request(second).resolution).not.toHaveProperty("decision");
+  expect(() => d.act({ type: "claim", id, worker }, builder)).not.toThrow();
+});
+
+test("an answer never counts for work that was changed after its plan, and says so (B63)", async () => {
+  const d = new Desk();
+  const id = d.issue("Trim the oscillator");
+  d.act({ type: "level", level: "hands-on" });
+  const reword = (title: string) =>
+    d.act({ type: "edit", id, fields: { ...fieldsOf(d.item(id)), title } }, coordinator);
+  for (const said of ["go", "no"] as const) {
+    const plan = d.plan(id);
+    d.look();
+    const r = d.request(plan);
+    d.answer(plan, said === "go" ? goAction(r) : noAction(r, "Keep the 741"));
+    reword(`Trim it, ${said}`);
+    const sent = d.sent.length;
+    await vi.advanceTimersByTimeAsync(undoMs);
+    expect(d.sent.length - sent).toBe(1);
+    expect(d.request(plan).resolution?.outcome).toBe("ended");
+    const text = `Coordinator changed SY-1 after this plan was sent, so your answer wasn't saved.${said === "no" ? " Your note is kept." : ""}`;
+    expect(d.words(plan)).toMatchObject({ text, retry: false });
+    expect(() => d.act({ type: "claim", id, worker }, builder)).toThrow();
+    // Once there is a new plan it leads there, and the answer to that is the last word.
+    const next = d.plan(id, "Trim it by hand");
+    d.look();
+    expect(d.words(plan)?.open).toEqual({ request: next, label: "Open the new plan" });
+    d.answer(next, noAction(d.request(next), "Not by hand"));
+    await vi.advanceTimersByTimeAsync(undoMs);
+    expect([d.state(plan), d.state(next)]).toEqual([undefined, "saved"]);
+  }
+  // Started by the owner meanwhile, in another window.
+  const plan = d.plan(id);
+  d.look();
+  d.answer(plan, goAction(d.request(plan)));
+  d.act({ type: "edit", id, fields: { ...fieldsOf(d.item(id)), stage: "Doing" } });
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.words(plan)?.text).toBe("You started SY-1, so your answer wasn't saved.");
+});
+
+test("another window's answer to a plan is taken for this one's only when it says the same (B63)", async () => {
+  const d = new Desk();
+  d.act({ type: "level", level: "hands-on" });
+  const cases: [(r: Request) => AnswerInput, (r: Request) => AnswerInput, string | undefined][] = [
+    [goAction, (r) => noAction(r, "Keep the 741"), ""],
+    [(r) => noAction(r, "Keep the 741"), (r) => noAction(r, "Keep it"), " Your note is kept."],
+    [(r) => noAction(r, "Keep the 741"), goAction, " Your note is kept."],
+    [goAction, dismissAction, ""],
+    // It says all they said, so it is saved whichever window did it.
+    [goAction, goAction, undefined],
+    [(r) => noAction(r, "Keep\n741"), (r) => noAction(r, "Keep\n741"), undefined],
+  ];
+  for (const [mine, theirs, kept] of cases) {
+    const plan = d.plan(d.issue("Trim the oscillator"));
+    d.look();
+    const r = d.request(plan);
+    d.answer(plan, mine(r));
+    d.act(theirs(r));
+    await vi.advanceTimersByTimeAsync(undoMs);
+    expect([d.state(plan), d.verdicts(plan)]).toEqual([
+      kept === undefined ? "saved" : "refused",
+      1,
+    ]);
+    if (kept !== undefined)
+      expect(d.words(plan)?.text).toBe(
+        `You had answered this plan already, so your answer wasn't saved.${kept}`,
+      );
+    if (kept === undefined || d.request(plan).resolution?.choice !== 1) continue;
+    // A note of theirs isn't in the next plan, so the line leads to where it is.
+    const next = d.plan(r.on, "Trim it by hand");
+    d.look();
+    expect(d.words(plan)?.open).toEqual(
+      kept ? { request: plan, label: "Open" } : { request: next, label: "Open the new plan" },
+    );
+  }
 });
 
 test("a second answer sends the first at once, in order (B60)", async () => {
@@ -322,6 +482,41 @@ test("a lost reply is recognised as saved, not sent twice (B60)", async () => {
   await settle();
   expect([d.verdicts(last), d.state(last)]).toEqual([1, "saved"]);
   expect(d.sent.at(-1)?.id).toBe(d.sent.at(-2)?.id);
+});
+
+test("the owner's answer to what waits for a coordinator is known as theirs too (B63)", async () => {
+  const d = new Desk();
+  d.judged = { ...noDefault, coordinator: true };
+  d.act({ type: "level", level: "delegated" });
+  const back = (r: string, note: string) =>
+    d.answer(r, { type: "return", id: d.request(r).on, request: r, note });
+  const answers: ((request: string) => unknown)[] = [(r) => d.pass(r), (r) => back(r, "It hums")];
+  for (const give of answers) {
+    const request = d.deliver(d.issue("Label the row"));
+    expect(d.request(request).for).toEqual({ kind: "Coordinator" });
+    d.look();
+    d.next = ["lost"];
+    give(request);
+    await vi.advanceTimersByTimeAsync(undoMs);
+    expect([d.verdicts(request), d.state(request)]).toEqual([1, "saved"]);
+  }
+  // Settled some other way first, it isn't: a coordinator closed one, the owner's other window
+  // sent one back with other words, and in a third they took the check over.
+  const first: ((id: string, request: string) => void)[] = [
+    (id, request) => d.act({ type: "close", id, request, note: "Tried it" }, coordinator),
+    (id, request) => d.act({ type: "return", id, request, note: "Too quiet" }),
+    (id, request) => d.act({ type: "answer", id, request, outcome: "approved" }),
+  ];
+  for (const other of first)
+    for (const give of answers) {
+      const id = d.issue("Wire the jack");
+      const request = d.deliver(id);
+      d.look();
+      give(request);
+      other(id, request);
+      await vi.advanceTimersByTimeAsync(undoMs);
+      expect(d.state(request)).toBe("refused");
+    }
 });
 
 test("an answer that never arrived is not sent again on its own (B60)", async () => {
@@ -625,7 +820,7 @@ test("a refused answer names itself, and is not sent again once the owner change
   d.outbox.edited(first);
   expect(d.changes).toBe(changes + 1);
   expect(d.words(first)).toEqual({
-    text: "Too many requests are open in this project. Nothing was saved. You've changed it since, so answer again.",
+    text: "Too many requests are open in this project. Nothing was saved. It has changed since, so answer again.",
     open: { request: first, label: "Open" },
     retry: false,
   });

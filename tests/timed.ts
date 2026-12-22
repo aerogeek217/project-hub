@@ -21,8 +21,9 @@ export function setClock() {
 // biome-ignore lint/suspicious/noExplicitAny: replies are read as an agent reads them
 export type Reply = Record<string, any>;
 export const uuid = () => crypto.randomUUID();
-export async function bench(path = ":memory:") {
-  const store = await openCatalog(path);
+/** `coordinator` is whether an agent with full access is connected. */
+export async function bench(path = ":memory:", coordinator?: () => boolean) {
+  const store = await openCatalog(path, undefined, coordinator);
   const get = (id: string) => store.get(id) as Project;
   /** The owner, or a full-access agent's session such as `Lead/one`, through the work method. */
   const write = (projectId: string, action: object, who = "", requestId = uuid()) => {

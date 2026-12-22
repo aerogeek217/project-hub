@@ -46,9 +46,9 @@ test("reopen, index changes and reject future schema", async () => {
       }
       db.exec("UPDATE project SET brief='battery'");
       expect(matches()).toHaveLength(0);
-      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=34");
+      db.exec("DELETE FROM project_key; DELETE FROM project; PRAGMA user_version=35");
       await expect(openCatalog(path)).rejects.toThrow("Unsupported catalog version");
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(34);
+      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(35);
     } finally {
       db.close();
     }
@@ -188,7 +188,7 @@ test("v1 migration keeps the original and rebuilds search; a failed migration ro
       } else await expect(openCatalog(path)).rejects.toThrow();
       const check = new DatabaseSync(path);
       try {
-        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 33 : 1);
+        expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(valid ? 34 : 1);
         if (valid)
           expect(
             check
@@ -478,8 +478,8 @@ test("v12 migrates with rollback snapshot, preserves mapped work and definitions
     const id = crypto.randomUUID();
     const stage = { id, name: "Checking", semantic: "Review" as const, color: "#abcdef" };
     prefs.stages.push(stage);
-    const saved = store.configure(prefs);
-    expect(() => store.configure(prefs)).toThrow();
+    const saved = store.configure(prefs, undefined);
+    expect(() => store.configure(prefs, undefined)).toThrow();
     const create = (stage: string, dependencies: string[] = [], retest = false) =>
       store.work(
         {
@@ -521,10 +521,12 @@ test("v12 migrates with rollback snapshot, preserves mapped work and definitions
     act({ type: "claim", id: work.item.id, worker: { kind: "Human", name: "Owner" } });
     act({ type: "review", id: work.item.id, note: "Ready", candidate: "c1", release: true });
     const latest = create("Review", [work.item.id], true);
-    expect(() => store.configure({ ...saved, stages: prefs.stages.slice(0, -1) })).toThrow();
+    expect(() =>
+      store.configure({ ...saved, stages: prefs.stages.slice(0, -1) }, undefined),
+    ).toThrow();
     stage.name = "QA";
     prefs.revision = saved.revision;
-    const renamed = store.configure(prefs);
+    const renamed = store.configure(prefs, undefined);
     store.close();
     const base = `${path}.backups`;
     const snapshot = join(base, readdirSync(base)[0] ?? "");
@@ -572,9 +574,9 @@ test("retire built-ins atomically across projects and issue overrides, retaining
         { group: "priorities", id: "Normal", name: "Normal", replacement: "High" },
       ],
     };
-    expect(() => db.configure({ ...next, retired: next.retired.slice(0, 1) })).toThrow();
+    expect(() => db.configure({ ...next, retired: next.retired.slice(0, 1) }, undefined)).toThrow();
     expect(db.get(p.id)).toEqual(prev);
-    db.configure(next);
+    db.configure(next, undefined);
     const changed = db.get(p.id);
     expect(changed).toMatchObject({ priority: "High", status: "Active", revision: 4 });
     expect(changed?.history.slice(0, 2)).toEqual(prev.history);

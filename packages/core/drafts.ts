@@ -1,8 +1,10 @@
 import type { Project } from "../contracts";
-import { carriedFrom, type Draft, type Went } from "./answers";
+import { carriedFrom, cleaned, type Draft, type Went } from "./answers";
 import { type Check, checksOf, needName } from "./checks";
+import { isPlan } from "./plans";
 import { listed, type Request, requests } from "./requests";
 import { requirements } from "./requirements";
+import { doneAnew } from "./wholeCheck";
 import { workspace } from "./work";
 
 /**
@@ -84,12 +86,13 @@ function fitted(p: Project, check: Check, draft: Draft): Draft {
   const { items } = workspace(p);
   const here = new Set(check.requests.map((r) => r.id));
   /** Work the owner had read and that was sent again, or taken back, since. */
-  const anew = new Set(
-    (about?.requests ?? []).flatMap((id) => {
+  const anew = new Set([
+    ...(about?.requests ?? []).flatMap((id) => {
       const on = here.has(id) ? undefined : known.get(id)?.on;
       return on && items.get(on)?.stage !== "Done" ? [on] : [];
     }),
-  );
+    ...(about?.requirements ?? []).flatMap((one) => doneAnew(p, one)),
+  ]);
   const fits = (tick: string) => {
     const view = check.requirements.find((one) => one.record.id === needOf(tick));
     const was = about?.requirements.find(({ id }) => id === view?.record.id)?.record;
@@ -149,6 +152,46 @@ export function splitWords(p: Project, { ticks, words }: Went): string {
   ].join(" ");
 }
 
+/**
+ * What became of ticks and words that aren't in a check any more, a line each: what is cleared
+ * and what went to another check. `wrote` says that the owner's words are here still. When some
+ * ticks went and others are cleared, one line says both, or each would seem to tell of them all.
+ */
+export function goneWords(
+  p: Project,
+  { cleared, went }: Pick<Draft, "cleared" | "went">,
+  wrote = false,
+): string[] {
+  const why = "since it was about something that changed.";
+  const kept = wrote ? " What you wrote is kept." : "";
+  const { ticks, words } = went ?? {};
+  if (!cleared) return went ? [splitWords(p, went)] : [];
+  if (!ticks)
+    return [
+      `${cleared === "all" ? "What" : "Some of what"} you ticked is cleared, ${why}${kept}`,
+      ...(words ? [splitWords(p, { words })] : []),
+    ];
+  const some = splitWords(p, { ticks: { ...ticks, all: false } }).replace(/\.$/, "");
+  return [
+    `${some}${cleared === "all" ? ". The rest is cleared" : ", and some is cleared"}, ${why}${kept}`,
+    ...(words ? [splitWords(p, { words })] : []),
+  ];
+}
+
+/** All the owner wrote for a request that is gone, to read and copy: the title they gave a bug as well. */
+export function keptWords(draft: Draft) {
+  const [why, dismissal, wrong, bug, followUps] = [
+    draft.why,
+    draft.dismissal,
+    draft.wrong,
+    draft.bug,
+    draft.followUps,
+  ].map((one) => cleaned(one ?? ""));
+  return [why, dismissal, wrong, bug && `Bug title: ${bug}`, followUps]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 export class Drafts {
   private kept = new Map<string, Draft>();
   /**
@@ -190,7 +233,12 @@ export class Drafts {
     if (!r) return {};
     if (this.sent(r.id)) return this.kept.get(r.id) ?? {};
     const before = carriedFrom(p, r, (id) => this.kept.has(id));
-    if (before && !this.kept.has(r.id)) this.move(before, r.id);
+    if (before && !this.kept.has(r.id)) {
+      this.move(before, r.id);
+      const moved = this.kept.get(r.id);
+      // It is about a plan they haven't read yet, so the pane says that it isn't about this one.
+      if (moved?.why?.trim() && isPlan(r)) this.kept.set(r.id, { ...moved, earlier: true });
+    }
     // While its requirement is asked whole, what was written for that stays there.
     const alone = checksOf(p).some(
       (one) => !one.requirements.length && one.requests.some(({ id }) => id === r.id),
@@ -201,8 +249,12 @@ export class Drafts {
 
   private ofWhole(p: Project, check: Check): Draft {
     const key = draftKey(check);
-    // While it is being answered nothing goes in or out, so Undo gives back what was there.
-    if (this.sent(key)) return fitted(p, check, this.kept.get(key) ?? {});
+    // While it is being answered nothing goes in or out, so Undo gives back what was there. All
+    // of it was sent, so nothing is said to be cleared.
+    if (this.sent(key)) {
+      const { cleared: _sent, ...draft } = fitted(p, check, this.kept.get(key) ?? {});
+      return draft;
+    }
     const asked = new Set(check.requirements.map((view) => view.record.id));
     /** The other requirements the owner can answer now, each with what its check goes by. */
     const elsewhere = new Map(

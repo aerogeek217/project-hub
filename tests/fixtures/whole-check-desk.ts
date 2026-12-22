@@ -1,6 +1,8 @@
 import type { WorkResult } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
+import { fieldsOf } from "../../packages/core/control";
 import { requirements } from "../../packages/core/requirements";
+import { workspace } from "../../packages/core/work";
 import { RequirementDesk } from "./requirements-desk";
 
 type Report = { requirement: string; criterion: number; met: string; evidence?: string };
@@ -45,6 +47,21 @@ export class WholeCheckDesk extends RequirementDesk {
   /** An agent closes work it sent before the owner has checked it. */
   shut(item: string, request: string, agent: string, minutes: number) {
     this.act({ type: "close", id: item, request }, minutes, agent);
+  }
+  /** An agent takes work out of Done and has it in hand again. */
+  reopen(id: string, agent: string, minutes = 1) {
+    const item = workspace(this.p).items.get(id);
+    if (!item) throw Error("No such work");
+    const fields = { ...fieldsOf(item), stage: "Doing" as const };
+    this.act({ type: "edit", id, fields }, minutes, agent);
+    this.act({ type: "claim", id, worker: { kind: "Agent", name: agent } }, minutes, agent);
+  }
+  /** An agent takes a step under some work, and reports a problem with it. */
+  trouble(parent: string, agent: string, minutes = 1) {
+    const step = { kind: "Subtask" as const, title: "Run the bench", parent };
+    const id = this.act({ type: "create", fields: step }, minutes, agent);
+    this.send(id, agent, minutes, {}, { concerns: ["failed-tests"] });
+    return id;
   }
   /** One requirement with three pieces of work, all sent, by two agents. */
   three() {

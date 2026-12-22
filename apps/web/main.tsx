@@ -10,7 +10,7 @@ import { DiscoveryView } from "./Discovery";
 import { docsBridge, searchDocs } from "./Docs";
 import { Harness, needsYouCount, useHarnessSource, useHoldsByProject } from "./Harness";
 import { Header, type MoreItem } from "./Header";
-import { Inbox, useInbox, useOwnerRows } from "./Inbox";
+import { Inbox, tabFor, useInbox, useOwnerRows } from "./Inbox";
 import { Issues } from "./Issues";
 import { MoveDialog } from "./Moves";
 import { Now, useDiscussionsWaiting, useNow, useNowData } from "./Now";
@@ -43,6 +43,7 @@ import {
   useRank,
   ViewBar,
 } from "./Table";
+import { Connected } from "./Waiting";
 import { Watch } from "./Watches";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
@@ -62,6 +63,8 @@ import "./pulls.css";
 import "./docs.css";
 import "./discussions.css";
 import "./requirements.css";
+import "./levels.css";
+import "./release.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -70,7 +73,8 @@ import { type Facets, indexPortfolio } from "../../packages/core";
 import { freshest } from "../../packages/core/answers";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { rowOf } from "../../packages/core/checks";
-import type { NeedRow } from "../../packages/core/now";
+import type { LeftWaiting } from "../../packages/core/coordinatorPage";
+import { type NeedRow, needsByProject } from "../../packages/core/now";
 import { requests } from "../../packages/core/requests";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { demo, load, loadPlanning, submit } from "./catalog";
@@ -82,12 +86,14 @@ function Providers({
   harness,
   answers,
   github,
+  coordinator,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
   harness: ReturnType<typeof useHarnessSource>;
   answers: ReturnType<typeof useAnswers>;
   github: OpenGitHub;
+  coordinator: boolean | undefined;
   children: React.ReactNode;
 }) {
   return (
@@ -95,7 +101,9 @@ function Providers({
       <Harness.Provider value={harness}>
         <Answers.Provider value={answers}>
           <GitHubPlace.Provider value={github}>
-            <PictureHost>{children}</PictureHost>
+            <Connected.Provider value={coordinator}>
+              <PictureHost>{children}</PictureHost>
+            </Connected.Provider>
           </GitHubPlace.Provider>
         </Answers.Provider>
       </Harness.Provider>
@@ -193,7 +201,11 @@ function App() {
     page.kind === "issues" ||
     // A project's overview refreshes like Now; its sub-pages hold their own edits. The
     // forms in Discussions keep what is typed, and show work that was linked meanwhile.
-    (page.kind === "project" && !!page.view && page.view !== "discussions") ||
+    // Release notes keep what is typed too (B68).
+    (page.kind === "project" &&
+      !!page.view &&
+      page.view !== "discussions" &&
+      page.view !== "release") ||
     discovering ||
     planning ||
     queue ||
@@ -236,13 +248,15 @@ function App() {
     harness,
     holds,
     discussions,
+    standard: prefs.review,
+    coordinator: activity.coordinator,
   });
   const [health, setShown] = useHealth();
   // The clock moves with each catalog, view or harness change, so a new day shows up.
   const now = useMemo(() => new Date(), [projects, view, harness.now]);
   const rows = useMemo(
-    () => rowsFor(matches, holds, health, rank, now),
-    [matches, holds, health, rank, now],
+    () => rowsFor(matches, holds, health, rank, now, needsByProject(nowData.needs)),
+    [matches, holds, health, rank, now, nowData.needs],
   );
   const viewed = useMemo(() => viewRows(rows, view, now), [rows, view, now]);
   const visibleRows = status === "All" ? viewed : viewed.filter((r) => r.project.status === status);
@@ -329,6 +343,16 @@ function App() {
     (id, github) => nav.go({ kind: "project", id, view: "details", github }),
     [nav.go],
   );
+  // A request opens where Requests has it: agents' reviews and spot checks in tabs of their own,
+  // since they are not in All.
+  const openRequest = (p: Project, request: string) => {
+    const id = rowOf(p, request);
+    const tab = tabFor(requests(p).get(request));
+    if (page.kind === "inbox") nav.replace({ kind: "inbox", tab, id, again: Date.now() });
+    else nav.go({ kind: "inbox", tab, id });
+  };
+  /** Finished work nobody came for is among the agents' reviews, oldest first (B63). */
+  const openLeft = ({ project, request }: LeftWaiting) => openRequest(project, request.id);
   // The owner's answers, with five seconds to undo each, on every page (B60).
   const answers = useAnswers({
     project: (id) => latest.current.find((p) => p.id === id),
@@ -344,13 +368,7 @@ function App() {
         if (form) nav.go({ kind: "project", id: p.id, ...form });
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
-      else {
-        const id = rowOf(p, target.request);
-        // An agent's review has a tab of its own, since it is not in All.
-        const tab = requests(p).get(target.request)?.kind === "review" ? "agents" : "all";
-        if (page.kind === "inbox") nav.replace({ kind: "inbox", tab, id, again: Date.now() });
-        else nav.go({ kind: "inbox", tab, id });
-      }
+      else openRequest(p, target.request);
     },
     restart: start,
   });
@@ -664,7 +682,13 @@ function App() {
     </section>
   );
   return (
-    <Providers prefs={prefs} harness={harness} answers={answers} github={openGitHub}>
+    <Providers
+      prefs={prefs}
+      harness={harness}
+      answers={answers}
+      github={openGitHub}
+      coordinator={activity.coordinator}
+    >
       <Header
         loaded={!!projects}
         data={nowData}
@@ -700,8 +724,10 @@ function App() {
                 nav={nav}
                 path={projectPath(current)}
                 needs={nowData.needs}
+                left={nowData.left}
                 now={tick}
                 openNeed={openNeed}
+                openLeft={openLeft}
                 projects={projects}
                 sync={
                   // Asked every four seconds, so half a minute without an answer is not chance.
@@ -749,6 +775,7 @@ function App() {
             projects={projects}
             inbox={inbox}
             rows={ownerRows}
+            left={nowData.left}
             refresh={adopt}
             open={(p, item) => open(p, item ? "work" : undefined, item)}
             openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
@@ -770,9 +797,11 @@ function App() {
             choose={(filter) => nav.replace({ kind: "now", filter })}
             crumbs={<Crumbs path={[]} current="Now" back={nav.canGoBack ? nav.back : undefined} />}
             openNeed={openNeed}
+            openLeft={openLeft}
             openProject={openProject}
             openItem={openItem}
             openRequirement={openRequirement}
+            openRequest={openRequest}
             openControl={() => nav.go({ kind: "agents", view: "control" })}
             newProject={() => setEditing("new")}
             allWork={() => nav.go({ kind: "issues" })}

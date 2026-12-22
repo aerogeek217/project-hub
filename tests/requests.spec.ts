@@ -1063,7 +1063,7 @@ test("a refused answer is not sent again once the owner chose another, and lines
   await details(page).getByRole("radio", { name: "No", exact: true }).check();
   await expect(again).toHaveCount(0);
   await expect(alert).toContainText("“Yes” to “Mono or stereo jack?”");
-  await expect(alert).toContainText("You've changed it since, so answer again.");
+  await expect(alert).toContainText("It has changed since, so answer again.");
   await button(page, "Answer").click();
   await page.clock.runFor(5000);
   await expect(alert).toContainText("“No” to “Mono or stereo jack?”");
