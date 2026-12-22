@@ -31,7 +31,7 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
   - The owner names no agent for this, not for findings and not for finished work. They added the same day: "a coordinator should be able to do this on its own, and should know to do it based on the documentation the mcp points it to."
   - How B63 (step 8) and B64 read that: any agent that coordinates, which today means one with full access, finds what waits in Hub's `queue` and decides, because Hub's guide tells it to. The agent that did the work, or reported the finding, never decides on it.
   - When no agent that could decide is connected, it comes to the owner. When one is but doesn't come within a day, Now shows the owner that something waits.
-  - Hub tells agents apart by their connection. A coordinator that shares one with its helpers counts as the same agent, so what they finish still comes to the owner. The owner hasn't been asked about that yet (question 3 in the B63 plan).
+  - **"Trust the coordinator"** (decided 22 December, for B63 step 8 and B64): in Delegated a coordinator may close what helpers inside its own session did. It says who did the work and what it checked, and Hub takes its word. Each session counts as an agent of its own there. An agent still never closes what it did itself.
   - The owner hasn't been asked about, and this doesn't change, what comes to them at every level: what the product must do, gated actions and what they reserved for themselves.
 - **Ways of working:**
   - Work on this branch, because Hub is in daily use.
