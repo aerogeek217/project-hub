@@ -1244,9 +1244,12 @@ test("asking for a project's folder makes it once, for the owner only; asking ag
   }
 });
 
-test("names that aren't images don't use up the cleanup's limit, and keep their folder (B61)", async () => {
+test.each([
+  ["by name, as Windows does", 1],
+  ["the other way round", -1],
+])("names that aren't images don't use up the cleanup's limit, listed %s (B61)", async (_, way) => {
   const root = hub();
-  // Harness traces, say, listed before and after the images whatever order the disk gives.
+  // Harness traces, say, listed before or after the images.
   for (let i = 0; i < 40; i++) {
     put(root, `PS/${i}-trace.txt`, "");
     put(root, `PS/.${i}`, "");
@@ -1254,17 +1257,25 @@ test("names that aren't images don't use up the cleanup's limit, and keep their 
   }
   for (let i = 0; i < 3; i++) put(root, `PS/shot ${i}.png`, png());
   const limits = { entries: 3, folders: 1 };
-  const swept = await sweepEvaluationImages(root, catalog(), { now: later(40), limits });
+  // Each disk lists a folder in an order of its own, so this one is given.
+  const opendir = (async (path: string) => {
+    const entries = readdirSync(path, { withFileTypes: true }).sort(
+      (x, y) => way * (x.name < y.name ? -1 : 1),
+    );
+    return { read: async () => entries.shift() ?? null, close: async () => {} };
+  }) as unknown as typeof fsp.opendir;
+  const sweep = () =>
+    during({ opendir }, () => sweepEvaluationImages(root, catalog(), { now: later(40), limits }));
+  const swept = await sweep();
   expect(swept).toMatchObject({ limited: false, folders: [] });
   expect(swept.removed).toEqual(["PS/shot 0.png", "PS/shot 1.png", "PS/shot 2.png"]);
-  // Said to be left alone, the first few of them, and never deleted.
-  expect(swept.left.length).toBeGreaterThan(1);
+  // The first few of them are said to be left alone, hidden ones never, and none is deleted.
+  expect(swept.left).toHaveLength(way > 0 ? 1 : 4);
   expect(swept.left.map((l) => l.reason)).not.toContain("failed");
   expect(readdirSync(join(root, "PS"))).toHaveLength(80);
   put(root, "OS/a.png", png());
   for (let i = 0; i < 4; i++) put(root, `PS/shot ${i}.png`, png());
-  const capped = await sweepEvaluationImages(root, catalog(), { now: later(40), limits });
-  expect(capped.limited).toBe(true);
+  expect((await sweep()).limited).toBe(true);
 });
 
 test("a folder whose time can't be refreshed is still given out (B61)", async () => {
