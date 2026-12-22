@@ -1,6 +1,14 @@
 # Data model
 
-## Implemented schema v34
+## Implemented schema v35
+
+Schema 35 changes no tables. It makes room for triage (B64). No action writes any of it yet: that comes with the later steps of B64. An item's `suggestion` can also be `parked`, an idea kept for later. `into` on an item names what it was merged into, an item or a requirement, or the requirement it became. Such an item is also `dismissed`. `origin` says whether it came in as a `report` or an `idea`. Items from before have none, and nothing fills it in.
+
+A `triage` entry in the history holds what was decided on a report or an idea. In `triage` it has the `outcome` (accept, merge, park, drop or back), `into`, and `under`, the item it was placed under. With `advice` it only says what an agent would do, and its item is as it was. `left`, only with `advice`, says that the agent left it to the owner, and only then may the outcome be missing. A `triage` entry without `advice` may carry `doneBy`, the helper that an agent says reported it. A `create` entry may carry up to four `images`, the owner's pictures of a bug. They have the shape of the images on a request, and the files are in `_hub`, so a backup holds only their names and digests. Who an entry waits for is worked out from the level and never stored.
+
+Nothing is converted: open, accepted and dismissed items stay what they were. Backups need no new check. Upgrade backs up schemas 1–34 first. To roll back: a v34 build refuses a v35 catalog, since it can't read a parked item or a `triage` entry, so restore the pre-upgrade backup with the old build. What was written since the backup is lost. See [ADR 0063](docs/adr/0063-triage.md).
+
+## Schema v34
 
 Schema 34 changes no tables. It stores how much the owner checks (B63). A `level` entry in the project's history sets it for the project, or for one area when it names a `capability`, a top-level epic. `level` is hands-on, checkpoints or delegated, or null to follow the level above again, and the newest entry counts. The default for every project without its own is `review` in the definitions record, and absent means Checkpoints. Which level a piece of work has is worked out from the nearest epic above it and never stored.
 

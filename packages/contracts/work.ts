@@ -118,8 +118,28 @@ export const workFields = z.strictObject({
   reviewer: actor.nullable().default(null),
 });
 const revision = z.number().int().positive();
-/** Agent ideas wait for the owner (ADR 0027): open until accepted or dismissed. */
-export const suggestions = ["open", "accepted", "dismissed"] as const;
+/**
+ * What agents report and suggest waits in triage (ADR 0027, ADR 0063): open until it is
+ * accepted, dismissed, or parked as an idea for later (B64). Only accepted counts as planned.
+ */
+export const suggestions = ["open", "accepted", "dismissed", "parked"] as const;
+/** Where a merged report or idea went, or the requirement it became (B64). */
+const into = z.strictObject({ type: z.enum(["item", "requirement"]), id });
+/**
+ * What an agent or the owner decided on a report or an idea in triage, or put `back` (B64).
+ * `under` is the work it was placed under. With `advice` it only says what an agent would do,
+ * and the item is as it was. With `left` that agent leaves it to the owner, and may have no
+ * outcome to advise.
+ */
+const triaged = z.strictObject({
+  outcome: z.enum(["accept", "merge", "park", "drop", "back"]).optional(),
+  into: into.optional(),
+  under: id.optional(),
+  advice: z.literal(true).optional(),
+  left: z.literal(true).optional(),
+});
+/** The most pictures the owner adds to a bug they report (B64). */
+const reportImages = 4;
 const item = workFields.extend({
   resources: resources.optional(),
   id,
@@ -127,6 +147,10 @@ const item = workFields.extend({
   lease: z.strictObject({ client: z.string().min(1).max(128), until: z.iso.datetime() }).nullable(),
   creator: actor.optional(),
   suggestion: z.enum(suggestions).optional(),
+  /** Merged into this, and so dismissed as well, or made this requirement (B64). */
+  into: into.optional(),
+  /** Whether it came in as a report or as an idea. Items from before B64 have none. */
+  origin: z.enum(["report", "idea"]).optional(),
   hold: hold.optional(),
   /** Its reservation was released by hand. The next claim or start takes it again (B72). */
   unreserved: z.literal(true).optional(),
@@ -445,6 +469,7 @@ export const workEvent = z.discriminatedUnion("type", [
         "writes",
         "assign",
         "cite",
+        "triage",
       ]),
       item,
       note: text.optional(),
@@ -457,8 +482,15 @@ export const workEvent = z.discriminatedUnion("type", [
       concerns: concernList.optional(),
       /** Closed by the entry's agent, not checked by the owner (B60). */
       unchecked: z.literal(true).optional(),
-      /** The helper that did the work, on the word of the agent that closed it (B63). */
+      /**
+       * On a close the helper that did the work (B63), and on a `triage` entry the one that
+       * reported it (B64), both on the word of the entry's agent.
+       */
       doneBy: helperNamed.optional(),
+      /** For `triage`: what was decided or advised (B64). */
+      triage: triaged.optional(),
+      /** The owner's pictures of a bug, on its `create` entry and never on the item (B64). */
+      images: image.array().min(1).max(reportImages).optional(),
       /** An image the owner kept from a request (B61). */
       kept: kept.optional(),
       /** For `retest`: the prerequisite, and its candidate before and after (B75). */
@@ -474,7 +506,16 @@ export const workEvent = z.discriminatedUnion("type", [
       confirms: cited.optional(),
     })
     .refine((e) => (e.type === "keep") === (e.kept !== undefined))
-    .refine((e) => !e.doneBy || (e.type === "close" && !!e.unchecked))
+    .refine(
+      (e) =>
+        !e.doneBy ||
+        (e.type === "close" && !!e.unchecked) ||
+        (e.type === "triage" && !e.triage?.advice),
+    )
+    .refine((e) => (e.type === "triage") === (e.triage !== undefined))
+    .refine((e) => !e.triage?.left || !!e.triage.advice)
+    .refine((e) => !e.triage || !!e.triage.left || e.triage.outcome !== undefined)
+    .refine((e) => !e.images || e.type === "create")
     .refine((e) => !e.confirms || e.type === "cite")
     .refine((e) => e.confirms?.every((id) => e.item.cites?.includes(id)) ?? true),
 ]);

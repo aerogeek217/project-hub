@@ -328,10 +328,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 34)
+    if (typeof initial === "number" && initial >= 1 && initial < 35)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 34)
+    if (typeof initial !== "number" || initial < 13 || initial > 35)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -366,7 +366,8 @@ export async function openCatalog(
         v !== 31 &&
         v !== 32 &&
         v !== 33 &&
-        v !== 34
+        v !== 34 &&
+        v !== 35
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -422,7 +423,10 @@ export async function openCatalog(
       if (typeof v === "number" && v < 33) db.exec(shareIndex);
       // Schema 34: how much the owner checks (B63), no table change. A v33 build would
       // skip a Hands-on level it found and check less than the owner asked.
-      if (v !== 34) db.exec("PRAGMA user_version=34");
+      // Schema 35: a parked item, what became of a report or an idea, and the owner's
+      // pictures of a bug (B64), no table change. A v34 build can't read "parked" or a
+      // `triage` entry, and would fail on the first project that has one.
+      if (v !== 35) db.exec("PRAGMA user_version=35");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {

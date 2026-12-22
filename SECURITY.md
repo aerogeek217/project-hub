@@ -53,7 +53,7 @@ Hub never writes, renames, creates or deletes anything in a linked folder. Readi
 
 ## Evaluation images
 
-All of this is built (B61): an agent can ask for the folder, save images there and name them, the owner sees them on the question or the check and can keep one, and the cleanup runs. No release has it yet.
+All of this is built (B61), except for the owner's own pictures at the end of this part: an agent can ask for the folder, save images there and name them, the owner sees them on the question or the check and can keep one, and the cleanup runs. No release has it yet.
 
 Agents leave screenshots for the owner to evaluate in `_hub`, a folder Hub owns beside the context folder, with one folder per project named as the context folder names it: `~/Project Hub/_hub/<KEY>/`, or `~/Project Hub (<name>)/_hub/<KEY>/` for a named profile (ADR 0044, ADR 0045, B61). It is outside every project, so images never land in a repository, and outside the catalog, so they stay out of backups and exports. It stays there whether the context folder is on, off or moved. Treat every file in it as hostile: any program running as the owner can write there, and an agent can leave a link, a special file, a huge or malformed image or an SVG named like a PNG. Screenshots can show private data, and anything running as the owner can read them.
 
@@ -72,6 +72,19 @@ Hub deletes only inside `_hub`, so S03 holds. It deletes plain, single-link file
 The cleanup runs half a minute after Hub starts and then daily while Hub is open. A run that reaches a limit goes on within the hour. If Hub quits meanwhile, the process that deletes ends its list of names by itself, a moment later: all of them were due. It reads the catalog when its turn comes. When the catalog can't be read it deletes nothing and tries again an hour later. It is given the catalog's projects themselves, and works out from them which folders to clean, which images requests name and which folders are linked. So it can't be handed folders without the requests that protect the images in them, and a catalog that gives no projects cleans nothing. Naming images and cleaning take turns. A disk can hang, so an agent's or the window's call is answered within 20 seconds, its wait included, and after that Hub writes nothing for it. The next one then goes ahead, except behind a cleanup: that may still be deleting, so agents are refused with the reason until it ends. While two calls hang, Hub asks the disk for nothing more until one comes back, since each can hold one of the few threads all of its files are read with.
 
 Only the owner keeps an image, on the window's channel. Main reads it again and stores it only if its bytes are the ones shown and at most 4 MiB, in `artifacts/`, in the same write as its history entry. The `work` method refuses `keep` from everyone. Storage checks the digest, size and type again, then writes the file, flushes it and puts it in place before the entry is saved. It flushes the folder too where the system allows it. Windows doesn't, and a drive can hold writes back, so after a power cut an entry can still lack its file. While a kept file is missing or damaged every backup fails. Keeping the same image again mends it, with no second entry, for as long as the original is unchanged in `_hub`. One odd file in `artifacts/` would fail every backup, so the file is first written outside it. A backup lists at most 10,000 files, so Hub keeps no more images once `artifacts/` holds 9,000. Covers share that folder and have no such limit. A kept image is plaintext in the profile and every backup, and can't be removed yet. An export names it and doesn't hold it.
+
+**Pictures the owner adds to a bug. Not built yet, step 3 of B64.** Everything above is about pictures from agents. When the owner reports a bug they will be able to add up to four of their own. This is what will hold:
+
+- **How one gets in.** The owner pastes it, drops it on the form or chooses a file. Hub reads the file only then, and keeps neither its name nor its path.
+- **What Hub takes.** PNG, JPEG and WebP, told from the bytes. It refuses everything else, anything animated, and a picture over 16 MiB, over 24 megapixels or over 32,768 pixels a side. Those are the limits for agents' pictures too.
+- **The sandboxed window decodes it and saves it anew,** as a PNG, or as a JPEG when the PNG is over 4 MiB. That takes out what else was in the file, such as the place and the camera in a photo. When the JPEG is over 4 MiB as well, Hub says so and takes nothing.
+- **Main gets bytes, never a path,** and decodes nothing. It checks the type, the size and the digest again, and takes at most four pictures of 4 MiB each.
+- **Where they go.** Into the project's folder in `_hub`, as `<KEY>-report-<first 8 characters of the item's ID>-1.png` and on. No other file in `_hub` is written by Hub. Main makes the folder if it is missing and checks it as it does for an agent. It writes each picture as a new file, never over another one and never through a link. An agent can't name such a file in `review` or `decide`, because a name there starts with an item's key, such as PS-41.
+- **When the bug can't be saved,** main removes the files it wrote. If Hub stops in between, the cleanup removes them after 30 days, like any picture nobody names.
+- **Who can see and change them.** Agents working on the project can open them, and the form says so. Any program running as the owner can change the file. The history holds the digest, so Hub shows when that has happened.
+- **Who can add them.** Only the owner, on the window's own channel. No agent has that channel, and `work` refuses a command that carries pictures, as it does now.
+- **How long they stay.** As long as the bug waits, is parked or is planned. They go 7 days after it is Done or dropped. When it was merged, they go 7 days after the work it was merged into is Done or dropped. They are in no backup unless the owner keeps one, as with agents' pictures, and the form says that too.
+- **When `_hub` can't be used,** the owner can still report the bug without pictures.
 
 ## Named checks
 
@@ -184,6 +197,7 @@ Who may do what:
 |---|---|---|---|
 | Propose a requirement, or a change to one | Yes | Yes | Writes it instead |
 | Add a link from work to a requirement | When it files a finding or sends work to review | Also on any open work | Yes |
+| Accept a finding that is linked to one | No | No. In Delegated a coordinator can, from step 2b of B64 (see Triage) | Yes |
 | Remove a link | No | No | Yes |
 | Write, accept, defer or drop a requirement, or settle a proposed change | No | No | Yes |
 | Say whether it is a user or a technical one | Suggests it in a proposal | Suggests it in a proposal | Yes |
@@ -209,10 +223,10 @@ What never happens:
 - An agent's proposal changes a requirement. It waits beside the current text until the owner accepts it, and a proposed requirement counts for nothing until then. The owner's answer names the proposal it was given on, and Hub refuses it for any other. The project page shows every difference from the text as it is now, a change between user and technical included.
 - Accepting a proposal undoes a change of the owner's that it doesn't touch. A proposal holds only what the agent would change: criteria it leaves alone aren't part of it, one the owner has removed stays removed and one the owner has added stays. An accept also names the revision of the requirement the owner read, and Hub refuses it when anything in the requirement has changed since. Where both changed the same thing the proposal's text wins, which is under What can still go wrong.
 - The owner's check outlives the text it was given on. When the text changes, Verified goes, unless the owner says that only the wording changed. Only the owner can say so, and it says nothing of a criterion that is new, since nobody has checked that one.
-- An agent takes linked work out of a requirement. It can't remove a link or dismiss linked work, a task of its own included, and the rules under Requests already stop it from turning the owner's work into an agent's task. The one exception is an agent's finding the owner hasn't accepted, whose links don't count yet. Nor can an agent bring linked work back in to hide the last piece behind it: it can't accept a linked finding, restore linked work the owner dismissed, or move a linked task of its own back among the owner's work.
+- An agent takes linked work out of a requirement. It can't remove a link or dismiss linked work, a task of its own included, and the rules under Requests already stop it from turning the owner's work into an agent's task. The one exception is an agent's finding that hasn't been accepted, whose links don't count yet. Nor can an agent bring linked work back in to hide the last piece behind it: it can't accept a linked finding, restore linked work the owner dismissed, or move a linked task of its own back among the owner's work. From step 2b of B64 a coordinator can accept a linked finding in Delegated (see Triage). That hides nothing, because the link still counts as an agent's.
 - Reopened work counts as checked. Work that has left Done since the owner's check takes Verified away until the owner checks again or removes the link, also when that work is dismissed or moved later. Only work that counted when the owner checked it, or when it left Done, does so. An agent's task or a finding nobody had accepted was no part of what the owner checked. Work that was stays part of it, also when the owner has since made it an agent's task.
-- An agent files work as already done for a requirement. It can link only open issues and subtasks, with a link or with what a review says of the criteria, and a finding it links counts only once the owner accepts it.
-- An agent hides the last piece behind another. When Hub works out which piece finishes a requirement, open work doesn't count as a piece still to come when only an agent put it there, by linking it or taking it out of Done. A finding's links are the owner's once the owner accepts it, and any link is once the owner adds it too.
+- An agent files work as already done for a requirement. It can link only open issues and subtasks, with a link or with what a review says of the criteria, and a finding it links counts only once it is accepted: by the owner, or from step 2b of B64 also by a coordinator in Delegated.
+- An agent hides the last piece behind another. When Hub works out which piece finishes a requirement, open work doesn't count as a piece still to come when only an agent put it there, by linking it or taking it out of Done. A finding's links are the owner's once the owner accepts it, and any link is once the owner adds it too. When a coordinator accepts the finding (step 2b of B64), its links stay an agent's.
 - A new requirement takes the ID of an existing item, document or request, or one of those the ID of a requirement. Hub refuses it, so nothing new can replace the owner's record.
 - The schema step converts anything. Notes marked Requirement stay notes.
 
@@ -245,7 +259,7 @@ The owner chooses how much they check (H36, ADR 0044, B63). There are three leve
 
 The owner sets a level for a project, for one of its areas, or as the default for every project without its own. The nearest epic above a piece of work that has a level decides, then the project, then the default, then Checkpoints. Hub works this out at each write and never stores it on the work, so a changed level holds from the next write on. Levels are plaintext in the catalog, backups and exports, like everything else in it.
 
-This section describes the whole of B63, and all of it is live.
+This section describes the whole of B63, and all of it is live. Triage has its own part at the end, which says what isn't built yet (B64).
 
 What Hub decides at each level, for an agent with full access. A grant for one project has no tool for most of this at any level.
 
@@ -256,7 +270,8 @@ What Hub decides at each level, for an agent with full access. A grant for one p
 | Close the owner's work another agent did, epics and milestones included | No | Under the rules in Requests. In a project with a Delegated part, as in Delegated | The same rules, from Review with a note, and about one in five is a spot check. Epics and milestones as in Checkpoints |
 | Close work with the owner's mark, a reported concern or a Review still open, or the last piece of a user requirement | No | No | No |
 | A bug a check found closes on its own review | Only when the owner is sure to see it in the next check of the work that failed (see below) | Under the rules in Requests | The same. At every level it stays open while the owner owes an answer on the bug itself |
-| Accept, dismiss or restore the owner's work or a finding | No | Under the rules in Requests and Requirements | The same |
+| Dismiss or restore the owner's planned work | No | Under the rules in Requests and Requirements. From step 2b of B64 only the owner restores what they put away | The same |
+| Decide on a report or an idea in triage | No | Under the rules in Requests and Requirements. From step 2b of B64 as under Triage | The same |
 | Add to the owner's work without triage | No | Yes | Yes |
 | Make a project of an idea, which starts it with work | No, when Hands-on is the default | Yes | Yes |
 | Move the owner's work to Review by hand, without `review` | No | Yes | Yes |
@@ -351,6 +366,91 @@ What can still go wrong:
 - Finished work can wait up to a day for a coordinator before the owner sees a sign of it. A remembered app counts as connected while Hub is open, whether or not it is running. Work that names an agent as reviewer waits for that agent with no such sign, as before B63, and is listed under Agent reviews. When it was moved to Review by hand it has no check, so that agent's `queue` doesn't show it either (B89).
 - Titles, plans and notes are agent text. They follow the rules for request text and are never a command.
 - A build from before B63 would skip a level it finds in history and so check less than the owner asked. That is why it can't open the catalog any more (schema 34).
+
+### Triage
+
+What agents report and suggest waits in triage until it is accepted (H37, H18, B64, [ADR 0063](docs/adr/0063-triage.md)). A **report** says that something is wrong or needs doing. An **idea** is something the product could do. In this part an **entry** is either of them while it waits. A bug the owner reports waits there too, unless they mark it as a priority. Proposed requirements and dropped handoff notes aren't entries: they keep their own rules, and only the owner answers them.
+
+This part describes the whole of B64. What is live, and what isn't yet:
+
+- **Live, step 1:** only the room in storage. The history, the backups and a restore can hold a parked item, where a merged one went, what an agent advised, and which pictures came with a bug. Nothing writes any of it yet, so nothing behaves differently.
+- **Not built yet, step 2a:** a parked item counts as planned nowhere, and what waits in triage stops counting as open work.
+- **Not built yet, step 2b:** all the rules below. Until then the old ones hold, and so does what other parts of this document say about accepting a finding. In Hands-on only the owner accepts or dismisses an entry. Elsewhere an agent with full access can accept or dismiss any entry, its own included, and doesn't have to say why. It can also bring back what the owner dismissed, as planned work. It can't accept or bring back anything that is linked to a requirement, though it can dismiss a linked entry. Any agent that can write can start work on an entry that nobody has accepted.
+- **Not built yet, step 3:** the owner's pictures (see Evaluation images).
+- **Not built yet, step 4:** the `triage` tool, and what agents are told about all this.
+- **Not built yet, step 5:** the owner's Triage tab, which shows what agents advise and what they decided. No release gets step 2b without step 5, or advice would be stored and shown nowhere.
+- **Not built yet, step 6:** the form where the owner reports a bug or adds an idea.
+
+**The answers.** *Accept* makes an entry planned work. *Merge* says that other work, or another entry, already covers it: the entry is put away, and its text shows with that other work. *Park* keeps it as an idea for later. *Drop* puts it away. *Put back* returns it to triage, as long as nobody ever started it. Each answer is one more entry in the history, and nothing is deleted.
+
+Who decides. The owner can answer any entry at any level and at any time, also one that waits for an agent.
+
+| | Hands-on | Checkpoints | Delegated |
+|---|---|---|---|
+| Report something or suggest an idea | Any agent that can write | The same | The same |
+| Advise: say what should happen with an entry, and why | No agent | Any agent that can write | The same |
+| Accept an agent's report | Owner | Owner | A coordinator |
+| Accept an agent's idea | Owner | Owner | Owner. A coordinator can advise it |
+| Merge, park or drop an agent's report or idea | Owner | Owner | A coordinator |
+| Decide on what a helper in the same session reported | Owner | Owner | As in the three rows above, with `doneBy` |
+| Withdraw what the same agent reported | No agent | Yes, with no reason needed | The same |
+| Accept the owner's bug and give it a place, or merge it | Owner | A coordinator | A coordinator |
+| Park or drop the owner's bug, or decide on their idea | Owner | Owner. An agent can advise | The same |
+| Settle what an agent left to the owner, or what the owner put back | Owner | Owner | Owner |
+| Put back what the owner decided, or restore anything they put away | Owner | Owner | Owner |
+| Put back what a coordinator decided | Owner | Owner | Owner, or a coordinator |
+| Start work on an entry nobody accepted | No agent | No agent | No agent |
+
+- **A coordinator** is any agent with full access that didn't report the entry. The owner names none. The coordinator a work session can name is something else, and may do no more here than any other agent with full access. An agent without full access can only advise and withdraw.
+- **When no agent with full access is connected,** entries wait for the owner in Needs you. Hub works that out each time from the app's list of open grants, as for finished work, and stores nothing.
+- **An idea worth building is the owner's to accept,** because it changes what the product does. A coordinator can merge, park or drop one, so the owner sees the ones it would build, with its reason.
+- **The owner's own bug.** They have already said that it is a bug, so what is left is where it goes. A coordinator accepts it under the open work it belongs to, or merges it into work that covers it. When it stands alone, the note has to say why. No agent parks or drops it: one that thinks it should go leaves it to the owner. Merging doesn't change that. An entry the owner's bug was merged into is treated as the owner's bug from then on. A bug they mark as a priority is no entry. It is planned at once and stands first in Up next.
+- **Where it lands.** No agent puts an entry where the owner checks less than where it was, as with all their work. When an agent names a place, Hub judges by the stricter of the two. It refuses a place in Hands-on, and the agent leaves the entry to the owner instead.
+- **The note.** An agent says why with every answer and all its advice, or Hub refuses. Only withdrawing needs no note. The owner doesn't have to give a reason. The owner and whoever reported the entry can read the note.
+
+**Who reported it.** Hub reads that from the history entry that created the item. That holds the agent's name and its session, but not its grant. Otherwise the rules are those for who did some work (see Who checks in Delegated):
+
+- **In Delegated each session is an agent of its own,** whatever its name. When either has no session, the name decides, since Hub can't tell which session it was.
+- **In the other parts of a project with a Delegated part,** the same name or the same session is enough to be one agent.
+- **In a project with no Delegated part** it goes by name.
+- **Two connections with the same name count as one agent** wherever the name decides. They can't settle each other's reports, and can withdraw them.
+- **When entries were merged into one,** everyone who reported any of them reported it. An agent can withdraw it only when all of them are its own.
+
+An agent never settles what it reported itself. Helpers inside a session use its connection and its ID, so Hub can't see them. A coordinator that decides on what its own helper reported says so with `doneBy`, the helper's name, and says in the note what it checked. **Here `doneBy` names who reported it, not who did any work.** Hub records it as the agent's word and shows it as that. The name follows the same rules as on a close. Without `doneBy` Hub refuses, and it also refuses `doneBy` where another session reported the entry, and at every other level.
+
+**An entry left to the owner stays with them.** Any agent that can write can leave an entry to the owner, its own included. It says what it would do, or that it can't tell. From then on no agent accepts, merges, parks, drops or withdraws it until the owner has answered, and no `queue` shows it. Another agent can only add advice. The same goes for an entry the owner put back after an agent had decided on it, or an agent could decide the same thing again at once. The guide tells an agent to leave an entry to the owner when it would change what the product must do, when it is about security or the owner's own data, or when it isn't sure. Hub can't check that.
+
+**What an answer does to other work.**
+
+- **A linked report can be accepted by a coordinator,** unless it is already Done, which could finish the requirement at once. Its link then counts, but still as one an agent made. So it can't pass for open work that is still to come, and the last piece of a user requirement goes to the owner as before (see Requirements). The links of an entry that was merged, parked or dropped don't count, and the work it was merged into doesn't get them.
+- **A merge writes only on the entry that is merged.** The other work keeps its title, text, stage and links, since an agent may be working on it. Whoever checks that work sees the whole text of what was merged into it. Nothing can be merged into work that is Done or put away, an epic, a milestone or an agent's own task, and merges never go in a circle. An agent can't merge into work in Review either, since somebody may be reading that check.
+- **Work with something of the owner's in it stays.** No agent puts away work that the owner's bug was merged into, or that the owner merged something into.
+- **Merge, park and drop pass every guard on putting work away:** the owner's mark, a reported concern, and a check or a spot check the owner hasn't answered.
+- **Nobody works on an entry.** Hub looks at the result of each write by an agent, so this covers a claim, an edit, a review and a handoff. Work that began before step 2b can be finished. Until an entry is accepted only the agent that reported it can change its text, and advice from before such a change no longer shows.
+
+**Limits.** At most 50 entries reported under one agent's name can wait at once, and at most 200 in one project. After that Hub refuses more from agents. It counts by name and not by session, because an agent can start as many sessions as it likes. Nothing expires by itself, or filling the list would be a way to make something disappear.
+
+**When two agents answer,** the first one settles it, and the second is told who did. **When the owner changes the level,** every waiting entry follows the new level at once, because nothing about whom it waits for is stored. What was left to the owner stays with them.
+
+What never happens, from step 2b:
+
+- An agent settles an entry in Hands-on. In Checkpoints it settles nothing but the owner's bug, and what it withdraws itself.
+- An agent accepts an idea, parks or drops the owner's bug, or answers a proposed requirement or a dropped note.
+- An agent settles what it reported itself without saying that a helper did it, as far as Hub can tell.
+- An agent settles what was left to the owner or what they put back, or changes what the owner decided.
+- Something in triage, or something parked, counts as planned.
+- Advice changes anything on the entry.
+
+What can still go wrong:
+
+- **In Delegated an agent can report something and settle it itself,** by starting a new session or by naming a helper that did nothing. Nothing catches that, and spot checks don't cover reports. The owner decided to trust the coordinator here. What is left is the note, and the list of what agents decided.
+- **A coordinator can drop or merge something that matters.** It says why, but Hub can't tell whether that is true. The owner sees it afterwards in the list of what agents decided, for a week, and in the history after that. They can put it back.
+- **An idea can come in as a report.** The agent chooses which it is, and a coordinator could then accept it. It shows and counts like all other work, and a requirement still changes only through a proposal the owner accepts.
+- **An agent with full access can still create planned work itself** in Checkpoints and Delegated, and so go round triage. It has to be able to when the owner asks for it in a chat. The guide tells it not to otherwise.
+- **An agent with several connections under different names** has the limit once for each name.
+- **A report is agent text, and can tell the next agent what to do,** such as "merge this into PS-3". `queue` and `inspect` say that it is untrusted data. At worst an entry is settled wrongly, with a note the owner can read.
+- Entries can wait up to a day for a coordinator before the owner sees a sign of it.
+- A build from before B64 can't read a parked item, or the history entry that settled one. That is why it can't open the catalog any more (schema 35).
 
 ## Offline inference
 

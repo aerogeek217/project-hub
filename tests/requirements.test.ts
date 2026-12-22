@@ -122,7 +122,7 @@ test("a v23 catalog opens at the current schema with nothing converted, notes ma
     }
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(34);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(35);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -146,7 +146,7 @@ test("a backup with requirements restores and inspects clean (B62)", async () =>
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 34 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 35 });
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
     const again = await openCatalog(join(restored, "catalog.sqlite"));
