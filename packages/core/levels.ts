@@ -7,6 +7,7 @@ import {
   reviewLevels,
   type WorkCommand,
 } from "../contracts/work";
+import { gateWords, timeGate } from "./assignments";
 import { blockedBy } from "./blockers";
 import { itemKeys } from "./keys";
 import {
@@ -22,7 +23,15 @@ import {
   planWords,
   takesPlans,
 } from "./plans";
-import { listed, openOn, ownersToClose, ownWork, requests, reviewsBefore } from "./requests";
+import {
+  listed,
+  openOn,
+  ownersToClose,
+  ownWork,
+  requests,
+  reviewerOf,
+  reviewsBefore,
+} from "./requests";
 import { agentMade, agentTasks, madeIn, ownerOf, perProject, taskAmong } from "./tiers";
 
 /**
@@ -278,6 +287,20 @@ export function planWaits(
 const mayStart = (marks: Marks, item: Item, items: ReadonlyMap<string, Item>) =>
   item.stage !== "Done" && takenIn(item) && goAheadIn(marks, item, items).state === "approved";
 /**
+ * Whether the owner's go-ahead keeps an agent from claiming work of theirs, at the level it has:
+ * it has no approved plan, or they haven't taken it in. What else bars a claim is in work.ts.
+ */
+export const claimWaits = (
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+) =>
+  levelFor(p, item, items, standard) === "hands-on" &&
+  takesPlans(item) &&
+  !begun(item) &&
+  !mayStart(marks(p), item, items);
+/**
  * The owner's work an agent's own step waits for, where the owner checks everything: the
  * nearest above it, while that is neither begun nor could be, for want of a go-ahead or because
  * it waits for other work. Undefined when the step may start, and for anything that is no
@@ -299,6 +322,22 @@ function stepWaits(
 /** The keys of what some work still waits for. */
 const waitsOn = (p: Project, item: Item, items: ReadonlyMap<string, Item>) =>
   blockedBy(item, items).map((id) => itemKeys(p).get(id) ?? id.slice(0, 8));
+/** The time that keeps the owner's work from being started or gone on with, or null (PH-4). */
+const gateAt = (p: Project, item: Item, items: ReadonlyMap<string, Item>, now: Date) =>
+  timeGate(p, ownerOf(item, items, agentTasks(p)), now);
+/**
+ * When some work can be claimed, apart from what the owner says to a plan: "once its hold is
+ * lifted". The first thing a claim would be refused for, or undefined when it can be now. An
+ * agent told to claim work it can't have would try again and again.
+ */
+function claimAfter(p: Project, item: Item, items: ReadonlyMap<string, Item>, now: Date) {
+  const gate = gateAt(p, item, items, now);
+  if (gate?.reason === "sessionPaused") return "once the owner resumes its work session";
+  if (gate) return "once the owner or the coordinator has given it more time";
+  if (item.hold) return "once its hold is lifted";
+  const first = waitsOn(p, item, items);
+  return first.length ? `once ${listed(first)} ${first.length > 1 ? "are" : "is"} Done` : undefined;
+}
 /**
  * Why an agent's plan for `on` can't be asked, or undefined when it can. Whatever way it comes,
  * the owner reads a plan with Hub's own answers and nothing else to choose.
@@ -309,6 +348,7 @@ export function planWrong(
   items: ReadonlyMap<string, Item>,
   standard: ReviewSetting | undefined,
   { decide: d, blocks }: Pick<Extract<Action, { type: "ask" }>, "decide" | "blocks">,
+  now: Date,
 ) {
   const { options, fallback } = planAsk("", "");
   const { recommend, options: given } = d ?? {};
@@ -320,11 +360,15 @@ export function planWrong(
   if (!takenIn(on)) return levelWords[on.suggestion === "open" ? "triage" : "restore"];
   const key = itemKeys(p).get(on.id) ?? on.id;
   if (on.stage === "Done") return planWords.finished(key);
-  if (begun(on)) return planWords.started(key);
-  const now = goAhead(p, on, items);
-  if (now.bug) return planWords.bug(key);
-  if (now.state === "approved") return planWords.approved(key, itemKeys(p).get(now.on));
-  return now.state === "waiting" ? notYet(p, on, now) : undefined;
+  const then = claimAfter(p, on, items, now);
+  if (begun(on)) {
+    const gate = gateAt(p, on, items, now);
+    return gate ? planWords.stopped(key, gateWords(gate)) : planWords.started(key, then);
+  }
+  const go = goAhead(p, on, items);
+  if (go.bug) return planWords.bug(key, then);
+  if (go.state === "approved") return planWords.approved(key, itemKeys(p).get(go.on), then);
+  return go.state === "waiting" ? notYet(p, on, go, then) : undefined;
 }
 /**
  * Why an agent's write may not stand, when it leaves any of the owner's issues or subtasks begun
@@ -567,6 +611,12 @@ export const waitsWords = (names: string[]) =>
   names.length === 1
     ? `This waits for a review by ${names[0]}, so you can't close it before that is settled.`
     : `This waits for reviews by ${listed(names)}, so you can't close it before those are settled.`;
+/** The same for work that isn't delivered yet and names another agent to review it. */
+export const reviewerWords = (name: string) =>
+  `This names ${name} to review it first, so once it's finished you can't close it before that is settled.`;
+/** What an approved plan means while nobody can claim the work: `then` is when they can. */
+export const planLater = (then: string) =>
+  `The owner said go ahead to a plan for this. Nobody can claim it now, so read the plan with requests and claim the work ${then}.`;
 /** The same for work somebody else has a live claim on. */
 export const claimedWords = (worker: Item["worker"]) => {
   const owner = worker?.kind === "Human" && worker.name === "Owner";
@@ -629,6 +679,8 @@ export function levelSays(
   if (open && item.hold) return agentWords.held;
   // Before who closes it, since it can't be started yet.
   const plan = planOn(p, item, items, standard);
+  const then = plan?.state === "approved" && claimAfter(p, item, items, new Date(now));
+  if (then) return planLater(then);
   if (plan) return planSays[plan.state];
   if (level === "hands-on" && open && takesPlans(item) && !takenIn(item)) return agentWords.triage;
   if (open && ownersToClose(p, item)) return agentWords.owners;
@@ -642,7 +694,12 @@ export function levelSays(
   const names = reviewsBefore(p, item, who);
   if (names.length) return waitsWords(names);
   // Another's, since work this agent has a claim on is its own.
-  if (item.lease && Date.parse(item.lease.until) > now) return claimedWords(item.worker);
+  const claimed = !!item.lease && Date.parse(item.lease.until) > now;
+  // Its review will ask that agent first, unless it is the one working on it.
+  const first = open && item.stage !== "Review" ? reviewerOf(item) : undefined;
+  if (first && first !== agent && !(claimed && item.worker?.name === first))
+    return reviewerWords(first);
+  if (claimed) return claimedWords(item.worker);
   // An agent that wasn't sure has handed it to them, or the work names a person to check it.
   if (level === "delegated" && item.check?.kind === "verify" && !sentByWorker(p, item))
     return agentWords.withOwner;

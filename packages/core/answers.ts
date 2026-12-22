@@ -252,8 +252,13 @@ function standing(p: Project | undefined, e: Entry): "open" | "mine" | "ended" |
   if (!r) return "gone";
   const s = r.resolution;
   if (!s) return "open";
-  if (s.by.actor !== "Owner" || s.outcome !== e.given) return "ended";
   const a = e.action;
+  // On what waits for a coordinator, accepting approves that Review and returning asks for
+  // changes. Taking it over approves it too, and opens the owner's own check next (B63).
+  const review =
+    (a.type === "close" && s.outcome === "approved" && !s.next) ||
+    (a.type === "return" && s.outcome === "changes" && s.note === a.note);
+  if (s.by.actor !== "Owner" || (s.outcome !== e.given && !review)) return "ended";
   const same =
     a.type === "answer"
       ? a.decision

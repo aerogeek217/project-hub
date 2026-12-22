@@ -424,6 +424,75 @@ test("a coordinator's close or return ends the claim the worker still has", () =
   expect(row(b, three.id, lead)).toBeUndefined();
 });
 
+test("the owner accepts what waits for a coordinator by its request, over the worker's claim", () => {
+  const b = delegated();
+  const need = b.need("Stay in tune", { criteria: [{ text: "Within a cent" }] });
+  const id = b.act(issue("Trim the oscillator", {}, { cites: [need] }));
+  // Another piece of the same requirement, so that this one isn't the last.
+  b.act(issue("Tune the filter", {}, { cites: [need] }));
+  claim(b, id);
+  const send = () => b.act({ type: "review", id, note: "Ready" }, worker);
+  const old = send();
+  const request = send();
+  expect(waitsOn(b, id)).toBe("coordinator");
+  expect(b.item(id).lease?.client).toBe(worker.client);
+  // Without the request it is somebody else's live claim. The old one is about an older delivery.
+  expect(refusal(() => close(b, id, owner)).reason).toBe("claimed");
+  expect(refusal(() => close(b, id, owner, { request: old })).reason).toBe("invalid");
+  // Follow-ups and bugs closed with the work come only with a check of the owner's own.
+  const extra = { id: crypto.randomUUID(), title: "Tune it by ear" };
+  for (const more of [{ followUps: [extra] }, { closes: [extra.id] }])
+    expect(refusal(() => close(b, id, owner, { request, ...more })).reason).toBe("invalid");
+  // A second Review that waits goes with it. That one is the named agent's to answer.
+  const second = b.act({ type: "ask", id, kind: "review", for: "Third" } as WorkInput, lead);
+  expect(refusal(() => close(b, id, owner, { request: second })).reason).toBe("invalid");
+
+  // Drawn for a spot check, if it were an agent's.
+  b.state.pick = true;
+  b.act({ type: "close", id, request });
+  expect(b.item(id)).toMatchObject({ stage: "Done", lease: null });
+  expect(b.item(id).check).toBeUndefined();
+  expect(b.request(request).resolution).toMatchObject({
+    outcome: "approved",
+    by: { actor: "Owner" },
+  });
+  expect(b.request(request).resolution).not.toHaveProperty("unchecked");
+  expect(b.request(second).resolution).toMatchObject({ outcome: "ended", why: "closed" });
+  expect(openOn(b.state.p, id)).toEqual([]);
+  expect(spotOn(b.state.p, id)).toBeUndefined();
+  const { work } = b.state.p.history.at(-1) ?? {};
+  expect(work).toMatchObject({ type: "close" });
+  expect(work).not.toHaveProperty("unchecked");
+  expect(facts(b.state.p).closed.get(id)).not.toHaveProperty("unchecked");
+  expect(settledWords(b.request(request))).toBe("approved by you");
+  // One piece accepted says nothing of the whole requirement.
+  expect(b.view(need)).toMatchObject({ status: "inWork" });
+  expect(b.view(need).checked).toBeUndefined();
+
+  // A coordinator that comes later reads who was first, whatever it wanted to do.
+  for (const late of [
+    () => close(b, id, lead, { request }),
+    () => back(b, id, lead, { request }),
+    () => hand(b, id, request, lead),
+  ])
+    expect(refusal(late)).toEqual({
+      reason: "invalid",
+      why: "The owner has already closed this, so there is nothing left to check.",
+    });
+});
+
+test("an open bug under work the owner accepts from a coordinator's check stays open", () => {
+  const b = delegated();
+  const id = b.act(issue("Trim the oscillator"));
+  hand(b, id, b.deliver(id, worker), owner);
+  const bug = { id: crypto.randomUUID(), title: "It hums" };
+  back(b, id, owner, { request: check(b, id)?.id, bug });
+  const request = b.deliver(id, worker);
+  expect(waitsOn(b, id)).toBe("coordinator");
+  b.act({ type: "close", id, request });
+  expect([b.item(id).stage, b.item(bug.id).stage]).toEqual(["Done", "To do"]);
+});
+
 test("a hold keeps everyone from closing what waits, and an agent the work names comes first", () => {
   const b = delegated();
   const id = b.act(issue("Trim the oscillator"));

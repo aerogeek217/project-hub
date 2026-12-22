@@ -746,7 +746,17 @@ const seen = { agent: 0, owner: 0, stricter: 0, defaults: 0, concerns: 0 };
  * Among those, held work, work under another agent's Review, and work sent back over its own
  * concern that somebody then closed after a clean review.
  */
-const heard = { offers: 0, refuses: 0, held: 0, waits: 0, back: 0, busy: 0, fixed: 0, plans: 0 };
+const heard = {
+  offers: 0,
+  refuses: 0,
+  held: 0,
+  waits: 0,
+  named: 0,
+  back: 0,
+  busy: 0,
+  fixed: 0,
+  plans: 0,
+};
 /** How work of the owner's began in Hands-on, and what became of the plans for it. */
 const starts = { approved: 0, asked: 0, owner: 0, steps: 0, blocked: 0 };
 /** Steps of agents' own that had to wait for the owner's work above them, by how that stood. */
@@ -823,6 +833,11 @@ function hears(
     if (chance(0.5))
       attempt({ type: "ask", id, kind: "review", for: pick(agents).agent }, pick(agents));
   }
+  // Or it names an agent to review it, which nobody has asked yet.
+  if (look().stage !== "Review" && chance(0.15)) {
+    const reviewer = { kind: "Agent", name: pick(agents).agent };
+    attempt({ type: "edit", id, fields: { ...fieldsOf(look()), reviewer } }, owner);
+  }
   if (chance(0.15)) attempt({ type: "hold", id, reason: "Not yet" }, owner);
   const { p, standard } = b.state;
   const item = look();
@@ -837,6 +852,8 @@ function hears(
   const small = [agentWords.small, agentWords.smallNote].some((w) => w === says);
   const offers = small || says === agentWords.delegated;
   const waits = !!says?.startsWith("This waits for");
+  // Named to review it first, that agent is asked when somebody else delivers it.
+  const named = /^This names (.+) to review it first/.exec(says ?? "")?.[1];
   const sent = item.stage === "Review";
   const at0 = () => `${where()}, ${agent} on ${id} hears: ${says}`;
   // Whoever has it is done with it, or nobody else could write to it. `inspect` says who that is.
@@ -873,6 +890,10 @@ function hears(
   const at = () => `${where()}, ${agent} on ${id} hears: ${says} It got: ${why ?? "closed"}`;
   same(says === agentWords.held, !!item.hold, at);
   if (item.hold || waits) expect(why, at()).toBeDefined();
+  if (named !== undefined) {
+    expect([item.reviewer?.name, sent], at()).toEqual([named, false]);
+    if (!stuck) expect(fixed || why?.includes(`review by ${named} is still open`), at()).toBe(true);
+  }
   // Its own work it may close after all once another agent has worked on it, and what somebody
   // else had once they let go of it.
   const later = !sent && [agentWords.own, agentWords.ownDelegated].some((w) => w === says);
@@ -884,6 +905,7 @@ function hears(
   heard[offers ? "offers" : "refuses"]++;
   heard.held += Number(!!item.hold);
   heard.waits += Number(waits);
+  heard.named += Number(named !== undefined && !stuck);
   heard.busy += Number(busy);
   heard.fixed += Number(fixed);
   heard.plans += Number(!!barred);
@@ -1232,7 +1254,7 @@ test("the writes above came to what they are here to try, and not only to refusa
   for (const [what, times] of Object.entries({ ...looks, sent: 1 }))
     expect(spots[what as keyof typeof spots], what).toBeGreaterThanOrEqual(times);
   expect(Math.min(heard.offers, heard.refuses)).toBeGreaterThanOrEqual(400);
-  const told = { held: 100, waits: 40, back: 4, busy: 60, fixed: 8, plans: 50 };
+  const told = { held: 100, waits: 40, named: 15, back: 4, busy: 60, fixed: 8, plans: 50 };
   for (const [what, times] of Object.entries(told))
     expect(heard[what as keyof typeof heard], what).toBeGreaterThanOrEqual(times);
   for (const [why, times] of Object.entries({ accepted: 3, looser: 3, itself: 3, asked: 3 }))

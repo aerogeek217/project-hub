@@ -1,6 +1,5 @@
 import { type Project, project } from "../contracts";
 import {
-  agentNamed,
   type CriterionReport,
   drawsNothing,
   hiddenText,
@@ -76,6 +75,7 @@ import {
   type Request,
   reportedOn,
   requests,
+  reviewerOf,
   reviewersIn,
   reviewsOpenWords,
   spotOn,
@@ -1394,7 +1394,7 @@ function update(
         // A question raised on an agent's task is on the owner's work above it (B59).
         const on = ownerOf(current, items, agentTasks(p));
         // How it means to do the work, for the owner to approve before anyone starts (B63).
-        const wrong = a.decide.plan && planWrong(p, on, items, judged?.standard, a);
+        const wrong = a.decide.plan && planWrong(p, on, items, judged?.standard, a, now);
         if (wrong) throw refused("invalid", wrong);
         if (on.stage === "Done") throw new WorkError("invalid");
         if (crowded(p, "decide", agent, on.id)) throw new WorkError("limited");
@@ -1674,8 +1674,8 @@ function update(
       // The review is accepted. Only the stage moves, so nothing has to be resent.
       // As with an edit, not over another client's live claim, except the owner's
       // Pass, which ends the claim as a return does (B60, B73). A Pass on a spot check leaves
-      // the work Done and says that the owner has looked (B63). A coordinator ends the claim
-      // too, by settling the check that waits for one.
+      // the work Done and says that the owner has looked (B63). Whoever settles the check that
+      // waits for a coordinator ends the claim too, the owner included.
       if (current.stage !== "Review" && !looked) throw new WorkError("invalid");
       if (a.doneBy !== undefined) {
         const wrong = me ? helperWrong(p, current, me, a.doneBy) : helperWords.owner;
@@ -1702,6 +1702,10 @@ function update(
               ? { id: r.id, outcome: "approved" }
               : { id: r.id, outcome: "ended", why: "closed" },
           );
+        else if (forCoordinator(r) && !a.followUps?.length && !a.closes?.length)
+          // The owner may come before any coordinator (B63). Follow-ups, and bugs closed with the
+          // work, come only with a check of their own, which lists them.
+          resolve.push({ id: r.id, outcome: "approved" });
         else {
           if (r.kind !== "verify") throw new WorkError("invalid");
           const { entries, resolution } = pass(composing, current, r.id, a);
@@ -1903,6 +1907,8 @@ function update(
           above &&
           coveringClaim(above, items, now)?.client === client;
         if (!covers) throw new WorkError("expired");
+        // The claim it is told to make would be refused for its time first (PH-4).
+        refuseTime(gate);
         // One an agent has changed needs a go-ahead before anyone can claim it (B63).
         const early = handsOn(current) && startBars(p, current, items, judged?.standard);
         throw early ? refused("forbidden", early) : refused("expired", why.claimBug);
@@ -1942,11 +1948,7 @@ function update(
         const grant = grantOf(client);
         const verify = { ...a.verify, ...(a.candidate ? { candidate: a.candidate } : {}) };
         // A reviewer named in a way no agent can be named goes to the owner instead.
-        const named =
-          current.reviewer?.kind === "Agent"
-            ? agentNamed.safeParse(current.reviewer.name)
-            : undefined;
-        const known = named?.success ? named.data : undefined;
+        const known = reviewerOf(current);
         const reviewer = known !== agent && known !== current.worker?.name ? known : undefined;
         const nobody = !current.reviewer || (known !== undefined && !reviewer);
         const connected = judged?.coordinator;
@@ -1974,8 +1976,12 @@ function update(
   const toReview = item.stage === "Review" && current.stage !== "Review" && a.type !== "review";
   if (toReview && !own && handsOn(item)) {
     // What else bars the claim it is told to make comes first, also under a hold, and a plan
-    // where it needs one.
-    if (!active) claimable(item);
+    // where it needs one. Once its time is over or paused nobody can claim it, and the words say
+    // what still works.
+    if (!active) {
+      refuseTime(gateOf(p, current, items, now));
+      claimable(item);
+    }
     const standard = judged?.standard;
     const early = startBars(p, current, items, standard);
     if (early) throw refused("forbidden", early);

@@ -33,9 +33,24 @@ export type PlanState = "needed" | "waiting" | "approved" | "turned-down";
  * work itself or what it is under. `lapsed` says that there was a go-ahead, on `on`, which has
  * ended or doesn't cover the item.
  * `bug` is a bug a check found: the owner's Fail asked for it, so it needs no plan.
+ * `since` is the entry with which an approval began to count, and the item that is about: the
+ * owner's yes, or what took away a newer plan that nobody was to start before.
  */
-export type GoAhead = { state: PlanState; on: string; lapsed?: true; bug?: true };
-type Plan = { id: string; on: string; sent: number; answer?: { go: boolean; at: number } };
+export type GoAhead = {
+  state: PlanState;
+  on: string;
+  lapsed?: true;
+  bug?: true;
+  since?: { event: number; on: string };
+};
+/** `gone` is when it ended without an answer. From then on it counts for nothing. */
+type Plan = {
+  id: string;
+  on: string;
+  sent: number;
+  answer?: { go: boolean; at: number };
+  gone?: number;
+};
 export type Marks = {
   plans: ReadonlyMap<string, Plan[]>;
   /** The last entry since which an item isn't what the owner had read, by revision. */
@@ -91,7 +106,7 @@ export function marksIn(p: Project): Marks {
       if (!plan) continue;
       if (outcome === "answered") plan.answer = { go: choice === planChoice.go, at: revision };
       // Dismissed, or ended with nothing left to approve, it is as if it had never been sent.
-      else plans.set(plan.on, plans.get(plan.on)?.filter((one) => one !== plan) ?? []);
+      else plan.gone = revision;
     }
   }
   return { plans, ended, found, freed };
@@ -164,22 +179,29 @@ export function goAheadIn(
   if (filed !== undefined && (ended.get(item.id) ?? 0) <= filed)
     return { state: "approved", on: item.id, bug: true };
   let since = 0;
-  let newest: (Required<Plan> & { holds: boolean }) | undefined;
+  let newest: { on: string; answer: NonNullable<Plan["answer"]>; holds: boolean } | undefined;
+  /** The last plan that waited, and so kept everyone from this, until it ended unanswered. */
+  let gone: GoAhead["since"];
   for (let at: Item | undefined = item; at && takesPlans(at) && !seen.has(at.id); ) {
     seen.add(at.id);
     since = Math.max(since, ended.get(at.id) ?? 0);
     for (const plan of plans.get(at.id) ?? []) {
       const { answer } = plan;
       const holds = plan.sent > since && (!answer || waits(answer.at));
-      if (!answer) {
+      if (plan.gone !== undefined) {
+        if (holds && plan.gone > (gone?.event ?? 0)) gone = { event: plan.gone, on: at.id };
+      } else if (!answer) {
         if (holds) return { state: "waiting", on: at.id };
-      } else if (!newest || answer.at > newest.answer.at) newest = { ...plan, answer, holds };
+      } else if (!newest || answer.at > newest.answer.at) newest = { on: at.id, answer, holds };
     }
     at = at.kind === "Subtask" && at.parent ? items.get(at.parent) : undefined;
   }
   if (!newest) return { state: "needed", on: item.id };
   if (!newest.answer.go) return { state: "turned-down", on: newest.on };
-  if (newest.holds) return { state: "approved", on: newest.on };
+  if (newest.holds) {
+    const yes = { event: newest.answer.at, on: newest.on };
+    return { state: "approved", on: newest.on, since: gone && gone.event > yes.event ? gone : yes };
+  }
   return { state: "needed", on: newest.on, lapsed: true };
 }
 export const goAhead = (p: Project, item: Item, items: ReadonlyMap<string, Item>) =>
@@ -194,8 +216,9 @@ export const planWords = {
     on === key
       ? `The owner said go ahead for ${key}, but it has been changed, moved or finished since. Send a new plan ${send}`
       : `The owner's go-ahead for ${on} doesn't cover ${key}: it was added, changed, moved, finished or reopened since, or ${on} was. Send a plan for ${key} ${send}`,
-  waiting: (key: string, on = key) =>
-    `A plan for ${on} waits for the owner. Claim ${on === key ? "it" : key} once they say go ahead.`,
+  /** `then` is what else has to happen before a claim, as `claimAfter` in levels.ts has it. */
+  waiting: (key: string, on = key, then?: string) =>
+    `A plan for ${on} waits for the owner. Claim ${on === key ? "it" : key} once they say go ahead${then ? `, and ${then}` : ""}.`,
   turnedDown: (on: string) =>
     `The owner turned down the last plan for ${on}. Read why with requests, then send a new one.`,
   done: (key: string) =>
@@ -220,26 +243,31 @@ export const planWords = {
     "Put the plan itself in why: what you'll change, how, and how the owner can tell that it works.",
   unasked: "The owner doesn't ask for plans here. Claim the work, or ask a question with options.",
   kinds: "A plan is for an issue or a subtask. Send one for the work you want to start.",
-  started: (key: string) =>
-    `${key} is already started, so it needs no plan. Claim it, or ask a question with options.`,
+  started: (key: string, then?: string) =>
+    `${key} is already started, so it needs no plan. Claim it${then ? ` ${then}` : ""}, or ask a question with options.`,
+  /** The same once its time is over or paused, with what still works then. */
+  stopped: (key: string, why: string) => `${key} is already started, so it needs no plan. ${why}`,
   finished: (key: string) => `${key} is Done. Move it back to To do before you send a plan for it.`,
-  bug: (key: string) =>
-    `${key} is a bug the owner asked you to fix, so it needs no plan. Claim it.`,
-  approved: (key: string, on = key) =>
-    `The owner already said go ahead for ${on}${on === key ? "" : `, which covers ${key}`}. Claim it, or ask a question with options.`,
+  bug: (key: string, then?: string) =>
+    `${key} is a bug the owner asked you to fix, so it needs no plan. Claim it${then ? ` ${then}` : ""}.`,
+  approved: (key: string, on = key, then?: string) =>
+    `The owner already said go ahead for ${on}${on === key ? "" : `, which covers ${key}`}. Claim ${on === key || !then ? "it" : key}${then ? ` ${then}` : ""}, or ask a question with options.`,
   document: "A plan's answer writes no document, so leave decision out.",
   note: "Say in note what should be different. It is all the agent has to go on.",
 } as const;
 
-/** Why work can't be started, by how it stands with the go-ahead, or undefined when it can. */
-export function notYet(p: Project, item: Item, { state, on, lapsed }: GoAhead) {
+/**
+ * Why work can't be started, by how it stands with the go-ahead, or undefined when it can. `then`
+ * is what else a claim would wait for.
+ */
+export function notYet(p: Project, item: Item, { state, on, lapsed }: GoAhead, then?: string) {
   const keys = itemKeys(p);
   const [key, at] = [keys.get(item.id) ?? item.id.slice(0, 8), keys.get(on) ?? on.slice(0, 8)];
   switch (state) {
     case "approved":
       return undefined;
     case "waiting":
-      return planWords.waiting(key, at);
+      return planWords.waiting(key, at, then);
     case "turned-down":
       return planWords.turnedDown(at);
     case "needed":

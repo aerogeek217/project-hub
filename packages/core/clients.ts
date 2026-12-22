@@ -33,7 +33,7 @@ import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { levelFor, planOn, planWaits } from "./levels";
+import { claimWaits, levelFor, planOn, planWaits } from "./levels";
 import { isPlan, planAsk, planWords } from "./plans";
 import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
@@ -420,6 +420,23 @@ function readiness(
     ...(item.ownerCheck ? { ownerCheck: true } : {}),
   };
 }
+/**
+ * Whether an agent could claim some work now and start on it, given its `readiness`. In Review
+ * it can't be started: a claim would only take it back from its check. A claim can say itself
+ * what it writes, so a list that is missing is nothing in its way (B72).
+ */
+function canStart(
+  p: Project,
+  item: Item,
+  items: Map<string, Item>,
+  standard: ReviewSetting | undefined,
+  { blockedBy: unmet, hold, reservedBy: taken, timeGate: closed }: ReturnType<typeof readiness>,
+) {
+  if (item.stage !== "To do" && item.stage !== "Doing") return false;
+  const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
+  if (held || unmet || hold || taken || closed || item.suggestion === "dismissed") return false;
+  return !claimWaits(p, item, items, standard);
+}
 /** The time that keeps work on an item from starting or going on, or nothing (PH-4). */
 function closedGate(p: Project, item: Item | undefined, items = workspace(p).items) {
   const gate = item && item.stage !== "Done" ? gateOf(p, item, items, new Date()) : null;
@@ -659,7 +676,12 @@ function timing(p: Project, item: Item | undefined, now = new Date()) {
   return { assignment: { ...rest, for: item.assignee, ...(end ? { stopped: end } : {}) } };
 }
 /** The whole assignment: also its terms, the note it stopped with and who has held the item (PH-3). */
-function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
+function wholeAssignment(
+  p: Project,
+  item: Item | undefined,
+  standard: ReviewSetting | undefined,
+  now = new Date(),
+) {
   const clock = item && assignmentClock(p, item, now);
   const a = item?.assignment;
   if (!clock || !item || !a) return {};
@@ -667,12 +689,7 @@ function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
   const end = stopped && endOf(p, stopped, true);
   const { items } = workspace(p);
   const next = a.followUp ? items.get(a.followUp) : undefined;
-  const {
-    blockedBy: unmet,
-    hold,
-    reservedBy: taken,
-    timeGate: closed,
-  } = next ? readiness(p, next, items, itemNumbers(p), new Map()) : {};
+  const state = next && readiness(p, next, items, itemNumbers(p), new Map());
   return {
     assignment: {
       ...rest,
@@ -682,21 +699,15 @@ function wholeAssignment(p: Project, item: Item | undefined, now = new Date()) {
       objective: a.objective,
       verification: a.verification,
       minutes: a.minutes,
-      ...(next
+      ...(next && state
         ? {
             followUp: {
               id: next.id,
               key: keyOf(p, next.id),
               title: next.title,
               stage: next.stage,
-              // Whether a claim on it could start now.
-              ready:
-                next.stage === "To do" &&
-                next.suggestion !== "dismissed" &&
-                !unmet &&
-                !hold &&
-                !taken &&
-                !closed,
+              // Whether a claim on it could start now, its plan included (B63).
+              ready: canStart(p, next, items, standard, state),
             },
           }
         : {}),
@@ -1325,7 +1336,7 @@ export function dispatch(
         ...(back ? { returned: { ...back, ...unmetAt(p, back.revision) } } : {}),
         ...servedBy(p, item, creator.name),
         ...holding(item, client, lastLeaseEvents(p)),
-        ...wholeAssignment(p, item),
+        ...wholeAssignment(p, item, standard),
         tasks,
         rollup: rollupOf(p, item),
         ...(asked.length ? { requests: asked } : {}),
@@ -1527,13 +1538,7 @@ export function dispatch(
           const plan = planWaits(p, item, items, review);
           return {
             ...named(item),
-            ready:
-              !holder &&
-              !state.blockedBy &&
-              !state.hold &&
-              !state.reservedBy &&
-              !state.timeGate &&
-              !plan,
+            ready: canStart(p, item, items, review, state),
             // The owner approves a plan before this work starts (B63).
             ...(plan ? { plan } : {}),
             holder,
@@ -1884,7 +1889,7 @@ export function dispatch(
       // Why this write renewed nothing, when its time is over or paused (PH-4).
       ...closedGate(now, current),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
-      ...(operation === "claim" ? wholeAssignment(now, current) : timing(now, current)),
+      ...(operation === "claim" ? wholeAssignment(now, current, standard) : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
       ...(waits ? { says: waits.says } : {}),
       // What the work is linked to now, or that nobody reads what the review said of it (B62).

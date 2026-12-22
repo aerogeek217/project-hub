@@ -295,7 +295,7 @@ const action = z.discriminatedUnion("type", [
    * Accept work in Review as Done, keeping every field. Not `accept`, which
    * takes an agent's idea into the plan (B73). With `request` it passes that
    * Verify, adding `followUps` and closing the bugs in `closes`, or closes on a
-   * Review (B60). With `doneBy` an agent says that a helper of its own did what
+   * Review (B60), which the owner does on one that waits for a coordinator (B63). With `doneBy` an agent says that a helper of its own did what
    * its session sent, which Hub can't see (B63).
    */
   z

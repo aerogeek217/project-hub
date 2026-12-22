@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import type { Concern, Raise, RequestKind, Resolution } from "../contracts/requests";
-import { drawsNothing, helperLimit, requestLimits } from "../contracts/requests";
+import { agentNamed, drawsNothing, helperLimit, requestLimits } from "../contracts/requests";
 import type { Item, ReviewLevel } from "../contracts/work";
 import { clip, holderSession } from "./index";
 import { lastPieceOf, requirementKey } from "./requirements";
@@ -441,6 +441,12 @@ export function ownersToClose(p: Project, item: Item) {
   const { review, tasks } = reportedOn(p, item.id);
   const concerned = tasks.length > 0 || (item.stage === "Review" && review.length > 0);
   return !!item.ownerCheck || lastPieceOf(p, item.id).length > 0 || concerned;
+}
+/** The agent work names to review it, unless the name is one no agent can have. */
+export function reviewerOf({ reviewer }: Item) {
+  if (reviewer?.kind !== "Agent") return undefined;
+  const name = agentNamed.safeParse(reviewer.name);
+  return name.success ? name.data : undefined;
 }
 /** The other agents whose open Reviews keep an agent from closing work: its own it settles by that. */
 export function reviewsBefore(p: Project, item: Item, who: Who) {

@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item, ReviewSetting } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
-import { alertsOf } from "./alerts";
+import { freeSince } from "./alerts";
 import {
   type AssignmentClock,
   assignmentClock,
@@ -48,7 +48,10 @@ export type BoardRow = {
   holds: Stint[];
   /** What it needs from the owner. */
   owner: "answer" | "check" | null;
-  /** When the last thing that kept it from starting went away, while nobody has claimed it. */
+  /**
+   * When the last thing that kept it from starting went away, while nobody has claimed it. Where
+   * its plan had to be approved, that can be the owner's yes (B63).
+   */
   freed: string | null;
   /** Where its plan stands, while that keeps an agent from starting it (B63). */
   plan: PlanState | null;
@@ -108,8 +111,8 @@ function rowOf(
   item: Item,
   now: Date,
   standard: ReviewSetting | undefined,
-  freed: ReadonlyMap<string, string>,
 ): BoardRow {
+  const { items } = workspace(p);
   const timed = item.assignment?.session === session.id;
   const clock = (timed && assignmentClock(p, item, now)) || null;
   const holds = clock?.workers ?? stints(p, item.id, now);
@@ -124,15 +127,10 @@ function rowOf(
       : waiting(item)
         ? "check"
         : null,
-    freed: freed.get(item.id) ?? null,
-    plan: planWaits(p, item, workspace(p).items, standard) ?? null,
+    freed: (!timeGate(p, item, now) && freeSince(p, item, items, standard)?.at) || null,
+    plan: planWaits(p, item, items, standard) ?? null,
   };
 }
-/** When the last thing in the way of an item went, for those that can start now. */
-const freedAt = (p: Project, now: Date, standard: ReviewSetting | undefined) =>
-  new Map(
-    alertsOf(p, now, standard).flatMap((a) => (a.kind === "ready" ? [[a.id, a.at] as const] : [])),
-  );
 /**
  * One item in the open session, for its detail, or null when it has no part in one. `standard`
  * is how much the owner checks by default.
@@ -140,9 +138,7 @@ const freedAt = (p: Project, now: Date, standard: ReviewSetting | undefined) =>
 export function sessionRow(p: Project, id: string, now: Date, standard: ReviewSetting | undefined) {
   const session = openSession(projectSessions(p), now);
   const item = session && members(p, session, now).find((i) => i.id === id);
-  return session && item
-    ? { session, row: rowOf(p, session, item, now, standard, freedAt(p, now, standard)) }
-    : null;
+  return session && item ? { session, row: rowOf(p, session, item, now, standard) } : null;
 }
 /** The open session as it stands, or null when none is open. */
 export function sessionBoard(
@@ -152,10 +148,7 @@ export function sessionBoard(
 ): Board | null {
   const session = openSession(projectSessions(p), now);
   if (!session) return null;
-  const freed = freedAt(p, now, standard);
-  const rows = members(p, session, now).map((item) =>
-    rowOf(p, session, item, now, standard, freed),
-  );
+  const rows = members(p, session, now).map((item) => rowOf(p, session, item, now, standard));
   const order = (r: BoardRow) => boardGroups.indexOf(r.group);
   rows.sort((a, b) => order(a) - order(b));
   const counts = Object.fromEntries(boardGroups.map((g) => [g, 0])) as Board["counts"];

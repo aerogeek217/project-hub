@@ -484,6 +484,41 @@ test("a lost reply is recognised as saved, not sent twice (B60)", async () => {
   expect(d.sent.at(-1)?.id).toBe(d.sent.at(-2)?.id);
 });
 
+test("the owner's answer to what waits for a coordinator is known as theirs too (B63)", async () => {
+  const d = new Desk();
+  d.judged = { ...noDefault, coordinator: true };
+  d.act({ type: "level", level: "delegated" });
+  const back = (r: string, note: string) =>
+    d.answer(r, { type: "return", id: d.request(r).on, request: r, note });
+  const answers: ((request: string) => unknown)[] = [(r) => d.pass(r), (r) => back(r, "It hums")];
+  for (const give of answers) {
+    const request = d.deliver(d.issue("Label the row"));
+    expect(d.request(request).for).toEqual({ kind: "Coordinator" });
+    d.look();
+    d.next = ["lost"];
+    give(request);
+    await vi.advanceTimersByTimeAsync(undoMs);
+    expect([d.verdicts(request), d.state(request)]).toEqual([1, "saved"]);
+  }
+  // Settled some other way first, it isn't: a coordinator closed one, the owner's other window
+  // sent one back with other words, and in a third they took the check over.
+  const first: ((id: string, request: string) => void)[] = [
+    (id, request) => d.act({ type: "close", id, request, note: "Tried it" }, coordinator),
+    (id, request) => d.act({ type: "return", id, request, note: "Too quiet" }),
+    (id, request) => d.act({ type: "answer", id, request, outcome: "approved" }),
+  ];
+  for (const other of first)
+    for (const give of answers) {
+      const id = d.issue("Wire the jack");
+      const request = d.deliver(id);
+      d.look();
+      give(request);
+      other(id, request);
+      await vi.advanceTimersByTimeAsync(undoMs);
+      expect(d.state(request)).toBe("refused");
+    }
+});
+
 test("an answer that never arrived is not sent again on its own (B60)", async () => {
   const d = new Desk();
   const ask = d.ask(d.issue("Map the encoder"), "What first?");

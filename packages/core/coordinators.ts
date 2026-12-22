@@ -145,6 +145,8 @@ export function lateWords(p: Project, item: Item, request: string | undefined) {
   const over = [...requests(p).values()].some(
     (one) => one.revision === s.revision && one.kind === "verify" && !isSpot(one),
   );
+  // Settled by a close, the work went to Done with it, whoever closed it.
+  const shut = p.history.some((e) => e.revision === s.revision && e.work?.type === "close");
   const now = item.stage === "Review" ? openOn(p, item).filter(isCheck) : undefined;
   if (now?.every((one) => one.revision > s.revision))
     return "This has come back to review since, so read it anew in queue.";
@@ -157,7 +159,7 @@ export function lateWords(p: Project, item: Item, request: string | undefined) {
           ? s.by.agent
             ? "handed this to the owner"
             : "taken this over"
-          : s.unchecked || s.outcome === "ended"
+          : shut || s.outcome === "ended"
             ? "closed this"
             : "approved this";
   return `${who} has already ${did}, so there is nothing left to check.`;

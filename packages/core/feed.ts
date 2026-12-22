@@ -3,7 +3,8 @@ import type { RequirementEvent } from "../contracts/requirements";
 import type { Item, WorkEvent } from "../contracts/work";
 import { waitsForWorker } from "./assignments";
 import { author } from "./index";
-import { requests } from "./requests";
+import { isPlan } from "./plans";
+import { isSpot, type Request, requests } from "./requests";
 import { agentTasks, perProject } from "./tiers";
 
 /**
@@ -21,7 +22,7 @@ type Kind =
   | "blocker"
   /** Something that waits for the owner, or that the owner decided. */
   | "decision"
-  /** Work that closed. */
+  /** Work that closed, or that the owner looked at since and passed (B63). */
   | "result"
   /** Everything else on an item: claims, notes, edits. */
   | "progress";
@@ -29,7 +30,7 @@ type Kind =
 type Until =
   /** Its check is settled, a newer review replaces it, or the work leaves Review. */
   | "checked"
-  /** Someone works on the item again, or it changes stage. */
+  /** Someone works on the item again, or it changes stage. Or a newer plan replaces an answered one. */
   | "taken"
   /** Its request is settled. */
   | "settled"
@@ -69,12 +70,18 @@ function reading(
   work: ItemWork,
   prev: Item | undefined,
   task: boolean,
-  askedBy: (request: string) => string | null,
+  asked: ReadonlyMap<string, Request>,
 ): { kind: Kind; to?: string | null; until?: Until; request?: string } {
   const { type, item, raise } = work;
   // A step of an agent's own work closes by itself. It is news only with a concern.
   if (item.stage === "Done" && prev?.stage !== "Done")
     return { kind: task && !work.concerns ? "progress" : "result" };
+  // The owner's Pass on a spot check: the work was Done already, and now it is right as well (B63).
+  const passed = work.resolve?.find((r) => {
+    const request = asked.get(r.id);
+    return r.outcome === "passed" && request && isSpot(request);
+  });
+  if (passed) return { kind: "result", request: passed.id };
   if (raise?.kind === "decide")
     return { kind: "decision", to: owner, until: "settled", request: raise.id };
   const delivered = type === "review" || prev?.stage !== "Review";
@@ -95,7 +102,7 @@ function reading(
       if (settled?.outcome === "approved") return { kind: "review" };
       return {
         kind: "decision",
-        to: settled ? askedBy(settled.id) : null,
+        to: (settled && asked.get(settled.id)?.by.agent) ?? null,
         until: "taken",
         ...(settled ? { request: settled.id } : {}),
       };
@@ -129,9 +136,14 @@ function reading(
   }
 }
 /** Whether a later entry on the item ends an event's wait. */
-function ends(e: ItemEvent & { until?: Until }, work: ItemWork) {
+function ends(
+  e: ItemEvent & { until?: Until },
+  work: ItemWork,
+  asked: ReadonlyMap<string, Request>,
+) {
   const { item } = work;
   const settles = !!e.request && !!work.resolve?.some((r) => r.id === e.request);
+  const about = e.request ? asked.get(e.request) : undefined;
   switch (e.until) {
     case "checked":
       return settles || item.stage !== "Review" || work.type === "review";
@@ -140,7 +152,9 @@ function ends(e: ItemEvent & { until?: Until }, work: ItemWork) {
         takes.has(work.type) ||
         work.type === "assign" ||
         item.stage !== e.work.item.stage ||
-        item.suggestion === "dismissed"
+        item.suggestion === "dismissed" ||
+        // An answered plan has been read once an agent sends a newer one for the same work (B63).
+        (!!about && isPlan(about) && !!work.raise?.decide?.plan)
       );
     case "settled":
       return settles;
@@ -163,7 +177,6 @@ function requirementReading({ act, same }: RequirementEvent): Pick<Happened, "ki
 export const feedEvents = perProject((p): readonly FeedEvent[] => {
   const tasks = agentTasks(p);
   const asked = requests(p);
-  const askedBy = (id: string) => asked.get(id)?.by.agent ?? null;
   const items = new Map<string, Item>();
   const waiting = new Map<string, (ItemEvent & { until?: Until })[]>();
   /** The proposal that waits on each requirement. A later one takes its place. */
@@ -197,12 +210,12 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
     if (!work || !("item" in work)) continue;
     const { id } = work.item;
     const open = (waiting.get(id) ?? []).filter((e) => {
-      if (!ends(e, work)) return true;
+      if (!ends(e, work, asked)) return true;
       e.state = "settled";
       e.settled = { event: revision, type: work.type, by };
       return false;
     });
-    const { until, to = null, ...what } = reading(work, items.get(id), tasks.has(id), askedBy);
+    const { until, to = null, ...what } = reading(work, items.get(id), tasks.has(id), asked);
     items.set(id, work.item);
     const event: ItemEvent = {
       ...mark,
