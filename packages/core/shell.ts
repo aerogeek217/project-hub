@@ -1,6 +1,14 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { formatKey, itemNumbers, parseKey, prefixesOf } from "./keys";
+import {
+  findRequirement,
+  hubKey,
+  type RequirementStatus,
+  type RequirementView,
+  requirementKey,
+  requirements,
+} from "./requirements";
 import { agentTasks } from "./tiers";
 import { workspace } from "./work";
 
@@ -119,4 +127,56 @@ export function noteSearch(projects: Project[], query: string, limit = 4): NoteH
     }
   }
   return hits;
+}
+
+export const statusWords: Record<RequirementStatus, string> = {
+  proposed: "Proposed",
+  accepted: "Accepted",
+  inWork: "In work",
+  delivered: "Delivered",
+  verified: "Verified",
+  deferred: "Deferred",
+  dropped: "Dropped",
+};
+export type RequirementHit = {
+  project: Project;
+  id: string;
+  key: string;
+  title: string;
+  /** How far it is, in a word. */
+  text: string;
+  /** What was typed is its key or its own ID. */
+  exact?: true;
+};
+/**
+ * Requirements for the palette (B62): the one a whole key or the owner's own ID
+ * names, in every project, then those whose key, ID and title hold every word,
+ * unfinished ones first. One the owner dropped is found by its key alone.
+ */
+export function requirementSearch(projects: Project[], query: string, limit = 4): RequirementHit[] {
+  const terms = words(query);
+  if (!terms.length) return [];
+  const exact: RequirementHit[] = [];
+  const open: RequirementHit[] = [];
+  const rest: RequirementHit[] = [];
+  for (const project of projects) {
+    const named = findRequirement(project, query);
+    const hit = (view: RequirementView): RequirementHit => ({
+      project,
+      id: view.record.id,
+      key: requirementKey(project, view),
+      title: view.record.title,
+      text: statusWords[view.status],
+    });
+    if (named) exact.push({ ...hit(named), exact: true });
+    for (const view of requirements(project).values()) {
+      if (view === named || view.record.state === "dropped") continue;
+      const { ref = "", title } = view.record;
+      const hay = `${hubKey(project, view)} ${ref} ${title}`.toLowerCase();
+      if (!terms.every((t) => hay.includes(t))) continue;
+      const done = view.status === "verified" || view.status === "deferred";
+      (done ? rest : open).push(hit(view));
+    }
+  }
+  return [...exact, ...open, ...rest].slice(0, limit);
 }

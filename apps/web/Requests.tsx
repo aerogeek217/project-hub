@@ -1,4 +1,12 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import { requestLimits, textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
@@ -16,10 +24,13 @@ import {
 } from "../../packages/core/answers";
 import {
   type AgentReviewRow,
+  type Check,
   type CheckText,
+  checksOf,
   checkText,
   concernSentence,
   cutText,
+  type FoundBugs,
   foundBugs,
   sentBy,
   settledWords,
@@ -34,8 +45,10 @@ import {
   type Request,
   requests,
 } from "../../packages/core/requests";
+import { requirementKey } from "../../packages/core/requirements";
+import { endedCheck, partsOf } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
-import { useAnswerDesk } from "./Answers";
+import { aboutOf, useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { FoldedPictures, Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
@@ -105,39 +118,46 @@ export function CopyText({ text, label }: { text: string; label: string }) {
   );
 }
 
-/** The draft for a request: this pane's copy, kept by the window as it changes. */
-function useDraft(p: Project, r: Request) {
+/** One request asked by itself: a question, or a piece of work on its own. */
+const alone = (r: Request): Check => ({ requests: [r], requirements: [], closes: [] });
+/** The draft for a question or a check: this pane's copy, kept by the window as it changes. */
+export function useDraft(p: Project, check: Check) {
   const answers = useAnswerDesk();
-  const [draft, set] = useState<Draft>(() => answers.draft(p, r));
+  const [draft, set] = useState<Draft>(() => answers.draft(p, check));
   return [
     draft,
     (patch: Partial<Draft>) => {
       const next = { ...draft, ...patch };
       set(next);
-      answers.keep(r.id, next);
+      answers.keep(aboutOf(check).request, next);
     },
   ] as const;
 }
 /** Send an answer, or say why it can't go. */
-function useGive(p: Project, r: Request) {
+export function useGive(p: Project, check: Check) {
   const answers = useAnswerDesk();
   const [error, setError] = useState("");
-  const state = answers.of(r.id)?.state;
+  const about = aboutOf(check);
+  const state = answers.of(about.request)?.state;
+  const answered = check.requests.length
+    ? check.requests.some((r) => answers.savedHere(r.id))
+    : state === "saved";
   return {
-    under: state === "waiting" || state === "sending" || answers.savedHere(r.id),
+    under: state === "waiting" || state === "sending" || answered,
+    /** True once it waits to be sent. */
     give(action: Parameters<typeof answers.give>[2]) {
+      const said = answers.give(p, about, action);
       setError(
-        answers.give(p, r, action) === "invalid"
-          ? "This answer is too long to save. Shorten it and try again."
-          : "",
+        said === "invalid" ? "This answer is too long to save. Shorten it and try again." : "",
       );
+      return said === "posted";
     },
     alert: error ? <p role="alert">{error}</p> : null,
   };
 }
-const saving = <p className="req-saving">Your answer is being saved.</p>;
+export const saving = <p className="req-saving">Your answer is being saved.</p>;
 /** Focus follows a form: its first field as it opens, and the button that opened it on Cancel. */
-function useOpened(open: boolean) {
+export function useOpened(open: boolean) {
   const field = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const before = useRef(open);
@@ -148,7 +168,7 @@ function useOpened(open: boolean) {
   return { field, opener };
 }
 
-function Meta({ parts }: { parts: ReactNode[] }) {
+export function Meta({ parts }: { parts: ReactNode[] }) {
   return (
     <p className="req-meta">
       <Parts parts={parts} />
@@ -168,8 +188,8 @@ type PaneProps = {
 /** A question: what is asked, the choices, what happens otherwise, and the answer. */
 export function DecidePane({ project, request: r, item, when, open }: PaneProps) {
   const id = useId();
-  const [draft, update] = useDraft(project, r);
-  const { under, give, alert } = useGive(project, r);
+  const [draft, update] = useDraft(project, alone(r));
+  const { under, give, alert } = useGive(project, alone(r));
   const dismissing = draft.form === "dismiss";
   const dismissal = useOpened(dismissing);
   const d = r.raise.decide;
@@ -316,14 +336,14 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
   );
 }
 
-function Open({ label, open }: { label: string; open: () => void }) {
+export function Open({ label, open }: { label: string; open: () => void }) {
   return (
     <button type="button" className="text-link req-open" onClick={open}>
       Open {label}
     </button>
   );
 }
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="req-section">
       <h3>{title}</h3>
@@ -337,7 +357,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  * Hub can show of the work itself, always in this order: its `pictures` (B61),
  * then its pull requests (`pulls`, B67). Then the rest, folded.
  */
-function CheckBody({
+export function CheckBody({
   text,
   who,
   pictures,
@@ -404,6 +424,43 @@ function CheckBody({
   );
 }
 
+/**
+ * What the work of a check is part of and the check doesn't ask about (B62), each
+ * with a way there: to the whole of it once all its pieces are ready. That can
+ * happen while the owner is on one, and then only this line changes.
+ */
+export function PartOfLines({ project, check }: { project: Project; check: Check }) {
+  const answers = useAnswerDesk();
+  const whole = checksOf(project).find(
+    (one) =>
+      one.requirements.length > 0 &&
+      one.requests.some((r) => check.requests.some(({ id }) => id === r.id)),
+  );
+  const [first] = whole?.requests ?? [];
+  return partsOf(project, check).map(({ id, key, title, text }) => {
+    const ready = first && whole?.requirements.some((view) => view.record.id === id);
+    const label = ready ? "Check it whole" : `Open ${key}`;
+    return (
+      <p className="req-part-of" key={id} title={title}>
+        {text}.{" "}
+        <button
+          type="button"
+          className="text-link"
+          data-nav={`part-of:${id}`}
+          onClick={() =>
+            answers.open(project.id, {
+              label,
+              ...(ready ? { request: first.id } : { requirement: id }),
+            })
+          }
+        >
+          {label}
+        </button>
+      </p>
+    );
+  });
+}
+
 /** Work to check: what an agent delivered, how to try it, and Pass or Fail. */
 export function VerifyPane({ project, request: r, item, when, now, open }: PaneProps) {
   const who = sentBy(project, r) ?? "An agent";
@@ -416,6 +473,7 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
         {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
       </h2>
       <Meta parts={[who, project.title, ago(when)]} />
+      <PartOfLines project={project} check={alone(r)} />
       {concerns && <p className="req-concerns">{concerns}</p>}
       <CheckBody
         text={checkText(project, r)}
@@ -429,23 +487,8 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
   );
 }
 
-/** Pass, Pass with follow-ups or Fail, with the bugs earlier checks found. */
-export function VerifyAnswer({
-  project,
-  request: r,
-  item,
-}: Pick<PaneProps, "project" | "request" | "item">) {
-  const id = useId();
-  const [draft, update] = useDraft(project, r);
-  const { under, give, alert } = useGive(project, r);
-  const failing = draft.form === "fail";
-  const adding = draft.form === "followUps";
-  const wrong = useOpened(failing);
-  const ups = useOpened(adding);
-  const keys = itemKeys(project);
-  const key = keys.get(item.id) ?? "this work";
-  const bugs = foundBugs(project, r);
-  const left = new Set(draft.leave);
+/** The follow-ups as typed, a title a line, and why they can't be saved so. */
+export function followUpsIn(draft: Draft) {
   const titles = followUpLines(draft.followUps ?? "");
   // A title Hub can't store whole is said, not cut: the end of it would be lost without a word.
   const long = titles.find((t) => t.length > titleMax);
@@ -455,6 +498,115 @@ export function VerifyAnswer({
       : long
         ? `Up to ${titleMax} characters each. ${quoted(long, 40)} has ${long.length}.`
         : undefined;
+  return { titles, unfit };
+}
+type DraftProps = { draft: Draft; update: (patch: Partial<Draft>) => void };
+export function FollowUps({
+  draft,
+  update,
+  field,
+}: DraftProps & { field?: RefObject<HTMLTextAreaElement | null> }) {
+  const id = useId();
+  return (
+    <>
+      <label className="req-field">
+        Follow-ups, one per line
+        <textarea
+          ref={field}
+          data-place="ups"
+          aria-describedby={id}
+          value={draft.followUps ?? ""}
+          onChange={(e) => update({ followUps: e.target.value })}
+        />
+      </label>
+      <p className="hint" id={id} aria-live="polite">
+        <Said text={followUpsIn(draft).unfit ?? "Each becomes a new item beside this one."} />
+      </p>
+    </>
+  );
+}
+/** Enter in a form sends it, and on a box that would be an answer. Space ticks the box. */
+export function onlySpace(e: KeyboardEvent) {
+  if (e.key === "Enter") e.preventDefault();
+}
+/** The bugs earlier checks found: what is fixed, what a Pass closes too, and what stays open. */
+export function Bugs({
+  project,
+  bugs,
+  draft,
+  update,
+  failing,
+}: DraftProps & {
+  project: Project;
+  bugs: FoundBugs & { needed?: Item[] };
+  failing: boolean;
+}) {
+  const keys = itemKeys(project);
+  const left = new Set(draft.leave);
+  const { needed = [] } = bugs;
+  const line = (b: Item, what: string) => (
+    <p key={b.id}>
+      <span className="key">{keys.get(b.id)}</span> <bdi>{b.title}</bdi> · {what}
+    </p>
+  );
+  if (!bugs.fixed.length && (failing || !(needed.length + bugs.open.length + bugs.stays.length)))
+    return null;
+  return (
+    <fieldset className="req-bugs">
+      <legend>Bugs from your last check</legend>
+      {bugs.fixed.map((b) => line(b, "Fixed"))}
+      {!failing && (
+        <>
+          {needed.map((b) => line(b, "Closes with a Pass"))}
+          {bugs.open.map((b) => (
+            <label key={b.id}>
+              <input
+                type="checkbox"
+                checked={!left.has(b.id)}
+                onKeyDown={onlySpace}
+                onChange={(e) =>
+                  update({
+                    leave: e.target.checked
+                      ? [...left].filter((one) => one !== b.id)
+                      : [...left, b.id],
+                  })
+                }
+              />
+              <span>
+                Close {keys.get(b.id)} too · <bdi>{b.title}</bdi>
+              </span>
+            </label>
+          ))}
+          {bugs.stays.map(({ item: b, why }) => line(b, why))}
+          {bugs.more > 0 && (
+            <p>
+              {bugs.more} more {bugs.more === 1 ? "stays" : "stay"} open. One Pass closes up to{" "}
+              {requestLimits.closes}.
+            </p>
+          )}
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+/** Pass, Pass with follow-ups or Fail, with the bugs earlier checks found. */
+export function VerifyAnswer({
+  project,
+  request: r,
+  item,
+}: Pick<PaneProps, "project" | "request" | "item">) {
+  const [draft, update] = useDraft(project, alone(r));
+  const { under, give, alert } = useGive(project, alone(r));
+  const failing = draft.form === "fail";
+  const adding = draft.form === "followUps";
+  const wrong = useOpened(failing);
+  const ups = useOpened(adding);
+  const keys = itemKeys(project);
+  const key = keys.get(item.id) ?? "this work";
+  const bugs = foundBugs(project, r);
+  const left = new Set(draft.leave);
+  const { titles, unfit } = followUpsIn(draft);
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
   const worker = item.worker?.name;
   const cancel = (
@@ -482,51 +634,7 @@ export function VerifyAnswer({
         } else if (!item.hold && !(adding && unfit)) pass(adding ? titles : []);
       }}
     >
-      {(bugs.fixed.length > 0 || (!failing && bugs.open.length + bugs.stays.length > 0)) && (
-        <fieldset className="req-bugs">
-          <legend>Bugs from your last check</legend>
-          {bugs.fixed.map((b) => (
-            <p key={b.id}>
-              <span className="key">{keys.get(b.id)}</span> <bdi>{b.title}</bdi> · Fixed
-            </p>
-          ))}
-          {!failing &&
-            bugs.open.map((b) => (
-              <label key={b.id}>
-                <input
-                  type="checkbox"
-                  checked={!left.has(b.id)}
-                  onKeyDown={(e) => {
-                    // Enter in a form sends it, and here that is a Pass. Space ticks the box.
-                    if (e.key === "Enter") e.preventDefault();
-                  }}
-                  onChange={(e) =>
-                    update({
-                      leave: e.target.checked
-                        ? [...left].filter((one) => one !== b.id)
-                        : [...left, b.id],
-                    })
-                  }
-                />
-                <span>
-                  Close {keys.get(b.id)} too · <bdi>{b.title}</bdi>
-                </span>
-              </label>
-            ))}
-          {!failing &&
-            bugs.stays.map(({ item: b, why }) => (
-              <p key={b.id}>
-                <span className="key">{keys.get(b.id)}</span> <bdi>{b.title}</bdi> · {why}
-              </p>
-            ))}
-          {!failing && bugs.more > 0 && (
-            <p>
-              {bugs.more} more {bugs.more === 1 ? "stays" : "stay"} open. One Pass closes up to{" "}
-              {requestLimits.closes}.
-            </p>
-          )}
-        </fieldset>
-      )}
+      <Bugs project={project} bugs={bugs} draft={draft} update={update} failing={failing} />
       {item.hold && (
         <p className="req-stopped">
           {item.heldFor
@@ -573,18 +681,7 @@ export function VerifyAnswer({
         </>
       ) : adding ? (
         <>
-          <label className="req-field">
-            Follow-ups, one per line
-            <textarea
-              ref={ups.field}
-              aria-describedby={`${id}-ups`}
-              value={draft.followUps ?? ""}
-              onChange={(e) => update({ followUps: e.target.value })}
-            />
-          </label>
-          <p className="hint" id={`${id}-ups`} aria-live="polite">
-            <Said text={unfit ?? "Each becomes a new item beside this one."} />
-          </p>
+          <FollowUps draft={draft} update={update} field={ups.field} />
           <div className="actions">
             <button
               type="submit"
@@ -678,17 +775,22 @@ export function AgentReviewPane({
 export function EndedPane({
   project,
   request: r,
+  check,
   open,
 }: {
   project: Project;
   request: Request;
+  /** The check of whole requirements it was in, as the owner had it open (B62). */
+  check?: Check | undefined;
   open: () => void;
 }) {
   const answers = useAnswerDesk();
   const item = workspace(project).items.get(r.on);
-  const key = itemKeys(project).get(r.on);
-  const { text, next } = wentWords(project, r);
-  const draft = answers.peek(r.id);
+  const whole = check?.requirements.length ? check : undefined;
+  const [view] = whole?.requirements ?? [];
+  const key = view ? requirementKey(project, view) : itemKeys(project).get(r.on);
+  const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r);
+  const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
   const kept = [draft?.why, draft?.dismissal, draft?.wrong, draft?.followUps]
     .map((one) => cleaned(one ?? ""))
     .filter(Boolean)
@@ -709,7 +811,8 @@ export function EndedPane({
       <h2 tabIndex={-1} ref={heading}>
         {r.raise.decide?.question ?? (
           <>
-            {key && <span className="key">{key}</span>} <bdi>{item?.title}</bdi>
+            {key && <span className="key">{key}</span>}{" "}
+            <bdi>{view?.record.title ?? item?.title}</bdi>
           </>
         )}
       </h2>
@@ -841,6 +944,7 @@ export function ItemRequests({
           <>
             {/* As on its own page: why it came to the owner, before the buttons that settle it. */}
             {concerns && <p className="req-concerns">{concerns}</p>}
+            <PartOfLines project={project} check={alone(r)} />
             <VerifyAnswer project={project} request={r} item={item} />
           </>
         )}

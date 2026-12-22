@@ -34,6 +34,8 @@ export type RequirementProposal = {
   /** What accepting it would undo of the owner's. Left out when that is nothing. */
   clashes?: Clashes;
 };
+/** The agent work is in play through, by name, and what it did: linked the work, reopened it or brought it back. */
+export type PlayedBy = { agent: string; how: "linked" | "reopened" | "restored" };
 export type RequirementView = {
   record: Requirement;
   /** Its place among the project's requirements, which makes its key. */
@@ -49,6 +51,8 @@ export type RequirementView = {
   others: string[];
   /** The work among both that is in play only through an agent, which linked, restored or reopened it. */
   byAgent: string[];
+  /** Who that was, by item ID, for each of those. Left out when there are none. */
+  playedBy?: ReadonlyMap<string, PlayedBy>;
   /** The owner's latest check of this text, if it passed. */
   checked?: { revision: number; at: string };
   /**
@@ -139,8 +143,8 @@ type All = {
 const none: All = { views: new Map(), done: new Set() };
 /** What the history says of one link from an item to a requirement. */
 type Link = {
-  /** Whether an agent, and not the owner, last put the work in play for the requirement. */
-  byAgent: boolean;
+  /** The agent that last put the work in play for the requirement, unless the owner did. */
+  by?: PlayedBy;
   /** The revision the work last left Done at, while linked, if it counted or had been checked. */
   left?: number;
 };
@@ -248,10 +252,11 @@ function read(p: Project, madeByAgents: () => ReadonlySet<string>): All {
         const left = counting || (reopened && covered.get(id)?.has(item.id));
         const at = left ? revision : link?.left;
         const same = link && !played && !w.confirms?.includes(id);
-        return [
-          id,
-          { byAgent: same ? link.byAgent : actor === "Agent", ...(at ? { left: at } : {}) },
-        ];
+        const how = !link ? "linked" : reopened ? "reopened" : "restored";
+        const mine: PlayedBy | undefined =
+          actor === "Agent" ? { agent: agent ?? "An agent", how } : undefined;
+        const by = same ? link.by : mine;
+        return [id, { ...(by ? { by } : {}), ...(at ? { left: at } : {}) }];
       });
       links.set(item.id, new Map(now));
     }
@@ -263,8 +268,11 @@ function read(p: Project, madeByAgents: () => ReadonlySet<string>): All {
       const view = views.get(id);
       if (!view) continue;
       (counted(item) ? view.work : view.others).push(item.id);
-      const { byAgent, left = 0 } = links.get(item.id)?.get(id) ?? {};
-      if (byAgent) view.byAgent.push(item.id);
+      const { by, left = 0 } = links.get(item.id)?.get(id) ?? {};
+      if (by) {
+        view.byAgent.push(item.id);
+        view.playedBy = new Map([...(view.playedBy ?? []), [item.id, by]]);
+      }
       // Also when it no longer counts, or putting it away would undo its reopening.
       if (view.checked && left > view.checked.revision) view.reopened.push(item.id);
     }

@@ -21,7 +21,8 @@ import {
   Outbox,
   type Target,
 } from "../../packages/core/answers";
-import type { Request } from "../../packages/core/requests";
+import type { Check } from "../../packages/core/checks";
+import { aboutWhole, borrowed } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
 import { Said } from "./Said";
 
@@ -38,6 +39,10 @@ export type AnswersApp = {
 };
 /** Something the bar says besides the answers, until the owner closes it. */
 type Notice = { id: string; about: string; text: string; projectId: string; item: string };
+/** What an answer or a draft is for: a request, or the first requirement of a check with all else in it (B62). */
+export type About = { request: string; with?: readonly string[] };
+export const aboutOf = (check: Check): About =>
+  check.requirements.length ? aboutWhole(check) : { request: check.requests[0]?.id ?? "" };
 export type AnswersApi = {
   list: readonly Entry[];
   /** An answer's line, in the owner's words. */
@@ -50,12 +55,15 @@ export type AnswersApi = {
   of: (request: string) => Entry | undefined;
   /** Whether this window answered a request, so its row may simply go. */
   savedHere: (request: string) => boolean;
-  give: (p: Project, r: Request, action: AnswerInput) => ReturnType<Outbox["post"]>;
+  give: (p: Project, about: About, action: AnswerInput) => ReturnType<Outbox["post"]>;
   undo: (request: string) => void;
   retry: (request: string) => void;
   drop: (request: string) => void;
-  /** What the owner typed for a request, taken over from an ended check on the same work. */
-  draft: (p: Project, r: Request) => Draft;
+  /**
+   * What the owner typed for a question or a check, taken over from an ended check on the same
+   * work, or from how that work was asked before, whole or piece by piece (B62).
+   */
+  draft: (p: Project, check: Check) => Draft;
   /** The same without taking anything over. */
   peek: (request: string) => Draft | undefined;
   keep: (request: string, draft: Draft) => void;
@@ -73,6 +81,8 @@ export function useAnswerDesk() {
 const blank = (d: Draft) =>
   d.choice === undefined &&
   !d.leave?.length &&
+  !d.unmet?.length &&
+  !Object.keys(d.back ?? {}).length &&
   ![d.why, d.dismissal, d.followUps, d.wrong, d.bug].some((text) => text?.trim());
 
 /**
@@ -95,7 +105,9 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         saved: (p) => latest.current.saved(p),
         changed: () => {
           // What is saved is no draft any more, and must not turn up in a later check.
-          for (const e of outbox.list()) if (e.state === "saved") drafts.current.delete(e.request);
+          for (const e of outbox.list())
+            if (e.state === "saved")
+              for (const id of [e.request, ...(e.with ?? [])]) drafts.current.delete(id);
           for (const tell of listeners.current) tell();
           hold(outbox.busy);
         },
@@ -155,18 +167,25 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       hush: (id) => setNotices((all) => all.filter((one) => one.id !== id)),
       of: (request) => outbox.of(request),
       savedHere: (request) => outbox.savedHere(request),
-      give: (p, r, action) => outbox.post(p, { id: crypto.randomUUID(), request: r.id, action }),
+      give: (p, about, action) => outbox.post(p, { id: crypto.randomUUID(), ...about, action }),
       undo: (request) => void outbox.undo(request),
       retry: (request) => outbox.retry(request),
       drop: (request) => outbox.drop(request),
-      draft: (p, r) => {
-        const own = drafts.current.get(r.id);
+      draft: (p, check) => {
+        const { request: id } = aboutOf(check);
+        const own = drafts.current.get(id);
         if (own) return own;
-        const from = carriedFrom(p, r, (id) => drafts.current.has(id));
-        const taken = from ? drafts.current.get(from) : undefined;
-        if (!from || !taken) return {};
-        drafts.current.delete(from);
-        drafts.current.set(r.id, taken);
+        const [r] = check.requests;
+        const from =
+          r && !check.requirements.length
+            ? carriedFrom(p, r, (one) => drafts.current.has(one))
+            : undefined;
+        const taken =
+          (from && drafts.current.get(from)) ??
+          borrowed(p, check, (one) => drafts.current.get(one));
+        if (!taken) return {};
+        if (from) drafts.current.delete(from);
+        drafts.current.set(id, taken);
         return taken;
       },
       peek: (request) => drafts.current.get(request),

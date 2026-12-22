@@ -15,11 +15,17 @@ import {
 import { display } from "../../packages/contracts/preferences";
 import type { WorkInput } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
-import { type AgentReviewRow, agentReviews } from "../../packages/core/checks";
+import {
+  type AgentReviewRow,
+  agentReviews,
+  type Check,
+  picturesIn,
+} from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
 import { pictureCount } from "../../packages/core/images";
 import { quoted, requests } from "../../packages/core/requests";
-import { localDay } from "../../packages/core/work";
+import { readOf, sameRead, shares } from "../../packages/core/wholeCheck";
+import { localDay, workspace } from "../../packages/core/work";
 import { focusPlace, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
@@ -28,6 +34,7 @@ import { AgentReviewPane, DecidePane, EndedPane, VerifyPane } from "./Requests";
 import { Parts } from "./Said";
 import { Config } from "./Settings";
 import { age } from "./time";
+import { WholeCheck } from "./WholeCheck";
 
 /** Agent reviews come last: they wait on nobody, so they have no count and are not in All (B60). */
 export const inboxTabs = [
@@ -124,6 +131,7 @@ const tabOf: Record<Row["kind"], InboxTab> = {
 /** A row that is a request with an ID of its own, answered in its pane (B60). */
 const typed = (row: Row | undefined) =>
   row?.kind === "decide" || row?.kind === "verify" ? row : undefined;
+const checkOf = (row: Row | undefined) => (row?.kind === "verify" ? row.check : undefined);
 /** Keys that scroll the page. */
 const scrollKeys = new Set([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"]);
 /** One column, where the pane is below the list. */
@@ -201,6 +209,8 @@ export function Inbox({
   const answers = useAnswerDesk();
   const [selected, select] = useState<string | undefined>(id);
   const [message, say] = useState("");
+  /** Counts the owner's picks of a row, so that picking the same one again shows it afresh. */
+  const [, setTaken] = useState(0);
   const [denying, setDenying] = useState<string>();
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -218,6 +228,13 @@ export function Inbox({
   const [mine, setMine] = useState(id);
   const turned = useRef(true);
   const settling = useRef<string>(undefined);
+  /**
+   * The check in the pane, as it was when the owner picked its row (B62). Work that is linked,
+   * sent or closed later joins or splits the row, and the pane says so instead of changing. It
+   * is taken afresh only when the owner picks the row again.
+   */
+  const held = useRef<{ id: string; turn: number; check: Check }>(undefined);
+  const renew = useRef(false);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
@@ -252,27 +269,50 @@ export function Inbox({
    * The request the owner had open, once it has left the list without an answer
    * from this window: another request must not take its place under their hands.
    */
+  const kept = held.current?.id === selected ? held.current?.check : undefined;
+  /** Where the owner's pick is in a list: its own row, or the one that asks about its work now. */
+  const placeIn = (list: Row[]) => {
+    const own = list.findIndex((r) => r.id === selected);
+    if (own >= 0 || !kept) return own;
+    return list.findIndex((r) => {
+      const check = checkOf(r);
+      return !!check && shares(check, kept);
+    });
+  };
+  const savedAny = (check: Check | undefined) =>
+    !!check?.requests.some((r) => answers.savedHere(r.id));
   const ended = (() => {
-    if (!selected || rows.some((r) => r.id === selected) || all.some((r) => r.id === selected))
-      return undefined;
+    if (!selected || placeIn(rows) >= 0 || placeIn(all) >= 0) return undefined;
     for (const project of projects) {
       if (!selected.startsWith(`${project.id}:`)) continue;
       const request = requests(project).get(selected.slice(project.id.length + 1));
-      if (!request || answers.savedHere(request.id)) return undefined;
+      if (!request || answers.savedHere(request.id) || savedAny(kept)) return undefined;
       return (request.kind === "review") === (shown === "agents")
         ? { project, request }
         : undefined;
     }
     return undefined;
   })();
-  const at = rows.findIndex((r) => r.id === selected);
+  const at = placeIn(rows);
   if (at >= 0) place.current = at;
   // The selected row, else the one that took its place in the list.
   const current = ended
     ? undefined
     : (rows[at] ?? rows[selected ? Math.min(place.current, rows.length - 1) : 0]);
   const asked = typed(current);
-  const here = current?.id;
+  // What is in the pane goes by the owner's pick, also when its row has another ID by now.
+  const here = at >= 0 ? selected : current?.id;
+  const live = checkOf(asked);
+  if (selected && live && at >= 0) {
+    const had = held.current?.id === selected ? held.current : undefined;
+    // Picking what shows already must not build its pane anew, so the first turn is that of no pick.
+    if (!had) held.current = { id: selected, turn: 0, check: live };
+    else if (renew.current && !sameRead(readOf(had.check), readOf(live)))
+      held.current = { id: selected, turn: had.turn + 1, check: live };
+  } else if (!selected) held.current = undefined;
+  renew.current = false;
+  // When the picked row has gone, the next one comes up with its own check and not with what was held.
+  const pane = here && held.current?.id === here ? held.current : undefined;
   useEffect(() => {
     if (selected && here && here !== selected) select(here);
   }, [selected, here]);
@@ -302,14 +342,16 @@ export function Inbox({
   }, [selected, here]);
   // What comes up because of the owner is theirs. What was up before says whether it was, also
   // while its pane still says that it ended, until the reply to the owner's answer is here.
-  const up = useRef<{ row?: string | undefined; request?: string | undefined }>({});
+  const up = useRef<{ row?: string | undefined; requests?: (string | undefined)[] }>({});
   useEffect(() => {
     const before = up.current;
     const request = current && "request" in current ? current.request?.id : ended?.request.id;
-    up.current = { row: here, request };
+    // With nothing in the pane there is nothing of the owner's to carry over to what an agent sends next.
+    const check = pane?.check ?? live ?? (ended && kept);
+    up.current = { row: here, requests: [request, ...(check?.requests.map((r) => r.id) ?? [])] };
     const settled =
       (!!before.row && settling.current === before.row) ||
-      (!!before.request && answers.savedHere(before.request));
+      !!before.requests?.some((one) => one && answers.savedHere(one));
     if (turned.current || (before.row !== here && settled)) setMine(here);
     // Pushed aside by an agent's write, and back by another: that is not opening it again.
     else if (before.row !== here && mine !== here) setMine(undefined);
@@ -335,6 +377,7 @@ export function Inbox({
       if (id && narrow())
         detail.current?.querySelector("h2")?.setAttribute("data-initial-focus", "");
     } else if (id) {
+      renew.current = true;
       select(id);
       setMine(id);
       setTurn((n) => n + 1);
@@ -344,6 +387,8 @@ export function Inbox({
     if (!turn) return;
     if (narrow()) toPane();
     else focusPlace();
+    // Opened to read again, so what changed has to be in sight, wherever the page was.
+    detail.current?.querySelector(".whole-changed")?.scrollIntoView({ block: "nearest" });
   }, [turn]);
   const projectOf = (row: Row) =>
     row.kind === "approval"
@@ -558,21 +603,29 @@ export function Inbox({
                     aria-current={current?.id === row.id ? "true" : undefined}
                     onClick={() => {
                       flushSync(() => {
+                        // Picked again, it shows what the row asks now.
+                        renew.current = true;
                         select(row.id);
                         setMine(row.id);
+                        setTaken((n) => n + 1);
                       });
                       if (narrow()) toPane();
                     }}
                     onFocus={() => {
-                      select(row.id);
                       // Focus on the row that shows already can be Hub's, or the window's when it
                       // comes back to the front. A click or a key on it says that the owner is there.
-                      if (row.id !== here) setMine(row.id);
+                      if (row === current) {
+                        if (!selected) select(row.id);
+                        return;
+                      }
+                      select(row.id);
+                      setMine(row.id);
                     }}
                     onKeyDown={(event) => {
                       if (event.ctrlKey || event.metaKey || event.altKey) return;
                       const k = event.key;
-                      if (k === "Enter" || k === "a" || k === "d") setMine(row.id);
+                      if (k === "Enter" || k === "a" || k === "d")
+                        setMine(row === current ? here : row.id);
                       if (k === "j" || k === "ArrowDown") move(event.currentTarget, 1);
                       else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
                       else if (k === "a") typed(row) ? reach("answer") : void approve(row);
@@ -614,7 +667,9 @@ export function Inbox({
                                 : row.requester,
                             row.kind === "approval" || row.kind === "drop"
                               ? null
-                              : pictureCount(row.request),
+                              : checkOf(row)
+                                ? picturesIn(checkOf(row)?.requests ?? [])
+                                : pictureCount(row.request),
                           ]}
                         />
                       </small>
@@ -625,6 +680,9 @@ export function Inbox({
                             ? row.note.text.split(/\r?\n/, 1)[0]
                             : row.line}
                       </span>
+                      {row.kind === "verify" && row.part && (
+                        <span className="inbox-part">{row.part}</span>
+                      )}
                     </span>
                     <span className="inbox-age">
                       {under === "waiting" || under === "sending" ? "Saving…" : since(row, now)}
@@ -640,6 +698,7 @@ export function Inbox({
                 key={ended.request.id}
                 project={ended.project}
                 request={ended.request}
+                check={kept}
                 open={() => open(ended.project, ended.request.on)}
               />
             </aside>
@@ -661,11 +720,11 @@ export function Inbox({
             <aside className="inbox-detail" aria-label="Details" ref={detail}>
               <OwnerOpened.Provider value={mine === here}>
                 <RequestPane
-                  key={asked.id}
+                  key={`${here}:${pane?.turn ?? 0}`}
                   row={asked}
-                  when={waited(asked.since)}
+                  check={pane?.check ?? live}
                   now={now}
-                  open={() => openRow(asked)}
+                  open={(item) => open(asked.project, item)}
                 />
               </OwnerOpened.Provider>
             </aside>
@@ -862,18 +921,36 @@ export function Inbox({
   );
 }
 
-/** The pane of a question or a check. */
+const stay = () => {};
+/** The pane of a question or a check, of one piece of work or of whole requirements (B62). */
 function RequestPane({
   row,
-  ...pane
+  check,
+  now,
+  open,
 }: {
   row: OwnerRow;
-  when: string;
+  check: Check | undefined;
   now: number;
-  open: () => void;
+  open: (item: string) => void;
 }) {
-  const { project, item, request } = row;
-  if (!item || !request) return null;
+  const { project } = row;
+  // An answer that is on its way keeps its place here, and the next row comes up once it is saved.
+  if (check?.requirements.length) return <WholeCheck project={project} check={check} done={stay} />;
+  const picked = check?.requests[0] ?? row.request;
+  // The newest copy of what the pane was opened on: it says when it has been settled since.
+  const request = picked && (requests(project).get(picked.id) ?? picked);
+  const item = request && workspace(project).items.get(request.on);
+  if (!item) return null;
   const Pane = row.kind === "decide" ? DecidePane : VerifyPane;
-  return <Pane project={project} request={request} item={item} {...pane} />;
+  return (
+    <Pane
+      project={project}
+      request={request}
+      item={item}
+      when={age(Date.parse(request.at), now)}
+      now={now}
+      open={() => open(item.id)}
+    />
+  );
 }

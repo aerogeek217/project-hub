@@ -3,6 +3,7 @@ import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { indexPortfolio, list } from "../packages/core";
 import { ownerRows } from "../packages/core/attention";
+import { checksOf } from "../packages/core/checks";
 import { fieldsOf } from "../packages/core/control";
 import { landed, moving, needsYou, projectLines } from "../packages/core/now";
 import { finishes, requirements } from "../packages/core/requirements";
@@ -177,11 +178,24 @@ test("10,000 projects with work: Now's lists per tick (B58)", () => {
     const tpl = i % 20 === 0 ? kinds.recent : i % 50 === 1 ? kinds.busy : kinds.quiet;
     return { ...tpl, id: crypto.randomUUID(), title: `Project ${i}` };
   });
+  // A catalog reload gives every project a new object with the same history.
+  const reloaded = rows.map((p) => ({ ...p }));
+  // B62: requirements over every project, before anything below that reads them. Those
+  // without any cost one look at their history. Then the checks waiting for the owner.
+  const t2 = performance.now();
+  const needed = rows.reduce((n, p) => n + requirements(p).size, 0);
+  const requirementsColdMs = performance.now() - t2;
+  const t3 = performance.now();
+  for (const p of reloaded) requirements(p);
+  const requirementsReloadMs = performance.now() - t3;
+  const t4 = performance.now();
+  const checks = rows.reduce((n, p) => n + checksOf(p).length, 0);
+  const checksColdMs = performance.now() - t4;
+  const checksMs = median(() => rows.map(checksOf));
+  console.log({ requirementsColdMs, requirementsReloadMs, checksColdMs, checksMs });
   const t0 = performance.now();
   for (const p of rows) facts(p);
   const factsColdMs = performance.now() - t0;
-  // A catalog reload gives every project a new object with the same history.
-  const reloaded = rows.map((p) => ({ ...p }));
   const t1 = performance.now();
   for (const p of reloaded) facts(p);
   const factsReloadMs = performance.now() - t1;
@@ -196,17 +210,12 @@ test("10,000 projects with work: Now's lists per tick (B58)", () => {
     projectLines(rows, { now: date, rank: () => 0, completed: () => false, needs, moving: moves }),
   );
   console.log({ factsColdMs, factsReloadMs, needsMs, movingMs, landedMs, linesMs });
-  // B62: requirements over every project. Those without any cost one look at their history.
-  const t2 = performance.now();
-  const needed = rows.reduce((n, p) => n + requirements(p).size, 0);
-  const requirementsColdMs = performance.now() - t2;
-  const t3 = performance.now();
-  for (const p of reloaded) requirements(p);
-  const requirementsReloadMs = performance.now() - t3;
   const [open] = facts(kinds.busy).held;
   const finishesMs = median(() => finishes(kinds.busy, open?.id ?? ""), 101);
-  console.log({ requirementsColdMs, requirementsReloadMs, finishesMs });
+  console.log({ finishesMs });
   expect(needed).toBe(200 * 40);
+  // The one review in each busy project. Its requirements wait for other work.
+  expect(checks).toBe(200);
   expect(requirementsReloadMs).toBeLessThan(requirementsColdMs);
   expect(landed(rows, now).total).toBe(1000);
   expect(factsReloadMs).toBeLessThan(factsColdMs);

@@ -2,6 +2,8 @@ import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { bucket, counted, inAgentReview } from "./focus";
 import { itemKeys } from "./keys";
+import { requests } from "./requests";
+import { type RequirementView, requirements } from "./requirements";
 import { agentTasks, ownerOf, perProject } from "./tiers";
 import { blockedBy, type Returned, returned, workspace } from "./work";
 
@@ -54,6 +56,12 @@ export type Facts = {
   landings: { item: Item; close: Closed; at: number }[];
   /** Reviews sent back for corrections that nobody has claimed since (B73). */
   returned: Map<string, Returned>;
+  /** Requirements the owner wants, accepted ones, and how many of those are verified (B62). */
+  wanted: { verified: number; total: number };
+  /** Requirements an agent proposed, or proposed to change, which wait for the owner. */
+  proposals: RequirementView[];
+  /** Verified requirements by when the owner checked them, newest first, with the work that same answer closed. */
+  verified: { view: RequirementView; at: number; closed: string[] }[];
 };
 
 const none: ReadonlySet<string> = new Set();
@@ -133,6 +141,8 @@ export const facts = perProject((p): Facts => {
       landings.push({ item, close, at: Date.parse(close.at) });
   }
   landings.sort((a, b) => b.at - a.at);
+  const views = [...requirements(p).values()];
+  const met = views.filter((view) => view.status === "verified");
   return {
     items,
     keys: itemKeys(p),
@@ -146,8 +156,30 @@ export const facts = perProject((p): Facts => {
     top,
     landings,
     returned: returned(p),
+    wanted: {
+      verified: met.length,
+      total: views.filter((view) => view.record.state === "accepted").length,
+    },
+    proposals: views.filter((view) => view.proposal && view.record.state !== "dropped"),
+    verified: met
+      .flatMap((view) => {
+        const { checked } = view;
+        return checked
+          ? [{ view, at: Date.parse(checked.at), closed: closedBy(p, checked.revision) }]
+          : [];
+      })
+      .sort((a, b) => b.at - a.at),
   };
 });
+
+/** The work a check of a requirement closed in the same write, by the entry that says it is met. */
+function closedBy(p: Project, revision: number) {
+  const w = p.history.find((entry) => entry.revision === revision)?.work;
+  const known = requests(p);
+  return (w?.type === "requirement" && w.check ? w.check.requests : []).flatMap(
+    (id) => known.get(id)?.on ?? [],
+  );
+}
 
 /** Agent tasks under an item at any depth (B59): what its roll-up counts and Show agent work lists. */
 export function tasksOf(p: Project, item: Item) {

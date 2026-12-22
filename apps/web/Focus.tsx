@@ -1,5 +1,14 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
 import {
@@ -217,27 +226,47 @@ export function NextUp({
   );
 }
 
-/** Agent ideas waiting for the owner to accept or dismiss (ADR 0027), split out of Ideas (B58). */
+/**
+ * What agents bring the owner to accept or not: requirements they propose (B62),
+ * then their ideas (ADR 0027), split out of Ideas (B58).
+ */
 export function Triage({
   data,
   keys,
   work,
+  heading,
+  proposals,
+  proposed = 0,
+  serves,
 }: {
   data: FocusData;
   keys: Map<string, string>;
   work?: Act;
+  /** Takes focus when the last proposal goes. */
+  heading?: RefObject<HTMLHeadingElement | null>;
+  /** The requirements agents propose, and how many. */
+  proposals?: ReactNode;
+  proposed?: number;
+  /** The keys of the requirements an idea would serve once it is accepted. */
+  serves?: (item: Item) => string;
 }) {
   const open = data.suggestions;
+  const waiting = open.length + proposed;
   return (
-    <section aria-labelledby="project-triage">
-      <h2 id="project-triage">
+    <section
+      className="project-triage"
+      aria-labelledby="project-triage"
+      data-wide={proposed > 0 || undefined}
+    >
+      <h2 id="project-triage" tabIndex={-1} ref={heading}>
         Triage
-        {open.length > 0 && (
+        {waiting > 0 && (
           <span className="review-count" data-tone="wait">
-            {open.length} to review
+            {waiting} to review
           </span>
         )}
       </h2>
+      {proposals}
       {open.length ? (
         <ul className="suggestions" aria-label="Suggested by agents">
           {open.map((item) => (
@@ -248,6 +277,7 @@ export function Triage({
                 <small>
                   <span className="key">{keys.get(item.id)}</span> · from{" "}
                   {item.creator?.name ?? "an agent"}
+                  {serves?.(item) && ` · for ${serves(item)}`}
                 </small>
               </span>
               {work && (
@@ -276,7 +306,7 @@ export function Triage({
           ))}
         </ul>
       ) : (
-        <p className="quiet">No agent ideas to review.</p>
+        !proposed && <p className="quiet">No agent ideas to review.</p>
       )}
       {data.dismissed > 0 && (
         <p className="quiet dismissed-note">{data.dismissed} dismissed · find them in All work</p>

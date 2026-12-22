@@ -58,6 +58,7 @@ import "./project.css";
 import "./pictures.css";
 import "./pulls.css";
 import "./docs.css";
+import "./requirements.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -65,7 +66,7 @@ import type { Project } from "../../packages/contracts";
 import { type Facets, indexPortfolio } from "../../packages/core";
 import { freshest } from "../../packages/core/answers";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
-import { requestRowId } from "../../packages/core/checks";
+import { rowOf } from "../../packages/core/checks";
 import type { NeedRow } from "../../packages/core/now";
 import { requests } from "../../packages/core/requests";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
@@ -303,6 +304,11 @@ function App() {
     (p: Project, note: string) => nav.go({ kind: "project", id: p.id, view: "docs", note }),
     [nav.go],
   );
+  // A requirement opens in its panel on the project's page (B62).
+  const openRequirement = useCallback(
+    (p: Project, requirement: string) => nav.go({ kind: "project", id: p.id, requirement }),
+    [nav.go],
+  );
   // What a check's pull requests still need is set up in the project's Details (B67).
   const openGitHub = useCallback<OpenGitHub>(
     (id, github) => nav.go({ kind: "project", id, view: "details", github }),
@@ -318,8 +324,9 @@ function App() {
       if (!p) return;
       if ("doc" in target) openNote(p, target.doc);
       else if ("item" in target) openItem(p, target.item);
+      else if ("requirement" in target) openRequirement(p, target.requirement);
       else {
-        const id = requestRowId(p, target.request);
+        const id = rowOf(p, target.request);
         // An agent's review has a tab of its own, since it is not in All.
         const tab = requests(p).get(target.request)?.kind === "review" ? "agents" : "all";
         if (page.kind === "inbox") nav.replace({ kind: "inbox", tab, id, again: Date.now() });
@@ -339,7 +346,7 @@ function App() {
     if (row.kind === "session") nav.go({ kind: "agents", view: "sessions" });
     else if (row.kind === "triage") {
       const p = projects?.find((item) => item.id === row.projectId);
-      if (p) open(p);
+      if (p) row.requirement ? openRequirement(p, row.requirement) : open(p);
     } else nav.go({ kind: "inbox", tab: "all", id: row.id });
   }
   // Ctrl+K opens the palette, / focuses the portfolio filter or else opens the palette, and
@@ -724,6 +731,7 @@ function App() {
             openNeed={openNeed}
             openProject={openProject}
             openItem={openItem}
+            openRequirement={openRequirement}
             openControl={() => nav.go({ kind: "agents", view: "control" })}
             newProject={() => setEditing("new")}
             allWork={() => nav.go({ kind: "issues" })}
@@ -775,6 +783,7 @@ function App() {
           searchDocs={findDocs}
           openDoc={openDoc}
           openNote={openNote}
+          openRequirement={openRequirement}
         />
       )}
       {preferences && projects && (

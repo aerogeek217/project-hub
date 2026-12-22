@@ -1,11 +1,13 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
-import { checkText, requestRowId, sentBy } from "./checks";
+import { type Check, checksOf, checkText, requestRowId, sentBy } from "./checks";
 import { holdWords, waiting } from "./focus";
 import { itemKeys } from "./keys";
-import { type Request, requests } from "./requests";
+import { listed, type Request, requests } from "./requests";
+import { requirementKey } from "./requirements";
 import { isTop } from "./rollup";
 import { agentTasks } from "./tiers";
+import { partsOf } from "./wholeCheck";
 import { revisit, workspace } from "./work";
 
 /** What the owner inbox lists besides held agent requests (ADR 0032). */
@@ -14,12 +16,16 @@ export type OwnerRow = {
   /** A request's row is the request's own; every other row is its item's or project's. */
   id: string;
   project: Project;
-  /** The question, else the item's title or the project's. */
+  /** The question, else the title of the requirement a check is about, of the item or of the project. */
   title: string;
   item?: Item;
   key?: string;
-  /** The open request a Decide or Verify row stands for (B60). */
+  /** The open request a Decide or Verify row stands for (B60): the oldest, when a check covers several. */
   request?: Request;
+  /** The whole of what a Verify row asks: every piece it covers, with the requirements they finish (B62). */
+  check?: Check;
+  /** The requirement a piece counts toward while others are still to come (B62). */
+  part?: string;
   /** Who asked: the worker who sent a review or handed work over. */
   requester: string | null;
   since: string | null;
@@ -49,7 +55,8 @@ const aside: ReadonlySet<string> = new Set([
 /**
  * What waits on the owner, oldest first within each kind. Every open question
  * comes first, those that stop work before the rest, whatever became of the
- * item it is on: nothing else can settle it (B60). Then the open Verifies, then
+ * item it is on: nothing else can settle it (B60). Then the open Verifies, with
+ * one row for all the pieces that finish a requirement, named for it (B62). Then
  * reviews with no request, as from before B60, open work handed to a person, and
  * projects whose revisit is due or overdue.
  *
@@ -115,21 +122,42 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
           line: `${blocks ? "Blocks" : "About"} ${item.title}`,
           blocks,
         });
-      } else if (request.kind === "verify" && item.stage !== "Done") {
-        checked.add(item.id);
-        // Held, and said so elsewhere: by its question's row above, or on the project page.
-        if (item.hold && (item.heldFor ? asked.has(item.heldFor) : isTop(item, items, agent)))
-          continue;
-        verifies.push({
-          ...base,
-          kind: "verify",
-          title: item.title,
-          requester: sentBy(p, request),
-          line: item.hold
-            ? `${holdWords}: ${firstLine(item.hold)}`
-            : firstLine(checkText(p, request).changed) || `Check ${item.title}`,
-        });
       }
+    }
+    for (const check of checksOf(p)) {
+      const pieces = check.requests.flatMap((request) => items.get(request.on) ?? []);
+      const [request] = check.requests;
+      const [item] = pieces;
+      const [first, ...more] = check.requirements;
+      if (!request || !item || item.stage === "Done") continue;
+      for (const piece of pieces) checked.add(piece.id);
+      // Held, and said so elsewhere: by its question's row above, or on the project page.
+      if (item.hold && (item.heldFor ? asked.has(item.heldFor) : isTop(item, items, agent)))
+        continue;
+      const [part] = first ? [] : partsOf(p, check);
+      const keyed = check.requirements.filter((view) => p.key || view.record.ref);
+      verifies.push({
+        id: requestRowId(p, request.id),
+        project: p,
+        item,
+        request,
+        check,
+        since: request.at,
+        kind: "verify",
+        ...(first
+          ? {
+              title: `${first.record.title}${more.length ? ` and ${more.length} more` : ""}`,
+              ...(keyed.length ? { key: listed(keyed.map((v) => requirementKey(p, v))) } : {}),
+            }
+          : { title: item.title, key: keys.get(item.id) }),
+        requester: listed([...new Set(check.requests.flatMap((r) => sentBy(p, r) ?? []))]) || null,
+        ...(part ? { part: part.text } : {}),
+        line: item.hold
+          ? `${holdWords}: ${firstLine(item.hold)}`
+          : pieces.length > 1
+            ? `${pieces.length} pieces: ${pieces.map((piece) => piece.title).join(", ")}`
+            : firstLine(checkText(p, request).changed) || `Check ${item.title}`,
+      });
     }
     for (const item of items.values()) {
       // Held work waits on nobody until the hold is lifted (B70). Its Verify is above.

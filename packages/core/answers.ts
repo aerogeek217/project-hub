@@ -1,10 +1,14 @@
 import type { Project, WorkResult } from "../contracts";
 import { type WorkInput, workCommand } from "../contracts/work";
-import { sentBy } from "./checks";
+import { nameOf, needName, wentWords } from "./checks";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
-import { openOn, optionTitle, quoted, type Request, requests, uncheckedWords } from "./requests";
+import { listed, optionTitle, quoted, type Request, requests } from "./requests";
+import { requirements } from "./requirements";
+import { changesSince } from "./wholeCheck";
 import { workspace } from "./work";
+
+export { wentWords } from "./checks";
 
 /**
  * The owner's answers on their way to the catalog (ADR 0044, B60). An answer
@@ -35,6 +39,13 @@ export type Draft = {
   bug?: string;
   /** Open bugs the owner unticked, which a Pass leaves open. */
   leave?: string[];
+  /**
+   * What the owner ticked as not met in a check of whole requirements (B62): a criterion as
+   * `<requirement>:<number>`, or the requirement's ID for one that has none.
+   */
+  unmet?: string[];
+  /** The pieces they chose to send back, or to accept, by request, in place of what Hub ticked. */
+  back?: Record<string, boolean>;
 };
 
 /** Everything the inert-text rule of a request refuses, except a line break and a tab. */
@@ -65,8 +76,8 @@ export function followUpLines(text: string) {
     .filter(Boolean);
 }
 
-/** The writes an answer can be: a question's answer or dismissal, a Pass or a Fail. */
-export type AnswerInput = Extract<WorkInput, { type: "answer" | "close" | "return" }>;
+/** The writes an answer can be: a question's answer or dismissal, a Pass or a Fail, of a piece or of whole requirements. */
+export type AnswerInput = Extract<WorkInput, { type: "answer" | "close" | "return" | "verify" }>;
 const noted = (note: string | undefined) => {
   const text = cleaned(note ?? "");
   return text ? { note: text } : {};
@@ -114,6 +125,8 @@ export function failAction(
 export type Given = "answered" | "dismissed" | "passed" | "failed";
 function givenBy(action: AnswerInput): Given {
   if (action.type === "answer") return action.outcome === "dismissed" ? "dismissed" : "answered";
+  if (action.type === "verify")
+    return action.requirements.every((one) => one.met) ? "passed" : "failed";
   return action.type === "close" ? "passed" : "failed";
 }
 /** Why an answer was not saved. `ended` is a request someone else settled or ended first. */
@@ -125,9 +138,14 @@ export type Entry = {
   /** The write's ID, the same however often it is sent. */
   readonly id: string;
   readonly projectId: string;
+  /** What it answers: a request, or the first requirement of a check of whole ones (B62). */
   readonly request: string;
-  /** The item the request is on. */
+  /** Everything else that one answer is about: the requests it settles, and the other requirements. */
+  readonly with?: readonly string[];
+  /** The item the request is on. The requirement, for a check of whole ones. */
   readonly on: string;
+  /** The project's revision when it was given. */
+  readonly since: number;
   readonly given: Given;
   readonly action: AnswerInput;
   readonly state: "waiting" | "sending" | "saved" | "refused";
@@ -138,12 +156,44 @@ export type Entry = {
   readonly edited?: true;
 };
 
+/** Whether an answer is about a request, or about a requirement by its ID. */
+const about = (e: Entry, id: string) => e.request === id || !!e.with?.includes(id);
+/** The requests it settles. */
+const settles = (e: Entry) => (e.action.type === "verify" ? e.action.requests : [e.request]);
+
+/**
+ * The same for a check of whole requirements, whose entry in the history names what it
+ * settled. A bug or a follow-up of its own tells it from another window's; without either
+ * both said the same.
+ */
+function wholeStanding(p: Project, e: Entry, a: Extract<AnswerInput, { type: "verify" }>) {
+  const { items } = workspace(p);
+  const known = requests(p);
+  const asked = a.requests.map((id) => known.get(id));
+  const made = [...(a.bug ? [a.bug.id] : []), ...(a.followUps ?? []).map((f) => f.id)];
+  const said = a.requirements.find((one) => !one.met) ?? a.requirements[0];
+  const recorded = p.history.some(
+    ({ revision, actor, work: w }) =>
+      revision > e.since &&
+      actor === "Owner" &&
+      w?.type === "requirement" &&
+      w.requirement.id === said?.id &&
+      w.act === (said.met ? "verify" : "fail") &&
+      !!w.check?.requests.every((id) => a.requests.includes(id)),
+  );
+  const others = asked.some((r) => r?.resolution?.followUps?.length);
+  if (made.length ? made.every((id) => items.has(id)) : recorded && !others) return "mine";
+  if (asked.some((r) => !r) || !said || !requirements(p).has(said.id)) return "gone";
+  return recorded || asked.some((r) => r?.resolution) ? "ended" : "open";
+}
+
 /**
  * Where the request an answer is for stands: open, settled by this very answer,
  * ended some other way, or gone. An answer that writes a document or a bug
  * names it by an ID of its own, so another window's answer never passes for it.
  */
 function standing(p: Project | undefined, e: Entry): "open" | "mine" | "ended" | "gone" {
+  if (p && e.action.type === "verify") return wholeStanding(p, e, e.action);
   const r = p && requests(p).get(e.request);
   if (!r) return "gone";
   const s = r.resolution;
@@ -164,7 +214,7 @@ function standing(p: Project | undefined, e: Entry): "open" | "mine" | "ended" |
  * of it refused, though what the owner asked for is so. Any other answer as it is.
  */
 function lighter(e: Entry, p: Project): Entry {
-  if (e.action.type !== "close" || !e.action.closes) return e;
+  if ((e.action.type !== "close" && e.action.type !== "verify") || !e.action.closes) return e;
   const { closes, ...pass } = e.action;
   const { items } = workspace(p);
   const done = closes.filter((bug) => items.get(bug)?.stage === "Done");
@@ -201,7 +251,9 @@ export class Outbox {
   private entries: readonly Entry[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private tail: Promise<void> = Promise.resolve();
+  /** The requests this window answered, and the writes that did it. */
   private done = new Set<string>();
+  private written = new Set<string>();
   private held = false;
   /** What the owner asked for last, which is what happens once all is saved. */
   private how: "close" | "reload" = "close";
@@ -211,9 +263,9 @@ export class Outbox {
   list() {
     return this.entries;
   }
-  /** The answer to a request, if there is one. */
+  /** The answer to a request, or to a requirement by its ID, if there is one. */
   of(request: string) {
-    return this.entries.find((e) => e.request === request);
+    return this.entries.find((e) => about(e, request));
   }
   /** Whether this window answered a request and saw it saved. */
   savedHere(request: string) {
@@ -226,15 +278,22 @@ export class Outbox {
 
   /**
    * Hold an answer until the owner can no longer undo it. `id` names the write.
-   * `busy` means this request has an answer on its way already. The whole
-   * command is checked here, so an answer that waits can't fail on its shape.
+   * `busy` means this request has an answer on its way already, or any of what a
+   * check of several is about. The whole command is checked here, so an answer
+   * that waits can't fail on its shape.
    */
   post(
     p: Project,
-    { id, request, action }: { id: string; request: string; action: AnswerInput },
+    {
+      id,
+      request,
+      with: others = [],
+      action,
+    }: { id: string; request: string; with?: readonly string[]; action: AnswerInput },
   ): "posted" | "busy" | "invalid" {
-    const had = this.of(request);
-    if (had?.state === "waiting" || had?.state === "sending") return "busy";
+    const all = [request, ...others];
+    const had = this.entries.filter((e) => all.some((one) => about(e, one)));
+    if (had.some((e) => e.state === "waiting" || e.state === "sending")) return "busy";
     const command = workCommand.safeParse({
       requestId: id,
       projectId: p.id,
@@ -245,12 +304,14 @@ export class Outbox {
     for (const e of this.entries) if (e.state === "waiting") this.dispatch(e.id);
     this.entries = [
       // A saved line has been read, or has had its time. A refused answer stays until it is settled.
-      ...this.entries.filter((e) => e.state !== "saved" && e.request !== request),
+      ...this.entries.filter((e) => e.state !== "saved" && !had.some(({ id }) => id === e.id)),
       {
         id,
         projectId: p.id,
         request,
-        on: action.id,
+        ...(others.length ? { with: others } : {}),
+        on: action.type === "verify" ? request : action.id,
+        since: p.revision,
         given: givenBy(action),
         action: command.data.action as AnswerInput,
         state: "waiting",
@@ -293,7 +354,7 @@ export class Outbox {
     const pending = this.entries.filter((e) => e.state === "waiting" || e.state === "sending");
     for (const e of pending) if (e.state === "waiting") this.dispatch(e.id);
     await this.tail;
-    return pending.every((e) => this.done.has(e.request));
+    return pending.every((e) => this.written.has(e.id));
   }
   /**
    * The window is about to close or reload. True holds it: what waits is sent
@@ -319,7 +380,10 @@ export class Outbox {
   private set(id: string, state: Entry["state"], refusal?: Refusal) {
     this.entries = this.entries.map((e) => {
       if (e.id !== id) return e;
-      if (state === "saved") this.done.add(e.request);
+      if (state === "saved") {
+        this.written.add(e.id);
+        for (const request of settles(e)) this.done.add(request);
+      }
       const { refusal: _before, ...rest } = e;
       return { ...rest, state, ...(refusal ? { refusal } : {}) };
     });
@@ -380,14 +444,14 @@ export class Outbox {
   }
 }
 
-/** Where an answer's line leads: a decision in Docs, an item, or a request to answer. */
-export type Target = { label: string } & ({ doc: string } | { item: string } | { request: string });
+/** Where an answer's line leads: a decision in Docs, an item, a request to answer, or a requirement (B62). */
+export type Target = { label: string } & (
+  | { doc: string }
+  | { item: string }
+  | { request: string }
+  | { requirement: string }
+);
 export type Words = { text: string; open?: Target; retry: boolean };
-/** An item inside a sentence: its key, or its title in quotation marks. */
-function nameOf(p: Project, id: string) {
-  const item = workspace(p).items.get(id);
-  return itemKeys(p).get(id) ?? (item ? quoted(item.title, 60) : "This item");
-}
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -397,7 +461,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function answerWords(e: Entry, p: Project | undefined): Words {
   const items = p ? workspace(p).items : undefined;
   const keys = p ? itemKeys(p) : undefined;
-  const key = p ? nameOf(p, e.on) : "This item";
+  const key = p ? answered(p, e) : "This item";
   const r = p && requests(p).get(e.request);
   const a = e.action;
   if (e.state === "sending") return { text: "Saving your answer…", retry: false };
@@ -424,6 +488,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
         retry: false,
       };
     }
+    if (a.type === "verify") return wholeWords(a, e, p);
     if (a.type === "return") {
       const to = items?.get(e.on)?.worker?.name;
       const bug = a.bug && keys?.get(a.bug.id);
@@ -433,23 +498,115 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
         retry: false,
       };
     }
-    const [ups, bugs, already] = [followUpsOf(a), a.closes?.length ?? 0, e.already?.length ?? 0];
-    const others = bugs ? `${already}` : count(already, "bug", "bugs");
-    return {
-      text: [
-        `${key} passed and closed.`,
-        ...(ups ? [`${count(ups, "follow-up", "follow-ups")} added.`] : []),
-        ...(bugs ? [`${count(bugs, "bug", "bugs")} closed.`] : []),
-        ...(already ? [`${others} ${already === 1 ? "was" : "were"} already closed.`] : []),
-      ].join(" "),
-      retry: false,
-    };
+    return { text: [`${key} passed and closed.`, ...besides(e)].join(" "), retry: false };
   }
   const { text, ...rest } = refusedWords(e, p, r, key);
   // The pane shows another answer now, so this one is not offered again.
   return e.edited && rest.retry
     ? { ...rest, text: `${text} You've changed it since, so answer again.`, retry: false }
     : { text, ...rest };
+}
+/** What a Pass did besides: follow-ups it added, and bugs it closed or found closed. */
+function besides(e: Entry): string[] {
+  const { action: a, already: done } = e;
+  const closes = a.type === "close" || a.type === "verify" ? a.closes : undefined;
+  const [ups, bugs, already] = [followUpsOf(a), closes?.length ?? 0, done?.length ?? 0];
+  const others = bugs ? `${already}` : count(already, "bug", "bugs");
+  return [
+    ...(ups ? [`${count(ups, "follow-up", "follow-ups")} added.`] : []),
+    ...(bugs ? [`${count(bugs, "bug", "bugs")} closed.`] : []),
+    ...(already ? [`${others} ${already === 1 ? "was" : "were"} already closed.`] : []),
+  ];
+}
+type Whole = Extract<AnswerInput, { type: "verify" }>;
+/** The requirements an answer says are met, or aren't, in a sentence. */
+function needsOf(p: Project, a: Whole, met: boolean) {
+  const known = requirements(p);
+  return a.requirements
+    .filter((one) => one.met === met)
+    .map(({ id }) => {
+      const view = known.get(id);
+      return view ? needName(p, view) : "This requirement";
+    });
+}
+/** What an answer is about: its item, or its requirements, of those only the ones that failed when any did. */
+const answered = (p: Project, e: Entry) =>
+  e.action.type === "verify" ? listed(needsOf(p, e.action, e.given === "passed")) : nameOf(p, e.on);
+const are = (names: string[], one: string, many: string) =>
+  `${listed(names)} ${names.length === 1 ? one : many}`;
+/** What a check of whole requirements did, once it is saved (B62). */
+function wholeWords(a: Whole, e: Entry, p: Project | undefined): Words {
+  if (!p) return { text: "Your answer is saved.", retry: false };
+  const known = requests(p);
+  const { items } = workspace(p);
+  const goes = new Set(a.back ?? []);
+  const work = (back: boolean) =>
+    a.requests.filter((id) => goes.has(id) === back).flatMap((id) => known.get(id)?.on ?? []);
+  const closed = work(false).map((id) => nameOf(p, id));
+  const shut = closed.length ? [`${are(closed, "is", "are")} closed.`] : [];
+  if (e.given === "passed")
+    return {
+      text: [`${are(needsOf(p, a, true), "is", "are")} verified.`, ...shut, ...besides(e)].join(
+        " ",
+      ),
+      retry: false,
+    };
+  const back = work(true);
+  const to = back.length === 1 ? items.get(back[0] ?? "")?.worker?.name : undefined;
+  const bug = a.bug && nameOf(p, a.bug.id);
+  const returned = are(
+    back.map((id) => nameOf(p, id)),
+    `is back ${to ? `with ${to}` : "in Doing"}`,
+    "are back in Doing",
+  );
+  // One that is met but shares a piece that goes back is asked again with that.
+  const met = needsOf(p, a, true);
+  const verified = a.requirements.filter(
+    (one) => one.met && requirements(p).get(one.id)?.status === "verified",
+  ).length;
+  return {
+    text: [
+      `${are(needsOf(p, a, false), "isn't", "aren't")} met.`,
+      ...(back.length
+        ? [`${returned}${bug ? `, with bug ${bug}` : ""}.`]
+        : bug
+          ? [`${bug} is filed for it.`]
+          : []),
+      ...shut,
+      ...(met.length && verified === met.length ? [`${are(met, "is", "are")} verified.`] : []),
+      ...besides(e),
+    ].join(" "),
+    ...(a.bug ? { open: { item: a.bug.id, label: "Open the bug" } } : {}),
+    retry: false,
+  };
+}
+/**
+ * Why a check of whole requirements was not saved: what moved since the owner read
+ * it, in the words its page uses as well. What they typed waits there (B62).
+ */
+function wholeRefused(a: Whole, e: Entry, p: Project): Words | undefined {
+  const reason = e.refusal?.reason;
+  if (reason === "storage" || reason === "conflict" || reason === "limited") return undefined;
+  const moved = changesSince(p, a).filter(
+    (one) => one.stops === "any" || (one.stops === "pass" && e.given === "passed"),
+  );
+  if (!moved.length) return undefined;
+  const known = requests(p);
+  const next = a.requests.find((id) => {
+    const r = known.get(id);
+    return r && !r.resolution;
+  });
+  const [first] = a.requirements;
+  const wrote = e.given === "failed" || followUpsOf(a) > 0;
+  return {
+    text: `${moved.map((one) => one.text).join(" ")} Your answer wasn't saved.${wrote ? " What you wrote is kept." : ""}`,
+    ...(next
+      ? { open: { request: next, label: "Read it again" } }
+      : first
+        ? { open: { requirement: first.id, label: "Open" } }
+        : {}),
+    retry: false,
+  };
 }
 /** Why an answer was not saved, and what can be done about it. */
 function refusedWords(
@@ -460,11 +617,19 @@ function refusedWords(
 ): Words {
   const reason = e.refusal?.reason;
   const why = e.refusal?.why;
-  const open = { request: e.request, label: "Open" };
+  const moved = p && e.action.type === "verify" ? wholeRefused(e.action, e, p) : undefined;
+  if (moved) return moved;
+  const [piece] = settles(e);
+  const open = {
+    label: "Open",
+    ...(piece ? { request: piece } : { requirement: e.request }),
+  };
   const again = { open, retry: true };
   // A Pass that this work, or a bug to close with it, no longer allows won't work next time either.
   const anew = { open, retry: false };
-  const stuck = e.action.type === "close" && (reason === "invalid" || reason === "blocked");
+  const stuck =
+    (e.action.type === "close" || e.action.type === "verify") &&
+    (reason === "invalid" || reason === "blocked");
   if (reason === "ended" && p && r) return endedWords(e, p, r);
   if (reason === "ended" || reason === "gone")
     return {
@@ -486,7 +651,7 @@ function refusedWords(
         retry: true,
       };
     const { action: a } = e;
-    const bugs = a.type === "close" ? (a.closes ?? []) : [];
+    const bugs = a.type === "close" || a.type === "verify" ? (a.closes ?? []) : [];
     if (p && bugs.some((id) => workspace(p).items.get(id)?.hold))
       return {
         text: "A bug to close with it is on hold. Nothing was saved. Open it and answer again.",
@@ -529,44 +694,9 @@ export function answerAbout(e: Entry, p: Project | undefined): { key?: string; s
     passed: ups ? `Pass with ${count(ups, "follow-up", "follow-ups")}` : "Pass",
     failed: "Fail",
   }[e.given];
-  return { ...(p ? { key: nameOf(p, e.on) } : {}), said };
+  return { ...(p ? { key: answered(p, e) } : {}), said };
 }
 
-/**
- * What became of a request the owner was on or had answered: who ended it and
- * how. `next` is a newer check of the same work, which is what to answer now.
- */
-export function wentWords(p: Project, r: Request, first = false): { text: string; next?: string } {
-  const item = workspace(p).items.get(r.on);
-  const key = nameOf(p, r.on);
-  const s = r.resolution;
-  if (!s)
-    return {
-      text: item?.heldFor
-        ? `${key} waits for your decision first. This check comes back after it.`
-        : `${key} is on hold. This check comes back when the hold is lifted.`,
-    };
-  const by = s.by.agent ?? "You";
-  // Sent again, by a new review or after taking the work back, there is a new check to answer.
-  const newer = openOn(p, r.on).find((one) => one.kind === "verify" && one.id !== r.id);
-  const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
-  // An agent's close is never told as a check, whichever request it settled.
-  if (s.unchecked) return { text: `${uncheckedWords(by)}.`, ...to };
-  if (r.kind === "decide") return { text: "This question was already settled." };
-  if (s.outcome === "changes") return { text: `${by} sent ${key} back.`, ...to };
-  if (s.outcome === "approved") return { text: `${by} approved ${key}.`, ...to };
-  if (newer)
-    return { text: `${sentBy(p, newer) ?? "The agent"} sent ${key} for review again.`, ...to };
-  if (s.outcome !== "ended") return { text: `${key} was already checked.` };
-  const soon = first ? " first" : "";
-  const text = {
-    superseded: `${by} sent ${key} for review again.`,
-    closed: `${by} closed ${key}${soon}.`,
-    returned: `${by} sent ${key} back${soon}.`,
-    moved: `${by} took ${key} out of review${soon}.`,
-  }[s.why ?? "moved"];
-  return { text };
-}
 /** Why an answer had nothing left to answer, and where to go from there. */
 function endedWords(e: Entry, p: Project, r: Request): Words {
   const { text, next } = wentWords(p, r, true);
@@ -578,7 +708,8 @@ function endedWords(e: Entry, p: Project, r: Request): Words {
     retry: false,
   };
 }
-const followUpsOf = (a: AnswerInput) => (a.type === "close" ? (a.followUps?.length ?? 0) : 0);
+const followUpsOf = (a: AnswerInput) =>
+  a.type === "close" || a.type === "verify" ? (a.followUps?.length ?? 0) : 0;
 
 /**
  * The earlier check on the same work whose unsent text belongs in this one:

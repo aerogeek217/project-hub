@@ -370,6 +370,11 @@ export function DocsPage({
       initial="Knowledge"
       selected={note}
       update={update}
+      requirement={(note, made) => {
+        const at = { kind: "project" as const, id: project.id };
+        const next = made ? { requirement: made } : { write: { note } };
+        nav.go({ ...at, ...next }, null, { ...at, view: "docs", note });
+      }}
     />
   );
   const bridge = docsBridge();

@@ -10,6 +10,7 @@ import {
   concernText,
   deliveredNow,
   drawsNothing,
+  openOn,
   optionTitle,
   quoted,
   type Request,
@@ -17,7 +18,12 @@ import {
   requests,
   uncheckedWords,
 } from "./requests";
-import { type RequirementView, requirements, requirementWords } from "./requirements";
+import {
+  type RequirementView,
+  requirementKey,
+  requirements,
+  requirementWords,
+} from "./requirements";
 import { agentTasks, perProject } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
@@ -30,6 +36,22 @@ import { blockedBy, workspace } from "./work";
 /** A request's row ID on Now and on the Requests page. */
 export const requestRowId = (p: Project, id: string) => `${p.id}:${id}`;
 
+/** How many pictures came with several requests together, such as "2 pictures". */
+export function picturesIn(list: readonly Request[]) {
+  const images = list.flatMap((r) => r.raise.images ?? []);
+  return images.length === 1
+    ? "1 picture"
+    : images.length
+      ? `${images.length} pictures`
+      : undefined;
+}
+/** The row that asks a request: the check it is gathered in has one row for them all (B62). */
+export const rowOf = (p: Project, id: string) =>
+  requestRowId(
+    p,
+    checksOf(p).find((one) => one.requests.some((r) => r.id === id))?.requests[0]?.id ?? id,
+  );
+
 /**
  * The round of work a check belongs to: the revision that raised it, once it has
  * ended or when it has pictures, since the work goes on and another agent may
@@ -37,7 +59,7 @@ export const requestRowId = (p: Project, id: string) => `${p.id}:${id}`;
  */
 const roundOf = (r: Request) => (r.resolution || r.raise.images ? r.revision : undefined);
 /** The review that delivered the work a check is about. */
-const deliveryOf = (p: Project, r: Request) =>
+export const deliveryOf = (p: Project, r: Request) =>
   r.via === "review" ? r : deliveredNow(p, r.on, roundOf(r));
 /**
  * Who sent the work a check is about. An approval, or another agent's ask, opens
@@ -196,9 +218,8 @@ export type Check = {
  * show on their own, and so does every piece of one that isn't ready: an agent's
  * late link can hold the whole back, but never a piece's own check. So does every
  * piece of new work on one the owner has verified, which they don't check again.
- * Worked out once per project, so read it and don't change it.
  */
-export const checksOf = perProject((p): readonly Check[] => {
+const gathered = perProject((p): { checks: readonly Check[]; over: ReadonlySet<string> } => {
   const { items } = workspace(p);
   const open = [...requests(p).values()].filter((r) => r.kind === "verify" && !r.resolution);
   const byItem = new Map(open.map((r) => [r.on, r]));
@@ -225,6 +246,7 @@ export const checksOf = perProject((p): readonly Check[] => {
   // Those the owner linked come first, so an agent's links can't crowd one out.
   const linked = ({ requests: pieces, requirements: [view] }: Group) =>
     [...pieces].some((r) => view?.byAgent.includes(r.on)) ? 1 : 0;
+  const over = new Set<string>();
   for (const one of ready.sort((a, b) => linked(a) - linked(b))) {
     const parts = new Set([one, ...[...one.requests].flatMap((r) => groups.get(r) ?? [])]);
     const whole: Group = {
@@ -236,8 +258,10 @@ export const checksOf = perProject((p): readonly Check[] => {
       whole.requests.size > requirementLimits.pieces ||
       whole.requirements.length > requirementLimits.together ||
       whole.bugs.size > requestLimits.closes
-    )
+    ) {
+      for (const view of one.requirements) over.add(view.record.id);
       continue;
+    }
     for (const r of whole.requests) groups.set(r, whole);
   }
   // Each check where its oldest Verify is, with everything in it oldest first.
@@ -253,8 +277,12 @@ export const checksOf = perProject((p): readonly Check[] => {
         closes: group.bugs.size ? [...items.keys()].filter((id) => group.bugs.has(id)) : [],
       });
   }
-  return [...checks.values()];
+  return { checks: [...checks.values()], over };
 });
+/** The owner's open checks. Worked out once per project, so read them and don't change them. */
+export const checksOf = (p: Project): readonly Check[] => gathered(p).checks;
+/** Requirements that are ready but would make a check too large for a single answer, by ID (B62). */
+export const tooLarge = (p: Project): ReadonlySet<string> => gathered(p).over;
 
 /**
  * What shows of an agent's text before Show all, or undefined when all of it
@@ -376,6 +404,50 @@ export function settledWords(r: Request): string {
   }
 }
 
+/** An item inside a sentence: its key, or its title in quotation marks. */
+export function nameOf(p: Project, id: string) {
+  const item = workspace(p).items.get(id);
+  return itemKeys(p).get(id) ?? (item ? quoted(item.title, 60) : "This item");
+}
+/** A requirement inside a sentence: its key, or its title in quotation marks (B62). */
+export const needName = (p: Project, view: RequirementView) =>
+  p.key || view.record.ref ? requirementKey(p, view) : quoted(view.record.title, 60);
+
+/**
+ * What became of a request the owner was on or had answered: who ended it and
+ * how. `next` is a newer check of the same work, which is what to answer now.
+ */
+export function wentWords(p: Project, r: Request, first = false): { text: string; next?: string } {
+  const item = workspace(p).items.get(r.on);
+  const key = nameOf(p, r.on);
+  const s = r.resolution;
+  if (!s)
+    return {
+      text: item?.heldFor
+        ? `${key} waits for your decision first. This check comes back after it.`
+        : `${key} is on hold. This check comes back when the hold is lifted.`,
+    };
+  const by = s.by.agent ?? "You";
+  // Sent again, by a new review or after taking the work back, there is a new check to answer.
+  const newer = openOn(p, r.on).find((one) => one.kind === "verify" && one.id !== r.id);
+  const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
+  // An agent's close is never told as a check, whichever request it settled.
+  if (s.unchecked) return { text: `${uncheckedWords(by)}.`, ...to };
+  if (r.kind === "decide") return { text: "This question was already settled." };
+  if (s.outcome === "changes") return { text: `${by} sent ${key} back.`, ...to };
+  if (s.outcome === "approved") return { text: `${by} approved ${key}.`, ...to };
+  if (newer)
+    return { text: `${sentBy(p, newer) ?? "The agent"} sent ${key} for review again.`, ...to };
+  if (s.outcome !== "ended") return { text: `${key} was already checked.` };
+  const soon = first ? " first" : "";
+  const text = {
+    superseded: `${by} sent ${key} for review again.`,
+    closed: `${by} closed ${key}${soon}.`,
+    returned: `${by} sent ${key} back${soon}.`,
+    moved: `${by} took ${key} out of review${soon}.`,
+  }[s.why ?? "moved"];
+  return { text };
+}
 /** What a history entry is called where the owner reads the activity: requests in words, the rest by type. */
 export function entryWords(work: WorkEvent): string {
   if (work.type === "ask") return work.raise?.kind === "review" ? "Review request" : "Question";

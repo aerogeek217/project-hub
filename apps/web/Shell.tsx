@@ -1,11 +1,17 @@
-import { ArrowLeft, Command, FileText, FolderKanban, StickyNote } from "lucide-react";
+import { ArrowLeft, Command, FileText, FolderKanban, ListChecks, StickyNote } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
 import type { Item } from "../../packages/contracts/work";
 import type { NeedFilter } from "../../packages/core/now";
 import { agentMark, stageText } from "../../packages/core/project";
-import { noteSearch, type PaletteHit, paletteSearch } from "../../packages/core/shell";
+import {
+  noteSearch,
+  type PaletteHit,
+  paletteSearch,
+  type RequirementHit,
+  requirementSearch,
+} from "../../packages/core/shell";
 import { isAgentTask } from "../../packages/core/tiers";
 import { workspace } from "../../packages/core/work";
 
@@ -25,6 +31,15 @@ export type Page =
       item?: string;
       /** The chosen area on the overview. */
       area?: string;
+      /** The chosen requirement on the overview (B62). With an `item` as well, that work shows and closes back to it. */
+      requirement?: string;
+      /**
+       * The form for a requirement is open on the overview (B62): for the chosen one, or for a
+       * new one when none is. `change` edits what an agent proposes for it before accepting that.
+       * `note` is the note in Docs a new one starts from, and `rest` goes on to the other notes
+       * that wait.
+       */
+      write?: { change?: true; note?: string; rest?: true };
       /** On Docs: a linked-folder document open in the reader, by its opaque ID (B66). */
       doc?: string;
       /** On Docs: one of Hub's own notes to select (B66). */
@@ -76,12 +91,15 @@ export function useNavigation() {
     still.current = true;
     setPage(next);
   }
-  /** Opens a page. Back returns focus to `from`, else to what had focus. */
-  function go(next: Page, from?: Element | null) {
+  /**
+   * Opens a page. Back returns focus to `from`, else to what had focus. It returns to `here`,
+   * for a page that keeps what the owner chose on it to itself, such as a note in Docs.
+   */
+  function go(next: Page, from?: Element | null, here: Page = page) {
     if (same(next, page)) return;
     const opener = from ?? document.activeElement;
     trail.current.push({
-      page,
+      page: here,
       opener,
       nav: opener?.closest("[data-nav]")?.getAttribute("data-nav") ?? null,
       scroll: window.scrollY,
@@ -249,6 +267,7 @@ export function Palette({
   searchDocs,
   openDoc,
   openNote,
+  openRequirement,
 }: {
   projects: Project[];
   commands: PaletteCommand[];
@@ -265,6 +284,8 @@ export function Palette({
   openDoc?: (p: Project, doc: string) => void;
   /** Hub's own notes, the Knowledge documents, searched in memory. */
   openNote?: (p: Project, note: string) => void;
+  /** Requirements by key, by the owner's own ID or by title (B62). */
+  openRequirement?: (p: Project, requirement: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -300,7 +321,7 @@ export function Palette({
     id: string;
     label: string;
     hint: string;
-    kind: "project" | "doc" | "note" | "command";
+    kind: "project" | "requirement" | "doc" | "note" | "command";
     run: () => void;
   };
   const rows = useMemo<Row[]>(() => {
@@ -325,6 +346,15 @@ export function Palette({
               run: () => openItem(h.project, h.item.id),
             },
     );
+    // One whose key was typed comes first. Those found by their words come after the work.
+    const needs = openRequirement ? requirementSearch(projects, query) : [];
+    const needRow = (h: RequirementHit): Row => ({
+      id: `r${h.id}`,
+      label: `${h.key} ${h.title}`,
+      hint: `Requirement · ${h.project.title} · ${h.text}`,
+      kind: "requirement",
+      run: () => openRequirement?.(h.project, h.id),
+    });
     const byId = new Map(projects.map((p) => [p.id, p]));
     const docs: Row[] = (openDoc && found?.query === query.trim() ? found.hits : []).flatMap(
       (h, i) => {
@@ -360,8 +390,25 @@ export function Palette({
         kind: "command" as const,
         run: c.run,
       }));
-    return [...hits, ...[...docs, ...notes].slice(0, docRowsShown), ...matching];
-  }, [projects, commands, agentWork, query, openProject, openItem, found, openDoc, openNote]);
+    return [
+      ...needs.filter((h) => h.exact).map(needRow),
+      ...hits,
+      ...needs.filter((h) => !h.exact).map(needRow),
+      ...[...docs, ...notes].slice(0, docRowsShown),
+      ...matching,
+    ];
+  }, [
+    projects,
+    commands,
+    agentWork,
+    query,
+    openProject,
+    openItem,
+    found,
+    openDoc,
+    openNote,
+    openRequirement,
+  ]);
   const current = Math.min(active, rows.length - 1);
   // Close now: the dialog's close event arrives later, and a quick Ctrl+K can come first. The
   // browser may run that key press before the event, so a late close would leave nothing open.
@@ -430,6 +477,8 @@ export function Palette({
               <FileText size={14} />
             ) : row.kind === "note" ? (
               <StickyNote size={14} />
+            ) : row.kind === "requirement" ? (
+              <ListChecks size={14} />
             ) : (
               <FolderKanban size={14} />
             )}

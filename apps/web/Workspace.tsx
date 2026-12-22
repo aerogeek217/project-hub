@@ -65,6 +65,7 @@ export function Workspace({
   selected: initialSelection,
   agentWork = false,
   showAgentWork,
+  requirement,
 }: {
   project: Project;
   update: (p: Project) => void;
@@ -75,6 +76,8 @@ export function Workspace({
   /** Show agent work: agent tasks are listed only with it on, and open by key either way (B59). */
   agentWork?: boolean;
   showAgentWork?: (shown: boolean) => void;
+  /** On Docs: opens the form for a requirement from this note, or one made from it (B62). */
+  requirement?: (note: string, made?: string) => void;
 }) {
   const prefs = useContext(Config);
   const page = initial;
@@ -216,9 +219,11 @@ export function Workspace({
             documents={documents}
             send={send}
             selected={initialSelection}
+            requirement={requirement}
           />
         ) : mode ? (
           <WorkForm
+            project={project}
             item={mode === "edit" ? current : undefined}
             revision={project.revision}
             items={list}
