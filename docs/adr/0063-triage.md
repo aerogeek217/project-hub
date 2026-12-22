@@ -1,6 +1,6 @@
 # 0063 · Triage
 
-Accepted for B64. Built so far are step 1, the documents and the storage, step 2, the rules, step 3, the owner's pictures without the form, and step 4, the agents' tools. The screens come in the other steps, and SECURITY.md says which. Builds on ADR 0027, 0044 and 0058. Relates to H37, H18, H31, H36 and H38.
+Accepted for B64. Built so far are step 1, the documents and the storage, step 2, the rules, step 3, the owner's pictures without the form, step 4, the agents' tools, and step 5, the owner's screens. The form where the owner reports a bug or adds an idea comes in step 6. Builds on ADR 0027, 0044 and 0058. Relates to H37, H18, H31, H36 and H38.
 
 **Problem.** What agents report and suggest waits for the owner one by one, with two answers: accept or dismiss. There is no way to say that something is already covered, or that an idea is good but not now. The owner said that agents should decide in Delegated, preferably the one that coordinates. They also expect a bug they report themselves to be sorted and worked into the work it belongs to, unless they mark it as a priority. Several rules didn't hold either: an agent could start work on something nobody had accepted, and in Checkpoints it could accept its own report.
 

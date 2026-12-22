@@ -65,11 +65,12 @@ import {
   requests,
 } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
-import { type AlsoRow, alsoReported } from "../../packages/core/triagePage";
+import { type AlsoRow, alsoOpen } from "../../packages/core/triagePage";
 import {
   type Criterion,
   endedCheck,
   lastPieceWords,
+  mergedFor,
   partsOf,
   reportedIn,
   shares,
@@ -77,7 +78,7 @@ import {
 import { workspace } from "../../packages/core/work";
 import { aboutOf, useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
-import { FoldedPictures, Pictures } from "./Pictures";
+import { BugPictures, FoldedPictures, Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
 import { Named, Parts, Said } from "./Said";
 import { Config } from "./Settings";
@@ -441,31 +442,30 @@ export function Section({ title, children }: { title: ReactNode; children: React
   );
 }
 
-/** What was merged into some work that shows whole before the rest is folded away. */
-const alsoShown = 3;
 /**
- * What else was reported about some work and merged into it, with all of its text, for whoever
- * reads or checks that work (B64). The work itself doesn't say it.
+ * What else some work is to settle, since it was merged into it (B64): each with its text and
+ * the pictures the owner added. It stands open, but for what agents reported when there is much
+ * of it. Whoever reads or checks the work wouldn't know otherwise.
  */
-export function Also({ rows }: { rows: AlsoRow[] }) {
-  const one = ({ item, words, mine, who }: AlsoRow) => (
-    <Section key={item.id} title={<Named text={words} name={who} />}>
-      <p>
-        <bdi>{item.title}</bdi>
-      </p>
+export function Also({ project, rows }: { project: Project; rows: AlsoRow[] }) {
+  const one = ({ item, words, names, mine }: AlsoRow) => (
+    <section className="req-section req-also" key={item.id} data-also={item.id}>
+      <h3>
+        <Named text={words} name={names} />
+      </h3>
       {item.description &&
         (mine ? <OwnText text={item.description} /> : <PlainText text={item.description} />)}
-    </Section>
+      <BugPictures project={project} item={item.id} />
+    </section>
   );
-  const more = rows.slice(alsoShown);
+  const open = alsoOpen(rows);
+  const more = rows.slice(open);
   return (
     <>
-      {rows.slice(0, alsoShown).map(one)}
+      {rows.slice(0, open).map(one)}
       {more.length > 0 && (
         <details className="req-more">
-          <summary>
-            {more.length} more {more.length === 1 ? "report" : "reports"} of the same
-          </summary>
+          <summary>{more.length} more that agents reported</summary>
           {more.map(one)}
         </details>
       )}
@@ -807,7 +807,7 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
         pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[item.id]} check now={now} />}
       />
-      <Also rows={alsoReported(project, item.id)} />
+      <Also project={project} rows={mergedFor(project, item.id, foundBugs(project, r))} />
       <VerifyAnswer project={project} request={r} item={item} news={news} />
       <Open label={key ?? item.title} open={open} />
     </div>
@@ -1237,6 +1237,7 @@ function WaitPane({
         pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[item.id]} check now={now} />}
       />
+      <Also project={project} rows={mergedFor(project, item.id, bugsLeft(project, r))} />
       <WaitAnswer project={project} request={r} item={item} news={news} />
       <Open label={key ?? item.title} open={open} />
     </div>

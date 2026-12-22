@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import type { WorkInput } from "../packages/contracts/work";
 import type { TriageDesk } from "./fixtures/triage-desk";
 
 /* What the owner does with reports and ideas (H37, B64). A stubbed desktop answers by the rules
@@ -60,6 +61,23 @@ async function open(page: Page, d: TriageDesk, width = 1280) {
       hubGrants: () => Promise<unknown[]>;
     };
     let changes = 0;
+    /** A picture the page draws itself, each in another colour. */
+    function drawn(image: number) {
+      const canvas = document.createElement("canvas");
+      const [width, height] = [1440, 900];
+      Object.assign(canvas, { width, height });
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw Error("No canvas");
+      ctx.fillStyle = image % 2 ? "#d9efe2" : "#f6ead8";
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#1c2b33";
+      ctx.font = "600 96px sans-serif";
+      ctx.fillText(`The lamp, take ${image + 1}`, 96, 200);
+      const encoded = canvas.toDataURL("image/png").split(",")[1] ?? "";
+      const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+      const digest = `${image + 1}`.padStart(64, "0");
+      return { bytes, type: "png", width, height, digest, changed: false, kept: "no" };
+    }
     Object.assign(window, {
       changed: () => {
         changes++;
@@ -74,7 +92,7 @@ async function open(page: Page, d: TriageDesk, width = 1280) {
         discover: async () => ({ kind: "watches", roots: [] }),
         inbox: async () => ({ state: { pending: [] } }),
         access: async () => ({ grants: await hub.hubGrants(), events: [], changes }),
-        images: async () => ({ type: "read", problem: "gone" }),
+        images: async ({ image }: { image: number }) => ({ type: "read", picture: drawn(image) }),
       },
     });
   });
@@ -485,7 +503,9 @@ test("a report that looks like other work can be merged into it, and its require
   // Whoever checks that work reads what was reported, too.
   await meanwhile(page, () => d.deliver(power, 1));
   await tab(page, "Verify").click();
-  await expect(pane(page)).toContainText("Also reported as SY-3 by Builder");
+  await expect(pane(page)).toContainText(
+    "This also covers SY-3, Power supply hum, which Builder reported.",
+  );
   await expect(pane(page)).toContainText("Listen to <img src=x");
   expect(d.item(hum).suggestion).toBe("dismissed");
 });
@@ -548,7 +568,9 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   await ticket("Hum at 50 Hz").click();
   await expect(stands).toContainText("You merged this into SY-1.");
   await button(stands, "Open SY-1").click();
-  await expect(view(page).locator(".inspector")).toContainText("Also reported as SY-3 by Builder");
+  await expect(view(page).locator(".inspector")).toContainText(
+    "This also covers SY-3, Hum at 50 Hz, which Builder reported.",
+  );
 });
 
 test("a proposed requirement comes first, and is read and answered on its project (B62, B64)", async ({
@@ -573,4 +595,385 @@ test("a proposed requirement comes first, and is read and answered on its projec
   await expect(onProject(page).getByRole("status")).toContainText("SY-R1 accepted.");
   await button(onProject(page), "Accept Hum at 50 Hz").click();
   await expect(onProject(page).getByRole("status")).toHaveText("Accepted. SY-1 is in Up next.");
+});
+
+const many = (page: Page) => inbox(page).getByRole("group", { name: "Several at once" });
+const tick = (page: Page, name: string) =>
+  inbox(page).getByRole("checkbox", { name: `Tick ${name}`, exact: true });
+/** The fold with what agents decided, on the tab or on a project's page. */
+const decided = (page: Page) => view(page).locator("details.decided");
+/** What was merged into the work on the page. */
+const also = (page: Page) => view(page).locator("[data-also]");
+/** Whether something is in a fold, open or not. */
+const folded = (one: Locator) => one.evaluate((e) => !!e.closest("details"));
+
+test("eighty reports can be ticked and dropped at once (B64)", async ({ page }) => {
+  const d = await desk();
+  const ids = Array.from({ length: 80 }, (_, n) =>
+    d.bug(`Hum ${n + 1}`, "", { minutes: -90 + n, agent: n % 2 ? "Scout" : "Builder" }),
+  );
+  await open(page, d);
+  await openTriage(page);
+  await expect(rows(page)).toHaveCount(80);
+  await expect(many(page).getByRole("button")).toHaveCount(0);
+  await many(page).getByRole("checkbox", { name: "Select all" }).check();
+  // Each has to be read to be accepted, and nobody advised anything.
+  await expect(many(page).getByRole("button")).toHaveText(["Park (80)", "Drop (80)"]);
+  await shot(page, "many");
+  // One says something else by then, which the page hasn't seen.
+  d.retell(ids[1] ?? "", "It smokes.", 1, "Scout");
+  await button(many(page), "Drop (80)").click();
+  await expect(after(page).getByRole("status")).toHaveText(
+    "79 of 80 dropped. SY-2 wasn't: It has changed. Read it again.",
+    { timeout: 20_000 },
+  );
+  await expect(rows(page)).toHaveText([/Hum 2/]);
+  // One alone is answered in its pane.
+  await expect(many(page)).toHaveCount(0);
+  expect(d.item(ids[1] ?? "").suggestion).toBe("open");
+  expect(d.item(ids[79] ?? "").suggestion).toBe("dismissed");
+  await expect(button(after(page), "Undo all 79")).toBeVisible();
+});
+
+test("a few can be ticked by key, and what was advised is done for each (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const power = d.issue("Quiet the supply");
+  const [hum, hiss, pop] = ["Hum", "Hiss", "Pop"].map((name, n) =>
+    d.bug(`${name} at night`, "", { minutes: -90 + n }),
+  ) as [string, string, string];
+  d.decide(hum, { outcome: "merge", into: power, note: "Same coil" }, -30, "Scout");
+  d.decide(pop, { outcome: "accept", note: "It is loud" }, -30, "Scout");
+  const waits = d.issue("Record it", { dependencies: [hiss] });
+  await open(page, d);
+  await openTriage(page);
+  await rows(page).first().focus();
+  await page.keyboard.press("x");
+  await expect(tick(page, "Hum at night")).toBeChecked();
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await page.keyboard.press("x");
+  // A key ticks and never answers.
+  expect(d.sent).toEqual([]);
+  await expect(many(page).getByRole("button")).toHaveText([
+    "Do what's advised (1)",
+    "Park (2)",
+    "Drop (2)",
+  ]);
+  await button(many(page), "Do what's advised (1)").click();
+  await expect(after(page).getByRole("status")).toHaveText("1 of 1 done as advised.");
+  expect(d.sent).toEqual([{ type: "triage", id: hum, outcome: "merge", into: power }]);
+  // What an agent would accept is still there to be read, and still ticked.
+  await expect(tick(page, "Pop at night")).toBeChecked();
+  await tick(page, "Hiss at night").check();
+  await expect(many(page)).toContainText(
+    "SY-5 needs something you ticked, so it can only go on if you accept that.",
+  );
+  await button(many(page), "Park (2)").click();
+  await expect(after(page).getByRole("status")).toHaveText(
+    "2 of 2 parked. SY-5 waits for SY-3, and can't go on now.",
+  );
+  await expect(inbox(page)).toContainText("Nothing in triage.");
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  await button(after(page), "Undo all 2").click();
+  await expect(after(page).getByRole("status")).toHaveText("2 of 2 are back in triage.");
+  await expect(rows(page)).toHaveText([/Hiss at night/, /Pop at night/]);
+  await expect(tick(page, "Hiss at night")).not.toBeChecked();
+  expect(d.item(waits).suggestion).toBeUndefined();
+});
+
+test("ticked reports fit a narrow page (B64)", async ({ page }) => {
+  const d = await desk();
+  const long = "Unterbrechungsfreieversorgungsspannungsüberwachung".repeat(2);
+  const power = d.issue(`Quiet the supply ${long}`);
+  const [hum] = [d.bug(`Hum ${long}`, long, { minutes: -90 }), d.bug("Hiss"), d.bug("Pop")];
+  d.issue("Record it", { dependencies: [hum] });
+  d.decide(hum, { outcome: "merge", into: power, note: long }, -30, "Scout");
+  await open(page, d, 360);
+  await openTriage(page);
+  await many(page).getByRole("checkbox", { name: "Select all" }).check();
+  await fits(page, 360);
+  const buttons = many(page).getByRole("button");
+  await expect(buttons).toHaveText(["Do what's advised (1)", "Park (3)", "Drop (3)"]);
+  for (const one of await buttons.all())
+    expect((await one.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+  await shot(page, "many-narrow");
+  await tick(page, "Hiss").uncheck();
+  await expect(buttons).toHaveText(["Do what's advised (1)", "Park (2)", "Drop (2)"]);
+});
+
+for (const width of [1280, 360])
+  test(`what agents decided this week is in a fold, and goes back from there, at ${width} (B64)`, async ({
+    page,
+  }) => {
+    const d = await desk();
+    d.delegate(-20 * day);
+    d.connect();
+    const power = d.issue("Quiet the supply");
+    const [hum, buzz, pop] = [
+      d.bug("Hum at 50 Hz", "", { agent: "Scout" }),
+      d.mine("It buzzes"),
+      d.bug("Pop at night", "", { minutes: -12 * day }),
+    ];
+    d.decide(pop, { outcome: "accept", note: "It is loud." }, -11 * day);
+    d.decide(hum, { outcome: "drop", note: "I can't hear it." }, -40);
+    d.decide(buzz, { outcome: "merge", into: power, note: "It is the same coil." }, -30);
+    d.act({ type: "dismiss", id: pop }, -20, "Coordinator");
+    await open(page, d, width);
+    // It is no news that needs them.
+    await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+    await openTriage(page);
+    await expect(tab(page, "Triage")).toHaveText("Triage 0");
+    await expect(inbox(page)).toContainText("Nothing in triage.");
+    const fold = decided(page);
+    await expect(fold.locator("summary")).toHaveText("Decided by agents this week (3)");
+    await expect(button(fold, "Put back in triage: Hum at 50 Hz")).toBeHidden();
+    await fold.locator("summary").click();
+    await expect(fold.getByRole("listitem")).toHaveText([
+      /Pop at night.*Coordinator put this away after it was accepted.*Restore/s,
+      /It buzzes.*Reported by you.*Coordinator merged this into SY-1.*It is the same coil.*Put back in triage/s,
+      /Hum at 50 Hz.*Reported by Scout.*Coordinator dropped this.*I can't hear it.*Put back in triage/s,
+    ]);
+    await expect(fold.locator("[data-tone=wait]")).toHaveCount(0);
+    await fits(page, width);
+    await shot(page, `decided-${width}`);
+    await button(fold, "Put back in triage: Hum at 50 Hz").click();
+    await expect(after(page)).toContainText("SY-2 is back in triage.");
+    // It stays open while the list comes back above it, and the entry is the owner's now.
+    await expect(button(fold, "Put back in triage: It buzzes")).toBeVisible();
+    await expect(tab(page, "Triage")).toHaveText("Triage 1");
+    await expect(rows(page)).toHaveText([/Hum at 50 Hz/]);
+    await button(fold, "Restore: Pop at night").click();
+    await expect(after(page)).toContainText("SY-4 is in the plan again.");
+    expect(d.item(pop).suggestion).toBe("accepted");
+
+    // The project's page has the same, as one quiet line.
+    await home(page).click();
+    await openProject(page);
+    await expect(fold.locator("summary")).toHaveText("Decided by agents this week (1)");
+    await fold.locator("summary").click();
+    await fits(page, width);
+    await shot(page, `decided-project-${width}`);
+    await button(fold, "Put back in triage: It buzzes").click();
+    await expect(onProject(page).getByRole("status")).toHaveText("SY-3 is back in triage.");
+    await expect(fold).toHaveCount(0);
+    const list = onProject(page).getByRole("list", { name: "Reports and ideas" });
+    await expect(list.getByRole("listitem")).toHaveText([/It buzzes/, /Hum at 50 Hz/]);
+  });
+
+for (const width of [1280, 360])
+  test(`the owner's pictures stand by their report, and by the work it went into, at ${width} (B64)`, async ({
+    page,
+  }) => {
+    const d = await desk();
+    const power = d.issue("Quiet the supply");
+    const buzz = d.mine("It buzzes.", "Only when the lamp is on.", { pictures: 2 });
+    const hum = d.bug("Hum at 50 Hz", "I measured it.");
+    d.decide(hum, { outcome: "merge", into: power }, -20, "");
+    await open(page, d, width);
+    await openTriage(page);
+    await rows(page).first().click();
+    const own = pane(page).getByRole("region", { name: "Your pictures" });
+    const first = own.getByRole("button", { name: /^Open picture 1,/ });
+    await expect(first).toBeVisible();
+    await expect(own.locator(".picture")).toHaveCount(2);
+    await expect(own).toContainText("Hub deletes these 7 days after the bug is fixed or dropped");
+    await fits(page, width);
+    await shot(page, `pictures-${width}`);
+    await first.click();
+    const large = page.getByRole("dialog");
+    await expect(large).toContainText("Your picture · 1 of 2");
+    await expect(large.getByRole("heading", { name: "Picture 1", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(first).toBeFocused();
+
+    // Whoever checks the work it went into sees all of it, before they answer.
+    await button(pane(page), "Merge…").click();
+    await button(pane(page), /Quiet the supply/).click();
+    await expect(after(page)).toContainText("Merged SY-2 into SY-1.");
+    await meanwhile(page, () => d.deliver(power, 1));
+    await tab(page, "Verify").click();
+    const told = [
+      /This also covers SY-2, It buzzes, which you reported\..*Only when the lamp is on/s,
+      /This also covers SY-3, Hum at 50 Hz, which Builder reported\..*I measured it/s,
+    ];
+    await expect(also(page)).toHaveText(told);
+    await expect(
+      also(page)
+        .first()
+        .getByRole("button", { name: /^Open picture [12],/ }),
+    ).toHaveCount(2);
+    expect(await folded(also(page).first())).toBe(false);
+    await fits(page, width);
+    await shot(page, `also-${width}`);
+
+    // And so does whoever opens the work.
+    await button(pane(page), "Open SY-1").click();
+    await expect(view(page).locator(".inspector [data-also]")).toHaveText(told);
+    await expect(also(page).first().getByRole("region", { name: "Your pictures" })).toBeVisible();
+    await fits(page, width);
+    await shot(page, `also-panel-${width}`);
+    expect(d.item(buzz).suggestion).toBe("dismissed");
+  });
+
+test("many reports merged into one piece fold, but never the owner's own (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const need = d.need("Play without a hum");
+  const [power, coil] = [d.issue("Quiet the supply"), d.issue("Wind the coil")];
+  for (const id of [power, coil]) d.link(id, need, undefined, -200);
+  for (const n of [1, 2, 3, 4])
+    d.decide(d.bug(`Hum ${n}`), { outcome: "merge", into: coil }, -30, "");
+  d.decide(d.mine("It buzzes"), { outcome: "merge", into: coil }, -30, "");
+  d.deliver(power, -20);
+  d.deliver(coil, -10);
+  await open(page, d);
+  await openTriage(page);
+  await tab(page, "Verify").click();
+  // The two pieces are folded, and what went into one of them isn't.
+  await expect(pane(page).locator("details.whole-piece")).toHaveCount(2);
+  await expect(also(page).first()).toContainText("SY-2 also covers SY-7, It buzzes, which you");
+  expect(await folded(also(page).first())).toBe(false);
+  await expect(pane(page)).toContainText("2 more that agents reported");
+  await expect(also(page).filter({ hasText: "Hum 4" })).toBeHidden();
+  await expect(also(page).filter({ hasText: "Hum 2" })).toBeVisible();
+});
+
+test("a report becomes a requirement in the form the owner knows (B64)", async ({ page }) => {
+  const d = await desk();
+  const text = "Quiet in any room.\n\n- At night\n- With the lamp on";
+  const quiet = d.idea("Play without a hum", text, { agent: "Scout", minutes: -90 });
+  const other = d.bug("Pop at night");
+  await open(page, d);
+  await openTriage(page);
+  await rows(page).filter({ hasText: "Play without a hum" }).click();
+  const make = () => button(pane(page), "Make it a requirement…").click();
+  await make();
+  const form = view(page).locator("form.req-edit");
+  await expect(form).toContainText("From SY-1, which leaves triage when you save this.");
+  await expect(form.getByRole("textbox", { name: "Title" })).toHaveValue("Play without a hum");
+  await expect(form.getByRole("textbox", { name: "What it has to do" })).toHaveValue(
+    "Quiet in any room.",
+  );
+  await expect(form.getByRole("textbox", { name: "Criterion 2" })).toHaveValue("With the lamp on");
+  // Thinking better of it leads back to the report, which still waits.
+  await button(form, "Cancel").click();
+  await expect(inbox(page)).toBeVisible();
+  expect(d.item(quiet).suggestion).toBe("open");
+  await rows(page).filter({ hasText: "Play without a hum" }).click();
+  await make();
+  await form.getByRole("textbox", { name: "Title" }).fill("Play in silence");
+  await button(form, "Save").click();
+  await expect(view(page)).toContainText("Play in silence");
+  await expect(form).toHaveCount(0);
+  expect(d.item(quiet)).toMatchObject({ suggestion: "dismissed", into: { type: "requirement" } });
+  expect(d.item(other).suggestion).toBe("open");
+  const list = onProject(page).getByRole("list", { name: "Reports and ideas" });
+  await expect(list.getByRole("listitem")).toHaveText([/Pop at night/]);
+});
+
+test("work under a report is told before an answer leaves it stuck (B64)", async ({ page }) => {
+  const d = await desk();
+  const hum = d.bug("Hum at 50 Hz");
+  d.issue("Wind the coil", { parent: hum });
+  await open(page, d);
+  await openTriage(page);
+  await expect(pane(page)).toContainText(
+    "SY-2 is under this, so it can only go on if you accept this or move it elsewhere.",
+  );
+  // It is told and never refused.
+  await button(pane(page), "Park").click();
+  await expect(after(page)).toContainText(
+    "Parked SY-1. You'll find it under Ideas. SY-2 is still under SY-1. Move it elsewhere to go on with it.",
+  );
+});
+
+test("work above and below says what is stuck, before and after it goes back (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.delegate(-20 * day);
+  d.connect();
+  const power = d.issue("Quiet the supply");
+  const [hum, pop] = [d.bug("Hum at 50 Hz"), d.bug("Pop at night")];
+  d.decide(hum, { outcome: "accept", note: "It is loud." }, -40);
+  d.decide(pop, { outcome: "accept", under: power, note: "It is loud too." }, -30);
+  d.issue("Wind the coil", { parent: hum });
+  d.act({ type: "dismiss", id: pop }, -20, "Coordinator");
+  d.act({ type: "dismiss", id: power }, -10);
+  await open(page, d);
+  await openTriage(page);
+  const fold = decided(page);
+  await fold.locator("summary").click();
+  await button(fold, "Restore: Pop at night").click();
+  await expect(after(page)).toContainText(
+    "SY-3 is in the plan again. SY-1 above it was put away, so no agent can work on it until you bring that back or move it elsewhere.",
+  );
+  // Both items say it for as long as it is so.
+  const panel = view(page).locator(".inspector");
+  await button(fold, "Pop at night").click();
+  await expect(panel).toContainText(
+    "SY-1 above this was put away, so no agent can work on this until you bring that back or move this elsewhere.",
+  );
+  await button(panel, "Quiet the supply").click();
+  await expect(panel).toContainText(
+    "SY-3 is under this, so it can only go on if you restore this or move it elsewhere.",
+  );
+  await openTriage(page);
+  await fold.locator("summary").click();
+  const leaves =
+    "If you put this back, SY-4 under it can only go on if you accept this again or move SY-4 elsewhere.";
+  await expect(fold).toContainText(leaves);
+  await button(fold, "Hum at 50 Hz").click();
+  await expect(panel).toContainText(leaves);
+  await button(panel, "Put back in triage").click();
+  await expect(panel).toContainText(
+    "SY-4 is under this, so it can only go on if you accept this or move it elsewhere.",
+  );
+  // The project's page says it in the row, where the owner can answer as well.
+  await home(page).click();
+  await openProject(page);
+  await expect(
+    onProject(page).getByRole("list", { name: "Reports and ideas" }).getByRole("listitem"),
+  ).toContainText(["SY-4 is under this, so it can only go on"]);
+});
+
+test("a check says what was merged into a bug that its Pass closes (B64)", async ({ page }) => {
+  const d = await desk();
+  const power = d.issue("Quiet the supply");
+  const failed = d.deliver(power, -100);
+  const bug = { id: crypto.randomUUID(), title: "Too loud" };
+  d.act({ type: "return", id: power, request: failed, note: "It hums", bug } as WorkInput, -90);
+  const buzz = d.mine("It buzzes.", "Only when the lamp is on.", { pictures: 1 });
+  d.decide(buzz, { outcome: "merge", into: bug.id }, -50, "");
+  d.deliver(power, -20);
+  await open(page, d);
+  await openTriage(page);
+  await tab(page, "Verify").click();
+  await expect(pane(page)).toContainText("Close SY-2 too · Too loud");
+  await expect(also(page)).toHaveText([
+    /SY-2 also covers SY-3, It buzzes, which you reported\..*Only when the lamp is on/s,
+  ]);
+  await expect(also(page).getByRole("button", { name: /^Open picture 1,/ })).toBeVisible();
+  expect(await folded(also(page))).toBe(false);
+});
+
+test("the lines of a report stand apart from its buttons (B64)", async ({ page }) => {
+  const d = await desk();
+  d.issue("Quiet the supply");
+  d.bug("Hum at 50 Hz");
+  await open(page, d);
+  await openTriage(page);
+  await button(pane(page), "Merge…").click();
+  const box = async (one: Locator) => {
+    const { y = 0, height = 0 } = (await one.boundingBox()) ?? {};
+    return { top: y, bottom: y + height };
+  };
+  const hint = await box(pane(page).getByText("Builder will read this."));
+  const accept = await box(button(pane(page), "Accept"));
+  const label = await box(pane(page).getByText("What is it the same as?"));
+  expect(accept.top - hint.bottom).toBeGreaterThanOrEqual(10);
+  expect(label.top - accept.bottom).toBeGreaterThanOrEqual(10);
 });

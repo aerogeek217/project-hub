@@ -13,7 +13,6 @@ import { goneWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
 import { listed, type Request } from "../../packages/core/requests";
 import { type RequirementView, requirementKey } from "../../packages/core/requirements";
-import { alsoReported } from "../../packages/core/triagePage";
 import {
   criterionId,
   failing,
@@ -38,6 +37,7 @@ import {
   doneBefore,
   doubts,
   inShort,
+  mergedIn,
   type Read,
   readOf,
   sameRead,
@@ -430,6 +430,8 @@ export function WholeCheck({
         />
       ))}
       {page && <Pieces project={project} check={current} now={now} />}
+      {/* Beside the pieces and never in one of them, which can be folded. */}
+      <Also project={project} rows={mergedIn(project, current)} />
       <Earlier project={then} check={current} />
       <Bugs
         project={project}
@@ -922,7 +924,6 @@ function Piece({ project, request: r, now }: { project: Project; request: Reques
         pictures={<Pictures project={project} request={r} />}
         pulls={<Pulls project={project} items={[r.on]} check now={now} />}
       />
-      <Also rows={alsoReported(project, r.on)} />
       <Open
         label={itemKeys(project).get(r.on) ?? workspace(project).items.get(r.on)?.title ?? "it"}
         open={() => answers.open(project.id, { item: r.on, label: "Open" })}

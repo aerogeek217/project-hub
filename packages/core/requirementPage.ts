@@ -799,8 +799,8 @@ export function formWrite(
     of?: string | undefined;
     /** The proposal it accepts, while that waits. */
     asked?: number | undefined;
-    /** The note a new one is made from. */
-    from?: string | undefined;
+    /** The note a new one is made from, or what waits in triage, which has its answer with that (B64). */
+    from?: Requirement["from"];
     /**
      * The ID a new one went by when nobody heard whether it was saved. It goes by that again, so
      * it is made once, and another text for one that was saved is refused.
@@ -811,8 +811,8 @@ export function formWrite(
   const { draft, of, asked, from, tried } = form;
   const view = requirements(p).get(of ?? "");
   if (!view) {
-    const note = from ? { from: { type: "document" as const, id: from } } : {};
-    const action = { type: "requirement" as const, fields: { ...draftFields(draft) }, ...note };
+    const made = from ? { from } : {};
+    const action = { type: "requirement" as const, fields: { ...draftFields(draft) }, ...made };
     return { action, ...(tried ? { requestId: tried } : {}) };
   }
   const { id, revision: read } = view.record;

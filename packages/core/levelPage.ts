@@ -40,11 +40,11 @@ import { workspace } from "./work";
 /** What each level means for the owner, after its name. */
 export const levelMeans: Record<ReviewLevel, string> = {
   "hands-on":
-    "Before an agent starts on a piece of work, it sends you its plan and waits for your go-ahead. Nothing is finished until you've checked it, and work an agent wants to add waits for your yes.",
+    "Before an agent starts on a piece of work, it sends you its plan and waits for your go-ahead. Nothing is finished until you've checked it. You decide on everything agents report or want to add.",
   checkpoints:
-    "Finished work comes to you to check. An agent that coordinates others may close small things itself, and Hub shows you which.",
+    "Finished work comes to you to check. An agent that coordinates others may close small things itself, and Hub shows you which. It also sorts the bugs you report. Agents can say what they'd do with other reports, and you decide.",
   delegated:
-    "An agent that coordinates the others checks finished work first, then closes it or sends it back. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at.",
+    "An agent that coordinates the others checks finished work first, then closes it or sends it back. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at. It also decides on what is reported. Ideas worth building, proposed requirements and your own ideas still come to you.",
 };
 export const alwaysYours =
   "Whatever you choose, no agent can finish or decide these for you: agents' questions, work they report a problem with, the last piece of a User requirement, changes to your requirements, actions that need your approval, and anything you marked “I'll check this myself”.";

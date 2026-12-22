@@ -390,6 +390,7 @@ function Overview({
   const chosenArea =
     !chosenItem && !view && page.area ? (data.areas.find((a) => a.id === page.area) ?? null) : null;
   const note = write?.note ? workspace(project).documents.get(write.note) : undefined;
+  const entry = write?.entry ? items.get(write.entry) : undefined;
   const nextNote = write?.rest ? notes[notes.findIndex((n) => n.id === write.note) + 1] : undefined;
   const areaTitle = new Map<string, string>();
   for (const a of data.areas) for (const i of a.items) areaTitle.set(i.id, a.title);
@@ -416,9 +417,9 @@ function Overview({
     const { requirement, area } = page;
     const back = requirement ? { requirement } : area ? { area } : {};
     const before = nav.previous();
-    // The form for a note that was open in Docs goes back to that note.
-    if (write?.note && !write.rest && before?.kind === "project" && before.view === "docs")
-      nav.back();
+    // The form for a note that was open in Docs goes back to that note, and one for an entry to that.
+    const docs = before?.kind === "project" && before.view === "docs";
+    if ((write?.note && !write.rest && docs) || (write?.entry && before)) nav.back();
     else if (write?.change && requirement) choose(back, spot.change(requirement));
     else if (write)
       choose(
@@ -605,12 +606,12 @@ function Overview({
           <aside className="map-detail" aria-label="Selected">
             {write && (view || !page.requirement) ? (
               <RequirementForm
-                key={`${page.requirement ?? "new"}:${write.change ?? ""}:${write.note ?? ""}`}
+                key={`${page.requirement ?? "new"}:${write.change ?? ""}:${write.note ?? write.entry ?? ""}`}
                 project={project}
                 form={
                   view
                     ? { view, change: write.change }
-                    : { note, capability: chosenArea?.epic?.id ?? null }
+                    : { note, entry, capability: chosenArea?.epic?.id ?? null }
                 }
                 epics={data.areas.flatMap((a) => a.epic ?? [])}
                 send={send}
@@ -715,6 +716,7 @@ function Overview({
           heading={triage}
           open={openTriage}
           openAll={() => openTriage()}
+          openItem={openItem}
           proposed={proposals.length}
           openNeed={(id) => choose({ requirement: id })}
           proposals={(say) => (

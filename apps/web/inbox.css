@@ -262,4 +262,34 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .entry-near li{display:grid;gap:4px;justify-items:start;font-size:13.5px;overflow-wrap:anywhere}
 .entry-near small{margin-left:8px;font-size:12px;color:#63716d}
 .entry-near .text-link{padding:2px 0;font-size:13px}
-@media(max-width:650px){.triage-after,.inbox-only{margin-inline:12px}.req-form .entry-answers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+.entry .req-form{display:grid;gap:12px}
+.entry .req-form>*{margin:0}
+.entry-becomes{justify-self:start;padding:2px 0;font-size:13px}
+/* What was merged into some work, where that is read or checked. Its first line is a sentence. */
+.req-section.req-also{gap:6px;padding:0}
+.req-section.req-also>h3{font-size:13.5px;font-weight:600;line-height:1.5;letter-spacing:0;text-transform:none;color:#22332f;overflow-wrap:anywhere}
+.req-section.req-also>.pictures{margin-top:4px}
+/* Several at once: a box beside each row, and what to do with those above the list. */
+.many{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0;min-height:36px;margin:10px 18px 0;padding:0;border:0;font-size:13px}
+.many label{display:inline-flex;align-items:center;gap:8px;width:auto;margin:0;padding:0;border:0;background:none;font-size:13px;font-weight:600;color:#40534e}
+:is(.many,.inbox-tick) input{width:16px;height:16px;margin:0;padding:0;accent-color:#155747}
+.many .actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
+.many .actions>button{min-height:40px;padding:0 14px;border-radius:9px;font-size:13.5px;font-weight:600}
+.many [aria-disabled=true]{opacity:.55;cursor:default}
+.many .hint{flex-basis:100%;display:grid;gap:4px;font-size:13px;color:#22332f}
+.many .hint p{margin:0;white-space:normal}
+.inbox-list li[data-tick]{display:grid;grid-template-columns:auto minmax(0,1fr);background:white}
+.inbox-tick{display:grid;align-content:start;width:auto;margin:0;padding:12px 2px 12px 12px;border:0;background:none;cursor:pointer}
+/* What agents decided, in a fold under the list. It is quiet: nothing in it waits for the owner. */
+.decided{margin:0;min-width:0;font-size:13px}
+.inbox>.decided{margin:0 18px 18px}
+.decided summary{padding:6px 0;font-size:13px;font-weight:600;color:#40534e}
+.decided ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:12px}
+.decided li{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;justify-items:start;padding-top:12px;border-top:1px solid #eef1ee;overflow-wrap:anywhere}
+.decided p{margin:0;white-space:normal;line-height:1.5;color:#22332f}
+.decided small{font-size:12px;color:#63716d}
+.decided .text-link{padding:2px 0;font-size:13px}
+.decided .entry-title{padding:0;text-align:left;font-size:13.5px;font-weight:600}
+.project-triage .decided{margin-top:10px}
+@media(min-width:901px){.inbox-body:has(>.decided){grid-template-rows:auto 1fr}.inbox-body>.decided{grid-column:1;grid-row:2}.inbox-body:has(>.decided)>.inbox-detail{grid-column:2;grid-row:1/span 2}}
+@media(max-width:650px){.triage-after,.inbox-only,.many{margin-inline:12px}.inbox>.decided{margin-inline:12px}.req-form .entry-answers,.many .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.many .actions{flex-basis:100%}}

@@ -40,10 +40,15 @@ import {
 import type { TriageCall } from "../../packages/core/triage";
 import {
   advised,
+  answerMany,
+  type DecidedRow,
   type EntryAnswered,
+  type EntryRow,
   fromWords,
   type GroupRow,
   gathered,
+  type Many,
+  manyCalls,
   type TriageRow,
   triageId,
   waitsForOwner,
@@ -62,12 +67,15 @@ import { Config } from "./Settings";
 import {
   type After,
   AfterLine,
+  DecidedFold,
   EntryPane,
   GroupPane,
   linkOn,
+  ManyBar,
   ProposalPane,
   SettledPane,
   settle,
+  takeBack,
   unsaved,
 } from "./Triage";
 import { age } from "./time";
@@ -352,6 +360,11 @@ export function Inbox({
   /** Entries with an answer on its way, and those this page answered, which are no news to the owner. */
   const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
   const settled = useRef(new Set<string>());
+  /** The entries the owner ticked, to answer them together, and how far that is. */
+  const [ticks, setTicks] = useState<ReadonlySet<string>>(new Set());
+  const [running, setRunning] = useState<{ done: number; of: number }>();
+  /** Whether the fold with what agents decided is open. */
+  const looking = useState(false);
   /** What the owner typed for an entry, kept while they look at another. */
   const notes = useRef(new Map<string, string>());
   const sends = useSendAny(projects, update);
@@ -491,6 +504,10 @@ export function Inbox({
     return undefined;
   })();
   const gone = !!ended || !!away;
+  const folded = useMemo(
+    () => (only ? projects.filter((p) => p.id === only) : projects),
+    [projects, only],
+  );
   const at = placeIn(rows);
   if (at >= 0) place.current = at;
   // The selected row, else the one that took its place in the list.
@@ -545,33 +562,92 @@ export function Inbox({
     if (!within.current) return;
     if (!document.activeElement || document.activeElement === document.body) focusPlace();
   });
+  /** What can be ticked: the reports and ideas on the tab. A requirement or a note is answered by itself. */
+  const entries = shown === "triage" ? rows.filter((r): r is EntryRow => r.kind === "entry") : [];
+  const ticked = entries.filter((r) => ticks.has(r.id));
+  const tick = (ids: string[], on: boolean) =>
+    setTicks((had) =>
+      on ? new Set([...had, ...ids]) : new Set([...had].filter((one) => !ids.includes(one))),
+    );
+  const onWay = (ids: string[], on: boolean) =>
+    setUnder((had) =>
+      on ? new Set([...had, ...ids]) : new Set([...had].filter((one) => !ids.includes(one))),
+    );
+  /** Answers all that is ticked. What was refused, and what Do what's advised skips, stays ticked. */
+  async function answerAll(what: Many) {
+    const ids = manyCalls(ticked, what).map(({ row }) => row.id);
+    if (running || !ids.length) return;
+    setRunning({ done: 0, of: ids.length });
+    onWay(ids, true);
+    let refused: { project: Project; item: string } | undefined;
+    const { text, saved } = await answerMany(sends, ticked, what, (row, sent) => {
+      if (sent.ok) {
+        settled.current.add(row.id);
+        notes.current.delete(row.id);
+        tick([row.id], false);
+      } else refused ??= { project: sent.project, item: row.item.id };
+      onWay([row.id], false);
+      setRunning((had) => had && { ...had, done: had.done + 1 });
+    });
+    setRunning(undefined);
+    const undo = saved.map((row) => ({ project: row.project.id, item: row.item.id }));
+    setAfter({ text, ...(undo.length ? { undo } : {}) });
+    if (refused && !onPage.current) answers.tell(unsaved(refused.project, refused.item, text));
+  }
+  /** Takes back what an agent decided. It is in the list again then. */
+  async function undoDecided(row: DecidedRow) {
+    if (under.has(row.id)) return;
+    onWay([row.id], true);
+    const { sent, after } = await takeBack(sends(row.project), row);
+    onWay([row.id], false);
+    if (sent.ok) settled.current.delete(row.id);
+    setAfter(after);
+    if (!sent.ok && !onPage.current) answers.tell(unsaved(sent.project, row.item.id, sent.text));
+  }
   /** Sends the owner's answer to an entry, or takes one back, and says so above the list. */
   async function answerIn(
     project: Project,
     item: string,
     call: TriageCall,
     still?: (p: Project) => boolean,
+    /** One of many, which are told together. */
+    quiet = false,
   ): Promise<EntryAnswered | undefined> {
     const row = triageId(project, item);
     if (under.has(row)) return undefined;
-    setUnder((had) => new Set(had).add(row));
+    onWay([row], true);
     const { sent, after } = await settle(sends(project), project, item, call, still);
     if (call.outcome === "back" ? sent.ok : !sent.ok) settled.current.delete(row);
     else if (sent.ok) {
       settled.current.add(row);
       notes.current.delete(row);
     }
-    setUnder((had) => new Set([...had].filter((one) => one !== row)));
+    onWay([row], false);
+    if (quiet) return sent;
     setAfter(after);
     if (!sent.ok && !onPage.current) answers.tell(unsaved(sent.project, item, sent.text));
     return sent;
   }
-  async function undoIn({ project: from, item }: NonNullable<After["undo"]>) {
-    const project = projects.find((p) => p.id === from);
-    if (!project) return;
-    const sent = await answerIn(project, item, { outcome: "back" });
+  async function undoIn(all: NonNullable<After["undo"]>) {
+    if (running) return;
+    const many = all.length > 1;
+    if (many) setRunning({ done: 0, of: all.length });
+    const back: string[] = [];
+    let refused: Extract<EntryAnswered, { ok: false }> | undefined;
+    for (const { project: from, item } of all) {
+      const project = projects.find((p) => p.id === from);
+      const sent = project && (await answerIn(project, item, { outcome: "back" }, undefined, many));
+      if (sent?.ok) back.push(triageId(sent.project, item));
+      else refused ??= sent;
+      setRunning((had) => had && { ...had, done: had.done + 1 });
+    }
+    setRunning(undefined);
+    if (many)
+      say(
+        `${back.length} of ${all.length} are back in triage.${refused ? ` ${refused.text}` : ""}`,
+      );
     // Back where the owner can see it, and answer it another way.
-    if (sent?.ok && (shown === "triage" || shown === "all")) select(triageId(project, item));
+    if (back[0] && (shown === "triage" || shown === "all")) select(back[0]);
   }
   /** In one column the pane is far below the list, so what opens it moves there. */
   const toPane = () => detail.current?.querySelector<HTMLElement>("h2")?.focus();
@@ -737,6 +813,16 @@ export function Inbox({
         ? triage.filter(waitsForOwner).length + drops.length
         : needs.filter((r) => tabOf[r.kind] === id).length;
   const waited = (iso: string | null) => (iso ? age(Date.parse(iso), now) : "");
+  const fold = shown === "triage" && (
+    <DecidedFold
+      projects={folded}
+      now={now}
+      shown={looking}
+      under={(row) => under.has(row.id)}
+      undo={(row) => void undoDecided(row)}
+      open={(row) => open(row.project, row.item.id)}
+    />
+  );
   return (
     <section
       className="page inbox"
@@ -788,8 +874,8 @@ export function Inbox({
       )}
       {shown === "triage" ? (
         <p className="inbox-keys">
-          <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> go to Accept · <kbd>d</kbd> go to Drop ·{" "}
-          <kbd>Enter</kbd> read
+          <kbd>j</kbd> <kbd>k</kbd> move · <kbd>x</kbd> tick · <kbd>a</kbd> go to Accept ·{" "}
+          <kbd>d</kbd> go to Drop · <kbd>Enter</kbd> read
         </p>
       ) : (
         <p className="inbox-keys">
@@ -812,6 +898,20 @@ export function Inbox({
             Show every project
           </button>
         </p>
+      )}
+      {(entries.length > 1 || running) && (
+        <ManyBar
+          rows={entries}
+          ticked={ticked}
+          tickAll={(on) =>
+            tick(
+              entries.map((r) => r.id),
+              on,
+            )
+          }
+          running={running}
+          answer={(what) => void answerAll(what)}
+        />
       )}
       {!rows.length && !gone ? (
         <p className="empty">
@@ -842,8 +942,20 @@ export function Inbox({
               const inPane = !!typed(row) || waits(row) || row.kind === "entry";
               // These keep Enter for opening them, but no key answers one unread (B64).
               const reached = inPane || inTriage(row) || row.kind === "drop";
+              const canTick = shown === "triage" && row.kind === "entry" && entries.length > 1;
               return (
-                <li key={row.id}>
+                <li key={row.id} data-tick={canTick || undefined}>
+                  {canTick && (
+                    <label className="inbox-tick">
+                      <input
+                        type="checkbox"
+                        aria-label={`Tick ${row.title}`}
+                        checked={ticks.has(row.id)}
+                        disabled={!!running}
+                        onChange={(e) => tick([row.id], e.target.checked)}
+                      />
+                    </label>
+                  )}
                   <button
                     type="button"
                     className="inbox-row"
@@ -876,7 +988,9 @@ export function Inbox({
                       else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
                       else if (k === "a") reached ? reach("answer") : void approve(row);
                       else if (k === "d") reached ? reach("refuse") : startDeny(row);
-                      else if (k === "e") void snooze(row);
+                      else if (k === "x" && canTick) {
+                        if (!event.repeat && !running) tick([row.id], !ticks.has(row.id));
+                      } else if (k === "e") void snooze(row);
                       else if (k === "Enter") inPane ? toPane() : openRow(row);
                       else return;
                       event.preventDefault();
@@ -1172,8 +1286,10 @@ export function Inbox({
                 )}
               </aside>
             )}
+          {fold}
         </div>
       )}
+      {!rows.length && !gone && fold}
     </section>
   );
 }

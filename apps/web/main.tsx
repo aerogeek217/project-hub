@@ -377,6 +377,8 @@ function App() {
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
       else if ("entry" in target) openTriage({ id: triageId(p, target.entry) });
+      else if ("requirementFrom" in target)
+        nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
       else openRequest(p, target.request);
     },
     restart: start,

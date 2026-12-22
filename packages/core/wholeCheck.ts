@@ -23,6 +23,7 @@ import { doneByWords, listed, openOn, type Request, requests, uncheckedWords } f
 import { type RequirementView, requirements, sameText } from "./requirements";
 import { facts } from "./rollup";
 import { perProject } from "./tiers";
+import { type AlsoRow, alsoReported } from "./triagePage";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -789,6 +790,27 @@ export function doneBefore(p: Project, check: Check): { item: Item; unchecked?: 
     ];
   });
 }
+
+/**
+ * The bugs a check lists that are fixed or that its Pass closes. What was merged into one of those
+ * is passed with it. One that stays open is for another check.
+ */
+const settledBugs = ({ fixed, needed = [], open }: FoundBugs & { needed?: Item[] }) =>
+  [...fixed, ...needed, ...open].map(({ id }) => id);
+/**
+ * What was merged into the work a check is about, or into a bug it settles, so that it isn't
+ * passed unread (B64). Of what is done already only what the owner never checked, unless all of
+ * it is and they look at the whole.
+ */
+export function mergedIn(p: Project, check: Check): AlsoRow[] {
+  const pieces = check.requests.map((r) => r.on);
+  const done = doneBefore(p, check).filter((one) => !pieces.length || one.unchecked);
+  const bugs = settledBugs(wholeBugs(p, check));
+  return alsoReported(p, [...pieces, ...bugs, ...done.map(({ item }) => item.id)]);
+}
+/** The same for a check of one piece, with the bugs as its answer lists them. */
+export const mergedFor = (p: Project, on: string, bugs: FoundBugs): AlsoRow[] =>
+  alsoReported(p, [on, ...settledBugs(bugs)], on);
 
 /** Bugs from earlier checks of all the pieces, and those the requirements wait for, which a Pass closes. */
 export type WholeBugs = FoundBugs & { needed: Item[] };

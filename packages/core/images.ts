@@ -421,10 +421,9 @@ export function pictureName(image: NamedImage) {
   const label = labelOf(image) ?? (side ? undefined : image.name);
   return [side, label && quoted(label)].filter(Boolean).join(", ");
 }
-/** The same with its size, once Hub knows it: what a canvas says to someone who can't see it. */
-export function pictureText(image: NamedImage, size?: Size) {
-  return `${pictureName(image)}${size ? `, ${size.width} by ${size.height} pixels` : ""}`;
-}
+/** Its name with its size, once Hub knows it: what a canvas says to someone who can't see it. */
+export const pictureText = (name: string, size?: Size) =>
+  `${name}${size ? `, ${size.width} by ${size.height} pixels` : ""}`;
 /** Every picture by its place in the list, in the order the groups show them: a before, then its after. */
 export function pictureOrder(groups: readonly ImageGroup[]) {
   return groups.flatMap(({ before, after, one }) =>

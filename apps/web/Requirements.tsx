@@ -63,12 +63,13 @@ import {
 import { facts } from "../../packages/core/rollup";
 import { type SendDesk, Sends, type Sent } from "../../packages/core/sends";
 import { takenIn } from "../../packages/core/tiers";
+import { entryBecomes } from "../../packages/core/triagePage";
 import { type AnswersApi, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Avatar, firstClick } from "./Focus";
 import { ago } from "./Now";
 import { onlySpace, PlainText, saving } from "./Requests";
-import { Parts } from "./Said";
+import { Parts, Said } from "./Said";
 import type { After } from "./Triage";
 import { WholeCheck } from "./WholeCheck";
 import { messages } from "./Workspace";
@@ -1121,7 +1122,10 @@ export function RequirementForm({
     const old = forms.open(project, form);
     if (old) return old;
     if (base) return { draft: draftOf(base), fresh: draftOf(base), base };
-    const note = !form.view && form.note;
+    const entry = form.view ? undefined : form.entry;
+    const note = form.view
+      ? undefined
+      : (form.note ?? (entry && { ...entry, body: entry.description }));
     const open = note
       ? draftFromNote(note)
       : draftOf(undefined, form.view ? null : form.capability);
@@ -1167,6 +1171,8 @@ export function RequirementForm({
   /** What became of the requirement, or of the change the form was to accept. */
   const went = kept.base && base && !saving ? stateMoved(key, kept.base, base) : undefined;
   const typed = touched(draft, kept.fresh);
+  /** What a new one is made from. */
+  const { note, entry } = form.view ? {} : form;
   const took = went && kept.base && base && tookOut(key, draft, kept.base, base);
   // With nothing typed there is nothing to keep apart: the form reads as the text does now.
   if (base && moved.length > 0 && !typed && !went) {
@@ -1211,7 +1217,9 @@ export function RequirementForm({
       return;
     }
     // Another window may have changed the text meanwhile: the owner reads that first.
-    const from = form.view ? undefined : form.note?.id;
+    const from = note
+      ? { type: "document" as const, id: note.id }
+      : entry && { type: "item" as const, id: entry.id };
     const what = { draft, of: view?.record.id, asked, from, tried: kept.tried };
     const write = (p: Project) => formWrite(p, what);
     const sent = send.send(write, (p) => {
@@ -1259,7 +1267,7 @@ export function RequirementForm({
       open = false;
     };
   }, [saving]);
-  const note = (part: string, one?: string) =>
+  const problemOn = (part: string, one?: string) =>
     problem?.part === part && problem.id === one ? (
       <span className="req-problem" id={`${id}-problem`} role="alert">
         {problem.text}
@@ -1269,7 +1277,6 @@ export function RequirementForm({
     problem?.part === part && problem.id === one
       ? { "aria-invalid": true as const, "aria-describedby": `${id}-problem` }
       : {};
-  const from = !form.view ? form.note : undefined;
   return (
     <form
       className="req-edit"
@@ -1297,12 +1304,17 @@ export function RequirementForm({
           {before}
         </p>
       )}
-      {from && (
+      {note && (
         <p className="req-line">
           From your note{" "}
-          <button type="button" className="text-link" onClick={() => readNote?.(from.id)}>
-            <bdi>{from.title}</bdi>
+          <button type="button" className="text-link" onClick={() => readNote?.(note.id)}>
+            <bdi>{note.title}</bdi>
           </button>
+        </p>
+      )}
+      {entry && (
+        <p className="req-line">
+          <Said text={entryBecomes(project, entry.id)} />
         </p>
       )}
       {isMoved && (
@@ -1343,7 +1355,7 @@ export function RequirementForm({
             {...wrong("title")}
           />
         </label>
-        {note("title")}
+        {problemOn("title")}
         <label>
           What it has to do
           <textarea
@@ -1354,7 +1366,7 @@ export function RequirementForm({
             {...wrong("statement")}
           />
         </label>
-        {note("statement")}
+        {problemOn("statement")}
         <fieldset data-field="criteria" tabIndex={-1}>
           <legend>How you can tell it's met</legend>
           {draft.criteria.map((c) => {
@@ -1397,7 +1409,7 @@ export function RequirementForm({
                     {...wrong("criteria", c.id)}
                   />
                 </label>
-                {note("criteria", c.id)}
+                {problemOn("criteria", c.id)}
                 {(c.text || c.n || criteria.length > 1) && (
                   <button
                     type="button"
@@ -1420,7 +1432,7 @@ export function RequirementForm({
               </div>
             );
           })}
-          {note("criteria")}
+          {problemOn("criteria")}
           <button
             type="button"
             className="soft"
@@ -1484,7 +1496,7 @@ export function RequirementForm({
               {...wrong("ref")}
             />
           </label>
-          {note("ref")}
+          {problemOn("ref")}
         </details>
         {asks && <OnlyWording on={draft.same} set={(same) => set({ same })} />}
       </div>

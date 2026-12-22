@@ -28,6 +28,7 @@ import { copyText } from "./copy";
 import { ItemDiscussions } from "./Discussions";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
+import { BugPictures } from "./Pictures";
 import { StartLine } from "./Plans";
 import { Pulls } from "./Pulls";
 import { Also, DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
@@ -192,7 +193,8 @@ export function Inspector({
       <ItemRequests project={project} item={item} now={now} />
       <Pulls project={project} items={[id]} now={now} />
       {item.description && <Markdown text={item.description} />}
-      <Also rows={alsoReported(project, id)} />
+      <BugPictures project={project} item={id} />
+      <Also project={project} rows={alsoReported(project, [id])} />
       {openDiscussion && <ItemDiscussions project={project} item={id} open={openDiscussion} />}
       <div className="pair">
         <label>

@@ -899,7 +899,7 @@ test("the words promise only what is built (B63)", () => {
     expect(levelMeans[other]).not.toMatch(/\bplans?\b/i);
   expect(spotEvery).toBe(5);
   expect(levelMeans.delegated).toBe(
-    "An agent that coordinates the others checks finished work first, then closes it or sends it back. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at.",
+    "An agent that coordinates the others checks finished work first, then closes it or sends it back. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at. It also decides on what is reported. Ideas worth building, proposed requirements and your own ideas still come to you.",
   );
   expect(sameMeans(undefined)).toBe("That is Checkpoints now.");
   expect(sameMeans(standard("hands-on"))).toBe("That is Hands-on now.");

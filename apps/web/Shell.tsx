@@ -39,9 +39,9 @@ export type Page =
        * The form for a requirement is open on the overview (B62): for the chosen one, or for a
        * new one when none is. `change` edits what an agent proposes for it before accepting that.
        * `note` is the note in Docs a new one starts from, and `rest` goes on to the other notes
-       * that wait.
+       * that wait. `entry` is what it starts from in triage (B64).
        */
-      write?: { change?: true; note?: string; rest?: true };
+      write?: { change?: true; note?: string; rest?: true; entry?: string };
       /** On Docs: a linked-folder document open in the reader, by its opaque ID (B66). */
       doc?: string;
       /** On Docs: one of Hub's own notes to select (B66). */

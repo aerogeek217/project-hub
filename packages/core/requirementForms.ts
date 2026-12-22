@@ -1,13 +1,14 @@
 import type { Project } from "../contracts";
-import type { DocumentEntry } from "../contracts/work";
+import type { DocumentEntry, Item } from "../contracts/work";
 import { type Reading, type RequirementDraft, savedAfterAll } from "./requirementPage";
 import { type RequirementView, requirements } from "./requirements";
 import type { Sent } from "./sends";
+import { workspace } from "./work";
 
-/** What the form is for: a new requirement, perhaps from a note, or one that is there. */
+/** What the form is for: a new requirement, perhaps from a note or from something in triage, or one that is there. */
 export type FormFor =
   | { view: RequirementView; change?: boolean }
-  | { view?: undefined; note?: DocumentEntry; capability?: string | null };
+  | { view?: undefined; note?: DocumentEntry; entry?: Item; capability?: string | null };
 export type Kept = {
   draft: RequirementDraft;
   /** The form as it opened, to tell whether the owner has typed anything. */
@@ -20,7 +21,10 @@ export type Kept = {
   was?: string;
 };
 /** Where the bar's Open leads: a requirement, or a form. */
-export type FormPlace = { requirement?: string; write?: { change?: true; note?: string } };
+export type FormPlace = {
+  requirement?: string;
+  write?: { change?: true; note?: string; entry?: string };
+};
 
 /** The proposal that saving the form answers. */
 export const answering = ({ view, change }: FormFor & { change?: boolean }) =>
@@ -43,7 +47,7 @@ export class RequirementForms {
   key(p: Pick<Project, "id">, form: FormFor) {
     return form.view
       ? `${p.id}:${form.view.record.id}:${answering(form) ?? text}`
-      : `${p.id}:new:${form.note?.id ?? ""}`;
+      : `${p.id}:new:${form.note?.id ?? form.entry?.id ?? ""}`;
   }
 
   /**
@@ -87,9 +91,10 @@ export class RequirementForms {
     if (id === "new") {
       const kept = this.drafts.get(about);
       const saved = kept?.tried ? savedAfterAll(p, kept.tried, kept.draft) : undefined;
-      return saved?.same
-        ? { requirement: saved.view.record.id }
-        : { write: what ? { note: what } : {} };
+      if (saved?.same) return { requirement: saved.view.record.id };
+      return {
+        write: !what ? {} : workspace(p).items.has(what) ? { entry: what } : { note: what },
+      };
     }
     const view = views.get(id);
     if (!view) return undefined;

@@ -1,6 +1,7 @@
 import type { WorkResult } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import { fieldsOf } from "../../packages/core/control";
+import { reportPictures } from "../../packages/core/images";
 import type { TriageCall } from "../../packages/core/triage";
 import { workspace } from "../../packages/core/work";
 import { LevelsDesk } from "./levels-desk";
@@ -11,6 +12,8 @@ type Filed = {
   agent?: string;
   cites?: string[];
   fields?: object;
+  /** How many pictures the owner adds to it. */
+  pictures?: number;
   /** Where it is filed: this project unless it says other. */
   in?: RequestDesk;
 };
@@ -40,8 +43,13 @@ export class TriageDesk extends LevelsDesk {
     origin: "report" | "idea",
     title: string,
     description: string,
-    { minutes = -60, agent = "Builder", cites, fields = {}, in: desk = this }: Filed,
+    { minutes = -60, agent = "Builder", cites, fields = {}, pictures = 0, in: desk = this }: Filed,
   ) {
+    const id = crypto.randomUUID();
+    const images = Array.from({ length: pictures }, (_, n) => ({
+      type: "png" as const,
+      digest: `${n + 1}`.padStart(64, "0"),
+    }));
     const action = {
       type: "create",
       fields: { kind: "Issue", title, description, lane: "Later", ...fields },
@@ -49,8 +57,9 @@ export class TriageDesk extends LevelsDesk {
       origin,
       ...(agent ? { creator: { kind: "Agent", name: agent } } : {}),
       ...(cites ? { cites } : {}),
+      ...(pictures ? { images: reportPictures(desk.p, id, images) } : {}),
     } as WorkInput;
-    return desk.act(action, minutes, agent || undefined);
+    return desk.act(action, minutes, agent || undefined, id);
   }
   /** A bug an agent reports. */
   bug(title: string, text = "", more: Filed = {}) {
