@@ -89,6 +89,8 @@ export const textLimits = {
   expected: 2000,
   build: 500,
   note: 4000,
+  /** An image's label, in `pair` (B61). */
+  label: 80,
 } as const;
 
 export const requestKinds = ["decide", "verify", "review"] as const;
@@ -167,7 +169,7 @@ export const image = z.strictObject({
   name: line(120).regex(/^[^\\/:.][^\\/:]*\.(?:png|jpe?g|webp)$/i),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   side: z.enum(["before", "after"]).optional(),
-  pair: line(80).optional(),
+  pair: line(textLimits.label).optional(),
 });
 export type Image = z.infer<typeof image>;
 /** An image kept in managed storage, by its SHA-256. */

@@ -44,15 +44,17 @@ export function readKept(path: string, key: string) {
   }
 }
 
-/** Stores a kept image's bytes, once however often it is kept. Throws, storing nothing, unless they are the ones `kept` names. */
+/**
+ * Stores a kept image's bytes, once however often it is kept, and mends its file
+ * when that is missing or damaged. Throws, storing nothing, unless they are the
+ * ones `kept` names.
+ */
 export function writeKept(path: string, kept: Kept, bytes: Uint8Array, limit = artifactLimit) {
   const header = check(bytes, kept.artifact);
   if ("problem" in header || header.type !== kept.type) throw Error("Not the image named");
+  if (readKept(path, kept.artifact)) return;
   const dir = directory(path);
-  if (existsSync(join(dir, kept.artifact))) {
-    if (!readKept(path, kept.artifact)) throw Error("Damaged existing image");
-    return;
-  }
-  if (existsSync(dir) && readdirSync(dir).length >= limit) throw new NotKept("full");
+  const names = existsSync(dir) ? readdirSync(dir) : [];
+  if (names.length >= limit && !names.includes(kept.artifact)) throw new NotKept("full");
   publish(path, kept.artifact, bytes);
 }

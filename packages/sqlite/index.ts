@@ -11,12 +11,14 @@ import type { Image } from "../contracts/requests";
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
+import { keptOf } from "../core/images";
 import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
 import { preparePlan, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
+import { requests } from "../core/requests";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
@@ -574,9 +576,10 @@ export async function openCatalog(path: string, platform: string = process.platf
       /**
        * Keeps an image a request names, for the owner: its entry and its bytes in
        * one write (B61). A retry returns the first result and looks at no bytes.
-       * The file goes in before the entry is committed, so an entry always has
-       * its file; a write that fails after that leaves a whole file no entry
-       * names, which backups carry without harm.
+       * Keeping the same bytes again adds no entry, and mends their file if it is
+       * missing or damaged. The file goes in before the entry is committed, so a
+       * write that fails after that leaves a whole file no entry names, which
+       * backups carry without harm.
        */
       keep(input: unknown, bytes: Uint8Array) {
         const cmd = workCommand.parse(input);
@@ -589,6 +592,16 @@ export async function openCatalog(path: string, platform: string = process.platf
           if (previous) return previous;
           const current = get(cmd.projectId);
           if (!current) throw new Conflict("unknown");
+          const { request, artifact, type } = action.kept;
+          const already = keptOf(current, request, action.kept);
+          if (
+            already?.artifact === artifact &&
+            already.type === type &&
+            requests(current).get(request)?.on === action.id
+          ) {
+            writeKept(path, already, bytes);
+            return current;
+          }
           const next = applyWork(current, cmd, client, new Date());
           persist(db, next, cmd.requestId, payload, current.revision);
           writeKept(path, action.kept, bytes);

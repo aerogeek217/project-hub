@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { BigIntStats } from "node:fs";
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { lstat, lutimes, mkdir, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Project } from "../contracts";
 import {
@@ -14,12 +14,13 @@ import {
   evaluationSweep,
   type HubFile,
   hubFolderRule,
+  type ImageReference,
   imageHeader,
   imageNameRule,
   retentionOf,
 } from "../core/evaluation";
 import { imageFolders, imageReferences } from "../core/images";
-import { overlaps, samePath } from "../core/paths";
+import { foldPath, overlaps, samePath } from "../core/paths";
 import { fileKey, listing, plainFile, Refused, readStart, same } from "./docs";
 import { validatePath } from "./locations";
 
@@ -76,7 +77,10 @@ export async function inPlace(root: string, key?: string) {
 /**
  * One image from a project's folder in `_hub`, by the folder's name (`folderKey`)
  * and the file's name. A root or key Hub would never supply throws; a name
- * outside the rule is refused without touching the disk.
+ * outside the rule is refused without touching the disk. The name must be the
+ * file's own, as the platform compares names: Windows also opens a file by a
+ * short name, which cleanup never sees, so it couldn't tell that a request
+ * still needs the file.
  */
 export async function readEvaluationImage(
   root: string,
@@ -100,6 +104,8 @@ export async function readEvaluationImage(
     if (!(await inPlace(root, key))) return { problem: "refused" };
     const info = await lstat(path, { bigint: true });
     plainFile(info, top.dev);
+    const own = foldPath(basename(await realpath(path)), process.platform);
+    if (own !== foldPath(name, process.platform)) return { problem: "other-name" };
     const size = Number(info.size);
     if (size > limits.bytes) return { problem: "too-large" };
     const { data, stats } = await readStart(path, info, size + 1);
@@ -140,8 +146,19 @@ const identities = (avoid: readonly LinkedFolder[]) =>
 export type SweepLeft = {
   /** Inside `_hub`, `/`-separated, with control and direction characters made visible. */
   path: string;
-  /** `unknown` is a folder no project of this catalog is, or was, named for. */
-  reason: "link" | "not-plain" | "name" | "other-device" | "changed" | "linked" | "unknown";
+  /**
+   * `unknown` is a folder no project of this catalog is, or was, named for, and
+   * `failed` a deletion that did not work, such as of a file another program has open.
+   */
+  reason:
+    | "link"
+    | "not-plain"
+    | "name"
+    | "other-device"
+    | "changed"
+    | "linked"
+    | "unknown"
+    | "failed";
 };
 export type SweepResult = {
   state: "swept" | "missing" | "refused" | "inside-project";
@@ -214,11 +231,12 @@ const plainFolder = (info: BigIntStats) => !info.isSymbolicLink() && info.isDire
 /**
  * The project's folder in `_hub`, made when it is missing, so an agent can be
  * told where to save images: the folder that holds `_hub`, `_hub` and the
- * project's own, and nothing else. `avoid` is asked before anything is made:
- * `_hub` must not overlap a linked project folder. A link or file standing as
- * `_hub` or as the project's folder is refused, and nothing is made behind it.
- * Deletes nothing, also when it refuses. A root or key Hub would never supply
- * throws.
+ * project's own, and nothing else. `avoid` is asked before anything is made,
+ * and again after: `_hub` must not overlap a linked project folder. A link or
+ * file standing as `_hub` or as the project's folder is refused, and nothing is
+ * made behind it. The folder counts as changed now, so an agent told of one that
+ * was long empty has as long to use it as a new one. Deletes nothing, also when
+ * it refuses. A root or key Hub would never supply throws.
  */
 export async function openHubFolder(
   root: string,
@@ -253,9 +271,13 @@ export async function openHubFolder(
     if (!plainFolder(project) || project.dev !== hub.dev || !(await inPlace(root, key)))
       return { problem: "refused" };
     if (identities(avoid).has(fileKey(project))) return { problem: "inside-project" };
-    return (await same(root, [key], [fileKey(hub), fileKey(project)]))
-      ? { path: folder }
-      : { problem: "refused" };
+    // A folder on the way may have been swapped since the first look, the one above `_hub` too.
+    const now = await realpath(root);
+    if (await overlapsLinked(root, now, now, avoid)) return { problem: "inside-project" };
+    if (!(await same(root, [key], [fileKey(hub), fileKey(project)]))) return { problem: "refused" };
+    const told = new Date();
+    await lutimes(folder, told, told);
+    return { path: folder };
   } catch (error) {
     // A link to nothing, or a file, stands where a folder belongs.
     const code = (error as NodeJS.ErrnoException)?.code;
@@ -379,7 +401,13 @@ export async function sweepEvaluationImages(
   checkHubRoot(root);
   const now = (options.now ?? Date.now)();
   const rule = retentionOf(limits);
-  const references = imageReferences(projects);
+  // By folder, so a large catalog is gone through once and not again for every folder.
+  const references = new Map<string, ImageReference[]>();
+  for (const reference of imageReferences(projects)) {
+    const list = references.get(reference.key);
+    if (list) list.push(reference);
+    else references.set(reference.key, [reference]);
+  }
   const known = new Set(projects.flatMap(imageFolders));
   const avoid = linkedFolders(projects);
   const linked = identities(avoid);
@@ -436,7 +464,7 @@ export async function sweepEvaluationImages(
         else files.push({ key: folder, name, changedAt: changedAt(file), info: file });
       }
     }
-    const due = evaluationSweep(files, references, now, rule).remove;
+    const due = evaluationSweep(files, references.get(folder) ?? [], now, rule).remove;
     let removed = 0;
     if (due.length) {
       const removals = due.map(
@@ -453,7 +481,7 @@ export async function sweepEvaluationImages(
         if (statuses[i] === "removed") {
           result.removed.push(path);
           removed++;
-        } else if (statuses[i] === "changed") leave(path, "changed");
+        } else if (statuses[i] === "changed" || statuses[i] === "failed") leave(path, statuses[i]);
       });
     }
     // Empty now, or since the listing: removing files changes the folder, so it goes days later.
@@ -482,6 +510,8 @@ export async function sweepEvaluationImages(
     const statuses = await removeInside({ path: root, folder: hub }, emptied);
     emptied.forEach((folder, i) => {
       if (statuses[i] === "removed") result.folders.push(folder.name);
+      else if (statuses[i] === "changed" || statuses[i] === "failed")
+        leave(folder.name, statuses[i]);
     });
   }
   return result;

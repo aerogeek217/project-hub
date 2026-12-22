@@ -81,6 +81,34 @@ test("restore checks managed blobs before publishing a clean profile", async () 
   }
 });
 
+test("a backup waits out a commit in progress; any other failure is told at once and leaves nothing half made", async () => {
+  const { restoreBackup, saveBackup } = await import("../packages/sqlite/recovery");
+  const { readdirSync, writeFileSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "hub-busy-"));
+  const path = join(root, "catalog.sqlite");
+  (await openCatalog(path)).close();
+  const writer = new DatabaseSync(path);
+  try {
+    // The last moment of a commit locks every reader out, whenever in it the backup starts.
+    for (const ms of [0, 20, 200]) {
+      writer.exec("BEGIN EXCLUSIVE; UPDATE definitions SET record=record");
+      const saving = saveBackup(path);
+      setTimeout(() => writer.exec("COMMIT"), ms);
+      restoreBackup(await saving, join(root, `restored-${ms}`));
+    }
+    expect(readdirSync(`${path}.backups`)).toHaveLength(3);
+    const damaged = join(root, "damaged.sqlite");
+    writeFileSync(damaged, "not a catalog ".repeat(1000));
+    const start = performance.now();
+    await expect(saveBackup(damaged)).rejects.toThrow("not a database");
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(readdirSync(`${damaged}.backups`)).toEqual([]);
+  } finally {
+    writer.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("project creation and revisioned editing survive restart and reject stale writes", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-edit-"));
   const path = join(dir, "catalog.sqlite");
@@ -331,7 +359,7 @@ test("global search intersects tokens across current fields and exact portfolio 
 
 test("managed covers are scoped, deduplicated, verified, backed up and retained for history", async () => {
   const { createHash } = await import("node:crypto");
-  const { readFileSync, readdirSync, unlinkSync } = await import("node:fs");
+  const { readFileSync, readdirSync, unlinkSync, writeFileSync } = await import("node:fs");
   const { saveBackup, restoreBackup } = await import("../packages/sqlite/recovery");
   const dir = mkdtempSync(join(tmpdir(), "hub-covers-"));
   const path = join(dir, "catalog.sqlite");
@@ -357,6 +385,12 @@ test("managed covers are scoped, deduplicated, verified, backed up and retained 
     expect(db.cover("invalid", cover)).toBeNull();
     db.save({ ...create, requestId: crypto.randomUUID() }, jpeg);
     expect(readdirSync(join(dir, "artifacts"))).toEqual([cover]);
+    // Choosing the same picture again mends a damaged file, which had stopped every backup.
+    writeFileSync(join(dir, "artifacts", cover), bytes.subarray(0, 100));
+    expect(db.cover(item.id, cover)).toBeNull();
+    await expect(saveBackup(path)).rejects.toThrow("checksum");
+    db.save({ ...create, requestId: crypto.randomUUID() }, jpeg);
+    expect(db.cover(item.id, cover)).toBe(jpeg);
     const saved = await saveBackup(path);
     const target = join(dir, "restored");
     restoreBackup(saved, target);

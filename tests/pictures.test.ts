@@ -5,22 +5,25 @@ import fs, {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { crc32, deflateSync } from "node:zlib";
 import { afterEach, expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
-import type { Image, Kept } from "../packages/contracts/requests";
+import { type Image, image as imageShape, type Kept } from "../packages/contracts/requests";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { entryWords } from "../packages/core/checks";
 import { removesAt } from "../packages/core/evaluation";
 import {
   imageFolders,
   imageGroups,
+  imageOf,
   imageReferences,
   imagesRefused,
   imagesWrong,
@@ -30,6 +33,7 @@ import {
 import { Conflict } from "../packages/core/index";
 import { requests } from "../packages/core/requests";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
+import { openHubFolder, sweepEvaluationImages } from "../packages/platform/evaluation";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { artifactLimit, NotKept, writeKept } from "../packages/sqlite/pictures";
@@ -65,11 +69,12 @@ const owner: As = { client: "owner" };
 const asBuilder: As = { client: "g/one", agent: "Builder" };
 const asCoordinator: As = { client: "c/one", agent: "Coordinator" };
 const start = Date.UTC(2026, 11, 22, 12);
+const day = 86_400_000;
 
 /** A project in memory, with a clock that moves a minute with every write. */
-function bench() {
+function bench(from = start) {
   const fields = { title: "Demo", key: "DE" };
-  const at = new Date(start).toISOString();
+  const at = new Date(from).toISOString();
   const state = {
     p: project.parse({
       ...fields,
@@ -77,7 +82,7 @@ function bench() {
       revision: 1,
       history: [{ before: null, after: fields, revision: 1, actor: "Owner", at }],
     }),
-    now: start,
+    now: from,
   };
   const act = (action: WorkInput, as: As = owner, requestId: string = crypto.randomUUID()) => {
     state.now += 60_000;
@@ -167,6 +172,57 @@ test("a path, an odd name, a name used twice and two befores in a pair each give
     ]),
   ).toBeUndefined();
   expect(imagesWrong([])).toBeUndefined();
+});
+
+test("a label the contract would refuse gives a plain reason, and a blank one is no label (B61)", () => {
+  const named = (pair: string) => ({ name: "a.png", side: "before" as const, pair });
+  const wrong = (pair: string) => imagesWrong([named(pair)]);
+  const long = "x".repeat(81);
+  expect(wrong(long)).toBe(`“${long}” is too long for a label. Keep pair to 80 characters.`);
+  expect(wrong(`${"x".repeat(5000)}`)).toContain("is too long for a label");
+  const odd = (shown: string) =>
+    `“${shown}” holds a line break or a hidden character. Give pair as one line of plain text.`;
+  expect(wrong("Settings\u202Epage")).toBe(odd("Settings\uFFFDpage"));
+  for (const between of [
+    "\n",
+    "\r\n",
+    "\r",
+    "\t",
+    "\u2028",
+    "\u2029",
+    "\u0007",
+    "\u200B",
+    "\u{E0041}",
+  ])
+    expect(wrong(`Settings${between}page`), JSON.stringify(between)).toContain(
+      "holds a line break or a hidden character",
+    );
+  // On an image without a side the label is its caption, by the same rule.
+  expect(imagesWrong([{ name: "a.png", pair: "two\nlines" }])).toContain("holds a line break");
+  // Blank, or drawing nothing: as if none was given.
+  const blank = ["", "   ", "\n", "\u2800", "\u200B"];
+  for (const pair of blank) {
+    expect(wrong(pair), JSON.stringify(pair)).toBeUndefined();
+    expect(imageOf(named(pair), "DE", "a".repeat(64))).toEqual({
+      folder: "DE",
+      name: "a.png",
+      digest: "a".repeat(64),
+      side: "before",
+    });
+    expect(imageGroups([named(pair), { name: "b.png", side: "after" }])).toEqual([
+      { before: 0, after: 1 },
+    ]);
+  }
+  // Whatever has no reason against it is what the contract takes, spaces around it trimmed.
+  const digest = "a".repeat(64);
+  for (const pair of [...blank, undefined, " Settings page ", "x".repeat(80), "Größe “M” ✓"]) {
+    const image = { name: "a.png", pair };
+    expect(imagesWrong([image])).toBeUndefined();
+    const built = imageOf(image, "DE", digest);
+    expect(imageShape.parse(built)).toEqual(built);
+    expect(built).not.toHaveProperty("side");
+  }
+  expect(imageOf(named(" Settings page "), "DE", digest).pair).toBe("Settings page");
 });
 
 test("one before and one after pair up without a label; several pairs go by label (B61)", () => {
@@ -328,7 +384,6 @@ test("core refuses odd names and another project's folder, whoever calls it (B61
 
 test("open requests keep their images; each way one ends starts the 7 days from that entry (B61)", () => {
   const { state, act, request, deliver } = bench();
-  const day = 86_400_000;
   /** When cleanup may remove `name`, days after the entry just written, or null while it stays. */
   const goes = (name: string) => {
     const at = removesAt({ key: "DE", name, changedAt: 0 }, imageReferences([state.p]));
@@ -357,21 +412,21 @@ test("open requests keep their images; each way one ends starts the 7 days from 
   sent(closed, "closed.png");
   act({ type: "close", id: closed }, asCoordinator);
   expect(goes("closed.png")).toBe(7);
-  // Superseded by a later review, and moved out of Review.
+  // Moved out of Review, and superseded by a later review: the item's pictures wait together,
+  // until its last check ends.
   const twice = item("Twice");
   sent(twice, "old.png");
-  sent(twice, "new.png");
-  // The claim before the second review took it out of Review a minute earlier.
-  expect(goes("old.png")).toBeCloseTo(7, 2);
-  expect(goes("new.png")).toBeNull();
   act({ type: "claim", id: twice, worker: builder }, asBuilder);
-  const newest = act(
-    { type: "review", id: twice, note: "Ready", images: [image("newest.png")] },
+  expect(goes("old.png")).toBe(7);
+  const superseded = act(
+    { type: "review", id: twice, note: "Ready", images: [image("new.png")] },
     asBuilder,
   );
   act({ type: "review", id: twice, note: "Ready" }, asBuilder);
-  expect(request(newest)?.resolution?.why).toBe("superseded");
-  expect(goes("newest.png")).toBe(7);
+  expect(request(superseded)?.resolution?.why).toBe("superseded");
+  for (const name of ["old.png", "new.png"]) expect(goes(name), name).toBeNull();
+  act({ type: "return", id: twice, note: "Not yet" });
+  for (const name of ["old.png", "new.png"]) expect(goes(name), name).toBe(7);
   // Answered and dismissed.
   const asked = item("Asked");
   const answered = ask(asked, "answered.png");
@@ -407,6 +462,73 @@ test("open requests keep their images; each way one ends starts the 7 days from 
   expect(imageReferences([])).toEqual([]);
 });
 
+test("while any check on an item is open its pictures stay, so the owner's check still has them (B61)", async () => {
+  const root = join(realpathSync.native(temp()), "_hub");
+  await openHubFolder(root, "DE", []);
+  const { state, act, request, deliver } = bench(Date.now());
+  const swept = async () =>
+    (await sweepEvaluationImages(root, [state.p], { now: () => state.now })).removed;
+  const images = [before("b.png"), after("a.png")];
+  const files = images.map((i) => join(root, "DE", i.name));
+  for (const file of files) writeFileSync(file, "a picture");
+  const there = () => files.map((file) => existsSync(file));
+  const reviewer = { kind: "Agent", name: "Coordinator" };
+  const id = act(issue("Garage selection", { reviewer }));
+  const first = deliver(id, { images });
+  // A lead asks Tester to look too. That Review names no pictures of its own.
+  const second = act(
+    { type: "ask", id, kind: "review", for: "Tester" },
+    { client: "l/one", agent: "Lead" },
+  );
+  expect(request(second)?.raise).not.toHaveProperty("images");
+  act({ type: "answer", id, request: first, outcome: "approved" }, asCoordinator);
+  // The request that names them is settled, and Tester takes longer than a week.
+  state.now += 8 * day;
+  expect(await swept()).toEqual([]);
+  const verify = act(
+    { type: "answer", id, request: second, outcome: "approved" },
+    { client: "t/one", agent: "Tester" },
+  );
+  // Tester's approval opens the owner's Verify with what the worker delivered.
+  expect(request(verify)).toMatchObject({ kind: "verify", for: null, raise: { images } });
+  expect(there()).toEqual([true, true]);
+  state.now += 30 * day;
+  expect(await swept()).toEqual([]);
+  act({ type: "close", id, request: verify });
+  state.now += 6 * day;
+  expect(await swept()).toEqual([]);
+  state.now += day;
+  expect(await swept()).toEqual(["DE/a.png", "DE/b.png"]);
+});
+
+test("a last check that ends without passing the pictures on still leaves them 7 days (B61)", () => {
+  const { state, act, deliver } = bench();
+  const goes = () => {
+    const at = removesAt({ key: "DE", name: "a.png", changedAt: 0 }, imageReferences([state.p]));
+    return at === null ? null : (at - state.now) / day;
+  };
+  const reviewer = { kind: "Agent", name: "Coordinator" };
+  const id = act(issue("Garage selection", { reviewer }));
+  const first = deliver(id, { images: [after("a.png")] });
+  const second = act(
+    { type: "ask", id, kind: "review", for: "Tester" },
+    { client: "l/one", agent: "Lead" },
+  );
+  act({ type: "answer", id, request: first, outcome: "approved" }, asCoordinator);
+  state.now += 8 * day;
+  expect(goes()).toBeNull();
+  act(
+    { type: "return", id, request: second, note: "Too small" },
+    { client: "t/one", agent: "Tester" },
+  );
+  expect(goes()).toBe(7);
+  // Another item's open check, or a question still open here, holds none of them.
+  const other = act(issue("Wiring"));
+  deliver(other, { images: [after("other.png")] });
+  act({ type: "ask", id, kind: "decide", decide }, asBuilder);
+  expect(goes()).toBeLessThan(7);
+});
+
 test("a retry that names the same images finds what Hub recorded, without the disk (B61)", () => {
   const { state, act, deliver } = bench();
   const id = act(issue("Garage selection"));
@@ -421,6 +543,11 @@ test("a retry that names the same images finds what Hub recorded, without the di
   const [first, second] = named;
   if (!first || !second) throw Error("missing");
   expect(sentBefore(state.p, crypto.randomUUID(), named)).toBeUndefined();
+  // A label that was blank was recorded as none.
+  const unlabelled = deliver(id, { images: [before("b.png")] });
+  expect(sentBefore(state.p, unlabelled, [{ name: "b.png", side: "before", pair: " " }])).toEqual([
+    before("b.png"),
+  ]);
   for (const other of [
     [],
     [first],
@@ -445,11 +572,12 @@ test("a refusal says what is wrong with each image and where to fix it (B61)", (
         { name: "link.png", problem: "refused" },
         { name: "logo.png", problem: "not-image" },
         { name: "open.png", problem: "unreadable" },
+        { name: "AFTER~1.PNG", problem: "other-name" },
       ],
       path,
     ),
   ).toBe(
-    "Hub can't use after.png: it isn't there. Hub can't use big.png: it's over 16 MB, 24 megapixels or 32,768 pixels a side. Hub can't use link.png: it's a link or not an ordinary file. Hub can't use logo.png: it isn't a whole PNG, JPEG or WebP image, or it's animated. Hub can't use open.png: it couldn't be read, maybe because another program still has it open. Nothing was recorded. Fix them in /home/ann/Project Hub/_hub/DE and send it again, or send it without them.",
+    "Hub can't use after.png: it isn't there. Hub can't use big.png: it's over 16 MB, 24 megapixels or 32,768 pixels a side. Hub can't use link.png: it's a link or not an ordinary file. Hub can't use logo.png: it isn't a whole PNG, JPEG or WebP image, or it's animated. Hub can't use open.png: it couldn't be read, maybe because another program still has it open. Hub can't use AFTER~1.PNG: that's another name for the file, such as a short one Windows makes; give the name the folder shows. Nothing was recorded. Fix them in /home/ann/Project Hub/_hub/DE and send it again, or send it without them.",
   );
 });
 
@@ -698,7 +826,13 @@ test("keeping twice writes once, and a retry returns the first result without it
     rmSync(join(c.artifacts, kept.artifact));
     expect(c.keep(kept, new Uint8Array(), requestId, at)).toEqual(first);
     expect(c.stored()).toEqual([]);
-    expect(refusal(() => c.keep(kept, bytes))).toEqual({ reason: "invalid" });
+    // Keeping it once more adds no entry. Other bytes for the same picture are another keep.
+    expect(c.keep(kept, bytes)).toEqual(c.get());
+    expect(c.stored()).toEqual([kept.artifact]);
+    const later = png(0x20);
+    expect(refusal(() => c.keep({ ...kept, artifact: sha(later) }, later))).toEqual({
+      reason: "invalid",
+    });
     // The same ID for another picture is another write.
     expect(refusal(() => c.keep({ ...kept, name: "b.png" }, bytes, requestId, at))).toEqual({
       conflict: "replayed",
@@ -736,12 +870,6 @@ test("bytes that aren't the ones named, aren't a picture or are over 4 MiB aren'
     writeFileSync(c.artifacts, "a file where the folder belongs");
     expect(why(() => c.keep(kept, bytes))).toBe("Invalid artifact directory");
     rmSync(c.artifacts);
-    // A damaged copy of the same picture isn't taken for it.
-    mkdirSync(c.artifacts);
-    writeFileSync(join(c.artifacts, kept.artifact), "damaged");
-    expect(why(() => c.keep(kept, bytes))).toBe("Damaged existing image");
-    expect(c.store.kept(kept.artifact)).toBeNull();
-    rmSync(join(c.artifacts, kept.artifact));
     expect(c.get().revision).toBe(at);
     expect(c.stored()).toEqual([]);
     expect(readdirSync(c.dir).filter((name) => name.startsWith("."))).toEqual([]);
@@ -754,8 +882,111 @@ test("bytes that aren't the ones named, aren't a picture or are over 4 MiB aren'
   }
 });
 
-test("a full artifacts folder keeps nothing more, so a backup can always list it (B61)", async () => {
-  // A backup's manifest lists at most 10,000 files. Covers go in the same folder.
+test("Keep mends a missing or damaged file with no second entry, and backups work again (B61)", async () => {
+  const c = await delivered();
+  try {
+    const bytes = png();
+    const kept = keepOf(c.verify, bytes);
+    const file = join(c.artifacts, kept.artifact);
+    c.keep(kept, bytes);
+    const at = c.get().revision;
+    const whole = () => readFileSync(file).equals(bytes);
+    // Cut short, gone, or another whole picture under its digest: none is taken for it.
+    for (const damage of [
+      () => writeFileSync(file, bytes.subarray(0, 20)),
+      () => writeFileSync(file, png(0x11)),
+      () => rmSync(file),
+    ]) {
+      damage();
+      expect(c.store.kept(kept.artifact)).toBeNull();
+      await expect(saveBackup(c.path)).rejects.toThrow();
+      // Bytes that aren't the ones kept mend nothing.
+      expect(() => c.keep(kept, png(0x12))).toThrow(NotKept);
+      expect(c.store.kept(kept.artifact)).toBeNull();
+      expect(c.keep(kept, bytes)).toEqual(c.get());
+      expect(whole()).toBe(true);
+      expect(c.get().revision).toBe(at);
+      await saveBackup(c.path);
+    }
+    // Kept from another place, the same bytes mend it too, with an entry of their own.
+    writeFileSync(file, "damaged");
+    c.keep({ ...kept, name: "b.png" }, bytes);
+    expect(whole()).toBe(true);
+    expect(c.get().revision).toBe(at + 1);
+    // Mending needs no more room, so a full folder doesn't stop it.
+    writeFileSync(file, "damaged");
+    writeKept(c.path, kept, bytes, 1);
+    expect(whole()).toBe(true);
+    expect(c.stored()).toEqual([kept.artifact]);
+    // A keep that names the wrong item is refused, kept before or not.
+    const other = c.write(issue("Wiring"));
+    const command = {
+      projectId: c.p.id,
+      requestId: crypto.randomUUID(),
+      expectedRevision: c.get().revision,
+      action: { type: "keep", id: other, kept },
+    };
+    expect(refusal(() => c.store.keep(command, bytes))).toEqual({ reason: "invalid" });
+  } finally {
+    c.store.close();
+  }
+});
+
+test("the file is in place and flushed, with its folder where the system can, before the entry is saved (B61)", async () => {
+  const c = await delivered();
+  const real = {
+    openSync: fs.openSync,
+    fsyncSync: fs.fsyncSync,
+    renameSync: fs.renameSync,
+  };
+  const watcher = new DatabaseSync(c.path, { readOnly: true });
+  const entries = () =>
+    Number(
+      watcher.prepare("SELECT count(*) n FROM history WHERE record LIKE '%\"keep\"%'").get()?.n,
+    );
+  try {
+    const seen: string[] = [];
+    const opened = new Map<number, string>();
+    const say = (what: string) => seen.push(`${what}, ${entries()} saved`);
+    fs.openSync = (...args) => {
+      const fd = real.openSync(...args);
+      opened.set(fd, String(args[0]));
+      return fd;
+    };
+    let refuse = false;
+    fs.fsyncSync = (fd) => {
+      if (opened.get(fd) !== c.artifacts) return real.fsyncSync(fd);
+      say("folder flushed");
+      if (refuse) throw Object.assign(Error("EINVAL"), { code: "EINVAL" });
+      real.fsyncSync(fd);
+    };
+    fs.renameSync = (from, to) => {
+      real.renameSync(from, to);
+      say("file in place");
+    };
+    syncBuiltinESMExports();
+    // Windows can't flush a folder.
+    const expected = ["file in place, 0 saved"];
+    if (process.platform !== "win32") expected.push("folder flushed, 0 saved");
+    const bytes = png();
+    c.keep(keepOf(c.verify, bytes), bytes);
+    expect(seen).toEqual(expected);
+    expect(entries()).toBe(1);
+    // A file system that can't do it either keeps the picture all the same.
+    refuse = true;
+    const other = png(0x20);
+    c.keep(keepOf(c.verify, other, { name: "b.png" }), other);
+    expect(entries()).toBe(2);
+  } finally {
+    Object.assign(fs, real);
+    syncBuiltinESMExports();
+    watcher.close();
+    c.store.close();
+  }
+});
+
+test("Keep stops at 9,000 files in artifacts, and one already there needs no more room (B61)", async () => {
+  // A backup's manifest lists at most 10,000. Covers go in the same folder and have no limit.
   expect(artifactLimit).toBe(9000);
   const c = await delivered();
   try {

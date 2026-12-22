@@ -150,6 +150,9 @@ export async function saveBackup(path: string, kind: "manual" | "migration" | "d
     const dbPath = join(dir, "catalog.sqlite");
     const db = new DatabaseSync(path, { readOnly: true });
     try {
+      // A commit locks readers out for a moment. SQLite waits it out, as for the catalog itself;
+      // without this `backup` fails at once, with SQLite's "not an error".
+      db.exec("PRAGMA busy_timeout=3000");
       await backup(db, dbPath);
     } finally {
       db.close();

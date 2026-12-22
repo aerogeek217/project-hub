@@ -37,6 +37,16 @@ export type EvaluationLimits = { [K in keyof typeof evaluationLimits]: number };
 export const imageType = z.enum(["png", "jpeg", "webp"]);
 export type ImageType = z.infer<typeof imageType>;
 
-/** Why an image was not read: missing, refused by the name or link checks, not an image, over a limit, or another error. */
-export const imageProblem = z.enum(["gone", "refused", "not-image", "too-large", "unreadable"]);
+/**
+ * Why an image was not read: missing, refused by the name or link checks, asked
+ * for by another name than its own, not an image, over a limit, or another error.
+ */
+export const imageProblem = z.enum([
+  "gone",
+  "refused",
+  "other-name",
+  "not-image",
+  "too-large",
+  "unreadable",
+]);
 export type ImageProblem = z.infer<typeof imageProblem>;

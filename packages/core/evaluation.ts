@@ -251,7 +251,7 @@ export function imageHeader(
 
 /** A file in `_hub` as cleanup sees it: its project's folder, its name and when it last changed. */
 export type HubFile = { key: string; name: string; changedAt: number };
-/** An image a request names, by project folder and file name. The request is open while `resolvedAt` is absent. */
+/** An image a request names, by project folder and file name. It is still needed while `resolvedAt` is absent. */
 export type ImageReference = { key: string; name: string; resolvedAt?: number };
 /** How long images stay, in milliseconds: after the answer, and when no request names them. */
 export type Retention = { keepMs: number; unnamedMs: number };
@@ -265,9 +265,9 @@ export function retentionOf(
 
 type Named = { open: boolean; resolvedAt: number };
 const keyOf = (key: string) => key.toUpperCase();
-/** How names compare: upper then lower case, so σ and ς, I and ı, and s and ſ fold alike. */
+/** How names compare: through lower, upper and lower case, so σ and ς, I and ı, s and ſ, and ß and ẞ fold alike. */
 export const nameOf = (name: string) =>
-  name.normalize("NFC").toUpperCase().toLowerCase().normalize("NFC");
+  name.normalize("NFC").toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 
 /**
  * References by project and name, without letter case or Unicode form, so a

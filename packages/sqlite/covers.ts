@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -34,17 +37,36 @@ export function directory(path: string) {
   return dir;
 }
 /**
- * Puts checked bytes in `artifacts/` under their digest. They are written and
- * flushed first beside that folder, never in it: one stray or cut-off file in
- * there fails every backup.
+ * Flushes a folder, so a file just renamed into it is still there after a power
+ * cut. Windows can't, and a file system may refuse: the file is in place all the
+ * same, and only the promise is weaker.
+ */
+function flushFolder(dir: string) {
+  if (process.platform === "win32") return;
+  try {
+    const folder = openSync(dir, "r");
+    try {
+      fsyncSync(folder);
+    } finally {
+      closeSync(folder);
+    }
+  } catch {
+    // Nothing more can be done here.
+  }
+}
+/**
+ * Puts checked bytes in `artifacts/` under their digest, in place of a damaged
+ * file. They are written and flushed first beside that folder, never in it: one
+ * stray or cut-off file in there fails every backup.
  */
 export function publish(path: string, key: string, bytes: Uint8Array) {
   const dir = directory(path);
-  mkdirSync(dir, { recursive: true });
+  if (mkdirSync(dir, { recursive: true })) flushFolder(dirname(path));
   const temp = join(dirname(path), `.artifact-${randomUUID()}`);
   try {
     writeFileSync(temp, bytes, { flag: "wx", flush: true });
     renameSync(temp, join(dir, key));
+    flushFolder(dir);
   } finally {
     rmSync(temp, { force: true });
   }
@@ -67,9 +89,5 @@ export function writeCover(path: string, key: unknown, jpeg: string) {
     throw Error("Invalid cover data");
   const bytes = Buffer.from(jpeg, "base64");
   validate(bytes, digest);
-  if (existsSync(join(directory(path), digest))) {
-    if (!readCover(path, digest)) throw Error("Damaged existing cover");
-    return;
-  }
-  publish(path, digest, bytes);
+  if (!readCover(path, digest)) publish(path, digest, bytes);
 }
