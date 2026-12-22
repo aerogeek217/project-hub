@@ -83,7 +83,18 @@ function syncKey(db: DatabaseSync, p: Pick<Project, "id" | "title" | "key">) {
     p.id,
   );
 }
-function persist(db: DatabaseSync, p: Project, requestId: string | null, command: string | null) {
+/**
+ * Writes the project row once and a history row for each revision after
+ * `previous`: one for most writes, several for a composed work write (B60).
+ * The request and its command go on the last row, which a retry finds.
+ */
+function persist(
+  db: DatabaseSync,
+  p: Project,
+  requestId: string | null,
+  command: string | null,
+  previous = p.revision - 1,
+) {
   db.prepare(`INSERT INTO project(id,revision,title,status,brief,priority,nextAction,resumeConditions,revisitDate,cover)
  VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,title=excluded.title,
  status=excluded.status,brief=excluded.brief,priority=excluded.priority,nextAction=excluded.nextAction,
@@ -112,13 +123,22 @@ function persist(db: DatabaseSync, p: Project, requestId: string | null, command
       );
     });
   }
-  db.prepare("INSERT INTO history VALUES(?,?,?,?,?)").run(
-    p.id,
-    p.revision,
-    JSON.stringify(p.history.at(-1)),
-    requestId,
-    command,
-  );
+  const added = p.history.slice(previous - p.revision);
+  if (previous >= p.revision || added.length !== p.revision - previous)
+    throw Error("Missing history");
+  const insert = db.prepare("INSERT INTO history VALUES(?,?,?,?,?)");
+  for (const [i, entry] of added.entries()) {
+    const revision = previous + 1 + i;
+    if (entry.revision !== revision) throw Error("Missing history");
+    const last = revision === p.revision;
+    insert.run(
+      p.id,
+      revision,
+      JSON.stringify(entry),
+      last ? requestId : null,
+      last ? command : null,
+    );
+  }
 }
 function migrate(db: DatabaseSync, version: number) {
   const legacy =
@@ -199,10 +219,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 22)
+    if (typeof initial === "number" && initial >= 1 && initial < 23)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 22)
+    if (typeof initial !== "number" || initial < 13 || initial > 23)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -222,7 +242,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 19 &&
         v !== 20 &&
         v !== 21 &&
-        v !== 22
+        v !== 22 &&
+        v !== 23
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -251,7 +272,9 @@ export async function openCatalog(path: string, platform: string = process.platf
       // the same reason.
       // Schema 22 adds the candidate a review delivers (B74). No table changes,
       // for the same reason.
-      if (v !== 22) db.exec("PRAGMA user_version=22");
+      // 23: typed requests (B60), no table change. Requests ride on item events,
+      // and one write may store several entries. Nothing is converted.
+      if (v !== 23) db.exec("PRAGMA user_version=23");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -508,7 +531,17 @@ export async function openCatalog(path: string, platform: string = process.platf
           if (cmd.action.type === "create" || cmd.action.type === "edit")
             checkItem(readPreferences(), cmd.action.fields);
           const next = applyWork(current, cmd, client, new Date(), agent);
-          persist(db, next, cmd.requestId, payload);
+          // A composed write stores every entry, and the items it creates ahead
+          // of its own, a Fail's bug or a Pass's follow-ups, meet the same
+          // definitions as a create (B60).
+          const created = next.history
+            .slice(current.history.length, -1)
+            .flatMap(({ work }) => (work?.type === "create" ? [work.item] : []));
+          if (created.length) {
+            const prefs = readPreferences();
+            for (const item of created) checkItem(prefs, item);
+          }
+          persist(db, next, cmd.requestId, payload, current.revision);
           return next;
         });
       },

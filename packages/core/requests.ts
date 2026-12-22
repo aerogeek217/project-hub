@@ -1,0 +1,442 @@
+import type { Project } from "../contracts";
+import type { Concern, Raise, RequestKind, Resolution } from "../contracts/requests";
+import { requestLimits, unseen } from "../contracts/requests";
+import type { Item } from "../contracts/work";
+import { clip } from "./index";
+import { agentTasks, ownerOf, perProject } from "./tiers";
+
+/**
+ * Typed requests (ADR 0044, B60), derived from the work history: a `raise` on
+ * an item event opens a request and a `resolve` on a later one settles it.
+ * Nothing is stored apart from the history. Pure, and free of work.ts, which
+ * applies these rules inside its writes.
+ */
+
+/** Who wrote a history entry (B47, B55). */
+export type Author = { actor: "Owner" | "Migration" | "Agent"; agent?: string; session?: string };
+/** A settled request: the resolution, the entry that settled it, and the owner's note. */
+export type Settled = Resolution & {
+  revision: number;
+  at: string;
+  by: Author;
+  note?: string;
+  /** Closed by the entry's agent, not checked by the owner (decision 2). */
+  unchecked?: true;
+};
+export type Request = {
+  id: string;
+  kind: RequestKind;
+  /** The item it is on. */
+  on: string;
+  /** The agent a Review waits on, or null for the owner. */
+  for: Raise["for"];
+  raise: Raise;
+  /** The entry that raised it: its type, such as `review`, revision, time and author. */
+  via: string;
+  revision: number;
+  at: string;
+  by: Author;
+  /** The raising entry's note: what a review delivered, or why a Review was asked. */
+  note?: string;
+  /** The Review whose approval opened this Verify. */
+  from?: string;
+  resolution?: Settled;
+};
+
+const author = (e: Author): Author => ({
+  actor: e.actor,
+  ...(e.agent ? { agent: e.agent } : {}),
+  ...(e.session ? { session: e.session } : {}),
+});
+
+/** Every request in a project by ID, in the order raised. Cached per project. */
+export const requests = perProject((p): ReadonlyMap<string, Request> => {
+  const out = new Map<string, Request>();
+  for (const entry of p.history) {
+    const w = entry.work;
+    if (!w || !("item" in w)) continue;
+    if (w.raise)
+      out.set(w.raise.id, {
+        id: w.raise.id,
+        kind: w.raise.kind,
+        on: w.item.id,
+        for: w.raise.for,
+        raise: w.raise,
+        via: w.type,
+        revision: entry.revision,
+        at: entry.at,
+        by: author(entry),
+        ...(w.note ? { note: w.note } : {}),
+      });
+    for (const r of w.resolve ?? []) {
+      const request = out.get(r.id);
+      if (!request) continue;
+      request.resolution = {
+        ...r,
+        revision: entry.revision,
+        at: entry.at,
+        by: author(entry),
+        ...(w.note && r.outcome !== "ended" ? { note: w.note } : {}),
+        ...(w.unchecked ? { unchecked: true as const } : {}),
+      };
+      const next = r.next ? out.get(r.next) : undefined;
+      if (next) next.from = r.id;
+    }
+  }
+  return out;
+});
+
+/** The open requests on an item, oldest first. */
+export function openOn(p: Project, item: Item | string) {
+  const id = typeof item === "string" ? item : item.id;
+  return [...requests(p).values()].filter((r) => r.on === id && !r.resolution);
+}
+/** A Verify or a Review: a check on work in Review, as against a question. */
+export const isCheck = (r: Request) => r.kind !== "decide";
+/** A request as rows name it: its ID, its kind and who it waits on, the owner or an agent. */
+export function requestRef(r: Request) {
+  return { id: r.id, kind: r.kind, for: r.for?.name ?? "owner" };
+}
+
+const hidden = new RegExp(unseen.source, "gu");
+/** Whether text looks empty: only spaces and characters that draw nothing, whatever it holds. */
+export function drawsNothing(text: string) {
+  return !text.replace(hidden, "").trim();
+}
+/** An option as the owner reads it: its title, or its place when the title draws nothing (B60). */
+export function optionTitle(options: readonly { title: string }[], i: number) {
+  const title = options[i]?.title;
+  return title !== undefined && drawsNothing(title) ? `Option ${i + 1}` : title;
+}
+/**
+ * An agent's or an item's text inside Hub's own sentence: on one line, cut
+ * short, and in quotation marks that nothing in it can close (B60).
+ */
+export function quoted(text: string, max = 120) {
+  const line = text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\u201c\u201d]/g, '"');
+  return `\u201c${line.length > max ? `${clip(line, max).trimEnd()}\u2026` : line}\u201d`;
+}
+
+/** The grant in a claim holder, `<grant>/<session>`, or the whole holder (ADR 0043). */
+export function grantOf(client: string) {
+  return client.split("/")[0] ?? client;
+}
+
+/** The hold a blocking Decide puts on the work: its question (B70). */
+export function heldWords(question: string) {
+  return `Waiting for your decision: ${question}`;
+}
+/** The question that holds an item, or undefined when none does: the owner's own hold is not one (B60). */
+export function heldQuestion(p: Project, item: Item) {
+  if (!item.hold || !item.heldFor) return undefined;
+  return requests(p).get(item.heldFor)?.raise.decide?.question ?? item.hold;
+}
+
+/**
+ * Whether one more open request of this kind would pass a limit: the
+ * project's, the agent's Decides, or the item's Decides or Reviews.
+ */
+export function crowded(p: Project, kind: "decide" | "review", agent: string, on: string) {
+  const open = [...requests(p).values()].filter((r) => !r.resolution);
+  const count = (f: (r: Request) => boolean) => open.filter(f).length;
+  if (open.length >= requestLimits.open) return true;
+  if (kind === "review")
+    return count((r) => r.kind === "review" && r.on === on) >= requestLimits.reviewsPerItem;
+  return (
+    count((r) => r.kind === "decide" && r.by.agent === agent) >= requestLimits.decidesPerAgent ||
+    count((r) => r.kind === "decide" && r.on === on) >= requestLimits.decidesPerItem
+  );
+}
+
+/**
+ * Who did an item's work, by name and by grant: whoever sent it to review last,
+ * holds its claim or held it last, and its worker. The worker never grades its
+ * own work.
+ */
+export function workedBy(p: Project, item: Item) {
+  const names = new Set<string>();
+  const grants = new Set<string>();
+  let review: { agent?: string; grant?: string } | undefined;
+  let claim: { agent?: string; grant?: string } | undefined;
+  for (const entry of p.history) {
+    const w = entry.work;
+    if (!w || !("item" in w) || w.item.id !== item.id) continue;
+    const held = w.item.lease ? grantOf(w.item.lease.client) : undefined;
+    if (w.type === "review") review = { agent: entry.agent, grant: w.raise?.grant ?? held };
+    if (w.type === "claim") claim = { agent: entry.agent, grant: held };
+  }
+  for (const one of [review, claim]) {
+    if (one?.agent) names.add(one.agent);
+    if (one?.grant) grants.add(one.grant);
+  }
+  if (item.worker) names.add(item.worker.name);
+  if (item.lease) grants.add(grantOf(item.lease.client));
+  return { names, grants };
+}
+
+/**
+ * Whether an agent may settle a Review: only the agent it names, and never the
+ * one that raised it or did the work, by grant or by name.
+ */
+export function mayReview(p: Project, r: Request, item: Item, agent: string, client: string) {
+  if (r.kind !== "review" || r.for?.name !== agent) return false;
+  const grant = grantOf(client);
+  if (r.raise.grant === grant || r.by.agent === agent) return false;
+  const did = workedBy(p, item);
+  return !did.names.has(agent) && !did.grants.has(grant);
+}
+
+/** The writes that count as working on an item, as against filing or moving it by hand. */
+const working = new Set(["claim", "progress", "review"]);
+/**
+ * The agents that filed an item, or started it by hand with an edit from To do
+ * to Doing or Review, while nobody else has worked on it since. An agent's
+ * create entry names it, and so does an item that names an agent as creator.
+ */
+function aloneOn(p: Project, id: string) {
+  const names = new Map<string, "filed" | "started">();
+  let stage: Item["stage"] | undefined;
+  for (const entry of p.history) {
+    const w = entry.work;
+    if (!w || !("item" in w) || w.item.id !== id) continue;
+    const before = stage;
+    stage = w.item.stage;
+    if (w.type === "create") {
+      if (entry.agent) names.set(entry.agent, "filed");
+      if (w.item.creator?.kind === "Agent") names.set(w.item.creator.name, "filed");
+    } else if (
+      w.type === "edit" &&
+      before === "To do" &&
+      (stage === "Doing" || stage === "Review")
+    ) {
+      if (entry.agent && !names.has(entry.agent)) names.set(entry.agent, "started");
+    } else if (working.has(w.type))
+      for (const name of names.keys()) if (name !== entry.agent) names.delete(name);
+  }
+  return names;
+}
+
+/** Whether an item has only ever been To do: nobody claimed it, or started it by hand. */
+function untouched(p: Project, id: string) {
+  return p.history.every(
+    ({ work: w }) => !w || !("item" in w) || w.item.id !== id || w.item.stage === "To do",
+  );
+}
+
+/**
+ * The review that delivered what is in Review now: the latest request a
+ * `review` raised on the item since it last moved into Review. None when it
+ * was moved there by hand and nobody has reviewed it since, so an approval
+ * never hands the owner an earlier round's build or worker (B60).
+ */
+export function deliveredNow(p: Project, id: string) {
+  let since: number | undefined;
+  let stage: Item["stage"] | undefined;
+  for (const entry of p.history) {
+    const w = entry.work;
+    if (!w || !("item" in w) || w.item.id !== id) continue;
+    if (w.item.stage === "Review" && stage !== "Review") since = entry.revision;
+    stage = w.item.stage;
+  }
+  if (since === undefined || stage !== "Review") return undefined;
+  const from = since;
+  return [...requests(p).values()]
+    .filter((r) => r.on === id && r.via === "review" && r.revision >= from)
+    .at(-1);
+}
+
+/** The concerns the latest review of an item reported, and those of agent tasks under it. */
+type Reported = { review: Concern[]; tasks: { id: string; concerns: Concern[] }[] };
+/**
+ * What the latest reviews reported, by item. An agent's task closes on its own
+ * review and nobody else looks at it, so its concerns count for the owner's
+ * work it sits under (B60).
+ */
+const reported = perProject((p): ReadonlyMap<string, Reported> => {
+  const items = new Map<string, Item>();
+  const latest = new Map<string, Concern[]>();
+  for (const { work: w } of p.history) {
+    if (!w || !("item" in w)) continue;
+    items.set(w.item.id, w.item);
+    if (w.type === "review") latest.set(w.item.id, w.concerns ?? []);
+  }
+  const out = new Map<string, Reported>();
+  const of = (id: string) => {
+    const one = out.get(id) ?? { review: [], tasks: [] };
+    out.set(id, one);
+    return one;
+  };
+  const agent = agentTasks(p);
+  for (const [id, concerns] of latest) {
+    const item = items.get(id);
+    if (!item || !concerns.length) continue;
+    of(id).review = concerns;
+    const on = agent.has(id) ? ownerOf(item, items, agent) : item;
+    if (on.id !== id) of(on.id).tasks.push({ id, concerns });
+  }
+  return out;
+});
+export function reportedOn(p: Project, id: string): Reported {
+  return reported(p).get(id) ?? { review: [], tasks: [] };
+}
+/** Every concern on an item: its latest review's, and those of the agent tasks under it. */
+export function concernsOf(p: Project, id: string): Concern[] {
+  const { review, tasks } = reportedOn(p, id);
+  return [...new Set([...review, ...tasks.flatMap((t) => t.concerns)])];
+}
+const concernWords: Record<Concern, string> = {
+  "failed-tests": "failed tests",
+  "skipped-tests": "skipped tests",
+  security: "a security-sensitive change",
+  overrun: "a large overrun",
+  requirement: "a requirement change",
+};
+/** Names or reasons as a sentence says them: "A, B and C". */
+export function listed(words: string[]) {
+  return words.length < 2
+    ? (words[0] ?? "")
+    : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+/** Concerns in words: "failed tests and a security-sensitive change". */
+export function concernText(concerns: Concern[]) {
+  return listed([...new Set(concerns)].map((c) => concernWords[c]));
+}
+/** Why reported concerns leave the check to the owner, naming where they came from. */
+function concernsWhy({ review, tasks }: Reported) {
+  const said = (concerns: Concern[]) => `reported ${concernText(concerns)}`;
+  const under = tasks.length > 1 ? "tasks under it" : "a task under it";
+  const parts = [
+    ...(review.length ? [`this review ${said(review)}`] : []),
+    ...(tasks.length ? [`${under} ${said(tasks.flatMap((t) => t.concerns))}`] : []),
+  ].join(", and ");
+  return `${parts.charAt(0).toUpperCase()}${parts.slice(1)}, so the owner checks it.`;
+}
+
+/**
+ * Decision 2 of B60 (ADR 0044, "B60 notes"): may an agent close the owner's
+ * work before the owner has checked it? On its own judgment, yes, unless the
+ * owner marked the item to check it themselves, the agent did the work or was
+ * alone on it, nobody has worked on it at all, or the latest review of it or of
+ * an agent task under it reported a concern. The owner's mark is the only hard
+ * guarantee: concerns are the agent's own report. Covers every agent write
+ * that takes the owner's work to Done, whatever its stage. A close it allows
+ * is recorded as not checked by the owner.
+ */
+export function agentMayClose(
+  p: Project,
+  item: Item,
+  agent: string,
+  client: string,
+): { ok: true } | { ok: false; why: string } {
+  if (item.ownerCheck) return { ok: false, why: "The owner wants to check this item themselves." };
+  const did = workedBy(p, item);
+  if (did.names.has(agent) || did.grants.has(grantOf(client)))
+    return { ok: false, why: "Work can't be closed by the agent that did it." };
+  // An agent can't file work, or start it by hand, and close it with nobody else having
+  // worked on it. Once another agent has, it may close it, as a coordinator does.
+  const alone = aloneOn(p, item.id).get(agent);
+  if (alone)
+    return {
+      ok: false,
+      why: `Work can't be closed by the agent that ${alone} it until another agent has worked on it.`,
+    };
+  if (untouched(p, item.id))
+    return {
+      ok: false,
+      why: "Nobody has worked on this yet, so an agent can't close it. Claim it and send it to review, or dismiss it.",
+    };
+  if (concernsOf(p, item.id).length) return { ok: false, why: concernsWhy(reportedOn(p, item.id)) };
+  return { ok: true };
+}
+/** How a close that `agentMayClose` allowed reads to the owner. */
+export function uncheckedWords(agent: string) {
+  return `Closed by ${agent}, not checked by you`;
+}
+/** Why an agent can't close work while a Review is open on it (B60). */
+export function reviewsOpenWords(names: string[]) {
+  return names.length === 1
+    ? `A review by ${names[0]} is still open.`
+    : `Reviews by ${listed(names)} are still open.`;
+}
+/** The same, for the agent the only open Review names: how to close by settling it (B60). */
+export function yourReviewWords(id: string) {
+  return `Your own review of this work is still open. Close it with close, passing that review's ID as request: ${id}.`;
+}
+
+/**
+ * Agent text, quoted line by line, so it reads as theirs inside Hub's own
+ * words. Every line break is one, so a `\r` can't end the quote, and no line
+ * can define a link that Hub's or the owner's words would then show (B60).
+ */
+function quote(text: string) {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .replaceAll("]:", "\\]:")
+    .split("\n")
+    .map((l) => `> ${l}`.trimEnd())
+    .join("\n");
+}
+/**
+ * Text set inside Hub's own line, such as an agent's name or an item's title:
+ * on one line, with the characters Markdown formats by escaped, so it reads
+ * as written (B60).
+ */
+function plain(text: string) {
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[\\`*_~[\]<>]/g, "\\$&");
+}
+
+/**
+ * What a Decision document an answer wrote says the owner decided, on one line:
+ * the option chosen or the start of their own answer. Read from the document,
+ * which the owner may have edited since, by the headings `decisionBody` writes;
+ * agent text is quoted, so it can't pass for one (B60).
+ */
+export function decidedIn(body: string) {
+  const lines = body.split(/\r?\n/);
+  const at = lines.findIndex((l) => l === "Decision" || l === "The owner's answer");
+  return at < 0 ? undefined : lines[at + 1]?.replace(/^> ?/, "").trim() || undefined;
+}
+/**
+ * The body of the Decision document an answer writes: the question, what the
+ * owner chose with its case for and against, the owner's reason, what the
+ * agent recommended, what would have happened by default, who asked and on
+ * which item. Within the document limit for every request the contract allows.
+ */
+export function decisionBody(
+  r: Request,
+  on: { key: string; title: string },
+  choice: number | undefined,
+  note: string | undefined,
+) {
+  const d = r.raise.decide;
+  if (!d) throw Error("Not a Decide");
+  const asker = r.by.agent ? `${plain(r.by.agent)} (agent)` : "The owner";
+  const picked = choice === undefined ? undefined : d.options[choice];
+  const recommended = d.recommend === undefined ? undefined : optionTitle(d.options, d.recommend);
+  const parts = ["Question", quote(d.question)];
+  if (picked) {
+    parts.push("", "Decision", quote(optionTitle(d.options, choice ?? 0) ?? ""));
+    if (picked.for) parts.push("", "For", quote(picked.for));
+    if (picked.against) parts.push("", "Against", quote(picked.against));
+    if (picked.effort) parts.push("", "Effort", quote(picked.effort));
+    if (note) parts.push("", "The owner's reason", note);
+  } else parts.push("", "The owner's answer", note ?? "");
+  parts.push(
+    "",
+    recommended
+      ? `Recommended by ${asker}\n${quote(recommended)}`
+      : `${asker} recommended no option.`,
+    "",
+    "If unanswered",
+    quote(d.fallback),
+    "",
+    `Asked by ${asker} on ${on.key}, ${plain(on.title)}.`,
+  );
+  return parts.join("\n");
+}

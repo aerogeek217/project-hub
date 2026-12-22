@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { concernList, line, option, prose, requestLimits, textLimits } from "./requests";
 import { candidate, resources } from "./work";
 
 const id = z.uuid();
@@ -55,6 +56,9 @@ export const operations = {
   /**
    * `release` ends the claim in the same write (B73). `candidate` is the exact
    * commit or digest delivered, which retests of this issue are tied to (B74).
+   * On the owner's work the review opens a check: `test`, `expected` and
+   * `build` tell the owner how to check it, and `concerns` send it to the
+   * owner whoever reviews (B60).
    */
   review: z.strictObject({
     ...write,
@@ -64,6 +68,10 @@ export const operations = {
     remaining: note,
     release: z.boolean().optional(),
     candidate: candidate.optional(),
+    test: prose(textLimits.field).optional(),
+    expected: prose(textLimits.expected).optional(),
+    build: line(textLimits.build).optional(),
+    concerns: concernList.optional(),
   }),
   handoff: z.strictObject({
     ...write,
@@ -75,9 +83,36 @@ export const operations = {
   release: z.strictObject({ ...write, note: note.optional() }),
   /** Open items the owner dispatched to this agent, oldest first (ADR 0033). Read-only. */
   queue: z.strictObject({}),
+  /**
+   * Ask the owner a question on an item (B60). `default` is what happens if the
+   * owner does not answer, and `recommend` the index of the option the agent
+   * would pick. `blocks` holds the work until the owner answers, and needs the
+   * caller's live claim on the item, or a question asked from the task it holds.
+   */
+  decide: z.strictObject({
+    ...write,
+    question: line(textLimits.question),
+    why: prose(textLimits.why).optional(),
+    options: option.array().max(requestLimits.options).optional(),
+    recommend: z
+      .int()
+      .min(0)
+      .max(requestLimits.options - 1)
+      .optional(),
+    default: prose(textLimits.fallback),
+    blocks: z.boolean().optional(),
+  }),
+  /**
+   * A project's requests, open ones first, or with `id` one request in full,
+   * with the Decision document an answer wrote (B60). Read-only.
+   */
+  requests: z.strictObject({
+    id: z.uuid().optional(),
+    offset: z.int().nonnegative().optional(),
+  }),
 };
 /** Operations that change nothing; they stay answered while agents are paused. */
-export const reads = new Set<string>(["list", "standard", "inspect", "queue"]);
+export const reads = new Set<string>(["list", "standard", "inspect", "queue", "requests"]);
 export const envelope = z.strictObject({
   schemaVersion: z.literal(1),
   requestId: id,
@@ -137,7 +172,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 5;
+export const toolsLevel = 6;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
@@ -168,7 +203,14 @@ export const access = z.discriminatedUnion("type", [
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
-export type Grant = { projectId: string; write: boolean; client: string; name?: string };
+/** `full` marks full access, which a project grant never has (B60). */
+export type Grant = {
+  projectId: string;
+  write: boolean;
+  client: string;
+  name?: string;
+  full?: boolean;
+};
 export type SessionInfo = {
   id: string;
   name: string;

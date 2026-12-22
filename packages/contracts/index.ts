@@ -149,7 +149,12 @@ export const workResult = z.discriminatedUnion("ok", [
       "unscoped",
       "conflict",
       "cycle",
+      // Not yours to answer or close; too many open requests (B60).
+      "forbidden",
+      "limited",
     ]),
+    /** Why, in plain words, for `forbidden` and `limited` (B60). */
+    why: z.string().min(1).max(500).optional(),
   }),
 ]);
 export type WorkResult = z.infer<typeof workResult>;
@@ -204,7 +209,15 @@ export const moveResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("error"), reason: moveError }),
 ]);
 export type MoveResult = z.infer<typeof moveResult>;
+/** The event main fires on the page when the owner closes a window that an answer holds (B60). */
+export const closingEvent = "portfolio:closing";
 export interface Portfolio {
+  /**
+   * Desktop only. Tells main whether an answer waits to be saved, so that main
+   * holds the window when the owner closes it (B60). Main then fires `closing`
+   * on the page's window.
+   */
+  holding?(on: boolean): Promise<void>;
   destinations(input: MoveCommand): Promise<MoveResult>;
   preferences(input?: Preferences): Promise<Preferences>;
   shortcut(input: Shortcut): Promise<ShortcutResult>;

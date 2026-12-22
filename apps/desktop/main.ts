@@ -13,7 +13,13 @@ import {
   safeStorage,
   session,
 } from "electron";
-import { change, coverKey, type Result, type WorkResult } from "../../packages/contracts";
+import {
+  change,
+  closingEvent,
+  coverKey,
+  type Result,
+  type WorkResult,
+} from "../../packages/contracts";
 import { access, type Method } from "../../packages/contracts/clients";
 import { report } from "../../packages/contracts/discovery";
 import { docsIndex } from "../../packages/contracts/docs";
@@ -31,7 +37,7 @@ import { generate } from "../../packages/core/inference";
 import { PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
 import { InvalidPlan } from "../../packages/core/planning";
-import { WorkError, workspace } from "../../packages/core/work";
+import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
@@ -40,7 +46,7 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
-import { agentName, ask, type Caller, type Handler, Sessions } from "./agents";
+import { agentName, ask, type Caller, type Handler, Sessions, workFailure } from "./agents";
 import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
@@ -138,6 +144,33 @@ app
           else if (left) retry(left - 1);
         }, 50);
       retry(40);
+    });
+    // An answer that still waits holds the window (B60). Main holds it, not the page: Chromium
+    // gives a page about a second to object to closing and then closes it, so a busy page
+    // would lose the answer. The page saves it and closes the window itself. A second close
+    // goes through, so a page or a write that never comes back can't trap the owner, unless
+    // it comes within a second of the first, as a double click does.
+    let holding = false;
+    let asked = 0;
+    win.on("close", (event) => {
+      if (event.defaultPrevented || !holding) return;
+      event.preventDefault();
+      if (asked) {
+        if (Date.now() - asked > 1000) win.destroy();
+        return;
+      }
+      asked = Date.now();
+      win.webContents.send(closingEvent);
+    });
+    win.webContents.on("render-process-gone", () => {
+      holding = false;
+      asked = 0;
+    });
+    ipcMain.handle("portfolio:holding", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1 || typeof args[0] !== "boolean") throw Error("Invalid request");
+      holding = args[0];
+      if (!holding) asked = 0;
     });
     const commands = new Map<Method, Handler>();
     function register(method: Method, run: Handler) {
@@ -513,11 +546,8 @@ app
           ),
         };
       } catch (e) {
-        return {
-          ok: false,
-          reason:
-            e instanceof WorkError ? e.reason : e instanceof Conflict ? "conflict" : "storage",
-        };
+        // A refusal an agent can't act on from its reason alone says why (B60).
+        return workFailure(e);
       }
     });
     register("save", (event, ...args): Result => {
@@ -889,6 +919,156 @@ app
         claimed.ok !== true
       )
         throw Error("Dispatch smoke failed");
+      // Typed requests (B60), on the same synthetic project: a blocking question holds the
+      // claimed issue and the owner's answer over IPC lifts it with a Decision document; no
+      // agent answers it; a review opens the owner's Verify, and a failed check files a bug
+      // the agent's queue names; a close by an agent that did not do the work is recorded as
+      // not checked by the owner, and the owner's mark refuses it.
+      const projectId = String(row?.projectId);
+      const issueId = String(row?.id);
+      const revisionNow = () => store.get(projectId)?.revision;
+      const itemNow = (id: string) => {
+        const p = store.get(projectId);
+        return p ? workspace(p).items.get(id) : undefined;
+      };
+      const owned = (action: Record<string, unknown>, requestId: string = crypto.randomUUID()) =>
+        win.webContents.executeJavaScript(
+          `window.portfolio.work(${JSON.stringify({ requestId, projectId, expectedRevision: revisionNow(), action })})`,
+        ) as Promise<WorkResult>;
+      const requestOf = (reply: Record<string, unknown>) =>
+        reply.request as { id?: string; kind?: string } | undefined;
+      const decided = await ask("decide", {
+        projectId,
+        id: row?.key,
+        expectedRevision: revisionNow(),
+        question: "Which colour?",
+        options: [{ title: "Red" }, { title: "Blue" }],
+        recommend: 1,
+        default: "Blue",
+        blocks: true,
+      });
+      const asked = requestOf(decided)?.id;
+      const heldByQuestion = itemNow(issueId)?.hold === "Waiting for your decision: Which colour?";
+      const decision = crypto.randomUUID();
+      const answered = await owned({
+        type: "answer",
+        id: issueId,
+        request: asked,
+        outcome: "answered",
+        choice: 1,
+        note: "Blue it is",
+        decision: { id: decision },
+      });
+      const decisionSaved =
+        answered.ok &&
+        answered.project.history.some(
+          (h) =>
+            h.work?.type === "document" &&
+            h.work.document.id === decision &&
+            h.work.document.kind === "Decision",
+        ) &&
+        !itemNow(issueId)?.hold;
+      const answeredByAgent = await ask("desktop", {
+        method: "work",
+        input: {
+          requestId: crypto.randomUUID(),
+          projectId,
+          expectedRevision: revisionNow(),
+          action: { type: "answer", id: issueId, request: asked, outcome: "dismissed" },
+        },
+      });
+      const review = {
+        note: "Painted it blue",
+        evidence: "Synthetic smoke",
+        verification: "Looked at it",
+        remaining: "None",
+        test: "Open the item",
+        expected: "It is blue",
+        release: true,
+      };
+      const reviewed = await ask("review", {
+        projectId,
+        id: row?.key,
+        expectedRevision: revisionNow(),
+        ...review,
+      });
+      const verify = requestOf(reviewed);
+      const bug = crypto.randomUUID();
+      const failed = await owned({
+        type: "return",
+        id: issueId,
+        note: "Still red",
+        request: verify?.id,
+        bug: { id: bug, title: "Paint it blue" },
+      });
+      const requeued = await ask("queue", {});
+      const back = (Array.isArray(requeued.items) ? requeued.items : []).find(
+        (r: { id?: string }) => r.id === issueId,
+      )?.returned as { bug?: { id?: string } } | undefined;
+      // A small item the Smoke agent did, closed by a coordinator.
+      const small = crypto.randomUUID();
+      const filed = await owned(
+        { type: "create", fields: { kind: "Issue", title: "Small fix" } },
+        small,
+      );
+      const smallClaimed = await ask("claim", {
+        projectId,
+        id: small,
+        expectedRevision: revisionNow(),
+      });
+      const smallReviewed = await ask("review", {
+        projectId,
+        id: small,
+        expectedRevision: revisionNow(),
+        ...review,
+      });
+      const coordinator = await agents.open({ type: "session", name: "Smoke coordinator" });
+      const coordinate = (action: Record<string, unknown>) =>
+        callOwner(coordinator.secret, {
+          schemaVersion: 1,
+          requestId: crypto.randomUUID(),
+          operation: "desktop",
+          payload: {
+            method: "work",
+            input: {
+              requestId: crypto.randomUUID(),
+              projectId,
+              expectedRevision: revisionNow(),
+              action,
+            },
+          },
+        }) as Promise<Record<string, unknown>>;
+      const marked = await owned({ type: "ownerCheck", id: small, on: true });
+      const refusedClose = await coordinate({ type: "close", id: small, note: "Checked the diff" });
+      const unmarked = await owned({ type: "ownerCheck", id: small, on: false });
+      const closedSmall = await coordinate({ type: "close", id: small, note: "Checked the diff" });
+      const lastWork = store.get(projectId)?.history.at(-1)?.work;
+      if (
+        decided.ok !== true ||
+        decided.blocks !== true ||
+        !asked ||
+        !heldByQuestion ||
+        !decisionSaved ||
+        answeredByAgent.reason !== "forbidden" ||
+        typeof answeredByAgent.why !== "string" ||
+        verify?.kind !== "verify" ||
+        !failed.ok ||
+        back?.bug?.id !== bug ||
+        !filed.ok ||
+        smallClaimed.ok !== true ||
+        requestOf(smallReviewed)?.kind !== "verify" ||
+        !marked.ok ||
+        refusedClose.reason !== "forbidden" ||
+        typeof refusedClose.why !== "string" ||
+        !unmarked.ok ||
+        closedSmall.ok !== true ||
+        (closedSmall.result as { unchecked?: boolean } | undefined)?.unchecked !== true ||
+        !lastWork ||
+        !("unchecked" in lastWork) ||
+        lastWork.unchecked !== true ||
+        itemNow(small)?.stage !== "Done"
+      )
+        throw Error("Requests smoke failed");
       const later = agents.gate.hold(
         { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
         async () => false,
@@ -941,6 +1121,103 @@ app
       } finally {
         rmSync(fixture, { recursive: true, force: true });
       }
+      // An answer waits five seconds in the window before anything is written (B60). Reloading or
+      // closing the window meanwhile must save it, once, and then go on. Last, as it ends with
+      // the window closed. That must not quit Hub with a pass, so the smoke alone ends the run.
+      app.on("will-quit", (event) => event.preventDefault());
+      const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      const put = (question: string) => {
+        const requestId = crypto.randomUUID();
+        const options = [{ title: "Red" }, { title: "Blue" }];
+        store.work(
+          {
+            requestId,
+            projectId,
+            expectedRevision: revisionNow(),
+            action: {
+              type: "ask",
+              id: issueId,
+              kind: "decide",
+              decide: { question, options, fallback: "Red" },
+            },
+          },
+          "smoke/one",
+          "Smoke",
+        );
+        return requestId;
+      };
+      /** How often the catalog holds the owner's "Blue" to a question, and its Decision document. */
+      const stands = (request: string) => {
+        const works = (store.get(projectId)?.history ?? []).flatMap((h) => h.work ?? []);
+        const answers = works.flatMap((w) =>
+          "resolve" in w ? (w.resolve ?? []).filter((r) => r.id === request) : [],
+        );
+        const docs = works.filter(
+          (w) => w.type === "document" && w.document.id === answers[0]?.decision,
+        );
+        const blue = answers.every((r) => r.outcome === "answered" && r.choice === 1);
+        return `${answers.length} ${blue ? "right" : "wrong"}, ${docs.length} in Docs`;
+      };
+      const [none, once] = ["0 right, 0 in Docs", "1 right, 1 in Docs"];
+      /** Answers a question in the window, by its own buttons, and leaves the answer waiting. */
+      const give = async (question: string) => {
+        const loaded = new Promise<void>((resolve) =>
+          win.webContents.once("did-finish-load", () => resolve()),
+        );
+        win.webContents.reload();
+        await loaded;
+        // As a click would: a page nobody has touched may not hold its window.
+        return win.webContents.executeJavaScript(
+          `(async()=>{
+          const find=async(pick)=>{for(let i=0;i<100;i++){const el=pick();if(el)return el
+          await new Promise(resolve=>setTimeout(resolve,50))}return null}
+          const all=(css)=>[...document.querySelectorAll(css)]
+          const row=await find(()=>all('.now-row[data-kind="decide"]').find(b=>b.textContent.includes(${JSON.stringify(question)})))
+          if(!row)return "Now doesn't show the question"
+          row.click()
+          const blue=await find(()=>all('.req-option input')[1])
+          if(!blue)return "the question shows no choices"
+          blue.click()
+          const answer=await find(()=>all('.req-form button[type=submit]').find(b=>!b.disabled))
+          if(!answer)return "Answer stays off"
+          answer.click()
+          return await find(()=>all('.answer[data-state="waiting"]')[0])?"waiting":"no answer waits"})()`,
+          true,
+        ) as Promise<string>;
+      };
+      const broke = (why: string) => Error(`Answers smoke failed: ${why}`);
+      const [reloaded, closing] = [put("Reload which?"), put("Close which?")];
+      let step = await give("Reload which?");
+      if (step !== "waiting") throw broke(step);
+      if (stands(reloaded) !== none) throw broke("an answer was written without waiting");
+      win.webContents.reload();
+      for (let i = 0; i < 100 && !win.isDestroyed() && stands(reloaded) === none; i++)
+        await wait(100);
+      if (win.isDestroyed()) throw broke("reloading closed the window");
+      if (stands(reloaded) !== once) throw broke(`reloading left ${stands(reloaded)}`);
+      const again = await win.webContents.executeJavaScript(
+        `(async()=>{for(let i=0;i<100;i++){if(document.querySelector(".now-summary")&&!document.querySelector(".answer"))return true
+        await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
+      );
+      if (!again) throw broke("the window didn't come back after reloading");
+      step = await give("Close which?");
+      if (step !== "waiting") throw broke(step);
+      if (stands(closing) !== none) throw broke("an answer was written without waiting");
+      // Read as the window goes: Hub closes the catalog right after its last window.
+      const closed = new Promise<string[]>((resolve) =>
+        win.once("closed", () => resolve([closing, reloaded].map(stands))),
+      );
+      // A page too busy to object must not lose the answer: this is longer than Chromium waits.
+      win.webContents
+        .executeJavaScript("{const t=Date.now();while(Date.now()-t<2500);}")
+        .catch(() => undefined);
+      await wait(100);
+      // Twice, as a double click on the close button does.
+      win.close();
+      win.close();
+      const left = await Promise.race([closed, wait(15000).then(() => ["the window open"])]);
+      if (left[0] !== once) throw broke(`closing left ${left[0]}`);
+      if (left[1] !== once) throw broke(`closing changed the first answer to ${left[1]}`);
       app.exit(ok && documented && formats && checked ? 0 : 1);
     }
   })

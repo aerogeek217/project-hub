@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
+import { listed } from "./requests";
 import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, returned, workspace } from "./work";
 
@@ -66,34 +67,65 @@ export function bucket(item: Item): Bucket {
 }
 
 /**
- * Something waits on a person: an item in Review whose reviewer is a person or
- * nobody, whoever sent it there, so a review with no reviewer still reaches the
- * owner (B58). An agent reviewer waits on nobody: see `inAgentReview`. Neither
- * does work the owner holds, which cannot be accepted until the hold is
- * lifted: it reads as held (B70).
+ * Something waits on a person: open work an agent's question holds, or an item
+ * in Review that is the owner's to check. The check open on it says whose it is:
+ * the owner's Verify counts even when the item names an agent reviewer. Without
+ * one, as in reviews from before B60, it is the owner's when the reviewer is a
+ * person or nobody, whoever sent it there (B58). An agent's review waits on
+ * nobody: see `inAgentReview`. Neither does work under the owner's own hold,
+ * which cannot be accepted until the hold is lifted: it reads as held (B70).
  */
 export function waiting(item: Item) {
-  return item.stage === "Review" && item.reviewer?.kind !== "Agent" && !item.hold;
+  if (awaitingDecision(item)) return true;
+  if (item.stage !== "Review" || item.hold) return false;
+  return item.check ? item.check.kind === "verify" : item.reviewer?.kind !== "Agent";
 }
+
+/** Open work held by an agent's question, until the owner answers it (B60). */
+export function awaitingDecision(item: Item) {
+  return item.stage !== "Done" && !!item.hold && !!item.heldFor;
+}
+/** How work held by a question reads. The question itself is a request of its own. */
+export const decisionWords = "Waiting on you · decision";
 
 /**
  * The owner's "not yet" on open work (B70, ADR 0046). It reads On hold
- * wherever the item shows, never as moving or waiting on you.
+ * wherever the item shows, never as moving or waiting on you. A question's hold
+ * is not one: see `awaitingDecision`. Test `item.hold` for either, which is
+ * what stops a claim, a start and Done.
  */
 export function onHold(item: Item) {
-  return item.stage !== "Done" && !!item.hold;
+  return item.stage !== "Done" && !!item.hold && !item.heldFor;
 }
 /** A held item's words. The reason itself is the owner's text, shown where there is room. */
 export const holdWords = "On hold";
+/** A hold in words, and whether it waits on the owner, which alone is amber (B60). */
+export function holdText(item: Item) {
+  if (awaitingDecision(item)) return { text: decisionWords, wait: true };
+  return onHold(item) ? { text: holdWords, wait: false } : null;
+}
+/** The same for the next thing to do as a table keeps it: only that it is held, and by a question. */
+export function nextHold(next: { held?: boolean; waits?: boolean }) {
+  if (!next.held) return null;
+  return next.waits ? { text: decisionWords, wait: true } : { text: holdWords, wait: false };
+}
 /** A review sent back for corrections, until someone claims it (B73). */
 export const returnedWords = "Returned for corrections";
 
 /**
- * In Review with an agent as reviewer, such as a coordinator: kept out of Needs
- * you and its counts, and never amber.
+ * In an agent's review, such as a coordinator's: a Review is open on it or,
+ * without a check, its reviewer is an agent. Kept out of Needs you and its
+ * counts, and never amber.
  */
 export function inAgentReview(item: Item) {
-  return item.stage === "Review" && item.reviewer?.kind === "Agent";
+  if (item.stage !== "Review") return false;
+  return item.check ? item.check.kind === "review" : item.reviewer?.kind === "Agent";
+}
+/** The agents reviewing an item: those its open Reviews name, else its agent reviewer (B60). */
+export function reviewersOf(item: Item): string[] {
+  if (!inAgentReview(item)) return [];
+  if (item.check?.kind === "review") return item.check.for;
+  return item.reviewer ? [item.reviewer.name] : [];
 }
 
 /** Who a waiting item waits on: the person its reviewer field names, else you. */
@@ -101,10 +133,14 @@ export function reviewerName(item: Item) {
   return item.reviewer?.kind === "Human" ? item.reviewer.name : "you";
 }
 
-/** A Review item in words: "In review by <agent>" for an agent's review, else who it waits on. */
+/**
+ * Work that waits, or is in Review, in words: a decision first, then "In review
+ * by <agent>" for an agent's review, else who it waits on.
+ */
 export function reviewText(item: Item) {
-  return item.reviewer?.kind === "Agent"
-    ? `In review by ${item.reviewer.name}`
+  if (awaitingDecision(item)) return decisionWords;
+  return inAgentReview(item)
+    ? `In review by ${listed(reviewersOf(item))}`
     : `Waiting on ${reviewerName(item)}`;
 }
 
@@ -148,12 +184,14 @@ function holder(
   if (session?.needsYou && sessionItem)
     return { item: sessionItem, who: asAgent(session), waiting: true, session };
   const active = list.filter((i) => bucket(i) === "inWork");
-  const review = active.find(waiting);
-  // Only a named person is shown as the holder; with no reviewer, nobody stands in for you.
+  // A question can hold work nobody has started, when it was asked from a task under it (B60).
+  const review = active.find(waiting) ?? list.find(awaitingDecision);
+  // Only a named person is shown as the holder; with no reviewer, nobody stands in for you,
+  // and a decision is always yours.
   if (review)
     return {
       item: review,
-      who: review.reviewer?.kind === "Human" ? review.reviewer : null,
+      who: !awaitingDecision(review) && review.reviewer?.kind === "Human" ? review.reviewer : null,
       waiting: true,
     };
   if (session && sessionItem)

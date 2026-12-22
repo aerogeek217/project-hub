@@ -95,6 +95,18 @@ export function author(entry: { actor: string; agent?: string; session?: string 
     ? `${entry.agent} (agent, ${entry.session.slice(0, 8)})`
     : `${entry.agent} (agent)`;
 }
+/** The start of a text, at most `max` characters and never half of a surrogate pair. */
+export function clip(text: string, max: number) {
+  const split = text.length > max && /[\uD800-\uDBFF]/.test(text.charAt(max - 1));
+  return text.slice(0, split ? max - 1 : max);
+}
+/** Notes in lists stay short. A cut one says so, with its full length (B71). */
+const noteLimit = 1500;
+export function brief(note: string): { note: string; cut?: true; length?: number } {
+  return note.length > noteLimit
+    ? { note: clip(note, noteLimit), cut: true, length: note.length }
+    : { note };
+}
 /** The session in a claim holder, `<grant>/<session>`; none for a grant alone (ADR 0043). */
 export function holderSession(holder: string) {
   const part = holder.split("/")[1];

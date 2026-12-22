@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(16);
+        expect(rows[1].result.tools).toHaveLength(18);
         return JSON.parse(rows[2].result.content[0].text);
       }
       try {
@@ -1015,13 +1015,13 @@ test("the owner takes over an agent's issue or task over its files, and a hold n
     // The owner's surfaces say which item is on hold, and which holds the files.
     const fresh = db.get(p.id) as Project;
     expect(refusalText(fresh, two, "held")).toBe(
-      "PS-5, above PS-7, is on hold: Not yet. Lift the hold first.",
+      "PS-5, above PS-7, is on hold: “Not yet”. Lift the hold first.",
     );
     const late = issue("Late");
     owner({ type: "edit", id: late, fields: { kind: "Issue", title: "Late", resources: ["src"] } });
     expect(takeOver(late)).toMatchObject({ ok: false, reason: "reserved" });
     expect(refusalText(db.get(p.id) as Project, late, "reserved")).toBe(
-      "Another item in Doing or Review writes the same files: PS-1 (Doing) holds src, which PS-9 writes. Finish PS-1, move it back to To do or release its reservation first.",
+      "Another item in Doing or Review writes the same files: PS-1 (Doing) holds “src”, which PS-9 writes. Finish PS-1, move it back to To do or release its reservation first.",
     );
   } finally {
     db.close();

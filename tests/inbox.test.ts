@@ -325,7 +325,7 @@ test("a review reaches the inbox when its reviewer names a person or nobody, not
   const rows = ownerRows([p], new Date(2026, 2, 14, 18));
   // SY-2 waits on its agent reviewer, Checker, so it is not the owner's to review.
   expect(rows.map((r) => [r.kind, r.key, r.requester, r.line])).toEqual([
-    ["review", "SY-1", "Builder", "Ready 0"],
-    ["review", "SY-3", "Builder", "Ready 2"],
+    ["verify", "SY-1", "Builder", "Ready 0"],
+    ["verify", "SY-3", "Builder", "Ready 2"],
   ]);
 });

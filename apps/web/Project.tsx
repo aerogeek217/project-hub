@@ -4,7 +4,8 @@ import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
-import { holdWords } from "../../packages/core/focus";
+import { sentBy } from "../../packages/core/checks";
+import { awaitingDecision, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { type NeedRow, needWords } from "../../packages/core/now";
 import {
@@ -18,10 +19,12 @@ import {
   ownerTasksOf,
   stageText,
 } from "../../packages/core/project";
+import { openOn } from "../../packages/core/requests";
 import { facts, rollUp, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { openWork } from "../../packages/core/shell";
 import { issueStandard } from "../../packages/core/standard";
 import { blockedBy, workspace } from "../../packages/core/work";
+import { useAnswerDesk } from "./Answers";
 import { Artwork } from "./Artwork";
 import { demo } from "./catalog";
 import { CoverDesigner, Repository } from "./Discovery";
@@ -46,6 +49,7 @@ import { Markdown } from "./Markdown";
 import { ago } from "./Now";
 import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
+import { DecisionHold } from "./Requests";
 import { Config, Mark } from "./Settings";
 import {
   AgentWorkSwitch,
@@ -559,6 +563,9 @@ function WorkDetail({
   const tasks = agentWork ? [...own, ...agents] : own;
   const blockers = blockedBy(item, items).flatMap((id) => items.get(id) ?? []);
   const holder = item.worker ?? item.assignee;
+  const answers = useAnswerDesk();
+  // What waits on the owner here, besides the question that holds the work, shown below with its hold.
+  const asked = openOn(project, item).filter((r) => !r.for && r.id !== item.heldFor);
   const line = (i: Item) => {
     // An agent task in Review is still the agent's: In review, not amber (B59).
     const mark = agentMark(project, i);
@@ -608,7 +615,14 @@ function WorkDetail({
           </span>
         )}
       </p>
-      {item.hold ? (
+      {awaitingDecision(item) ? (
+        <DecisionHold
+          project={project}
+          item={item}
+          busy={work.busy}
+          lift={() => void work.act({ type: "unhold", id: item.id })}
+        />
+      ) : item.hold ? (
         <p className="work-hold">
           {holdWords} · {item.hold}{" "}
           <button
@@ -644,6 +658,28 @@ function WorkDetail({
           </form>
         )
       )}
+      {asked.map((r) => (
+        <p className="work-request" key={r.id}>
+          {r.kind === "decide" ? (
+            <>
+              <bdi>{r.by.agent ?? "An agent"}</bdi> asks:{" "}
+              <q>
+                <bdi>{r.raise.decide?.question}</bdi>
+              </q>{" "}
+            </>
+          ) : (
+            `${sentBy(project, r) ?? "An agent"} sent this for you to check. `
+          )}
+          <button
+            type="button"
+            className="text-link"
+            data-nav={`request:${r.id}`}
+            onClick={() => answers.open(project.id, { request: r.id, label: "Open" })}
+          >
+            {r.kind === "decide" ? "Answer" : "Check it"}
+          </button>
+        </p>
+      ))}
       {item.description.trim() ? (
         <Markdown className="description" text={item.description} />
       ) : (

@@ -10,7 +10,10 @@ import {
   fieldsOf,
   queueFor,
   readyToDispatch,
+  refusalText,
 } from "../packages/core/control";
+import { itemKeys } from "../packages/core/keys";
+import { portfolioRow } from "../packages/core/table";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
@@ -106,6 +109,74 @@ test("ready to dispatch keeps Next up order and skips blocked, held, idea and la
     expect(canTake(scope(low.id, true), low.id)).toBe(true);
     expect(canTake(scope(low.id, false), low.id)).toBe(false);
     expect(canTake(scope(high.id, true), low.id)).toBe(false);
+  } finally {
+    db.close();
+  }
+});
+
+test("work waiting for a decision is never offered as next or for take over (B60)", async () => {
+  const { db, make, act, add, item, fresh } = await fixture();
+  try {
+    const p = make("Fixture");
+    const worker = { kind: "Agent" as const, name: "Builder" };
+    const owner = { kind: "Human" as const, name: "Owner" };
+    /** A claim, a question that holds the work, and the work back in To do with nobody on it. */
+    const ask = (id: string, question: string) => {
+      const requestId = crypto.randomUUID();
+      const write = (action: WorkInput, by = requestId) =>
+        db.work(
+          {
+            projectId: p.id,
+            requestId: by,
+            expectedRevision: fresh(p).revision,
+            action,
+          },
+          "b1/one",
+          "Builder",
+        );
+      write({ type: "claim", id, worker }, crypto.randomUUID());
+      write({
+        type: "ask",
+        id,
+        kind: "decide",
+        blocks: true,
+        decide: { question, fallback: "I wait" },
+      });
+      return write;
+    };
+    const first = add(p, "Pick a provider");
+    const second = add(p, "Write the docs");
+    const write = ask(first, "Which provider first?");
+    // While the agent works on it, the owner's Take over is refused, and says what to do.
+    const lane = () =>
+      controlRoom([fresh(p)], new Map(), 0, Date.now()).find((l) => l.name === "Builder");
+    expect(lane()?.running.map((i) => [i.id, !!i.hold])).toEqual([[first, true]]);
+    write({ type: "release", id: first }, crypto.randomUUID());
+    expect(() => act(p, { type: "claim", id: first, worker: owner })).toThrow("held");
+    expect(refusalText(fresh(p), first, "held")).toBe(
+      "FI-1 waits for your decision: “Which provider first?” Answer it, or lift the hold.".replace(
+        "FI-1",
+        itemKeys(fresh(p)).get(first) ?? "",
+      ),
+    );
+    act(p, {
+      type: "edit",
+      id: first,
+      fields: { ...fieldsOf(item(p, first)), stage: "To do", worker: null },
+    });
+    // It is To do in Now with nobody on it, first in order, and still not offered.
+    expect(readyToDispatch([fresh(p)], rank).map((r) => r.item.id)).toEqual([second]);
+    const next = () => portfolioRow(fresh(p), { now: new Date(), rank }).next;
+    expect(next()).toMatchObject({ itemId: second });
+    expect(next()).not.toHaveProperty("held");
+    // With nothing else left it shows, marked as waiting on you.
+    act(p, { type: "edit", id: second, fields: { ...fieldsOf(item(p, second)), stage: "Done" } });
+    expect(next()).toMatchObject({ itemId: first, held: true, waits: true });
+    // The owner's own hold is marked as held alone, and keeps its usual words.
+    act(p, { type: "hold", id: first, reason: "After the show" });
+    expect(next()).toMatchObject({ itemId: first, held: true });
+    expect(next()).not.toHaveProperty("waits");
+    expect(refusalText(fresh(p), first, "held")).toBeUndefined();
   } finally {
     db.close();
   }

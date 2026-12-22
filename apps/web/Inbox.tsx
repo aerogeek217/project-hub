@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Project } from "../../packages/contracts";
 import {
   type ContextResult,
@@ -14,18 +15,28 @@ import {
 import { display } from "../../packages/contracts/preferences";
 import type { WorkInput } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
+import { type AgentReviewRow, agentReviews } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
+import { quoted, requests } from "../../packages/core/requests";
 import { localDay } from "../../packages/core/work";
+import { focusPlace, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
+import { AgentReviewPane, DecidePane, EndedPane, VerifyPane } from "./Requests";
+import { Parts } from "./Said";
 import { Config } from "./Settings";
+import { age } from "./time";
 
+/** Agent reviews come last: they wait on nobody, so they have no count and are not in All (B60). */
 export const inboxTabs = [
-  { id: "approvals", label: "Approvals" },
-  { id: "reviews", label: "Reviews" },
+  { id: "decide", label: "Decide" },
+  { id: "verify", label: "Verify" },
+  { id: "approvals", label: "Approve" },
+  { id: "reviews", label: "Review" },
   { id: "handoffs", label: "Handoffs" },
   { id: "revisits", label: "Revisits" },
   { id: "all", label: "All" },
+  { id: "agents", label: "Agent reviews" },
 ] as const;
 export type InboxTab = (typeof inboxTabs)[number]["id"];
 const pollMs = 2000;
@@ -92,33 +103,38 @@ export function useOwnerRows(projects: Project[] | undefined) {
   return useMemo(() => ownerRows(projects ?? [], new Date()), [projects, day]);
 }
 
+type AgentRow = { kind: "agents"; title: string; line: string } & AgentReviewRow;
 type Row =
   | { kind: "approval"; id: string; request: PendingRequest }
   | { kind: "drop"; id: string; note: DroppedNote }
-  | OwnerRow;
+  | OwnerRow
+  | AgentRow;
 const tabOf: Record<Row["kind"], InboxTab> = {
   approval: "approvals",
   drop: "handoffs",
+  decide: "decide",
+  verify: "verify",
   review: "reviews",
   handoff: "handoffs",
   revisit: "revisits",
+  agents: "agents",
 };
+/** A row that is a request with an ID of its own, answered in its pane (B60). */
+const typed = (row: Row | undefined) =>
+  row?.kind === "decide" || row?.kind === "verify" ? row : undefined;
+/** One column, where the pane is below the list. */
+const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const kindLabel: Record<Row["kind"], string> = {
   approval: "Approval",
   drop: "Dropped note",
+  decide: "Decide",
+  verify: "Verify",
   review: "Review",
   handoff: "Handoff",
   revisit: "Revisit",
+  agents: "In review",
 };
 
-export function age(from: number, now: number) {
-  const minutes = Math.max(0, Math.floor((now - from) / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h`;
-  return `${Math.floor(hours / 24)} days`;
-}
 function since(row: Row, now: number) {
   if (row.kind === "approval") return age(row.request.created, now);
   if (row.kind === "drop") return age(row.note.receivedAt, now);
@@ -144,6 +160,8 @@ const workErrors: Record<string, string> = {
   held: "This item is on hold. Open it to lift the hold first.",
   reserved: "Another item holds the files this one writes. Open it to see which.",
   unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
+  forbidden: "Hub wouldn't accept this change. Nothing was saved.",
+  limited: "Too many requests are open in this project. Nothing was saved.",
 };
 
 export function Inbox({
@@ -158,6 +176,7 @@ export function Inbox({
   choose,
   crumbs,
   id,
+  again,
 }: {
   projects: Project[];
   inbox: ReturnType<typeof useInbox>;
@@ -171,8 +190,11 @@ export function Inbox({
   crumbs: React.ReactNode;
   /** The row to open with, selected and focused (B58). */
   id?: string;
+  /** Changes when the answer bar opens a row on the page already open (B60). */
+  again?: number;
 }) {
   const prefs = useContext(Config);
+  const answers = useAnswerDesk();
   const [selected, select] = useState<string | undefined>(id);
   const [message, say] = useState("");
   const [denying, setDenying] = useState<string>();
@@ -180,6 +202,10 @@ export function Inbox({
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const list = useRef<HTMLUListElement>(null);
+  const detail = useRef<HTMLElement>(null);
+  /** Focus is on this page, and the selected row's place in the list, for when either goes. */
+  const within = useRef(false);
+  const place = useRef(0);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
@@ -189,8 +215,80 @@ export function Inbox({
     ...inbox.drops.map((note) => ({ kind: "drop" as const, id: `drop:${note.id}`, note })),
     ...owner,
   ];
-  const rows = tab === "all" ? all : all.filter((r) => tabOf[r.kind] === tab);
-  const current = rows.find((r) => r.id === selected) ?? rows[0];
+  // Older reviews have their tab only while there are any.
+  const tabs = inboxTabs.filter((t) => t.id !== "reviews" || all.some((r) => r.kind === "review"));
+  const shown = tabs.some((t) => t.id === tab) ? tab : "all";
+  const reviewing = useMemo<AgentRow[]>(
+    () =>
+      shown !== "agents"
+        ? []
+        : agentReviews(projects).map((r) => ({
+            ...r,
+            kind: "agents",
+            title: r.item.title,
+            line: `In review by ${r.reviewer}`,
+          })),
+    [shown, projects],
+  );
+  const rows: Row[] =
+    shown === "agents"
+      ? reviewing
+      : shown === "all"
+        ? all
+        : all.filter((r) => tabOf[r.kind] === shown);
+  /**
+   * The request the owner had open, once it has left the list without an answer
+   * from this window: another request must not take its place under their hands.
+   */
+  const ended = (() => {
+    if (!selected || rows.some((r) => r.id === selected) || all.some((r) => r.id === selected))
+      return undefined;
+    for (const project of projects) {
+      if (!selected.startsWith(`${project.id}:`)) continue;
+      const request = requests(project).get(selected.slice(project.id.length + 1));
+      if (!request || answers.savedHere(request.id)) return undefined;
+      return (request.kind === "review") === (shown === "agents")
+        ? { project, request }
+        : undefined;
+    }
+    return undefined;
+  })();
+  const at = rows.findIndex((r) => r.id === selected);
+  if (at >= 0) place.current = at;
+  // The selected row, else the one that took its place in the list.
+  const current = ended
+    ? undefined
+    : (rows[at] ?? rows[selected ? Math.min(place.current, rows.length - 1) : 0]);
+  const asked = typed(current);
+  const here = current?.id;
+  useEffect(() => {
+    if (selected && here && here !== selected) select(here);
+  }, [selected, here]);
+  // A row or a button that goes takes focus with it, without a blur: put it where the owner is.
+  useEffect(() => {
+    if (!within.current) return;
+    if (!document.activeElement || document.activeElement === document.body) focusPlace();
+  });
+  /** In one column the pane is far below the list, so what opens it moves there. */
+  const toPane = () => detail.current?.querySelector<HTMLElement>("h2")?.focus();
+  // The page opening on a row focuses it by itself. Opened again, it does so here.
+  const mounted = useRef(false);
+  const [turn, setTurn] = useState(0);
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      if (id && narrow())
+        detail.current?.querySelector("h2")?.setAttribute("data-initial-focus", "");
+    } else if (id) {
+      select(id);
+      setTurn((n) => n + 1);
+    }
+  }, [id, again]);
+  useEffect(() => {
+    if (!turn) return;
+    if (narrow()) toPane();
+    else focusPlace();
+  }, [turn]);
   const projectOf = (row: Row) =>
     row.kind === "approval"
       ? projects.find((p) => p.id === row.request.projectId)
@@ -246,7 +344,7 @@ export function Inbox({
       await work(
         row.project,
         { type: "close", id: row.item.id },
-        `Marked ${row.key ?? row.item.title} done.`,
+        `Marked ${row.key ?? quoted(row.item.title)} done.`,
       );
     }
   }
@@ -277,7 +375,7 @@ export function Inbox({
           row.project,
           // Back to Doing with the reason, for its worker to claim (B73).
           { type: "return", id: row.item.id, note: `${changesRequested} ${comment.trim()}` },
-          `Asked for changes on ${row.key ?? row.item.title}.`,
+          `Asked for changes on ${row.key ?? quoted(row.item.title)}.`,
         )
       )
         setDenying(undefined);
@@ -295,35 +393,62 @@ export function Inbox({
     const p = projectOf(row);
     if (!p) return;
     if (row.kind === "drop") open(p, row.note.itemId);
-    else open(p, row.kind === "review" || row.kind === "handoff" ? row.item?.id : undefined);
+    else open(p, row.kind === "approval" || row.kind === "revisit" ? undefined : row.item?.id);
   }
   function move(from: HTMLElement, step: number) {
     const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>(".inbox-row") ?? [])];
-    const next = buttons[buttons.indexOf(from as HTMLButtonElement) + step];
-    next?.focus();
-    next?.click();
+    // Focus selects the row.
+    buttons[buttons.indexOf(from as HTMLButtonElement) + step]?.focus();
   }
+  /** On a request, `a` goes to its answer and `d` opens its form. One key never answers. */
+  const reach = (what: "answer" | "refuse") => {
+    const button = detail.current?.querySelector<HTMLElement>(`[data-${what}]`);
+    if (what === "answer") button?.focus();
+    else if (button) button.click();
+    // Its form is open already.
+    else detail.current?.querySelector("textarea")?.focus();
+  };
   const counts = (id: InboxTab) =>
     id === "all" ? all.length : all.filter((r) => tabOf[r.kind] === id).length;
+  const waited = (iso: string | null) => (iso ? age(Date.parse(iso), now) : "");
   return (
-    <section className="page inbox" aria-label="Requests">
+    <section
+      className="page inbox"
+      aria-label="Requests"
+      onFocus={() => {
+        within.current = true;
+      }}
+      onBlur={() => {
+        within.current = false;
+      }}
+    >
       <div className="row inbox-head">
         {crumbs}
         <nav aria-label="Request filters">
-          {inboxTabs.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
-              aria-pressed={tab === t.id}
-              onClick={() => choose(t.id)}
+              aria-pressed={shown === t.id}
+              onClick={() => {
+                if (ended) select(undefined);
+                place.current = 0;
+                choose(t.id);
+              }}
             >
-              {t.label} <span>{counts(t.id)}</span>
+              {t.label}
+              {t.id !== "agents" && (
+                <>
+                  {" "}
+                  <span>{counts(t.id)}</span>
+                </>
+              )}
             </button>
           ))}
         </nav>
       </div>
       {sessionsWaiting > 0 && (
-        <p className="inbox-sessions">
+        <p className="inbox-sessions" data-tone="wait">
           {sessionsWaiting} harness {sessionsWaiting === 1 ? "session needs" : "sessions need"} you.
           Hub answers only Claude Code permission requests, when answering is on.{" "}
           <button type="button" className="link" onClick={openSessions}>
@@ -335,74 +460,90 @@ export function Inbox({
         <p role="alert">Could not read held agent requests. Hub keeps them until they expire.</p>
       )}
       <p className="inbox-keys">
-        <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> approve · <kbd>d</kbd> deny · <kbd>e</kbd>{" "}
-        snooze · <kbd>Enter</kbd> open
+        <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> answer or approve · <kbd>d</kbd> dismiss, fail
+        or deny · <kbd>e</kbd> snooze · <kbd>Enter</kbd> open
       </p>
       <small role="status" className="inbox-message">
         {message}
       </small>
-      {!rows.length ? (
-        <p className="empty">Nothing is waiting on you here.</p>
+      {!rows.length && !ended ? (
+        <p className="empty">
+          {shown === "agents"
+            ? "No agent is reviewing anything."
+            : "Nothing is waiting on you here."}
+        </p>
       ) : (
-        <div className="inbox-body">
+        <div
+          className="inbox-body"
+          data-request={ended || asked || current?.kind === "agents" ? "" : undefined}
+        >
           <ul
             className="inbox-list"
             ref={list}
-            aria-label={inboxTabs.find((t) => t.id === tab)?.label}
+            aria-label={inboxTabs.find((t) => t.id === shown)?.label}
           >
             {rows.map((row) => {
               const p = projectOf(row);
               const key =
                 row.kind === "approval" ? null : row.kind === "drop" ? row.note.key : row.key;
+              const under = answers.of(typed(row)?.request?.id ?? "")?.state;
               return (
                 <li key={row.id}>
                   <button
                     type="button"
                     className="inbox-row"
                     data-kind={row.kind}
-                    data-initial-focus={row.id === id || undefined}
+                    data-initial-focus={(row.id === id && !narrow()) || undefined}
                     aria-current={current?.id === row.id ? "true" : undefined}
-                    onClick={() => select(row.id)}
+                    onClick={() => {
+                      flushSync(() => select(row.id));
+                      if (narrow()) toPane();
+                    }}
                     onFocus={() => select(row.id)}
                     onKeyDown={(event) => {
                       if (event.ctrlKey || event.metaKey || event.altKey) return;
                       const k = event.key;
                       if (k === "j" || k === "ArrowDown") move(event.currentTarget, 1);
                       else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
-                      else if (k === "a") void approve(row);
-                      else if (k === "d") startDeny(row);
+                      else if (k === "a") typed(row) ? reach("answer") : void approve(row);
+                      else if (k === "d") typed(row) ? reach("refuse") : startDeny(row);
                       else if (k === "e") void snooze(row);
-                      else if (k === "Enter") openRow(row);
+                      else if (k === "Enter") typed(row) ? toPane() : openRow(row);
                       else return;
                       event.preventDefault();
                     }}
                   >
-                    <span className="inbox-kind">{kindLabel[row.kind]}</span>
+                    <span
+                      className="inbox-kind"
+                      data-tone={row.kind === "approval" ? "wait" : undefined}
+                    >
+                      {kindLabel[row.kind]}
+                    </span>
                     <span className="inbox-main">
                       <strong>
                         {row.kind === "approval"
                           ? row.request.message
                           : row.kind === "drop"
                             ? row.note.file
-                            : (row.item?.title ?? row.project.title)}
+                            : row.title}
                       </strong>
                       <small>
-                        {[
-                          p?.title ??
-                            (row.kind === "approval"
-                              ? row.request.project
+                        <Parts
+                          parts={[
+                            p?.title ??
+                              (row.kind === "approval"
+                                ? row.request.project
+                                : row.kind === "drop"
+                                  ? row.note.project
+                                  : null),
+                            key,
+                            row.kind === "approval"
+                              ? row.request.agent
                               : row.kind === "drop"
-                                ? row.note.project
-                                : null),
-                          key,
-                          row.kind === "approval"
-                            ? row.request.agent
-                            : row.kind === "drop"
-                              ? "Author unverified"
-                              : row.requester,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
+                                ? "Author unverified"
+                                : row.requester,
+                          ]}
+                        />
                       </small>
                       <span className="inbox-line">
                         {row.kind === "approval"
@@ -412,17 +553,49 @@ export function Inbox({
                             : row.line}
                       </span>
                     </span>
-                    <span className="inbox-age">{since(row, now)}</span>
+                    <span className="inbox-age">
+                      {under === "waiting" || under === "sending" ? "Saving…" : since(row, now)}
+                    </span>
                   </button>
                 </li>
               );
             })}
           </ul>
-          {current && (
-            <aside className="inbox-detail" aria-label="Details">
+          {ended && (
+            <aside className="inbox-detail" aria-label="Details" ref={detail}>
+              <EndedPane
+                key={ended.request.id}
+                project={ended.project}
+                request={ended.request}
+                open={() => open(ended.project, ended.request.on)}
+              />
+            </aside>
+          )}
+          {current?.kind === "agents" && (
+            <aside className="inbox-detail" aria-label="Details" ref={detail}>
+              <AgentReviewPane
+                key={current.id}
+                row={current}
+                when={waited(current.since)}
+                open={() => openRow(current)}
+              />
+            </aside>
+          )}
+          {asked && (
+            <aside className="inbox-detail" aria-label="Details" ref={detail}>
+              <RequestPane
+                key={asked.id}
+                row={asked}
+                when={waited(asked.since)}
+                open={() => openRow(asked)}
+              />
+            </aside>
+          )}
+          {current && !asked && current.kind !== "agents" && (
+            <aside className="inbox-detail" aria-label="Details" ref={detail}>
               {current.kind === "approval" ? (
                 <>
-                  <h2>{current.request.message}</h2>
+                  <h2 tabIndex={-1}>{current.request.message}</h2>
                   <dl>
                     <dt>Agent</dt>
                     <dd>{current.request.agent}</dd>
@@ -443,7 +616,7 @@ export function Inbox({
                 </>
               ) : current.kind === "drop" ? (
                 <>
-                  <h2>{current.note.file}</h2>
+                  <h2 tabIndex={-1}>{current.note.file}</h2>
                   <dl>
                     <dt>Project</dt>
                     <dd>{current.note.project}</dd>
@@ -468,7 +641,7 @@ export function Inbox({
                 </>
               ) : current.kind === "revisit" ? (
                 <>
-                  <h2>{current.project.title}</h2>
+                  <h2 tabIndex={-1}>{current.project.title}</h2>
                   <dl>
                     <dt>Revisit</dt>
                     <dd>{current.project.revisitDate}</dd>
@@ -486,9 +659,8 @@ export function Inbox({
                 </>
               ) : (
                 <>
-                  <h2>
-                    {current.key && <span className="key">{current.key}</span>}{" "}
-                    {current.item?.title}
+                  <h2 tabIndex={-1}>
+                    {current.key && <span className="key">{current.key}</span>} {current.title}
                   </h2>
                   <dl>
                     <dt>Project</dt>
@@ -609,4 +781,12 @@ export function Inbox({
       )}
     </section>
   );
+}
+
+/** The pane of a question or a check. */
+function RequestPane({ row, when, open }: { row: OwnerRow; when: string; open: () => void }) {
+  const { project, item, request } = row;
+  if (!item || !request) return null;
+  const Pane = row.kind === "decide" ? DecidePane : VerifyPane;
+  return <Pane project={project} request={request} item={item} when={when} open={open} />;
 }

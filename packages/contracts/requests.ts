@@ -1,0 +1,261 @@
+import { z } from "zod";
+import { imageType } from "./evaluation";
+
+/**
+ * Typed requests (ADR 0044, B60). A Decide is an agent's question for the
+ * owner, a Verify asks the owner to check delivered work, and a Review asks a
+ * named agent to look first. Approve is never stored: it stays the Gate of
+ * ADR 0032. A request lives on an item event in the project's history: `raise`
+ * opens it and a later event's `resolve` settles it. All text is plain and
+ * capped here, so an over-long request is refused before anything is written.
+ * Imports nothing from work.ts, which builds its events from this file.
+ */
+
+const id = z.uuid();
+/**
+ * What request text may not hold, so nothing in it is hidden from the owner:
+ * a control character other than a tab or a line break, where `\r\n` counts
+ * as a line break and a lone `\r` does not; a format character, which takes in
+ * direction marks, embeddings, overrides and isolates, zero-width characters,
+ * the word joiner and the byte-order mark; or a tag character.
+ */
+const hidden = /\r(?!\n)|(?![\t\n\r])\p{Cc}|\p{Cf}|[\u{E0000}-\u{E007F}]/u;
+/**
+ * The inert-text rule of every request (B60): plain text that hides nothing.
+ * Core applies it too, at write time, to agent text that becomes a request's
+ * content through a field the generic history schema still reads leniently,
+ * such as a review's note.
+ */
+export const inert = (text: string) => !hidden.test(text);
+/**
+ * Every character that shows as nothing: controls and line breaks, format and
+ * tag characters, half of a surrogate pair, and the letters and marks that draw
+ * nothing. Request text may hold some of these, so Hub checks that a title drew
+ * something; text from GitHub may hold none (pulls.ts).
+ */
+export const unseen = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
+/** Why text that breaks the rule is refused, in words an agent reads back. */
+export const hiddenText =
+  "Text for the owner can't hold control, direction or other hidden characters.";
+/**
+ * One line: no line break, control, direction or other format character, as
+ * for `candidate` in work.ts, and no tag character.
+ */
+export const line = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .regex(/^[^\p{Cc}\p{Cf}]+$/u)
+    .refine(inert, hiddenText);
+/** Plain text with line breaks. */
+export const prose = (max: number) => z.string().trim().min(1).max(max).refine(inert, hiddenText);
+/**
+ * An agent's name: the rule of `agentName` in index.ts, which imports this
+ * file through work.ts and so cannot be imported here.
+ */
+export const agentNamed = line(80);
+
+export const requestLimits = {
+  /** Open requests in one project. */
+  open: 100,
+  /** Open Decides one agent raised in one project. */
+  decidesPerAgent: 10,
+  /** Open Decides on one item. */
+  decidesPerItem: 3,
+  /** Open Reviews on one item. */
+  reviewsPerItem: 4,
+  /** Options of one Decide. */
+  options: 6,
+  /** Follow-ups one Pass adds. */
+  followUps: 10,
+  /** Bugs one Pass closes. */
+  closes: 10,
+  /** Images one request names, reserved for B61. */
+  images: 12,
+  /** Requests one entry settles. */
+  resolves: 8,
+} as const;
+/** Characters, per field. */
+export const textLimits = {
+  question: 300,
+  why: 4000,
+  option: 120,
+  argument: 1000,
+  effort: 120,
+  fallback: 500,
+  field: 4000,
+  expected: 2000,
+  build: 500,
+  note: 4000,
+} as const;
+
+export const requestKinds = ["decide", "verify", "review"] as const;
+export type RequestKind = (typeof requestKinds)[number];
+/** The agent a Review waits on. */
+const name = agentNamed;
+const candidate = line(200);
+
+export const option = z.strictObject({
+  title: line(textLimits.option),
+  for: prose(textLimits.argument).optional(),
+  against: prose(textLimits.argument).optional(),
+  effort: line(textLimits.effort).optional(),
+});
+/**
+ * A question for the owner. No options is an open question, answered in the
+ * owner's note. `recommend` is the agent's pick, by index. `fallback` is what
+ * happens if the owner does not answer.
+ */
+export const decide = z
+  .strictObject({
+    question: line(textLimits.question),
+    why: prose(textLimits.why).optional(),
+    options: option.array().max(requestLimits.options).default([]),
+    recommend: z
+      .int()
+      .min(0)
+      .max(requestLimits.options - 1)
+      .optional(),
+    fallback: prose(textLimits.fallback),
+  })
+  .refine((d) => d.recommend === undefined || d.recommend < d.options.length, {
+    path: ["recommend"],
+  });
+/**
+ * What a review tells the owner to check, beside its note, which says what
+ * changed. `build` is where to get it: text to copy, never a link.
+ */
+export const verifyFields = z.strictObject({
+  changed: prose(textLimits.field).optional(),
+  test: prose(textLimits.field).optional(),
+  expected: prose(textLimits.expected).optional(),
+  build: line(textLimits.build).optional(),
+  evidence: prose(textLimits.field).optional(),
+  checks: prose(textLimits.field).optional(),
+  remaining: prose(textLimits.field).optional(),
+});
+/**
+ * What an agent reports about its own review. Any concern sends the work to the
+ * owner: no agent may close it. Self-reported, so the owner's mark is the only
+ * hard guarantee (decision 2 of B60).
+ */
+export const concerns = [
+  "failed-tests",
+  "skipped-tests",
+  "security",
+  "overrun",
+  "requirement",
+] as const;
+export const concern = z.enum(concerns);
+export type Concern = z.infer<typeof concern>;
+export const concernList = concern
+  .array()
+  .min(1)
+  .max(concerns.length)
+  .refine((list) => new Set(list).size === list.length);
+/**
+ * An image an agent left in `_hub`, by project folder and file name. `digest` is
+ * the SHA-256 of the bytes Hub read when the agent named it, so the owner can be
+ * told when the file has changed since. Reserved for B61.
+ */
+const image = z.strictObject({
+  folder: z.string().regex(/^(?:[A-Z][A-Z0-9]{1,5}|project-[a-z0-9]{1,8})$/),
+  name: line(120).regex(/^[^\\/:.][^\\/:]*\.(?:png|jpe?g|webp)$/i),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  side: z.enum(["before", "after"]).optional(),
+  pair: line(80).optional(),
+});
+/** An image kept in managed storage, by its SHA-256. Reserved for B61. */
+const artifact = z.strictObject({ key: z.string().regex(/^[a-f0-9]{64}$/), type: imageType });
+
+/**
+ * Opens a request on the item of the event that carries it. `id` is the raising
+ * write's request ID. `for` is the agent a Review waits on, or null for the
+ * owner. `grant` is the raiser's grant, which says whose request it is and is
+ * never shown to agents. `about` is the agent task a Decide was raised from.
+ * `blocks` marks a Decide that holds the work. A Review keeps the worker's
+ * `verify` for the owner's Verify that its approval opens.
+ */
+export const raise = z
+  .strictObject({
+    id,
+    kind: z.enum(requestKinds),
+    for: z.strictObject({ kind: z.literal("Agent"), name }).nullable(),
+    grant: z.string().min(1).max(128),
+    about: id.optional(),
+    blocks: z.literal(true).optional(),
+    decide: decide.optional(),
+    verify: verifyFields.extend({ candidate: candidate.optional() }).optional(),
+    review: z
+      .strictObject({ what: prose(textLimits.field).optional(), candidate: candidate.optional() })
+      .optional(),
+    images: image.array().max(requestLimits.images).optional(),
+  })
+  .refine((r) =>
+    r.kind === "decide"
+      ? !!r.decide && !r.verify && !r.review && r.for === null
+      : !r.decide &&
+        !r.blocks &&
+        !r.about &&
+        (r.kind === "verify" ? r.for === null && !r.review : r.for !== null),
+  );
+export type Raise = z.infer<typeof raise>;
+
+export const outcomes = [
+  "answered",
+  "dismissed",
+  "passed",
+  "failed",
+  "approved",
+  "changes",
+  "ended",
+] as const;
+export type Outcome = (typeof outcomes)[number];
+/** Why a check ended without a verdict. */
+export const endings = ["superseded", "closed", "returned", "moved"] as const;
+/**
+ * Settles a request. The owner's note is the settling event's note. `decision`
+ * is the Decision document an answer wrote, `bug` the bug a Fail filed, `next`
+ * the Verify an approval opened.
+ */
+export const resolution = z
+  .strictObject({
+    id,
+    outcome: z.enum(outcomes),
+    why: z.enum(endings).optional(),
+    choice: z
+      .int()
+      .min(0)
+      .max(requestLimits.options - 1)
+      .optional(),
+    decision: id.optional(),
+    bug: id.optional(),
+    followUps: id.array().max(requestLimits.followUps).optional(),
+    closes: id.array().max(requestLimits.closes).optional(),
+    next: id.optional(),
+    artifacts: artifact.array().max(requestLimits.images).optional(),
+  })
+  .refine((r) => (r.outcome === "ended") === (r.why !== undefined));
+export type Resolution = z.infer<typeof resolution>;
+
+/**
+ * The check open on an item in Review: the owner's Verify, or Reviews by the
+ * named agents. Kept beside the hold, so an edit keeps it.
+ */
+export const check = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("verify") }),
+  z.strictObject({
+    kind: z.literal("review"),
+    for: name.array().min(1).max(requestLimits.reviewsPerItem),
+  }),
+]);
+/** An image the owner kept from a request. Reserved for B61: nothing writes it in B60. */
+export const kept = z.strictObject({
+  request: id,
+  folder: image.shape.folder,
+  name: image.shape.name,
+  artifact: artifact.shape.key,
+  type: imageType,
+});

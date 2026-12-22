@@ -36,6 +36,24 @@ export function perProject<T>(compute: (p: Project) => T): (p: Project) => T {
 
 const work = (i: Item | undefined) => i?.kind === "Issue" || i?.kind === "Subtask";
 
+/** Where an agent's task sits: a subtask directly under an issue or subtask, never a suggestion. */
+function placedAsTask(item: Item, items: Map<string, Item>) {
+  return (
+    item.kind === "Subtask" &&
+    item.suggestion === undefined &&
+    work(item.parent ? items.get(item.parent) : undefined)
+  );
+}
+
+/** The items an agent made: its create entry is an agent's, or it names an agent as creator. */
+const agentMade = perProject((p): ReadonlySet<string> => {
+  const made = new Set<string>();
+  for (const { work: w, actor } of p.history)
+    if (w?.type === "create" && (actor === "Agent" || w.item.creator?.kind === "Agent"))
+      made.add(w.item.id);
+  return made;
+});
+
 /**
  * Agent tasks by item ID. An item is an agent task when it is a subtask an
  * agent made, directly under an issue or subtask, and not a suggestion, which
@@ -45,31 +63,30 @@ const work = (i: Item | undefined) => i?.kind === "Issue" || i?.kind === "Subtas
  * or the item names an agent as its creator, as items filed before schema 17
  * do. A named person never outweighs an agent's entry, so an agent cannot lift
  * its own step into the owner's tier. Everything else is the owner's,
- * including issues agents filed before B59.
+ * including issues agents filed before B59, and so is an item the owner marked
+ * to check themselves, wherever it sits (B60).
  */
 export const agentTasks = perProject((p): ReadonlySet<string> => {
   const items = new Map<string, Item>();
-  const made = new Set<string>();
-  for (const entry of p.history) {
-    const w = entry.work;
-    if (!w || !("item" in w)) continue;
-    items.set(w.item.id, w.item);
-    if (w.type === "create" && (entry.actor === "Agent" || w.item.creator?.kind === "Agent"))
-      made.add(w.item.id);
-  }
+  for (const { work: w } of p.history) if (w && "item" in w) items.set(w.item.id, w.item);
+  const made = agentMade(p);
   const agent = new Set<string>();
-  for (const item of items.values()) {
-    const parent = item.parent ? items.get(item.parent) : undefined;
-    if (
-      item.kind === "Subtask" &&
-      item.suggestion === undefined &&
-      made.has(item.id) &&
-      work(parent)
-    )
-      agent.add(item.id);
-  }
+  for (const item of items.values())
+    if (made.has(item.id) && !item.ownerCheck && placedAsTask(item, items)) agent.add(item.id);
   return agent;
 });
+
+/**
+ * The tier an edit moves an item an agent made into, by giving it another
+ * parent, or undefined when it stays in its own. The owner's mark does not
+ * count: marked work would become a task as soon as the mark is cleared (B60).
+ */
+export function tierMove(p: Project, before: Item, after: Item, items: Map<string, Item>) {
+  const was = placedAsTask(before, items);
+  const is = placedAsTask(after, items);
+  if (was === is || !agentMade(p).has(after.id)) return undefined;
+  return is ? ("agent" as const) : ("owner" as const);
+}
 
 /** Whether an item is an agent's task rather than the owner's work. */
 export function isAgentTask(p: Project, item: Item | string) {

@@ -166,10 +166,110 @@ test("held work says so in the folder and leaves Waiting on the owner (B70 with 
     const now = pages.get("NOW.md") ?? "";
     expect(now).not.toContain("Handoff: **PS-1**");
     const ps = pages.get("projects/PS/context.md") ?? "";
-    expect(ps).toContain(
-      "Filter sweep · held by person Owner · on hold: Waiting for the new board",
+    expect(ps).toContain("Filter sweep · with person Owner · on hold: Waiting for the new board");
+    expect(now).toContain("Filter sweep · Pocket Synth · with person Owner · on hold:");
+  } finally {
+    db.close();
+  }
+});
+
+test("NOW.md lists questions and checks, and decisions by their answer (B60)", async () => {
+  const { db, get, make, act, add } = await catalog();
+  try {
+    const synth = make("Pocket Synth", "PS");
+    const revision = () => get(synth.id).revision;
+    const as = (name: string, action: Record<string, unknown>) => {
+      const requestId = crypto.randomUUID();
+      db.work(
+        { projectId: synth.id, requestId, expectedRevision: revision(), action },
+        `${name}/one`,
+        name,
+      );
+      return requestId;
+    };
+    const builder = { kind: "Agent", name: "Builder" };
+    const decide = (question: string, options: string[]) => ({
+      question,
+      options: options.map((title) => ({ title })),
+      fallback: "I go on without it",
+    });
+    const [sweep, jack, wood] = ["Filter sweep", "Wire jack", "Oil the wood"].map((title) =>
+      add(synth, title),
+    ) as [string, string, string];
+    // An agent reviews this one, so it never waits on the owner.
+    act(synth, {
+      type: "create",
+      fields: { kind: "Issue", title: "Pick knobs", reviewer: { kind: "Agent", name: "Checker" } },
+    });
+    const knobs = [...workspace(get(synth.id)).items.values()].at(-1)?.id as string;
+    for (const id of [sweep, jack, knobs]) as("Builder", { type: "claim", id, worker: builder });
+    as("Builder", { type: "review", id: sweep, note: "Sweep is smooth\nmore" });
+    as("Builder", {
+      type: "ask",
+      id: jack,
+      kind: "decide",
+      blocks: true,
+      decide: decide("Mono or stereo?", ["Mono", "Stereo"]),
+    });
+    as("Builder", { type: "review", id: knobs, note: "Knobs fit" });
+    // One question is answered with an option, one in the owner's own words.
+    const picked = as("Builder", {
+      type: "ask",
+      id: wood,
+      kind: "decide",
+      decide: decide("Which oil?", ["Tung oil", "Wax"]),
+    });
+    const open = as("Builder", {
+      type: "ask",
+      id: wood,
+      kind: "decide",
+      decide: decide("How many coats?", []),
+    });
+    const doc = crypto.randomUUID();
+    act(synth, {
+      type: "answer",
+      id: wood,
+      request: picked,
+      outcome: "answered",
+      choice: 0,
+      note: "Smells better",
+      decision: { id: doc },
+    });
+    act(synth, {
+      type: "answer",
+      id: wood,
+      request: open,
+      outcome: "answered",
+      note: "Three thin ones\nand sand between",
+      decision: { id: crypto.randomUUID() },
+    });
+    const pages = () => contextPages([get(synth.id)], { now: new Date(2026, 11, 19) });
+    const now = pages().get("NOW.md") ?? "";
+    const waits = now.split("## Waiting on the owner")[1]?.split("\n## ")[0]?.trim().split("\n");
+    expect(waits).toEqual([
+      "- Decide: **PS-2** Mono or stereo? · Pocket Synth · from Builder — Blocks Wire jack",
+      "- Verify: **PS-1** Filter sweep · Pocket Synth · from Builder — Sweep is smooth",
+    ]);
+    // Held work says what it waits for, and with whom it is.
+    expect(now).toContain(
+      "**PS-2** Wire jack · Pocket Synth · with agent Builder · waits for the owner's decision: Mono or stereo?",
     );
-    expect(now).toContain("Filter sweep · Pocket Synth · held by person Owner · on hold:");
+    expect(now).not.toContain("on hold");
+    const page = () => pages().get("projects/PS/context.md") ?? "";
+    expect(page()).toContain("- Which oil?: Tung oil\n- How many coats?: Three thin ones\n");
+    // The owner may edit a decision later: the page follows the document.
+    const body = workspace(get(synth.id)).documents.get(doc)?.body ?? "";
+    act(synth, {
+      type: "document",
+      id: doc,
+      fields: {
+        kind: "Decision",
+        title: "Which oil?",
+        body: body.replace("Decision\n> Tung oil", "Decision\nWax, after all"),
+        source: 1,
+      },
+    });
+    expect(page()).toContain("- Which oil?: Wax, after all\n");
   } finally {
     db.close();
   }

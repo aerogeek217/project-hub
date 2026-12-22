@@ -319,7 +319,7 @@ test("an agent's review closes only the tasks an agent made (B59)", () => {
   review(under);
   expect(b.item(under).stage).toBe("Review");
   expect(ownerRows([b.p], at(0)).map((r) => [r.kind, r.item?.title])).toContainEqual([
-    "review",
+    "verify",
     "Under a task",
   ]);
   // Its own step closes at once under the claim on the issue.

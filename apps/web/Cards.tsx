@@ -9,9 +9,10 @@ import {
   type Patch,
   summarize,
 } from "../../packages/core/bulk";
-import { holdWords } from "../../packages/core/focus";
+import { nextHold } from "../../packages/core/focus";
 import type { PortfolioRow } from "../../packages/core/table";
 import { Artwork } from "./Artwork";
+import { HoldMark } from "./Hold";
 import { Config, Mark, Options } from "./Settings";
 import type { PeekState } from "./Table";
 
@@ -164,7 +165,7 @@ export function ProjectCard({
               {row.next ? (
                 <>
                   {row.next.key && <span className="key">{row.next.key}</span>} {row.next.text}
-                  {row.next.held && ` · ${holdWords}`}
+                  <HoldMark hold={nextHold(row.next)} />
                 </>
               ) : (
                 <span className="none">No next action</span>

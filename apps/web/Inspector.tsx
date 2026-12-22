@@ -2,7 +2,9 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
+import { entryWords } from "../../packages/core/checks";
 import { fieldsOf } from "../../packages/core/control";
+import { awaitingDecision } from "../../packages/core/focus";
 import type { SessionView } from "../../packages/core/harness";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { stageFields } from "../../packages/core/preferences";
@@ -15,8 +17,10 @@ import {
   returned,
   sharing,
 } from "../../packages/core/work";
+import { copyText } from "./copy";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
+import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
 import { Config, Mark, Options } from "./Settings";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -48,12 +52,12 @@ export function Inspector({
   const [error, setError] = useState("");
   const [transfer, setTransfer] = useState(false);
   const [candidate, setCandidate] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState("");
   const key = useMemo(
     () => itemKeys(project).get(item.id) ?? item.id.slice(0, 8),
     [project, item.id],
   );
-  useEffect(() => setCopied(false), [item.id]);
+  useEffect(() => setCopied(""), [item.id]);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
@@ -103,16 +107,14 @@ export function Inspector({
           type="button"
           className="text-link"
           onClick={() => {
-            void navigator.clipboard?.writeText(branchName(key, item.title)).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            );
+            const name = branchName(key, item.title);
+            setCopied(copyText(name) ? `Copied ${name}` : `Couldn't copy. The name is ${name}`);
           }}
         >
           Copy branch name
         </button>
         <span role="status" className="quiet">
-          {copied ? `Copied ${branchName(key, item.title)}` : ""}
+          {copied}
         </span>
       </div>
       <h2 ref={heading} tabIndex={-1}>
@@ -157,6 +159,14 @@ export function Inspector({
           ))}
         </section>
       )}
+      {awaitingDecision(item) && (
+        <DecisionHold
+          project={project}
+          item={item}
+          lift={() => void send({ type: "unhold", id })}
+        />
+      )}
+      <ItemRequests project={project} item={item} now={now} />
       {item.description && <Markdown text={item.description} />}
       <div className="pair">
         <label>
@@ -228,7 +238,21 @@ export function Inspector({
           </div>
         ))}
       </dl>
-      {item.hold ? (
+      {!mark && item.stage !== "Done" && item.suggestion !== "dismissed" && (
+        <div className="owner-check">
+          <label>
+            <input
+              type="checkbox"
+              checked={!!item.ownerCheck}
+              aria-describedby={`${id}-owner-check`}
+              onChange={(e) => void send({ type: "ownerCheck", id, on: e.target.checked })}
+            />
+            I'll check this myself
+          </label>
+          <small id={`${id}-owner-check`}>Agents can't close it.</small>
+        </div>
+      )}
+      {awaitingDecision(item) ? null : item.hold ? (
         <p className="warning">
           On hold · {item.hold}{" "}
           <button type="button" className="text-link" onClick={() => send({ type: "unhold", id })}>
@@ -391,7 +415,8 @@ export function Inspector({
             </button>
           </>
         )}
-        {item.stage === "Review" && (
+        {/* An open check is passed or failed, above. Neither of these gives it a verdict (B60). */}
+        {item.stage === "Review" && !openCheck(project, item) && (
           <>
             <button type="button" disabled={!note.trim()} onClick={() => record("return")}>
               Return for corrections
@@ -442,9 +467,11 @@ export function Inspector({
             work.item.id === id && (
               <article key={revision}>
                 <small>
-                  v{revision} · {work.type} · {author({ actor, agent, session })} ·{" "}
+                  v{revision} · {entryWords(work)}
+                  {work.unchecked && ", not checked by you"} · {author({ actor, agent, session })} ·{" "}
                   {new Date(at).toLocaleString()}
                 </small>
+                {work.raise?.decide && <PlainText text={work.raise.decide.question} />}
                 <p>
                   <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} /> ·{" "}
                   <Mark rows={prefs.lanes} id={work.item.lane} />

@@ -4,7 +4,15 @@ import type { DroppedNote } from "../contracts/context";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
-import { holdWords, inAgentReview, onHold, returnedWords, reviewText, waiting } from "./focus";
+import {
+  holdWords,
+  inAgentReview,
+  onHold,
+  returnedWords,
+  reviewersOf,
+  reviewText,
+  waiting,
+} from "./focus";
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { author, holderSession } from "./index";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
@@ -19,10 +27,21 @@ import { localDay } from "./work";
  * already supplies. Nothing here writes.
  */
 
-export type NeedKind = "approve" | "session" | "review" | "triage" | "handoff" | "note" | "revisit";
+export type NeedKind =
+  | "approve"
+  | "session"
+  | "decide"
+  | "verify"
+  | "review"
+  | "triage"
+  | "handoff"
+  | "note"
+  | "revisit";
 export const needWords: Record<NeedKind, string> = {
   approve: "Approve",
   session: "Session",
+  decide: "Decide",
+  verify: "Verify",
   review: "Review",
   triage: "Triage",
   handoff: "Handoff",
@@ -47,7 +66,7 @@ export type NeedRow = {
 };
 export type NeedsInput = {
   projects: Project[];
-  /** Reviews, handoffs and revisits; computed from the projects at `now` when not given. */
+  /** Questions, checks, reviews, handoffs and revisits; computed from the projects at `now` when not given. */
   owner?: OwnerRow[];
   now?: number;
   /** Held agent requests and dropped notes: the desktop only. */
@@ -74,9 +93,10 @@ const oldest = (a: NeedRow, b: NeedRow) =>
   (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY);
 
 /**
- * Everything waiting on the owner: approvals, sessions that need you, reviews,
- * agent ideas to triage, handoffs and dropped notes, then due revisits. Oldest
- * first within each kind.
+ * Everything waiting on the owner: approvals, sessions that need you, agents'
+ * questions, work to check, older reviews, agent ideas to triage, handoffs and
+ * dropped notes, then due revisits. Oldest first within each kind, except that
+ * questions that stop work come before the rest (B60).
  */
 export function needsYou(input: NeedsInput): NeedRow[] {
   const { projects } = input;
@@ -117,7 +137,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
   const fromOwner = (r: OwnerRow): NeedRow => ({
     kind: r.kind,
     id: r.id,
-    title: r.item?.title ?? r.project.title,
+    title: r.title,
     ...(r.key ? { key: r.key } : {}),
     projectId: r.project.id,
     project: r.project.title,
@@ -163,6 +183,9 @@ export function needsYou(input: NeedsInput): NeedRow[] {
   return [
     ...approvals.sort(oldest),
     ...sessions.sort(oldest),
+    // Questions keep the owner rows' order: those that stop work first.
+    ...of("decide"),
+    ...of("verify").sort(oldest),
     ...of("review").sort(oldest),
     ...triage.sort(oldest),
     ...[...of("handoff"), ...notes].sort(oldest),
@@ -173,6 +196,8 @@ export function needsYou(input: NeedsInput): NeedRow[] {
 
 export const needFilters = [
   { id: "all", label: "All" },
+  { id: "decide", label: "Decide" },
+  { id: "verify", label: "Verify" },
   { id: "approve", label: "Approve" },
   { id: "review", label: "Review" },
   { id: "triage", label: "Triage" },
@@ -184,6 +209,8 @@ export type NeedFilter = (typeof needFilters)[number]["id"];
 const filterOf: Record<NeedKind, NeedFilter> = {
   approve: "approve",
   session: "session",
+  decide: "decide",
+  verify: "verify",
   review: "review",
   triage: "triage",
   handoff: "handoff",
@@ -195,8 +222,8 @@ export function inFilter(row: NeedRow, filter: NeedFilter) {
 }
 /**
  * The filters with their counts. Approve and Session appear only where the
- * desktop supplies held requests and harness sessions. Decide and Verify
- * arrive with B60; until then Review covers both.
+ * desktop supplies held requests and harness sessions, and Review only while a
+ * review with no request waits, as from before B60.
  */
 export function needFilterCounts(
   rows: NeedRow[],
@@ -206,7 +233,8 @@ export function needFilterCounts(
     .filter(
       (f) => (f.id !== "approve" || bridge.approvals) && (f.id !== "session" || bridge.sessions),
     )
-    .map((f) => ({ ...f, count: rows.filter((r) => inFilter(r, f.id)).length }));
+    .map((f) => ({ ...f, count: rows.filter((r) => inFilter(r, f.id)).length }))
+    .filter((f) => f.id !== "review" || f.count > 0);
 }
 
 /** How a piece of work stands. Only waiting is amber. */
@@ -224,8 +252,9 @@ export const stateWords: Record<WorkState, string> = {
 };
 const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.until) > now;
 /**
- * Review waits on you, unless an agent reviews it, such as a coordinator: then
- * it is in review and waits on nobody. An agent with a live claim is working
+ * Work an agent's question holds waits on you, and so does Review, unless an
+ * agent reviews it, such as a coordinator: then it is in review and waits on
+ * nobody. An agent with a live claim is working
  * while it was heard from in the last 10 minutes and quiet after that; its
  * claim has lapsed once the lease ends with the item still in Doing. A person
  * in Doing holds it. An agent's own `task` in Review waits on nobody: it is
@@ -352,7 +381,7 @@ export function moving(
         (lead?.item.worker?.kind === "Agent"
           ? lead.item.worker.name
           : lead?.state === "review"
-            ? lead.item.reviewer?.name
+            ? reviewersOf(lead.item)[0]
             : undefined) ??
         wait?.name ??
         null;
@@ -371,7 +400,7 @@ export function moving(
             : inAgentReview(under)
               ? "review"
               : (lead?.state as AgentState);
-      const reviewed = below ?? (under.stage === "Review" ? under : lead?.item);
+      const reviewed = below ?? (waiting(under) || inAgentReview(under) ? under : lead?.item);
       rows.push({
         project: p,
         item: under,
@@ -442,9 +471,13 @@ export type LandedRow = {
   at: string;
   /** "you", or the agent that closed it. */
   by: string;
+  /** The agent that closed it before you checked it, by its plain name (B60). */
+  unchecked?: string;
 };
 /**
- * Top-level work moved to Done in the last seven days, newest first. Each
+ * Top-level work moved to Done in the last seven days, newest first, after any
+ * work an agent closed before you checked it, subtasks and epics included, so
+ * the limit never hides one behind work you closed yourself (B60). Each
  * project's closures are cached newest first, so a project with nothing in the
  * window costs one comparison.
  */
@@ -462,15 +495,29 @@ export function landed(projects: Project[], now: number, shown = landedShown) {
         ...(key ? { key } : {}),
         at: close.at,
         by: close.actor === "Agent" ? author(close) : "you",
+        ...(close.unchecked ? { unchecked: close.agent ?? "an agent" } : {}),
       });
     }
   }
-  all.sort((a, b) => b.at.localeCompare(a.at) || a.project.title.localeCompare(b.project.title));
+  all.sort(
+    (a, b) =>
+      Number(!!b.unchecked) - Number(!!a.unchecked) ||
+      b.at.localeCompare(a.at) ||
+      a.project.title.localeCompare(b.project.title),
+  );
   return { rows: all.slice(0, shown), more: Math.max(0, all.length - shown), total: all.length };
 }
 
 export type NextLine =
-  | { kind: "item"; text: string; key?: string; itemId: string; held?: boolean }
+  /** `held` is work on hold with nothing else left, and `waits` that a question holds it (B60). */
+  | {
+      kind: "item";
+      text: string;
+      key?: string;
+      itemId: string;
+      held?: boolean;
+      waits?: boolean;
+    }
   | { kind: "revisit"; date: string; due: boolean }
   | { kind: "resume"; text: string }
   | { kind: "action"; text: string }
@@ -520,6 +567,7 @@ export function projectLines(projects: Project[], ctx: LineContext): ProjectLine
               itemId: first.itemId,
               ...(first.key ? { key: first.key } : {}),
               ...(first.held ? { held: true } : {}),
+              ...(first.waits ? { waits: true } : {}),
             }
           : p.status !== "Active" && p.resumeConditions.trim()
             ? { kind: "resume", text: firstLine(p.resumeConditions) }

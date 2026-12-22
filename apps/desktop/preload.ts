@@ -24,5 +24,8 @@ const api: Portfolio = {
   inbox: (input) => ipcRenderer.invoke("portfolio:inbox", input),
   context: (input) => ipcRenderer.invoke("portfolio:context", input),
   docs: (input) => ipcRenderer.invoke("portfolio:docs", input),
+  holding: (on) => ipcRenderer.invoke("portfolio:holding", on),
 };
+// Main asks once, with nothing in it, when a closing window has an answer to save (B60).
+ipcRenderer.on("portfolio:closing", () => window.dispatchEvent(new Event("portfolio:closing")));
 contextBridge.exposeInMainWorld("portfolio", api);

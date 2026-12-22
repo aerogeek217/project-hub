@@ -2,15 +2,16 @@ import { useContext, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import { refusalText } from "../../packages/core/control";
-import { holdWords, onHold } from "../../packages/core/focus";
+import { holdText } from "../../packages/core/focus";
 import { holderLane, holderLanes } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
 import { agentTasks } from "../../packages/core/tiers";
 import { blockedBy, reservedBy, scopeRequired, sharing, workspace } from "../../packages/core/work";
-import { load, submitWork } from "./catalog";
+import { load, openedAt, submitWork } from "./catalog";
 import { useSessionViews } from "./Harness";
+import { HoldMark } from "./Hold";
 import { Inspector } from "./Inspector";
 import { Knowledge } from "./Knowledge";
 import { Config, Mark } from "./Settings";
@@ -30,6 +31,8 @@ export const messages = {
   conflict: "The project changed. Reload current work and check the worker before retrying.",
   invalid: "Check the fields, dates, parent and links. Subtasks need a parent.",
   storage: "Could not confirm the change. Reload before trying again.",
+  forbidden: "This change is not yours to make.",
+  limited: "Too many requests are open. Answer some before adding more.",
 };
 /** Items as a tree. An item whose parent is not listed, such as one under a hidden agent task, is a root. */
 function hierarchy(items: Item[]) {
@@ -99,9 +102,9 @@ export function Workspace({
     setError("");
     setMode(undefined);
   }
-  async function send(action: WorkInput) {
+  async function send(action: WorkInput, opened?: number) {
     setBusy(true);
-    const result = await submitWork(project, action);
+    const result = await submitWork(openedAt(project, opened), action);
     setBusy(false);
     if (!result.ok) {
       // A hold or a reservation names the item in the way (B70, B72).
@@ -118,6 +121,7 @@ export function Workspace({
   }
   function ticket(item: Item) {
     const blockers = blockedBy(item, items);
+    const hold = holdText(item);
     const taken =
       item.stage === "Done" ? [] : reservedBy(item, items, sharing(project, Date.now(), true));
     return (
@@ -141,7 +145,11 @@ export function Workspace({
         {item.milestone && <small>{items.get(item.milestone)?.title}</small>}
         {item.assignee && <span>{item.assignee.name}</span>}
         {item.due && <small>Due {item.due}</small>}
-        {onHold(item) && <em title={item.hold}>{holdWords}</em>}
+        {hold && (
+          <em>
+            <HoldMark hold={hold} title={item.hold} dot={false} />
+          </em>
+        )}
         {!!blockers.length && <em>Blocked · {blockers.length}</em>}
         {!!taken.length && <em>Reserved · {taken.length}</em>}
         {tier(item) && <small className="agent-mark">{tier(item)}</small>}
@@ -212,6 +220,7 @@ export function Workspace({
         ) : mode ? (
           <WorkForm
             item={mode === "edit" ? current : undefined}
+            revision={project.revision}
             items={list}
             send={send}
             cancel={() => {

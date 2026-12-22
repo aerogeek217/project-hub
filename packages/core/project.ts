@@ -28,7 +28,7 @@ const chipOrder: ChipState[] = ["waiting", "inWork", "blocked", "held", "todo"];
 export type Held = Pick<InWorkRow, "wait" | "text">;
 
 /**
- * Waiting on someone first, then the owner's hold, then blocked, then the
+ * Waiting on someone first, a decision included, then the owner's hold, then blocked, then the
  * stage the work is in. Work that In work lists, held by an agent, a harness
  * session or a person, takes that row's state: amber when the row is, and in
  * work even while still To do. Work in an agent's review, such as a
@@ -43,7 +43,8 @@ export function chipState(
 ): ChipState {
   // An agent's own task in Review waits on nobody: it is still the agent's work (B59).
   if ((waiting(item) && !task) || held?.wait) return "waiting";
-  if (onHold(item)) return "held";
+  // An agent's own task under a hold, whoever set it, waits on nobody either.
+  if (item.hold && item.stage !== "Done") return "held";
   if (blockedBy(item, items).length) return "blocked";
   return item.stage === "Doing" || item.stage === "Review" || held ? "inWork" : "todo";
 }
@@ -186,7 +187,11 @@ export function inWork(
       who: holder?.name ?? null,
       agent: holder?.kind === "Agent",
       session: null,
-      text: onHold(item) ? holdWords : item.stage === "Review" ? reviewText(item) : "In work",
+      text: onHold(item)
+        ? holdWords
+        : waiting(item) || item.stage === "Review"
+          ? reviewText(item)
+          : "In work",
       wait: waiting(item),
       heard: f.heard.get(item.id)?.at ?? null,
     });

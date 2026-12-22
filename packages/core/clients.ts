@@ -1,10 +1,12 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, operations, release } from "../contracts/clients";
-import type { Item, WorkInput } from "../contracts/work";
-import { queueFor } from "./control";
+import { hiddenText, inert } from "../contracts/requests";
+import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
+import { queueFor, returnedBug } from "./control";
 import { agentGuide } from "./guide";
-import { author, Conflict, list } from "./index";
+import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
+import { isCheck, openOn, type Request, requestRef, requests } from "./requests";
 import { rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
 import {
@@ -39,6 +41,40 @@ export interface Owner {
   all?(): unknown[];
 }
 class Unresolved extends Error {}
+/**
+ * Plain words for refusals an agent can't act on from the reason alone (B60).
+ * A refusal from core that says why keeps its own words.
+ */
+export const refusalWords = {
+  forbidden:
+    "Only the owner can do that. Agents never answer questions, check work or settle their own requests, and a Review is settled only by the agent it names.",
+  limited: "There are too many open requests here. Wait for the owner to answer some first.",
+  readOnly: "This grant can read but not write.",
+  readNeedsWrite:
+    "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
+  otherProject: "This grant is for another project.",
+  fullAccess: "This needs full access.",
+  images: "Hub can't take images yet. Describe what to look at in words instead.",
+} as const;
+/** The plain reason for a `forbidden` or `limited` refusal, or nothing for the others (B60). */
+export function whyNot(reason: string, why?: string) {
+  if (why) return why;
+  return reason === "forbidden" || reason === "limited" ? refusalWords[reason] : undefined;
+}
+/** Why input was refused as invalid, when hidden characters in the owner's text are why (B60). */
+export function hiddenIn(error: { issues: { message: string }[] }) {
+  return error.issues.some((issue) => issue.message === hiddenText) ? hiddenText : undefined;
+}
+/**
+ * Whether an agent's input names an image. Requests reserve image fields in
+ * the contract, but the tools refuse them until B61 (ADR 0044).
+ */
+export function namesImages(value: unknown, depth = 0): boolean {
+  if (!value || typeof value !== "object" || depth > 4) return false;
+  return Object.entries(value).some(
+    ([key, inner]) => key === "images" || key === "image" || namesImages(inner, depth + 1),
+  );
+}
 /**
  * Resolve an item ID or key within one project. A key whose prefix belongs to
  * another project, or no project, fails like an unknown item, so keys cannot
@@ -133,6 +169,9 @@ function readiness(
   const hold = item.hold ?? (open ? heldAbove(item, items, agentTasks(p)) : undefined);
   // Also on a finished retest: it passed, but on another candidate (B74).
   const again = recheck(item, items);
+  // The request open on it: the question holding it, else the oldest (B60).
+  const asked = openOn(p, item);
+  const request = asked.find((r) => r.id === item.heldFor) ?? asked[0];
   return {
     ...(unmet.length
       ? { blockedBy: unmet.map((id) => prerequisite(p, id, items, numbers, item)) }
@@ -151,8 +190,12 @@ function readiness(
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
     ...(taken.length ? { reservedBy: reservations(p, taken, items, numbers) } : {}),
-    // Sent back from review for corrections, and nobody has claimed it since (B73).
-    ...(back ? { returned: back } : {}),
+    // Sent back from review for corrections, and nobody has claimed it since (B73),
+    // with the bug a failed check filed (B60).
+    ...(back ? { returned: { ...back, ...returnedBug(p, back.revision, items) } } : {}),
+    ...(request ? { request: requestRef(request) } : {}),
+    // The owner checks it themselves: no agent may close it (B60).
+    ...(item.ownerCheck ? { ownerCheck: true } : {}),
   };
 }
 /** Who holds what, at most eight: the issue, its stage and worker, and the resource (B72). */
@@ -192,13 +235,117 @@ function prerequisite(
     ...(retested && dep?.stage === "Review" ? { delivered: dep.candidate ?? null } : {}),
   };
 }
-/** Notes in lists stay short. A cut one says so, with its full length (B71). */
-const noteLimit = 1500;
-function brief(note: string) {
-  return note.length > noteLimit
-    ? { note: note.slice(0, noteLimit), cut: true, length: note.length }
-    : { note };
+/**
+ * How a request was settled. In lists the owner's note is cut like any note;
+ * `whole` keeps it whole, with the Decision document, follow-ups and bugs
+ * closed (B60). Never the grant behind the request.
+ */
+function settled(
+  p: Project,
+  r: Request,
+  items: Map<string, Item>,
+  documents?: Map<string, DocumentEntry>,
+) {
+  const s = r.resolution;
+  if (!s) return {};
+  const named = (id: string) => ({ id, key: keyOf(p, id), title: items.get(id)?.title ?? null });
+  const options = r.raise.decide?.options ?? [];
+  const doc = documents && s.decision ? documents.get(s.decision) : undefined;
+  return {
+    status: s.outcome,
+    settled: {
+      outcome: s.outcome,
+      ...(s.why ? { ended: s.why } : {}),
+      by: author(s.by),
+      at: s.at,
+      revision: s.revision,
+      ...(s.choice !== undefined ? { choice: options[s.choice]?.title ?? null } : {}),
+      ...(s.note ? (documents ? { note: s.note } : brief(s.note)) : {}),
+      ...(doc
+        ? { decision: { id: doc.id, title: doc.title, body: doc.body } }
+        : s.decision
+          ? { decision: { id: s.decision } }
+          : {}),
+      ...(s.bug ? { bug: named(s.bug) } : {}),
+      ...(documents && s.followUps?.length ? { followUps: s.followUps.map(named) } : {}),
+      ...(documents && s.closes?.length ? { closes: s.closes.map(named) } : {}),
+      ...(s.next ? { next: s.next } : {}),
+      // Closed by an agent, not checked by the owner (B60).
+      ...(s.unchecked ? { unchecked: true } : {}),
+    },
+  };
 }
+/** One request in a list: who asked what on which item, and how it stands (B60). */
+function requestRow(p: Project, r: Request, items: Map<string, Item>) {
+  return {
+    ...requestRef(r),
+    on: keyOf(p, r.on),
+    title: items.get(r.on)?.title ?? null,
+    ...(r.raise.about ? { about: keyOf(p, r.raise.about) } : {}),
+    by: author(r.by),
+    at: r.at,
+    ...(r.raise.decide ? { question: r.raise.decide.question } : {}),
+    ...(r.raise.blocks ? { blocks: true } : {}),
+    status: "open" as string,
+    ...settled(p, r, items),
+  };
+}
+/** One request in full: everything the agent asked or delivered, and how it was settled (B60). */
+function wholeRequest(
+  p: Project,
+  r: Request,
+  items: Map<string, Item>,
+  documents: Map<string, DocumentEntry>,
+) {
+  const item = items.get(r.on);
+  const d = r.raise.decide;
+  const { verify, review } = r.raise;
+  return {
+    ...requestRef(r),
+    on: { id: r.on, key: keyOf(p, r.on), title: item?.title ?? null, stage: item?.stage ?? null },
+    ...(r.raise.about ? { about: { id: r.raise.about, key: keyOf(p, r.raise.about) } } : {}),
+    by: author(r.by),
+    at: r.at,
+    revision: r.revision,
+    ...(r.note ? { note: r.note } : {}),
+    ...(d
+      ? {
+          question: d.question,
+          ...(d.why ? { why: d.why } : {}),
+          options: d.options,
+          ...(d.recommend !== undefined ? { recommend: d.recommend } : {}),
+          default: d.fallback,
+        }
+      : {}),
+    ...(r.raise.blocks ? { blocks: true } : {}),
+    ...(verify && Object.keys(verify).length ? { verify } : {}),
+    ...(review && Object.keys(review).length ? { review } : {}),
+    ...(r.from ? { from: r.from } : {}),
+    status: "open" as string,
+    ...settled(p, r, items, documents),
+  };
+}
+/** Whether the last close of an item was an agent's, not checked by the owner (B60). */
+function closedUnchecked(p: Project, id: string) {
+  let stage: string | undefined;
+  let last: Project["history"][number] | undefined;
+  for (const entry of p.history) {
+    const w = entry.work;
+    if (!w || !("item" in w) || w.item.id !== id) continue;
+    if (w.item.stage === "Done" && stage !== "Done") last = entry;
+    stage = w.item.stage;
+  }
+  const w = last?.work;
+  return last && w && "unchecked" in w && w.unchecked
+    ? { by: author(last), at: last.at, revision: last.revision }
+    : undefined;
+}
+/** The Decide whose question holds an item or the work above it with this hold (B60). */
+function decisionHolding(item: Item | undefined, items: Map<string, Item>, hold: string) {
+  if (!item) return undefined;
+  return [item, ...workAbove(item, items)].find((i) => i.hold === hold && i.heldFor)?.heldFor;
+}
+const requestPage = 25;
 /** History after a revision, one line per change, for the full-access `project` read (B51). */
 export function historySince(p: Project, since: number, limit = 50) {
   const after = p.history.filter((e) => e.revision > since);
@@ -233,13 +380,24 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
   const parsed = envelope.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
   const { requestId, operation, payload } = parsed.data;
-  const fail = (reason: string) => ({ ok: false, reason, requestId });
+  const fail = (reason: string, why = whyNot(reason)) => ({
+    ok: false,
+    reason,
+    requestId,
+    ...(why ? { why } : {}),
+  });
+  // Request images wait for B61: say so rather than a bare `invalid` (B60).
+  if (namesImages(payload)) return fail("invalid", refusalWords.images);
   const params = operations[operation].safeParse(payload);
-  if (!params.success) return fail("invalid");
+  if (!params.success) return fail("invalid", hiddenIn(params.error));
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
+  const readOnly = () => fail("forbidden", refusalWords.readOnly);
+  const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
   let subject: string | undefined;
+  /** Where a refused write's hold is looked for: the item, or a new task's parent (B60). */
+  let near: string | undefined;
   try {
     const data = params.data;
     if (operation === "standard")
@@ -252,10 +410,12 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           ? list({ all: () => db.all?.() ?? [] }).projects
           : [];
       if (projectId && !projects.length) return fail("unavailable");
-      return { ok: true, requestId, items: queueFor(projects, creator.name, client) };
+      const { write, full } = grant;
+      const items = queueFor(projects, creator.name, client, Date.now(), { write, full });
+      return { ok: true, requestId, items };
     }
     if (operation === "issue") {
-      if (!grant.write) return fail("forbidden");
+      if (!grant.write) return readOnly();
       const {
         expectedRevision,
         title,
@@ -292,9 +452,10 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       return { ok: true, requestId, ...written(updated, requestId), suggestion: "open" };
     }
     if (operation === "task") {
-      if (!grant.write) return fail("forbidden");
+      if (!grant.write) return readOnly();
       const { expectedRevision, title, note, ...refs } = operations.task.parse(payload);
       const parentId = resolveItem(db, projectId, refs.parent);
+      near = parentId;
       const dependencies = (refs.dependencies ?? []).map((ref) => resolveItem(db, projectId, ref));
       const p = db.get(projectId);
       const parent = p ? workspace(p).items.get(parentId) : undefined;
@@ -343,7 +504,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       };
     }
     if (operation === "idea") {
-      if (!grant.write) return fail("forbidden");
+      if (!grant.write) return readOnly();
       const { expectedRevision, title, note } = operations.idea.parse(payload);
       const action: WorkInput = {
         type: "create",
@@ -359,7 +520,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
       return { ok: true, requestId, ...written(updated, requestId), suggestion: "open" };
     }
     if (operation === "inspect") {
-      if (!grant.write) return fail("forbidden");
+      if (!grant.write) return noRead();
       const { id: ref, before, revision: at } = operations.inspect.parse(payload);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
@@ -412,6 +573,16 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         .sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0))
         .slice(0, 50)
         .map((t) => ({ key: keyOf(p, t.id), title: t.title, stage: t.stage }));
+      // Its requests, the latest ten with how each was settled, and the bugs
+      // failed checks filed under it that are still open (B60).
+      const asked = [...requests(p).values()]
+        .filter((r) => r.on === id || r.raise.about === id)
+        .slice(-10)
+        .map((r) => requestRow(p, r, items));
+      const bugs = [...items.values()]
+        .filter((i) => i.found && i.parent === id && i.stage !== "Done")
+        .map((i) => ({ id: i.id, key: keyOf(p, i.id), title: i.title, stage: i.stage }));
+      const unchecked = closedUnchecked(p, id);
       return {
         ok: true,
         requestId,
@@ -435,6 +606,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         ...holding(item, client, lastLeaseEvents(p)),
         tasks,
         rollup: rollupOf(p, item),
+        ...(asked.length ? { requests: asked } : {}),
+        ...(bugs.length ? { bugs } : {}),
+        ...(unchecked ? { unchecked } : {}),
         activity,
         earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
       };
@@ -470,11 +644,96 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         next: offset + rows.length < items.size ? offset + rows.length : null,
       };
     }
-    if (!grant.write) return fail("forbidden");
+    if (operation === "requests") {
+      // Read like inspect: a work grant in its own project, or full access (B60).
+      if (!grant.write) return noRead();
+      const { id, offset = 0 } = operations.requests.parse(payload);
+      const p = db.get(projectId);
+      if (!p) return fail("unavailable");
+      const { items, documents } = workspace(p);
+      const all = [...requests(p).values()];
+      if (id) {
+        const r = all.find((one) => one.id === id);
+        if (!r) return fail("unavailable");
+        return {
+          ok: true,
+          requestId,
+          revision: p.revision,
+          request: wholeRequest(p, r, items, documents),
+        };
+      }
+      // Open ones first, oldest first; then the settled, latest first.
+      const open = all.filter((r) => !r.resolution);
+      const done = all
+        .filter((r) => r.resolution)
+        .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));
+      const ordered = [...open, ...done];
+      const rows = ordered.slice(offset, offset + requestPage).map((r) => requestRow(p, r, items));
+      return {
+        ok: true,
+        requestId,
+        revision: p.revision,
+        title: p.title,
+        open: open.length,
+        requests: rows,
+        next: offset + rows.length < ordered.length ? offset + rows.length : null,
+      };
+    }
+    if (!grant.write) return readOnly();
     if (!("id" in data) || !("expectedRevision" in data)) return fail("invalid");
     const id = resolveItem(db, projectId, data.id);
     subject = id;
+    near = id;
     const { expectedRevision } = data;
+    if (operation === "decide") {
+      // A question for the owner. With `blocks` it holds the work, which needs the
+      // caller's live claim on the item, or on the task it asks from or the work above
+      // that: core checks it inside the write, so a retry is answered from its first
+      // attempt (B60).
+      const {
+        question,
+        why,
+        options = [],
+        recommend,
+        default: fallback,
+        blocks,
+      } = operations.decide.parse(payload);
+      if (recommend !== undefined && recommend >= options.length)
+        return fail("invalid", "recommend is the number of one of your options, counting from 0.");
+      const action: WorkInput = {
+        type: "ask",
+        id,
+        kind: "decide",
+        ...(blocks ? { blocks } : {}),
+        decide: {
+          question,
+          ...(why ? { why } : {}),
+          options,
+          ...(recommend !== undefined ? { recommend } : {}),
+          fallback,
+        },
+      };
+      const updated = db.work(
+        { projectId, requestId, expectedRevision, action },
+        client,
+        creator.name,
+      );
+      // Raised on an agent task, it lands on the owner's work above (B59).
+      const r = requests(updated).get(requestId);
+      const on = r?.on ?? id;
+      const hold = workspace(updated).items.get(on)?.hold;
+      return {
+        ok: true,
+        requestId,
+        ...written(updated, on),
+        request: r ? requestRef(r) : { id: requestId, kind: "decide", for: "owner" },
+        ...(r?.raise.about ? { about: keyOf(updated, r.raise.about) } : {}),
+        // Whether this question holds the work, and the hold it is under: its own,
+        // or one the owner set before, which stays (B70).
+        ...(r?.raise.blocks ? { blocks: true } : {}),
+        ...(hold ? { hold } : {}),
+      };
+    }
     let action: WorkInput;
     if (operation === "handoff") {
       const transfer = operations.handoff.parse(payload);
@@ -485,14 +744,42 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         worker: { kind: transfer.kind, name: transfer.recipient },
       };
     } else if (operation === "review") {
-      const { note, evidence, verification, remaining, release, candidate } =
-        operations.review.parse(payload);
+      const {
+        note,
+        evidence,
+        verification,
+        remaining,
+        release,
+        candidate,
+        test,
+        expected,
+        build,
+        concerns,
+      } = operations.review.parse(payload);
+      // The same fields fill the check the review opens on the owner's work, beside
+      // the note. Core refuses that whole review when its note holds text a check
+      // can't. One of the agent's own tasks opens no check, so such text is left out
+      // here and the review closes the task, with the note as sent (B60).
+      const plain = (text: string) => (inert(text) ? text : undefined);
+      const verify = Object.fromEntries(
+        Object.entries({
+          changed: plain(note),
+          test,
+          expected,
+          build,
+          evidence: plain(evidence),
+          checks: plain(verification),
+          remaining: plain(remaining),
+        }).filter(([, value]) => value !== undefined),
+      );
       action = {
         type: "review",
         id,
         note: `${note}\nEvidence · ${evidence}\nVerification · ${verification}\nRemaining · ${remaining}`,
         ...(release ? { release } : {}),
         ...(candidate ? { candidate } : {}),
+        ...(Object.keys(verify).length ? { verify } : {}),
+        ...(concerns ? { concerns } : {}),
       };
     } else if (operation === "progress")
       action = { type: operation, id, note: operations.progress.parse(payload).note };
@@ -518,11 +805,15 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     // so a review shows whether it closed a task or waits on its reviewer, or on the owner
     // when none is named (B59).
     const lease = workspace(result).items.get(id)?.lease;
+    // A review of the owner's work says which check it opened: the owner's Verify,
+    // or the named agent's Review first (B60).
+    const opened = operation === "review" ? requests(result).get(requestId) : undefined;
     return {
       ok: true,
       requestId,
       ...written(result, id),
       claimedUntil: lease?.until ?? null,
+      ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
     };
   } catch (error) {
     if (error instanceof Unresolved) return fail("unavailable");
@@ -539,8 +830,11 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
     const p = db.get(projectId);
     const items = p ? workspace(p).items : undefined;
     const numbers = p ? itemNumbers(p) : undefined;
+    // A hold set by a question names the request, so the agent can read it (B60).
+    const heldFor =
+      error.hold && items && near ? decisionHolding(items.get(near), items, error.hold) : undefined;
     return {
-      ...fail(error.reason),
+      ...fail(error.reason, whyNot(error.reason, error.why)),
       ...(error.unmet && p && items && numbers
         ? {
             blockedBy: error.unmet.map((id) =>
@@ -549,6 +843,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
           }
         : {}),
       ...(error.hold ? { hold: error.hold } : {}),
+      ...(heldFor ? { request: { id: heldFor, kind: "decide", for: "owner" } } : {}),
       ...(error.conflicts && p && items && numbers
         ? { reservedBy: reservations(p, error.conflicts, items, numbers) }
         : {}),

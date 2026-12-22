@@ -27,19 +27,30 @@ export function Role({ name, value }: { name: string; value?: Participant | null
     </div>
   );
 }
-export type Send = (action: WorkInput) => Promise<boolean>;
+/**
+ * Send one work action, and say whether it was saved. A form that sends back
+ * every field names the project revision it opened on: the project can change
+ * under it, by one of the owner's own answers too, and fields read earlier must
+ * not undo that (B60).
+ */
+export type Send = (action: WorkInput, opened?: number) => Promise<boolean>;
 export function WorkForm({
-  item,
+  item: current,
+  revision,
   items,
   send,
   cancel,
 }: {
   item?: Item;
+  /** The project's revision as the form opens. */
+  revision: number;
   items: Item[];
   send: Send;
   cancel: () => void;
 }) {
   const prefs = useContext(Config);
+  // The item as it was when the form opened, which is what an edit is checked against.
+  const [{ item, opened }] = useState({ item: current, opened: revision });
   const [kind, setKind] = useState<string>(item?.kindId ?? item?.kind ?? "Issue");
   const [error, setError] = useState("");
   const others = items.filter((x) => x.id !== item?.id);
@@ -104,11 +115,15 @@ export function WorkForm({
           return;
         }
         setError("");
-        void send(
-          item
-            ? { type: "edit", id: item.id, fields: parsed.data }
-            : { type: "create", fields: parsed.data },
-        );
+        void (item
+          ? send({ type: "edit", id: item.id, fields: parsed.data }, opened)
+          : // A new item undoes nothing, so it needs no revision of its own.
+            send({
+              type: "create",
+              fields: parsed.data,
+              // In the same write, so no item is left unmarked by a second one (B60).
+              ...(data.get("ownerCheck") ? { ownerCheck: true as const } : {}),
+            }));
       }}
     >
       <div className="row">
@@ -186,6 +201,15 @@ export function WorkForm({
         Description
         <textarea name="description" maxLength={8000} defaultValue={item?.description} />
       </label>
+      {!item && (
+        <div className="owner-check">
+          <label>
+            <input type="checkbox" name="ownerCheck" aria-describedby="new-owner-check" />
+            I'll check this myself
+          </label>
+          <small id="new-owner-check">Agents can't close it.</small>
+        </div>
+      )}
       {!!others.length && (
         <fieldset className="checks">
           <legend>Depends on</legend>

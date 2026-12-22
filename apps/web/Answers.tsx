@@ -1,0 +1,312 @@
+import { X } from "lucide-react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { closingEvent, type Project } from "../../packages/contracts";
+import {
+  type AnswerInput,
+  answerAbout,
+  answerWords,
+  carriedFrom,
+  type Draft,
+  type Entry,
+  Outbox,
+  type Target,
+} from "../../packages/core/answers";
+import type { Request } from "../../packages/core/requests";
+import { demo, submitWork } from "./catalog";
+import { Said } from "./Said";
+
+/** How long a saved line stays, unless the owner is on it. */
+const savedMs = 8000;
+
+/** What the app does for the answers: its catalog, its pages and starting afresh. */
+export type AnswersApp = {
+  project: (id: string) => Project | undefined;
+  reload: () => Promise<void>;
+  saved: (p: Project) => void;
+  open: (projectId: string, target: Target) => void;
+  restart: () => void;
+};
+export type AnswersApi = {
+  list: readonly Entry[];
+  /** The answer to a request, if there is one. */
+  of: (request: string) => Entry | undefined;
+  /** Whether this window answered a request, so its row may simply go. */
+  savedHere: (request: string) => boolean;
+  give: (p: Project, r: Request, action: AnswerInput) => ReturnType<Outbox["post"]>;
+  undo: (request: string) => void;
+  retry: (request: string) => void;
+  drop: (request: string) => void;
+  /** What the owner typed for a request, taken over from an ended check on the same work. */
+  draft: (p: Project, r: Request) => Draft;
+  /** The same without taking anything over. */
+  peek: (request: string) => Draft | undefined;
+  keep: (request: string, draft: Draft) => void;
+  open: (projectId: string, target: Target) => void;
+};
+export const Answers = createContext<AnswersApi | null>(null);
+export function useAnswerDesk() {
+  const answers = useContext(Answers);
+  if (!answers) throw Error("Answers are not provided");
+  return answers;
+}
+
+const blank = (d: Draft) =>
+  d.choice === undefined &&
+  !d.leave?.length &&
+  ![d.why, d.dismissal, d.followUps, d.wrong, d.bug].some((text) => text?.trim());
+
+/**
+ * The owner's answers for the whole window (B60): the outbox with its five
+ * seconds, and what has been typed but not sent, by request. Both live in
+ * memory only. Drafts change as the owner types and redraw nothing here, so
+ * the pane that shows them keeps its own copy.
+ */
+export function useAnswers(app: AnswersApp): AnswersApi {
+  const latest = useRef(app);
+  latest.current = app;
+  const drafts = useRef(new Map<string, Draft>());
+  const listeners = useRef(new Set<() => void>());
+  const [outbox] = useState(
+    () =>
+      new Outbox({
+        send: (p, action, id) => submitWork(p, action, id),
+        project: (id) => latest.current.project(id),
+        reload: () => latest.current.reload(),
+        saved: (p) => latest.current.saved(p),
+        changed: () => {
+          // What is saved is no draft any more, and must not turn up in a later check.
+          for (const e of outbox.list()) if (e.state === "saved") drafts.current.delete(e.request);
+          for (const tell of listeners.current) tell();
+          hold(outbox.busy);
+        },
+        leave: (how) => (how === "close" ? window.close() : latest.current.restart()),
+      }),
+  );
+  // Said before anything else can happen, so main knows by the time the owner closes the window.
+  const held = useRef<boolean>(undefined);
+  const hold = useCallback((on: boolean) => {
+    if (held.current === on) return;
+    held.current = on;
+    void window.portfolio?.holding?.(on);
+  }, []);
+  useEffect(() => hold(outbox.busy), [hold, outbox]);
+  const subscribe = useCallback((tell: () => void) => {
+    listeners.current.add(tell);
+    return () => void listeners.current.delete(tell);
+  }, []);
+  const list = useSyncExternalStore(subscribe, () => outbox.list());
+  useEffect(() => {
+    // Closing the desktop window: main holds it while an answer waits, and asks here.
+    function close() {
+      if (outbox.busy) outbox.leaving("close");
+      else window.close();
+    }
+    // So the page unloading with an answer waiting is a reload, on the desktop.
+    function before(e: BeforeUnloadEvent) {
+      // The demo writes to the browser's storage, which is done before the page goes.
+      if (demo) {
+        void outbox.flush();
+        return;
+      }
+      if (!outbox.leaving("reload")) return;
+      e.preventDefault();
+      // Electron asks for a value as well, to hold the window without a prompt.
+      e.returnValue = "An answer is being saved.";
+    }
+    function gone() {
+      if (demo) void outbox.flush();
+    }
+    window.addEventListener(closingEvent, close);
+    window.addEventListener("beforeunload", before);
+    window.addEventListener("pagehide", gone);
+    return () => {
+      window.removeEventListener(closingEvent, close);
+      window.removeEventListener("beforeunload", before);
+      window.removeEventListener("pagehide", gone);
+    };
+  }, [outbox]);
+  return useMemo(
+    () => ({
+      list,
+      of: (request) => outbox.of(request),
+      savedHere: (request) => outbox.savedHere(request),
+      give: (p, r, action) => outbox.post(p, { id: crypto.randomUUID(), request: r.id, action }),
+      undo: (request) => void outbox.undo(request),
+      retry: (request) => outbox.retry(request),
+      drop: (request) => outbox.drop(request),
+      draft: (p, r) => {
+        const own = drafts.current.get(r.id);
+        if (own) return own;
+        const from = carriedFrom(p, r, (id) => drafts.current.has(id));
+        const taken = from ? drafts.current.get(from) : undefined;
+        if (!from || !taken) return {};
+        drafts.current.delete(from);
+        drafts.current.set(r.id, taken);
+        return taken;
+      },
+      peek: (request) => drafts.current.get(request),
+      keep: (request, draft) => {
+        if (blank(draft)) drafts.current.delete(request);
+        else drafts.current.set(request, draft);
+        // What was refused is no longer what the pane shows.
+        outbox.edited(request);
+      },
+      open: (projectId, target) => latest.current.open(projectId, target),
+    }),
+    [list, outbox],
+  );
+}
+
+/** The request the owner is on, else the page's heading: where focus goes when its place is gone. */
+export function focusPlace() {
+  const place =
+    document.querySelector<HTMLElement>('.inbox-row[aria-current="true"]') ??
+    document.querySelector<HTMLElement>(".inbox-detail h2, .inspector h2") ??
+    document.querySelector<HTMLElement>("[data-page-focus]");
+  place?.focus({ preventScroll: true });
+}
+
+/**
+ * The bar at the bottom of every page: the answer that waits, with Undo, then
+ * what became of it. It stays while the owner moves around, so an answer can be
+ * undone from anywhere and a refusal is never missed.
+ */
+export function AnswerBar({ projects }: { projects: Project[] }) {
+  const answers = useAnswerDesk();
+  const { list } = answers;
+  const id = useId();
+  const box = useRef<HTMLElement>(null);
+  const undo = useRef<HTMLButtonElement>(null);
+  /** Undo had focus, so its place has to be found when it goes. */
+  const onUndo = useRef(false);
+  const waiting = list.find((e) => e.state === "waiting")?.id;
+  const saved = list.find((e) => e.state === "saved")?.request;
+  const { drop } = answers;
+  useEffect(() => {
+    if (waiting) undo.current?.focus({ preventScroll: true });
+    else if (onUndo.current) {
+      onUndo.current = false;
+      if (!document.activeElement || document.activeElement === document.body) focusPlace();
+    }
+  }, [waiting]);
+  // The bar lies over the page, and its lines can pile up, so the page keeps room for its real height.
+  useEffect(() => {
+    const bar = box.current;
+    if (!bar) return;
+    const { style } = document.documentElement;
+    const watch = new ResizeObserver(() => style.setProperty("--answers", `${bar.offsetHeight}px`));
+    watch.observe(bar);
+    return () => {
+      watch.disconnect();
+      style.removeProperty("--answers");
+    };
+  }, []);
+  // A saved line has said what it had to. It waits while the pointer or focus is on it.
+  useEffect(() => {
+    if (!saved) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const leave = () => {
+      if (box.current?.matches(":hover, :focus-within")) timer = setTimeout(leave, savedMs / 4);
+      else drop(saved);
+    };
+    timer = setTimeout(leave, savedMs);
+    return () => clearTimeout(timer);
+  }, [saved, drop]);
+  const line = (e: Entry) => {
+    const p = projects.find((one) => one.id === e.projectId);
+    const words = answerWords(e, p);
+    const { open } = words;
+    // A refused answer stays while the owner goes on, so it says which one it is.
+    const about = e.state === "refused" ? answerAbout(e, p) : undefined;
+    return (
+      <div className="answer" data-state={e.state} key={e.id}>
+        <span id={`${id}-${e.id}`}>
+          {about && (
+            <b>
+              {about.key && (
+                <>
+                  <Said text={about.key} /> ·{" "}
+                </>
+              )}
+              <Said text={about.said} />
+            </b>
+          )}{" "}
+          <Said text={words.text} />
+        </span>
+        {e.state === "waiting" && (
+          <button
+            ref={undo}
+            type="button"
+            className="answer-undo"
+            aria-describedby={`${id}-${e.id}`}
+            onFocus={() => {
+              onUndo.current = true;
+            }}
+            onBlur={() => {
+              onUndo.current = false;
+            }}
+            onKeyDown={(event) => {
+              // The key that answered may still be down, and Undo has just taken focus from it.
+              if (event.repeat && (event.key === "Enter" || event.key === " "))
+                event.preventDefault();
+            }}
+            onClick={() => answers.undo(e.request)}
+          >
+            Undo
+          </button>
+        )}
+        {open && (
+          <button type="button" onClick={() => answers.open(e.projectId, open)}>
+            {open.label}
+          </button>
+        )}
+        {words.retry && (
+          <button
+            type="button"
+            onClick={() => {
+              answers.retry(e.request);
+              // The button goes while the answer is on its way.
+              focusPlace();
+            }}
+          >
+            Try again
+          </button>
+        )}
+        {(e.state === "saved" || e.state === "refused") && (
+          <button
+            type="button"
+            className="answer-close"
+            aria-label="Close this message"
+            onClick={() => {
+              drop(e.request);
+              focusPlace();
+            }}
+          >
+            <X size={15} />
+          </button>
+        )}
+      </div>
+    );
+  };
+  const refused = list.filter((e) => e.state === "refused");
+  const rest = list.filter((e) => e.state !== "refused");
+  // Empty, it is no place on the page, only a region that waits for something to say.
+  const place = list.length ? { "aria-label": "Your answers" } : { role: "presentation" };
+  return (
+    <aside className="answers" ref={box} {...place}>
+      {refused.length > 0 && <div role="alert">{refused.map(line)}</div>}
+      {/* Always there, so a screen reader says the first line put in it, and each change after. */}
+      <div role="status">{rest.map(line)}</div>
+    </aside>
+  );
+}

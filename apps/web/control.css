@@ -7,11 +7,11 @@
 .control-bar fieldset{margin:0;padding:2px;min-inline-size:0;display:flex;gap:2px;border:1px solid #e4e9e5;border-radius:8px}
 .control-bar fieldset button{font:600 12.5px 'Inter Variable',sans-serif;padding:5px 9px;border:0;background:none}
 .control-bar fieldset button[aria-pressed=true]{background:#e5efeb;color:#174e43}
-.control-counts{display:flex;gap:16px;margin:0 0 0 auto}
+.control-counts{display:flex;flex-wrap:wrap;gap:8px 16px;margin:0 0 0 auto}
 .control-counts div{display:flex;flex-direction:column;align-items:flex-end}
-.control-counts dt{font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:#63716d}
+.control-counts dt{overflow-wrap:normal;white-space:nowrap;font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:#63716d}
 .control-counts dd{margin:0;font:650 18px 'Inter Variable',sans-serif}
-.control-counts [data-tone=amber] dd,.lane [data-tone=amber]{color:#7a4600}
+.control-counts [data-tone=amber] dd,.lane [data-tone=amber],.lane-item>small[data-tone=amber]{color:#7a4600}
 .control-counts [data-tone=red] dd,.lane [data-tone=red]{color:#9a3d12}
 .control-status{min-height:20px;margin:6px 0;color:#155747;font-size:13px}
 .control-grid{display:grid;grid-template-columns:minmax(280px,420px) minmax(0,1fr);gap:18px;align-items:start}
