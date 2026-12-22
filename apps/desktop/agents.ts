@@ -48,7 +48,7 @@ import { fold } from "../../packages/core/discussions";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
 import { InvalidPlan } from "../../packages/core/planning";
-import { isSpot, requests } from "../../packages/core/requests";
+import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { WorkError, workspace } from "../../packages/core/work";
@@ -238,9 +238,7 @@ function compact(result: unknown, itemId?: string, requestId?: string, criteria 
       : {}),
     // An agent only proposes, so what it touched waits for the owner.
     ...(about ? { requirement: proposedReply(changed, about) } : {}),
-    ...(opened
-      ? { request: { id: opened.id, kind: opened.kind, for: opened.for?.name ?? "owner" } }
-      : {}),
+    ...(opened ? { request: requestRef(opened) } : {}),
     // Closed by this agent, not checked by the owner.
     ...(last && "unchecked" in last && last.unchecked ? { unchecked: true } : {}),
     ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
@@ -317,6 +315,10 @@ export class Sessions {
       changes: this.changes,
       paused: this.paused,
     };
+  }
+  /** Whether any agent with full access is connected, so that finished work can wait for one (B63). */
+  coordinator() {
+    return [...this.active.values()].some(({ info }) => !info.scope);
   }
   /**
    * Pause or resume every agent (ADR 0033). Reads stay answered; writes and

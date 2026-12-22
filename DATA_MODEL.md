@@ -8,7 +8,7 @@ An agent's close may raise a Verify with `spot`: a spot check, on work that is D
 
 A Decide may carry `plan`: how an agent means to do some work, which the owner approves before anyone starts in Hands-on. It has Hub's own two options, and its answer no Decision document. Whether an approval still holds is worked out from the entries since the plan was sent, and never stored. That includes which prerequisites the work had when the owner answered. A plan that has nothing left to approve ends with `superseded` (an agent changed or moved the work, or took away a prerequisite that wasn't Done), `moved` (it was started) or `closed` (it was finished or put away).
 
-One more field is there so that the schema changes once, and Hub refuses a write that uses it until step 8 of B63 is built: `reviewer`, the agent who checks, on a delegated level or default.
+A Review may be for any coordinator: `for` is then `{ kind: "Coordinator" }` with no name, and the item's `check` a review with an empty `for`. A close may carry `doneBy`, the helper an agent says did the work. It is stored only with `unchecked`, as that agent's word. Which agents were connected isn't stored, only what came of it: who the check waited for. A level names no agent who checks.
 
 Nothing is converted. Backups need no new check. The export has the entries and the default in its JSON files, and projects.md names the levels a project has. Upgrade backs up schemas 1–33 first. To roll back: a v33 build refuses a v34 catalog, since it would skip a Hands-on level it found, so restore the pre-upgrade backup with the old build. Levels are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
 

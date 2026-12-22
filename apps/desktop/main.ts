@@ -109,7 +109,11 @@ app
       return;
     }
     const path = join(app.getPath("userData"), "catalog.sqlite");
-    const store = await openCatalog(smoke ? ":memory:" : path);
+    // Known once the agents' channels are open, further down (B63).
+    let coordinator = () => false;
+    const store = await openCatalog(smoke ? ":memory:" : path, process.platform, () =>
+      coordinator(),
+    );
     if (!smoke) {
       store.ledger.recover();
       const schedule = () =>
@@ -757,6 +761,7 @@ app
       gate,
       pictures,
     );
+    coordinator = () => agents.coordinator();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
     const remembered = rememberedApps(profile);
     if (!smoke)

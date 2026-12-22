@@ -9,6 +9,7 @@ import { release, toolsLevel } from "../packages/contracts/clients";
 import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
 import { dispatchAction, queueLimit } from "../packages/core/control";
+import { waitsSays } from "../packages/core/coordinators";
 import { agentGuide } from "../packages/core/guide";
 import { itemLine } from "../packages/core/levelPage";
 import { agentWords, stepWords } from "../packages/core/levels";
@@ -139,7 +140,8 @@ test.each(places)(
         if (hands) c.move(id, { stage: "Doing" });
         return id;
       };
-      const offers = [agentWords.small, agentWords.smallNote, agentWords.delegated] as string[];
+      const { small, smallNote, delegated } = agentWords;
+      const offers = [small, smallNote, delegated, waitsSays.first] as string[];
       const sent = (more: object = {}, extra: object = {}, by = asBuilder) => {
         const id = started(c.act(issue("Trim the oscillator", more, extra)));
         c.deliver(id, by);
@@ -151,7 +153,8 @@ test.each(places)(
       const reported = { type: "review", id: concern, note: "Ready", release: true } as const;
       c.act({ ...reported, concerns: ["security"] }, asBuilder);
       const cases: [string, string, string][] = [
-        ["another agent's", sent(), full],
+        // In Delegated a coordinator may be first with a check that waits for the owner.
+        ["another agent's", sent(), full === delegated ? waitsSays.first : full],
         // The owner's, whatever the level.
         ["marked", sent({}, { ownerCheck: true }), agentWords.owners],
         ["the last piece", sent({}, { cites: [need] }), agentWords.owners],
@@ -159,7 +162,7 @@ test.each(places)(
         [
           "its own",
           sent({}, {}, asCoordinator),
-          full === agentWords.handsOn ? full : agentWords.own,
+          full === delegated ? agentWords.ownDelegated : hands ? full : agentWords.own,
         ],
       ];
       for (const [name, id, words] of cases) {
@@ -300,10 +303,11 @@ test.each(places)(
           expect(refusal(() => c.act({ type: "close", id: work })).reason).toBe("held");
         }
         c.act({ type: "unhold", id: work });
+        const first = told === agentWords.delegated && start === "Review";
         expect([says(work), says(work, narrow)]).toEqual(
           hands && start === "To do"
             ? [agentWords.planNeeded, agentWords.planNeeded]
-            : [told, scoped],
+            : [first ? waitsSays.first : told, scoped],
         );
       }
       const failed = start(c.act(issue("Tune the filter")));
@@ -369,9 +373,9 @@ test("an agent is told that work it filed isn't its own to close, until another 
     c.act(level("delegated"));
     const id = c.act(issue("It hums", {}, { suggest: true }), asCoordinator);
     c.act({ type: "accept", id });
-    expect(says(id)).toBe(agentWords.own);
+    expect(says(id)).toBe(agentWords.ownDelegated);
     c.deliver(id);
-    expect(says(id)).toBe(agentWords.delegated);
+    expect(says(id)).toBe(waitsSays.first);
     c.act({ type: "close", id, note: tried }, asCoordinator);
     expect(c.item(id).stage).toBe("Done");
   } finally {
@@ -384,9 +388,10 @@ test("work somebody else has claimed is said to be, and never offered for closin
   const c = await catalog();
   const { says, builder, full, scoped } = readers(c);
   try {
-    for (const [one, offer, send] of [
-      ["checkpoints", agentWords.small, agentWords.sendCheckpoints],
-      ["delegated", agentWords.delegated, agentWords.sendDelegated],
+    const { small, delegated, sendCheckpoints, sendDelegated } = agentWords;
+    for (const [one, offer, send, inReview, own] of [
+      ["checkpoints", small, sendCheckpoints, small, agentWords.own],
+      ["delegated", delegated, sendDelegated, waitsSays.first, agentWords.ownDelegated],
     ] as const) {
       c.act(level(one));
       const close = (id: string) =>
@@ -402,12 +407,12 @@ test("work somebody else has claimed is said to be, and never offered for closin
         expect(c.item(id).stage).toBe(stage);
         expect(says(id)).toBe(working("Builder"));
         // Whoever has it isn't told to wait for themselves, nor a grant that closes nothing.
-        expect(says(id, { ...builder, full: true })).toBe(agentWords.own);
+        expect(says(id, { ...builder, full: true })).toBe(own);
         expect(says(id, scoped)).toBe(send);
       }
       expect(refusal(() => close(id)).reason).toBe("claimed");
       c.act({ type: "release", id }, asBuilder);
-      expect(says(id)).toBe(offer);
+      expect(says(id)).toBe(inReview);
       close(id);
       expect(says(id)).toBe(offer);
       // One that has run out keeps nobody from closing it.
@@ -416,7 +421,7 @@ test("work somebody else has claimed is said to be, and never offered for closin
       c.act({ type: "review", id: later, note: "Ready" }, asBuilder);
       expect(says(later)).toBe(working("Builder"));
       vi.setSystemTime(Date.now() + 31 * 60_000);
-      expect(says(later)).toBe(offer);
+      expect(says(later)).toBe(inReview);
       close(later);
       // The owner's own claim, and the agent's own.
       const theirs = c.act(issue("Fit the jack"));
@@ -424,8 +429,11 @@ test("work somebody else has claimed is said to be, and never offered for closin
       expect(says(theirs)).toBe(working("The owner"));
       const mine = c.act(issue("Label the pots"));
       claim(mine, asCoordinator);
-      expect(says(mine, full)).toBe(agentWords.own);
-      expect(says(mine, { ...full, client: "c/two" })).toBe(agentWords.own);
+      expect(says(mine, full)).toBe(own);
+      // In Delegated another session is another agent, that waits for this one to let go.
+      expect(says(mine, { ...full, client: "c/two" })).toBe(
+        one === "delegated" ? working("Coordinator") : own,
+      );
     }
   } finally {
     vi.useRealTimers();
@@ -458,7 +466,7 @@ test("a bug's review is said to close it only where it does", async () => {
       expect(says(back)).toBe(one === "delegated" ? offer : agentWords.bug);
       c.deliver(back);
       expect(c.item(back).stage).toBe(one === "delegated" ? "Review" : "Done");
-      expect(says(back)).toBe(offer);
+      expect(says(back)).toBe(one === "delegated" ? waitsSays.first : offer);
       // With another agent's review open on it.
       const asked = found();
       c.move(asked, { stage: "Review" }, asBuilder);
@@ -771,7 +779,7 @@ test("a connector from before the levels learns the rule from the reply", async 
     expect(start).toMatchObject({ ok: false, outdated: true, reason: "forbidden" });
     expect(start.why).toContain("If your decide has no plan, restart your Hub connector.");
     c.act(level("delegated"));
-    expect(await look()).toMatchObject({ ...old, levelSays: agentWords.delegated });
+    expect(await look()).toMatchObject({ ...old, levelSays: waitsSays.first });
     expect(await close()).toMatchObject({
       reason: "invalid",
       why: "Say in note what you checked and how. It may be all the owner sees.",

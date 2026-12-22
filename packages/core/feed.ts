@@ -80,10 +80,11 @@ function reading(
   const delivered = type === "review" || prev?.stage !== "Review";
   if (raise || (item.stage === "Review" && delivered)) {
     const { reviewer } = item;
-    const named = raise ? raise.for?.name : reviewer?.kind === "Agent" ? reviewer.name : null;
+    const by = raise ? raise.for : reviewer?.kind === "Agent" ? reviewer : null;
     return {
       kind: "review",
-      to: named ?? owner,
+      // One that any coordinator may check waits on nobody in particular (B63).
+      to: by?.kind === "Coordinator" ? null : (by?.name ?? owner),
       until: "checked",
       ...(raise ? { request: raise.id } : {}),
     };

@@ -6,13 +6,14 @@ import {
   type WorkInput,
   workFields,
 } from "../contracts/work";
+import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { awaitingDecision, counted, nextUpCompare, waiting } from "./focus";
 import type { SessionHold } from "./harness";
-import { author, brief } from "./index";
+import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { levelFor, planOn } from "./levels";
+import { levelFor, levelOf, planOn } from "./levels";
 import type { PlanState } from "./plans";
-import { deliveredNow, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
+import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
@@ -178,8 +179,11 @@ export type QueueRow = {
   requirements?: string[];
   /** Questions this agent asked on it that the owner has settled since it last worked there (B60). */
   answered?: Answered[];
-  /** A Review waiting for this agent: the request to settle, and who delivered the work (B60). */
-  review?: { request: string; by: string | null };
+  /**
+   * A check waiting for this agent: the request to settle, and who delivered the work (B60).
+   * One that waits for any coordinator says what to do about it (B63).
+   */
+  review?: { request: string; by: string | null } | WaitsFor;
 };
 /** The bug a failed check filed with a return (B60). */
 export type FoundBug = { id: string; key: string; title: string };
@@ -264,15 +268,31 @@ function answeredFor(p: Project, agent: string) {
   }
   return out;
 }
-/** The open Reviews in a project that this agent may settle, by the item in Review (B60). */
-function reviewsFor(p: Project, agent: string, client: string, items: Map<string, Item>) {
+/**
+ * The checks in a project that wait for this agent, by the item in Review: those that name
+ * it (B60), and those that wait for any coordinator (B63).
+ */
+function reviewsFor(
+  p: Project,
+  agent: string,
+  client: string,
+  items: Map<string, Item>,
+  standard: ReviewSetting | undefined,
+  now: number,
+) {
   const out = new Map<string, { at: string; review: NonNullable<QueueRow["review"]> }>();
   for (const r of requests(p).values()) {
     const item = items.get(r.on);
-    if (r.resolution || !item || !mayReview(p, r, item, agent, client)) continue;
-    const delivered = deliveredNow(p, r.on);
-    const by = delivered ? author(delivered.by) : (item.worker?.name ?? null);
-    out.set(r.on, { at: r.at, review: { request: r.id, by } });
+    if (r.resolution || !item || forCoordinator(r)) continue;
+    const { level } = levelOf(p, item, items, standard);
+    if (!mayReview(p, r, item, { agent, client, level })) continue;
+    out.set(r.on, { at: r.at, review: { request: r.id, by: deliveredBy(p, item) } });
+  }
+  for (const item of items.values()) {
+    const waits = waitsFor(p, item, items, standard, { agent, client, now });
+    if (!waits || out.has(item.id)) continue;
+    const { at, ...review } = waits;
+    out.set(item.id, { at, review });
   }
   return out;
 }
@@ -282,7 +302,8 @@ function reviewsFor(p: Project, agent: string, client: string, items: Map<string
  * Reviews that wait for it. Only a grant that can write asks questions, so only
  * one is shown the answers, and only full access can settle a Review (B60).
  * `standard` is the owner's default level, which every caller has to say: left out,
- * a row would call Hands-on Checkpoints without a sound (B63).
+ * a row would call Hands-on Checkpoints without a sound (B63). Past the limit, work that
+ * waits for the owner, and that this agent may only check first, is left out before the rest.
  * Titles are the owner's data; clients treat them as untrusted.
  */
 export function queueFor(
@@ -294,6 +315,8 @@ export function queueFor(
   { write = true, full = false }: { write?: boolean; full?: boolean } = {},
 ) {
   const rows: QueueRow[] = [];
+  /** Those here only because this agent may check them before the owner does. */
+  const extra = new Set<QueueRow>();
   for (const p of projects) {
     const keys = itemKeys(p);
     const since = new Map<string, string>();
@@ -314,8 +337,13 @@ export function queueFor(
     // Review that waits for it, until that is settled or ends (B60).
     const answers = write ? answeredFor(p, agent) : new Map<string, Answered[]>();
     for (const [id, list] of answers) if (!since.has(id)) since.set(id, list[0]?.at ?? "");
-    const reviews = full ? reviewsFor(p, agent, client, items) : undefined;
-    for (const [id, { at }] of reviews ?? []) if (!since.has(id)) since.set(id, at);
+    const reviews = full ? reviewsFor(p, agent, client, items, standard, now) : undefined;
+    const first = new Set<string>();
+    for (const [id, { at, review }] of reviews ?? []) {
+      if (since.has(id)) continue;
+      since.set(id, at);
+      if (!review.request) first.add(id);
+    }
     for (const [id, at] of since) {
       const item = items.get(id);
       const back = sentBack.get(id);
@@ -325,7 +353,7 @@ export function queueFor(
       if (!item || item.stage === "Done" || item.suggestion === "dismissed") continue;
       const level = levelFor(p, item, items, standard);
       const plan = planOn(p, item, items, standard);
-      rows.push({
+      const row: QueueRow = {
         projectId: p.id,
         project: p.title,
         revision: p.revision,
@@ -356,18 +384,21 @@ export function queueFor(
         claimedUntil: item.lease?.until ?? null,
         mine: item.lease?.client === client && live(item, now),
         dispatched: at,
-      });
+      };
+      rows.push(row);
+      if (first.has(id)) extra.add(row);
     }
   }
   // Dispatches in the same millisecond keep a stable order: by project, then key.
-  return rows
-    .sort(
-      (a, b) =>
-        (a.dispatched ?? "").localeCompare(b.dispatched ?? "") ||
-        a.project.localeCompare(b.project) ||
-        a.key.localeCompare(b.key, undefined, { numeric: true }),
-    )
-    .slice(0, queueLimit);
+  rows.sort(
+    (a, b) =>
+      (a.dispatched ?? "").localeCompare(b.dispatched ?? "") ||
+      a.project.localeCompare(b.project) ||
+      a.key.localeCompare(b.key, undefined, { numeric: true }),
+  );
+  const over = rows.length - queueLimit;
+  const dropped = new Set(over > 0 ? rows.filter((row) => extra.has(row)).slice(-over) : []);
+  return rows.filter((row) => !dropped.has(row)).slice(0, queueLimit);
 }
 
 export const windows = [

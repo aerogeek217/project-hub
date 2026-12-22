@@ -102,8 +102,9 @@ export function bench(key?: string) {
   /**
    * `standard` is the default for every project, which the owner may change at any time,
    * and `pick` the draw for the writes to come: whether a close may be a spot check (B63).
+   * `coordinator` is whether an agent with full access is connected.
    */
-  const state = { p: fixture(key), ...noDefault };
+  const state = { p: fixture(key), coordinator: false, ...noDefault };
   const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
     const cmd = workCommand.parse({
       projectId: state.p.id,
@@ -111,8 +112,8 @@ export function bench(key?: string) {
       expectedRevision: state.p.revision,
       action,
     });
-    const { standard, pick } = state;
-    state.p = applyWork(state.p, cmd, as.client, now, as.agent, { standard, pick });
+    const { standard, pick, coordinator } = state;
+    state.p = applyWork(state.p, cmd, as.client, now, as.agent, { standard, pick, coordinator });
     return cmd.requestId;
   };
   const read = reads(() => state.p);
@@ -152,8 +153,8 @@ export function refusal(write: () => unknown): {
   throw Error("Not refused");
 }
 export const temp = () => mkdtempSync(join(tmpdir(), "hub-requirements-"));
-export async function catalog(path = ":memory:") {
-  const store = await openCatalog(path);
+export async function catalog(path = ":memory:", coordinator?: () => boolean) {
+  const store = await openCatalog(path, undefined, coordinator);
   const p = store.save({
     version: 2,
     requestId: crypto.randomUUID(),

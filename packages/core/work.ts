@@ -34,6 +34,7 @@ import {
   unstarted,
 } from "./assignments";
 import { blockedBy } from "./blockers";
+import { goesToCoordinator, helperWords, helperWrong, lateWords } from "./coordinators";
 import { imageFolders, imageKeys, imagesWrong, keptOf } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
@@ -59,9 +60,12 @@ import {
   agentMayClose,
   concernLost,
   concernText,
+  coordinatorWords,
   crowded,
   decisionBody,
   deliveredNow,
+  didWork,
+  forCoordinator,
   grantOf,
   heldWords,
   isCheck,
@@ -72,9 +76,11 @@ import {
   type Request,
   reportedOn,
   requests,
+  reviewersIn,
   reviewsOpenWords,
   spotOn,
-  workedBy,
+  type Who,
+  workedAs,
   yourReviewWords,
 } from "./requests";
 import {
@@ -1284,6 +1290,9 @@ function update(
   const lease = { client, until: new Date(now.getTime() + leaseMs).toISOString() };
   // The owner's own work, as against an agent's task (B59).
   const own = agentTasks(p).has(current.id);
+  /** The agent that writes, as the rules on who did this work see it where it is now (B63). */
+  const me: Who | undefined =
+    agent === undefined ? undefined : { agent, client, level: levelAt(current) };
   // The checks open on work in Review: the owner's Verify, or agents' Reviews (B60).
   const checks = openOn(p, current.id).filter(isCheck);
   /** A check on this item that `request` names, or `invalid`. */
@@ -1298,6 +1307,13 @@ function update(
   const about = "request" in a && a.request ? known.get(a.request) : undefined;
   if (!owner && about && isSpot(about)) throw refused("forbidden", levelWords.spot);
   const looked = !!spot && about?.id === spot.id;
+  // What waits for a coordinator goes to whoever comes first, and the next one is told who
+  // that was. Until then its check can be settled past the claim of whoever did it (B63).
+  if (me && (a.type === "answer" || a.type === "return" || a.type === "close")) {
+    const late = lateWords(p, current, a.request);
+    if (late) throw refused("invalid", late);
+  }
+  const coordinated = !!about && about.on === current.id && forCoordinator(about);
   /** Entries composed ahead of this write's own. */
   const before: WorkEvent[] = [];
   const resolve: Resolution[] = [];
@@ -1417,15 +1433,13 @@ function update(
       // work in Review, before the owner's Verify opens.
       const name = a.for;
       if (current.stage !== "Review" || !name) throw new WorkError("invalid");
-      const did = workedBy(p, current);
-      if (did.names.has(agent) || did.grants.has(grant))
-        throw refused("forbidden", why.reviewAsker);
-      if (did.names.has(name)) throw refused("forbidden", why.reviewWorker);
+      if (!me || didWork(p, current, me)) throw refused("forbidden", why.reviewAsker);
+      if (workedAs(p, current, name)) throw refused("forbidden", why.reviewWorker);
       if (name === agent) throw refused("forbidden", why.reviewSelf);
-      if (checks.some((r) => r.kind === "verify" || r.for?.name === name))
+      if (checks.some((r) => r.kind === "verify") || reviewersIn(checks).includes(name))
         throw new WorkError("invalid");
       if (crowded(p, "review", agent, current.id)) throw refused("limited", why.reviewsLimited);
-      const reviewers = [...checks.flatMap((r) => (r.for ? [r.for.name] : [])), name];
+      const reviewers = [...reviewersIn(checks), name];
       return [
         {
           type: a.type,
@@ -1445,8 +1459,9 @@ function update(
       const r = known.get(a.request);
       if (!r || r.on !== current.id) throw new WorkError("invalid");
       // Only the owner answers a Decide. A Review is settled by the owner or the
-      // agent it names, never by whoever raised it or did the work (B60).
-      if (agent !== undefined && (r.kind !== "review" || !mayReview(p, r, current, agent, client)))
+      // agent it names, never by whoever raised it or did the work (B60). One that waits for
+      // a coordinator anyone may hand to the owner, whoever did the work: see `over` (B63).
+      if (me && !forCoordinator(r) && !mayReview(p, r, current, me))
         throw new WorkError("forbidden");
       if (r.resolution) throw new WorkError("invalid");
       // A Review is approved only while it is open on work in Review (B60).
@@ -1509,19 +1524,22 @@ function update(
       if (r.kind !== "review" || a.outcome !== "approved" || a.choice !== undefined || a.decision)
         throw new WorkError("invalid");
       const left = checks.filter((c) => c.id !== r.id);
+      // From the agent that did the work this is no verdict on it. The check ends, and the
+      // owner's opens in its place (B63).
+      const over: Resolution | undefined =
+        me && !mayReview(p, r, current, me)
+          ? { id: r.id, outcome: "ended", why: "superseded" }
+          : undefined;
       if (left.length)
         return [
           {
             type: a.type,
             item: {
               ...item,
-              check: {
-                kind: "review" as const,
-                for: left.flatMap((c) => (c.for ? [c.for.name] : [])),
-              },
+              check: { kind: "review" as const, for: reviewersIn(left) },
             },
             note: a.note,
-            resolve: [{ id: r.id, outcome: "approved" }],
+            resolve: [over ?? { id: r.id, outcome: "approved" }],
           },
         ];
       // The last approval passes the work on to the owner's Verify, in the same entry (B60).
@@ -1531,7 +1549,7 @@ function update(
           type: a.type,
           item: { ...item, check: { kind: "verify" as const } },
           note: a.note,
-          resolve: [{ id: r.id, outcome: "approved", next: requestId }],
+          resolve: [over ?? { id: r.id, outcome: "approved", next: requestId }],
           raise: verifyAfter(p, current.id, requestId, client),
         },
       ];
@@ -1619,11 +1637,9 @@ function update(
         // A verdict: the owner fails a Verify, or the owner or the named agent
         // asks for changes on a Review (B60).
         const r = checkOn(a.request);
-        if (
-          agent !== undefined &&
-          (r.kind === "verify" || !mayReview(p, r, current, agent, client))
-        )
-          throw new WorkError("forbidden");
+        // What waits for a coordinator, the one that did the work may take back as well.
+        const back = me && forCoordinator(r) && !mayReview(p, r, current, me);
+        if (me && !back && !mayReview(p, r, current, me)) throw new WorkError("forbidden");
         if (r.resolution) throw new WorkError("invalid");
         plainText(a.note);
         if (r.kind === "verify") {
@@ -1638,7 +1654,11 @@ function update(
         } else {
           if (a.bug) throw new WorkError("invalid");
           // One reviewer's changes send the work back, and the other Reviews end.
-          resolve.push({ id: r.id, outcome: "changes" });
+          resolve.push(
+            back
+              ? { id: r.id, outcome: "ended", why: "returned" }
+              : { id: r.id, outcome: "changes" },
+          );
           for (const c of checks)
             if (c.id !== r.id) resolve.push({ id: c.id, outcome: "ended", why: "returned" });
         }
@@ -1654,19 +1674,24 @@ function update(
       // The review is accepted. Only the stage moves, so nothing has to be resent.
       // As with an edit, not over another client's live claim, except the owner's
       // Pass, which ends the claim as a return does (B60, B73). A Pass on a spot check leaves
-      // the work Done and says that the owner has looked (B63).
+      // the work Done and says that the owner has looked (B63). A coordinator ends the claim
+      // too, by settling the check that waits for one.
       if (current.stage !== "Review" && !looked) throw new WorkError("invalid");
-      if (active && active.client !== client && !(owner && a.request))
+      if (a.doneBy !== undefined) {
+        const wrong = me ? helperWrong(p, current, me, a.doneBy) : helperWords.owner;
+        if (wrong) throw refused("invalid", wrong);
+      }
+      if (active && active.client !== client && !(a.request && (owner || coordinated)))
         throw new WorkError("claimed");
       if (a.request) {
         // The owner passes a Verify. An agent closes only under `agentMayClose`,
-        // below: on its judgment, or as the agent a Review names (B60).
+        // below: on its judgment, or as the agent a Review names (B60). It says why not where
+        // the check waits for any coordinator, and this one did the work (B63).
         const r = checkOn(a.request);
+        const named = r.kind === "review" && !forCoordinator(r);
         if (
-          agent !== undefined &&
-          ((r.kind === "review" && !mayReview(p, r, current, agent, client)) ||
-            a.followUps?.length ||
-            a.closes?.length)
+          me &&
+          ((named && !mayReview(p, r, current, me)) || a.followUps?.length || a.closes?.length)
         )
           throw new WorkError("forbidden");
         if (r.resolution) throw new WorkError("invalid");
@@ -1903,8 +1928,9 @@ function update(
         else delete item.candidate;
       }
       // An agent's review of the owner's work asks for a check in the same entry:
-      // the named agent reviewer's Review, unless that is the worker, else the
-      // owner's Verify. It replaces any check open on the item (B60).
+      // the named agent reviewer's Review, unless that is the worker, else in Delegated a
+      // Review by any coordinator (B63), else the owner's Verify. It replaces any check
+      // open on the item (B60).
       if (a.type === "review" && agent !== undefined) {
         fresh(requestId);
         // The note says what changed, so it is the check's text too.
@@ -1920,18 +1946,22 @@ function update(
           current.reviewer?.kind === "Agent"
             ? agentNamed.safeParse(current.reviewer.name)
             : undefined;
-        const reviewer = named?.success ? named.data : undefined;
-        if (reviewer && reviewer !== agent && reviewer !== current.worker?.name) {
+        const known = named?.success ? named.data : undefined;
+        const reviewer = known !== agent && known !== current.worker?.name ? known : undefined;
+        const nobody = !current.reviewer || (known !== undefined && !reviewer);
+        const connected = judged?.coordinator;
+        const { concerns } = a;
+        if (reviewer || (me && nobody && goesToCoordinator(p, item, me, { concerns, connected }))) {
           raise = {
             id: requestId,
             kind: "review",
-            for: { kind: "Agent", name: reviewer },
+            for: reviewer ? { kind: "Agent", name: reviewer } : { kind: "Coordinator" },
             grant,
             review: a.candidate ? { candidate: a.candidate } : {},
             ...(a.verify ? { verify: a.verify } : {}),
             ...images,
           };
-          item.check = { kind: "review", for: [reviewer] };
+          item.check = { kind: "review", for: reviewer ? [reviewer] : [] };
         } else {
           raise = { id: requestId, kind: "verify", for: null, grant, verify, ...images };
           item.check = { kind: "verify" };
@@ -1980,17 +2010,19 @@ function update(
       );
       // Moved in the same write, it is judged by the stricter of the two places (B63).
       const level = stricter(levelAt(current), levelAt(item));
-      const may = agentMayClose(p, current, agent, client, level, !!active);
+      const who = { agent, client, level };
+      const helper = a.type === "close" && a.doneBy !== undefined;
+      const may = agentMayClose(p, current, who, { claimed: active?.client === client, helper });
       const [first] = waiting;
       if (first) {
         // The agent the only open Review names closes by settling it, if it may close at all.
-        const yours = waiting.length === 1 && mayReview(p, first, current, agent, client);
-        if (!yours)
-          throw refused(
-            "forbidden",
-            reviewsOpenWords(waiting.flatMap((r) => (r.for ? [r.for.name] : []))),
-          );
-        throw refused("forbidden", may.ok ? yourReviewWords(first.id) : may.why);
+        // So does any that coordinates, when it waits for one (B63).
+        const names = reviewersIn(waiting);
+        const yours =
+          waiting.length === 1 && (forCoordinator(first) || mayReview(p, first, current, who));
+        if (!yours && names.length) throw refused("forbidden", reviewsOpenWords(names));
+        const words = forCoordinator(first) ? coordinatorWords : yourReviewWords;
+        throw refused("forbidden", may.ok ? words(first.id) : may.why);
       }
       if (!may.ok) throw refused("forbidden", may.why);
       if (pickable(p, current, judged?.standard)) {
@@ -2018,6 +2050,7 @@ function update(
       ...(resolve.length ? { resolve } : {}),
       ...(a.type === "review" && a.concerns ? { concerns: a.concerns } : {}),
       ...(unchecked ? { unchecked: true as const } : {}),
+      ...(unchecked && a.type === "close" && a.doneBy ? { doneBy: a.doneBy } : {}),
     },
   ];
 }

@@ -781,7 +781,12 @@ test("no agent closes the last piece of a user requirement (B62)", () => {
   expect(b.view(tune).status).toBe("delivered");
   expect(finishes(state.p, warmUp).map((v) => v.record.id)).toEqual([tune]);
   expect(
-    agentMayClose(state.p, b.item(warmUp), "Coordinator", "c/one", "checkpoints", false),
+    agentMayClose(
+      state.p,
+      b.item(warmUp),
+      { agent: "Coordinator", client: "c/one", level: "checkpoints" },
+      { claimed: false },
+    ),
   ).toEqual({
     ok: false,
     why,

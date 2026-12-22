@@ -397,7 +397,7 @@ export function agentReviews(projects: Project[]): AgentReviewRow[] {
         ...base(item),
         id: requestRowId(project, request.id),
         request,
-        reviewer: request.for?.name ?? "",
+        reviewer: request.for?.kind === "Agent" ? request.for.name : "a coordinator",
         requester: sentBy(project, request),
         since: request.at,
       });
@@ -517,7 +517,8 @@ export function settledWords(r: Request, p?: Project): string {
   if (plan) return plan.replace(/^You /, "you ").replace(/\.$/, "");
   const s = r.resolution;
   if (!s && isSpot(r)) return "picked for you to look at";
-  if (!s) return r.for ? `with ${r.for.name}` : "waiting on you";
+  if (!s && r.for?.kind === "Agent") return `with ${r.for.name}`;
+  if (!s) return r.for ? "waiting for a coordinator" : "waiting on you";
   const by = s.by.agent ?? "you";
   // An agent's close is never told as a check, whichever request it settled.
   if (s.unchecked) return uncheckedWords(by);

@@ -8,6 +8,7 @@ import { type Alert, alertsOf } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
+import { agentSays, waitsFor } from "./coordinators";
 import { readerKey } from "./discussionInbox";
 import {
   cursorOf,
@@ -32,7 +33,7 @@ import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { levelFor, levelSays, planOn, planWaits } from "./levels";
+import { levelFor, planOn, planWaits } from "./levels";
 import { isPlan, planAsk, planWords } from "./plans";
 import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
@@ -498,6 +499,8 @@ function settled(
       ...(s.next ? { next: s.next } : {}),
       // Closed by an agent, not checked by the owner (B60).
       ...(s.unchecked ? { unchecked: true } : {}),
+      // That agent's word on who did the work, not Hub's (B63).
+      ...(s.doneBy ? { saysDoneBy: s.doneBy } : {}),
     },
   };
 }
@@ -587,7 +590,12 @@ function wholeRequest(
 function closedUnchecked(p: Project, id: string) {
   const close = facts(p).closed.get(id);
   return close?.unchecked
-    ? { by: author(close), at: close.at, revision: close.revision }
+    ? {
+        by: author(close),
+        at: close.at,
+        revision: close.revision,
+        ...(close.doneBy ? { saysDoneBy: close.doneBy } : {}),
+      }
     : undefined;
 }
 /** The Decide whose question holds an item or the work above it with this hold (B60). */
@@ -1287,9 +1295,9 @@ export function dispatch(
       // How much the owner checks here, and what that means for this agent (B63).
       const { review: standard } = db.preferences();
       const level = levelFor(p, item, items, standard);
-      const reader = { agent: creator.name, client, full: !!grant.full, now: Date.now() };
+      const caller = { agent: creator.name, client, full: !!grant.full, now: Date.now() };
       const plan = planOn(p, item, items, standard);
-      const says = levelSays(p, item, items, standard, reader);
+      const says = agentSays(p, item, items, standard, caller);
       return {
         ok: true,
         requestId,
@@ -1860,6 +1868,14 @@ export function dispatch(
     // A review of the owner's work says which check it opened: the owner's Verify,
     // or the named agent's Review first (B60).
     const opened = operation === "review" ? requests(result).get(requestId) : undefined;
+    const sent = workspace(result).items.get(id);
+    // One that waits for a coordinator says how to go on if nobody else would come (B63).
+    const { review: standard } = db.preferences();
+    const caller = { agent: creator.name, client, now: Date.now() };
+    const waits =
+      opened && sent && grant.full
+        ? waitsFor(result, sent, workspace(result).items, standard, caller)
+        : undefined;
     return {
       ok: true,
       requestId,
@@ -1870,6 +1886,7 @@ export function dispatch(
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
       ...(operation === "claim" ? wholeAssignment(now, current) : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
+      ...(waits ? { says: waits.says } : {}),
       // What the work is linked to now, or that nobody reads what the review said of it (B62).
       ...(reports
         ? opened

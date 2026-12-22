@@ -64,6 +64,15 @@ export const visible = (max: number) =>
  * file through work.ts and so cannot be imported here.
  */
 export const agentNamed = line(80);
+/**
+ * The helper an agent says did the work it closes: the agent's word, never Hub's (B63).
+ * Core refuses one that reads as Hub, the owner or the agent itself.
+ */
+export const helperLimit = 40;
+export const helperNamed = line(helperLimit).refine(
+  (name) => !drawsNothing(name) && /[\p{L}\p{N}]/u.test(name),
+  "A helper's name has a letter or a digit in it",
+);
 
 export const requestLimits = {
   /** Open requests in one project. */
@@ -211,9 +220,14 @@ export type Image = z.infer<typeof image>;
 /** An image kept in managed storage, by its SHA-256. */
 const artifact = z.strictObject({ key: z.string().regex(/^[a-f0-9]{64}$/), type: imageType });
 
+/** Who a Review waits on: the agent it names, or any agent that coordinates (B63). */
+const reviewer = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("Agent"), name }),
+  z.strictObject({ kind: z.literal("Coordinator") }),
+]);
 /**
  * Opens a request on the item of the event that carries it. `id` is the raising
- * write's request ID. `for` is the agent a Review waits on, or null for the
+ * write's request ID. `for` is who a Review waits on, or null for the
  * owner. `grant` is the raiser's grant, which says whose request it is and is
  * never shown to agents. `about` is the agent task a Decide was raised from.
  * `blocks` marks a Decide that holds the work. A Review keeps the worker's
@@ -225,7 +239,7 @@ export const raise = z
   .strictObject({
     id,
     kind: z.enum(requestKinds),
-    for: z.strictObject({ kind: z.literal("Agent"), name }).nullable(),
+    for: reviewer.nullable(),
     grant: z.string().min(1).max(128),
     about: id.optional(),
     blocks: z.literal(true).optional(),
@@ -293,13 +307,14 @@ export type Resolution = z.infer<typeof resolution>;
 
 /**
  * The check open on an item in Review: the owner's Verify, or Reviews by the
- * named agents. Kept beside the hold, so an edit keeps it.
+ * named agents. With no name it waits for any agent that coordinates (B63). Kept
+ * beside the hold, so an edit keeps it.
  */
 export const check = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("verify") }),
   z.strictObject({
     kind: z.literal("review"),
-    for: name.array().min(1).max(requestLimits.reviewsPerItem),
+    for: name.array().max(requestLimits.reviewsPerItem),
   }),
 ]);
 /**

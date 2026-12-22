@@ -22,7 +22,7 @@ import {
   planWords,
   takesPlans,
 } from "./plans";
-import { listed, ownersToClose, ownWork, requests, reviewsBefore } from "./requests";
+import { listed, openOn, ownersToClose, ownWork, requests, reviewsBefore } from "./requests";
 import { agentMade, agentTasks, madeIn, ownerOf, perProject, taskAmong } from "./tiers";
 
 /**
@@ -38,10 +38,18 @@ type Action = WorkCommand["action"];
  * has set none. `pick` is the draw for this write: whether a close that may be
  * picked for the owner to look at is. Whoever names an agent has to say both.
  */
-export type Judged = { standard: ReviewSetting | undefined; pick: boolean };
+export type Judged = {
+  standard: ReviewSetting | undefined;
+  pick: boolean;
+  /**
+   * Whether any agent with full access is connected, so that finished work can wait for one
+   * to check it. Left out it is no, and that work goes to the owner, which hides nothing.
+   */
+  coordinator?: boolean;
+};
 /** One close in this many is picked, by a draw nobody can foresee. */
 export const spotEvery = 5;
-/** The level of some work, the agent who checks there, and whose setting decides it. */
+/** The level of some work, and whose setting decides it. */
 export type Standing = ReviewSetting & {
   from: "area" | "project" | "default" | "hub";
   /** The epic whose level it is, when it is an area's. */
@@ -59,7 +67,6 @@ export const levelWords = {
   set: "Only the owner sets how much they check.",
   same: "That changes nothing about how much you check here.",
   area: "Set how much you check for the project, or for one of its areas: a top-level epic you have taken in.",
-  noChecker: "Hub can't send work to an agent you name to check it yet. Leave the agent out.",
   add: "Only the owner adds work here. Send it to their triage with issue.",
   triage: "Only the owner takes in or puts away work here. Leave it in their triage.",
   dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
@@ -88,8 +95,8 @@ export const levelsIn = perProject((p) => {
   const areas = new Map<string, ReviewSetting>();
   for (const { work: w, actor } of p.history) {
     if (w?.type !== "level" || actor !== "Owner") continue;
-    const { level, reviewer, capability } = w;
-    const set = level === null ? undefined : { level, ...(reviewer ? { reviewer } : {}) };
+    const { level, capability } = w;
+    const set = level === null ? undefined : { level };
     if (capability === undefined) own = set;
     else if (set) areas.set(capability, set);
     else areas.delete(capability);
@@ -130,18 +137,16 @@ const looser = (a: ReviewLevel, b: ReviewLevel) =>
 /** The stricter of two levels, for a write that moves work and closes it at once. */
 export const stricter = (a: ReviewLevel, b: ReviewLevel) => (looser(a, b) ? b : a);
 
-/** Whether the owner's setting is the same in both: a level, and the agent who checks. */
+/** Whether the owner's setting is the same in both. */
 export const sameSetting = (a: ReviewSetting | undefined, b: ReviewSetting | undefined) =>
-  a?.level === b?.level && a?.reviewer === b?.reviewer;
+  a?.level === b?.level;
 
 /** Why the owner's `level` action can't be, in plain words, or undefined when it can. */
 export function levelWrong(
   p: Project,
-  { level, reviewer, capability }: Extract<Action, { type: "level" }>,
+  { level, capability }: Extract<Action, { type: "level" }>,
   items: ReadonlyMap<string, Item>,
 ) {
-  // Until step 8 of B63 sends work to that agent, a name would promise what nothing does.
-  if (reviewer !== undefined) return levelWords.noChecker;
   const { own, areas } = levelsIn(p);
   const had = capability === undefined ? own : areas.get(capability);
   if (capability !== undefined && level !== null) {
@@ -542,6 +547,9 @@ export const agentWords = {
     "The owner turned down the last plan for this. Read why with requests, then send a new one with decide and plan: true.",
   triage: "Only the owner takes in work here, so leave this until they do.",
   own: "You did or filed this yourself, so you can't close it: once it's in review, the owner or another agent does.",
+  ownDelegated:
+    "This is your own, so another agent closes it once it's in review. If a helper of yours does it, you may, once you have checked it.",
+  withOwner: "This is with the owner to check, so leave it to them.",
   // A grant for one project has no tool that closes the owner's work.
   sendCheckpoints:
     "Send finished work here to review: it goes to the owner to check, unless another agent looks at it first, and you can't close it.",
@@ -594,8 +602,13 @@ const planSays: Record<PlanState, string> = {
   approved: agentWords.planApproved,
   "turned-down": agentWords.planTurnedDown,
 };
+/** Whether the owner's check open on an item came with a review and names no person to do it (B63). */
+export const sentByWorker = (p: Project, item: Item) =>
+  item.reviewer?.kind !== "Human" &&
+  openOn(p, item).some((r) => r.kind === "verify" && r.via === "review");
 /**
- * What the level of an item means for the agent that reads it (B63). It comes with the
+ * What the level of an item means for the agent that reads it (B63). For work in Review,
+ * `agentSays` in coordinators.ts comes first, so nothing else gives this to an agent. It comes with the
  * item, so a connector with an older guide learns it as well. `full` is full access, the
  * only kind of grant that can close the owner's work, and `now` tells a live claim from one
  * that has run out. Undefined for an agent's task, unless that can't start yet.
@@ -623,11 +636,16 @@ export function levelSays(
   if (closesItself(p, item, items, standard) && open) return agentWords.bug;
   if (level === "hands-on") return agentWords.handsOn;
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
-  if (open && ownWork(p, item, agent, client)) return agentWords.own;
-  const names = reviewsBefore(p, item, agent, client);
+  const who = { agent, client, level };
+  if (open && ownWork(p, item, who))
+    return level === "delegated" && takesPlans(item) ? agentWords.ownDelegated : agentWords.own;
+  const names = reviewsBefore(p, item, who);
   if (names.length) return waitsWords(names);
   // Another's, since work this agent has a claim on is its own.
   if (item.lease && Date.parse(item.lease.until) > now) return claimedWords(item.worker);
+  // An agent that wasn't sure has handed it to them, or the work names a person to check it.
+  if (level === "delegated" && item.check?.kind === "verify" && !sentByWorker(p, item))
+    return agentWords.withOwner;
   if (level === "delegated") return agentWords.delegated;
   return partDelegated(p, standard) ? agentWords.smallNote : agentWords.small;
 }

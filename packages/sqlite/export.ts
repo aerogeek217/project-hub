@@ -40,7 +40,7 @@ const endingWords = {
 function requestLine(r: Request, key: (id: string) => string) {
   const d = r.raise.decide;
   const parts = [
-    `request · ${isSpot(r) ? "Spot check" : isPlan(r) ? "Plan" : kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.name}` : ""}`,
+    `request · ${isSpot(r) ? "Spot check" : isPlan(r) ? "Plan" : kindWords[r.kind]} on ${key(r.on)}${r.for ? ` for ${r.for.kind === "Agent" ? r.for.name : "a coordinator"}` : ""}`,
     `raised by ${author(r.by)} at v${r.revision}${r.from ? " on approving a Review" : ""}`,
   ];
   if (d) parts.push(`${isPlan(r) ? "says" : "asks"} ${JSON.stringify(d.question)}`);
@@ -56,6 +56,7 @@ function requestLine(r: Request, key: (id: string) => string) {
   const chosen = d && s.choice !== undefined ? d.options[s.choice] : undefined;
   const more = [
     ...(s.unchecked ? ["not checked by the owner"] : []),
+    ...(s.doneBy ? [`says ${JSON.stringify(s.doneBy)} did the work`] : []),
     ...(chosen ? [`chose ${JSON.stringify(chosen.title)}`] : []),
     ...(s.bug ? [`filed bug ${key(s.bug)}`] : []),
     ...(s.followUps?.length ? [`added follow-ups ${s.followUps.map(key).join(", ")}`] : []),

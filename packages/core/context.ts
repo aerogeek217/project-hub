@@ -5,7 +5,7 @@ import { focus } from "./focus";
 import { organization, ownerSees, rules, tools } from "./guide";
 import { folderKey, itemByNumber, itemKeys, prefixesOf } from "./keys";
 import { needWords } from "./now";
-import { decidedIn, heldQuestion, requests } from "./requests";
+import { decidedIn, heldQuestion, requests, waitsForCoordinator } from "./requests";
 import { type RequirementStatus, requirementKey, requirements } from "./requirements";
 import { facts as factsOf, rollupOf } from "./rollup";
 import { statusWords } from "./shell";
@@ -59,6 +59,7 @@ function itemLine(p: Project, i: Item, key: string | undefined, project?: string
         ? `waits for the owner's decision: ${line(question, 300)}`
         : `on hold: ${line(held)}`,
     );
+  else if (waitsForCoordinator(i)) parts.push("waits for a coordinator");
   if (i.due) parts.push(`due ${i.due}`);
   // Work rolls its agent tasks up into a count (B59); areas leave that to their issues.
   const tasks = i.kind === "Issue" || i.kind === "Subtask" ? rollupOf(p, i) : null;
@@ -104,6 +105,8 @@ Until then you can still read this folder and hand work back with a note. Write 
 - Name the item key in the file name or the first line. A note that names no item of that project becomes a new issue if the owner accepts it, titled from its first line.
 - Say what you did, how you checked it, what remains and any blockers.
 - Keep credentials and private data out of notes.
+
+If you coordinate other agents, checking their work takes these tools with full access. Until you have them, write what you found in a note.
 
 The note waits in the owner's inbox, marked as written by an unverified author, until they accept or dismiss it. Nothing counts until they do. Hub then moves the file to \`handoffs/done/\`.
 

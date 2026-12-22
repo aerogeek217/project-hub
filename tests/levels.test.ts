@@ -27,7 +27,6 @@ import { levelOf, levelSays, levelsIn, stepWords } from "../packages/core/levels
 import { preview } from "../packages/core/planning";
 import { planCovers, planSettled } from "../packages/core/planPage";
 import { planAsk, planChoice } from "../packages/core/plans";
-import { configure } from "../packages/core/preferences";
 import { openOn, requests } from "../packages/core/requests";
 import { isAgentTask } from "../packages/core/tiers";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
@@ -479,16 +478,27 @@ test("a project without a level behaves as before", () => {
       .filter(([, result], i) => JSON.stringify(result) !== JSON.stringify(none[i]?.[1]))
       .map(([title]) => title);
   expect(differ("checkpoints")).toEqual([]);
+  // Sessions tell agents apart there, so an agent also hears how to say that a helper did it.
+  const byItself = [
+    "by the agent that did it",
+    "by its worker's grant under another name",
+    "by the agent that filed it",
+    "by the agent that started it",
+  ];
   expect(differ("delegated")).toEqual([
     "another agent closes it, with no note",
     "another agent closes it by an edit",
+    ...byItself,
     "its named reviewer closes it",
     "it is the last piece of a technical one",
   ]);
   expect(differ("hands-on").length).toBeGreaterThan(12);
   // An area with Checkpoints in a project with a Delegated part has the rules of Delegated for
-  // what agents close there: the note, and that some of it is picked. Nothing else differs.
-  const delegated = closeCases((b) => b.act(level("delegated")));
+  // what agents close there: the note, and that some of it is picked. Whose own work is, is
+  // told as in Checkpoints. Nothing else differs.
+  const delegated = closeCases((b) => b.act(level("delegated"))).map((one, i) =>
+    byItself.includes(one[0]) ? none[i] : one,
+  );
   const beside = closeCases((b, area) => {
     b.act(level("delegated"));
     b.act(level("checkpoints", area));
@@ -617,7 +627,6 @@ test("only the owner sets a level, by any route", async () => {
       level(null),
       level(null, audio),
       level("delegated", crypto.randomUUID()),
-      { ...level("delegated"), reviewer: "Coordinator" } as WorkInput,
     ]) {
       expect(refusal(() => c.act(action, asCoordinator))).toEqual(no(words.set));
       const input = {
@@ -637,8 +646,6 @@ test("only the owner sets a level, by any route", async () => {
       const prefs = c.store.preferences();
       for (const review of reviewLevels.filter((one) => one !== has?.level))
         expect(await write((p) => ({ ...p, review: { level: review } }))).toMatchObject(refused);
-      const named = { level: "delegated", reviewer: "Coordinator" };
-      expect(await write((p) => ({ ...p, review: named }))).toMatchObject(refused);
       expect(c.store.preferences()).toEqual(prefs);
       // Left out it stays, and so it does when the agent sends it as it is. The rest is written.
       const tags = (name: string) => [{ id: name, name, color: "#218467" }];
@@ -1489,11 +1496,16 @@ test("an agent never closes work it did, at any level", () => {
     set(b);
     const id = b.act(issue("Trim the oscillator"));
     b.deliver(ready(b, id));
-    const own = name === "hands-on" ? handsOn() : no(words.did);
-    for (const as of [
-      asBuilder,
+    const helped = `${words.did} If a helper of yours did it, check it, then close it with the helper's name in doneBy. If you did it yourself, leave it to the owner or another agent.`;
+    const own = name === "hands-on" ? handsOn() : no(name === "delegated" ? helped : words.did);
+    // In Delegated each session of a connection is an agent of its own: see coordinators.test.ts.
+    const others = [
       { client: "h/one", agent: "Builder" },
       { client: "g/two", agent: "Other" },
+    ];
+    for (const as of [
+      asBuilder,
+      ...(name === "delegated" ? [{ ...asBuilder, client: "g" }] : others),
     ])
       for (const write of [
         () => b.act({ type: "close", id, note: "Tried it" }, as),
@@ -1665,7 +1677,7 @@ test("closing in Delegated needs a note", () => {
   expect(refusal(() => close("\u200b\u2060"))).toEqual({ reason: "invalid", why: words.note });
   expect(refusal(() => close("Tried\u202e it"))).toEqual({ reason: "invalid", why: hiddenText });
   // A reason that holds for this agent or this work comes first.
-  expect(refusal(() => close(undefined, asBuilder))).toEqual(no(words.did));
+  expect(refusal(() => close(undefined, asBuilder)).why).toMatch(words.did);
   // On hold, doing as either says would only be refused as `held`.
   b.act({ type: "hold", id, reason: "Not yet" });
   const held = "It is on hold. Once the hold is lifted, close it with";
@@ -2804,8 +2816,7 @@ test("advice on held work says to wait for the hold", () => {
 
 /* What later steps use */
 
-test("the history takes only Hub's own shape of a plan, and nothing writes the agent who checks yet", () => {
-  // The history has had room for all three since the first of them, so the schema changes once.
+test("the history takes only Hub's own shape of a plan, and no level names who checks", () => {
   const id = crypto.randomUUID();
   const verify = { id, kind: "verify", for: null, grant: "c", spot: true };
   expect(raise.safeParse(verify).success).toBe(true);
@@ -2818,24 +2829,15 @@ test("the history takes only Hub's own shape of a plan, and nothing writes the a
   expect(asked({ options })).toBe(true);
   expect(asked({ options, recommend: 0 })).toBe(false);
   expect(asked({ options: options.slice(1) })).toBe(false);
-  const named = { type: "level", level: "delegated", reviewer: "Coordinator" };
-  expect(workEvent.safeParse(named).success).toBe(true);
-  for (const other of ["hands-on", "checkpoints", null])
-    expect(workEvent.safeParse({ ...named, level: other }).success).toBe(false);
-  const { type: _level, ...review } = named;
-  expect(preferences.safeParse({ ...defaults(), review }).success).toBe(true);
-  expect(
-    preferences.safeParse({ ...defaults(), review: { ...review, level: "hands-on" } }).success,
-  ).toBe(false);
-  // Until its step is built a write that uses one is refused, and says why.
-  const b = bench();
-  const before = b.state.p;
-  const later = "Hub can't send work to an agent you name to check it yet. Leave the agent out.";
-  expect(refusal(() => b.act(named as WorkInput))).toEqual({ reason: "invalid", why: later });
-  expect(
-    refusal(() => configure(defaults(), { ...defaults(), review }, [], () => {}, undefined)),
-  ).toEqual({ reason: "invalid", why: later });
-  expect(b.state.p).toBe(before);
+  // Any agent with full access checks others' work in Delegated, so the owner names none.
+  const review = { level: "delegated" };
+  const set = { type: "level", ...review };
+  const parses = (more: object) => [
+    workEvent.safeParse({ ...set, ...more }).success,
+    preferences.safeParse({ ...defaults(), review: { ...review, ...more } }).success,
+  ];
+  expect(parses({})).toEqual([true, true]);
+  expect(parses({ reviewer: "Coordinator" })).toEqual([false, false]);
 });
 
 /* Storage */

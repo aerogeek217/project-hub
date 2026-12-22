@@ -863,7 +863,7 @@ function hears(
     if (plans.some((words) => words === says)) expect(barred, at0()).toBeDefined();
     else same(barred, undefined, at0);
   }
-  const own = openOn(b.state.p, id).find((r) => r.kind === "review" && r.for?.name === agent);
+  const own = openOn(b.state.p, id).find((r) => r.for?.kind === "Agent" && r.for.name === agent);
   const request = own ? { request: own.id } : {};
   const why =
     stuck ??
@@ -875,7 +875,7 @@ function hears(
   if (item.hold || waits) expect(why, at()).toBeDefined();
   // Its own work it may close after all once another agent has worked on it, and what somebody
   // else had once they let go of it.
-  const later = !sent && says === agentWords.own;
+  const later = !sent && [agentWords.own, agentWords.ownDelegated].some((w) => w === says);
   if (!why) expect(offers || later || busy || fixed, at()).toBe(true);
   else if (!stuck) same(offers, false, at);
   // Whose review it waits for is what the refused close says as well.

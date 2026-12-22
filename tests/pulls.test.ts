@@ -1194,7 +1194,12 @@ test("a read changes nothing in the project, and no result lets an agent close w
     const item = workspace(p).items.get(id);
     if (!item) throw Error("No item");
     return {
-      may: agentMayClose(p, item, asCoordinator.agent as string, "c/one", "checkpoints", false),
+      may: agentMayClose(
+        p,
+        item,
+        { agent: asCoordinator.agent as string, client: "c/one", level: "checkpoints" },
+        { claimed: false },
+      ),
       item,
     };
   };

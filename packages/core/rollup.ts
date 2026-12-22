@@ -24,6 +24,8 @@ export type Closed = {
   session?: string;
   /** Closed by that agent before the owner checked it, and not checked since (B60). */
   unchecked?: true;
+  /** The helper that did the work, on the word of the agent that closed it (B63). */
+  doneBy?: string;
   /** Closed by that agent, and the owner has looked at it since and passed it (B63). */
   checked?: true;
   /** The spot check on this close, while the owner hasn't answered it (B63). */
@@ -114,6 +116,7 @@ export const facts = perProject((p): Facts => {
         ...(entry.agent ? { agent: entry.agent } : {}),
         ...(entry.session ? { session: entry.session } : {}),
         ...(w.unchecked ? { unchecked: true as const } : {}),
+        ...(w.doneBy ? { doneBy: w.doneBy } : {}),
         ...(w.raise?.spot ? { spot: w.raise.id } : {}),
       });
     // A Pass on its spot check says that the owner has looked. The agent closed it still.

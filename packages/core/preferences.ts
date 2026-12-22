@@ -54,7 +54,6 @@ function reviewAfter(
 ) {
   if (sameSetting(was, given) || (agent !== undefined && given === undefined)) return was;
   if (agent !== undefined) throw refused("forbidden", levelWords.set);
-  if (given?.reviewer !== undefined) throw refused("invalid", levelWords.noChecker);
   return given;
 }
 /** `agent` names the agent that writes, or is undefined for the owner, and every caller says which. */

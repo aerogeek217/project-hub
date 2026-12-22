@@ -313,7 +313,15 @@ function workOf(input: unknown, agent?: string, images?: readonly Image[]) {
   if (action.type !== "review" && action.type !== "ask") throw new WorkError("invalid");
   return workCommand.parse({ ...cmd, action: { ...action, images } });
 }
-export async function openCatalog(path: string, platform: string = process.platform) {
+/**
+ * `coordinator` says whether an agent with full access is connected, at the time of a write.
+ * Without it none is, and finished work goes to the owner to check (B63).
+ */
+export async function openCatalog(
+  path: string,
+  platform: string = process.platform,
+  coordinator: () => boolean = () => false,
+) {
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
@@ -704,6 +712,7 @@ export async function openCatalog(path: string, platform: string = process.platf
           const next = applyWork(current, cmd, client, new Date(), agent, {
             standard: prefs.review,
             pick: agent !== undefined && drawn(),
+            coordinator: agent !== undefined && coordinator(),
           });
           // A composed write stores every entry, and the items it creates ahead
           // of its own, a Fail's bug or a Pass's follow-ups, meet the same
