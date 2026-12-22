@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { project } from "./index";
 import { agentNamed, line, prose } from "./requests";
+import { workFields } from "./work";
 
 /**
  * Discussions in a project (PH-12, ADR 0052): an update, a question or a
@@ -114,6 +116,51 @@ export const discussionEntry = z.discriminatedUnion("type", [
   z.strictObject({ ...written, ...link }),
   z.strictObject({ ...written, type: z.literal("followUp"), item: id }),
 ]);
+/** One write. The request's ID names it, so one that is sent again stays the same write. */
+export const discussionCommand = z
+  .strictObject({
+    requestId: id,
+    projectId: z.string().min(1),
+    /** The discussion it writes to, or null to start one. */
+    discussion: id.nullable(),
+    action: discussionAction,
+    /** The item a follow-up creates, at the project revision the writer saw. */
+    item: z.strictObject({ expectedRevision: z.int().positive(), fields: workFields }).optional(),
+  })
+  .refine((c) => (c.action.type === "start") === (c.discussion === null))
+  .refine((c) => (c.action.type === "followUp") === (c.item !== undefined));
+/** What the app's own window may ask. Agents have no way in until PH-13. */
+export const discussionRequest = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("read"), projectId: z.string().min(1) }),
+  z.strictObject({ type: z.literal("write"), command: discussionCommand }),
+]);
+export const discussionResult = z.discriminatedUnion("ok", [
+  z.strictObject({
+    ok: z.literal(true),
+    /** Every discussion in the project, each as its entries in order. */
+    discussions: discussionEntry.array().min(1).array(),
+    /** The project as a follow-up left it. */
+    project: project.optional(),
+  }),
+  z.strictObject({
+    ok: z.literal(false),
+    reason: z.enum([
+      "invalid",
+      "conflict",
+      "storage",
+      "owner",
+      "party",
+      "changed",
+      "resolved",
+      "full",
+    ]),
+    /** Why, in plain words. */
+    why: z.string().min(1).max(500).optional(),
+  }),
+]);
+export type DiscussionCommand = z.infer<typeof discussionCommand>;
+export type DiscussionRequest = z.input<typeof discussionRequest>;
+export type DiscussionResult = z.infer<typeof discussionResult>;
 export type DiscussionInput = z.input<typeof discussionAction>;
 export type DiscussionAction = z.infer<typeof discussionAction>;
 export type DiscussionEntry = z.infer<typeof discussionEntry>;

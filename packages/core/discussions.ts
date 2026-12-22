@@ -1,11 +1,14 @@
+import type { Project } from "../contracts";
 import {
   type DiscussionAction,
+  type DiscussionCommand,
   type DiscussionEntry,
   type DiscussionKind,
   discussionLimits,
   type Voice,
 } from "../contracts/discussions";
 import { Conflict } from "./index";
+import { applyWork, workspace } from "./work";
 
 /** The rules of a project's discussions (PH-12, ADR 0052). */
 
@@ -26,6 +29,16 @@ export class DiscussionError extends Error {
     super(reason);
   }
 }
+/** Why a write was refused, in plain words. */
+export const discussionWords: Record<Refusal, string> = {
+  invalid: "That doesn't fit this discussion as it is now. Read it again, then retry.",
+  owner:
+    "This was put to the owner, or the owner decided it, so only the owner settles or reopens it.",
+  party: "Only the owner, whoever asked and whoever was asked can settle or reopen this.",
+  changed: "Someone has written since you read it. Read the new messages first.",
+  resolved: "This is already resolved. Reopen it, or say which outcome yours replaces.",
+  full: "This discussion is full. Start a new one and link the same work.",
+};
 type Opening = Extract<DiscussionEntry, { type: "start" }>;
 type Mark = { by: Voice; at: string };
 export type Message = Mark & {
@@ -206,6 +219,39 @@ export function nextEntry(
       if (d.items.length >= discussionLimits.items) throw new DiscussionError("full");
       return { ...entry, type: "followUp", item: id };
   }
+}
+/**
+ * What a command writes: its entry and, for a follow-up, the project with the
+ * item it creates. That item follows the ordinary rules for new work. From an
+ * agent it is a suggestion for the owner's triage, as its findings are (B59).
+ * The caller stores both or neither.
+ */
+export function applyDiscussion(
+  p: Project,
+  entries: readonly DiscussionEntry[],
+  cmd: DiscussionCommand,
+  write: { client: string; by: Voice; now: Date },
+): { entry: DiscussionEntry; project?: Project } {
+  const { requestId, projectId, item } = cmd;
+  const { client, by, now } = write;
+  const items = new Set(workspace(p).items.keys());
+  const entry = nextEntry(entries, cmd.action, { id: requestId, at: now, by, items });
+  if (!item) return { entry };
+  const { expectedRevision, fields } = item;
+  const creator = by.kind === "Agent" ? { kind: by.kind, name: by.name } : undefined;
+  const action = {
+    type: "create" as const,
+    fields,
+    ...(creator ? { creator, suggest: true as const } : {}),
+  };
+  const work = { requestId, projectId, expectedRevision, action };
+  return { entry, project: applyWork(p, work, client, now, creator?.name) };
+}
+/** Discussions an item is linked to, or was created from, the last written to first. */
+export function linkedTo(discussions: readonly Discussion[], item: string) {
+  return discussions
+    .filter((d) => d.items.some((i) => i.id === item))
+    .sort((a, b) => b.last.localeCompare(a.last));
 }
 /**
  * Discussions that match, the last written to first. Every word of `text` has to

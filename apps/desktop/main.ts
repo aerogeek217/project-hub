@@ -50,6 +50,7 @@ import { agentName, ask, type Caller, type Handler, Sessions, workFailure } from
 import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
+import { discussionDesk } from "./discussions";
 import { docsSource, readerBudgetMs } from "./docs";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
@@ -309,6 +310,14 @@ app
       return result;
     });
 
+    // Discussions (ADR 0052, PH-12). Renderer only, not a client method: agents
+    // get them through their own tools in PH-13.
+    const discuss = discussionDesk(store);
+    ipcMain.handle("portfolio:discuss", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      return discuss(args[0]);
+    });
     register("destinations", async (event, ...args) => {
       event.authorize();
       const parsed = moveCommand.safeParse(args[0]);

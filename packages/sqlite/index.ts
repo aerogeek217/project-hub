@@ -2,6 +2,13 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { change, fields, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
+import {
+  type DiscussionCommand,
+  type DiscussionEntry,
+  discussionCommand,
+  discussionEntry,
+  type Voice,
+} from "../contracts/discussions";
 import { launchEvent } from "../contracts/launches";
 import { type Location, location, locationAction } from "../contracts/locations";
 import { type Operations, operations } from "../contracts/operations";
@@ -10,6 +17,7 @@ import { defaults, preferences, upgradePreferences } from "../contracts/preferen
 import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
+import { applyDiscussion } from "../core/discussions";
 import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
@@ -61,6 +69,17 @@ const keyTable = `CREATE TABLE IF NOT EXISTS project_key(
  key TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),current INTEGER NOT NULL CHECK(current IN (0,1))
 ) STRICT;
 CREATE UNIQUE INDEX IF NOT EXISTS project_key_current ON project_key(projectId) WHERE current=1;`;
+/**
+ * One row for each entry of a discussion, apart from project history, so that
+ * talking about work makes no other write stale (PH-12, ADR 0052). Rows are
+ * only added.
+ */
+const discussionTable = `CREATE TABLE IF NOT EXISTS discussion(
+ requestId TEXT PRIMARY KEY,discussionId TEXT NOT NULL,projectId TEXT NOT NULL REFERENCES project(id),
+ revision INTEGER NOT NULL CHECK(revision>0),record TEXT NOT NULL,command TEXT NOT NULL,
+ UNIQUE(discussionId,revision)
+) STRICT;
+CREATE INDEX IF NOT EXISTS discussion_project ON discussion(projectId,discussionId,revision);`;
 /** Make `p.key` current, or keep the current prefix, or suggest one for a project without. */
 function syncKey(db: DatabaseSync, p: Pick<Project, "id" | "title" | "key">) {
   const current = db
@@ -212,6 +231,14 @@ function sameWork(payload: string) {
   const { expectedRevision: _, ...rest } = value[1] as Record<string, unknown>;
   return JSON.stringify([value[0].split("/")[0], rest]);
 }
+/**
+ * A retried discussion write matches its first attempt by grant and command.
+ * As for work, a follow-up's project revision and the session may differ.
+ */
+function sameDiscussion(payload: string) {
+  const [client, cmd] = JSON.parse(payload) as [string, DiscussionCommand];
+  return JSON.stringify([client.split("/")[0], { ...cmd, item: cmd.item?.fields }]);
+}
 export async function openCatalog(path: string, platform: string = process.platform) {
   const db = new DatabaseSync(path);
   try {
@@ -219,14 +246,15 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 25)
+    if (typeof initial === "number" && initial >= 1 && initial < 26)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 25)
+    if (typeof initial !== "number" || initial < 13 || initial > 26)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
       if (typeof v === "number" && v < 15) db.exec(keyTable);
+      if (typeof v === "number" && v < 26) db.exec(discussionTable);
       if (typeof v === "number" && v >= 0 && v < 13 && v === initial) migrate(db, v);
       else if (v === 13 && v === initial) {
         const prefs = upgradePreferences(
@@ -245,7 +273,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 22 &&
         v !== 23 &&
         v !== 24 &&
-        v !== 25
+        v !== 25 &&
+        v !== 26
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -280,7 +309,8 @@ export async function openCatalog(path: string, platform: string = process.platf
       // the same reason.
       // Schema 25 adds the work session event (PH-2). No table changes, for the
       // same reason.
-      if (v !== 25) db.exec("PRAGMA user_version=25");
+      // Schema 26 adds the discussion table (PH-12, ADR 0052). Nothing is converted.
+      if (v !== 26) db.exec("PRAGMA user_version=26");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -549,6 +579,64 @@ export async function openCatalog(path: string, platform: string = process.platf
           }
           persist(db, next, cmd.requestId, payload, current.revision);
           return next;
+        });
+      },
+      /** A project's discussions, each as its entries in order (PH-12). */
+      discussions(projectId: string) {
+        const all = new Map<string, DiscussionEntry[]>();
+        for (const row of db
+          .prepare(
+            "SELECT discussionId,record FROM discussion WHERE projectId=? ORDER BY discussionId,revision",
+          )
+          .all(projectId)) {
+          const id = String(row.discussionId);
+          const entry = discussionEntry.parse(JSON.parse(String(row.record)));
+          all.set(id, [...(all.get(id) ?? []), entry]);
+        }
+        return [...all.values()];
+      },
+      /**
+       * Writes one entry, with a follow-up's item in the same transaction. A
+       * request sent again gives its first entry and writes nothing (PH-12).
+       */
+      discuss(input: unknown, client: string, by: Voice) {
+        const cmd = discussionCommand.parse(input);
+        const payload = JSON.stringify([client, cmd]);
+        return transaction(db, () => {
+          const sent = db
+            .prepare("SELECT record,command FROM discussion WHERE requestId=?")
+            .get(cmd.requestId);
+          const current = get(cmd.projectId);
+          if (sent) {
+            if (sameDiscussion(String(sent.command)) !== sameDiscussion(payload))
+              throw new Conflict("replayed");
+            const entry = discussionEntry.parse(JSON.parse(String(sent.record)));
+            return { entry, ...(cmd.item && current ? { project: current } : {}) };
+          }
+          if (!current) throw new Conflict("unknown");
+          if (db.prepare("SELECT 1 FROM history WHERE requestId=?").get(cmd.requestId))
+            throw new Conflict("replayed");
+          const entries = db
+            .prepare(
+              "SELECT record FROM discussion WHERE discussionId=? AND projectId=? ORDER BY revision",
+            )
+            .all(cmd.discussion, cmd.projectId)
+            .map((row) => discussionEntry.parse(JSON.parse(String(row.record))));
+          if (cmd.item) checkItem(readPreferences(), cmd.item.fields);
+          const written = applyDiscussion(current, entries, cmd, { client, by, now: new Date() });
+          const { entry, project: next } = written;
+          db.prepare("INSERT INTO discussion VALUES(?,?,?,?,?,?)").run(
+            cmd.requestId,
+            cmd.discussion ?? cmd.requestId,
+            cmd.projectId,
+            entry.revision,
+            JSON.stringify(entry),
+            payload,
+          );
+          if (next)
+            // The same ID and command, so no other work write can take the ID.
+            persist(db, next, cmd.requestId, payload, current.revision);
+          return written;
         });
       },
       recordLaunch(id: string, revision: number, input: unknown) {

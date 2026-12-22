@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
+import type { DiscussionRequest, DiscussionResult } from "./discussions";
 import type { DraftRequest, DraftResult } from "./inference";
 import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
@@ -253,4 +254,6 @@ export interface Portfolio {
    * Takes a project ID, an opaque document ID or a query, never a path.
    */
   docs?(input: DocsRequest): Promise<DocsResult>;
+  /** A project's discussions (ADR 0052, PH-12); desktop only, not a client method. */
+  discuss?(input: DiscussionRequest): Promise<DiscussionResult>;
 }
