@@ -1,12 +1,12 @@
-# Owner workflow work: progress at 21 December 2026
+# Owner workflow work: progress at 22 December 2026
 
 This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) stands, so a new session can pick it up cold. The detailed B60 plan is in [b60-plan-2026-12-21.md](b60-plan-2026-12-21.md).
 
 ## Where things stand
 
 - **The development branch** is `claude/hopeful-ride-4rpxq9`.
-- **Already merged into main:** B60 with steps 1 and 2 of B67 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
-- **On the branch, going into the next pull request:** B61, pictures in checks, and B67, pull request evidence, both complete.
+- **Already merged into main:** B61, pictures in checks, and B67, pull request evidence (PR #43), B60 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
+- **On the branch, going into the next pull request:** B62, requirements. Steps 1 and 2 of its plan (storage at schema 24, records and links) are built and reviewed. The review's fixes and step 3 (Verify) are being built. Nothing merges before step 6, because until then an agent's proposals reach no screen.
 - **CI on GitHub** runs only on pull requests, on Ubuntu, macOS and Windows. The Release workflow isn't run for each pull request, by the owner's choice.
 
 ## What the owner has decided
@@ -72,7 +72,7 @@ What can run in parallel:
   - No worktrees, per AGENTS.md.
   - Agents never use port 3000. Only the orchestrator runs `pnpm check` and Playwright.
 - **Commands:**
-  - Run `source ~/.nvm/nvm.sh >/dev/null 2>&1; nvm use 24 >/dev/null` first.
+  - Put Node 24 first on the path: `source ~/.nvm/nvm.sh; nvm use 24`, or `export PATH=/opt/nvm/versions/node/v24.22.3/bin:$PATH` where nvm isn't there.
   - `pnpm check` needs port 3000 free. Read its log for "failed" rather than trusting a chained exit code.
 - **The desktop smoke test** runs as the non-root user `smoke`, with the sandbox on and never with `--no-sandbox`:
 
@@ -88,6 +88,8 @@ What can run in parallel:
 - **Windows** needs care in tests:
   - use `realpathSync.native` for temporary paths, because 8.3 short names break comparisons;
   - allow for the coarse file clock, which needs a short wait before a change shows.
+  - never test on an exact deadline or on the order a disk lists its files.
+- **macOS** runs slower in CI, so a browser test must wait for what it relies on. `page.mouse.wheel` returns before the page has seen the scroll, and focus can't go to a button that is hidden for a moment.
 
 ## Small leftovers
 
