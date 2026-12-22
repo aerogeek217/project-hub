@@ -690,6 +690,17 @@ test("the keys for a row, and a tab pressed to move on, are the owner's doing (B
   expect(await read()).toEqual([first, second]);
 });
 
+/** Scrolls, and waits until the page has seen it: the browser says it's done a frame or more before. */
+async function wheel(page: Page) {
+  const seen = await page.evaluateHandle(() => {
+    const state = { wheel: false };
+    window.addEventListener("wheel", () => (state.wheel = true), { once: true, passive: true });
+    return state;
+  });
+  await page.mouse.wheel(0, 40);
+  await expect.poll(() => seen.evaluate((state) => state.wheel)).toBe(true);
+}
+
 test("what the owner is looking at stays, though they picked nothing (B67)", async ({ page }) => {
   const { one, projects } = await check("First");
   one.state.now -= 60 * minute;
@@ -701,7 +712,7 @@ test("what the owner is looking at stays, though they picked nothing (B67)", asy
     ["open", () => more.click()],
     // On text, which takes no focus.
     ["click", () => details(page).getByText("Where to get it").click()],
-    ["wheel", () => page.mouse.wheel(0, 40)],
+    ["wheel", () => wheel(page)],
     ["key", () => page.keyboard.press("PageDown")],
   ] as const) {
     await openDesktop(page, [...projects, one.state.p], { status: on([row(41)]) });
