@@ -25,6 +25,7 @@ import { sessionBoard } from "../packages/core/sessionBoard";
 import { openWork, paletteSearch } from "../packages/core/shell";
 import { portfolioRow } from "../packages/core/table";
 import { takenIn, waitsInTriage } from "../packages/core/tiers";
+import { triageRows } from "../packages/core/triagePage";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { asBuilder, asCoordinator, bench, issue, now, refusal } from "./fixtures/requirements";
@@ -140,8 +141,14 @@ test("only what the owner took in counts as planned, and what is parked stays in
   // Lists: what is next, what is offered to agents, and what an area shows.
   expect(among(ids, f.nextUp)).toEqual(planned);
   expect(among(ids, f.ideas)).toEqual(["parked"]);
-  expect(among(ids, f.suggestions)).toEqual(["open"]);
-  expect(f).toMatchObject({ dismissed: 1, total: 4 });
+  const waits = triageRows([p], { standard: undefined, coordinator: undefined });
+  expect(
+    among(
+      ids,
+      waits.flatMap((row) => (row.kind === "entry" ? [row.item] : [])),
+    ),
+  ).toEqual(["open"]);
+  expect(f.total).toBe(4);
   const ready = readyToDispatch([p], rank, now.getTime());
   expect(
     among(

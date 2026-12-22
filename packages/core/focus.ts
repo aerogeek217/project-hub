@@ -42,9 +42,6 @@ export type Focus = {
   areas: Area[];
   nextUp: Item[];
   ideas: Item[];
-  /** Agent ideas waiting for the owner to accept or dismiss. */
-  suggestions: Item[];
-  dismissed: number;
   done: number;
   total: number;
   waiting: number;
@@ -287,8 +284,6 @@ export function focus(
     areas: list,
     nextUp,
     ideas: work.filter((i) => bucket(i) === "ideas" && !waitsInTriage(i)),
-    suggestions: work.filter(waitsInTriage),
-    dismissed: [...items.values()].filter((i) => i.suggestion === "dismissed").length,
     done: work.filter((i) => i.stage === "Done").length,
     total: work.length,
     waiting: work.filter(waiting).length,

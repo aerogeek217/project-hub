@@ -1491,6 +1491,123 @@ app
         ],
       ] as const)
         if (!good) throw Error(`Review settings smoke failed: ${part}`);
+      // Triage (B64), on the same project, still in Delegated. What the worker reports waits, so
+      // nobody claims it, and what a grant for one project says about it is only advice. A
+      // read-only one sees that it waits and gets no note. The coordinator finds it in its queue,
+      // with what to do and what looks like it, and merges it. The worker's queue says so.
+      const leads = from(coordinator.secret);
+      const supply = await pieceOf("Quiet the power supply hum");
+      const reported = await works("issue", {
+        projectId,
+        expectedRevision: revisionNow(),
+        title: "Hum from the power supply",
+        scope: "The synth",
+        acceptance: "It's quiet",
+        dependencies: [],
+      });
+      const hum = String(reported.id);
+      const on = (id: string, by: typeof works, operation: string, payload: object = {}) =>
+        by(operation, { projectId, id, expectedRevision: revisionNow(), ...payload });
+      const rowIn = (list: unknown, id: string) =>
+        (Array.isArray(list) ? list : []).find((r: { id?: string }) => r.id === id);
+      const claimedEarly = await on(hum, works, "claim");
+      const advice = "Only for who may write";
+      const advised = await on(hum, works, "triage", { outcome: "park", note: advice });
+      const stillWaits = itemNow(hum)?.suggestion === "open";
+      const readerList = await readerAsks("list", {});
+      const readerQueue = await readerAsks("queue", {});
+      const readerRefused = [
+        await readerAsks("inspect", { id: hum }),
+        await readerAsks("feed", { progress: true }),
+      ];
+      const readerAnswered = await on(hum, readerAsks, "triage", { outcome: "park", note: "x" });
+      const entry = rowIn((await leads("queue", {})).items, hum)?.triage;
+      const merged = await on(hum, leads, "triage", {
+        outcome: "merge",
+        into: entry?.alike?.[0],
+        note: "The same hum",
+      });
+      const became = rowIn((await works("queue", {})).reports, hum);
+      // The owner reports a bug over the window's own channel, with made-up pictures as bytes. A
+      // fifth picture or a WebP is refused and leaves no file. Sent twice with the same ID it is
+      // one bug. Hub names the files, an agent reads the names in `inspect`, and they are there.
+      const inHub = () =>
+        existsSync(hubRoot) ? readdirSync(hubRoot, { recursive: true }).sort().join() : "";
+      const hubBefore = inHub();
+      const bugId = crypto.randomUUID();
+      const png =
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9+CLHQAAAAAElFTkSuQmCC";
+      const jpeg =
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/wAALCAACAAMBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAABf/EABsQAAMAAgMAAAAAAAAAAAAAAAECAwQFADFR/9oACAEBAAA/ACN1auLt8qGNV4xShCTmxVVHgA65/9k=";
+      const webp =
+        "UklGRjQAAABXRUJQVlA4TCgAAAAvAkAAAC8gEEjaH3qN+RcQFPk/2vwHH0QCg0K2EeDQvQSncBH9j2MF";
+      /** Sends the bug from the page, and says what came back each time. */
+      const reportBug = (pictures: string[], times = 1) =>
+        win.webContents.executeJavaScript(
+          `(async()=>{const pictures=${JSON.stringify(pictures)}.map(text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0)))
+          const bug={type:"report",id:${JSON.stringify(bugId)},projectId:${JSON.stringify(projectId)},title:"It crackles on batteries",description:"Made up",pictures}
+          const said=[]
+          for(let i=0;i<${times};i++)said.push(await window.portfolio.images(bug).then(r=>r.problem?[r.problem,r.image].join(" "):"saved "+r.project.revision,e=>e.message))
+          return said.join()})()`,
+        ) as Promise<string>;
+      const fifth = await reportBug([png, png, png, png, png]);
+      const notTaken = await reportBug([png, webp]);
+      const hubRefused = inHub();
+      const next = Number(revisionNow()) + 1;
+      const twice = await reportBug([png, jpeg], 2);
+      const inspected = await works("inspect", { projectId, id: bugId });
+      const bugPictures = (Array.isArray(inspected.images) ? inspected.images : []).map(
+        (i: { name?: string }) => join(pictureFolder, String(i.name)),
+      );
+      const saved = bugPictures.map((path) =>
+        existsSync(path) ? readFileSync(path).toString("base64") : "",
+      );
+      const bugEntry = rowIn((await leads("queue", {})).items, bugId)?.triage;
+      const placedBug = await on(bugId, leads, "triage", {
+        outcome: "accept",
+        under: supply.id,
+        note: "It's the same supply",
+      });
+      for (const [good, part] of [
+        [reported.ok === true && reported.decides === "coordinator", "the worker's report"],
+        [
+          claimedEarly.reason === "forbidden" &&
+            String(claimedEarly.why).includes("still in triage, so nobody works on it"),
+          "a claim on it",
+        ],
+        [
+          advised.advice === true && !("settled" in advised) && stillWaits,
+          "a grant for one project settled it",
+        ],
+        [
+          rowIn(readerList.items, hum)?.triage?.state === "waiting" && readerQueue.ok === true,
+          "what a read-only agent sees",
+        ],
+        [
+          readerRefused.every((reply) => reply.reason === "forbidden") &&
+            !JSON.stringify([readerList, readerQueue, readerRefused]).includes(advice),
+          "a read-only agent read a note",
+        ],
+        [readerAnswered.reason === "forbidden", "a read-only agent answered"],
+        [
+          entry?.by === "Smoke worker" && String(entry.says).includes("use triage"),
+          "the coordinator's queue",
+        ],
+        [merged.settled === true && itemNow(hum)?.into?.id === supply.id, "the merge"],
+        [
+          became?.outcome === "merged" && became.note === "The same hum",
+          "what became of it, for the worker",
+        ],
+        [fifth.includes("Invalid request"), `a fifth picture: ${fifth}`],
+        [notTaken === "not-image 1", `a WebP: ${notTaken}`],
+        [hubRefused === hubBefore, "a refused picture stayed on disk"],
+        [twice === `saved ${next},saved ${next}`, `the owner's bug, sent twice: ${twice}`],
+        [saved.join() === [png, jpeg].join(), "its pictures, by the names in inspect"],
+        [bugEntry?.decides === "coordinator" && bugEntry.by === "Owner", "the bug in the queue"],
+        [placedBug.settled === true && itemNow(bugId)?.parent === supply.id, "its place"],
+        [ownFolders().join() === ownBefore, "the owner's own folder changed"],
+      ] as const)
+        if (!good) throw Error(`Triage smoke failed: ${part}`);
       const later = agents.gate.hold(
         { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
         async () => false,
