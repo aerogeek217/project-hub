@@ -166,8 +166,14 @@ function LevelsDialog({
     if (moved) goOn.current?.focus();
     else start();
   }, [moved]);
-  /** Closed by itself, so that focus goes back to the button that opened it. */
-  const shut = () => dialog.current?.close();
+  /**
+   * Closed by itself, so that focus goes back to the button that opened it. The browser says so
+   * a frame later, and a press on that button before then would be lost.
+   */
+  const shut = () => {
+    dialog.current?.close();
+    close();
+  };
   function leave() {
     if (saving) return;
     if (!changed) return shut();

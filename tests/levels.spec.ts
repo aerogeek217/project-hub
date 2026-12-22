@@ -311,6 +311,18 @@ test("the settings work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(box).toHaveCount(0);
   await expect(checks(page)).toBeFocused();
+  // Closed and opened again at once, before the browser has told the page that it closed.
+  await checks(page).click();
+  await expect(box).toBeVisible();
+  await button(box, "Close").evaluate((close: HTMLElement) => {
+    const opener = document.querySelector<HTMLElement>(".checks-button");
+    close.click();
+    opener?.click();
+  });
+  await expect(radio(box, "Hands-on")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(checks(page)).toBeFocused();
   // Little height, as at 200% zoom: the last thing in the dialog can still be reached.
   await page.setViewportSize({ width: 640, height: 400 });
   await page.keyboard.press("Enter");
