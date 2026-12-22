@@ -595,6 +595,32 @@ test("the links are the latest review's, from its fields and its note", () => {
   expect(pullRow.safeParse(rows[0]).success).toBe(true);
 });
 
+test("what a review says of a requirement's criteria is read for links too (B62)", () => {
+  const { state, act, file } = bench();
+  const id = file();
+  const need = act({
+    type: "requirement",
+    fields: { title: "Stay in tune", criteria: [{ text: "At 15 °C" }, { text: "At 30 °C" }] },
+  });
+  act({ type: "claim", id, worker: { kind: "Agent", name: "Builder" } }, asBuilder);
+  const report = (criterion: number, evidence?: string) => ({
+    requirement: need,
+    criterion,
+    met: "yes" as const,
+    ...(evidence ? { evidence } : {}),
+  });
+  act(
+    {
+      type: "review",
+      id,
+      note: `Follows ${link(38)}`,
+      verify: { evidence: link(41), criteria: [report(1, `Measured in ${link(43)}`), report(2)] },
+    },
+    asBuilder,
+  );
+  expect(numbersOf(pullRows(state.p, [id]))).toEqual([43, 41, 38]);
+});
+
 test("a commit other than the delivered one is noted, and a candidate that is no commit is not", () => {
   const changed = (
     candidate: string | undefined,

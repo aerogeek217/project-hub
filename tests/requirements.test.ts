@@ -1,5 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
@@ -11,18 +10,19 @@ import {
   ownId,
   proposalLimits,
   requirement,
+  requirementEvent,
   requirementLimits,
 } from "../packages/contracts/requirements";
 import { teamCommand } from "../packages/contracts/team";
-import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
-import { applyChange, Conflict, details } from "../packages/core";
+import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { applyChange, details } from "../packages/core";
 import { ownerRows } from "../packages/core/attention";
 import { dispatch, historySince } from "../packages/core/clients";
-import { fieldsOf } from "../packages/core/control";
 import { itemKeys, parseKey } from "../packages/core/keys";
 import { preview } from "../packages/core/planning";
 import {
   findRequirement,
+  finishedBy,
   finishes,
   hubKey,
   requirementKey,
@@ -30,151 +30,29 @@ import {
   withChange,
 } from "../packages/core/requirements";
 import { isAgentTask } from "../packages/core/tiers";
-import { applyWork, WorkError, workspace } from "../packages/core/work";
+import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import {
+  type As,
+  asBuilder,
+  asCoordinator,
+  bench,
+  builder,
+  catalog,
+  fixture,
+  issue,
+  now,
+  owner,
+  refusal,
+  temp,
+  texts,
+} from "./fixtures/requirements";
 
 /* Synthetic projects, in memory or in temporary catalogs only (B62). */
-const now = new Date(2026, 11, 22, 12);
-const builder = { kind: "Agent", name: "Builder" } as const;
-/** Who writes: the owner, or an agent by its client, `<grant>/<session>`, and name. */
-type As = { client: string; agent?: string };
-const owner: As = { client: "desktop-owner" };
-const asBuilder: As = { client: "g/one", agent: "Builder" };
-/** Another agent, with full access: core tells no kinds of grant apart. */
-const asCoordinator: As = { client: "c/one", agent: "Coordinator" };
 
-function fixture(key: string | undefined = "PS") {
-  const fields = { title: "Pocket Synth", ...(key ? { key } : {}) };
-  return project.parse({
-    ...fields,
-    // Its own ID, since what is worked out of a project is kept by ID.
-    id: crypto.randomUUID(),
-    revision: 1,
-    history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: now.toISOString() }],
-  });
-}
-const issue = (title: string, more: object = {}, extra: object = {}) =>
-  ({ type: "create", fields: { kind: "Issue", title, ...more }, ...extra }) as WorkInput;
-/** Several criteria from their texts. */
-const texts = (...list: string[]) => list.map((text) => ({ text }));
-
-/** What the tests ask of a project, wherever it is kept. */
-function reads(get: () => Project) {
-  const item = (id: string) => workspace(get()).items.get(id) as Item;
-  const view = (id: string) => {
-    const found = requirements(get()).get(id);
-    if (!found) throw Error("No such requirement");
-    return found;
-  };
-  return {
-    item,
-    view,
-    status: (id: string) => view(id).status,
-    record: (id: string) => view(id).record,
-  };
-}
-type Act = (action: WorkInput, as?: As, requestId?: string) => string;
-/** The writes the tests make, by whoever makes them. */
-function writes(act: Act, get: () => Project) {
-  const { item } = reads(get);
-  /** The owner writes a requirement. */
-  const need = (title: string, more: object = {}) =>
-    act({ type: "requirement", fields: { title, ...more } });
-  const change = (id: string, fields: object, more: object = {}, as = owner) =>
-    act({ type: "requirement", id, fields, ...more } as WorkInput, as);
-  const set = (id: string, state: "accepted" | "deferred" | "dropped", as = owner) =>
-    act({ type: "requirement", id, state }, as);
-  const propose = (fields: object, of?: string, as = asBuilder) =>
-    act({ type: "propose", ...(of ? { of } : {}), fields, why: "It came up" } as WorkInput, as);
-  const cite = (id: string, add: string[], as = owner) => act({ type: "cite", id, add }, as);
-  /** The owner moves work by hand. */
-  const move = (id: string, fields: object, as = owner) =>
-    act({ type: "edit", id, fields: { ...fieldsOf(item(id)), ...fields } }, as);
-  /** An agent claims the work and sends it to review. */
-  const deliver = (id: string, as = asBuilder) => {
-    act({ type: "claim", id, worker: { kind: "Agent", name: as.agent ?? "" } }, as);
-    return act({ type: "review", id, note: "Ready", release: true }, as);
-  };
-  /** The owner answers what is proposed for a requirement now. */
-  const settle = (id: string, outcome: "accept" | "drop" | "keep", more: object = {}) => {
-    const proposal = requirements(get()).get(id)?.proposal?.revision ?? 1;
-    return act({ type: "settle", id, proposal, outcome, ...more } as WorkInput);
-  };
-  return { need, change, set, propose, cite, move, deliver, settle };
-}
-function bench(key?: string) {
-  const state = { p: fixture(key) };
-  const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
-    const cmd = workCommand.parse({
-      projectId: state.p.id,
-      requestId,
-      expectedRevision: state.p.revision,
-      action,
-    });
-    state.p = applyWork(state.p, cmd, as.client, now, as.agent);
-    return cmd.requestId;
-  };
-  const read = reads(() => state.p);
-  /**
-   * A check of the whole requirement, which nothing writes until the check pane
-   * is built: its entry as the contract holds it.
-   */
-  const check = (id: string, act: "verify" | "fail" = "verify", agent?: string) => {
-    const revision = state.p.revision + 1;
-    const entry = {
-      revision,
-      at: now.toISOString(),
-      ...(agent ? { actor: "Agent", agent } : { actor: "Owner" }),
-      before: details(state.p),
-      after: details(state.p),
-      work: {
-        type: "requirement",
-        act,
-        requirement: { ...read.record(id), revision },
-        check: { requests: [], ...(act === "fail" ? { unmet: [1] } : {}) },
-      },
-    };
-    state.p = project.parse({ ...state.p, revision, history: [...state.p.history, entry] });
-  };
-  return { state, act, check, ...read, ...writes(act, () => state.p) };
-}
-/** How a write was refused: a work reason with its words, or a conflict. */
-function refusal(write: () => unknown) {
-  try {
-    write();
-  } catch (e) {
-    if (e instanceof WorkError) return { reason: e.reason, ...(e.why ? { why: e.why } : {}) };
-    if (e instanceof Conflict) return { conflict: e.why };
-    throw e;
-  }
-  throw Error("Not refused");
-}
-const temp = () => mkdtempSync(join(tmpdir(), "hub-requirements-"));
-async function catalog(path = ":memory:") {
-  const store = await openCatalog(path);
-  const p = store.save({
-    version: 2,
-    requestId: crypto.randomUUID(),
-    expectedRevision: 0,
-    fields: { title: "Pocket Synth", key: "PS" },
-  });
-  const get = () => store.get(p.id) as Project;
-  const send = (
-    action: WorkInput,
-    as: As = owner,
-    requestId: string = crypto.randomUUID(),
-    expectedRevision = get().revision,
-  ) => store.work({ projectId: p.id, requestId, expectedRevision, action }, as.client, as.agent);
-  const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
-    send(action, as, requestId);
-    return requestId;
-  };
-  const read = reads(get);
-  return { store, id: p.id, get, send, act, ...read, ...writes(act, get) };
-}
 /** Every kind of record this schema adds: written, proposed, changed, settled, linked and unlinked. */
 function fill(c: Awaited<ReturnType<typeof catalog>>) {
   const sound = c.act({ type: "create", fields: { kind: "Epic", title: "Sound" } });
@@ -380,12 +258,15 @@ test("an own ID resolves in any case and can't be taken twice (B62)", () => {
 test("requirement keys and own IDs never pass for an item's key (B62)", async () => {
   // An item's key has a hyphen and then only digits. Neither of the others can.
   for (const name of ["PS-R3", "ps-r3", "H33", "3.2", "33"]) expect(parseKey(name)).toBeNull();
-  for (const id of ["H33", "3.2.1", "R3", "a", "ABCDEFGHIJKLMNOP"])
+  for (const id of ["H33", "3.2.1", "R3a", "PSR3", "R", "a", "ABCDEFGHIJKLMNOP"])
     expect(ownId.safeParse(id).success).toBe(true);
   for (const id of [
     "PS-3",
     "PS-R3",
     "H 33",
+    // Beside PS-R3 it would read as the same requirement.
+    "R3",
+    "r12",
     ".3",
     "3.",
     "",
@@ -547,10 +428,9 @@ test("changing the text takes Verified away unless only the wording changed (B62
   }
   // An accepted change is a change like any other, and the owner may say the same of it.
   for (const same of [false, true]) {
-    const proposal = b.state.p.revision + 1;
     b.propose({ title: same ? "Keeps its pitch" : "Holds a pitch" }, id);
     expect(b.view(id)).toMatchObject({ status: "verified", wording });
-    b.act({ type: "settle", id, proposal, outcome: "accept", ...(same ? { same } : {}) });
+    b.settle(id, "accept", same ? { same } : {});
     expect(b.status(id)).toBe(same ? "verified" : "delivered");
     wording = verified();
   }
@@ -570,14 +450,60 @@ test("only the owner's latest check of the text verifies it (B62)", () => {
   b.check(id, "fail");
   expect(b.view(id)).toMatchObject({ status: "delivered", reopened: [] });
   expect(b.view(id).checked).toBeUndefined();
-  // Nobody checks one through a work write yet.
-  for (const type of ["verify", "fail"])
-    for (const more of [
-      {},
-      { id },
-      { requests: [], requirements: [{ id, wording: 2, unmet: [] }] },
-    ])
-      expect(() => b.act({ type, ...more } as unknown as WorkInput)).toThrow();
+});
+
+test("a user requirement whose work is all done and that nobody checked says so (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune", { criteria: texts("Within 3 cents") });
+  const unchecked = (one = id) => b.view(one).unchecked;
+  expect(unchecked()).toBeUndefined();
+  const work = b.act(issue("Trim the oscillator", {}, { cites: [id] }));
+  b.deliver(work);
+  // In Review it still waits for a check of its own.
+  expect(unchecked()).toBeUndefined();
+  b.act({ type: "close", id: work });
+  expect(b.view(id)).toMatchObject({ status: "delivered", unchecked: true });
+  // A check says something else, whichever way it went, until the text changes.
+  b.check(id);
+  expect(unchecked()).toBeUndefined();
+  b.change(id, { title: "Hold its pitch" });
+  expect(unchecked()).toBe(true);
+  b.check(id, "fail");
+  expect(b.view(id)).toMatchObject({
+    status: "delivered",
+    failed: { revision: b.state.p.revision, at: now.toISOString(), unmet: [1] },
+  });
+  expect(unchecked()).toBeUndefined();
+  // Only wording: still the check you made. A real change: nobody has looked at that.
+  b.change(id, { title: "Holds its pitch" }, { same: true });
+  expect(b.view(id).failed?.unmet).toEqual([1]);
+  b.change(id, { title: "Keep its pitch" });
+  expect(b.view(id).failed).toBeUndefined();
+  expect(unchecked()).toBe(true);
+  // A technical one asks nothing of the owner.
+  b.change(id, { for: "technical" });
+  expect(b.view(id)).toMatchObject({ status: "delivered" });
+  expect(unchecked()).toBeUndefined();
+});
+
+test("work finished while a requirement was proposed or deferred shows when the owner takes it up (B62)", () => {
+  const b = bench();
+  const idea = b.propose({ title: "Quiet when idle" });
+  const early = b.act(issue("Sleep mode", {}, { cites: [idea] }), asBuilder);
+  b.deliver(early);
+  // Nobody has asked for it yet, so a coordinator closes the work by the ordinary rules.
+  b.act({ type: "close", id: early }, asCoordinator);
+  expect(b.view(idea)).toMatchObject({ status: "proposed", unchecked: true });
+  b.settle(idea, "accept");
+  expect(b.view(idea)).toMatchObject({ status: "delivered", unchecked: true });
+  const later = b.need("Stay in tune");
+  const work = b.act(issue("Trim the oscillator", {}, { cites: [later] }));
+  b.set(later, "deferred");
+  b.deliver(work);
+  b.act({ type: "close", id: work }, asCoordinator);
+  b.set(later, "accepted");
+  expect(b.view(later)).toMatchObject({ status: "delivered", unchecked: true });
+  expect(b.view(later).checked).toBeUndefined();
 });
 
 test("suggestions, dismissed items and agent tasks don't count (B62)", () => {
@@ -630,9 +556,11 @@ test("finishes names the last piece of each requirement, and nothing sooner (B62
     ["Stay in tune", "user"],
     ["One build", "technical"],
   ]);
-  // Done work finishes nothing more, and neither does work with no link.
-  expect(last(first)).toEqual([]);
+  // Work with no link finishes nothing, and neither does work already done, the last included.
   expect(last(b.act(issue("Label the box")))).toEqual([]);
+  b.move(second, { stage: "Done" });
+  expect([last(first), last(second)]).toEqual([[], []]);
+  b.move(second, { stage: "Doing" });
   // Nothing to finish while it is put aside, or once it is verified, until work is reopened.
   b.set(user, "deferred");
   expect(last(second)).toEqual([["One build", "technical"]]);
@@ -741,6 +669,7 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       write: "Only the owner writes, accepts, defers or drops a requirement. Propose it instead.",
       settle: "Only the owner settles what is proposed for a requirement.",
       unlink: "Only the owner removes a link between work and a requirement.",
+      verify: "Only the owner says whether a requirement is met.",
     };
     const refused: [object, string | undefined][] = [
       [{ type: "requirement", fields: { title: "Mine" } }, why.write],
@@ -751,10 +680,14 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
         { type: "requirement", id, state },
         why.write,
       ]),
-      [{ type: "settle", id, proposal, outcome: "accept" }, why.settle],
+      [{ type: "settle", id, proposal, outcome: "accept", read: proposal }, why.settle],
       [{ type: "settle", id, proposal, outcome: "keep" }, why.settle],
-      [{ type: "settle", id: mine, proposal: 3, outcome: "accept" }, why.settle],
+      [{ type: "settle", id: mine, proposal: 3, outcome: "accept", read: 3 }, why.settle],
       [{ type: "settle", id: mine, proposal: 3, outcome: "drop" }, why.settle],
+      ...[{ met: true }, { met: false, unmet: [1] }].map((said): [object, string] => [
+        { type: "verify", requests: [], requirements: [{ id, wording: 2, ...said }], note: "So" },
+        why.verify,
+      ]),
       [{ type: "cite", id: work, remove: [id] }, why.unlink],
       [{ type: "cite", id: work, add: [mine], remove: [id] }, why.unlink],
     ];
@@ -787,9 +720,8 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
       expect(await desktop({ type: "requirement", id, state: "dropped", ...extra })).toMatchObject({
         ok: false,
       });
-    // Nothing checks a requirement, for anyone. An edit carries neither a link nor an ID.
+    // Nothing sets a review level, for anyone. An edit carries neither a link nor an ID.
     for (const action of [
-      { type: "verify", requests: [], requirements: [{ id, wording: 2, unmet: [] }] },
       { type: "level", level: "delegated" },
       // Only the owner says that a change was only of wording.
       { type: "propose", of: mine, fields: { title: "Mine" }, why: "Typo", same: true },
@@ -916,8 +848,18 @@ test("links go only on the owner's issues and subtasks, to requirements still in
     expect(refusal(() => b.act({ type: "cite", id: work, ...cite }))).toMatchObject({
       reason: "invalid",
     });
-  for (const cite of [{}, { add: [] }, { add: [id, id] }, { add: [id], remove: [id] }])
-    expect(() => b.act({ type: "cite", id: work, ...cite })).toThrow();
+  // Ones it could take, so nothing but the shape of the write is wrong.
+  const [one, two] = [b.need("One more"), b.need("Another")];
+  const cites = (cite: object) =>
+    workCommand.safeParse({
+      projectId: b.state.p.id,
+      requestId: crypto.randomUUID(),
+      expectedRevision: b.state.p.revision,
+      action: { type: "cite", id: work, ...cite },
+    }).success;
+  expect(cites({ add: [one, two], remove: [id] })).toBe(true);
+  for (const cite of [{}, { add: [] }, { add: [one, one] }, { add: [one], remove: [one] }])
+    expect(cites(cite)).toBe(false);
 });
 
 test("links survive edits, closes and moves (B62)", () => {
@@ -979,6 +921,117 @@ test("an agent can't take linked work out of a requirement by putting it away (B
   b.act({ type: "dismiss", id: b.act(issue("Label the box")) }, asCoordinator);
 });
 
+test("an agent can't bring finished work into a requirement (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune");
+  const third: As = { client: "d/one", agent: "Third" };
+  const done = {
+    reason: "forbidden",
+    why: "This work is done and linked to a requirement, so only the owner can take it in.",
+  };
+  // A finding nobody has accepted, and a piece the owner put away: neither counts, so neither
+  // is the last piece while agents deliver and close it.
+  const finding = b.act(issue("Hiss", {}, { suggest: true, cites: [id] }), asBuilder);
+  const away = b.act(issue("Trim the oscillator", {}, { cites: [id] }));
+  b.act({ type: "dismiss", id: away });
+  for (const work of [finding, away]) {
+    b.deliver(work, third);
+    b.act({ type: "close", id: work }, asCoordinator);
+    expect(refusal(() => b.act({ type: "accept", id: work }, asCoordinator))).toEqual(done);
+    expect(b.view(id)).toMatchObject({ status: "accepted", work: [] });
+    expect(b.view(id).unchecked).toBeUndefined();
+  }
+  // The owner may, and Hub says that nobody has checked the whole.
+  b.act({ type: "accept", id: finding });
+  expect(b.view(id)).toMatchObject({ status: "delivered", work: [finding], unchecked: true });
+  // Without a link it finishes nothing.
+  const plain = b.act(issue("Label the box", {}, { suggest: true }), asBuilder);
+  b.deliver(plain, third);
+  b.act({ type: "close", id: plain }, asCoordinator);
+  b.act({ type: "accept", id: plain }, asCoordinator);
+});
+
+test("what an agent's write would finish is judged by its outcome too (B62)", () => {
+  const b = bench();
+  const [user, technical] = [b.need("Stay in tune"), b.need("One build", { for: "technical" })];
+  const names = (write: () => unknown) => {
+    const before = b.state.p;
+    write();
+    return finishedBy(before, b.state.p).map((v) => v.record.title);
+  };
+  const [first, second] = [
+    b.act(issue("Trim the oscillator", {}, { cites: [user, technical] })),
+    b.act(issue("Warm-up test", {}, { cites: [user] })),
+  ];
+  // From some work open to none, whichever write did it. The owner's own writes show the outcome.
+  expect(names(() => b.move(first, { stage: "Done" }))).toEqual([]);
+  expect(names(() => b.move(second, { stage: "Done" }))).toEqual(["Stay in tune"]);
+  expect(names(() => b.move(second, { title: "Warm-up run" }))).toEqual([]);
+  b.move(second, { stage: "Doing" });
+  expect(names(() => b.act({ type: "cite", id: second, remove: [user] }))).toEqual([
+    "Stay in tune",
+  ]);
+  // From no work that counts to work that is done.
+  b.act({ type: "cite", id: first, remove: [user] });
+  expect(names(() => b.cite(first, [user]))).toEqual(["Stay in tune"]);
+  // Work put away can finish it as well. Not one the owner has checked, or nobody has accepted.
+  b.cite(second, [user]);
+  b.move(second, { stage: "To do" });
+  expect(names(() => b.act({ type: "dismiss", id: second }))).toEqual(["Stay in tune"]);
+  b.verify([user]);
+  const bug = b.act(issue("Drifts when cold", {}, { cites: [user] }));
+  expect(names(() => b.move(bug, { stage: "Done" }))).toEqual([]);
+  const idea = b.propose({ title: "Quiet when idle" });
+  const early = b.act(issue("Sleep mode", {}, { cites: [idea] }));
+  expect(names(() => b.move(early, { stage: "Done" }))).toEqual([]);
+});
+
+test("an agent can't put a linked step of its own back in front of the last piece (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune");
+  const piece = b.act(issue("Trim the oscillator", {}, { cites: [id] }));
+  const epic = b.act({ type: "create", fields: { kind: "Epic", title: "Sound" } });
+  const under = b.act(issue("Oscillator"));
+  const step = (title: string) =>
+    b.act({ type: "create", fields: { kind: "Subtask", title, parent: epic } }, asBuilder);
+  const [linked, plain] = [step("Log readings"), step("Sweep up")];
+  // The owner links one, then makes both the agent's own tasks, which don't count.
+  b.cite(linked, [id]);
+  for (const one of [linked, plain]) b.move(one, { parent: under });
+  const last = () => finishes(b.state.p, piece).length;
+  expect([b.view(id).others, last()]).toEqual([[linked], 1]);
+  expect(refusal(() => b.move(linked, { parent: epic }, asCoordinator))).toEqual({
+    reason: "forbidden",
+    why: "This task is linked to a requirement, so only the owner can move it among their work.",
+  });
+  expect(last()).toBe(1);
+  // One with no link moves as before, and the owner moves either.
+  b.move(plain, { parent: epic }, asCoordinator);
+  b.move(linked, { parent: epic });
+  expect([b.view(id).work, last()]).toEqual([[piece, linked], 0]);
+});
+
+test("an entry of a check never contradicts itself (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune", { criteria: texts("Within 3 cents", "All day") });
+  const bare = b.need("Quiet when idle");
+  const holds = (act: "verify" | "fail", unmet?: number[], one = id) =>
+    requirementEvent.safeParse({
+      type: "requirement",
+      act,
+      requirement: b.record(one),
+      check: { requests: [], ...(unmet ? { unmet } : {}) },
+    }).success;
+  expect([holds("verify"), holds("fail", [2]), holds("fail", [1, 2])]).toEqual([true, true, true]);
+  // Met with something unmet, not met without saying what, and criteria it doesn't have.
+  for (const unmet of [[1], []]) expect(holds("verify", unmet)).toBe(false);
+  for (const unmet of [undefined, [], [3], [1, 3], [1, 1]])
+    expect(holds("fail", unmet)).toBe(false);
+  // One without criteria has nothing to name.
+  expect([holds("fail", undefined, bare), holds("verify", undefined, bare)]).toEqual([true, true]);
+  expect(holds("fail", [1], bare)).toBe(false);
+});
+
 test("accepting a change replaces the text, and keeping it leaves the text alone (B62)", () => {
   const b = bench();
   const epic = b.act({ type: "create", fields: { kind: "Epic", title: "Sound" } });
@@ -1005,10 +1058,11 @@ test("accepting a change replaces the text, and keeping it leaves the text alone
     { n: 2, text: "All day" },
     { n: 3, text: "At 30 °C" },
   ];
-  // Only what differs is held, so accepting it undoes nothing else.
+  // Only what differs is held, so accepting it undoes nothing else: not the criterion it leaves
+  // alone, and a new one has no number until it is accepted.
   expect(pending).toEqual({
     title: "Hold its pitch",
-    criteria,
+    criteria: [{ n: 1, text: "Within 2 cents" }, { text: "At 30 °C" }],
     capability: epic,
     why: "It came up",
     by: "Builder",
@@ -1020,12 +1074,13 @@ test("accepting a change replaces the text, and keeping it leaves the text alone
   // Again, and accepted. The owner has changed something else meanwhile, and keeps it.
   b.propose(change, id);
   b.change(id, { statement: "As the room warms up and cools", for: "technical" });
-  expect(withChange(b.record(id))).toMatchObject({ title: "Hold its pitch", for: "technical" });
+  const read = withChange(b.view(id));
+  expect(read).toMatchObject({ title: "Hold its pitch", criteria, for: "technical" });
   b.settle(id, "accept");
   expect(b.record(id)).toMatchObject({
     title: "Hold its pitch",
     statement: "As the room warms up and cools",
-    criteria: [...criteria.slice(0, 2), { n: 4, text: "At 30 °C" }],
+    criteria: read.criteria,
     capability: epic,
     for: "technical",
   });
@@ -1033,8 +1088,8 @@ test("accepting a change replaces the text, and keeping it leaves the text alone
   // Accepted with the owner's own words on top. A null takes something away.
   b.propose({ statement: null, title: "Pitch" }, id);
   expect(b.record(id).pending).toMatchObject({ statement: null });
-  b.settle(id, "accept", { fields: { title: "Hold the pitch", criteria: [{ n: 4 }] } });
-  expect(b.record(id)).toMatchObject({ title: "Hold the pitch", criteria: [{ n: 4 }] });
+  b.settle(id, "accept", { fields: { title: "Hold the pitch", criteria: [{ n: 3 }] } });
+  expect(b.record(id)).toMatchObject({ title: "Hold the pitch", criteria: [{ n: 3 }] });
   expect(b.record(id)).not.toHaveProperty("statement");
   // Dropping the requirement drops the change with it.
   b.propose({ title: "Pitch" }, id);
@@ -1043,6 +1098,122 @@ test("accepting a change replaces the text, and keeping it leaves the text alone
   expect(b.view(id).proposal?.by).toBe("Builder");
   b.set(id, "dropped");
   expect(b.view(id).proposal).toBeUndefined();
+});
+
+test("accepting a change undoes nothing the owner changed since (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune", { criteria: texts("Within 3 cents", "All day", "When cold") });
+  b.propose(
+    { criteria: [{ n: 1 }, { n: 2 }, { n: 3, text: "At 5 °C" }, { text: "At 30 °C" }] },
+    id,
+  );
+  const before = b.view(id);
+  // The owner rewrites one the agent left alone, takes one out and adds one of their own.
+  b.change(id, { criteria: [{ n: 1, text: "Within 1 cent" }, { n: 3 }, { text: "In the damp" }] });
+  const stale = { proposal: before.proposal?.revision, outcome: "accept" };
+  const moved = {
+    reason: "invalid",
+    why: "PS-R1 has changed since you read it. Read it again before you accept.",
+  };
+  const settle = (more: object) => b.act({ type: "settle", id, ...stale, ...more } as WorkInput);
+  expect(refusal(() => settle({ read: before.record.revision }))).toEqual(moved);
+  // Without it the command itself is no command, so no refusal with words comes of it.
+  expect(() => refusal(() => settle({}))).toThrow();
+  // Read again, it is what would change now: the owner's three, one of them as proposed, and one more.
+  const criteria = [
+    { n: 1, text: "Within 1 cent" },
+    { n: 3, text: "At 5 °C" },
+    { n: 4, text: "In the damp" },
+    { n: 5, text: "At 30 °C" },
+  ];
+  expect(withChange(b.view(id)).criteria).toEqual(criteria);
+  b.settle(id, "accept");
+  expect(b.record(id).criteria).toEqual(criteria);
+  // Also when the owner said it was only the wording, or changed where it belongs.
+  for (const [fields, more] of [
+    [{ title: "Hold its pitch" }, { same: true }],
+    [{ for: "technical" }, {}],
+  ] as const) {
+    b.propose({ title: "Pitch", for: "user" }, id);
+    const { record, proposal } = b.view(id);
+    b.change(id, fields, more);
+    expect(
+      refusal(() =>
+        b.act({
+          type: "settle",
+          id,
+          proposal: proposal?.revision ?? 0,
+          outcome: "accept",
+          read: record.revision,
+        }),
+      ),
+    ).toEqual(moved);
+    // Keeping the text undoes nothing, whenever it was read.
+    b.settle(id, "keep");
+  }
+  // One the agent takes out, and the owner has rewritten since: the owner sees it go before accepting.
+  b.propose({ criteria: [{ n: 1 }, { n: 4 }, { n: 5 }] }, id);
+  expect(b.record(id).pending).toMatchObject({ removes: [3] });
+  expect(b.record(id).pending).not.toHaveProperty("criteria");
+  // One the agent rewrites and the owner takes out stays out.
+  b.settle(id, "keep");
+  b.propose({ criteria: [{ n: 1 }, { n: 3, text: "At 0 °C" }, { n: 4 }, { n: 5 }] }, id);
+  b.change(id, { criteria: [{ n: 1 }, { n: 4 }, { n: 5 }] });
+  b.settle(id, "accept");
+  expect(b.record(id).criteria.map((c) => c.n)).toEqual([1, 4, 5]);
+  // One sent again as it reads is left alone too, so the owner's next text for it stands.
+  b.propose({ criteria: [{ n: 1, text: "Within 1 cent" }, { n: 4 }] }, id);
+  expect(b.record(id).pending?.criteria).toBeUndefined();
+  b.change(id, { criteria: [{ n: 1, text: "Within 2 cents" }, { n: 4 }, { n: 5 }] });
+  // Accepted, what the agent took out is gone.
+  b.settle(id, "accept");
+  expect(b.record(id).criteria).toEqual([
+    { n: 1, text: "Within 2 cents" },
+    { n: 4, text: "In the damp" },
+  ]);
+});
+
+test("an accepted change that would be too long is refused in words (B62)", () => {
+  const b = bench();
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ text: `One ${i}` }));
+  const id = b.need("Stay in tune", { criteria: many(15) });
+  const numbers = () => b.record(id).criteria.map(({ n }) => ({ n }));
+  b.propose({ criteria: [...numbers(), ...many(5)] }, id);
+  b.change(id, { criteria: [...numbers(), ...many(3)] });
+  expect(refusal(() => b.settle(id, "accept"))).toEqual({
+    reason: "limited",
+    why: "A requirement has at most 20 criteria, and this would make 23.",
+  });
+  b.settle(id, "accept", { fields: { criteria: numbers() } });
+  expect(b.record(id).criteria).toHaveLength(18);
+});
+
+test("a check never outlives a criterion that is new, whatever the owner says of it (B62)", () => {
+  const b = bench();
+  const id = b.need("Stay in tune", { criteria: texts("Within 3 cents") });
+  b.act(issue("Trim the oscillator", { stage: "Done" }, { cites: [id] }));
+  const last = () => {
+    const { work } = b.state.p.history.at(-1) ?? {};
+    return work?.type === "requirement" ? work : undefined;
+  };
+  // Written by the owner, and proposed by an agent.
+  b.check(id);
+  b.change(id, { criteria: [{ n: 1 }, { text: "All day" }] }, { same: true });
+  expect(b.status(id)).toBe("delivered");
+  expect(last()).not.toHaveProperty("same");
+  b.check(id);
+  b.propose({ criteria: [{ n: 1 }, { n: 2 }, { text: "At 30 °C" }] }, id);
+  b.settle(id, "accept", { same: true });
+  expect(b.status(id)).toBe("delivered");
+  // Fewer criteria, or the same in other words, is wording if the owner says so.
+  b.check(id);
+  b.change(id, { criteria: [{ n: 1, text: "Within three cents" }] }, { same: true });
+  expect(last()).toMatchObject({ same: true });
+  expect(b.status(id)).toBe("verified");
+  // Said of a change that isn't in the text, it says nothing.
+  b.change(id, { for: "technical" }, { same: true });
+  expect(last()).not.toHaveProperty("same");
+  expect(b.status(id)).toBe("verified");
 });
 
 test("the owner accepts a proposed requirement, edited or not, or drops it (B62)", () => {
@@ -1069,6 +1240,10 @@ test("the owner accepts a proposed requirement, edited or not, or drops it (B62)
     criteria: [{ n: 1, text: "No hiss" }],
   });
   expect(refusal(() => b.settle(dropped, "keep"))).toMatchObject({ reason: "invalid" });
+  // Turning one down takes no changes along.
+  for (const more of [{ fields: { title: "Mine" } }, { same: true }])
+    for (const outcome of ["drop", "keep"] as const)
+      expect(() => b.settle(dropped, outcome, more)).toThrow();
   // It is a proposal until it is settled: nothing else changes it.
   const first = "PS-R3 is still a proposal. Accept it, with your changes, or drop it.";
   expect(refusal(() => b.change(dropped, { title: "Mine" }))).toEqual({
@@ -1095,10 +1270,11 @@ test("an answer given on one proposal never settles another (B62)", () => {
   b.act({ type: "settle", id, proposal: read, outcome: "keep" });
   b.propose({ title: "Any pitch will do" }, id);
   // Sent again at the newest revision, as the window sends a stale answer.
-  expect(refusal(() => b.act({ type: "settle", id, proposal: read, outcome: "accept" }))).toEqual({
-    reason: "invalid",
-    why: "This proposal isn't the one you answered. Read it again.",
-  });
+  for (const outcome of ["accept", "keep"] as const)
+    expect(refusal(() => b.settle(id, outcome, { proposal: read }))).toEqual({
+      reason: "invalid",
+      why: "This proposal isn't the one you answered. Read it again.",
+    });
   expect(b.record(id).title).toBe("Stay in tune");
 });
 
@@ -1169,15 +1345,30 @@ test("criterion numbers are never used twice (B62)", () => {
     { n: 4, text: "Four" },
     { n: 3, text: "Third" },
   ]);
-  // One a proposal used and the owner turned down stays used, and one taken out can't come back.
-  b.propose({ criteria: [{ n: 1 }, { text: "Five" }] }, id);
+  // One taken out can't come back. A proposed one has no number until it is accepted.
+  b.propose({ criteria: [{ n: 1 }, { text: "Maybe" }] }, id);
   b.settle(id, "keep");
-  b.change(id, { criteria: [{ n: 1 }, { text: "Six" }] });
-  expect(numbers()).toEqual([1, 6]);
-  for (const n of [2, 5, 7])
+  b.change(id, { criteria: [{ n: 1 }, { text: "Five" }] });
+  expect(numbers()).toEqual([1, 5]);
+  b.propose({ criteria: [{ n: 1 }, { n: 5 }, { text: "Six" }] }, id);
+  b.settle(id, "accept", { fields: { criteria: [{ n: 1 }, { n: 6 }, { text: "Seven" }] } });
+  expect(numbers()).toEqual([1, 6, 7]);
+  for (const n of [2, 5, 8])
     expect(refusal(() => b.change(id, { criteria: [{ n, text: "Back" }] }))).toMatchObject({
       reason: "invalid",
     });
+  // Nor does the last one's number, once it went in a write of its own.
+  const other = b.need("Quiet when idle", { criteria: texts("No hiss", "No hum") });
+  b.change(other, { criteria: [{ n: 1 }] });
+  b.change(other, { criteria: [{ n: 1 }, { text: "No click" }] });
+  expect(b.record(other).criteria.map((c) => c.n)).toEqual([1, 3]);
+  // Nothing to write, which would only be noise in the history.
+  for (const more of [{}, { title: "Stay in tune", criteria: [{ n: 1 }, { n: 6 }, { n: 7 }] }])
+    expect(refusal(() => b.change(id, more))).toEqual({
+      reason: "invalid",
+      why: "That changes nothing about PS-R1.",
+    });
+  expect(() => b.act({ type: "requirement", id })).toThrow();
   // The same number twice, and a criterion that says nothing.
   for (const criteria of [[{ n: 1 }, { n: 1 }], [{}], texts("")])
     expect(() => b.change(id, { criteria })).toThrow();
@@ -1259,6 +1450,17 @@ test("a requirement belongs to a top-level epic and comes from what is here (B62
     expect(refusal(() => b.need("Mine", { capability }))).toEqual(wrong);
     expect(refusal(() => b.propose({ title: "Mine", capability }))).toEqual(wrong);
   }
+  // One proposed is looked at again when it is accepted: the epic may be gone by then.
+  const gone = b.act({ type: "create", fields: { kind: "Epic", title: "Case" } });
+  const text = { title: "Survives a drop", capability: gone };
+  const [fresh, change] = [b.propose(text), b.need("Feels solid")];
+  b.propose({ capability: gone }, change);
+  b.act({ type: "dismiss", id: gone }, asCoordinator);
+  for (const one of [fresh, change]) {
+    expect(refusal(() => b.settle(one, "accept"))).toEqual(wrong);
+    b.settle(one, "accept", { fields: { capability: null } });
+    expect(b.record(one)).toMatchObject({ capability: null, state: "accepted" });
+  }
   const id = b.need("Stay in tune", { capability: epic });
   // An epic moved since stays where the requirement put it, and stops no later change.
   b.move(epic, { parent: b.act({ type: "create", fields: { kind: "Epic", title: "All" } }) });
@@ -1303,6 +1505,15 @@ test("a project, an agent, a requirement and an item each have their limits (B62
     reason: "limited",
     why: all,
   });
+  // An agent takes at most half of an item's links, so the owner always has some left.
+  const full = b.act(issue("Label the box"));
+  const some = Array.from({ length: 9 }, (_, i) => b.need(`Some ${i}`));
+  const half = { reason: "limited", why: "An agent can bring an item to at most 8 requirements." };
+  expect(refusal(() => b.cite(full, some, asCoordinator))).toEqual(half);
+  expect(refusal(() => b.act(issue("More", {}, { cites: some }), asCoordinator))).toEqual(half);
+  b.cite(full, some.slice(0, 8), asCoordinator);
+  expect(refusal(() => b.cite(full, some.slice(8), asBuilder))).toEqual(half);
+  b.cite(full, some.slice(8));
   // The owner is never held up by them, and each answer makes room.
   b.need("Quiet when idle");
   b.settle(id, "keep");
@@ -1343,11 +1554,15 @@ test("a project holds 500 requirements, not counting dropped ones (B62)", () => 
     reason: "limited",
     why: "This project already holds 500 requirements. Drop some first.",
   };
-  expect(refusal(() => b.need("One more"))).toEqual(full);
-  expect(refusal(() => b.propose({ title: "One more" }))).toEqual(full);
+  // Agents' proposals count apart, and take their place only when the owner accepts one.
   b.set(ids[0] as string, "dropped");
+  const idea = b.propose({ title: "An idea" });
   b.need("One more");
+  expect(refusal(() => b.need("And another"))).toEqual(full);
+  expect(refusal(() => b.settle(idea, "accept"))).toEqual(full);
   expect(refusal(() => b.set(ids[0] as string, "accepted"))).toEqual(full);
+  b.set(ids[2] as string, "dropped");
+  b.settle(idea, "accept");
   // Changing what is there is still possible.
   b.change(ids[1] as string, { title: "Second" });
 });
@@ -1367,11 +1582,30 @@ test("requirement text is plain, bounded and hides nothing (B62)", () => {
     refused(() => b.propose({ criteria: texts(bad) }, id));
     refused(() => b.act({ type: "propose", fields: { title: "Fine" }, why: bad }, asBuilder));
   }
+  // Text that draws nothing would leave a gap where a requirement should be. A title is one line.
+  for (const blank of ["\u3164", "\u2800\u2800", "\u034f", "\u115f"]) {
+    refused(() => b.need(blank));
+    refused(() => b.need("Fine", { statement: blank }));
+    refused(() => b.need("Fine", { criteria: texts(blank) }));
+    refused(() => b.propose({ title: blank }));
+    refused(() => b.act({ type: "propose", fields: { title: "Fine" }, why: blank }, asBuilder));
+  }
+  for (const split of ["a\u2028b", "a\u2029b"]) {
+    refused(() => b.need(split));
+    refused(() => b.propose({ title: split }));
+  }
   // The stored record keeps the same rule, whoever wrote it.
   const stored = (more: object) => requirement.safeParse({ ...b.record(id), ...more }).success;
   expect(stored({ criteria: [{ n: 1, text: "Fine" }] })).toBe(true);
   expect(stored({ criteria: [{ n: 1, text: "a\u202eb" }] })).toBe(false);
   expect(stored({ statement: "a\u202eb" })).toBe(false);
+  for (const more of [
+    { criteria: [{ n: 1, text: "\u3164" }] },
+    { statement: "\u3164" },
+    { title: "\u3164" },
+    { title: "a\u2028b" },
+  ])
+    expect(stored(more)).toBe(false);
   expect(stored({ criteria: [1, 1].map((n) => ({ n, text: "Twice" })) })).toBe(false);
   refused(() => b.need("Two\nlines"));
   refused(() => b.need(" "));
@@ -1421,14 +1655,13 @@ test("a lost reply and a retry write once, and nobody takes up another's write (
     expect(requirements(c.get()).size).toBe(1);
     // The owner's command under the owner's request ID is not an agent's to send.
     const before = c.get();
-    for (const as of [asBuilder, { client: "desktop-owner/one", agent: "Builder" }])
-      expect(
-        refusal(() =>
-          c.send({ ...action, state: undefined }, { ...as, client: "g/one" }, requestId),
-        ),
-      ).toEqual({
-        conflict: "replayed",
-      });
+    expect(refusal(() => c.send(action, asBuilder, requestId))).toEqual({ conflict: "replayed" });
+    // A grant is a random ID, so none reads like the owner's client. One that did would get the
+    // first answer back, as any retry does, and still couldn't write.
+    const like: As = { client: "desktop-owner/one", agent: "Builder" };
+    expect(c.send(action, like, requestId)).toEqual(first);
+    expect(refusal(() => c.send(action, like))).toMatchObject({ reason: "forbidden" });
+    expect(c.get()).toEqual(before);
     // An agent's refused write leaves nothing a retry could find.
     const refused = crypto.randomUUID();
     const drop: WorkInput = { type: "requirement", id: requestId, state: "dropped" };
@@ -1447,6 +1680,7 @@ test("a lost reply and a retry write once, and nobody takes up another's write (
       id: proposal,
       proposal: made.revision,
       outcome: "accept",
+      read: made.revision,
     };
     const settled = crypto.randomUUID();
     const done = c.send(settle, owner, settled);

@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Requirement, RequirementEvent } from "../contracts/requirements";
 import type { Item } from "../contracts/work";
 import { prefixesOf } from "./keys";
-import { agentTasks, perProject } from "./tiers";
+import { agentTasks, agentTasksIn, perProject } from "./tiers";
 
 /**
  * Requirements (ADR 0044, B62), read from the work history: the records, the
@@ -28,7 +28,7 @@ export type RequirementView = {
   number: number;
   /** The revision its text dates from, leaving out changes the owner called wording only. */
   wording: number;
-  /** The highest criterion number it ever had, a turned-down proposal's included. */
+  /** The highest criterion number it ever had. */
   highest: number;
   status: RequirementStatus;
   /** Linked work that counts, by item ID, oldest first. */
@@ -39,8 +39,15 @@ export type RequirementView = {
   byAgent: string[];
   /** The owner's latest check of this text, if it passed. */
   checked?: { revision: number; at: string };
+  /** The same if it didn't, with the numbers of the criteria not met. */
+  failed?: { revision: number; at: string; unmet: number[] };
   /** Work that has left Done since that check while linked, which is why the check no longer counts. */
   reopened: string[];
+  /**
+   * All the work of a user requirement is Done and the owner has never checked this
+   * text, whatever its state: finished before it was accepted, or piece by piece.
+   */
+  unchecked?: true;
   proposal?: RequirementProposal;
 };
 
@@ -54,20 +61,38 @@ export function counts(item: Item, agent: ReadonlySet<string>) {
 }
 /** A requirement's text, to tell a change of it from any other. The order of its criteria is none of it. */
 const textOf = ({ title, statement, criteria }: Requirement) =>
-  JSON.stringify([title, statement ?? null, criteriaOf(criteria)]);
-const criteriaOf = (criteria: Requirement["criteria"]) =>
-  [...criteria].sort((a, b) => a.n - b.n).map(({ n, text }) => [n, text]);
+  JSON.stringify([
+    title,
+    statement ?? null,
+    [...criteria].sort((a, b) => a.n - b.n).map(({ n, text }) => [n, text]),
+  ]);
 export const sameText = (a: Requirement, b: Requirement) => textOf(a) === textOf(b);
-export const sameCriteria = (a: Requirement["criteria"], b: Requirement["criteria"]) =>
-  JSON.stringify(criteriaOf(a)) === JSON.stringify(criteriaOf(b));
 
-/** The requirement as it would read with the change an agent proposes to it. */
-export function withChange({ pending, ...record }: Requirement): Requirement {
+/**
+ * The requirement as it would read with the change an agent proposes to it: what
+ * the owner compares with the text as it is, and what an accept writes. A
+ * criterion the owner has taken out since stays out, and one the owner has added
+ * stays in.
+ */
+export function withChange(view: Pick<RequirementView, "record" | "highest">): Requirement {
+  const { pending, ...record } = view.record;
   if (!pending) return record;
-  const { why: _why, by: _by, revision: _revision, statement, ...changed } = pending;
-  const { statement: current, ...rest } = { ...record, ...changed };
+  const { why: _why, by: _by, revision: _revision, statement, ...rest } = pending;
+  const { criteria = [], removes = [], ...changed } = rest;
+  const texts = new Map(criteria.map((c) => [c.n, c.text]));
+  let last = view.highest;
+  const { statement: current, ...next } = {
+    ...record,
+    ...changed,
+    criteria: [
+      ...record.criteria
+        .filter((c) => !removes.includes(c.n))
+        .map(({ n, text }) => ({ n, text: texts.get(n) ?? text })),
+      ...criteria.filter((c) => c.n === undefined).map(({ text }) => ({ n: ++last, text })),
+    ],
+  };
   const text = statement === undefined ? current : statement;
-  return text ? { ...rest, statement: text } : rest;
+  return text ? { ...next, statement: text } : next;
 }
 
 type All = {
@@ -84,7 +109,8 @@ type Link = {
   left?: number;
 };
 
-const all = perProject((p): All => {
+/** Works all of it out. `agent` are the project's agent tasks, which don't count. */
+function read(p: Project, agent: () => ReadonlySet<string>): All {
   if (!p.history.some((e) => e.work?.type === "requirement")) return none;
   const views = new Map<string, RequirementView>();
   const items = new Map<string, Item>();
@@ -96,13 +122,16 @@ const all = perProject((p): All => {
       const { requirement: record, act, note, same, check } = w;
       const before = views.get(record.id);
       const moved = !before || (!sameText(before.record, record) && !same);
-      const highest = [...record.criteria, ...(record.pending?.criteria ?? [])].reduce(
-        (max, c) => Math.max(max, c.n),
-        before?.highest ?? 0,
-      );
-      // Only the owner's own check says anything, and a failed one ends an earlier pass.
-      const passed = act === "verify" ? { revision, at } : undefined;
-      const checked = check && actor === "Owner" ? passed : moved ? undefined : before.checked;
+      const highest = record.criteria.reduce((max, c) => Math.max(max, c.n), before?.highest ?? 0);
+      // Only the owner's own check says anything, and the latest one ends any before it.
+      const { checked, failed }: Pick<RequirementView, "checked" | "failed"> =
+        check && actor === "Owner"
+          ? act === "verify"
+            ? { checked: { revision, at } }
+            : { failed: { revision, at, unmet: check.unmet ?? [] } }
+          : moved
+            ? {}
+            : before;
       const waits = record.state === "proposed" || record.pending;
       const proposal =
         act === "propose" && waits
@@ -120,6 +149,7 @@ const all = perProject((p): All => {
         others: [],
         byAgent: [],
         ...(checked ? { checked } : {}),
+        ...(failed ? { failed } : {}),
         reopened: [],
         ...(proposal ? { proposal } : {}),
       });
@@ -142,14 +172,14 @@ const all = perProject((p): All => {
       links.set(item.id, new Map(now));
     }
   }
-  const agent = agentTasks(p);
+  const tasks = agent();
   const done = new Set<string>();
   for (const item of items.values()) {
     if (item.stage === "Done") done.add(item.id);
     for (const id of item.cites ?? []) {
       const view = views.get(id);
       if (!view) continue;
-      (counts(item, agent) ? view.work : view.others).push(item.id);
+      (counts(item, tasks) ? view.work : view.others).push(item.id);
       const { byAgent, left = 0 } = links.get(item.id)?.get(id) ?? {};
       if (byAgent) view.byAgent.push(item.id);
       // Also when it no longer counts, or putting it away would undo its reopening.
@@ -157,10 +187,17 @@ const all = perProject((p): All => {
         view.reopened.push(item.id);
     }
   }
-  for (const view of views.values())
+  for (const view of views.values()) {
     if (view.record.state === "accepted") view.status = progress(view, items);
+    if (view.record.for === "user" && !view.checked && !view.failed && allDone(view, done))
+      view.unchecked = true;
+  }
   return { views, done };
-});
+}
+const all = perProject((p) => read(p, () => agentTasks(p)));
+/** Whether a requirement has work and all of it is Done. */
+const allDone = ({ work }: RequirementView, done: ReadonlySet<string>) =>
+  work.length > 0 && work.every((id) => done.has(id));
 
 /** How far an accepted requirement has come. The first that fits. */
 function progress(view: RequirementView, items: Map<string, Item>): RequirementStatus {
@@ -190,6 +227,34 @@ export function finishes(p: Project, item: string): RequirementView[] {
       view.work.includes(item) &&
       view.work.every((id) => id === item || done.has(id) || view.byAgent.includes(id)),
   );
+}
+
+/**
+ * The user requirements among those. No agent takes such a piece to Done: not by
+ * closing it, and not by a bug that closes on its own review.
+ */
+export const lastPieceOf = (p: Project, item: string) =>
+  finishes(p, item).filter((view) => view.record.for === "user");
+/**
+ * The user requirements a write leaves with all their work Done that weren't so
+ * before it, and that the owner hasn't checked: what no agent's write may do,
+ * whichever write it is and however it got there. `after` may never be saved, so
+ * nothing about it is kept.
+ */
+export function finishedBy(before: Project, after: Project): RequirementView[] {
+  const was = all(before);
+  if (!was.views.size) return [];
+  const { views, done } = read(after, () => agentTasksIn(after));
+  return [...views.values()].filter((view) => {
+    const old = was.views.get(view.record.id);
+    return (
+      view.record.for === "user" &&
+      view.record.state === "accepted" &&
+      view.status !== "verified" &&
+      allDone(view, done) &&
+      !(old && allDone(old, was.done))
+    );
+  });
 }
 
 /** Hub's key for a requirement: PS-R3, or the start of its ID in a project without a prefix. */

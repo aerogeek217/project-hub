@@ -19,7 +19,9 @@ import {
   ownId,
   proposeAction,
   requirementAction,
+  requirementAnswer,
   requirementEvent,
+  requirementLimits,
   settleAction,
 } from "./requirements";
 
@@ -162,6 +164,16 @@ const attachment = z.strictObject({
     .max(32768)
     .refine((s) => !s.includes("\0") && new TextEncoder().encode(s).length <= 32768),
 });
+/** New work a Pass adds beside what it accepts. `cites` links it to requirements (B62). */
+const followUps = z
+  .strictObject({ id, title, cites: cited.optional() })
+  .array()
+  .max(requestLimits.followUps);
+/** Bugs earlier checks filed that a Pass closes. */
+const closes = id.array().max(requestLimits.closes);
+/** The bug a Fail files. */
+const bug = z.strictObject({ id, title, note: prose(textLimits.note).optional() });
+const unique = (ids: string[]) => new Set(ids).size === ids.length;
 const action = z.discriminatedUnion("type", [
   /**
    * `ownerCheck` files it with the owner's mark, in one write. Only the owner
@@ -222,7 +234,7 @@ const action = z.discriminatedUnion("type", [
       id,
       note: text,
       request: id.optional(),
-      bug: z.strictObject({ id, title, note: prose(textLimits.note).optional() }).optional(),
+      bug: bug.optional(),
     })
     .refine((a) => !a.request || a.note.length <= textLimits.note)
     .refine((a) => !a.bug || !!a.request),
@@ -238,11 +250,36 @@ const action = z.discriminatedUnion("type", [
       id,
       note: text.optional(),
       request: id.optional(),
-      followUps: z.strictObject({ id, title }).array().max(requestLimits.followUps).optional(),
-      closes: id.array().max(requestLimits.closes).optional(),
+      followUps: followUps.optional(),
+      closes: closes.optional(),
     })
     .refine((a) => !a.request || (a.note?.length ?? 0) <= textLimits.note)
     .refine((a) => !!a.request || (!a.followUps?.length && !a.closes?.length)),
+  /**
+   * The owner checks whole requirements in one write (B62). `requests` are the
+   * open Verifies on their work that it settles, none when all the work is Done.
+   * Each requirement is met or not. When one isn't, the pieces in `back` go back
+   * with the note, the others are accepted, and `bug` is filed under the first
+   * sent back, or as an issue of its own when none is.
+   */
+  z
+    .strictObject({
+      type: z.literal("verify"),
+      requests: id.array().max(requirementLimits.pieces).refine(unique),
+      requirements: requirementAnswer
+        .array()
+        .min(1)
+        .max(requirementLimits.together)
+        .refine((all) => unique(all.map((r) => r.id))),
+      note: prose(textLimits.note).optional(),
+      followUps: followUps.optional(),
+      closes: closes.optional(),
+      back: id.array().max(requirementLimits.pieces).refine(unique).optional(),
+      bug: bug.optional(),
+    })
+    .refine((a) => a.back?.every((r) => a.requests.includes(r)) ?? true)
+    .refine((a) => (a.requirements.every((r) => r.met) ? !a.back?.length && !a.bug : !!a.note))
+    .describe("Only the owner checks a requirement."),
   z.strictObject({ type: z.literal("comment"), id, note: text }),
   z.strictObject({ type: z.literal("hold"), id, reason: hold }),
   z.strictObject({ type: z.literal("unhold"), id, note: text.optional() }),

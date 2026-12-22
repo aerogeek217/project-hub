@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
-import { type Concern, requestLimits } from "../contracts/requests";
+import { type Concern, type CriterionReport, requestLimits } from "../contracts/requests";
+import { requirementLimits } from "../contracts/requirements";
 import type { Item, WorkEvent } from "../contracts/work";
 import { inAgentReview, reviewersOf } from "./focus";
 import { clip } from "./index";
@@ -16,7 +17,7 @@ import {
   requests,
   uncheckedWords,
 } from "./requests";
-import { requirementWords } from "./requirements";
+import { type RequirementView, requirements, requirementWords } from "./requirements";
 import { agentTasks } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
@@ -61,6 +62,8 @@ export type CheckText = {
   checks?: string;
   remaining?: string;
   candidate?: string;
+  /** What the agent says of the criteria of requirements, each once: its own report (B62). */
+  criteria?: CriterionReport[];
   /** What the latest review, or a task under the work, reported. */
   concerns: Concern[];
   /** The review that passed the work on, by an agent or by you, with its note. */
@@ -158,6 +161,70 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
     stays,
     more: Math.max(0, open.length - requestLimits.closes),
   };
+}
+
+/** What the owner checks at once: the open checks on some work, and the requirements they answer. */
+export type Check = {
+  /** The Verifies, oldest first. Each keeps its own text, pictures and sender. */
+  requests: Request[];
+  /** Requirements this check can answer whole, at most four. None when it is about one piece only. */
+  requirements: RequirementView[];
+};
+/**
+ * The owner's open checks, gathered by requirement (B62): every open Verify once,
+ * oldest first. A requirement is ready when the owner could say now that it is met:
+ * each piece of work that counts is Done, has its Verify open and no hold, or is a
+ * bug the same answer closes, and at least one Verify is open. The pieces of a ready
+ * one are one check, joined with those of any other it shares a piece with. One that
+ * would make a check too large for a single answer is left out, so its other pieces
+ * show on their own, and so does every piece of one that isn't ready: an agent's
+ * late link can hold the whole back, but never a piece's own check.
+ */
+export function checksOf(p: Project): Check[] {
+  const { items } = workspace(p);
+  const open = [...requests(p).values()].filter((r) => r.kind === "verify" && !r.resolution);
+  const byItem = new Map(open.map((r) => [r.on, r]));
+  const singly = (r: Request): Group => ({
+    requests: new Set([r]),
+    requirements: [],
+    bugs: new Set(),
+  });
+  type Group = { requests: Set<Request>; requirements: RequirementView[]; bugs: Set<string> };
+  const groups = new Map<Request, Group>();
+  const ready = [...requirements(p).values()].flatMap((view): Group[] => {
+    if (view.record.state !== "accepted" || view.status === "verified") return [];
+    const pieces = view.work.flatMap((id) => byItem.get(id) ?? []);
+    if (!pieces.length || pieces.some((r) => items.get(r.on)?.hold)) return [];
+    const left = view.work.filter((id) => items.get(id)?.stage !== "Done" && !byItem.has(id));
+    const closable = left.length
+      ? new Set(pieces.flatMap((r) => foundBugs(p, r).open.map((bug) => bug.id)))
+      : undefined;
+    if (left.some((id) => !closable?.has(id))) return [];
+    return [{ requests: new Set(pieces), requirements: [view], bugs: new Set(left) }];
+  });
+  // Those the owner linked come first, so an agent's links can't crowd one out.
+  const linked = ({ requests: pieces, requirements: [view] }: Group) =>
+    [...pieces].some((r) => view?.byAgent.includes(r.on)) ? 1 : 0;
+  for (const one of ready.sort((a, b) => linked(a) - linked(b))) {
+    const parts = new Set([one, ...[...one.requests].flatMap((r) => groups.get(r) ?? [])]);
+    const whole: Group = {
+      requests: new Set([...parts].flatMap((part) => [...part.requests])),
+      requirements: [...parts].flatMap((part) => part.requirements),
+      bugs: new Set([...parts].flatMap((part) => [...part.bugs])),
+    };
+    if (
+      whole.requests.size > requirementLimits.pieces ||
+      whole.requirements.length > requirementLimits.together ||
+      whole.bugs.size > requestLimits.closes
+    )
+      continue;
+    for (const r of whole.requests) groups.set(r, whole);
+  }
+  const inOrder = [...requirements(p).values()];
+  return [...new Set(open.map((r) => groups.get(r) ?? singly(r)))].map((group) => ({
+    requests: open.filter((r) => group.requests.has(r)),
+    requirements: inOrder.filter((view) => group.requirements.includes(view)),
+  }));
 }
 
 /**

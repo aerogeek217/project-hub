@@ -1,5 +1,12 @@
 import { type Project, project } from "../contracts";
-import { agentNamed, hiddenText, inert, type Raise, type Resolution } from "../contracts/requests";
+import {
+  agentNamed,
+  type CriterionReport,
+  hiddenText,
+  inert,
+  type Raise,
+  type Resolution,
+} from "../contracts/requests";
 import {
   type Requirement,
   type RequirementFields,
@@ -25,8 +32,10 @@ import {
   grantOf,
   heldWords,
   isCheck,
+  listed,
   mayReview,
   openOn,
+  type Request,
   reportedOn,
   requests,
   reviewsOpenWords,
@@ -35,11 +44,12 @@ import {
 } from "./requests";
 import {
   counts,
+  finishedBy,
+  lastPieceOf,
   ownIdHolder,
   type RequirementView,
   requirementKey,
   requirements,
-  sameCriteria,
   sameText,
   withChange,
 } from "./requirements";
@@ -402,6 +412,10 @@ const why = {
   linkTask: "Link the owner's work above an agent's task to a requirement, not the task.",
   noRequirement: "One of these is not a requirement in this project.",
   dismissLinked: "This work is linked to a requirement, so only the owner can dismiss it.",
+  acceptDone: "This work is done and linked to a requirement, so only the owner can take it in.",
+  linkedTask:
+    "This task is linked to a requirement, so only the owner can move it among their work.",
+  requirementCheck: "Only the owner says whether a requirement is met.",
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
@@ -428,6 +442,7 @@ function linked(
   records: ReadonlyMap<string, RequirementView>,
   keeps: string[],
   add: string[],
+  owner: boolean,
 ) {
   for (const id of add) {
     const view = records.get(id);
@@ -436,13 +451,40 @@ function linked(
     if (state === "deferred" || state === "dropped")
       throw refused("invalid", `${requirementKey(p, view)} is ${state}, so it takes no new links.`);
   }
-  if (keeps.length + add.length > requirementLimits.cites)
+  // An agent leaves room for the owner's.
+  const { cites, citesByAgents } = requirementLimits;
+  if (keeps.length + add.length > (owner ? cites : citesByAgents))
     throw refused(
       "limited",
-      `An item can be linked to at most ${requirementLimits.cites} requirements.`,
+      owner
+        ? `An item can be linked to at most ${cites} requirements.`
+        : `An agent can bring an item to at most ${citesByAgents} requirements.`,
     );
   return [...keeps, ...add];
 }
+/**
+ * The links of work after a review that reports on criteria: evidence for a
+ * requirement links the work to it. Each report is on a criterion the
+ * requirement has now, or the owner would read it beside another.
+ */
+function linksReported(
+  p: Project,
+  records: ReadonlyMap<string, RequirementView>,
+  had: string[],
+  reports: readonly CriterionReport[],
+) {
+  for (const { requirement, criterion } of reports) {
+    const view = records.get(requirement);
+    if (!view) throw refused("invalid", why.noRequirement);
+    if (!view.record.criteria.some((c) => c.n === criterion))
+      throw refused("invalid", `${requirementKey(p, view)} has no criterion ${criterion}.`);
+  }
+  const add = [...new Set(reports.map((r) => r.requirement))].filter((id) => !had.includes(id));
+  return add.length ? linked(p, records, had, add, false) : had;
+}
+/** All the owner says of a requirement, but for its state, to tell a change from none. */
+const factsOf = ({ title, statement, criteria, for: who, capability, ref }: Requirement) =>
+  JSON.stringify([title, statement, criteria.map((c) => [c.n, c.text]), who, capability, ref]);
 type RequirementCommand = Extract<
   WorkCommand["action"],
   { type: "requirement" | "propose" | "settle" }
@@ -472,7 +514,10 @@ function requirementWrite(
   /** A requirement with a change to it, by the owner or proposed. What is left out stays. */
   const changed = (base: Requirement | undefined, f: RequirementFields): Requirement => {
     const { capability = base?.capability ?? null, ref: own } = f;
-    if (capability && capability !== base?.capability) {
+    // One it has stands, also once that epic has moved. One an agent proposed is looked at
+    // again when the owner accepts it.
+    const has = view && view.record.state !== "proposed" ? view.record.capability : null;
+    if (capability && capability !== has) {
       const epic = items.get(capability);
       const planned = epic?.suggestion === undefined || epic.suggestion === "accepted";
       if (epic?.kind !== "Epic" || epic.parent || !planned) throw invalid(why.capability);
@@ -480,8 +525,8 @@ function requirementWrite(
     const holder = own ? ownIdHolder(records, own) : undefined;
     if (holder && holder !== view)
       throw invalid(`${own} is already the ID of another requirement here.`);
-    let last = view?.highest ?? 0;
-    const criteria = f.criteria?.map(({ n, text }) => {
+    let last = Math.max(view?.highest ?? 0, ...(base?.criteria ?? []).map((c) => c.n));
+    const rewritten = f.criteria?.map(({ n, text }) => {
       // A new one takes the next number. Numbers are never used twice.
       if (n === undefined) return { n: ++last, text: text ?? "" };
       const kept = base?.criteria.find((c) => c.n === n);
@@ -491,6 +536,12 @@ function requirementWrite(
         );
       return { n, text: text ?? kept.text };
     });
+    const criteria = rewritten ?? base?.criteria ?? [];
+    if (criteria.length > requirementLimits.criteria)
+      throw refused(
+        "limited",
+        `A requirement has at most ${requirementLimits.criteria} criteria, and this would make ${criteria.length}.`,
+      );
     const statement = f.statement === undefined ? base?.statement : f.statement;
     const ref = own === undefined ? base?.ref : own;
     return {
@@ -499,7 +550,7 @@ function requirementWrite(
       ...(ref ? { ref } : {}),
       title: f.title ?? base?.title ?? "",
       ...(statement ? { statement } : {}),
-      criteria: criteria ?? base?.criteria ?? [],
+      criteria,
       for: f.for ?? base?.for ?? "user",
       capability,
       state: base?.state ?? "accepted",
@@ -516,13 +567,21 @@ function requirementWrite(
     act,
     requirement: { ...requirement, revision },
     ...(more.note ? { note: more.note } : {}),
-    // "Only the wording changed" says something only of text that changed.
-    ...(more.same && view && !sameText(view.record, requirement) ? { same: true as const } : {}),
+    // "Only the wording changed" says something only of text that changed, and nothing of a
+    // criterion that is new: nobody has checked that one.
+    ...(more.same &&
+    view &&
+    !sameText(view.record, requirement) &&
+    requirement.criteria.every((c) => view.record.criteria.some((had) => had.n === c.n))
+      ? { same: true as const }
+      : {}),
   });
-  /** One more requirement in play, which dropped ones aren't. */
+  /** One more of the owner's, which dropped ones and agents' proposals aren't. */
   const room = () => {
     const { perProject } = requirementLimits;
-    if ([...records.values()].filter((v) => v.record.state !== "dropped").length >= perProject)
+    const theirs = (v: RequirementView) =>
+      v.record.state !== "dropped" && v.record.state !== "proposed";
+    if ([...records.values()].filter(theirs).length >= perProject)
       throw refused(
         "limited",
         `This project already holds ${perProject} requirements. Drop some first.`,
@@ -550,21 +609,30 @@ function requirementWrite(
         "limited",
         `You already have ${requirementLimits.proposalsPerAgent} proposals waiting for the owner here.`,
       );
-    if (!view) {
-      room();
+    if (!view)
       return written(
         "propose",
         { ...changed(undefined, a.fields), state: "proposed" },
         { note: a.why },
       );
-    }
-    // Only what differs, so accepting it can't undo what the owner changes meanwhile.
+    // Only what the agent would change is held, so a part it leaves alone stays as the owner
+    // has it when the change is accepted: of the criteria, those it rewrites, those it adds,
+    // which get their numbers then, and the numbers it leaves out.
     const { record } = view;
     const next = changed(record, a.fields);
+    const texts = new Map(record.criteria.map((c) => [c.n, c.text]));
+    const { criteria: list } = a.fields;
+    const criteria = (list ?? []).flatMap(({ n, text }) =>
+      text === undefined || (n !== undefined && texts.get(n) === text)
+        ? []
+        : [{ ...(n === undefined ? {} : { n }), text }],
+    );
+    const removes = list ? [...texts.keys()].filter((n) => !list.some((c) => c.n === n)) : [];
     const differs = {
       ...(next.title === record.title ? {} : { title: next.title }),
       ...(next.statement === record.statement ? {} : { statement: next.statement ?? null }),
-      ...(sameCriteria(next.criteria, record.criteria) ? {} : { criteria: next.criteria }),
+      ...(criteria.length ? { criteria } : {}),
+      ...(removes.length ? { removes } : {}),
       ...(next.for === record.for ? {} : { for: next.for }),
       ...(next.capability === record.capability ? {} : { capability: next.capability }),
     };
@@ -580,7 +648,12 @@ function requirementWrite(
     const isNew = record.state === "proposed";
     if (a.outcome === (isNew ? "keep" : "drop")) throw invalid(why.dropOrKeep);
     if (a.outcome === "accept") {
-      const taken = changed(withChange(record), a.fields ?? {});
+      // Any later entry is the owner's own, "only the wording" included, which leaves `wording`
+      // where it was.
+      if (a.read !== record.revision)
+        throw invalid(`${key} has changed since you read it. Read it again before you accept.`);
+      if (isNew) room();
+      const taken = changed(withChange(view), a.fields ?? {});
       // Nobody has checked a new one, so there is no check for `same` to keep.
       return isNew
         ? written("settle", { ...taken, state: "accepted" }, { note: a.note })
@@ -603,12 +676,264 @@ function requirementWrite(
   if (!a.fields && state === record.state) throw invalid(`${key} is already ${state}.`);
   if (record.state === "dropped" && state !== "dropped") room();
   const { pending, ...next } = changed(record, a.fields ?? {});
+  if (state === record.state && factsOf(next) === factsOf(record))
+    throw invalid(`That changes nothing about ${key}.`);
   // A dropped requirement takes the change proposed to it along.
   return written(
     "write",
     { ...next, state, ...(pending && state !== "dropped" ? { pending } : {}) },
     a,
   );
+}
+/** What a write that composes several entries needs for each: its revision, and the checks any entry meets. */
+type Composing = {
+  items: Map<string, Item>;
+  /** The next entry's revision. */
+  take: () => number;
+  /** Refuses the ID of a new record when anything has it. */
+  fresh: (id: string) => void;
+  /** Refuses an item that can't be as written, and has the later entries see it. */
+  valid: (item: Item, previous?: Item) => void;
+  /** The checks open on an item. */
+  checks: (id: string) => Request[];
+  /** A new item's links to requirements, or why it can't have them (B62). */
+  links: (add: string[]) => string[];
+};
+/** A verdict on a check: the entries it writes ahead of the work's own, and how it settles the check. */
+type Verdict = { entries: WorkEvent[]; resolution: Resolution };
+type Settling<T extends "close" | "return"> = Extract<WorkCommand["action"], { type: T }>;
+/**
+ * A Fail can file a bug under the work, for the agent that did it (B60). It serves
+ * the requirements in `cites`, which then wait for it too (B62).
+ */
+function fail(
+  c: Composing,
+  work: Item,
+  request: string,
+  { bug: filed, note }: Pick<Settling<"return">, "bug" | "note">,
+  cites: string[],
+): Verdict {
+  const entries: WorkEvent[] = [];
+  if (filed) {
+    c.fresh(filed.id);
+    const bug = {
+      ...newFields({
+        kind: "Subtask",
+        title: filed.title,
+        description: filed.note ?? note,
+        parent: work.id,
+        lane: work.lane,
+        assignee: work.worker,
+      }),
+      id: filed.id,
+      revision: c.take(),
+      lease: null,
+      found: request,
+      // Work the owner checks themselves files bugs they check too (B60).
+      ...(work.ownerCheck ? { ownerCheck: true as const } : {}),
+      ...(cites.length ? { cites: c.links(cites) } : {}),
+    };
+    c.valid(bug);
+    entries.push({ type: "create", item: bug });
+  }
+  return {
+    entries,
+    resolution: { id: request, outcome: "failed", ...(filed ? { bug: filed.id } : {}) },
+  };
+}
+type PassExtras = Pick<Settling<"close">, "followUps" | "closes">;
+/** The follow-ups of a Pass, beside some work, each linked to the requirements it names (B60, B62). */
+function followUpsOf(
+  c: Composing,
+  beside: Pick<Item, "kind" | "parent" | "milestone" | "lane">,
+  followUps: PassExtras["followUps"] = [],
+): WorkEvent[] {
+  const ids = new Set<string>();
+  return followUps.map((f) => {
+    if (ids.has(f.id)) throw new WorkError("invalid");
+    ids.add(f.id);
+    c.fresh(f.id);
+    const followUp = {
+      ...newFields({
+        kind: beside.kind === "Subtask" ? "Subtask" : "Issue",
+        title: f.title,
+        parent: beside.parent,
+        milestone: beside.milestone,
+        lane: beside.lane,
+      }),
+      id: f.id,
+      revision: c.take(),
+      lease: null,
+      ...(f.cites ? { cites: c.links(f.cites) } : {}),
+    };
+    c.valid(followUp);
+    return { type: "create", item: followUp };
+  });
+}
+/** A Pass can add follow-ups beside the work and close the bugs earlier checks filed (B60). */
+function pass(
+  c: Composing,
+  work: Item,
+  request: string,
+  { followUps, closes }: PassExtras,
+): Verdict {
+  const entries = followUpsOf(c, work, followUps);
+  const ids = new Set(followUps?.map((f) => f.id));
+  // The owner closes them as the Pass closes the work: over a live claim, and
+  // ending any check still open on them, as any move out of Review does.
+  for (const id of closes ?? []) {
+    const bug = c.items.get(id);
+    if (!bug?.found || bug.parent !== work.id || bug.stage === "Done" || ids.has(id))
+      throw new WorkError("invalid");
+    ids.add(id);
+    const { stageId: _s, unreserved: _u, check: _c, ...rest } = bug;
+    const closed = { ...rest, revision: c.take(), stage: "Done" as const, lease: null };
+    c.valid(closed, bug);
+    const ended = c
+      .checks(id)
+      .map((r) => ({ id: r.id, outcome: "ended" as const, why: "closed" as const }));
+    entries.push({ type: "close", item: closed, ...(ended.length ? { resolve: ended } : {}) });
+  }
+  return {
+    entries,
+    resolution: {
+      id: request,
+      outcome: "passed",
+      ...(followUps?.length ? { followUps: followUps.map((f) => f.id) } : {}),
+      ...(closes?.length ? { closes } : {}),
+    },
+  };
+}
+/**
+ * The owner's check of whole requirements (B62), as the entries of one write: every
+ * piece it names is accepted or sent back, then each requirement is recorded as met
+ * or not. Anything that doesn't hold refuses all of it. One that is met while a
+ * piece of it goes back for another's sake gets no entry: it comes back whole once
+ * that piece does.
+ */
+function checkWhole(
+  p: Project,
+  a: Extract<WorkCommand["action"], { type: "verify" }>,
+  c: Composing,
+  records: ReadonlyMap<string, RequirementView>,
+): WorkEvent[] {
+  const { items } = c;
+  const invalid = (words: string) => refused("invalid", words);
+  const keys = itemKeys(p);
+  const key = (id: string) => keys.get(id) ?? id.slice(0, 8);
+  const answers = a.requirements.map((answer) => {
+    const view = records.get(answer.id);
+    if (!view) throw invalid(why.noRequirement);
+    const { state, criteria } = view.record;
+    const name = requirementKey(p, view);
+    if (state !== "accepted")
+      throw invalid(`${name} is ${state}. Only an accepted one is checked.`);
+    if (answer.wording !== view.wording)
+      throw invalid(`${name} has changed since you read it. Read it again before you check it.`);
+    const unknown = answer.unmet?.find((n) => !criteria.some((one) => one.n === n));
+    if (unknown !== undefined) throw invalid(`${name} has no criterion ${unknown}.`);
+    if (!answer.met && criteria.length && !answer.unmet)
+      throw invalid(`Say which criterion of ${name} isn't met.`);
+    return { ...answer, view, name };
+  });
+  const pieces = a.requests.map((id) => {
+    const r = requests(p).get(id);
+    const work = r && items.get(r.on);
+    if (r?.kind !== "verify" || !work) throw new WorkError("invalid");
+    if (r.resolution || work.stage !== "Review")
+      throw invalid(`The check on ${key(work.id)} was already settled.`);
+    if (!answers.some(({ view }) => view.work.includes(work.id)))
+      throw invalid(`${key(work.id)} isn't work on what you checked.`);
+    return { id, work, back: !!a.back?.includes(id) };
+  });
+  const accepted = pieces.filter((piece) => !piece.back);
+  const back = pieces.filter((piece) => piece.back);
+  const goesBack = ({ view }: { view: RequirementView }) =>
+    back.some(({ work }) => view.work.includes(work.id));
+  const settled = new Set([...pieces.map(({ work }) => work.id), ...(a.closes ?? [])]);
+  for (const answer of answers) {
+    if (!answer.met || goesBack(answer)) continue;
+    const open = answer.view.work.filter(
+      (id) => items.get(id)?.stage !== "Done" && !settled.has(id),
+    );
+    if (open.length)
+      throw invalid(
+        `${answer.name} still has open work: ${listed(open.map(key))}. It can't be checked as met yet.`,
+      );
+  }
+  // A bug is closed with the piece it is under, and only when that piece is accepted.
+  const bugsOf = (work: Item) => a.closes?.filter((id) => items.get(id)?.parent === work.id);
+  if (
+    a.closes?.some(
+      (id) =>
+        pieces.some(({ work }) => work.id === id) ||
+        !accepted.some(({ work }) => work.id === items.get(id)?.parent),
+    )
+  )
+    throw new WorkError("invalid");
+  const failed = answers.filter((answer) => !answer.met);
+  const entries: WorkEvent[] = [];
+  // New work with no piece to go beside or under goes to the capability, while that is in use.
+  const { capability } = (failed[0] ?? answers[0])?.view.record ?? {};
+  const epic = capability ? items.get(capability) : undefined;
+  const elsewhere = {
+    kind: "Issue" as const,
+    parent: epic?.suggestion === "dismissed" ? null : (epic?.id ?? null),
+    milestone: null,
+    lane: "Now",
+  };
+  if (!accepted.length) entries.push(...followUpsOf(c, back[0]?.work ?? elsewhere, a.followUps));
+  for (const { id, work } of accepted) {
+    const followUps = id === accepted[0]?.id ? a.followUps : undefined;
+    const verdict = pass(c, work, id, { followUps, closes: bugsOf(work) });
+    const { stageId: _s, unreserved: _u, check: _c, ...rest } = work;
+    const item = { ...rest, revision: c.take(), stage: "Done" as const, lease: null };
+    c.valid(item, work);
+    // What isn't met is no word on a piece that was accepted.
+    const note = failed.length ? undefined : a.note;
+    entries.push(...verdict.entries, {
+      type: "close",
+      item,
+      ...(note ? { note } : {}),
+      resolve: [verdict.resolution],
+    });
+  }
+  const cites = failed.map((answer) => answer.id);
+  const note = a.note ?? "";
+  for (const { id, work } of back) {
+    const bug = id === back[0]?.id ? a.bug : undefined;
+    const verdict = fail(c, work, id, { bug, note }, cites);
+    const { stageId: _s, check: _c, ...rest } = work;
+    const item = { ...rest, revision: c.take(), stage: "Doing" as const, lease: null };
+    c.valid(item, work);
+    entries.push(...verdict.entries, { type: "return", item, note, resolve: [verdict.resolution] });
+  }
+  if (a.bug && !back.length) {
+    c.fresh(a.bug.id);
+    const { title, note: said = note } = a.bug;
+    const bug = {
+      ...newFields({ ...elsewhere, title, description: said }),
+      id: a.bug.id,
+      revision: c.take(),
+      lease: null,
+      cites: c.links(cites),
+    };
+    c.valid(bug);
+    entries.push({ type: "create", item: bug });
+  }
+  for (const answer of answers) {
+    if (answer.met && goesBack(answer)) continue;
+    const { view, met, unmet } = answer;
+    const mine = pieces.filter(({ work }) => view.work.includes(work.id)).map(({ id }) => id);
+    entries.push({
+      type: "requirement",
+      act: met ? "verify" : "fail",
+      requirement: { ...view.record, revision: c.take() },
+      ...(a.note ? { note: a.note } : {}),
+      check: { requests: mine, ...(unmet ? { unmet } : {}) },
+    });
+  }
+  return entries;
 }
 /** Entries a write composes ahead of its own: a Decision document, a bug, follow-ups and bug closes (B60). */
 function ahead(a: WorkCommand["action"]) {
@@ -643,6 +968,14 @@ function update(
   const fresh = (id: string) => {
     if (items.has(id) || documents.has(id) || known.has(id) || records.has(id))
       throw new Conflict("replayed");
+  };
+  const composing: Composing = {
+    items,
+    take: () => next++,
+    fresh,
+    valid: (item, previous) => validate(item, items, required, share(), previous),
+    checks: (id) => openOn(p, id).filter(isCheck),
+    links: (add) => linked(p, records, [], add, owner),
   };
   const live = (i: Item) => (i.lease && Date.parse(i.lease.until) > now.getTime() ? i.lease : null);
   /**
@@ -681,6 +1014,11 @@ function update(
     if (a.type === "propose" ? !a.of : a.type === "requirement" && !a.id) fresh(requestId);
     return [requirementWrite(p, a, { id: requestId, revision, agent }, { items, documents })];
   }
+  if (a.type === "verify") {
+    // The owner's alone, by whatever path it comes: a requirement is met when the owner says so.
+    if (!owner) throw refused("forbidden", why.requirementCheck);
+    return checkWhole(p, a, composing, records);
+  }
   if (a.type === "create") {
     // A true retry never gets here; its first result is replayed.
     fresh(requestId);
@@ -696,7 +1034,7 @@ function update(
       lease: null,
       ...(a.creator ? { creator: a.creator } : {}),
       ...(a.ownerCheck ? { ownerCheck: true as const } : {}),
-      ...(a.cites ? { cites: linked(p, records, [], a.cites) } : {}),
+      ...(a.cites ? { cites: linked(p, records, [], a.cites, owner) } : {}),
       // An agent idea starts in Later and counts only once the owner accepts it.
       ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
     };
@@ -800,7 +1138,7 @@ function update(
       const keeps = had.filter((id) => !a.remove?.includes(id));
       const add = (a.add ?? []).filter((id) => !had.includes(id));
       if (keeps.length === had.length && !add.length) throw new WorkError("invalid");
-      const cites = linked(p, records, keeps, add);
+      const cites = linked(p, records, keeps, add, owner);
       return [{ type: a.type, item: cites.length ? { ...rest, cites } : rest }];
     }
     case "ask": {
@@ -999,29 +1337,14 @@ function update(
         if (r.resolution) throw new WorkError("invalid");
         plainText(a.note);
         if (r.kind === "verify") {
-          // A Fail can file a bug under the work, for the agent that did it.
-          if (a.bug) {
-            fresh(a.bug.id);
-            const bug = {
-              ...newFields({
-                kind: "Subtask",
-                title: a.bug.title,
-                description: a.bug.note ?? a.note,
-                parent: current.id,
-                lane: current.lane,
-                assignee: current.worker,
-              }),
-              id: a.bug.id,
-              revision: next++,
-              lease: null,
-              found: r.id,
-              // Work the owner checks themselves files bugs they check too (B60).
-              ...(current.ownerCheck ? { ownerCheck: true as const } : {}),
-            };
-            validate(bug, items, required, share());
-            before.push({ type: "create", item: bug });
-          }
-          resolve.push({ id: r.id, outcome: "failed", ...(a.bug ? { bug: a.bug.id } : {}) });
+          // The bug serves what the work serves, but for what the owner has put aside since (B62).
+          const cites = (current.cites ?? []).filter((id) => {
+            const state = records.get(id)?.record.state;
+            return state === "accepted" || state === "proposed";
+          });
+          const { entries, resolution } = fail(composing, current, r.id, a, cites);
+          before.push(...entries);
+          resolve.push(resolution);
         } else {
           if (a.bug) throw new WorkError("invalid");
           // One reviewer's changes send the work back, and the other Reviews end.
@@ -1063,52 +1386,9 @@ function update(
           );
         else {
           if (r.kind !== "verify") throw new WorkError("invalid");
-          // A Pass can add follow-ups beside the work and close the bugs earlier checks filed.
-          const ids = new Set<string>();
-          for (const f of a.followUps ?? []) {
-            if (ids.has(f.id)) throw new WorkError("invalid");
-            fresh(f.id);
-            ids.add(f.id);
-            const followUp = {
-              ...newFields({
-                kind: current.kind === "Subtask" ? "Subtask" : "Issue",
-                title: f.title,
-                parent: current.parent,
-                milestone: current.milestone,
-                lane: current.lane,
-              }),
-              id: f.id,
-              revision: next++,
-              lease: null,
-            };
-            validate(followUp, items, required, share());
-            before.push({ type: "create", item: followUp });
-          }
-          // The owner closes them as the Pass closes the work: over a live claim, and
-          // ending any check still open on them, as any move out of Review does.
-          for (const id of a.closes ?? []) {
-            const bug = items.get(id);
-            if (!bug?.found || bug.parent !== current.id || bug.stage === "Done" || ids.has(id))
-              throw new WorkError("invalid");
-            ids.add(id);
-            const { stageId: _s, unreserved: _u, check: _c, ...rest } = bug;
-            const closed = { ...rest, revision: next++, stage: "Done" as const, lease: null };
-            validate(closed, items, required, share(), bug);
-            const ended = openOn(p, id)
-              .filter(isCheck)
-              .map((c) => ({ id: c.id, outcome: "ended" as const, why: "closed" as const }));
-            before.push({
-              type: "close",
-              item: closed,
-              ...(ended.length ? { resolve: ended } : {}),
-            });
-          }
-          resolve.push({
-            id: r.id,
-            outcome: "passed",
-            ...(a.followUps?.length ? { followUps: a.followUps.map((f) => f.id) } : {}),
-            ...(a.closes?.length ? { closes: a.closes } : {}),
-          });
+          const { entries, resolution } = pass(composing, current, r.id, a);
+          before.push(...entries);
+          resolve.push(resolution);
         }
         delete item.check;
       }
@@ -1137,6 +1417,9 @@ function update(
       if (moved === "agent") throw refused("forbidden", why.becomesTask);
       if (own && moved === "owner" && (item.stage === "Review" || item.stage === "Done"))
         throw refused("forbidden", why.finishedTask);
+      // Linked, it would count again, as open work of the owner's own: a way to hide the last
+      // piece of a requirement behind it (B62).
+      if (own && moved === "owner" && current.cites) throw refused("forbidden", why.linkedTask);
       if (declared) item.resources = declared;
       else if (declared === null) delete item.resources;
       if (item.stage === "Done" || item.stage === "To do") item.lease = null;
@@ -1152,6 +1435,9 @@ function update(
       // Accept an open idea into Next, or restore a dismissed item where it was.
       if (current.suggestion === "open") item.lane = "Next";
       else if (current.suggestion !== "dismissed") throw new WorkError("invalid");
+      // Work that didn't count when it was finished was nobody's last piece (B62).
+      if (!owner && current.cites && current.stage === "Done")
+        throw refused("forbidden", why.acceptDone);
       item.suggestion = "accepted";
       break;
     case "dismiss":
@@ -1208,8 +1494,9 @@ function update(
       // refuses every move to Done, and a hold above it refuses it unless the
       // claim in hand sits at or below the held item (B70). A bug a failed check
       // filed closes the same way, unless the owner marked it to check, its review
-      // or a task under it reports a concern, or a check is already open on it: then
-      // it goes to a check like the owner's work, from its own claim (B60).
+      // or a task under it reports a concern, a check is already open on it, or it is
+      // the last piece of a user requirement (B62): then it goes to a check like the
+      // owner's work, from its own claim (B60).
       if (
         a.type === "review" &&
         (own ||
@@ -1217,7 +1504,8 @@ function update(
             !current.ownerCheck &&
             !a.concerns?.length &&
             !reportedOn(p, current.id).tasks.length &&
-            !checks.length))
+            !checks.length &&
+            !lastPieceOf(p, current.id).length))
       ) {
         const claim = active ?? (above ? coveringClaim(above, items, now) : null);
         if (!claim) throw new WorkError("expired");
@@ -1271,7 +1559,10 @@ function update(
       if (a.type === "review" && agent !== undefined) {
         fresh(requestId);
         // The note says what changed, so it is the check's text too.
-        plainText(a.note, ...Object.values(a.verify ?? {}));
+        const { criteria: reports, ...texts } = a.verify ?? {};
+        plainText(a.note, ...Object.values(texts));
+        // What it reports on criteria changes no status. It links the work to them, no more (B62).
+        if (reports) item.cites = linksReported(p, records, item.cites ?? [], reports);
         for (const r of checks) resolve.push({ id: r.id, outcome: "ended", why: "superseded" });
         const grant = grantOf(client);
         const verify = { ...a.verify, ...(a.candidate ? { candidate: a.candidate } : {}) };
@@ -1365,12 +1656,21 @@ export function applyWork(p: Project, cmd: WorkCommand, client: string, now: Dat
     if (work.type === "snooze") after = { ...before, revisitDate: work.date };
     return { ...author, at: now.toISOString(), before, after, work, revision: p.revision + 1 + i };
   });
-  return project.parse({
+  const next = project.parse({
     ...p,
     ...after,
     revision: p.revision + entries.length,
     history: [...p.history, ...entries],
   });
+  // Whatever an agent wrote, it may not leave a user requirement with all its work done when it
+  // wasn't. The writes that would are refused above, each with its own reason. This looks only
+  // at the outcome, so one nobody thought of is refused as well (B62).
+  const finished = agent === undefined ? [] : finishedBy(p, next);
+  if (finished.length) {
+    const names = listed(finished.map((view) => requirementKey(p, view)));
+    throw refused("forbidden", `This would finish ${names}, and only the owner does that.`);
+  }
+  return next;
 }
 
 export function localDay(date: Date, offset = 0) {

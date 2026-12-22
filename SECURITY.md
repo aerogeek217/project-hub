@@ -106,8 +106,8 @@ What agents gain:
 - An agent's review of the owner's work opens a Verify for the owner in the same write. When the work names another agent as reviewer, that agent's Review comes first. A full-access agent can add a Review for another named agent. A Review waits in the `queue` of the agent it names, with the request's ID and who delivered the work, and only for a full session, never for the agent that did the work. The named reviewer can pass the work on to the owner's Verify, send it back, or close it under the rule below; full sessions could already `return` and `close`.
 - A Review comes first. While one is open, no agent closes the work or edits it to Done. The only exception is the agent a Review names, closing by approving its own, and only once no other Review is open. The agent that asked for a Review never closes past it.
 - An approval hands the owner only what the review of this round delivered: its build, how to test it and which agent delivered it. Work moved into Review by hand reaches the owner's Verify with none of these.
-- A bug a failed check filed closes on its worker's review only when neither that review nor a task under the bug reports a concern, no check is open on the bug and the owner has not marked it. Otherwise it goes to its check like the owner's work, from the bug's own claim. It shares what the work above it reserves, as an agent's task does, so the worker can claim it. A Fail on work the owner marked files the bug marked too.
-- A full-access agent can still close the owner's work before the owner has checked it, on its own judgment, but only when the owner has not marked the item to check it themselves, the agent did not do the work, nor filed it or started it by hand with nobody else having worked on it since, somebody has worked on it at all, and neither the latest review nor any agent's task under it reported a concern. Hub records such a close as closed by that agent and not checked by the owner, and ends any open Verify with the same record. No agent can edit the owner's work straight from To do to Done while it has only ever been To do: somebody has to have claimed it, or started it by hand, first. Anything else is refused as `forbidden`, with the reason in plain words.
+- A bug a failed check filed closes on its worker's review only when neither that review nor a task under the bug reports a concern, no check is open on the bug, the owner has not marked it and it isn't the last piece of a user requirement. Otherwise it goes to its check like the owner's work, from the bug's own claim. It shares what the work above it reserves, as an agent's task does, so the worker can claim it. A Fail on work the owner marked files the bug marked too, and the bug is linked to the requirements the work is linked to.
+- A full-access agent can still close the owner's work before the owner has checked it, on its own judgment, but only when the owner has not marked the item to check it themselves, the agent did not do the work, nor filed it or started it by hand with nobody else having worked on it since, somebody has worked on it at all, it isn't the last piece of a user requirement (see Requirements), and neither the latest review nor any agent's task under it reported a concern. Hub records such a close as closed by that agent and not checked by the owner, and ends any open Verify with the same record. No agent can edit the owner's work straight from To do to Done while it has only ever been To do: somebody has to have claimed it, or started it by hand, first. Anything else is refused as `forbidden`, with the reason in plain words.
 - The owner gains one control: a mark on an item that says "I'll check this myself". Only the owner sets or clears it, and only through the owner's own path. The owner can also set it while filing an item, in the same write, so a new item is never left unmarked because a second write failed. Hub refuses a create that carries the mark as `forbidden`, with the reason, when an agent sends it, and as `invalid` when the item is a suggestion or names an agent as its creator. A marked item is the owner's work wherever it sits, never an agent's task, so it is shown, counted and guarded as theirs.
 - The owner's answers show in `queue` to the agent that asked, by name and not by grant, because its grant may have expired and been renewed by then. Another grant of that name in the project sees them too. A grant that can only read sees none.
 - After the owner answers a question or a check, the window waits five seconds before it writes anything, so the owner can undo. The waiting answer lives only in that window's memory: it is never stored, logged or shown to an agent. An answer Hub refused stays there too, until the owner sends it again, answers anew or closes the line, and it can't be sent again once the owner has changed it. Closing or reloading the window sends it at once. The window tells Electron main only that an answer waits, never what it says, so main can hold a closing window until it is saved. A crash, a forced quit or a second close of a window that doesn't respond loses it, which leaves the request open.
@@ -143,11 +143,10 @@ Limits:
 
 A requirement says what a project must do, with criteria someone can check (H33, ADR 0044, B62). It is the owner's record. Like a request it lives in the project's history, so it is plaintext in the catalog, backups and exports. Keep secrets out of it.
 
-Not live yet. The records, the links and the rules for writing them are built, and the rest is not:
+Not live yet. The records, the links, the check of a whole requirement and the rules for all of them are built, and the rest is not:
 
-- No screen shows a requirement, and no agent tool sends one. A full-access agent can already propose one, or add a link, through `desktop`, and the owner would see it only in the project's change history.
-- No check covers a requirement. Nobody can record one as verified or failed, the owner included, so none reads Verified.
-- **Hub doesn't yet stop an agent from closing the last piece of a user requirement.** It can already tell which piece that is. Until the check is built, linked work closes by the rules under Requests.
+- No screen shows a requirement, and no agent tool sends one. A full-access agent can already propose one, add a link, or report on criteria in a review, through `desktop`, and the owner would see it only in the project's change history.
+- No screen offers the check of a whole requirement, so in practice none reads Verified yet. Until one does, the owner checks each piece on its own, and a requirement whose work is all done reads Delivered.
 - History has room for a review level, which nothing writes (B63), and for a work item's own ID, which nothing writes (B69).
 
 Who may do what:
@@ -159,17 +158,30 @@ Who may do what:
 | Remove a link | No | No | Yes |
 | Write, accept, defer or drop a requirement, or settle a proposed change | No | No | Yes |
 | Say whether it is a user or a technical one | Suggests it in a proposal | Suggests it in a proposal | Yes |
-| Verify or fail it | No | No | Yes, once the check is built |
+| Verify or fail it | No | No | Yes |
+| Take the last piece of a user requirement to Done | No | No | Yes |
+| Say which criteria its work meets, in a review | As its own report, once the tool takes one | As its own report | Checks it |
 
 Hub decides this inside the write, by who makes it and not by what the command says, so it holds for the agent tools, for `desktop` and for a retry. Refusals are `forbidden`, with the reason in plain words. Promoting a plan and publishing a team's draft write as the owner, but they create only ordinary issues, a milestone and notes. Neither takes a requirement or a link.
+
+**The last piece of a user requirement always goes to the owner.** No agent takes it to Done: not by closing it, by an edit, by approving a Review or by a bug that closes on its own review. Work that finishes a user and a technical requirement at once goes to the owner too. Hub asks this of the piece and then, for every write an agent makes, of the result: a write that would leave all the work of a user requirement Done, when it wasn't before, is refused whatever kind of write it is. The last piece of a technical requirement follows the rules under Requests, so a coordinator may close it. The requirement then reads Delivered, never Verified.
+
+The owner checks a whole requirement in one write, `verify`. It passes the open checks it names, closes the bugs it names and records the requirement as verified. When a requirement isn't met it sends back the pieces the owner picked, accepts the others and can file one bug. Hub refuses it, and changes nothing at all, when:
+
+- an agent sends it, with any access;
+- the owner hasn't accepted the requirement, or has put it aside;
+- the requirement's text has changed since the owner read it, unless the owner said that only the wording changed;
+- the owner says a requirement is met and linked work is still open, other than the work this write closes or sends back;
+- a check it names was already settled, isn't the owner's, or is on work that serves none of the requirements it names.
 
 What never happens:
 
 - An agent's proposal changes a requirement. It waits beside the current text until the owner accepts it, and a proposed requirement counts for nothing until then. The owner's answer names the proposal it was given on, and Hub refuses it for any other. The screen that shows a proposal, once built, has to show every difference from the text as it is now, a change between user and technical included.
-- The owner's check outlives the text it was given on. When the text changes, Verified goes, unless the owner says that only the wording changed. Only the owner can say so.
-- An agent takes linked work out of a requirement. It can't remove a link or dismiss linked work, and the rules under Requests already stop it from turning the owner's work into an agent's task. The one exception is an agent's finding the owner hasn't accepted, whose links don't count yet.
+- Accepting a proposal undoes what the owner changed since. A proposal holds only what the agent would change: criteria it leaves alone aren't part of it, one the owner has removed stays removed and one the owner has added stays. An accept also names the revision of the requirement the owner read, and Hub refuses it when anything in the requirement has changed since.
+- The owner's check outlives the text it was given on. When the text changes, Verified goes, unless the owner says that only the wording changed. Only the owner can say so, and it says nothing of a criterion that is new, since nobody has checked that one.
+- An agent takes linked work out of a requirement. It can't remove a link or dismiss linked work, and the rules under Requests already stop it from turning the owner's work into an agent's task. The one exception is an agent's finding the owner hasn't accepted, whose links don't count yet. Nor can an agent bring linked work back in to hide the last piece behind it: it can't move a linked task of its own back among the owner's work.
 - Reopened work counts as checked. Work that has left Done since the owner's check takes Verified away until the owner checks again or removes the link, also when that work is dismissed or moved later.
-- An agent files work as already done for a requirement. It can link only open work.
+- An agent files work as already done for a requirement. It can link only open work, and it can't accept a finding, or restore dismissed work, that is linked and already Done.
 - An agent hides the last piece behind another. When Hub works out which piece finishes a requirement, open work doesn't count as a piece still to come when only an agent put it there, by linking it, restoring it after the owner dismissed it or taking it out of Done. A finding's links are the owner's once the owner accepts it.
 - A new requirement takes the ID of an existing item, document or request, or one of those the ID of a requirement. Hub refuses it, so nothing new can replace the owner's record.
 - The schema step converts anything. Notes marked Requirement stay notes.
@@ -177,17 +189,20 @@ What never happens:
 What can still go wrong:
 
 - An agent can link the wrong work, or reopen work that was done. Either can make a requirement look unfinished, and never verified. The owner can remove the link.
-- Evidence is the agent's own report, as for any review.
+- Evidence is the agent's own report, as for any review. What an agent says of a criterion changes no status, and nobody but the owner says that a criterion is met.
+- **Work can be finished while its requirement is only proposed, or deferred.** The last-piece rule covers accepted requirements, since nobody has asked for the others yet. Accepting one, or taking it up again, is the owner's own act. It then reads Delivered and never Verified, and Hub marks a user requirement whose work is all done and whose text nobody has checked, so that the screens can say so when the owner accepts it and on the map.
+- An agent can add a link to a requirement while the owner is checking it. That can hold a pass back until the owner takes the link off. The owner can still answer each piece on its own meanwhile.
 - The names Hub shows for proposals are those of the grants, as everywhere (see External work clients). One agent with two grants under different names has two shares of the limits below.
 
 Requirement text follows the inert rule of requests: plain text with tabs and line breaks and nothing hidden. It is shown as text, never as Markdown or a link. A requirement's key, such as PS-R3, and the owner's own ID for it, such as H33, are names and not secrets. Neither can look like an item's key: a requirement's key has an R before the number, and an own ID has no hyphen. A key with another project's prefix is not found.
 
 Limits:
 
-- A project holds at most 500 requirements that aren't dropped and 50 proposals waiting for the owner, 20 from one agent. A requirement has at most one proposed change waiting. Past these Hub refuses as `limited`.
-- A requirement has at most 20 criteria. Its title is one line of up to 160 characters, its statement is up to 4,000 and a criterion up to 1,000. An own ID is up to 16 letters, digits or dots.
+- A project holds at most 500 requirements the owner wrote or accepted and hasn't dropped. Agents' proposals count apart, so they never keep the owner from adding one: at most 50 wait for the owner, 20 from one agent. A requirement has at most one proposed change waiting. Past these Hub refuses as `limited`.
+- A requirement has at most 20 criteria. Its title is one line of up to 160 characters, its statement is up to 4,000 and a criterion up to 1,000. An own ID is up to 16 letters, digits or dots, and can't read like the end of a requirement's key, such as R3. A title can't hold a line separator, and no text may be made only of characters that draw nothing.
 - An agent's proposal is shorter, because the owner reads it: at most 8 criteria written or rewritten, of up to 200 characters each, a statement of up to 1,000 and a reason of up to 1,000. Longer text that it leaves as it is doesn't count.
-- An item cites at most 16 requirements.
+- An item cites at most 16 requirements. An agent can bring an item to 8 at most, so there is always room for the owner's.
+- One check of whole requirements covers at most 10 pieces of work and 4 requirements. A review reports on at most 80 criteria, with up to 500 characters of evidence each.
 
 ## Offline inference
 

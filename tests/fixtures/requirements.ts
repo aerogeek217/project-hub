@@ -1,0 +1,170 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Project, project } from "../../packages/contracts";
+import { type Item, type WorkInput, workCommand } from "../../packages/contracts/work";
+import { Conflict, details } from "../../packages/core";
+import { fieldsOf } from "../../packages/core/control";
+import { type Request, requests } from "../../packages/core/requests";
+import { requirements } from "../../packages/core/requirements";
+import { applyWork, WorkError, workspace } from "../../packages/core/work";
+import { openCatalog } from "../../packages/sqlite";
+
+/* Synthetic projects with requirements, in memory or in temporary catalogs only (B62). */
+export const now = new Date(2026, 11, 22, 12);
+export const builder = { kind: "Agent", name: "Builder" } as const;
+/** Who writes: the owner, or an agent by its client, `<grant>/<session>`, and name. */
+export type As = { client: string; agent?: string };
+export const owner: As = { client: "desktop-owner" };
+export const asBuilder: As = { client: "g/one", agent: "Builder" };
+/** Another agent, with full access: core tells no kinds of grant apart. */
+export const asCoordinator: As = { client: "c/one", agent: "Coordinator" };
+
+export function fixture(key: string | undefined = "PS") {
+  const fields = { title: "Pocket Synth", ...(key ? { key } : {}) };
+  return project.parse({
+    ...fields,
+    // Its own ID, since what is worked out of a project is kept by ID.
+    id: crypto.randomUUID(),
+    revision: 1,
+    history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: now.toISOString() }],
+  });
+}
+export const issue = (title: string, more: object = {}, extra: object = {}) =>
+  ({ type: "create", fields: { kind: "Issue", title, ...more }, ...extra }) as WorkInput;
+/** Several criteria from their texts. */
+export const texts = (...list: string[]) => list.map((text) => ({ text }));
+
+/** What the tests ask of a project, wherever it is kept. */
+function reads(get: () => Project) {
+  const item = (id: string) => workspace(get()).items.get(id) as Item;
+  const view = (id: string) => {
+    const found = requirements(get()).get(id);
+    if (!found) throw Error("No such requirement");
+    return found;
+  };
+  return {
+    item,
+    view,
+    status: (id: string) => view(id).status,
+    record: (id: string) => view(id).record,
+    request: (id: string) => requests(get()).get(id) as Request,
+  };
+}
+type Act = (action: WorkInput, as?: As, requestId?: string) => string;
+/** The writes the tests make, by whoever makes them. */
+function writes(act: Act, get: () => Project) {
+  const { item } = reads(get);
+  /** The owner writes a requirement. */
+  const need = (title: string, more: object = {}) =>
+    act({ type: "requirement", fields: { title, ...more } });
+  const change = (id: string, fields: object, more: object = {}, as = owner) =>
+    act({ type: "requirement", id, fields, ...more } as WorkInput, as);
+  const set = (id: string, state: "accepted" | "deferred" | "dropped", as = owner) =>
+    act({ type: "requirement", id, state }, as);
+  const propose = (fields: object, of?: string, as = asBuilder) =>
+    act({ type: "propose", ...(of ? { of } : {}), fields, why: "It came up" } as WorkInput, as);
+  const cite = (id: string, add: string[], as = owner) => act({ type: "cite", id, add }, as);
+  /** The owner moves work by hand. */
+  const move = (id: string, fields: object, as = owner) =>
+    act({ type: "edit", id, fields: { ...fieldsOf(item(id)), ...fields } }, as);
+  /** An agent claims the work and sends it to review. */
+  const deliver = (id: string, as = asBuilder) => {
+    act({ type: "claim", id, worker: { kind: "Agent", name: as.agent ?? "" } }, as);
+    return act({ type: "review", id, note: "Ready", release: true }, as);
+  };
+  /** The owner answers what is proposed for a requirement now, having read it as it is now. */
+  const settle = (id: string, outcome: "accept" | "drop" | "keep", more: object = {}) => {
+    const view = requirements(get()).get(id);
+    const proposal = view?.proposal?.revision ?? 1;
+    const read = outcome === "accept" ? { read: view?.record.revision ?? 1 } : {};
+    return act({ type: "settle", id, proposal, outcome, ...read, ...more } as WorkInput);
+  };
+  /** Checks whole requirements as they read now: all met, unless `more` or an answer says other. */
+  const verify = (
+    ids: (string | { id: string; met?: boolean; unmet?: number[]; wording?: number })[],
+    list: string[] = [],
+    more: object = {},
+    as = owner,
+  ) => {
+    const views = requirements(get());
+    const answers = ids.map((one) => {
+      const answer = typeof one === "string" ? { id: one } : one;
+      return { wording: views.get(answer.id)?.wording ?? 1, met: true, ...answer };
+    });
+    const action = { type: "verify", requests: list, requirements: answers, ...more };
+    return act(action as WorkInput, as);
+  };
+  return { need, change, set, propose, cite, move, deliver, settle, verify };
+}
+export function bench(key?: string) {
+  const state = { p: fixture(key) };
+  const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
+    const cmd = workCommand.parse({
+      projectId: state.p.id,
+      requestId,
+      expectedRevision: state.p.revision,
+      action,
+    });
+    state.p = applyWork(state.p, cmd, as.client, now, as.agent);
+    return cmd.requestId;
+  };
+  const read = reads(() => state.p);
+  /** An entry of a check put into the history as it stands, whoever's it is: past the rules of the write. */
+  const check = (id: string, act: "verify" | "fail" = "verify", agent?: string) => {
+    const revision = state.p.revision + 1;
+    const entry = {
+      revision,
+      at: now.toISOString(),
+      ...(agent ? { actor: "Agent", agent } : { actor: "Owner" }),
+      before: details(state.p),
+      after: details(state.p),
+      work: {
+        type: "requirement",
+        act,
+        requirement: { ...read.record(id), revision },
+        check: { requests: [], ...(act === "fail" ? { unmet: [1] } : {}) },
+      },
+    };
+    state.p = project.parse({ ...state.p, revision, history: [...state.p.history, entry] });
+  };
+  return { state, act, check, ...read, ...writes(act, () => state.p) };
+}
+/** How a write was refused: a work reason with its words, or a conflict. */
+export function refusal(write: () => unknown): {
+  reason?: string;
+  why?: string;
+  conflict?: string | undefined;
+} {
+  try {
+    write();
+  } catch (e) {
+    if (e instanceof WorkError) return { reason: e.reason, ...(e.why ? { why: e.why } : {}) };
+    if (e instanceof Conflict) return { conflict: e.why };
+    throw e;
+  }
+  throw Error("Not refused");
+}
+export const temp = () => mkdtempSync(join(tmpdir(), "hub-requirements-"));
+export async function catalog(path = ":memory:") {
+  const store = await openCatalog(path);
+  const p = store.save({
+    version: 2,
+    requestId: crypto.randomUUID(),
+    expectedRevision: 0,
+    fields: { title: "Pocket Synth", key: "PS" },
+  });
+  const get = () => store.get(p.id) as Project;
+  const send = (
+    action: WorkInput,
+    as: As = owner,
+    requestId: string = crypto.randomUUID(),
+    expectedRevision = get().revision,
+  ) => store.work({ projectId: p.id, requestId, expectedRevision, action }, as.client, as.agent);
+  const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
+    send(action, as, requestId);
+    return requestId;
+  };
+  const read = reads(get);
+  return { store, id: p.id, get, send, act, ...read, ...writes(act, get) };
+}
