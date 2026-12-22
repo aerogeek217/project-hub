@@ -240,6 +240,16 @@ export function planOn(
   const now = goAhead(p, item, items);
   return now.bug ? undefined : now;
 }
+/** Where the plan for some work stands while that keeps an agent from starting it, or undefined. */
+export function planWaits(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: ReviewSetting | undefined,
+) {
+  const state = planOn(p, item, items, standard)?.state;
+  return state === "approved" ? undefined : state;
+}
 /**
  * Why an agent's plan for `on` can't be asked, or undefined when it can. Whatever way it comes,
  * the owner reads a plan with Hub's own answers and nothing else to choose.

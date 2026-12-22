@@ -32,7 +32,7 @@ import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { levelFor, levelSays, planOn } from "./levels";
+import { levelFor, levelSays, planOn, planWaits } from "./levels";
 import { isPlan, planAsk, planWords } from "./plans";
 import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
@@ -1431,7 +1431,7 @@ export function dispatch(
       const delivery: Delivery = (all) =>
         all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
       const kept = db.alertAcknowledgements?.(projectId) ?? [];
-      const alerts = alertsOf(p, now, lead)
+      const alerts = alertsOf(p, now, db.preferences().review, lead)
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
@@ -1470,6 +1470,7 @@ export function dispatch(
       const now = new Date();
       const id = session ?? endedSessions(p, now)[0]?.id;
       const h = id ? closingHandoff(p, id, now) : null;
+      const { review } = db.preferences();
       if (!h) {
         const open = !!id && projectSessions(p).has(id);
         return fail(
@@ -1513,10 +1514,18 @@ export function dispatch(
         next: h.next.slice(0, closingPage).map((item) => {
           const state = readiness(p, item, items, numbers, sentBack);
           const { holder } = holding(item, client, last);
+          const plan = planWaits(p, item, items, review);
           return {
             ...named(item),
             ready:
-              !holder && !state.blockedBy && !state.hold && !state.reservedBy && !state.timeGate,
+              !holder &&
+              !state.blockedBy &&
+              !state.hold &&
+              !state.reservedBy &&
+              !state.timeGate &&
+              !plan,
+            // The owner approves a plan before this work starts (B63).
+            ...(plan ? { plan } : {}),
             holder,
             ...state,
             ...(state.hold ? { hold: masked(state.hold) } : {}),
@@ -1638,7 +1647,8 @@ export function dispatch(
         const item = p && workspace(p).items.get(id);
         if (!p || !db.acknowledgeAlert || !(item || projectSessions(p).has(id)))
           return fail("unavailable");
-        const holds = alertsOf(p, new Date(), Number.POSITIVE_INFINITY).some(
+        const { review } = db.preferences();
+        const holds = alertsOf(p, new Date(), review, Number.POSITIVE_INFINITY).some(
           (a) => a.id === id && a.event === event,
         );
         const before = db

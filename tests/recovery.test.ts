@@ -202,7 +202,7 @@ const time = async (by: Reply, id: string) => (await by.call("inspect", { id }))
 const shown = async ({ get }: World, minutes: number) => {
   const p = await get();
   const now = new Date(nine + minutes * 60_000);
-  const board = sessionBoard(p, now);
+  const board = sessionBoard(p, now, undefined);
   return (
     board && {
       phase: board.phase,

@@ -135,7 +135,7 @@ Each event is one entry in the project's history. `event` is its revision, which
 | `cutoff` | An item's own time is nearly up, or it is up and the item is still held or its claim just ran out. `passed` tells the two apart, and `work` is `working` or `lapsed` | `cutoff@` and the cutoff |
 | `deadline` | The work session is nearly over. `id` is the session, and `key` and `title` are `null` | `deadline@` and the session's end |
 | `reassess` | It is time to look at the assignment again, as you asked when it was made | `reassess@` and that time |
-| `ready` | Something held the work back, and now it can start. `because` names the entry that freed it | `ready@` and the revision that freed it |
+| `ready` | Something held the work back, and now it can start. `because` names the entry that freed it. Work the owner wants to approve a plan for first comes once they have | `ready@` and the revision that freed it |
 
 An alert also gives `id`, `key`, `title`, `stage`, `at` (the time it is about) and `to`. `late` and `cutoff` give `last`, the last report. `lead` sets how many minutes before a cutoff or a deadline the alert starts, from 1 to 1440, and is 15 when left out. A reply holds 25 alerts, and `moreAlerts` says that there are others: they come once you have dealt with some.
 
@@ -184,7 +184,7 @@ A row also gives what applies of `assignment`, `worker` with its `last` report a
 
 What happens to an item after the end is listed under `late` and counts for this session, so a review that comes in the next morning changes the outcome. `updated` names the last entry counted. Once the work is taken up again, `movedOn` names that entry and the row no longer changes.
 
-`triage` lists findings filed during the session that still wait for the owner. `next` lists unfinished work and follow-ups as they are now, with `ready` and what is in the way. **It is no permission.** The session is over, so its timed work answers `over` until the owner starts another session and assigns it again. Read the handoff to know where things stand, then `inspect` and `claim` as always. Text that looks like a credential is shown as `[hidden]`, but do not rely on that: never write a secret into Hub.
+`triage` lists findings filed during the session that still wait for the owner. `next` lists unfinished work and follow-ups as they are now, with `ready` and what is in the way. `plan` says that the owner wants to approve a plan first: `needed`, `waiting` for their answer or `turned-down`. **It is no permission.** The session is over, so its timed work answers `over` until the owner starts another session and assigns it again. Read the handoff to know where things stand, then `inspect` and `claim` as always. Text that looks like a credential is shown as `[hidden]`, but do not rely on that: never write a secret into Hub.
 
 **Discussions (ADR 0052 and 0058, PH-13, tools level 15).** Agents and the owner can ask each other things in a project without a claim and without making an item for it. `discussions` reads and `discuss` writes. The app shows the same discussions on the project's **Discussions** page.
 

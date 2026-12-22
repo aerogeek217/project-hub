@@ -1,7 +1,8 @@
 import type { Project } from "../contracts";
-import { folded, type Item, type WorkEvent } from "../contracts/work";
+import { folded, type Item, type ReviewSetting, type WorkEvent } from "../contracts/work";
 import { assignmentClock, type Stint, timeGate } from "./assignments";
 import { feedEvents } from "./feed";
+import { planWaits } from "./levels";
 import { agentTasks, perProject } from "./tiers";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
@@ -151,8 +152,17 @@ const freed = perProject((p): ReadonlyMap<string, Freed> => {
   return out;
 });
 
-/** Every alert that holds at a given time, in the order of the times they are about. */
-export function alertsOf(p: Project, now: Date, lead = usualLead): Alert[] {
+/**
+ * Every alert that holds at a given time, in the order of the times they are about. `standard`
+ * is how much the owner checks by default: in Hands-on, work isn't ready until they have
+ * approved a plan for it (B63).
+ */
+export function alertsOf(
+  p: Project,
+  now: Date,
+  standard: ReviewSetting | undefined,
+  lead = usualLead,
+): Alert[] {
   const at = now.getTime();
   const near = (time: string) => at >= Date.parse(time) - lead * minute;
   const out: Alert[] = [];
@@ -172,7 +182,7 @@ export function alertsOf(p: Project, now: Date, lead = usualLead): Alert[] {
     const { id } = item;
     const gate = timeGate(p, item, now);
     const since = freed(p).get(id);
-    if (since && !gate) {
+    if (since && !gate && !planWaits(p, item, items, standard)) {
       const { at, ...because } = since;
       const to = item.assignee?.name ?? null;
       out.push({ event: `ready@${since.event}`, kind: "ready", id, at, to, because });

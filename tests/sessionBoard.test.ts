@@ -18,7 +18,7 @@ const report = { note: "Done", evidence: "Commit", verification: "Tests", remain
 type Bench = Awaited<ReturnType<typeof bench>>;
 const reader = ({ get, p }: Bench) => {
   const board = () => {
-    const b = sessionBoard(get(p), new Date());
+    const b = sessionBoard(get(p), new Date(), undefined);
     if (!b) throw Error("No session is open");
     return b;
   };
@@ -229,11 +229,11 @@ test("questions, corrections, handoffs and a pause read as what they are (PH-5)"
   // Once it is over there is no board, and the closing handoff has the same work.
   const ids = board().rows.map((r) => r.item.id);
   write(p, { type: "session", action: { type: "finish", id: session } });
-  expect(sessionBoard(b.get(p), new Date())).toBeNull();
+  expect(sessionBoard(b.get(p), new Date(), undefined)).toBeNull();
   const handoff = closingHandoff(b.get(p), session, new Date());
   expect(handoff?.rows.map((r) => r.item.id).sort()).toEqual(ids.sort());
   const { items } = workspace(b.get(p));
-  expect(startWords(b.get(p), items.get(back) as never, new Date(), () => "")).toBe(
+  expect(startWords(b.get(p), items.get(back) as never, new Date(), () => "", undefined)).toBe(
     "Needs a new work session and a new assignment",
   );
   b.store.close();
@@ -297,7 +297,7 @@ test("steps, agent reviews, holds and files read as they do elsewhere (PH-5)", a
   expect(board().reassess).toEqual({ at: iso(10), id: held, due: true });
   const { items } = workspace(b.get(p));
   const start_of = (id: string) =>
-    startWords(b.get(p), items.get(id) as never, new Date(), () => "?");
+    startWords(b.get(p), items.get(id) as never, new Date(), () => "?", undefined);
   expect(start_of(stepped)).toBe("Claimed by Builder");
   at(36);
   expect(words(silent)).toEqual([
@@ -342,19 +342,19 @@ test("a project without a session has no board, and one that ran before has none
   const b = await bench();
   const { p, ask, get, issue, start, assign } = b;
   const id = issue("Old");
-  expect(sessionBoard(get(p), new Date())).toBeNull();
+  expect(sessionBoard(get(p), new Date(), undefined)).toBeNull();
   assign(id, start(20), { minutes: 10 });
   ask(p, "Builder/a", "claim", { id });
   ask(p, "Builder/a", "release", { id, note: "No" });
   at(20);
-  expect(sessionBoard(get(p), new Date())).toBeNull();
+  expect(sessionBoard(get(p), new Date(), undefined)).toBeNull();
   const now = issue("New");
   // Held since before the session, and still held: that time does not count.
   ask(p, "Builder/a", "claim", { id: now });
   at(30);
   start(60);
   at(35);
-  expect(sessionBoard(get(p), new Date())).toMatchObject({
+  expect(sessionBoard(get(p), new Date(), undefined)).toMatchObject({
     rows: [{ item: { id: now }, clock: null }],
     effort: 5 * 60_000,
   });
