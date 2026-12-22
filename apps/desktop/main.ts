@@ -13,7 +13,13 @@ import {
   safeStorage,
   session,
 } from "electron";
-import { change, coverKey, type Result, type WorkResult } from "../../packages/contracts";
+import {
+  change,
+  closingEvent,
+  coverKey,
+  type Result,
+  type WorkResult,
+} from "../../packages/contracts";
 import { access, type Method } from "../../packages/contracts/clients";
 import { report } from "../../packages/contracts/discovery";
 import { docsIndex } from "../../packages/contracts/docs";
@@ -138,6 +144,33 @@ app
           else if (left) retry(left - 1);
         }, 50);
       retry(40);
+    });
+    // An answer that still waits holds the window (B60). Main holds it, not the page: Chromium
+    // gives a page about a second to object to closing and then closes it, so a busy page
+    // would lose the answer. The page saves it and closes the window itself. A second close
+    // goes through, so a page or a write that never comes back can't trap the owner, unless
+    // it comes within a second of the first, as a double click does.
+    let holding = false;
+    let asked = 0;
+    win.on("close", (event) => {
+      if (event.defaultPrevented || !holding) return;
+      event.preventDefault();
+      if (asked) {
+        if (Date.now() - asked > 1000) win.destroy();
+        return;
+      }
+      asked = Date.now();
+      win.webContents.send(closingEvent);
+    });
+    win.webContents.on("render-process-gone", () => {
+      holding = false;
+      asked = 0;
+    });
+    ipcMain.handle("portfolio:holding", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1 || typeof args[0] !== "boolean") throw Error("Invalid request");
+      holding = args[0];
+      if (!holding) asked = 0;
     });
     const commands = new Map<Method, Handler>();
     function register(method: Method, run: Handler) {
@@ -1157,11 +1190,6 @@ app
       let step = await give("Reload which?");
       if (step !== "waiting") throw broke(step);
       if (stands(reloaded) !== none) throw broke("an answer was written without waiting");
-      // What the reload key does: the page sees the key, then the window reloads.
-      await win.webContents.executeJavaScript(
-        `window.dispatchEvent(new KeyboardEvent("keydown",{key:"F5"}))`,
-        true,
-      );
       win.webContents.reload();
       for (let i = 0; i < 100 && !win.isDestroyed() && stands(reloaded) === none; i++)
         await wait(100);
@@ -1179,6 +1207,13 @@ app
       const closed = new Promise<string[]>((resolve) =>
         win.once("closed", () => resolve([closing, reloaded].map(stands))),
       );
+      // A page too busy to object must not lose the answer: this is longer than Chromium waits.
+      win.webContents
+        .executeJavaScript("{const t=Date.now();while(Date.now()-t<2500);}")
+        .catch(() => undefined);
+      await wait(100);
+      // Twice, as a double click on the close button does.
+      win.close();
       win.close();
       const left = await Promise.race([closed, wait(15000).then(() => ["the window open"])]);
       if (left[0] !== once) throw broke(`closing left ${left[0]}`);

@@ -203,6 +203,8 @@ export class Outbox {
   private tail: Promise<void> = Promise.resolve();
   private done = new Set<string>();
   private held = false;
+  /** What the owner asked for last, which is what happens once all is saved. */
+  private how: "close" | "reload" = "close";
   constructor(private effects: Effects) {}
 
   /** The answers under way and the last ones' outcome, the same array until something changes. */
@@ -300,11 +302,12 @@ export class Outbox {
    * through, so a write that never comes back can't trap the owner.
    */
   leaving(how: "close" | "reload") {
+    this.how = how;
     if (!this.busy || this.held) return false;
     this.held = true;
     void this.flush().then((saved) => {
       this.held = false;
-      if (saved) this.effects.leave(how);
+      if (saved) this.effects.leave(this.how);
     });
     return true;
   }

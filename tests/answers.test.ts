@@ -791,6 +791,18 @@ test("closing or reloading waits for the answer, then goes on (B60)", async () =
   expect([d.verdicts(third), d.left]).toEqual([1, ["close", "reload", "close"]]);
 });
 
+test("closing while a reload still saves closes the window (B60)", async () => {
+  const d = new Desk();
+  const ask = d.ask(d.issue("Map the encoder"), "What first?");
+  d.look();
+  d.choose(ask);
+  expect(d.outbox.leaving("reload")).toBe(true);
+  expect(d.outbox.leaving("close")).toBe(false);
+  await settle();
+  // The last thing asked for is what happens, once the catalog has the answer.
+  expect([d.left, d.verdicts(ask)]).toEqual([["close"], 1]);
+});
+
 test("another window's answer is never taken for this one's (B60)", async () => {
   const d = new Desk();
   const ask = d.ask(d.issue("Map the encoder"), "What first?");

@@ -10,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { Project } from "../../packages/contracts";
+import { closingEvent, type Project } from "../../packages/contracts";
 import {
   type AnswerInput,
   answerAbout,
@@ -27,8 +27,6 @@ import { Said } from "./Said";
 
 /** How long a saved line stays, unless the owner is on it. */
 const savedMs = 8000;
-/** How soon after its keys a page that unloads is reloading rather than closing. */
-const reloadMs = 2000;
 
 /** What the app does for the answers: its catalog, its pages and starting afresh. */
 export type AnswersApp = {
@@ -89,30 +87,38 @@ export function useAnswers(app: AnswersApp): AnswersApi {
           // What is saved is no draft any more, and must not turn up in a later check.
           for (const e of outbox.list()) if (e.state === "saved") drafts.current.delete(e.request);
           for (const tell of listeners.current) tell();
+          hold(outbox.busy);
         },
         leave: (how) => (how === "close" ? window.close() : latest.current.restart()),
       }),
   );
+  // Said before anything else can happen, so main knows by the time the owner closes the window.
+  const held = useRef<boolean>(undefined);
+  const hold = useCallback((on: boolean) => {
+    if (held.current === on) return;
+    held.current = on;
+    void window.portfolio?.holding?.(on);
+  }, []);
+  useEffect(() => hold(outbox.busy), [hold, outbox]);
   const subscribe = useCallback((tell: () => void) => {
     listeners.current.add(tell);
     return () => void listeners.current.delete(tell);
   }, []);
   const list = useSyncExternalStore(subscribe, () => outbox.list());
   useEffect(() => {
-    let reloading = 0;
-    // The page can't tell a reload from a close as it unloads, so note the keys that reload.
-    function pressed(e: KeyboardEvent) {
-      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r"))
-        reloading = Date.now();
+    // Closing the desktop window: main holds it while an answer waits, and asks here.
+    function close() {
+      if (outbox.busy) outbox.leaving("close");
+      else window.close();
     }
+    // So the page unloading with an answer waiting is a reload, on the desktop.
     function before(e: BeforeUnloadEvent) {
       // The demo writes to the browser's storage, which is done before the page goes.
       if (demo) {
         void outbox.flush();
         return;
       }
-      const how = Date.now() - reloading < reloadMs ? "reload" : "close";
-      if (!outbox.leaving(how)) return;
+      if (!outbox.leaving("reload")) return;
       e.preventDefault();
       // Electron asks for a value as well, to hold the window without a prompt.
       e.returnValue = "An answer is being saved.";
@@ -120,11 +126,11 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     function gone() {
       if (demo) void outbox.flush();
     }
-    window.addEventListener("keydown", pressed, true);
+    window.addEventListener(closingEvent, close);
     window.addEventListener("beforeunload", before);
     window.addEventListener("pagehide", gone);
     return () => {
-      window.removeEventListener("keydown", pressed, true);
+      window.removeEventListener(closingEvent, close);
       window.removeEventListener("beforeunload", before);
       window.removeEventListener("pagehide", gone);
     };
