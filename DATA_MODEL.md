@@ -1,6 +1,16 @@
 # Data model
 
-## Implemented schema v23
+## Implemented schema v24
+
+Schema 24 changes no tables. It stores requirements and the links from work to them (B62). A `requirement` entry in the project's history holds the whole record: its ID, which is the request ID of the write that made it, a title, an optional statement, up to 20 numbered criteria, whether it is `for` the user or technical, a `capability` (a top-level epic, or null), the `state` the owner gave it (proposed, accepted, deferred or dropped), an optional own ID in `ref`, and what it was made `from`. A change an agent proposes waits in `pending`, which holds only the parts that differ, why, by whom and at which revision. `act` says what the entry did: write, propose or settle. `same` marks an owner's change that touched only the wording. `verify` and `fail` are reserved for the owner's check, with the requests it settled and the criteria not met.
+
+An item may carry `cites`, up to 16 requirement IDs. A new item event, `cite`, changes them and nothing else. An edit keeps them. An item's `ref`, its ID in the owner's documents, is reserved for B69, and a `level` entry, a review level for the project or one capability, for B63. Nothing writes either.
+
+A requirement's number is its position among the project's first requirement entries, as for items, and its key puts an R before it: PS-R3. Status, which work counts and who last put a link in play are read from history and never stored.
+
+Nothing is converted, and documents of kind Requirement stay as they are. Backups need no new check, since a requirement names no file. The export lists each requirement in words with its record. Upgrade backs up schemas 1–23 first. To roll back: a v23 build refuses a v24 catalog, so restore the pre-upgrade backup with the old build. Requirements and links made after the upgrade are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
+
+## Schema v23
 
 Schema 23 changes no tables. It stores typed requests (B60): a Decide, a Verify or a Review. A request lives in the project's history on the item it is about. An item event's `raise` opens one, and a later event's `resolve` settles it with an outcome: answered, dismissed, passed, failed, approved, changes, or ended with a reason. Two item events are new: `ask`, which raises a Decide or an extra Review, and `answer`, which settles a Decide or approves a Review. Neither moves the stage. A third, `keep`, records a picture the owner kept (B61): the request that named it, its folder and name, the SHA-256 of its bytes and its type. It leaves the item as it is, and is written only together with the picture's file. An item may carry `check` (the Verify or Reviews open while it is in Review), `heldFor` (the Decide whose question holds it), `found` (the Verify that filed it as a bug) and `ownerCheck` (the owner checks it themselves). An entry may carry `concerns` from its review and `unchecked` when an agent closed the owner's work. Everything else about a request is read from history; nothing else is stored.
 
@@ -86,7 +96,6 @@ Use opaque immutable IDs, integer revisions, UTC instants and separate local cal
 |---|---|
 | Automation | Tool, skill and pipeline versions keyed by ID and version with immutable digest. Run pins version and input hashes. Attempts record grants, actor, validation, metrics and artifacts. |
 | Artifact | Managed relative key derived from SHA-256, size, MIME and provenance. References are counted across versions and backups before garbage collection. Never use an imported path as an output destination. |
-| Requirement (ADR 0044) | Key, statement, acceptance criteria, parent capability and the owner-set state (Proposed, Accepted, Deferred, Dropped), with history. Links to issues are many-to-many. In work, Delivered and Verified are computed. |
 | Request (ADR 0044) | Typed Decide, Verify, Review or Approve record on an item: payload, outcome, who answered and evaluation image references. A Decide answer becomes a Decision document. |
 | Evaluation image (ADR 0044) | A file in the Hub-owned `_hub` folder named by a request, deleted 7 days after the request is settled, or 30 days after it last changed when no request names it (B61). Keep stores its bytes as an Artifact. |
 

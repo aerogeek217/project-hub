@@ -16,6 +16,7 @@ import {
   requests,
   uncheckedWords,
 } from "./requests";
+import { requirementWords } from "./requirements";
 import { agentTasks } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
@@ -290,5 +291,8 @@ export function entryWords(work: WorkEvent): string {
   if (work.type === "keep") return "Picture kept";
   if (work.type === "ownerCheck")
     return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";
+  if (work.type === "cite") return "Requirement links";
+  if (work.type === "requirement") return requirementWords(work);
+  if (work.type === "level") return "Review level";
   return work.type;
 }

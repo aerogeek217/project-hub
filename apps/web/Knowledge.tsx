@@ -20,6 +20,8 @@ export function summary(e: Entry) {
   if (w.type === "order") return `Next up reordered · ${w.ids.length}`;
   if (w.type === "scope")
     return w.required ? "Work must declare what it writes" : "Work may start without a scope";
+  if (w.type === "requirement") return `${entryWords(w)} · ${w.requirement.title}`;
+  if (w.type === "level") return `${entryWords(w)} · ${w.level}`;
   return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}`;
 }
 function Source({ entry }: { entry?: Entry }) {
@@ -40,7 +42,11 @@ function Source({ entry }: { entry?: Entry }) {
             ? [w.item.description, w.item.stage, w.note, w.attachment?.content]
                 .filter(Boolean)
                 .join("\n")
-            : entry.after.brief}
+            : w?.type === "requirement"
+              ? [w.requirement.statement, ...w.requirement.criteria.map((c) => `${c.n}. ${c.text}`)]
+                  .filter(Boolean)
+                  .join("\n")
+              : entry.after.brief}
       </p>
       <details>
         <summary>Revision data</summary>

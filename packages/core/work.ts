@@ -1,6 +1,11 @@
 import { type Project, project } from "../contracts";
 import { agentNamed, hiddenText, inert, type Raise, type Resolution } from "../contracts/requests";
 import {
+  type Requirement,
+  type RequirementFields,
+  requirementLimits,
+} from "../contracts/requirements";
+import {
   type DocumentEntry,
   folded,
   type Item,
@@ -28,6 +33,16 @@ import {
   workedBy,
   yourReviewWords,
 } from "./requests";
+import {
+  counts,
+  ownIdHolder,
+  type RequirementView,
+  requirementKey,
+  requirements,
+  sameCriteria,
+  sameText,
+  withChange,
+} from "./requirements";
 import { agentTasks, ownerOf, tierMove } from "./tiers";
 
 export class WorkError extends Error {
@@ -60,9 +75,9 @@ export function workspace(p: Project) {
   const items = new Map<string, Item>();
   const documents = new Map<string, DocumentEntry>();
   for (const { work } of p.history) {
-    if (!work || work.type === "snooze" || work.type === "order" || work.type === "scope") continue;
+    if (!work) continue;
     if (work.type === "document") documents.set(work.document.id, work.document);
-    else items.set(work.item.id, work.item);
+    else if ("item" in work) items.set(work.item.id, work.item);
   }
   return { items, documents };
 }
@@ -370,6 +385,23 @@ const why = {
   reviewMoved: "This work is no longer in Review, so its review can't be approved.",
   imagesNowhere:
     "This review closes the work without a check, so nobody would see these images. Send it without them, and name them when you send the work above it to review.",
+  requirementWrite:
+    "Only the owner writes, accepts, defers or drops a requirement. Propose it instead.",
+  requirementSettle: "Only the owner settles what is proposed for a requirement.",
+  requirementPropose: "Agents propose requirements. Yours are written, not proposed.",
+  otherProposal: "This proposal isn't the one you answered. Read it again.",
+  noProposal: "Nothing is proposed for this requirement.",
+  dropOrKeep:
+    "A proposed requirement is accepted or dropped, and a proposed change is accepted or not.",
+  capability: "A capability is a top-level epic in this project.",
+  requirementFrom: "What this requirement was made from isn't in this project.",
+  unlink: "Only the owner removes a link between work and a requirement.",
+  linkOpen:
+    "An agent links only open work to a requirement. Only the owner links work that is done.",
+  linkKind: "Link an issue or a subtask to a requirement, not an epic or a milestone.",
+  linkTask: "Link the owner's work above an agent's task to a requirement, not the task.",
+  noRequirement: "One of these is not a requirement in this project.",
+  dismissLinked: "This work is linked to a requirement, so only the owner can dismiss it.",
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
@@ -389,6 +421,194 @@ function decideTexts(d: NonNullable<Raise["decide"]>) {
 function newFields(fields: Extract<WorkInput, { type: "create" }>["fields"]) {
   const { resources: _unknown, ...rest } = workFields.parse(fields);
   return rest;
+}
+/** The links that `add` gives an item, on top of those it `keeps`, or why it can't have them (B62). */
+function linked(
+  p: Project,
+  records: ReadonlyMap<string, RequirementView>,
+  keeps: string[],
+  add: string[],
+) {
+  for (const id of add) {
+    const view = records.get(id);
+    if (!view) throw refused("invalid", why.noRequirement);
+    const { state } = view.record;
+    if (state === "deferred" || state === "dropped")
+      throw refused("invalid", `${requirementKey(p, view)} is ${state}, so it takes no new links.`);
+  }
+  if (keeps.length + add.length > requirementLimits.cites)
+    throw refused(
+      "limited",
+      `An item can be linked to at most ${requirementLimits.cites} requirements.`,
+    );
+  return [...keeps, ...add];
+}
+type RequirementCommand = Extract<
+  WorkCommand["action"],
+  { type: "requirement" | "propose" | "settle" }
+>;
+/**
+ * An entry about a requirement (B62). The owner writes one, changes it, defers,
+ * drops or brings it back, and settles what agents propose. An agent only
+ * proposes, and nothing it proposes has any effect until the owner accepts it.
+ * `agent` is who writes, so no command can claim to be the owner's.
+ */
+function requirementWrite(
+  p: Project,
+  a: RequirementCommand,
+  { id: newId, revision, agent }: { id: string; revision: number; agent?: string },
+  { items, documents }: ReturnType<typeof workspace>,
+): WorkEvent {
+  const records = requirements(p);
+  if (a.type !== "propose" && agent !== undefined)
+    throw refused("forbidden", a.type === "settle" ? why.requirementSettle : why.requirementWrite);
+  if (a.type === "propose" && agent === undefined)
+    throw refused("forbidden", why.requirementPropose);
+  const target = a.type === "propose" ? a.of : a.id;
+  const view = target === undefined ? undefined : records.get(target);
+  if (target !== undefined && !view) throw new Conflict("unknown");
+  const key = view ? requirementKey(p, view) : "";
+  const invalid = (words: string) => refused("invalid", words);
+  /** A requirement with a change to it, by the owner or proposed. What is left out stays. */
+  const changed = (base: Requirement | undefined, f: RequirementFields): Requirement => {
+    const { capability = base?.capability ?? null, ref: own } = f;
+    if (capability && capability !== base?.capability) {
+      const epic = items.get(capability);
+      const planned = epic?.suggestion === undefined || epic.suggestion === "accepted";
+      if (epic?.kind !== "Epic" || epic.parent || !planned) throw invalid(why.capability);
+    }
+    const holder = own ? ownIdHolder(records, own) : undefined;
+    if (holder && holder !== view)
+      throw invalid(`${own} is already the ID of another requirement here.`);
+    let last = view?.highest ?? 0;
+    const criteria = f.criteria?.map(({ n, text }) => {
+      // A new one takes the next number. Numbers are never used twice.
+      if (n === undefined) return { n: ++last, text: text ?? "" };
+      const kept = base?.criteria.find((c) => c.n === n);
+      if (!kept)
+        throw invalid(
+          `${key || "A new requirement"} has no criterion ${n}. Leave the number out for a new one.`,
+        );
+      return { n, text: text ?? kept.text };
+    });
+    const statement = f.statement === undefined ? base?.statement : f.statement;
+    const ref = own === undefined ? base?.ref : own;
+    return {
+      id: base?.id ?? newId,
+      revision,
+      ...(ref ? { ref } : {}),
+      title: f.title ?? base?.title ?? "",
+      ...(statement ? { statement } : {}),
+      criteria: criteria ?? base?.criteria ?? [],
+      for: f.for ?? base?.for ?? "user",
+      capability,
+      state: base?.state ?? "accepted",
+      ...(base?.from ? { from: base.from } : {}),
+      ...(base?.pending ? { pending: base.pending } : {}),
+    };
+  };
+  const written = (
+    act: "write" | "propose" | "settle",
+    requirement: Requirement,
+    more: { note?: string; same?: true } = {},
+  ): WorkEvent => ({
+    type: "requirement",
+    act,
+    requirement: { ...requirement, revision },
+    ...(more.note ? { note: more.note } : {}),
+    // "Only the wording changed" says something only of text that changed.
+    ...(more.same && view && !sameText(view.record, requirement) ? { same: true as const } : {}),
+  });
+  /** One more requirement in play, which dropped ones aren't. */
+  const room = () => {
+    const { perProject } = requirementLimits;
+    if ([...records.values()].filter((v) => v.record.state !== "dropped").length >= perProject)
+      throw refused(
+        "limited",
+        `This project already holds ${perProject} requirements. Drop some first.`,
+      );
+  };
+  if (a.type === "propose") {
+    const by = agent ?? "";
+    if (view) {
+      const { state } = view.record;
+      if (state === "proposed")
+        throw invalid(`${key} is still a proposal. Wait for the owner's answer.`);
+      if (state !== "accepted")
+        throw invalid(`${key} is ${state}. Only an accepted requirement takes a proposed change.`);
+      if (view.record.pending)
+        throw refused("limited", `A change to ${key} already waits for the owner.`);
+    }
+    const waiting = [...records.values()].flatMap((v) => v.proposal ?? []);
+    if (waiting.length >= requirementLimits.proposals)
+      throw refused(
+        "limited",
+        `${requirementLimits.proposals} proposals already wait for the owner here.`,
+      );
+    if (waiting.filter((one) => one.by === by).length >= requirementLimits.proposalsPerAgent)
+      throw refused(
+        "limited",
+        `You already have ${requirementLimits.proposalsPerAgent} proposals waiting for the owner here.`,
+      );
+    if (!view) {
+      room();
+      return written(
+        "propose",
+        { ...changed(undefined, a.fields), state: "proposed" },
+        { note: a.why },
+      );
+    }
+    // Only what differs, so accepting it can't undo what the owner changes meanwhile.
+    const { record } = view;
+    const next = changed(record, a.fields);
+    const differs = {
+      ...(next.title === record.title ? {} : { title: next.title }),
+      ...(next.statement === record.statement ? {} : { statement: next.statement ?? null }),
+      ...(sameCriteria(next.criteria, record.criteria) ? {} : { criteria: next.criteria }),
+      ...(next.for === record.for ? {} : { for: next.for }),
+      ...(next.capability === record.capability ? {} : { capability: next.capability }),
+    };
+    if (!Object.keys(differs).length) throw invalid(`That changes nothing about ${key}.`);
+    const pending = { ...differs, why: a.why, by, revision };
+    return written("propose", { ...record, pending }, { note: a.why });
+  }
+  if (a.type === "settle") {
+    if (!view) throw new Conflict("unknown");
+    const { record, proposal } = view;
+    if (!proposal) throw invalid(why.noProposal);
+    if (proposal.revision !== a.proposal) throw invalid(why.otherProposal);
+    const isNew = record.state === "proposed";
+    if (a.outcome === (isNew ? "keep" : "drop")) throw invalid(why.dropOrKeep);
+    if (a.outcome === "accept") {
+      const taken = changed(withChange(record), a.fields ?? {});
+      // Nobody has checked a new one, so there is no check for `same` to keep.
+      return isNew
+        ? written("settle", { ...taken, state: "accepted" }, { note: a.note })
+        : written("settle", taken, a);
+    }
+    const { pending: _turnedDown, ...kept } = record;
+    return written("settle", isNew ? { ...kept, state: "dropped" } : kept, a);
+  }
+  if (!view) {
+    if (a.from && !(a.from.type === "item" ? items : documents).has(a.from.id))
+      throw invalid(why.requirementFrom);
+    room();
+    const made = changed(undefined, a.fields ?? {});
+    return written("write", a.from ? { ...made, from: a.from } : made, a);
+  }
+  const { record } = view;
+  if (record.state === "proposed")
+    throw invalid(`${key} is still a proposal. Accept it, with your changes, or drop it.`);
+  const state = a.state ?? record.state;
+  if (!a.fields && state === record.state) throw invalid(`${key} is already ${state}.`);
+  if (record.state === "dropped" && state !== "dropped") room();
+  const { pending, ...next } = changed(record, a.fields ?? {});
+  // A dropped requirement takes the change proposed to it along.
+  return written(
+    "write",
+    { ...next, state, ...(pending && state !== "dropped" ? { pending } : {}) },
+    a,
+  );
 }
 /** Entries a write composes ahead of its own: a Decision document, a bug, follow-ups and bug closes (B60). */
 function ahead(a: WorkCommand["action"]) {
@@ -413,13 +633,16 @@ function update(
   const owner = agent === undefined;
   const { items, documents } = workspace(p);
   const known = requests(p);
+  const records = requirements(p);
   let next = p.revision + 1;
   const revision = next + ahead(a);
   const required = scopeRequired(p);
   const share = () => sharing(p, now.getTime(), owner);
-  // A new ID never names an item, document or request that exists, which it would replace (B59, B60).
+  // A new ID never names an item, document, request or requirement that exists,
+  // which it would replace (B59, B60, B62).
   const fresh = (id: string) => {
-    if (items.has(id) || documents.has(id) || known.has(id)) throw new Conflict("replayed");
+    if (items.has(id) || documents.has(id) || known.has(id) || records.has(id))
+      throw new Conflict("replayed");
   };
   const live = (i: Item) => (i.lease && Date.parse(i.lease.until) > now.getTime() ? i.lease : null);
   /**
@@ -453,6 +676,11 @@ function update(
     if (!a.id) fresh(requestId);
     return [{ type: a.type, document: { ...a.fields, id: a.id ?? requestId, revision } }];
   }
+  if (a.type === "requirement" || a.type === "propose" || a.type === "settle") {
+    // One that is written or proposed anew takes the write's own ID.
+    if (a.type === "propose" ? !a.of : a.type === "requirement" && !a.id) fresh(requestId);
+    return [requirementWrite(p, a, { id: requestId, revision, agent }, { items, documents })];
+  }
   if (a.type === "create") {
     // A true retry never gets here; its first result is replayed.
     fresh(requestId);
@@ -468,6 +696,7 @@ function update(
       lease: null,
       ...(a.creator ? { creator: a.creator } : {}),
       ...(a.ownerCheck ? { ownerCheck: true as const } : {}),
+      ...(a.cites ? { cites: linked(p, records, [], a.cites) } : {}),
       // An agent idea starts in Later and counts only once the owner accepts it.
       ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
     };
@@ -480,6 +709,11 @@ function update(
       (parent?.kind === "Issue" || parent?.kind === "Subtask");
     if (agent !== undefined && !task && (item.stage === "Review" || item.stage === "Done"))
       throw refused("forbidden", why.fileDone);
+    if (a.cites && item.kind !== "Issue" && item.kind !== "Subtask")
+      throw refused("invalid", why.linkKind);
+    // An agent's task would never count, so its link belongs on the work above (B62).
+    if (a.cites && task && (!owner || a.creator?.kind === "Agent"))
+      throw refused("invalid", why.linkTask);
     validate(item, items, required, share());
     return [{ type: a.type, item }];
   }
@@ -551,6 +785,23 @@ function update(
       if (own || !!current.ownerCheck === a.on) throw new WorkError("invalid");
       const { ownerCheck: _cleared, ...rest } = item;
       return [{ type: a.type, item: a.on ? { ...rest, ownerCheck: true as const } : rest }];
+    }
+    case "cite": {
+      // Links are apart from an edit, which another's claim refuses. Agents add them
+      // to open work only: a link that finished a requirement at once, or one taken
+      // off, would pass by the owner's check (B62).
+      if (!owner && a.remove) throw refused("forbidden", why.unlink);
+      if (!owner && a.add && (current.stage === "Done" || current.suggestion === "dismissed"))
+        throw refused("forbidden", why.linkOpen);
+      if (a.add && current.kind !== "Issue" && current.kind !== "Subtask")
+        throw refused("invalid", why.linkKind);
+      if (a.add && own) throw refused("invalid", why.linkTask);
+      const { cites: had = [], ...rest } = item;
+      const keeps = had.filter((id) => !a.remove?.includes(id));
+      const add = (a.add ?? []).filter((id) => !had.includes(id));
+      if (keeps.length === had.length && !add.length) throw new WorkError("invalid");
+      const cites = linked(p, records, keeps, add);
+      return [{ type: a.type, item: cites.length ? { ...rest, cites } : rest }];
     }
     case "ask": {
       // Agents ask; the owner answers (B60).
@@ -907,6 +1158,9 @@ function update(
       // Keep the item and its history, hidden from the project page and Plan. Only the
       // owner puts away work they marked to check themselves (B60).
       if (!owner && current.ownerCheck) throw refused("forbidden", why.dismissMarked);
+      // Nor does an agent take linked work out of a requirement that way (B62).
+      if (!owner && current.cites && counts(current, agentTasks(p)))
+        throw refused("forbidden", why.dismissLinked);
       if (current.stage !== "To do" || current.suggestion === "dismissed")
         throw new WorkError("invalid");
       item.suggestion = "dismissed";

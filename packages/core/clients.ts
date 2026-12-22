@@ -9,6 +9,7 @@ import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { isCheck, openOn, type Request, requestRef, requests } from "./requests";
+import { requirementKey, requirements } from "./requirements";
 import { rollupOf, tasksOf } from "./rollup";
 import { agentTasks } from "./tiers";
 import {
@@ -467,6 +468,9 @@ export function historySince(p: Project, since: number, limit = 50) {
       const work = e.work;
       const item = work && "item" in work ? work.item : undefined;
       const note = work && "note" in work ? work.note : undefined;
+      // Which requirement changed and how, so an agent sees whether what it builds has (B62).
+      const { act, requirement } = work?.type === "requirement" ? work : {};
+      const view = requirement && requirements(p).get(requirement.id);
       return {
         revision: e.revision,
         at: e.at,
@@ -479,6 +483,15 @@ export function historySince(p: Project, since: number, limit = 50) {
               key: formatKey(p.key, numbers.get(item.id), item.id),
               title: item.title,
               stage: item.stage,
+            }
+          : {}),
+        ...(requirement && view
+          ? {
+              act,
+              id: requirement.id,
+              key: requirementKey(p, view),
+              title: requirement.title,
+              state: requirement.state,
             }
           : {}),
         ...(note ? brief(note) : {}),

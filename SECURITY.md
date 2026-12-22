@@ -139,6 +139,56 @@ Limits:
 - A review or a question names at most 12 images; see Evaluation images.
 - **Pause all agents** refuses `decide` and still answers `requests`. Hub shows no OS notification for a Decide.
 
+## Requirements
+
+A requirement says what a project must do, with criteria someone can check (H33, ADR 0044, B62). It is the owner's record. Like a request it lives in the project's history, so it is plaintext in the catalog, backups and exports. Keep secrets out of it.
+
+Not live yet. The records, the links and the rules for writing them are built, and the rest is not:
+
+- No screen shows a requirement, and no agent tool sends one. A full-access agent can already propose one, or add a link, through `desktop`, and the owner would see it only in the project's change history.
+- No check covers a requirement. Nobody can record one as verified or failed, the owner included, so none reads Verified.
+- **Hub doesn't yet stop an agent from closing the last piece of a user requirement.** It can already tell which piece that is. Until the check is built, linked work closes by the rules under Requests.
+- History has room for a review level, which nothing writes (B63), and for a work item's own ID, which nothing writes (B69).
+
+Who may do what:
+
+| | An agent that can write | A full-access agent | The owner |
+|---|---|---|---|
+| Propose a requirement, or a change to one | Yes, once it has the tool | Yes | Writes it instead |
+| Add a link from work to a requirement | When it files a finding or sends work to review, once the tools take one | Also on any open work | Yes |
+| Remove a link | No | No | Yes |
+| Write, accept, defer or drop a requirement, or settle a proposed change | No | No | Yes |
+| Say whether it is a user or a technical one | Suggests it in a proposal | Suggests it in a proposal | Yes |
+| Verify or fail it | No | No | Yes, once the check is built |
+
+Hub decides this inside the write, by who makes it and not by what the command says, so it holds for the agent tools, for `desktop` and for a retry. Refusals are `forbidden`, with the reason in plain words. Promoting a plan and publishing a team's draft write as the owner, but they create only ordinary issues, a milestone and notes. Neither takes a requirement or a link.
+
+What never happens:
+
+- An agent's proposal changes a requirement. It waits beside the current text until the owner accepts it, and a proposed requirement counts for nothing until then. The owner's answer names the proposal it was given on, and Hub refuses it for any other. The screen that shows a proposal, once built, has to show every difference from the text as it is now, a change between user and technical included.
+- The owner's check outlives the text it was given on. When the text changes, Verified goes, unless the owner says that only the wording changed. Only the owner can say so.
+- An agent takes linked work out of a requirement. It can't remove a link or dismiss linked work, and the rules under Requests already stop it from turning the owner's work into an agent's task. The one exception is an agent's finding the owner hasn't accepted, whose links don't count yet.
+- Reopened work counts as checked. Work that has left Done since the owner's check takes Verified away until the owner checks again or removes the link, also when that work is dismissed or moved later.
+- An agent files work as already done for a requirement. It can link only open work.
+- An agent hides the last piece behind another. When Hub works out which piece finishes a requirement, open work doesn't count as a piece still to come when only an agent put it there, by linking it, restoring it after the owner dismissed it or taking it out of Done. A finding's links are the owner's once the owner accepts it.
+- A new requirement takes the ID of an existing item, document or request, or one of those the ID of a requirement. Hub refuses it, so nothing new can replace the owner's record.
+- The schema step converts anything. Notes marked Requirement stay notes.
+
+What can still go wrong:
+
+- An agent can link the wrong work, or reopen work that was done. Either can make a requirement look unfinished, and never verified. The owner can remove the link.
+- Evidence is the agent's own report, as for any review.
+- The names Hub shows for proposals are those of the grants, as everywhere (see External work clients). One agent with two grants under different names has two shares of the limits below.
+
+Requirement text follows the inert rule of requests: plain text with tabs and line breaks and nothing hidden. It is shown as text, never as Markdown or a link. A requirement's key, such as PS-R3, and the owner's own ID for it, such as H33, are names and not secrets. Neither can look like an item's key: a requirement's key has an R before the number, and an own ID has no hyphen. A key with another project's prefix is not found.
+
+Limits:
+
+- A project holds at most 500 requirements that aren't dropped and 50 proposals waiting for the owner, 20 from one agent. A requirement has at most one proposed change waiting. Past these Hub refuses as `limited`.
+- A requirement has at most 20 criteria. Its title is one line of up to 160 characters, its statement is up to 4,000 and a criterion up to 1,000. An own ID is up to 16 letters, digits or dots.
+- An agent's proposal is shorter, because the owner reads it: at most 8 criteria written or rewritten, of up to 200 characters each, a statement of up to 1,000 and a reason of up to 1,000. Longer text that it leaves as it is doesn't count.
+- An item cites at most 16 requirements.
+
 ## Offline inference
 
 The planning and drafting adapters are credential-free simulations. No external disclosure, secret retrieval or actual spend is supported. The owner reconstructs approved context from a limited source list and checks revision. Unselected documents never enter the provider input. Text is untrusted and displayed literally. Saving a proposal can copy selected private text into ordinary project history and exports. Provider failures return fixed reasons. A synthetic secret regression test checks logging, stored data, backup, recovery and exports. See ADR 0010 before adding live access.

@@ -6,6 +6,7 @@ import { author, list } from "../core";
 import { itemKeys } from "../core/keys";
 import { launches } from "../core/launches";
 import { type Request, requests } from "../core/requests";
+import { hubKey, type RequirementStatus, requirements } from "../core/requirements";
 import { workspace } from "../core/work";
 import { openCatalog } from "./index";
 import { stage } from "./recovery";
@@ -73,6 +74,37 @@ function requestLines(p: Project) {
   });
   return [...asked, ...kept];
 }
+const statusWords: Record<RequirementStatus, string> = {
+  proposed: "proposed",
+  accepted: "accepted",
+  inWork: "in work",
+  delivered: "delivered",
+  verified: "verified",
+  deferred: "deferred",
+  dropped: "dropped",
+};
+/**
+ * Each requirement in plain words, then its record: its keys, its status, the
+ * work linked to it that counts and what an agent proposes (B62). The links
+ * themselves are on the items.
+ */
+function requirementLines(p: Project) {
+  const keys = itemKeys(p);
+  return [...requirements(p).values()].map((view) => {
+    const { record, status, work, checked, proposal } = view;
+    const parts = [
+      record.ref ? `${record.ref} (${hubKey(p, view)})` : hubKey(p, view),
+      status === "proposed" && proposal ? `proposed by ${proposal.by}` : statusWords[status],
+      ...(status === "verified" && checked ? [`checked by the owner at v${checked.revision}`] : []),
+      ...(record.for === "technical" ? ["technical"] : []),
+      ...(work.length
+        ? [`work ${work.map((id) => keys.get(id) ?? id.slice(0, 8)).join(", ")}`]
+        : []),
+      ...(record.pending ? [`a change proposed by ${record.pending.by} waits`] : []),
+    ];
+    return `    requirement · ${parts.join(" · ")} · ${JSON.stringify(record)}`;
+  });
+}
 
 export async function exportCatalog(profile: string, destination: string) {
   const file = join(profile, "catalog.sqlite");
@@ -117,6 +149,7 @@ export async function exportCatalog(profile: string, destination: string) {
         const { items, documents } = workspace(p);
         for (const item of items.values()) lines.push(`    work · ${JSON.stringify(item)}`);
         for (const doc of documents.values()) lines.push(`    knowledge · ${JSON.stringify(doc)}`);
+        lines.push(...requirementLines(p));
         lines.push(...requestLines(p));
         for (const { revision, work } of p.history)
           if (work && "item" in work && (work.note || work.attachment))

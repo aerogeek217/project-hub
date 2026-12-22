@@ -13,6 +13,15 @@ import {
   textLimits,
   verifyFields,
 } from "./requests";
+import {
+  citeAction,
+  cited,
+  ownId,
+  proposeAction,
+  requirementAction,
+  requirementEvent,
+  settleAction,
+} from "./requirements";
 
 const id = z.uuid();
 /**
@@ -129,6 +138,10 @@ const item = workFields.extend({
   found: id.optional(),
   /** The owner checks it themselves: no agent may close it. Only the owner sets it (B60). */
   ownerCheck: z.literal(true).optional(),
+  /** The requirements it serves. Kept beside the hold, so an edit can't drop them (B62). */
+  cites: cited.optional(),
+  /** Its ID in the owner's own documents. No action takes it yet, so nothing writes it (B69). */
+  ref: ownId.optional(),
 });
 /** Explicit Next up order, newest event wins. Reordering changes no priority. */
 const order = id
@@ -150,13 +163,17 @@ const attachment = z.strictObject({
     .refine((s) => !s.includes("\0") && new TextEncoder().encode(s).length <= 32768),
 });
 const action = z.discriminatedUnion("type", [
-  /** `ownerCheck` files it with the owner's mark, in one write. Only the owner sends it (B60). */
+  /**
+   * `ownerCheck` files it with the owner's mark, in one write. Only the owner
+   * sends it (B60). `cites` links it to requirements from the start (B62).
+   */
   z.strictObject({
     type: z.literal("create"),
     fields: workFields,
     creator: actor.optional(),
     suggest: z.literal(true).optional(),
     ownerCheck: z.literal(true).optional(),
+    cites: cited.optional(),
   }),
   z.strictObject({ type: z.literal("accept"), id }),
   z.strictObject({ type: z.literal("dismiss"), id }),
@@ -278,6 +295,10 @@ const action = z.discriminatedUnion("type", [
     .describe("Not through work: only the owner keeps an image, in Hub's window."),
   /** The owner marks an item to check it themselves, or clears the mark (B60). */
   z.strictObject({ type: z.literal("ownerCheck"), id, on: z.boolean() }),
+  requirementAction,
+  proposeAction,
+  settleAction,
+  citeAction,
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
@@ -290,11 +311,20 @@ export const workCommand = z.strictObject({
   expectedRevision: revision,
   action,
 });
+/** How closely the owner follows a project's work (H36). */
+export const reviewLevels = ["hands-on", "checkpoints", "delegated"] as const;
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
+  requirementEvent,
+  /** A review level, for the project or for one capability. Room for B63: no action writes it. */
+  z.strictObject({
+    type: z.literal("level"),
+    level: z.enum(reviewLevels),
+    capability: id.optional(),
+  }),
   z
     .strictObject({
       type: z.enum([
@@ -318,6 +348,7 @@ export const workEvent = z.discriminatedUnion("type", [
         "answer",
         "ownerCheck",
         "keep",
+        "cite",
       ]),
       item,
       note: text.optional(),

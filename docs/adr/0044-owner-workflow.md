@@ -378,3 +378,40 @@ What agents are told (step 5):
 
 - **One way to name a pull request.** The guide, the issue standard and the skill ask for the item's key in the pull request's title and its full address in `evidence`. The address is what finds one from a fork, or whose title names nothing. The key finds one no review has linked yet.
 - **The key, not the UUID.** The standard and the skill asked for the UUID in commits and pull requests, and the guide for the key. All three now ask for the key, which the owner can read. No tool changed, so the tools level stays.
+
+## B62 notes
+
+B62 records what a project must do, apart from the work on it, and says how far each part has come. Step 1 is storage: the contract, schema 24 and `packages/core/requirements.ts`, which only reads. Step 2 is the write rules for records and links. Nothing uses them yet: the check of a whole requirement (step 3), the agents' tools (step 4) and the screens (steps 5 and 6) follow. SECURITY has the rules, under Requirements, and says what isn't live. The plan is [b62-plan-2026-12-21.md](../b62-plan-2026-12-21.md).
+
+The owner's decision of 21 December 2026: the last piece of a **user** requirement always goes to the owner, and no agent closes it. A requirement says whether it is for the user, about what the product does for the person using it, or technical, such as a refactoring or a build rule. It is a user one unless the owner says otherwise. The last piece of a technical one follows B60's ordinary rules, and the requirement then reads Delivered, never Verified, until the owner says it was checked. Work that finishes both kinds at once goes to the owner.
+
+Storage and status (step 1):
+
+- **A record in history, like an item.** Each entry holds the whole requirement. There is no new table, so replay, retries, backups, exports and the browser demo work as they do for items.
+- **Links live on the item,** in `cites`, beside its hold and apart from the fields an edit replaces, so an edit can't drop one.
+- **Status is worked out,** never stored, once per project like the other projections. The first that fits:
+  1. Proposed, Deferred or Dropped, as set.
+  2. Verified: the owner's latest check of this text passed, and no work linked to it has left Done since.
+  3. Accepted: no linked work, or all of it still To do.
+  4. Delivered: all linked work in Review or Done.
+  5. In work: anything else.
+- **What counts as linked work:** the owner's issues and subtasks, once planned. An open or dismissed suggestion and an agent's task keep their links and don't count. Reopened work takes Verified away even when it is dismissed or becomes an agent's task afterwards. Otherwise putting it out of sight would bring Verified back with nobody looking. Work that was reopened before anyone linked it doesn't count as reopened.
+- **What counts as the text:** the title, the statement and the criteria, by number. Moving a requirement to another capability, making it technical, giving it an own ID or putting its criteria in another order leaves Verified alone.
+- **The last piece** is worked out by `finishes`, which step 3 will ask. Open work doesn't stand in the way when only an agent put it in play, by linking, restoring or reopening it. The plan had only "every other piece is done", which an agent could get round by linking something else that is still to do. When every link is an agent's, each piece therefore goes to the owner.
+- **Keys.** PS-R3 is a requirement's place among the project's requirements. An own ID such as H33 shows instead of it, and both find it. An own ID takes no hyphen, so neither can pass for an item's key.
+- **Reserved, with nothing that writes them:** the owner's `verify` and `fail` entries (step 3), a `level` entry for a review level (B63) and an item's own ID (B69).
+
+Records and links (step 2), as built:
+
+- **Four actions.** The owner writes, changes, defers, drops and restores with `requirement`, and answers a proposal with `settle`. An agent uses `propose`. `cite` links and unlinks, and a new item can bring its links in `create`. All are judged inside the write by who makes it.
+- **What a change leaves out stays.** The owner's form can send everything, and a client that doesn't know a field can't drop it. A criterion given by number keeps its number, and without text keeps its text.
+- **A proposed change holds only what differs.** The plan stored the whole proposed text. Accepting that would undo whatever the owner changed in the meantime, and could turn a requirement technical again without any agent proposing it. The list of criteria is one part: a proposal that touches it replaces the list, so the window has to show the change against the text as it is now. `withChange` gives the text as it would become.
+- **An answer names the proposal it was given on,** by its revision. The window sends a stale answer again by itself, and a requirement's proposal can be another one by then.
+- **An agent's limits count what it writes itself.** The plan allows a proposal 8 criteria of 200 characters. A requirement may have 20 of 1,000, so an agent couldn't have proposed a change to a long one without dropping parts of it. It names the criteria it leaves alone by their number. The limits are in the command, so `desktop` can't get round them.
+- **One change at a time,** and only to an accepted requirement. A second is refused until the first is answered. Dropping a requirement drops the change with it.
+- **Criterion numbers** count on from the highest ever used, a turned-down proposal's included, so a list can read 1, 2, 5.
+- **Dropped requirements don't count** toward the 500 of a project, or the owner couldn't add one after 500 in all. Nothing deletes them.
+- **An agent can't dismiss linked work.** The plan let it, and dismissing the last open piece would have finished a requirement nobody had checked. An agent may still drop its own finding while it waits in triage.
+- **An agent links only open work,** so it can't finish a requirement by linking something already done.
+
+Rollback: schema 24 changes no table and converts nothing. A v23 build refuses a v24 catalog, so restore the backup Hub made before the upgrade with the old build. Requirements, links and everything else written since are lost.
