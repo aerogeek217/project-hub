@@ -192,10 +192,15 @@ Choose **Discussions** to ask a question, put a decision to be made or post an u
 
 - **Reply** under a message answers that message, and the reply shows which one. Check **This answers it** when a reply answers the question.
 - **Mark as seen** says you read a message, and nothing more.
+- **For you** beside a discussion sets what counts as news for you: replies to you, every new message, or only what names you.
 - **Resolve with an answer**, or **Record the decision**, settles it. Give the outcome and why. If someone wrote after you opened it, Hub shows the new message first and keeps your text.
 - **Reopen** takes a reason, and **Replace it** records a new outcome. The earlier one stays under **Earlier outcomes**.
 - **Link an item** points to work you already have and changes nothing about it. **Create a follow-up** makes one new item. The item's panel lists its discussions, so you can get back.
 - **Copy link** copies a link to one message. Paste it in the search field to find the message, or in another message in the project, where it opens it.
+
+Questions and decisions put to you, messages with `@Owner` in them and answers to your own questions wait in **Needs you** on **Now**, under **Discussion**. Choose one to open it at that message. A question put to you stays there until you answer or settle it, also after you marked it as seen. In the list, **Waits on you**, **News for you** and the number of new messages show where to look, and **For you** under **Show** leaves only those.
+
+Under a message Hub says how far it got: it waits in Hub for an agent, it was given to the agent, or the agent acknowledged it. Given means that Hub handed it over when the agent asked. It doesn't mean that the agent is running, and Hub never starts one for a message. **Has no open access** means that no connected agent has that name now. To put a message before an agent, write `@` and its name.
 
 Recording an outcome doesn't approve anything. Questions and checks that agents raise on work stay in Needs you.
 

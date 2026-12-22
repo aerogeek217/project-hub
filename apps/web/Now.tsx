@@ -1,6 +1,7 @@
 import { Boxes, Pause, Play, Plus } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
 import { harnessOn } from "../../packages/contracts/harness";
 import { display } from "../../packages/contracts/preferences";
 import type { OwnerRow } from "../../packages/core/attention";
@@ -30,6 +31,7 @@ import { uncheckedWords } from "../../packages/core/requests";
 import { rollupWords } from "../../packages/core/rollup";
 import type { useActivity } from "./ClientAccess";
 import { setPaused } from "./Control";
+import { discussed, loadDiscussionsWaiting } from "./catalog";
 import type { HarnessView } from "./Harness";
 import { HoldMark } from "./Hold";
 import type { useInbox } from "./Inbox";
@@ -66,6 +68,23 @@ const none: Project[] = [];
  * handoffs and revisits. They change only with those inputs; Moving and Landed
  * move with the clock.
  */
+/** What waits on the owner in discussions, read again when the catalog or an agent moves on (PH-15). */
+export function useDiscussionsWaiting(projects: Project[] | undefined, changes: number) {
+  const [waiting, setWaiting] = useState<DiscussionsWaiting>([]);
+  const turn = useRef(0);
+  useEffect(() => {
+    const read = async () => {
+      const mine = ++turn.current;
+      // What could not be read keeps what was shown.
+      const next = await loadDiscussionsWaiting().catch(() => undefined);
+      if (next && mine === turn.current) setWaiting(next);
+    };
+    void read();
+    window.addEventListener(discussed, read);
+    return () => window.removeEventListener(discussed, read);
+  }, [projects, changes]);
+  return waiting;
+}
 export function useNowData({
   projects,
   inbox,
@@ -73,6 +92,7 @@ export function useNowData({
   now,
   harness,
   holds,
+  discussions,
 }: {
   projects: Project[] | undefined;
   inbox: ReturnType<typeof useInbox>;
@@ -81,6 +101,8 @@ export function useNowData({
   harness: HarnessView;
   /** Linked sessions by project, so a session that needs you marks its work. */
   holds: Map<string, SessionHold[]>;
+  /** What waits on the owner in discussions (PH-15). */
+  discussions: DiscussionsWaiting;
 }) {
   const list = projects ?? none;
   const sessions = useMemo(
@@ -97,8 +119,9 @@ export function useNowData({
         ...(inbox.available ? { pending: inbox.pending } : {}),
         drops: inbox.drops,
         ...(sessions ? { sessions } : {}),
+        discussions,
       }),
-    [list, owner, inbox.available, inbox.pending, inbox.drops, sessions],
+    [list, owner, inbox.available, inbox.pending, inbox.drops, sessions, discussions],
   );
   const moves = useMemo(() => moving(list, now, holds), [list, now, holds]);
   // All of it: the panel shows the first few, and the rest on request.
@@ -275,6 +298,7 @@ function Landed({
   );
 }
 
+const plain = new Set<NeedRow["kind"]>(["decide", "verify", "discuss"]);
 function Needs({
   rows,
   total,
@@ -355,12 +379,8 @@ function Needs({
                     />
                   </small>
                   <span className="now-line">
-                    {/* Request text is plain, whatever it looks like (B60). */}
-                    {row.kind === "decide" || row.kind === "verify" ? (
-                      row.line
-                    ) : (
-                      <Markdown inline text={row.line} />
-                    )}
+                    {/* Request and discussion text is plain, whatever it looks like (B60). */}
+                    {plain.has(row.kind) ? row.line : <Markdown inline text={row.line} />}
                   </span>
                 </span>
                 <span className="now-age">

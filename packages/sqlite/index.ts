@@ -101,6 +101,20 @@ const alertTable = `CREATE TABLE IF NOT EXISTS alert_acknowledgement(
  requestId TEXT PRIMARY KEY,projectId TEXT NOT NULL REFERENCES project(id),item TEXT NOT NULL,event TEXT NOT NULL,
  agent TEXT NOT NULL,client TEXT NOT NULL,at TEXT NOT NULL,UNIQUE(projectId,item,event,agent)
 ) STRICT;`;
+/**
+ * What Hub gave to whom, once for each entry of a discussion and each reader, and
+ * who follows or mutes which discussion (PH-15, ADR 0059). `reader` is the owner,
+ * or an agent's name. `revision` is how far the discussion was at that time.
+ */
+const readerTables = `CREATE TABLE IF NOT EXISTS discussion_receipt(
+ projectId TEXT NOT NULL REFERENCES project(id),entry TEXT NOT NULL REFERENCES discussion(requestId),reader TEXT NOT NULL,
+ discussionId TEXT NOT NULL,revision INTEGER NOT NULL CHECK(revision>0),at TEXT NOT NULL,PRIMARY KEY(projectId,entry,reader)
+) STRICT,WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS discussion_watch(
+ projectId TEXT NOT NULL REFERENCES project(id),discussionId TEXT NOT NULL,reader TEXT NOT NULL,
+ how TEXT NOT NULL CHECK(how IN ('follow','mute')),revision INTEGER NOT NULL CHECK(revision>0),at TEXT NOT NULL,
+ PRIMARY KEY(projectId,discussionId,reader)
+) STRICT,WITHOUT ROWID;`;
 /** Make `p.key` current, or keep the current prefix, or suggest one for a project without. */
 function syncKey(db: DatabaseSync, p: Pick<Project, "id" | "title" | "key">) {
   const current = db
@@ -267,10 +281,10 @@ export async function openCatalog(path: string, platform: string = process.platf
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 30)
+    if (typeof initial === "number" && initial >= 1 && initial < 31)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 30)
+    if (typeof initial !== "number" || initial < 13 || initial > 31)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -301,7 +315,8 @@ export async function openCatalog(path: string, platform: string = process.platf
         v !== 27 &&
         v !== 28 &&
         v !== 29 &&
-        v !== 30
+        v !== 30 &&
+        v !== 31
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -346,7 +361,10 @@ export async function openCatalog(path: string, platform: string = process.platf
       // SQLite has no ADD COLUMN IF NOT EXISTS, so look first, as the tables above do.
       const placed = db.prepare("SELECT 1 FROM pragma_table_info('discussion') WHERE name='place'");
       if (typeof v === "number" && v < 30 && !placed.get()) db.exec(discussionPlaces);
-      if (v !== 30) db.exec("PRAGMA user_version=30");
+      // Schema 31 adds what was given to whom, and who follows or mutes what in
+      // discussions (PH-15, ADR 0059). Nothing is converted.
+      if (typeof v === "number" && v < 31) db.exec(readerTables);
+      if (v !== 31) db.exec("PRAGMA user_version=31");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -641,6 +659,12 @@ export async function openCatalog(path: string, platform: string = process.platf
         }
         return [...all.values()];
       },
+      /** The projects that have discussions (PH-15). */
+      discussedProjects: () =>
+        db
+          .prepare("SELECT DISTINCT projectId FROM discussion ORDER BY projectId")
+          .all()
+          .map((row) => String(row.projectId)),
       /** The ID of the last entry in a project's discussions, or null before the first (PH-13). */
       lastDiscussed(projectId: string) {
         const row = db
@@ -720,6 +744,89 @@ export async function openCatalog(path: string, platform: string = process.platf
             // The same ID and command, so no other work write can take the ID.
             persist(db, next, cmd.requestId, payload, current.revision);
           return written;
+        });
+      },
+      /** What Hub gave out of a project's discussions, or of `only` one of them (PH-15). */
+      receipts(projectId: string, only: string | null = null) {
+        return db
+          .prepare(
+            "SELECT entry,reader,revision,at FROM discussion_receipt WHERE projectId=?1 AND (?2 IS NULL OR discussionId=?2) ORDER BY at,entry,reader",
+          )
+          .all(projectId, only)
+          .map((row) => ({
+            entry: String(row.entry),
+            reader: String(row.reader),
+            revision: Number(row.revision),
+            at: String(row.at),
+          }));
+      },
+      /**
+       * Records that Hub gave entries to a reader. The first time stands, so
+       * giving one again writes nothing (PH-15).
+       */
+      receive(
+        projectId: string,
+        reader: string,
+        given: { discussion: string; entry: string; revision: number }[],
+      ) {
+        const known = db.prepare(
+          "SELECT 1 FROM discussion_receipt WHERE projectId=? AND entry=? AND reader=?",
+        );
+        const fresh = given.filter((g) => !known.get(projectId, g.entry, reader));
+        if (!fresh.length) return;
+        transaction(db, () => {
+          const add = db.prepare("INSERT OR IGNORE INTO discussion_receipt VALUES(?,?,?,?,?,?)");
+          const at = new Date().toISOString();
+          for (const { entry, discussion, revision } of fresh)
+            add.run(projectId, entry, reader, discussion, revision, at);
+        });
+      },
+      /** What a reader follows and mutes in a project (PH-15). */
+      watches(projectId: string, reader: string) {
+        return db
+          .prepare(
+            "SELECT discussionId,how,revision FROM discussion_watch WHERE projectId=? AND reader=? ORDER BY discussionId",
+          )
+          .all(projectId, reader)
+          .map((row) => ({
+            discussion: String(row.discussionId),
+            how: row.how === "mute" ? ("mute" as const) : ("follow" as const),
+            from: Number(row.revision),
+          }));
+      },
+      /** Everything kept for readers of discussions, as stored, for an export (PH-15). */
+      readers: () => ({
+        receipts: db
+          .prepare(
+            "SELECT projectId,entry,reader,discussionId,revision,at FROM discussion_receipt ORDER BY projectId,at,entry,reader",
+          )
+          .all()
+          .map((row) => ({ ...row })),
+        watches: db
+          .prepare(
+            "SELECT projectId,discussionId,reader,how,revision,at FROM discussion_watch ORDER BY projectId,discussionId,reader",
+          )
+          .all()
+          .map((row) => ({ ...row })),
+      }),
+      /** Follows or mutes a discussion for a reader, or puts it back to the usual with null. */
+      watch(projectId: string, reader: string, discussion: string, how: "follow" | "mute" | null) {
+        transaction(db, () => {
+          const last = db
+            .prepare(
+              "SELECT MAX(revision) last FROM discussion WHERE projectId=? AND discussionId=?",
+            )
+            .get(projectId, discussion)?.last;
+          if (typeof last !== "number") throw new Conflict("unknown");
+          if (how)
+            // Following again keeps where it started, so nothing between is lost.
+            db.prepare(
+              "INSERT INTO discussion_watch VALUES(?,?,?,?,?,?) ON CONFLICT DO UPDATE SET how=excluded.how,revision=excluded.revision,at=excluded.at WHERE how<>excluded.how",
+            ).run(projectId, discussion, reader, how, last, new Date().toISOString());
+          else
+            db.prepare(
+              "DELETE FROM discussion_watch WHERE projectId=? AND discussionId=? AND reader=?",
+            ).run(projectId, discussion, reader);
         });
       },
       /** Who has dealt with which events of a project's feed, in the order of the events (PH-7). */

@@ -28,7 +28,7 @@ Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes
 
 **A link to a message** is text, `hub:discussion/<discussion>/<message>`. The app has no addresses to open from outside, and this adds none. The link works in the search field and inside other messages in the same project.
 
-**Not built here.** ADR 0058 opens discussions to agents (PH-13). PH-14 shares them between projects, and PH-15 brings them to the coordinator's inbox. The palette does not search discussions, and the context folder does not include them.
+**Not built here.** ADR 0058 opens discussions to agents (PH-13). PH-14 shares them between projects, and ADR 0059 brings them to the feed and to Now (PH-15). The palette does not search discussions, and the context folder does not include them.
 
 **Migration.** Schema 26 adds one table and converts nothing. A backup is taken first. To roll back, restore it with the matching build: discussions made since are lost with it, and so are follow-up items. An older build refuses a schema 26 catalog.
 

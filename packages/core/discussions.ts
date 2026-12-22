@@ -45,6 +45,8 @@ export type Message = Mark & {
   id: string;
   /** Its place, from 1 for the opening message. It never changes. */
   number: number;
+  /** The discussion's revision that wrote it. */
+  revision: number;
   body: string;
   /** The message it replies to, or null for the opening one. */
   to: string | null;
@@ -53,11 +55,12 @@ export type Message = Mark & {
 };
 export type Resolution = Mark & {
   id: string;
+  revision: number;
   text: string;
   rationale: string;
   answer: string | null;
   /** How it stopped standing: reopened, with the reason, or replaced by a later one. */
-  ended: (Mark & { how: "reopened" | "replaced"; reason: string | null }) | null;
+  ended: (Mark & { revision: number; how: "reopened" | "replaced"; reason: string | null }) | null;
 };
 export type Discussion = Mark &
   Pick<Opening, "kind" | "subject" | "to" | "audience"> & {
@@ -112,7 +115,8 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
   const [first, ...rest] = entries;
   if (first?.type !== "start") throw new Conflict("unknown");
   const { id, by, at } = first;
-  const opening = { id, number: 1, by, at, body: first.body, to: null };
+  const { revision } = first;
+  const opening = { id, number: 1, revision, by, at, body: first.body, to: null };
   const d: Discussion = {
     id,
     by,
@@ -121,7 +125,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
     subject: first.subject,
     to: first.to,
     audience: first.audience,
-    revision: first.revision,
+    revision,
     last: at,
     state: first.kind === "update" ? "none" : "open",
     answered: false,
@@ -131,7 +135,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
     items: [],
   };
   for (const e of rest) {
-    const mark = { by: e.by, at: e.at };
+    const mark = { by: e.by, at: e.at, revision: e.revision };
     d.revision = e.revision;
     d.last = e.at;
     switch (e.type) {
@@ -166,7 +170,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
         break;
       case "link":
       case "followUp":
-        d.items.push({ ...mark, id: e.item, created: e.type === "followUp" });
+        d.items.push({ by: e.by, at: e.at, id: e.item, created: e.type === "followUp" });
         break;
     }
   }

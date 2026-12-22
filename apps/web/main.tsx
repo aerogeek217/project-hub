@@ -13,7 +13,7 @@ import { Header, type MoreItem } from "./Header";
 import { Inbox, useInbox, useOwnerRows } from "./Inbox";
 import { Issues } from "./Issues";
 import { MoveDialog } from "./Moves";
-import { Now, useNow, useNowData } from "./Now";
+import { Now, useDiscussionsWaiting, useNow, useNowData } from "./Now";
 import { type Destination, Planning } from "./Planning";
 import { ProjectPage } from "./Project";
 import { Queue } from "./Queue";
@@ -211,7 +211,16 @@ function App() {
   const rank = useRank(prefs);
   const holds = useHoldsByProject(harness);
   // Needs you, Moving and Landed once for the header, Now and project pages (B58).
-  const nowData = useNowData({ projects, inbox, owner: ownerRows, now: tick, harness, holds });
+  const discussions = useDiscussionsWaiting(projects, changes);
+  const nowData = useNowData({
+    projects,
+    inbox,
+    owner: ownerRows,
+    now: tick,
+    harness,
+    holds,
+    discussions,
+  });
   const [health, setShown] = useHealth();
   // The clock moves with each catalog, view or harness change, so a new day shows up.
   const now = useMemo(() => new Date(), [projects, view, harness.now]);
@@ -326,6 +335,9 @@ function App() {
     else if (row.kind === "triage") {
       const p = projects?.find((item) => item.id === row.projectId);
       if (p) open(p);
+    } else if (row.message && row.projectId) {
+      const { discussion, id: message } = row.message;
+      nav.go({ kind: "project", id: row.projectId, view: "discussions", discussion, message });
     } else nav.go({ kind: "inbox", tab: "all", id: row.id });
   }
   // Ctrl+K opens the palette, / focuses the portfolio filter or else opens the palette, and
@@ -666,7 +678,7 @@ function App() {
               project={current}
               update={put}
               edit={() => setEditing("current")}
-              changes={changes}
+              access={activity.state}
             />
           ) : (
             <section className="page" aria-label="Project not found">

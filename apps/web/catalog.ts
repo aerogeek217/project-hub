@@ -15,8 +15,10 @@ import {
 import {
   type DiscussionRequest,
   type DiscussionResult,
+  type DiscussionsWaiting,
   discussionEntry,
   discussionResult,
+  discussionsWaiting,
 } from "../../packages/contracts/discussions";
 import type { LaunchAction } from "../../packages/contracts/launches";
 import {
@@ -103,7 +105,12 @@ function writeDemo(projects: Project[], planning = readDemo().planning) {
 /** Read or write a project's discussions. The browser demo follows the same rules (PH-12). */
 export async function discuss(request: DiscussionRequest): Promise<DiscussionResult> {
   try {
-    if (!demo) return discussionResult.parse(await window.portfolio?.discuss?.(request));
+    if (!demo) {
+      const result = discussionResult.parse(await window.portfolio?.discuss?.(request));
+      // What waits on the owner may have changed with it (PH-15).
+      if (result.ok && request.type !== "read") window.dispatchEvent(new Event(discussed));
+      return result;
+    }
     const projects = await load();
     const get = (id: string) => projects.find((p) => p.id === id);
     const rows = () => readDemo().discussions;
@@ -134,6 +141,13 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
   } catch {
     return { ok: false, reason: "storage" };
   }
+}
+/** Said by this window when the owner wrote in a discussion, opened one, or follows or mutes it. */
+export const discussed = "portfolio:discussed";
+/** What waits on the owner in discussions, across projects (PH-15). The demo has no agents to ask. */
+export async function loadDiscussionsWaiting(): Promise<DiscussionsWaiting> {
+  const read = demo ? undefined : window.portfolio?.discussionsWaiting;
+  return read ? discussionsWaiting.parse(await read()) : [];
 }
 export async function loadPlanning() {
   return demo

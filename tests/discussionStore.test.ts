@@ -358,7 +358,8 @@ test("the window writes as the owner and is told why it was refused (PH-12)", as
       type: "write",
       command: { projectId: p, requestId: uuid(), discussion, action, ...more },
     });
-  expect(desk({ type: "read", projectId: p })).toEqual({ ok: true, discussions: [] });
+  const kept = { receipts: [], dealt: [], watches: [] };
+  expect(desk({ type: "read", projectId: p })).toEqual({ ok: true, discussions: [], kept });
   const started = write(null, question);
   expect(started).toMatchObject({ ok: true, discussions: [[{ type: "start", by: owner }]] });
   const id = store.discussions(p)[0]?.[0]?.id as string;
@@ -420,7 +421,7 @@ test("a v25 catalog upgrades after a backup, and rolls back whole (PH-12)", asyn
     expect(upgraded.store.discussions(p)).toEqual([]);
     upgraded.act(p, null, question);
     upgraded.store.close();
-    expect(version(path)).toBe(30);
+    expect(version(path)).toBe(31);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
@@ -443,7 +444,7 @@ test("a backup and an export keep every discussion (PH-12)", async () => {
     made.store.close();
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
-    expect(manifest).toMatchObject({ schema: 30 });
+    expect(manifest).toMatchObject({ schema: 31 });
     restoreBackup(saved, join(dir, "restored"));
     const restored = await bench(join(dir, "restored", "catalog.sqlite"));
     expect(restored.store.discussions(p)).toEqual(all);
@@ -453,6 +454,8 @@ test("a backup and an export keep every discussion (PH-12)", async () => {
     expect(JSON.parse(readFileSync(join(out, "discussions.json"), "utf8"))).toEqual({
       version: 1,
       discussions: [{ projectId: p, entries: all[0] }],
+      receipts: [],
+      watches: [],
     });
     const markdown = readdirSync(out).find((n) => n.endsWith(".md")) as string;
     const text = readFileSync(join(out, markdown), "utf8");

@@ -65,6 +65,8 @@ export const reopen = {
   reason: prose(discussionLimits.outcome),
 };
 export const link = { type: z.literal("link"), item: id };
+/** What a reader is told of one discussion: everything, only what names them, or null for the usual. */
+export const watching = z.enum(["follow", "mute"]);
 
 /** What the owner and agents can both do, apart from naming work (PH-13). */
 export const discussionWrites = [

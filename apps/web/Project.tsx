@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { AccessState } from "../../packages/contracts/clients";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
@@ -92,7 +93,7 @@ export function ProjectPage({
   showPlanning,
   edit,
   update,
-  changes,
+  access,
 }: {
   project: Project;
   page: ProjectPageState;
@@ -111,8 +112,8 @@ export function ProjectPage({
   showPlanning: (dest: Destination) => void;
   edit: () => void;
   update: (p: Project) => void;
-  /** Rises with each write by an agent, for what is kept outside the project (PH-13). */
-  changes?: number;
+  /** Open grants, and a count of agents' writes, for what is kept outside the project (PH-13). */
+  access?: AccessState;
 }) {
   const prefs = useContext(Config);
   const view = page.view;
@@ -173,7 +174,7 @@ export function ProjectPage({
         message={page.message}
         nav={nav}
         update={update}
-        changes={changes}
+        access={access}
       />
     );
   else if (view === "docs")

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
-import type { DiscussionRequest, DiscussionResult } from "./discussions";
+import type { DiscussionRequest, DiscussionResult, DiscussionsWaiting } from "./discussions";
 import type { DraftRequest, DraftResult } from "./inference";
 import { type LaunchAction, launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
@@ -258,4 +258,6 @@ export interface Portfolio {
   docs?(input: DocsRequest): Promise<DocsResult>;
   /** A project's discussions (ADR 0052, PH-12); desktop only, not a client method. */
   discuss?(input: DiscussionRequest): Promise<DiscussionResult>;
+  /** What waits on the owner in discussions, across projects (PH-15); desktop only as well. */
+  discussionsWaiting?(): Promise<DiscussionsWaiting>;
 }

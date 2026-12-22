@@ -7,6 +7,7 @@ import {
   reopen,
   reply,
   resolve,
+  watching,
 } from "./discussionActions";
 import { project } from "./index";
 import { agentNamed } from "./requests";
@@ -80,7 +81,49 @@ export const discussionCommand = z
 export const discussionRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("read"), projectId: z.string().min(1) }),
   z.strictObject({ type: z.literal("write"), command: discussionCommand }),
+  /** The owner has the discussion open, up to this revision (PH-15). */
+  z.strictObject({
+    type: z.literal("seen"),
+    projectId: z.string().min(1),
+    discussion: id,
+    revision: z.int().positive(),
+  }),
+  z.strictObject({
+    type: z.literal("watch"),
+    projectId: z.string().min(1),
+    discussion: id,
+    how: watching.nullable(),
+  }),
 ]);
+/** What Hub keeps beside the discussions, for who still has to read or answer (PH-15). */
+const kept = z.strictObject({
+  receipts: z
+    .strictObject({
+      entry: id,
+      reader: z.string(),
+      revision: z.int().positive(),
+      at: z.iso.datetime(),
+    })
+    .array(),
+  /** What agents have dealt with. `id` is the discussion's. */
+  dealt: z.strictObject({ id, event: z.string(), agent: z.string(), at: z.iso.datetime() }).array(),
+  /** What the owner follows and mutes. */
+  watches: z.strictObject({ discussion: id, how: watching, from: z.int().nonnegative() }).array(),
+});
+/** What waits on the owner in discussions, across projects (PH-15). */
+export const discussionsWaiting = z
+  .strictObject({
+    projectId: z.string(),
+    event: z.string(),
+    discussion: id,
+    message: id,
+    subject: z.string(),
+    /** What was asked, as one line. */
+    line: z.string(),
+    who: z.string(),
+    since: z.iso.datetime(),
+  })
+  .array();
 export const discussionResult = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(true),
@@ -88,6 +131,8 @@ export const discussionResult = z.discriminatedUnion("ok", [
     discussions: discussionEntry.array().min(1).array(),
     /** The project as a follow-up left it. */
     project: project.optional(),
+    /** Not in the browser demo, which no agent reads. */
+    kept: kept.optional(),
   }),
   z.strictObject({
     ok: z.literal(false),
@@ -106,6 +151,7 @@ export const discussionResult = z.discriminatedUnion("ok", [
   }),
 ]);
 export type DiscussionCommand = z.infer<typeof discussionCommand>;
+export type DiscussionsWaiting = z.infer<typeof discussionsWaiting>;
 export type DiscussionRequest = z.input<typeof discussionRequest>;
 export type DiscussionResult = z.infer<typeof discussionResult>;
 export type DiscussionInput = z.input<typeof discussionAction>;

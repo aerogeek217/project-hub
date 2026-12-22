@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { DiscussionEntry, DiscussionKind, Voice } from "../contracts/discussions";
+import type { DeliveryState, MessageDelivery, Notice, Watch } from "./discussionInbox";
 import {
   type Discussion,
   findDiscussions,
@@ -42,6 +43,13 @@ export type DiscussionQuery = {
 };
 /** Who reads: the grant's name and ID. Its other sessions count as the same reader. */
 export type Reader = { name: string; grant: string };
+/** What is kept for the reader beside the discussions (PH-15). */
+export type ReaderView = {
+  /** Messages Hub has not given to the reader's name yet. */
+  unread: (d: Discussion) => number;
+  watch: (discussion: string) => Watch["how"] | null;
+  delivery: (d: Discussion, m: Message) => MessageDelivery[];
+};
 
 /**
  * Names the writers of one discussion. Agents get a number in the order in which
@@ -91,7 +99,7 @@ function outcome(r: Resolution, named: Named, max = 1500) {
   };
 }
 /** A discussion as a row in a list. */
-function row(p: Project, d: Discussion, named: Named) {
+function row(p: Project, d: Discussion, named: Named, view: ReaderView) {
   return {
     id: d.id,
     kind: d.kind,
@@ -104,6 +112,8 @@ function row(p: Project, d: Discussion, named: Named) {
     last: d.last,
     revision: d.revision,
     messages: d.messages.length,
+    unread: view.unread(d),
+    ...(view.watch(d.id) ? { watch: view.watch(d.id) } : {}),
     items: d.items.map((i) => itemKey(p, i.id)),
     resolution: d.resolution && outcome(d.resolution, named),
   };
@@ -122,6 +132,7 @@ export function listDiscussions(
   all: readonly DiscussionEntry[][],
   query: DiscussionQuery,
   reader: Reader,
+  view: ReaderView,
 ) {
   const { text, show, kind, item, to, waiting, offset = 0 } = query;
   const read = new Map(all.map((entries) => [String(entries[0]?.id), entries]));
@@ -140,11 +151,55 @@ export function listDiscussions(
     discussions: page.map(({ discussion: d, message }) => {
       const match = d.messages.find((m) => m.id === message);
       return {
-        ...row(p, d, writers(read.get(d.id) ?? [], reader)),
+        ...row(p, d, writers(read.get(d.id) ?? [], reader), view),
         ...(match ? { match: { id: match.id, number: match.number } } : {}),
       };
     }),
     next: offset + page.length < found.length ? offset + page.length : null,
+  };
+}
+const delivered = (all: MessageDelivery[]) => (all.length ? { delivery: all } : {});
+/** The text around what a notice is about, short. */
+const around = 300;
+/**
+ * One thing in a discussion that waits on someone, or news for the reader
+ * (PH-15). `entries` are the discussion's. `delivery` is told of what waits on
+ * another agent, and `given` is when the reader's name first got this.
+ */
+export function noticeRow(
+  p: Project,
+  n: Notice,
+  entries: readonly DiscussionEntry[],
+  reader: Reader,
+  more: { delivery?: DeliveryState | undefined; given: string | null },
+) {
+  const { discussion: d, message: m, resolution: r } = n;
+  const by = writers(entries, reader);
+  const parent = m && m.number > 1 ? d.messages.find((x) => x.id === m.to) : undefined;
+  const ended = d.resolutions.at(-1)?.ended;
+  const again = ended?.how === "reopened" ? ended : null;
+  const link = m?.id ?? (n.kind === "outcome" ? r?.answer : null) ?? d.id;
+  return {
+    event: n.event,
+    kind: n.kind,
+    state: n.state,
+    discussion: d.id,
+    subject: d.subject,
+    link: messageLink(d.id, link),
+    ...(m ? { message: { id: m.id, number: m.number } } : {}),
+    by: by(n.by),
+    at: n.at,
+    to: n.to,
+    ...(m ? short(m.body) : n.kind === "outcome" && r ? short(r.text) : {}),
+    ...(n.kind === "outcome" && r ? { rationale: clip(r.rationale, around) } : {}),
+    ...(parent ? { replyTo: { number: parent.number, body: clip(parent.body, around) } } : {}),
+    // Why it asks again.
+    ...(again && (n.kind === "reopened" || m?.id === d.id)
+      ? { reopened: { by: by(again.by), at: again.at, reason: clip(again.reason ?? "", 1500) } }
+      : {}),
+    ...(d.items.length ? { items: d.items.map((i) => itemKey(p, i.id)) } : {}),
+    ...(more.delivery ? { delivery: more.delivery } : {}),
+    given: more.given,
   };
 }
 /** The discussion and the message a query names, by ID or by a message link. */
@@ -158,6 +213,7 @@ export function wholeDiscussion(
   entries: readonly DiscussionEntry[],
   from: number | string | undefined,
   reader: Reader,
+  view: ReaderView,
 ) {
   const d = readDiscussion(entries);
   const by = writers(entries, reader);
@@ -174,8 +230,15 @@ export function wholeDiscussion(
   }
   const next = first + page.length;
   const { items } = workspace(p);
-  return {
-    ...row(p, d, by),
+  const told = d.resolutions.slice(-outcomes);
+  const given = [...page, ...told].map((m) => ({
+    discussion: d.id,
+    entry: m.id,
+    by: m.by,
+    revision: d.revision,
+  }));
+  const discussion = {
+    ...row(p, d, by, view),
     audience: d.audience,
     messages: page.map((m) => ({
       id: m.id,
@@ -187,6 +250,7 @@ export function wholeDiscussion(
       body: m.body,
       ...(m.answer ? { answer: true as const } : {}),
       ...(m.acknowledged.length ? { acknowledged: m.acknowledged.map(by) } : {}),
+      ...delivered(view.delivery(d, m)),
     })),
     nextFrom: next < d.messages.length ? next + 1 : null,
     items: d.items.map((i) => ({
@@ -198,9 +262,10 @@ export function wholeDiscussion(
       ...outcome(d.resolution, by, Number.POSITIVE_INFINITY),
       answer: number(d.resolution.answer),
     },
-    resolutions: d.resolutions.slice(-outcomes).map((r) => outcome(r, by)),
-    earlierResolutions: Math.max(0, d.resolutions.length - outcomes),
+    resolutions: told.map((r) => outcome(r, by)),
+    earlierResolutions: d.resolutions.length - told.length,
   };
+  return { discussion, given };
 }
 /**
  * A page of the entries written since a place, oldest first, each with the
@@ -264,7 +329,13 @@ export function changedDiscussions(
       },
     ];
   });
-  return { changes, more: log.length > page.length, last: page.at(-1)?.entry.id };
+  // What was handed over with text, and how far each discussion was.
+  const given = page.flatMap(({ discussion, entry: e }) => {
+    const about = read.get(discussion);
+    const told = e.type === "start" || e.type === "reply" || e.type === "resolve";
+    return about && told ? [{ discussion, entry: e.id, by: e.by, revision: about.d.revision }] : [];
+  });
+  return { changes, given, more: log.length > page.length, last: page.at(-1)?.entry.id };
 }
 /**
  * What a write leaves, without the discussion's revision or a cursor: someone

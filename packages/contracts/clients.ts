@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { discussionKinds, discussionWrites } from "./discussionActions";
+import { discussionKinds, discussionWrites, watching } from "./discussionActions";
 import { concernList, line, option, prose, requestLimits, textLimits } from "./requests";
 import { candidate, resources } from "./work";
 
@@ -15,6 +15,12 @@ const alertName = z
   .string()
   .regex(
     /^(?:(?:late|cutoff|deadline|reassess)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z|ready@\d{1,15})$/,
+  );
+/** The name of what waits in a discussion, or of news there: its kind and the entry it is about (PH-15). */
+export const noticeName = z
+  .string()
+  .regex(
+    /^(?:question|decision|mention|answer|reply|outcome|reopened|message)@[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
   );
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
@@ -137,10 +143,14 @@ export const operations = {
   }),
   /**
    * Record that the caller has dealt with one event on an item (PH-7), or with
-   * one alert, by its name (PH-8). It takes no project revision and changes
-   * nothing about the work.
+   * one alert, by its name (PH-8), or with one thing in a discussion, whose ID is
+   * then `id` (PH-15). It takes no project revision and changes nothing about the
+   * work or the discussion.
    */
-  acknowledge: z.strictObject({ id: ref, event: z.union([z.int().positive(), alertName]) }),
+  acknowledge: z.strictObject({
+    id: ref,
+    event: z.union([z.int().positive(), alertName, noticeName]),
+  }),
   /**
    * The closing handoff of a work session that has ended (PH-9, ADR 0057): the
    * latest, or the one named. Read-only.
@@ -175,6 +185,8 @@ export const operations = {
     action: z.discriminatedUnion("type", [
       ...discussionWrites,
       z.strictObject({ type: z.literal("link"), item: ref }),
+      /** The caller's name follows or mutes it. Nothing is written in it (PH-15). */
+      z.strictObject({ type: z.literal("watch"), how: watching.nullable() }),
     ]),
   }),
 };
@@ -248,7 +260,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 13;
+export const toolsLevel = 14;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

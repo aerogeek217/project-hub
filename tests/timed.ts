@@ -42,7 +42,7 @@ export async function bench(path = ":memory:") {
     payload: object = {},
     more: Reply = {},
   ) => {
-    const { requestId = uuid(), ...grant } = more;
+    const { requestId = uuid(), reach, ...grant } = more;
     // These take no project revision.
     const reads = [
       "list",
@@ -63,6 +63,7 @@ export async function bench(path = ":memory:") {
         operation,
         payload: { ...(reads ? {} : { expectedRevision: get(projectId).revision }), ...payload },
       },
+      reach,
     ) as Reply;
   };
   // The project of a catalog that is opened again, or a new one.

@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import { envelope, type Grant, operations, release } from "../contracts/clients";
+import { envelope, type Grant, noticeName, operations, release } from "../contracts/clients";
 import type { DiscussionCommand, DiscussionEntry, Voice } from "../contracts/discussions";
 import { hiddenText, inert } from "../contracts/requests";
 import type { DocumentEntry, Item, WorkInput } from "../contracts/work";
@@ -7,13 +7,25 @@ import { type Alert, alertsOf } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
-import { DiscussionError, discussionWords } from "./discussions";
+import {
+  deliveries,
+  type Notice,
+  namesIn,
+  notices,
+  type Receipt,
+  readerKey,
+  unread,
+  type Watch,
+} from "./discussionInbox";
+import { DiscussionError, discussionWords, readDiscussion } from "./discussions";
 import {
   afterWrite,
   changedDiscussions,
   changePage,
   listDiscussions,
   named as namedMessage,
+  noticeRow,
+  type ReaderView,
   wholeDiscussion,
 } from "./discussionTools";
 import { cursorAt, type FeedEvent, feedEvents, placeOf } from "./feed";
@@ -82,11 +94,21 @@ export interface Owner {
     only?: string,
   ): { discussion: string; entry: DiscussionEntry }[] | undefined;
   discuss?(command: DiscussionCommand, client: string, by: Voice): { entry: DiscussionEntry };
+  /** What Hub gave out of them, and to whom (PH-15). */
+  receipts?(projectId: string, only?: string): Receipt[];
+  receive?(projectId: string, reader: string, given: Given[]): void;
+  /** What a reader follows and mutes, and how to change it. */
+  watches?(projectId: string, reader: string): Watch[];
+  watch?(projectId: string, reader: string, discussion: string, how: Watch["how"] | null): void;
 }
+type Given = { discussion: string; entry: string; revision: number };
 export type Acknowledgement = { event: number; agent: string; at: string };
 export type AlertAcknowledgement = { id: string; event: string; agent: string; at: string };
-/** Whether an agent of this name has a grant now that can read a project's feed (PH-8). */
-export type Reach = (name: string, projectId: string) => boolean;
+/**
+ * Whether an agent of this name has a grant now that can read a project's feed
+ * (PH-8), or only its `discussions`, which any grant can (PH-15).
+ */
+export type Reach = (name: string, projectId: string, discussions?: boolean) => boolean;
 class Unresolved extends Error {}
 /**
  * Plain words for refusals an agent can't act on from the reason alone (B60).
@@ -586,6 +608,73 @@ function alertRow(
     ...dealtWith(acknowledged),
   };
 }
+/** An agent as a reader of discussions: its name, and the grant it reads with. */
+type Agent = { kind: "Agent"; name: string; grant: string };
+/** A project's discussions as one reader has them, with what is kept beside them (PH-15). */
+function talk(db: Owner, p: Project, reader: Agent, reach: Reach) {
+  const entries = new Map((db.discussions?.(p.id) ?? []).map((all) => [String(all[0]?.id), all]));
+  const all = [...entries.values()].map(readDiscussion);
+  const names = namesIn(all, workspace(p).items.values());
+  const receipts = db.receipts?.(p.id) ?? [];
+  const dealt = db.alertAcknowledgements?.(p.id) ?? [];
+  const watches = db.watches?.(p.id, readerKey(reader)) ?? [];
+  const mine = new Map(
+    receipts.filter((r) => r.reader === readerKey(reader)).map((r) => [r.entry, r.at]),
+  );
+  const given = new Set(mine.keys());
+  const view: ReaderView = {
+    unread: (d) => unread(d, reader, given),
+    watch: (id) => watches.find((w) => w.discussion === id)?.how ?? null,
+    delivery: (d, m) =>
+      deliveries(d, m, names, { receipts, dealt: dealt.filter((k) => k.id === d.id) }, (name) =>
+        reach(name, p.id, true),
+      ),
+  };
+  return {
+    all,
+    view,
+    entries: (id: string) => entries.get(id) ?? [],
+    notices: () => notices(all, reader, names, { receipts, dealt, watches }),
+    /** Rows for the feed and the queue, which hand over what they are about. */
+    rows(list: Notice[]) {
+      const rows = list.map((n) => {
+        const { discussion: d, message: m, resolution: r } = n;
+        const entry = m?.id ?? r?.id ?? d.id;
+        const on = m && !n.mine && n.to ? readerKey(n.to) : null;
+        const delivery = on
+          ? view.delivery(d, m as NonNullable<typeof m>).find((x) => readerKey(x.to) === on)
+          : undefined;
+        const row = noticeRow(p, n, entries.get(d.id) ?? [], reader, {
+          delivery: delivery?.state,
+          given: mine.get(entry) ?? null,
+        });
+        return { row, given: { discussion: d.id, entry, revision: d.revision, by: n.by } };
+      });
+      handOver(
+        db,
+        p.id,
+        reader,
+        rows.map((r) => r.given),
+      );
+      return rows.map((r) => r.row);
+    },
+  };
+}
+/** Keeps that Hub gave these to a reader. A read answers also when that fails (PH-15). */
+function handOver(db: Owner, projectId: string, reader: Agent, rows: (Given & { by: Voice })[]) {
+  const key = readerKey(reader);
+  const others = rows
+    .filter((r) => readerKey(r.by) !== key)
+    .map(({ discussion, entry, revision }) => ({ discussion, entry, revision }));
+  try {
+    if (others.length) db.receive?.(projectId, key, others);
+  } catch {
+    // It counts as not given out, and comes again.
+  }
+}
+/** What waits in discussions on the caller by name, in one reply of `queue`. */
+const askedPage = 10;
+const noticePage = 25;
 const alertPage = 25;
 const closingPage = 25;
 /** One item of a closing handoff (PH-9). Text only from the fields it names, and never a grant. */
@@ -718,6 +807,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
   if (!params.success) return fail("invalid", hiddenIn(params.error));
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
+  const reader = { ...creator, grant: grantOf(client) };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
@@ -743,7 +833,28 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
         const item = p && workspace(p).items.get(row.id);
         return p ? { ...row, ...closedGate(p, item), ...timing(p, item) } : row;
       });
-      return { ok: true, requestId, items };
+      // What waits on the caller by name, so that an empty queue is not all there is (PH-15).
+      const asked = projects.flatMap((p) => {
+        const about = talk(db, p, reader, reach);
+        return (
+          about
+            .notices()
+            // Only what waits names whom it waits on.
+            .filter((n) => n.mine && n.to)
+            .map((n) => ({ p, about, n }))
+        );
+      });
+      return {
+        ok: true,
+        requestId,
+        items,
+        asked: asked
+          .slice(0, askedPage)
+          .flatMap(({ p, about, n }) =>
+            about.rows([n]).map((row) => ({ projectId: p.id, project: p.title, ...row })),
+          ),
+        moreAsked: asked.length > askedPage,
+      };
     }
     if (operation === "issue") {
       if (!grant.write) return readOnly();
@@ -1054,6 +1165,10 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
+      const about = talk(db, p, reader, reach);
+      const said = about
+        .notices()
+        .filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting"));
       return {
         ok: true,
         requestId,
@@ -1067,6 +1182,9 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
           .slice(0, alertPage)
           .map(({ a, all }) => alertRow(p, a, items, all, delivery)),
         moreAlerts: alerts.length > alertPage,
+        // Entries of discussions, which have no place in history either (PH-15).
+        discussions: about.rows(said.slice(0, noticePage)),
+        moreDiscussions: said.length > noticePage,
         events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery)),
         // Everything up to here is read: the last event of a full page, else now.
         cursor: cursorAt(p, more ? (page.at(-1)?.event ?? from) : p.revision),
@@ -1143,7 +1261,6 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
       const { id, from, after, item, ...query } = operations.discussions.parse(payload);
       const p = db.get(projectId);
       if (!p || !db.discussions || !db.discussedSince) return fail("unavailable");
-      const reader = { name: creator.name, grant: grantOf(client) };
       const cursor = db.lastDiscussed?.(projectId) ?? "start";
       const one = id ? namedMessage(id) : undefined;
       const entries = one && db.discussions(projectId, one.discussion)[0];
@@ -1153,21 +1270,27 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
         // One more than a page, to know whether there is another.
         const log = db.discussedSince(projectId, place, changePage + 1, one?.discussion);
         if (!log) return { ...fail("conflict", refusalWords.rewoundTalk), cause: "rewound" };
-        const { last, more, changes } = changedDiscussions(
+        const { last, more, given, changes } = changedDiscussions(
           p,
           log,
           (discussion) => db.discussions?.(projectId, discussion)[0] ?? [],
           reader,
         );
+        handOver(db, projectId, reader, given);
         // Everything up to `cursor` was looked at, also what another discussion got.
         return { ok: true, requestId, changes, cursor: more && last ? last : cursor, more };
       }
+      const about = talk(db, p, reader, reach);
       if (entries) {
-        const discussion = wholeDiscussion(p, entries, from ?? one?.message, reader);
-        return discussion ? { ok: true, requestId, cursor, discussion } : fail("unavailable");
+        const { view } = about;
+        const whole = wholeDiscussion(p, entries, from ?? one?.message, reader, view);
+        if (!whole) return fail("unavailable");
+        handOver(db, projectId, reader, whole.given);
+        return { ok: true, requestId, cursor, discussion: whole.discussion };
       }
-      const about = item ? resolveItem(db, projectId, item) : undefined;
-      const rows = listDiscussions(p, db.discussions(projectId), { ...query, item: about }, reader);
+      const work = item ? resolveItem(db, projectId, item) : undefined;
+      const all = about.all.map((d) => about.entries(d.id));
+      const rows = listDiscussions(p, all, { ...query, item: work }, reader, about.view);
       return { ok: true, requestId, cursor, ...rows };
     }
     if (operation === "discuss") {
@@ -1175,6 +1298,13 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
       const { discussion = null, action } = operations.discuss.parse(payload);
       if (!db.get(projectId) || !db.discuss || !db.discussions) return fail("unavailable");
       if ((action.type === "start") !== (discussion === null)) return fail("invalid");
+      if (action.type === "watch") {
+        // A setting of the caller's name, not an entry: nobody else sees it (PH-15).
+        if (!discussion || !db.watch || !db.discussions(projectId, discussion).length)
+          return fail("unavailable");
+        db.watch(projectId, readerKey(reader), discussion, action.how);
+        return { ok: true, requestId, discussion, watch: action.how };
+      }
       const [, session] = client.split("/");
       const by: Voice = {
         kind: "Agent",
@@ -1205,6 +1335,29 @@ export function dispatch(db: Owner, grant: Grant, input: unknown, reach: Reach =
       const { id: ref, event } = operations.acknowledge.parse(payload);
       const id = resolveItem(db, projectId, ref);
       const p = db.get(projectId);
+      const noticed = noticeName.safeParse(event).data;
+      if (noticed) {
+        const about = p && talk(db, p, reader, reach);
+        if (!p || !about?.all.some((d) => d.id === id)) return fail("unavailable");
+        // Something in a discussion (PH-15). As with an alert, one that is over
+        // needs no record, and one dealt with keeps its first.
+        const holds = about.notices().some((n) => n.event === noticed);
+        const before = db
+          .alertAcknowledgements?.(projectId)
+          .some((k) => k.id === id && k.event === noticed && k.agent === creator.name);
+        const done =
+          (holds || before) &&
+          db.acknowledgeAlert?.({ requestId, projectId, id, event: noticed }, client, creator.name);
+        return {
+          ok: true,
+          requestId,
+          id,
+          event: noticed,
+          ...(done ? { acknowledged: { by: done.agent, at: done.at } } : {}),
+          state: holds ? "waiting" : "settled",
+          revision: p.revision,
+        };
+      }
       if (typeof event === "string") {
         const item = p && workspace(p).items.get(id);
         if (!p || !db.acknowledgeAlert || !(item || projectSessions(p).has(id)))

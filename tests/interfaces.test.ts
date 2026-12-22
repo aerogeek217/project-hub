@@ -289,6 +289,17 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           ],
           more: false,
         });
+        // Whoever asked finds the answer, and says it is dealt with (PH-15).
+        const found = await run(write.secret, "queue", {});
+        expect(found.asked).toMatchObject([
+          { event: `answer@${reply.requestId}`, discussion: asked.discussion },
+        ]);
+        expect((await run(write.secret, "feed", { mine: true })).discussions).toHaveLength(1);
+        const done = { id: asked.discussion, event: found.asked[0].event };
+        expect(
+          await run(write.secret, "acknowledge", { requestId: crypto.randomUUID(), ...done }),
+        ).toMatchObject({ ok: true, state: "waiting" });
+        expect((await run(write.secret, "queue", {})).asked).toEqual([]);
         expect(await run(read.secret, "discuss", { ...reply, projectId: undefined })).toMatchObject(
           { reason: "forbidden" },
         );

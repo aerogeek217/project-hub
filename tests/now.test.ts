@@ -1429,3 +1429,45 @@ test("a check whose request is missing still shows, as a review (B60)", () => {
   expect(requests(lost).size).toBe(0);
   expect(said([lost])).toEqual([["review", "Filter sweep", "Ready", "Builder"]]);
 });
+
+test("what waits in a discussion has a filter of its own while there is any (PH-15)", () => {
+  const lamp = new Build("Lamp", {});
+  const projects = [lamp.p];
+  const discussions = [
+    {
+      projectId: "gone",
+      event: "question@b",
+      discussion: "b",
+      message: "b",
+      subject: "Later",
+      line: "x",
+      who: "App (agent)",
+      since: at(1).toISOString(),
+    },
+    {
+      projectId: lamp.p.id,
+      event: "mention@c",
+      discussion: "a",
+      message: "c",
+      subject: "Which bus?",
+      line: "CAN or ARINC?",
+      who: "App (agent)",
+      since: at(0).toISOString(),
+    },
+  ];
+  const rows = needsYou({ projects, now: ms(0), discussions }).filter((r) => r.kind === "discuss");
+  expect(rows).toMatchObject([
+    {
+      id: `discuss:${lamp.p.id}:mention@c`,
+      title: "Which bus?",
+      project: lamp.p.title,
+      message: { discussion: "a", id: "c" },
+      line: "CAN or ARINC?",
+      since: ms(0),
+    },
+    { title: "Later", project: null },
+  ]);
+  const bridge = { approvals: true, sessions: true };
+  expect(needFilterCounts(rows, bridge).find((f) => f.id === "discuss")?.count).toBe(2);
+  expect(needFilterCounts([], bridge).some((f) => f.id === "discuss")).toBe(false);
+});

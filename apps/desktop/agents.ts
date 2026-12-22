@@ -35,6 +35,7 @@ import {
   refusalWords,
   whyNot,
 } from "../../packages/core/clients";
+import { fold } from "../../packages/core/discussions";
 import { Gate } from "../../packages/core/inbox";
 import { parseKey } from "../../packages/core/keys";
 import { requests } from "../../packages/core/requests";
@@ -225,12 +226,18 @@ export class Sessions {
     this.paused = on;
     if (on) this.gate.close(undefined, "paused");
   }
-  /** Whether an agent of this name has an open grant that can read a project's feed (PH-8). */
-  private reaches(name: string, projectId: string) {
+  /**
+   * Whether an agent of this name has an open grant that can read a project's
+   * feed (PH-8), or its discussions, which any grant for it can (PH-15).
+   */
+  private reaches(name: string, projectId: string, discussions = false) {
     return [...this.active.values()].some(
       ({ info: { name: held, scope } }) =>
-        held === name &&
-        (!scope || (scope.projectId === projectId && scope.write && scope.expires > this.now())),
+        (held === name || (discussions && fold(held) === fold(name))) &&
+        (!scope ||
+          (scope.projectId === projectId &&
+            (discussions || scope.write) &&
+            scope.expires > this.now())),
     );
   }
   close(id?: string) {
@@ -349,7 +356,7 @@ export class Sessions {
             full: !info.scope,
           },
           { ...request, payload: args },
-          (name, id) => this.reaches(name, id),
+          (name, id, discussions) => this.reaches(name, id, discussions),
         );
         if (!reply.ok) fail(field(reply, "reason"));
         else if (!reads.has(operation)) this.changes++;

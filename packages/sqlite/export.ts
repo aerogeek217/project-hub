@@ -108,7 +108,8 @@ export async function exportCatalog(profile: string, destination: string) {
       );
       writeFileSync(
         join(dir, "discussions.json"),
-        JSON.stringify({ version: 1, discussions }, null, 2),
+        // With what was given to whom, and who follows or mutes what (PH-15).
+        JSON.stringify({ version: 1, discussions, ...store.readers() }, null, 2),
       );
       const acknowledgements = data.projects.flatMap((p) =>
         store.acknowledgements(p.id).map((a) => ({ projectId: p.id, ...a })),

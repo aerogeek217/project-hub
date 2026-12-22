@@ -1,17 +1,28 @@
 import { type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { AccessState } from "../../packages/contracts/clients";
 import {
   type DiscussionInput,
   type DiscussionKind,
   type DiscussionRequest,
+  type DiscussionResult,
   discussionKinds,
   discussionLimits,
 } from "../../packages/contracts/discussions";
 import type { Item } from "../../packages/contracts/work";
 import { clip } from "../../packages/core";
 import {
+  deliveries,
+  type MessageDelivery,
+  namesIn,
+  notices,
+  unread,
+  type Watch,
+} from "../../packages/core/discussionInbox";
+import {
   type Discussion,
   findDiscussions,
+  fold,
   linkedTo,
   type Message,
   messageLink,
@@ -55,11 +66,24 @@ function addressee(to: Discussion["to"]) {
 }
 
 type Command = Extract<DiscussionRequest, { type: "write" }>["command"];
+type Kept = Extract<DiscussionResult, { ok: true }>["kept"];
+type Tell =
+  | { type: "seen"; discussion: string; revision: number }
+  | { type: "watch"; discussion: string; how: Watch["how"] | null };
+const owner = { kind: "Owner" } as const;
+/** How far a message got. Given out does not mean that anyone is there (PH-15). */
+function deliveryWords({ to, state, at }: MessageDelivery) {
+  if (to.kind === "Owner") return "";
+  if (state === "acknowledged") return `Acknowledged by ${to.name}`;
+  if (state === "delivered") return `Given to ${to.name}${at ? `, ${when(at)}` : ""}`;
+  return state === "queued" ? `Waits in Hub for ${to.name}` : `${to.name} has no open access`;
+}
 type Write = (command: Omit<Command, "projectId">) => Promise<string | undefined>;
 /** A project's discussions: undefined while they are read, null when they can't be. */
 function useDiscussions(project: Project, update?: (p: Project) => void, changes = 0) {
   const { id, revision } = project;
   const [all, setAll] = useState<Discussion[] | null>();
+  const [kept, setKept] = useState<Kept>();
   /** Counts what was shown, so a slow read never puts back what a write has replaced. */
   const shown = useRef(0);
   const read = useCallback(async () => {
@@ -67,7 +91,10 @@ function useDiscussions(project: Project, update?: (p: Project) => void, changes
     let next: Discussion[] | null = null;
     try {
       const result = await discuss({ type: "read", projectId: id });
-      if (result.ok) next = result.discussions.map(readDiscussion);
+      if (result.ok) {
+        next = result.discussions.map(readDiscussion);
+        if (shown.current === before) setKept(result.kept);
+      }
     } catch {
       // Shown as unreadable, with a way to try again.
     }
@@ -75,6 +102,17 @@ function useDiscussions(project: Project, update?: (p: Project) => void, changes
     shown.current++;
     setAll(next);
   }, [id]);
+  /** Says that the owner has one open, or follows or mutes it. Nothing is lost if it fails. */
+  const tell = useCallback(
+    async (what: Tell) => {
+      const result = await discuss({ projectId: id, ...what });
+      if (!result.ok) throw Error(result.reason);
+      shown.current++;
+      setAll(result.discussions.map(readDiscussion));
+      setKept(result.kept);
+    },
+    [id],
+  );
   // Read again when the project changed or an agent has written (PH-13). What is
   // being typed stays: the forms keep their own text.
   useEffect(() => void read(), [read, revision, changes]);
@@ -84,6 +122,7 @@ function useDiscussions(project: Project, update?: (p: Project) => void, changes
     if (result.ok) {
       shown.current++;
       setAll(result.discussions.map(readDiscussion));
+      setKept(result.kept);
       if (result.project) update?.(result.project);
       return;
     }
@@ -95,7 +134,7 @@ function useDiscussions(project: Project, update?: (p: Project) => void, changes
     }
     return result.why ?? refusals[result.reason] ?? refusals.storage;
   };
-  return { all, read, write };
+  return { all, kept, read, write, tell };
 }
 
 /** A form for one write. Its request keeps one ID until it is saved, so sending it again adds nothing. */
@@ -286,6 +325,17 @@ function Outcome({
 }
 
 type Panel = "resolve" | "reopen" | "link" | "followUp";
+const watchWords = {
+  follow: "Following: every new message counts as news for you.",
+  mute: "Muted: only what is put to you or names you still counts.",
+  usual: "Back to the usual: replies to you and outcomes count.",
+};
+type ThreadReader = {
+  given: ReadonlySet<string>;
+  watch: Watch["how"] | null;
+  delivery: (m: Message) => MessageDelivery[];
+  tell: (what: Tell) => Promise<void>;
+};
 function Thread({
   d,
   all,
@@ -293,6 +343,7 @@ function Thread({
   target,
   picked,
   write,
+  reader,
   open,
   openItem,
 }: {
@@ -304,11 +355,34 @@ function Thread({
   /** Counts the choices made in the list. */
   picked: number;
   write: Write;
+  /** What is kept for the owner about it. The browser demo keeps nothing (PH-15). */
+  reader?: ThreadReader;
   open: Open;
   openItem: (id: string) => void;
 }) {
   const prefs = useContext(Config);
   const [panel, setPanel] = useState<Panel>();
+  /** What was new when it came on screen. It stays marked while this is open. */
+  const fresh = useRef(new Set<string>());
+  const unseen = reader
+    ? [...d.messages, ...d.resolutions].filter(
+        (m) => m.by.kind !== "Owner" && !reader.given.has(m.id),
+      )
+    : [];
+  for (const m of unseen) fresh.current.add(m.id);
+  const pending = unseen.length > 0;
+  const tell = reader?.tell;
+  // The owner has seen it once it is on a screen they are at.
+  useEffect(() => {
+    if (!pending || !tell) return;
+    const seen = () => {
+      if (document.visibilityState === "visible" && document.hasFocus())
+        tell({ type: "seen", discussion: d.id, revision: d.revision }).catch(() => {});
+    };
+    seen();
+    window.addEventListener("focus", seen);
+    return () => window.removeEventListener("focus", seen);
+  }, [pending, tell, d.id, d.revision]);
   /** The message a reply answers. Null is the opening one. */
   const [to, setTo] = useState<Message | null>(null);
   const [said, setSaid] = useState<{ text: string; alert?: boolean }>({ text: "" });
@@ -382,6 +456,25 @@ function Thread({
         {standing && toggle("reopen", "Reopen")}
         {others.length > 0 && toggle("link", "Link an item")}
         {toggle("followUp", "Create a follow-up")}
+        {reader && (
+          <label className="discussion-watch">
+            For you
+            <select
+              value={reader.watch ?? ""}
+              onChange={(e) => {
+                const how = (e.target.value || null) as Watch["how"] | null;
+                reader.tell({ type: "watch", discussion: d.id, how }).then(
+                  () => setSaid({ text: how ? watchWords[how] : watchWords.usual }),
+                  () => setSaid({ text: "Could not save that. Try again.", alert: true }),
+                );
+              }}
+            >
+              <option value="">Replies to you</option>
+              <option value="follow">Every new message</option>
+              <option value="mute">Only what names you</option>
+            </select>
+          </label>
+        )}
       </div>
       {panel === "resolve" && (
         <WriteForm
@@ -569,6 +662,11 @@ function Thread({
           const seen = m.acknowledged;
           // The owner writes here, so these are the owner's own to skip.
           const mine = [m.by, ...seen].some((v) => v.kind === "Owner");
+          const far = (reader?.delivery(m) ?? [])
+            // Once it is settled, who it did not reach no longer matters.
+            .filter(({ state }) => !standing || state === "acknowledged" || state === "delivered")
+            .map(deliveryWords)
+            .filter(Boolean);
           return (
             <li key={m.id}>
               <article
@@ -590,8 +688,10 @@ function Thread({
                   )}
                 </small>
                 {m.answer && <span className="discussion-answer">Answer</span>}
+                {fresh.current.has(m.id) && <span className="discussion-new">New</span>}
                 <Body text={m.body} all={all} open={open} />
                 {seen.length > 0 && <small>Seen by {seen.map(voiceName).join(", ")}</small>}
+                {far.length > 0 && <small className="discussion-far">{far.join(" · ")}</small>}
                 <div className="actions">
                   <button
                     type="button"
@@ -690,7 +790,7 @@ export function DiscussionsPage({
   message,
   nav,
   update,
-  changes,
+  access,
 }: {
   project: Project;
   /** The one that is open. */
@@ -698,12 +798,12 @@ export function DiscussionsPage({
   message?: string;
   nav: Navigation;
   update: (p: Project) => void;
-  /** Rises with each write by an agent. */
-  changes?: number;
+  /** Open grants, and a count that rises with each write by an agent. */
+  access?: AccessState;
 }) {
-  const { all, read, write } = useDiscussions(project, update, changes);
+  const { all, kept, read, write, tell } = useDiscussions(project, update, access?.changes);
   const [query, setQuery] = useState("");
-  const [show, setShow] = useState<"" | "open" | "resolved">("");
+  const [show, setShow] = useState<"" | "open" | "resolved" | "mine">("");
   const [kind, setKind] = useState<"" | DiscussionKind>("");
   const [creating, setCreating] = useState(false);
   const [picked, setPicked] = useState(0);
@@ -733,11 +833,23 @@ export function DiscussionsPage({
         </p>
       </section>
     );
+  const names = namesIn(all, workspace(project).items.values());
+  const mine = new Map<string, "waiting" | "info">();
+  for (const n of kept ? notices(all, owner, names, kept) : [])
+    if (mine.get(n.discussion.id) !== "waiting") mine.set(n.discussion.id, n.state);
+  const given = new Set(kept?.receipts.filter((r) => r.reader === "owner").map((r) => r.entry));
+  const news = (d: Discussion) => (kept ? unread(d, owner, given) : 0);
   const found = findDiscussions(all, {
     text: query,
-    ...(show ? { show } : {}),
+    ...(show && show !== "mine" ? { show } : {}),
     ...(kind ? { kind } : {}),
-  });
+  }).filter(({ discussion: d }) => show !== "mine" || mine.has(d.id));
+  const reach = (name: string) =>
+    !!access?.grants.some(
+      (g) =>
+        fold(g.name) === fold(name) &&
+        (!g.scope || (g.scope.projectId === project.id && g.scope.expires > Date.now())),
+    );
   const current = all.find((d) => d.id === discussion);
   return (
     <section className="work discussions">
@@ -758,6 +870,7 @@ export function DiscussionsPage({
               <option value="">All</option>
               <option value="open">Open</option>
               <option value="resolved">Resolved</option>
+              {kept && <option value="mine">For you</option>}
             </select>
           </label>
           <label>
@@ -796,6 +909,13 @@ export function DiscussionsPage({
                         {kindWords[d.kind]} · {stateWords(d)} · {d.messages.length}{" "}
                         {d.messages.length === 1 ? "message" : "messages"} · {when(d.last)}
                       </small>
+                      {(mine.has(d.id) || news(d) > 0) && (
+                        <small className="discussion-mine">
+                          {mine.get(d.id) === "waiting" && <b data-tone="wait">Waits on you</b>}
+                          {mine.get(d.id) === "info" && <b>News for you</b>}
+                          {news(d) > 0 && <span>{news(d)} new</span>}
+                        </small>
+                      )}
                       {hit && (
                         <small>
                           #{hit.number} {voiceName(hit.by)}:{" "}
@@ -830,6 +950,21 @@ export function DiscussionsPage({
             target={message}
             picked={picked}
             write={write}
+            reader={
+              kept && {
+                given,
+                watch: kept.watches.find((w) => w.discussion === current.id)?.how ?? null,
+                delivery: (m) =>
+                  deliveries(
+                    current,
+                    m,
+                    names,
+                    { ...kept, dealt: kept.dealt.filter((k) => k.id === current.id) },
+                    reach,
+                  ),
+                tell,
+              }
+            }
             // A link inside a message is a step forward, so Back returns to it.
             open={(id, message) => nav.go({ ...page, discussion: id, message })}
             openItem={(item) => nav.go({ kind: "project", id: project.id, view: "work", item })}

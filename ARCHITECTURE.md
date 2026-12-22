@@ -65,6 +65,8 @@ See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.m
 
 [ADR 0053](docs/adr/0053-coordinator-feed.md) adds a feed for the agent that coordinates others (PH-7). packages/core/feed.ts works the events, who each waits on and what settled it out from project history, and stores nothing. The client dispatch answers `feed` and `acknowledge`; packages/sqlite keeps acknowledgements in a table of their own. The window has no part in it.
 
+[ADR 0059](docs/adr/0059-discussions-in-the-feed.md) brings discussions to whoever they wait on (PH-15). packages/core/discussionInbox.ts works out, for one reader, what waits and what is news, for the agents' feed and queue, for Now and for the Discussions page alike. The catalog keeps only what was given to whom and who follows what. `portfolio.discussionsWaiting` gives the window what waits on the owner in every project.
+
 [ADR 0058](docs/adr/0058-discussions-for-agents.md) lets agents read and write discussions (PH-13). The agent dispatch writes through the same store method as the app's window, with the voice taken from the grant and session. packages/core/discussionTools.ts shapes what agents see. packages/contracts/discussionActions.ts holds what can be written, apart from what is stored, so the agents' contract does not depend on the project's.
 
 [ADR 0057](docs/adr/0057-closing-handoff.md) gives a work session a closing handoff (PH-9). packages/core/closing.ts works it out for a given time from history, and nothing stores it. The agent dispatch and apps/web/Session.tsx read the same function.

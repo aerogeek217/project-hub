@@ -31,7 +31,7 @@ import { type PlanningResult, planningCommand } from "../../packages/contracts/p
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
 import { connectSetup } from "../../packages/core/connect";
-import { discussionDesk } from "../../packages/core/discussionDesk";
+import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
@@ -311,12 +311,17 @@ app
     });
 
     // Discussions (ADR 0052, PH-12). Renderer only, not a client method: agents
-    // get them through their own tools in PH-13.
+    // have tools of their own (PH-13).
     const discuss = discussionDesk(store);
     ipcMain.handle("portfolio:discuss", (event, ...args) => {
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
       return discuss(args[0]);
+    });
+    ipcMain.handle("portfolio:discussions-waiting", (event, ...args) => {
+      authorize(event);
+      if (args.length) throw Error("Invalid request");
+      return waitingForOwner(store, store.discussedProjects());
     });
     register("destinations", async (event, ...args) => {
       event.authorize();
