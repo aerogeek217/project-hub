@@ -12,13 +12,8 @@ import {
   type DroppedNote,
 } from "../../packages/contracts/context";
 import type { WorkInput } from "../../packages/contracts/work";
-import {
-  contextPages,
-  folderKey,
-  noteTarget,
-  noteWork,
-  syncedService,
-} from "../../packages/core/context";
+import { contextPages, noteTarget, noteWork, syncedService } from "../../packages/core/context";
+import { folderKey } from "../../packages/core/keys";
 import { localDay } from "../../packages/core/work";
 import {
   type Manifest,

@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import type { BigIntStats } from "node:fs";
-import { lstat, realpath } from "node:fs/promises";
+import { lstat, mkdir, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import type { Project } from "../contracts";
 import {
   type EvaluationLimits,
   evaluationLimits,
@@ -13,20 +14,21 @@ import {
   evaluationSweep,
   type HubFile,
   hubFolderRule,
-  type ImageReference,
   imageHeader,
   imageNameRule,
   retentionOf,
 } from "../core/evaluation";
+import { imageFolders, imageReferences } from "../core/images";
 import { overlaps, samePath } from "../core/paths";
 import { fileKey, listing, plainFile, Refused, readStart, same } from "./docs";
 import { validatePath } from "./locations";
 
 /**
- * Reads evaluation images from `_hub` (ADR 0044, B61), with the docs reader's
- * link-refusing checks, and cleans `_hub` up. The reader creates, writes,
- * renames and deletes nothing. The cleanup deletes only inside `_hub`, and
- * only from a short-lived process pinned to the folder it deletes in.
+ * Makes a project's folder in `_hub`, reads evaluation images from it (ADR
+ * 0044, B61), with the docs reader's link-refusing checks, and cleans `_hub`
+ * up. The reader creates, writes, renames and deletes nothing. The cleanup
+ * deletes only inside `_hub`, and only from a short-lived process pinned to
+ * the folder it deletes in.
  * `_hub`, the project's folder and the file are checked with lstat and by
  * their real paths; links, special files, hard links and other devices are
  * refused; the file opens without following links and must be the plain file
@@ -122,11 +124,24 @@ export async function readEvaluationImage(
 
 /** A linked project folder, by its stored path and identity. */
 export type LinkedFolder = Pick<Location, "path" | "device" | "fileId">;
+/**
+ * The folders linked to these projects on this platform, which `_hub` must not
+ * overlap. Another system's device and file IDs could match one here by accident.
+ */
+export function linkedFolders(
+  projects: readonly Project[],
+  platform: string = process.platform,
+): LinkedFolder[] {
+  return projects.flatMap((p) => p.locations.filter((l) => l.platform === platform));
+}
+const identities = (avoid: readonly LinkedFolder[]) =>
+  new Set(avoid.map((folder) => `${folder.device}:${folder.fileId}`));
 
 export type SweepLeft = {
   /** Inside `_hub`, `/`-separated, with control and direction characters made visible. */
   path: string;
-  reason: "link" | "not-plain" | "name" | "other-device" | "changed" | "linked";
+  /** `unknown` is a folder no project of this catalog is, or was, named for. */
+  reason: "link" | "not-plain" | "name" | "other-device" | "changed" | "linked" | "unknown";
 };
 export type SweepResult = {
   state: "swept" | "missing" | "refused" | "inside-project";
@@ -164,6 +179,87 @@ async function insideLinked(real: string, linked: ReadonlySet<string>) {
     }
   } catch {
     return true;
+  }
+}
+
+/**
+ * Whether `_hub` and a linked project folder lie inside one another: by path,
+ * by `_hub`'s real path, or by the identity of a folder on that path. `there`
+ * is the deepest folder on the real path that exists, so it can be asked
+ * before `_hub` is made.
+ */
+async function overlapsLinked(
+  root: string,
+  real: string,
+  there: string,
+  avoid: readonly LinkedFolder[],
+) {
+  const platform = process.platform;
+  return (
+    avoid.some(({ path }) => overlaps(root, path, platform) || overlaps(real, path, platform)) ||
+    (await insideLinked(there, identities(avoid)))
+  );
+}
+
+/** Makes one folder, for the owner only where the system allows it. One already there stays as it is. */
+async function make(path: string) {
+  try {
+    await mkdir(path, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") throw error;
+  }
+}
+const plainFolder = (info: BigIntStats) => !info.isSymbolicLink() && info.isDirectory();
+
+/**
+ * The project's folder in `_hub`, made when it is missing, so an agent can be
+ * told where to save images: the folder that holds `_hub`, `_hub` and the
+ * project's own, and nothing else. `avoid` is asked before anything is made:
+ * `_hub` must not overlap a linked project folder. A link or file standing as
+ * `_hub` or as the project's folder is refused, and nothing is made behind it.
+ * Deletes nothing, also when it refuses. A root or key Hub would never supply
+ * throws.
+ */
+export async function openHubFolder(
+  root: string,
+  key: string,
+  avoid: readonly LinkedFolder[],
+): Promise<{ path: string } | { problem: "refused" | "inside-project" | "unwritable" }> {
+  checkHubRoot(root);
+  if (!hubFolderRule(key)) throw Error("Not a project folder in _hub");
+  const parent = dirname(root);
+  const folder = join(root, key);
+  const missing = (error: unknown) => {
+    if (absent(error)) return undefined;
+    throw error;
+  };
+  try {
+    const top = await lstat(root, { bigint: true }).catch(missing);
+    if (top && !(plainFolder(top) && (await inPlace(root)))) return { problem: "refused" };
+    const above = await realpath(parent).catch(missing);
+    const home = above ?? (await realpath(dirname(parent)).catch(missing));
+    // Hub makes only the folders it owns, never the owner's home.
+    if (home === undefined) return { problem: "unwritable" };
+    const real = join(above ?? join(home, basename(parent)), "_hub");
+    if (await overlapsLinked(root, real, top ? real : home, avoid))
+      return { problem: "inside-project" };
+    await make(parent);
+    await make(root);
+    // Checked before the project's folder is made, so none is made behind a link.
+    const hub = await lstat(root, { bigint: true });
+    if (!plainFolder(hub) || !(await inPlace(root))) return { problem: "refused" };
+    await make(folder);
+    const project = await lstat(folder, { bigint: true });
+    if (!plainFolder(project) || project.dev !== hub.dev || !(await inPlace(root, key)))
+      return { problem: "refused" };
+    if (identities(avoid).has(fileKey(project))) return { problem: "inside-project" };
+    return (await same(root, [key], [fileKey(hub), fileKey(project)]))
+      ? { path: folder }
+      : { problem: "refused" };
+  } catch (error) {
+    // A link to nothing, or a file, stands where a folder belongs.
+    const code = (error as NodeJS.ErrnoException)?.code;
+    return { problem: absent(error) || code === "ELOOP" ? "refused" : "unwritable" };
   }
 }
 
@@ -266,23 +362,27 @@ export function removeInside(
  * that is itself linked. Deletions run in a process pinned to the folder,
  * which checks every name again just before deleting it. Creates nothing, not
  * even a missing `_hub`.
+ *
+ * `projects` is every project of one catalog, read whole. Which folders to
+ * clean, which images requests name and which folders are linked all come from
+ * it, never apart, so no caller can name a folder and lose the requests that
+ * protect its images. A folder no project is or was named for is left alone,
+ * so a catalog that gave nothing cleans nothing. When the catalog can't be
+ * read, don't call this.
  */
 export async function sweepEvaluationImages(
   root: string,
-  options: {
-    /** Images requests name; none until B60. */
-    references?: readonly ImageReference[];
-    /** Linked project folders, which `_hub` must not overlap. */
-    avoid?: readonly LinkedFolder[];
-    now?: () => number;
-    limits?: Partial<EvaluationLimits>;
-  } = {},
+  projects: readonly Project[],
+  options: { now?: () => number; limits?: Partial<EvaluationLimits> } = {},
 ): Promise<SweepResult> {
   const limits = { ...evaluationLimits, ...options.limits };
   checkHubRoot(root);
   const now = (options.now ?? Date.now)();
   const rule = retentionOf(limits);
-  const references = options.references ?? [];
+  const references = imageReferences(projects);
+  const known = new Set(projects.flatMap(imageFolders));
+  const avoid = linkedFolders(projects);
+  const linked = identities(avoid);
   const result: SweepResult = {
     state: "swept",
     removed: [],
@@ -305,14 +405,7 @@ export async function sweepEvaluationImages(
   const real = await realHub(root);
   if (real === undefined || fileKey(await lstat(real, { bigint: true })) !== hub)
     return { ...result, state: "refused" };
-  const platform = process.platform;
-  const avoid = options.avoid ?? [];
-  const linked = new Set(avoid.map((folder) => `${folder.device}:${folder.fileId}`));
-  if (
-    avoid.some(({ path }) => overlaps(root, path, platform) || overlaps(real, path, platform)) ||
-    (await insideLinked(real, linked))
-  )
-    return { ...result, state: "inside-project" };
+  if (await overlapsLinked(root, real, real, avoid)) return { ...result, state: "inside-project" };
 
   const emptied: Removal[] = [];
   const sweepFolder = async (folder: string) => {
@@ -363,7 +456,7 @@ export async function sweepEvaluationImages(
         } else if (statuses[i] === "changed") leave(path, "changed");
       });
     }
-    // Empty now, or since the listing: removing files changes the folder, so it goes an hour later.
+    // Empty now, or since the listing: removing files changes the folder, so it goes days later.
     if (more || entries.length !== removed) return;
     const again = await look(dir);
     if (again && fileKey(again) === id && now - changedAt(again) >= limits.emptyFolderMs)
@@ -375,6 +468,7 @@ export async function sweepEvaluationImages(
   for (const { name, kind } of entries) {
     if (name.startsWith(".")) continue;
     if (!hubFolderRule(name)) leave(name, "name");
+    else if (!known.has(name)) leave(name, "unknown");
     else if (kind === "link") leave(name, "link");
     else if (kind !== "folder") leave(name, "not-plain");
     else

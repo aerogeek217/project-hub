@@ -83,6 +83,16 @@ export function prefixesOf(p: Pick<Project, "history" | "key">) {
   return [...seen];
 }
 
+/** A project's folder name: its key, or a stable name from its ID when it has none. */
+export function folderKey(p: Pick<Project, "id" | "key">) {
+  if (p.key) return p.key;
+  const id = p.id
+    .replace(/[^A-Za-z0-9]/g, "")
+    .slice(0, 8)
+    .toLowerCase();
+  return `project-${id || "unnamed"}`;
+}
+
 /** Prefixes held by any project, current or retired, except `except`. */
 export function takenPrefixes(
   projects: Pick<Project, "history" | "key" | "id">[],

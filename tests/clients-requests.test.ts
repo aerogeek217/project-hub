@@ -678,6 +678,69 @@ test("images are refused until B61 (B60)", async () => {
   }
 });
 
+test("full access can't send a keep, or an image's folder and digest, through desktop (B61)", async () => {
+  const c = await catalog();
+  const sessions = bridge(c.store);
+  try {
+    const id = crypto.randomUUID();
+    c.owner(issue("Garage selection"), id);
+    // Another agent's review, with the image Hub read for it.
+    c.write(c.grant(), "claim", { id: "DE-1" });
+    const image = { folder: "DE", name: "after.png", digest: "a".repeat(64) };
+    const verify = crypto.randomUUID();
+    c.store.work(
+      {
+        requestId: verify,
+        projectId: c.p.id,
+        expectedRevision: c.revision(),
+        action: { type: "review", id, note: "Ready" },
+      },
+      "g/one",
+      "Builder",
+      undefined,
+      [image],
+    );
+    const before = c.revision();
+    const agent = await sessions.open({ type: "session", name: "Coordinator" });
+    const work = (action: object) =>
+      call(agent.secret, "desktop", {
+        method: "work",
+        input: {
+          requestId: crypto.randomUUID(),
+          projectId: c.p.id,
+          expectedRevision: before,
+          action,
+        },
+      });
+    const { digest: artifact, ...file } = image;
+    expect(
+      await work({ type: "keep", id, kept: { request: verify, ...file, artifact, type: "png" } }),
+    ).toMatchObject({ ok: false, reason: "forbidden", why: refusalWords.forbidden });
+    // Whole and valid, as Hub itself records it.
+    for (const action of [
+      { type: "review", id, note: "Ready", images: [image] },
+      {
+        type: "ask",
+        id,
+        kind: "decide",
+        decide: { question: "Which?", fallback: "x" },
+        images: [],
+      },
+    ])
+      expect(await work(action)).toMatchObject({ ok: false, reason: "invalid" });
+    // Nor by hiding it where another write would carry it.
+    for (const action of [
+      { type: "comment", id, note: "Hello", kept: { request: verify } },
+      { type: "answer", id, request: verify, outcome: "approved", artifacts: [{ key: artifact }] },
+    ])
+      expect(await work(action)).toMatchObject({ ok: false, reason: "invalid" });
+    expect(c.revision()).toBe(before);
+  } finally {
+    sessions.close();
+    c.store.close();
+  }
+});
+
 test("an outdated connector is warned and its review still opens a Verify (B60)", async () => {
   const c = await catalog();
   const sessions = bridge(c.store);

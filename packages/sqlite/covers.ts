@@ -26,11 +26,28 @@ function validate(bytes: Buffer, key: string) {
   const { type, width, height } = imageSize(bytes);
   if (type !== "jpg" || width !== 960 || height !== 480) throw Error("Unexpected cover dimensions");
 }
-function directory(path: string) {
-  if (path === ":memory:") throw Error("Covers require a profile");
+/** The profile's folder of managed images, covers and kept ones alike. */
+export function directory(path: string) {
+  if (path === ":memory:") throw Error("Managed images require a profile");
   const dir = join(dirname(path), "artifacts");
   if (existsSync(dir) && !lstatSync(dir).isDirectory()) throw Error("Invalid artifact directory");
   return dir;
+}
+/**
+ * Puts checked bytes in `artifacts/` under their digest. They are written and
+ * flushed first beside that folder, never in it: one stray or cut-off file in
+ * there fails every backup.
+ */
+export function publish(path: string, key: string, bytes: Uint8Array) {
+  const dir = directory(path);
+  mkdirSync(dir, { recursive: true });
+  const temp = join(dirname(path), `.artifact-${randomUUID()}`);
+  try {
+    writeFileSync(temp, bytes, { flag: "wx", flush: true });
+    renameSync(temp, join(dir, key));
+  } finally {
+    rmSync(temp, { force: true });
+  }
 }
 export function readCover(path: string, key: string) {
   try {
@@ -50,18 +67,9 @@ export function writeCover(path: string, key: unknown, jpeg: string) {
     throw Error("Invalid cover data");
   const bytes = Buffer.from(jpeg, "base64");
   validate(bytes, digest);
-  const dir = directory(path);
-  mkdirSync(dir, { recursive: true });
-  const file = join(dir, digest);
-  if (existsSync(file)) {
+  if (existsSync(join(directory(path), digest))) {
     if (!readCover(path, digest)) throw Error("Damaged existing cover");
     return;
   }
-  const temp = join(dirname(path), `.cover-${randomUUID()}`);
-  try {
-    writeFileSync(temp, bytes, { flag: "wx" });
-    renameSync(temp, file);
-  } finally {
-    rmSync(temp, { force: true });
-  }
+  publish(path, digest, bytes);
 }

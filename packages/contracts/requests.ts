@@ -72,7 +72,7 @@ export const requestLimits = {
   followUps: 10,
   /** Bugs one Pass closes. */
   closes: 10,
-  /** Images one request names, reserved for B61. */
+  /** Images one request names (B61). */
   images: 12,
   /** Requests one entry settles. */
   resolves: 8,
@@ -158,16 +158,19 @@ export const concernList = concern
 /**
  * An image an agent left in `_hub`, by project folder and file name. `digest` is
  * the SHA-256 of the bytes Hub read when the agent named it, so the owner can be
- * told when the file has changed since. Reserved for B61.
+ * told when the file has changed since. Hub writes all three: an agent gives only
+ * the file's name, with `side` and `pair` (B61). A before and an after with the
+ * same label, or with none, are a pair; without `side`, `pair` is a caption.
  */
-const image = z.strictObject({
+export const image = z.strictObject({
   folder: z.string().regex(/^(?:[A-Z][A-Z0-9]{1,5}|project-[a-z0-9]{1,8})$/),
   name: line(120).regex(/^[^\\/:.][^\\/:]*\.(?:png|jpe?g|webp)$/i),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   side: z.enum(["before", "after"]).optional(),
   pair: line(80).optional(),
 });
-/** An image kept in managed storage, by its SHA-256. Reserved for B61. */
+export type Image = z.infer<typeof image>;
+/** An image kept in managed storage, by its SHA-256. */
 const artifact = z.strictObject({ key: z.string().regex(/^[a-f0-9]{64}$/), type: imageType });
 
 /**
@@ -251,7 +254,11 @@ export const check = z.discriminatedUnion("kind", [
     for: name.array().min(1).max(requestLimits.reviewsPerItem),
   }),
 ]);
-/** An image the owner kept from a request. Reserved for B61: nothing writes it in B60. */
+/**
+ * An image the owner kept from a request (B61): which one, and the SHA-256 and
+ * type of the bytes stored, which differ from what was named if the file has
+ * changed since.
+ */
 export const kept = z.strictObject({
   request: id,
   folder: image.shape.folder,
@@ -259,3 +266,4 @@ export const kept = z.strictObject({
   artifact: artifact.shape.key,
   type: imageType,
 });
+export type Kept = z.infer<typeof kept>;

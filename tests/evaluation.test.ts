@@ -21,8 +21,8 @@ import { afterEach, expect, test } from "vitest";
 import { contextFolder } from "../apps/desktop/context";
 import { evaluationRoot } from "../apps/desktop/evaluation";
 import { profileTitle } from "../apps/desktop/profile";
+import { type Project, project } from "../packages/contracts";
 import { evaluationLimits, imageProblem, imageType } from "../packages/contracts/evaluation";
-import { folderKey } from "../packages/core/context";
 import {
   evaluationSweep,
   type HubFile,
@@ -33,10 +33,13 @@ import {
   removesAt,
   retentionOf,
 } from "../packages/core/evaluation";
+import { folderKey } from "../packages/core/keys";
 import { samePath } from "../packages/core/paths";
 import {
   inPlace,
   type LinkedFolder,
+  linkedFolders,
+  openHubFolder,
   readEvaluationImage,
   removeInside,
   sweepEvaluationImages,
@@ -156,7 +159,8 @@ test("the limits are the ones SECURITY quotes", () => {
     left: 50,
     keepDays: 7,
     unnamedDays: 7,
-    emptyFolderMs: 60 * 60 * 1000,
+    emptyFolderMs: 7 * 24 * 60 * 60 * 1000,
+    keepBytes: 4 * 1024 * 1024,
   });
   expect(retentionOf(evaluationLimits)).toEqual({
     keepMs: 7 * 24 * 60 * 60 * 1000,
@@ -703,6 +707,73 @@ test("a missing _hub, project folder or file is gone; a folder named like an ima
   expect(await readEvaluationImage(file, "PS", "shot.png")).toEqual(refused);
 });
 
+/**
+ * A catalog as cleanup is given it: a project for each key and one without a key, the images their
+ * requests name, and folders linked to the first.
+ */
+function catalog(
+  o: { keys?: string[]; references?: ImageReference[]; avoid?: LinkedFolder[] } = {},
+): Project[] {
+  const at = (ms: number) => new Date(ms).toISOString();
+  return [...(o.keys ?? ["PS", "OS", "AB", "CD"]), undefined].map((key, i) => {
+    const id = key ? crypto.randomUUID() : "AB12cd34-0000-4000-8000-000000000000";
+    const fields = { title: `Project ${i}`, ...(key ? { key } : {}) };
+    const item = {
+      kind: "Issue" as const,
+      title: "Garage",
+      id: crypto.randomUUID(),
+      revision: 1,
+      lease: null,
+    };
+    const named = (o.references ?? []).filter((r) => r.key === folderKey({ id, key }));
+    const works = named.flatMap((r) => {
+      const request = crypto.randomUUID();
+      const asked = {
+        id: request,
+        kind: "decide",
+        for: null,
+        grant: "g",
+        decide: { question: "Which one?", fallback: "The first" },
+        images: [{ folder: r.key, name: r.name, digest: "a".repeat(64) }],
+      };
+      return [
+        { at: at(0), work: { type: "ask", item, raise: asked } },
+        ...(r.resolvedAt === undefined
+          ? []
+          : [
+              {
+                at: at(r.resolvedAt),
+                work: { type: "answer", item, resolve: [{ id: request, outcome: "dismissed" }] },
+              },
+            ]),
+      ];
+    });
+    return project.parse({
+      ...fields,
+      id,
+      revision: works.length + 1,
+      locations:
+        i === 0
+          ? (o.avoid ?? []).map((folder) => ({
+              ...folder,
+              id: crypto.randomUUID(),
+              kind: "folder",
+              platform: process.platform,
+              rootDevice: folder.device,
+            }))
+          : [],
+      history: [{ at: at(0), work: undefined }, ...works].map(({ at, work }, n) => ({
+        revision: n + 1,
+        at,
+        actor: "Owner",
+        before: n ? fields : null,
+        after: fields,
+        ...(work ? { work } : {}),
+      })),
+    });
+  });
+}
+
 /** A clock `days` ahead, to age files without touching their times. */
 const later = (days: number) => () => Date.now() + days * day;
 const untouched = { removed: [], folders: [], left: [], limited: false };
@@ -720,11 +791,11 @@ test("with no requests, cleanup removes images unchanged for 7 days and keeps ne
   utimesSync(newer, future, future);
   const past = new Date(Date.now() - 30 * day);
   utimesSync(backdated, past, past);
-  expect(await sweepEvaluationImages(root, { now: later(6) })).toEqual({
+  expect(await sweepEvaluationImages(root, catalog(), { now: later(6) })).toEqual({
     state: "swept",
     ...untouched,
   });
-  const swept = await sweepEvaluationImages(root, { now: later(8) });
+  const swept = await sweepEvaluationImages(root, catalog(), { now: later(8) });
   expect(swept).toEqual({
     state: "swept",
     ...untouched,
@@ -742,11 +813,15 @@ test("an open request keeps an image; a resolved one lets it go 7 days after the
     { key: "PS", name: "asked.png" },
     { key: "PS", name: "answered.png", resolvedAt: Date.now() + 2 * day },
   ];
-  expect((await sweepEvaluationImages(root, { references, now: later(8) })).removed).toEqual([]);
-  expect((await sweepEvaluationImages(root, { references, now: later(10) })).removed).toEqual([
-    "PS/answered.png",
-  ]);
-  expect((await sweepEvaluationImages(root, { references, now: later(365) })).removed).toEqual([]);
+  expect(
+    (await sweepEvaluationImages(root, catalog({ references }), { now: later(8) })).removed,
+  ).toEqual([]);
+  expect(
+    (await sweepEvaluationImages(root, catalog({ references }), { now: later(10) })).removed,
+  ).toEqual(["PS/answered.png"]);
+  expect(
+    (await sweepEvaluationImages(root, catalog({ references }), { now: later(365) })).removed,
+  ).toEqual([]);
   expect(existsSync(join(root, "PS", "asked.png"))).toBe(true);
 });
 
@@ -756,7 +831,7 @@ test("cleanup never deletes through a project folder that is a link", async () =
   const root = join(temp(), "_hub");
   mkdirSync(root);
   symlinkSync(outside, join(root, "PS"), "dir");
-  const swept = await sweepEvaluationImages(root, { now: later(30) });
+  const swept = await sweepEvaluationImages(root, catalog(), { now: later(30) });
   expect(swept).toEqual({ state: "swept", ...untouched, left: [{ path: "PS", reason: "link" }] });
   expect(existsSync(old)).toBe(true);
   expect(lstatSync(join(root, "PS")).isSymbolicLink()).toBe(true);
@@ -768,7 +843,7 @@ test("cleanup refuses a _hub that is a link and touches nothing", async () => {
   mkdirSync(join(outside, "OS"));
   const root = join(temp(), "_hub");
   symlinkSync(outside, root, "dir");
-  expect(await sweepEvaluationImages(root, { now: later(30) })).toEqual({
+  expect(await sweepEvaluationImages(root, catalog(), { now: later(30) })).toEqual({
     state: "refused",
     ...untouched,
   });
@@ -810,7 +885,7 @@ test("cleanup leaves links, hard links, FIFOs, subfolders, hidden files and odd 
     kept.push(put(root, "PS/bell\u0007.png", png()), put(root, "PS/CON.png", png()));
     expected.push("PS/bell\uFFFD.png name", "PS/CON.png name", "PS/pipe.png not-plain");
   }
-  const swept = await sweepEvaluationImages(root, { now: later(30) });
+  const swept = await sweepEvaluationImages(root, catalog(), { now: later(30) });
   expect(swept.removed).toEqual(["PS/old.png"]);
   expect(lefts(swept)).toEqual(expected.sort());
   expect(swept.left.filter((l) => /[\p{Cc}\p{Cf}]/u.test(l.path))).toEqual([]);
@@ -830,12 +905,17 @@ function linkedAs(path: string, folder = path): LinkedFolder {
   return { path, device: String(info.dev), fileId: String(info.ino) };
 }
 
+/** A folder linked by a path alone, whose identity matches nothing here. */
+const byPath = (path: string): LinkedFolder => ({ path, device: "0", fileId: "0" });
+
 test("cleanup does nothing when _hub lies inside a linked project folder, or a linked project folder inside _hub", async () => {
   const home = temp();
   const root = join(home, "Project Hub", "_hub");
   const old = put(root, "PS/old.png", png());
   for (const path of [home, join(home, "Project Hub"), root, join(root, "PS")])
-    expect(await sweepEvaluationImages(root, { avoid: [linkedAs(path)], now: later(30) })).toEqual({
+    expect(
+      await sweepEvaluationImages(root, catalog({ avoid: [linkedAs(path)] }), { now: later(30) }),
+    ).toEqual({
       state: "inside-project",
       ...untouched,
     });
@@ -843,16 +923,16 @@ test("cleanup does nothing when _hub lies inside a linked project folder, or a l
   const alias = join(temp(), "alias");
   symlinkSync(home, alias, "dir");
   const through = join(alias, "Project Hub", "_hub");
-  expect(
-    await sweepEvaluationImages(through, {
-      avoid: [linkedAs(join(home, "Project Hub"))],
-      now: later(30),
-    }),
-  ).toMatchObject({ state: "inside-project" });
+  const above = join(home, "Project Hub");
+  for (const linked of [linkedAs(above), byPath(above), byPath(join(root, "PS"))])
+    expect(
+      await sweepEvaluationImages(through, catalog({ avoid: [linked] }), { now: later(30) }),
+    ).toMatchObject({ state: "inside-project" });
   expect(existsSync(old)).toBe(true);
   // A linked folder elsewhere does not stop it.
   expect(
-    (await sweepEvaluationImages(root, { avoid: [linkedAs(temp())], now: later(30) })).removed,
+    (await sweepEvaluationImages(root, catalog({ avoid: [linkedAs(temp())] }), { now: later(30) }))
+      .removed,
   ).toEqual(["PS/old.png"]);
 });
 
@@ -871,12 +951,16 @@ test("cleanup does nothing when a linked project folder is _hub, a folder above 
     [join(alias, "Project Hub", "_hub"), root],
   ] as const)
     expect(
-      await sweepEvaluationImages(root, { avoid: [linkedAs(path, folder)], now: later(30) }),
+      await sweepEvaluationImages(root, catalog({ avoid: [linkedAs(path, folder)] }), {
+        now: later(30),
+      }),
       path,
     ).toEqual({ state: "inside-project", ...untouched });
   expect(existsSync(old)).toBe(true);
   const project = linkedAs(join(alias, "Project Hub", "_hub", "PS"), join(root, "PS"));
-  const swept = await sweepEvaluationImages(root, { avoid: [project], now: later(30) });
+  const swept = await sweepEvaluationImages(root, catalog({ avoid: [project] }), {
+    now: later(30),
+  });
   expect(swept).toMatchObject({ state: "swept", removed: ["OS/old.png"] });
   expect(swept.left).toEqual([{ path: "PS", reason: "linked" }]);
   expect(existsSync(old)).toBe(true);
@@ -915,14 +999,14 @@ test("an invalid root throws: a folder not named _hub is never swept", async () 
     `${base}/x/../_hub`,
     `${join(base, "_hub")}/`,
   ])
-    await expect(sweepEvaluationImages(bad, { now: later(30) }), bad).rejects.toThrow();
+    await expect(sweepEvaluationImages(bad, catalog(), { now: later(30) }), bad).rejects.toThrow();
   expect(existsSync(old)).toBe(true);
 });
 
 test("a missing _hub is reported and nothing is created", async () => {
   const base = temp();
   for (const root of [join(base, "_hub"), join(base, "Project Hub", "_hub")]) {
-    expect(await sweepEvaluationImages(root, { now: later(30) })).toEqual({
+    expect(await sweepEvaluationImages(root, catalog(), { now: later(30) })).toEqual({
       state: "missing",
       ...untouched,
     });
@@ -931,21 +1015,20 @@ test("a missing _hub is reported and nothing is created", async () => {
   expect(existsSync(join(base, "Project Hub"))).toBe(false);
 });
 
-test("a project folder goes only after an hour empty, and _hub itself never goes", async () => {
+test("a project folder goes only after 7 days empty, and _hub itself never goes", async () => {
   const root = hub();
   put(root, "OS/.DS_Store", "");
   mkdirSync(join(root, "misc"));
-  const minutes = (n: number) => () => Date.now() + n * 60_000;
-  expect((await sweepEvaluationImages(root, { now: minutes(30) })).folders).toEqual([]);
+  expect((await sweepEvaluationImages(root, catalog(), { now: later(6) })).folders).toEqual([]);
   expect(existsSync(join(root, "PS"))).toBe(true);
-  expect((await sweepEvaluationImages(root, { now: minutes(120) })).folders).toEqual(["PS"]);
+  expect((await sweepEvaluationImages(root, catalog(), { now: later(8) })).folders).toEqual(["PS"]);
   expect(existsSync(join(root, "PS"))).toBe(false);
   // A hidden file keeps its folder, and a folder not named for a project is never removed.
   expect(existsSync(join(root, "OS"))).toBe(true);
   expect(existsSync(join(root, "misc"))).toBe(true);
   rmSync(join(root, "OS"), { recursive: true });
   rmSync(join(root, "misc"), { recursive: true });
-  expect(await sweepEvaluationImages(root, { now: later(365) })).toEqual({
+  expect(await sweepEvaluationImages(root, catalog(), { now: later(365) })).toEqual({
     state: "swept",
     ...untouched,
   });
@@ -955,18 +1038,24 @@ test("a project folder goes only after an hour empty, and _hub itself never goes
 test("listings are capped and the result says so", async () => {
   const files = hub();
   for (let i = 0; i < 5; i++) put(files, `PS/old${i}.png`, png());
-  const capped = await sweepEvaluationImages(files, { now: later(8), limits: { entries: 3 } });
+  const capped = await sweepEvaluationImages(files, catalog(), {
+    now: later(8),
+    limits: { entries: 3 },
+  });
   expect(capped.limited).toBe(true);
   expect(capped.removed).toHaveLength(3);
   expect(capped.folders).toEqual([]);
   const folders = hub();
   for (const key of ["AB", "CD"]) mkdirSync(join(folders, key));
-  const few = await sweepEvaluationImages(folders, { now: later(8), limits: { folders: 2 } });
+  const few = await sweepEvaluationImages(folders, catalog(), {
+    now: later(8),
+    limits: { folders: 2 },
+  });
   expect(few.limited).toBe(true);
   expect(few.folders).toHaveLength(2);
   const odd = hub();
   for (let i = 0; i < 5; i++) put(odd, `PS/note${i}.txt`, "note");
-  const left = await sweepEvaluationImages(odd, { now: later(8), limits: { left: 2 } });
+  const left = await sweepEvaluationImages(odd, catalog(), { now: later(8), limits: { left: 2 } });
   expect(left.left).toHaveLength(2);
   expect(left.limited).toBe(false);
 });
@@ -978,9 +1067,9 @@ test("one project's request does not protect another project's image", async () 
   put(root, "project-ab12cd34/Shot.PNG", png());
   const references = [
     { key: "OS", name: "shot.png" },
-    { key: "PROJECT-AB12CD34", name: "shot.png" },
+    { key: "project-ab12cd34", name: "shot.png" },
   ];
-  const swept = await sweepEvaluationImages(root, { references, now: later(8) });
+  const swept = await sweepEvaluationImages(root, catalog({ references }), { now: later(8) });
   expect(swept.removed).toEqual(["PS/shot.png"]);
   expect(existsSync(join(root, "OS", "shot.png"))).toBe(true);
   expect(existsSync(join(root, "project-ab12cd34", "Shot.PNG"))).toBe(true);
@@ -996,7 +1085,7 @@ test.runIf(process.platform === "win32")(
     const root = join(temp(), "_hub");
     mkdirSync(root);
     symlinkSync(outside, join(root, "PS"), "junction");
-    const swept = await sweepEvaluationImages(root, { now: later(30) });
+    const swept = await sweepEvaluationImages(root, catalog(), { now: later(30) });
     expect(swept.left).toEqual([{ path: "PS", reason: "link" }]);
     expect(swept.removed).toEqual([]);
     expect(existsSync(old)).toBe(true);
@@ -1030,10 +1119,11 @@ test.runIf(process.platform !== "win32")(
     symlinkSync(outside, join(root, ".swap"), "dir");
     const args = [join(root, "PS"), join(root, ".swap"), join(root, ".spare"), "2000"];
     const swapping = spawn(process.execPath, ["-e", swapper, ...args], { stdio: "ignore" });
+    const projects = catalog();
     try {
       const stop = Date.now() + 1500;
       while (Date.now() < stop)
-        await sweepEvaluationImages(root, { now: later(30) }).catch(() => undefined);
+        await sweepEvaluationImages(root, projects, { now: later(30) }).catch(() => undefined);
     } finally {
       await new Promise((done) =>
         swapping.exitCode !== null ? done(undefined) : swapping.once("exit", done),
@@ -1103,4 +1193,214 @@ test("the remover deletes only by name inside the folder it was given, after che
   expect(await removeInside(pinned, [removal(old), removal(old)])).toEqual(["removed", "gone"]);
   expect(existsSync(old)).toBe(false);
   expect(existsSync(secret)).toBe(true);
+});
+
+const mode = (path: string) => statSync(path).mode & 0o777;
+
+test("asking for a project's folder makes it once, for the owner only; asking again changes nothing (B61)", async () => {
+  const home = temp();
+  const root = evaluationRoot(home, "Project Hub");
+  const folder = join(root, "PS");
+  expect(await openHubFolder(root, "PS", [])).toEqual({ path: folder });
+  // Only the folder that holds _hub, _hub and the project's folder.
+  expect(readdirSync(home)).toEqual(["Project Hub"]);
+  expect(readdirSync(dirname(root))).toEqual(["_hub"]);
+  expect(readdirSync(root)).toEqual(["PS"]);
+  // Windows has no such modes.
+  if (process.platform !== "win32")
+    expect([dirname(root), root, folder].map(mode)).toEqual([0o700, 0o700, 0o700]);
+  // A picture saved there is read back, and asking again leaves the folder as it is.
+  put(root, "PS/after.png", png());
+  const before = statSync(folder, { bigint: true });
+  expect(await openHubFolder(root, "PS", [])).toEqual({ path: folder });
+  const after = statSync(folder, { bigint: true });
+  expect(after.ino).toBe(before.ino);
+  expect(readdirSync(folder)).toEqual(["after.png"]);
+  // Windows may still be settling the folder's times after the file was saved.
+  if (process.platform !== "win32")
+    expect([after.mtimeNs, after.ctimeNs]).toEqual([before.mtimeNs, before.ctimeNs]);
+  expect(await readEvaluationImage(root, "PS", "after.png")).toMatchObject({ type: "png" });
+  expect(await openHubFolder(root, "project-ab12cd34", [])).toEqual({
+    path: join(root, "project-ab12cd34"),
+  });
+  // Folders the owner made keep their modes.
+  if (process.platform !== "win32") {
+    const own = join(temp(), "Project Hub", "_hub");
+    mkdirSync(join(own, "PS"), { recursive: true });
+    for (const path of [dirname(own), own, join(own, "PS")]) chmodSync(path, 0o755);
+    expect(await openHubFolder(own, "PS", [])).toEqual({ path: join(own, "PS") });
+    expect([dirname(own), own, join(own, "PS")].map(mode)).toEqual([0o755, 0o755, 0o755]);
+  }
+});
+
+test("a link or a file as _hub or as the project's folder is refused, and nothing appears behind it (B61)", async () => {
+  const outside = temp();
+  // _hub is a link: the project's folder isn't made where it leads.
+  const linked = join(temp(), "_hub");
+  symlinkSync(outside, linked, "dir");
+  expect(await openHubFolder(linked, "PS", [])).toEqual(refused);
+  // The project's folder is a link, or a link to nothing.
+  const root = hub();
+  symlinkSync(outside, join(root, "OS"), "dir");
+  expect(await openHubFolder(root, "OS", [])).toEqual(refused);
+  const nowhere = join(outside, "nowhere");
+  symlinkSync(nowhere, join(root, "AB"), "dir");
+  expect(await openHubFolder(root, "AB", [])).toEqual(refused);
+  // The folder that holds _hub is a link to nothing.
+  const home = temp();
+  symlinkSync(nowhere, join(home, "Project Hub"), "dir");
+  expect(await openHubFolder(evaluationRoot(home, "Project Hub"), "PS", [])).toEqual(refused);
+  expect(readdirSync(outside)).toEqual([]);
+  for (const path of [linked, join(root, "OS"), join(root, "AB"), join(home, "Project Hub")])
+    expect(lstatSync(path).isSymbolicLink(), path).toBe(true);
+  // A plain file stands in the way.
+  put(root, "CD", "a file where a project folder belongs");
+  expect(await openHubFolder(root, "CD", [])).toEqual(refused);
+  const file = join(temp(), "_hub");
+  writeFileSync(file, "not a folder");
+  expect(await openHubFolder(file, "PS", [])).toEqual(refused);
+});
+
+test("the folder that holds _hub may be the owner's own link, as for the reader (B61)", async () => {
+  const elsewhere = temp();
+  const home = temp();
+  symlinkSync(elsewhere, join(home, "Project Hub"), "dir");
+  const root = evaluationRoot(home, "Project Hub");
+  // By its real path it would lie inside a linked project folder, or one inside it: nothing is made.
+  for (const linked of [linkedAs(elsewhere), byPath(elsewhere), byPath(join(elsewhere, "_hub"))])
+    expect(await openHubFolder(root, "PS", [linked]), linked.path).toEqual({
+      problem: "inside-project",
+    });
+  expect(readdirSync(elsewhere)).toEqual([]);
+  expect(await openHubFolder(root, "PS", [])).toEqual({ path: join(root, "PS") });
+  expect(existsSync(join(elsewhere, "_hub", "PS"))).toBe(true);
+});
+
+test("with _hub inside a linked project folder, or one inside _hub, nothing is made (B61)", async () => {
+  const home = temp();
+  const root = evaluationRoot(home, "Project Hub");
+  const inside = { problem: "inside-project" };
+  const alias = join(temp(), "alias");
+  symlinkSync(home, alias, "dir");
+  // By path, also before the folders exist, and by identity alone.
+  for (const linked of [
+    byPath(home),
+    byPath(join(home, "Project Hub")),
+    byPath(root),
+    byPath(join(root, "PS")),
+    linkedAs(alias, home),
+  ]) {
+    expect(await openHubFolder(root, "PS", [linked]), linked.path).toEqual(inside);
+    expect(readdirSync(home), linked.path).toEqual([]);
+  }
+  mkdirSync(join(home, "Project Hub"));
+  const parent = linkedAs(join(alias, "Project Hub"), join(home, "Project Hub"));
+  expect(await openHubFolder(root, "PS", [parent])).toEqual(inside);
+  expect(readdirSync(join(home, "Project Hub"))).toEqual([]);
+  // The project's own folder, linked by another path: an agent isn't told to write there.
+  mkdirSync(join(root, "PS"), { recursive: true });
+  const project = linkedAs(join(alias, "Project Hub", "_hub", "PS"), join(root, "PS"));
+  expect(await openHubFolder(root, "PS", [project])).toEqual(inside);
+  // A linked folder elsewhere doesn't stop it.
+  expect(await openHubFolder(root, "PS", [linkedAs(temp())])).toEqual({ path: join(root, "PS") });
+});
+
+test("a folder that can't be made says so, and an invalid root or key throws (B61)", async () => {
+  const home = temp();
+  // The folder above is missing: Hub makes only the three it owns.
+  const missing = evaluationRoot(join(home, "missing"), "Project Hub");
+  expect(await openHubFolder(missing, "PS", [])).toEqual({ problem: "unwritable" });
+  expect(readdirSync(home)).toEqual([]);
+  // Modes mean nothing on Windows or to root.
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    chmodSync(home, 0o500);
+    expect(await openHubFolder(evaluationRoot(home, "Project Hub"), "PS", [])).toEqual({
+      problem: "unwritable",
+    });
+    chmodSync(home, 0o700);
+  }
+  const root = evaluationRoot(home, "Project Hub");
+  for (const bad of ["_hub", "relative/_hub", home, join(root, "PS"), `${root}/`])
+    await expect(openHubFolder(bad, "PS", []), bad).rejects.toThrow();
+  for (const key of ["../PS", "PS/x", "ps", "", "..", "_hub"])
+    await expect(openHubFolder(root, key, []), key).rejects.toThrow();
+  expect(readdirSync(home)).toEqual([]);
+});
+
+// Junctions exist only on Windows. Elsewhere the link test above covers this.
+test.runIf(process.platform === "win32")(
+  "a junction as _hub or a project's folder is refused, and nothing is made behind it (Windows only)",
+  async () => {
+    const outside = temp();
+    const linked = join(temp(), "_hub");
+    symlinkSync(outside, linked, "junction");
+    expect(await openHubFolder(linked, "PS", [])).toEqual(refused);
+    const root = hub();
+    symlinkSync(outside, join(root, "OS"), "junction");
+    expect(await openHubFolder(root, "OS", [])).toEqual(refused);
+    expect(readdirSync(outside)).toEqual([]);
+  },
+);
+
+test("cleanup leaves a folder this catalog doesn't know, and cleans one under an earlier key (B61)", async () => {
+  const root = hub();
+  for (const key of ["PS", "OS", "ZZ", "project-ab12cd34", "project-ffffffff"])
+    put(root, `${key}/old.png`, png());
+  mkdirSync(join(root, "QQ"));
+  // The Lamp project was OS before it was PS; the one without a key is known by its ID.
+  const [lamp, , , , unkeyed] = catalog() as [Project, Project, Project, Project, Project];
+  const fields = { title: lamp.title, key: "PS" };
+  const renamed = project.parse({
+    ...lamp,
+    ...fields,
+    revision: 2,
+    history: [
+      { ...lamp.history[0], after: { ...fields, key: "OS" } },
+      {
+        revision: 2,
+        at: new Date(0).toISOString(),
+        actor: "Owner",
+        before: { ...fields, key: "OS" },
+        after: fields,
+      },
+    ],
+  });
+  const swept = await sweepEvaluationImages(root, [renamed, unkeyed], { now: later(30) });
+  expect(swept.removed).toEqual(["OS/old.png", "PS/old.png", "project-ab12cd34/old.png"]);
+  // By this clock the ones just emptied changed 30 days ago, so they go too: QQ, as empty, stays.
+  expect(swept.folders).toEqual(["OS", "PS", "project-ab12cd34"]);
+  expect(lefts(swept)).toEqual(["QQ unknown", "ZZ unknown", "project-ffffffff unknown"]);
+  for (const path of ["ZZ/old.png", "QQ", "project-ffffffff/old.png"])
+    expect(existsSync(join(root, path)), path).toBe(true);
+});
+
+test("a catalog that gives no projects cleans nothing, and nobody can leave the catalog out (B61)", async () => {
+  const root = hub();
+  mkdirSync(join(root, "OS"));
+  put(root, "PS/old.png", png());
+  const swept = await sweepEvaluationImages(root, [], { now: later(365) });
+  expect(swept).toEqual({
+    state: "swept",
+    ...untouched,
+    left: [
+      { path: "OS", reason: "unknown" },
+      { path: "PS", reason: "unknown" },
+    ],
+  });
+  // What a caller that lost its catalog could pass: refused, never taken for an empty one.
+  for (const none of [undefined, null, {}])
+    await expect(
+      // @ts-expect-error the projects are required
+      sweepEvaluationImages(root, none, { now: later(365) }),
+    ).rejects.toThrow();
+  expect(existsSync(join(root, "PS", "old.png"))).toBe(true);
+  expect(existsSync(join(root, "OS"))).toBe(true);
+});
+
+test("only this platform's linked folders count, since another system's IDs could match by accident (B61)", () => {
+  const [p] = catalog({ avoid: [{ path: "/home/ann/lamp", device: "1", fileId: "2" }] });
+  const here = { path: "/home/ann/lamp", device: "1", fileId: "2" };
+  const other = process.platform === "win32" ? "linux" : "win32";
+  expect(linkedFolders([p as Project])).toMatchObject([here]);
+  expect(linkedFolders([p as Project], other)).toEqual([]);
 });

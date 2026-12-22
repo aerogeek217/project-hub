@@ -276,6 +276,7 @@ export function entryWords(work: WorkEvent): string {
     if (outcome === "approved") return "Review approved";
     return outcome === "dismissed" ? "Question dismissed" : "Answer";
   }
+  if (work.type === "keep") return "Picture kept";
   if (work.type === "ownerCheck")
     return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";
   return work.type;

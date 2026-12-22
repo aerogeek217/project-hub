@@ -4,8 +4,8 @@ import { z } from "zod";
  * Evaluation images in `_hub` (ADR 0044, B61). Agents leave screenshots for the
  * owner in a folder Hub owns beside the context folder, one folder per project.
  * Every file there is untrusted: Hub checks the name, reads the type and size
- * from the bytes, and deletes only inside `_hub`. Not exported from the index
- * until B60 lets a request name images.
+ * from the bytes, and deletes only inside `_hub`. An image the owner keeps is
+ * copied into managed storage, where it enters backups.
  */
 export const evaluationLimits = {
   /** The largest image Hub reads. */
@@ -26,8 +26,10 @@ export const evaluationLimits = {
   keepDays: 7,
   /** Days an image no request names stays after it last changed. */
   unnamedDays: 7,
-  /** How long a project's folder stays empty before cleanup removes it. */
-  emptyFolderMs: 3_600_000,
+  /** How long a project's folder stays empty before cleanup removes it, so an agent told it has time to use it. */
+  emptyFolderMs: 7 * 86_400_000,
+  /** The largest image the owner can keep. Hub backs up daily and never deletes a backup. */
+  keepBytes: 4 * 1024 * 1024,
 } as const;
 export type EvaluationLimits = { [K in keyof typeof evaluationLimits]: number };
 
