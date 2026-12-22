@@ -62,6 +62,7 @@ import { ago } from "./Now";
 import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
 import { Pulls } from "./Pulls";
+import { ReleaseNotes } from "./ReleaseNotes";
 import { DecisionHold } from "./Requests";
 import {
   addIn,
@@ -147,6 +148,8 @@ export function ProjectPage({
       work: openWork(project),
       // Linked-folder docs are not counted: Hub reads them only when Docs opens (B66).
       linked: docsBridge() && project.locations.length > 0,
+      // Notes are made of requirements, so there are none without (B68).
+      notes: mapsRequirements(project),
     }),
     [project],
   );
@@ -208,6 +211,7 @@ export function ProjectPage({
     );
   else if (view === "tools")
     sub = <OperationsView project={project} update={update} back={overview} />;
+  else if (view === "release") sub = <ReleaseNotes key={project.id} project={project} />;
   else if (view === "details")
     sub = (
       <Details
@@ -1060,7 +1064,7 @@ function ProjectLinks({
 }: {
   top?: boolean;
   current?: ProjectView;
-  counts: { docs: number; work: number; linked: boolean };
+  counts: { docs: number; work: number; linked: boolean; notes: boolean };
   show: (view?: ProjectView) => void;
 }) {
   const link = (view: ProjectView | undefined, label: string) => (
@@ -1077,7 +1081,7 @@ function ProjectLinks({
       </button>
     </li>
   );
-  const more = current === "plan" || current === "tools";
+  const more = current === "plan" || current === "tools" || current === "release";
   return (
     <nav
       className={top ? "project-links top" : "project-links"}
@@ -1096,6 +1100,7 @@ function ProjectLinks({
             <ul>
               {link("plan", "Plan")}
               {link("tools", "Tools & runs")}
+              {counts.notes && link("release", "Release notes")}
             </ul>
           </details>
         </li>

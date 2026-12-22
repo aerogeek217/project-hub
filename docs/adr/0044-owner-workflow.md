@@ -472,6 +472,12 @@ The owner's screens (steps 5 and 6), as built, and where the plan met the code:
 
 Rollback: schema 24 changes no table and converts nothing. A v23 build refuses a v24 catalog, so restore the backup Hub made before the upgrade with the old build. Requirements, links and everything else written since are lost.
 
+## B68 notes
+
+- **A day, and no tags.** Hub knows nothing about tags today. The day a tag was made usually sits in a packed file Hub can't read, so it would need a new Git reader or its first `git` command. A tag also marks code, while a check is the day the owner looked. GUIDE says how to find a tag's day.
+- **Only what is verified now,** and last checked on or after that day. Notes then never announce what has failed since, was reopened or reads differently. Those are named under the draft, and so is work that is done but not checked. A fix to a requirement that was verified before isn't in it, because a fix leaves the check as it was.
+- **Nothing is stored and no agent gets a tool.** It is a draft to copy, made about once a release, from what history already holds. So there is no schema step, and an older build shows the same catalog without the page.
+
 ## B63 notes
 
 The plan is [docs/b63-plan-2026-12-22.md](../b63-plan-2026-12-22.md). B63 is built in nine steps. These notes describe the whole row, and what a later step still has to build says so. SECURITY, under Review settings, has the rules as they hold.

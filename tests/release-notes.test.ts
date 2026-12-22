@@ -2,7 +2,15 @@ import { Lexer, type Token, type Tokens } from "marked";
 import { afterEach, expect, test, vi } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { focus } from "../packages/core/focus";
-import { markdownText, releaseNotes } from "../packages/core/releaseNotes";
+import {
+  besideWords,
+  markdownText,
+  rangeWords,
+  releaseNotes,
+  replaceWords,
+  typedOver,
+} from "../packages/core/releaseNotes";
+import { requirements } from "../packages/core/requirements";
 import { workspace } from "../packages/core/work";
 import { RequirementDesk } from "./fixtures/requirements-desk";
 
@@ -70,8 +78,9 @@ test("lists what the owner checked since the day, by area and in the order they 
     count: 4,
     technical: 0,
     leftOut: [],
-    unchecked: 0,
+    unchecked: [],
     before: [],
+    checked: true,
     firstWritten: "2026-12-22",
     lastChecked: "2026-12-04",
   });
@@ -148,21 +157,22 @@ test("failed, reopened, reworded, deferred and dropped ones are left out and nam
     // Its text ended the check, before the new text failed one.
     { name: "SY-R8", why: "changed" },
   ];
-  // The last day with a check is one that still counts, or a draft from it could be empty.
+  // The last check it names is one that still counts, or nothing would come of starting there.
   expect(draft(d, "2026-12-03")).toEqual({
     text: "- Fold flat",
     count: 1,
     technical: 0,
     leftOut,
-    unchecked: 0,
+    unchecked: [],
     before: [],
+    checked: true,
     lastChecked: "2026-12-05",
   });
   expect(draft(d, "2026-12-05").leftOut).toEqual(leftOut);
   // The fix is done, and nobody has checked it. It is named once, and not counted as well.
   for (const item of workspace(d.p).items.values())
     if (item.id !== cell && item.stage !== "Done") d.move(item.id, "Done", 3);
-  expect(draft(d, "2026-12-03")).toMatchObject({ leftOut, unchecked: 0 });
+  expect(draft(d, "2026-12-03")).toMatchObject({ leftOut, unchecked: [] });
   // One checked before the start day, as SY-R7 was, is no part of these notes whatever became of it.
   expect(draft(d, "2026-12-06")).toMatchObject({ text: "", leftOut: [] });
 });
@@ -236,20 +246,18 @@ test("technical ones are in only when asked for (B68)", () => {
     text: "## Sound\n\n- Stay in tune",
     count: 1,
     technical: 2,
-    lastChecked: "2026-12-03",
   });
   expect(draft(d, "2026-12-01", true)).toMatchObject({
     text: "## Sound\n\n- Stay in tune\n- Keep the audio code apart\n- Test it without a speaker",
     count: 3,
     technical: 2,
-    lastChecked: "2026-12-22",
   });
   d.set(apart, "dropped", -80);
   expect(draft(d)).toMatchObject({ technical: 1, leftOut: [] });
   expect(draft(d, "2026-12-01", true).leftOut).toEqual([{ name: "SY-R1", why: "dropped" }]);
 });
 
-test("what agents finished without the owner is never in, and what isn't checked is counted (B68)", () => {
+test("what agents finished without the owner is never in, and what isn't checked is named (B68)", () => {
   const d = desk();
   d.act({ type: "level", level: "delegated" }, -290);
   const apart = d.need("Keep the audio code apart", { for: "technical" });
@@ -257,20 +265,21 @@ test("what agents finished without the owner is never in, and what isn't checked
   d.deliver(work, -60);
   d.act({ type: "close", id: work, note: "Read the code" }, -50, "Coordinator");
   expect(workspace(d.p).items.get(work)?.stage).toBe("Done");
-  expect(draft(d, "2026-12-01", true)).toMatchObject({ text: "", technical: 0, unchecked: 0 });
+  expect(draft(d, "2026-12-01", true)).toMatchObject({ text: "", technical: 0, unchecked: [] });
   const done = { stage: "Done" };
   const [sweep, glow] = [d.need("Sweep without clicks"), d.need("Glow in the dark")];
   d.piece("Smooth the knob", [sweep], done);
   d.piece("Paint the case", [glow], done);
   d.piece("Wire the port", [d.need("Charge over USB-C")]);
-  expect(draft(d).unchecked).toBe(2);
+  expect(draft(d).unchecked).toEqual(["SY-R2", "SY-R3"]);
   d.set(glow, "deferred");
-  expect(draft(d)).toMatchObject({ text: "", unchecked: 1, leftOut: [] });
+  expect(draft(d)).toMatchObject({ text: "", unchecked: ["SY-R2"], leftOut: [] });
 });
 
 test("an empty range has no text and gives the last day with a check (B68)", () => {
   const d = desk();
-  const none = { text: "", count: 0, technical: 0, leftOut: [], unchecked: 0, before: [] };
+  const lists = { leftOut: [], unchecked: [], before: [] };
+  const none = { text: "", count: 0, technical: 0, checked: false, ...lists };
   expect(draft(d)).toEqual(none);
   const [tune, fold] = ["Stay in tune", "Fold flat"].map((title) => d.need(title, {}, on(11, 9)));
   expect(draft(d)).toEqual(none);
@@ -292,9 +301,211 @@ test("drafting writes nothing, and a project without keys goes by titles (B68)",
   const p = { ...rest, id: crypto.randomUUID() } as Project;
   const was = structuredClone(p);
   const notes = releaseNotes(p, focus(p, () => 0, at()).areas, "2026-12-01", true);
-  expect(notes.leftOut).toEqual([{ name: "\u201cSweep without clicks\u201d", why: "deferred" }]);
+  expect(notes.leftOut).toEqual([
+    { name: "\u2068\u201cSweep without clicks\u201d\u2069", why: "deferred" },
+  ]);
   expect(notes.text).toBe("- Fold flat");
   expect(p).toEqual(was);
+});
+
+const day = (one: string) => `day ${Number(one.slice(8))}`;
+/** What the page says for a day of December: of the range, and in the lines under it. */
+function page(d: RequirementDesk, since: number, technical = false) {
+  const from = `2026-12-${String(since).padStart(2, "0")}`;
+  const notes = draft(d, from, technical);
+  return { notes, says: rangeWords(notes, from, day), beside: besideWords(notes, from, day) };
+}
+
+test("the page says what is in the range, and why nothing is (B68)", () => {
+  const d = desk();
+  expect(page(d, 1).says).toBe(
+    "You haven't checked any requirements since day 1. A requirement comes in here once you've checked that it's met.",
+  );
+  const criteria = [{ text: "It holds for an hour" }];
+  const [tune, fold, rain] = ["Stay in tune", "Fold flat", "Play in the rain"].map((title) =>
+    d.need(title, { criteria }, on(11, 2)),
+  ) as [string, string, string];
+  const [apart, tests] = ["Keep the audio code apart", "Test it without a speaker"].map((title) =>
+    d.need(title, { for: "technical" }, on(11, 2)),
+  ) as [string, string];
+  d.check([tune], on(12, 3));
+  d.check([fold], on(12, 5));
+  d.check([rain], on(12, 9), [1]);
+  expect(page(d, 3).says).toBe(
+    "This draft was made from 2 requirements you've checked since day 3.",
+  );
+  expect(page(d, 4).says).toBe(
+    "This draft was made from 1 requirement you've checked since day 4.",
+  );
+  // One they checked and found not met is a check all the same.
+  const last = "The last check that still counts was on day 5.";
+  expect(page(d, 9).says).toBe(
+    `Nothing you've checked since day 9 counts as verified now. ${last}`,
+  );
+  expect(page(d, 10).says).toBe(`You haven't checked any requirements since day 10. ${last}`);
+  d.check([apart], on(12, 12));
+  const technical = "technical. Tick the box above for a draft of";
+  expect(page(d, 10).says).toBe(
+    `The only verified requirement you've checked since day 10 is ${technical} it.`,
+  );
+  d.check([tests], on(12, 13));
+  expect(page(d, 10).says).toBe(
+    `The only verified requirements you've checked since day 10 are ${technical} them.`,
+  );
+  expect(page(d, 10, true).says).toMatch(/^This draft was made from 2 requirements/);
+  // With the technical ones not asked for, one that broke isn't named, and was checked still.
+  d.set(apart, "dropped", on(12, 14));
+  d.set(tests, "dropped", on(12, 14));
+  expect(page(d, 10)).toMatchObject({ says: expect.stringMatching(/^Nothing you've/), beside: [] });
+  expect(page(d, 10, true).beside).toEqual([
+    "SY-R4 and SY-R5 are left out, because they no longer count as verified.",
+  ]);
+});
+
+test("the lines beside the draft name what isn't in it, five at most (B68)", () => {
+  const d = desk();
+  const need = (title: string) => d.need(title, {}, on(11, 2));
+  const all = Array.from({ length: 9 }, (_, i) => need(`Promise ${i + 1}`));
+  const [first = "", second = "", ...rest] = all;
+  d.check([first, second], on(11, 5));
+  d.check([first], on(12, 2));
+  expect(page(d, 1).beside).toEqual([
+    "SY-R1 was also checked before day 1, so your last notes may have it.",
+  ]);
+  d.check([second], on(12, 2));
+  for (let i = 0; i < rest.length; i += 4) d.check(rest.slice(i, i + 4), on(12, 2));
+  d.set(rest[0] ?? "", "dropped");
+  const again = "SY-R1 and SY-R2 were also checked before day 1, so your last notes may have them.";
+  expect(page(d, 1).beside).toEqual([
+    "SY-R3 is left out, because it no longer counts as verified.",
+    again,
+  ]);
+  for (const id of rest.slice(1)) d.set(id, "deferred");
+  const done = need("Glow in the dark");
+  d.piece("Paint the case", [done], { stage: "Done" });
+  expect(page(d, 1).beside).toEqual([
+    "SY-R3, SY-R4, SY-R5, SY-R6, SY-R7 and 2 more are left out, because they no longer count as verified.",
+    "All the work on SY-R10 is done, but you haven't checked it as it is now, so it's left out.",
+    again,
+  ]);
+  d.piece("Turn off the light", [need("Sleep when it's dark")], { stage: "Done" });
+  expect(page(d, 1).beside[1]).toBe(
+    "All the work on SY-R10 and SY-R11 is done, but you haven't checked them as they are now, so they're left out.",
+  );
+  const late = desk();
+  late.need("Charge over USB-C", {}, on(12, 4));
+  // It says what the draft holds, so it needs one.
+  expect(page(late, 1).beside).toEqual([]);
+  late.check([late.need("Fold flat", {}, on(12, 4))], on(12, 6));
+  expect(page(late, 1).beside).toEqual([
+    "The first requirement in this project was written on day 4. What was finished before that is only in the draft if it has a requirement.",
+  ]);
+  expect(page(late, 7).beside).toEqual([]);
+});
+
+test("what the owner typed stays until they ask for a new draft (B68)", () => {
+  const d = desk();
+  d.check([d.need("Stay in tune", {}, on(11, 2))], on(12, 3));
+  const { notes } = page(d, 1);
+  expect(typedOver(notes.text, notes.text)).toBeUndefined();
+  const mine = typedOver(notes.text, "- Stays in tune");
+  expect(mine).toEqual({ text: "- Stays in tune", from: "- Stay in tune" });
+  expect(rangeWords(notes, "2026-12-01", day, mine)).toBe(page(d, 1).says);
+  expect(replaceWords(notes, mine)).toBeUndefined();
+  // An emptied box has a way back to the draft.
+  const empty = typedOver(notes.text, " ", mine);
+  expect(rangeWords(notes, "2026-12-01", day, empty)).toBe(
+    "A new draft would have 1 requirement you've checked since day 1.",
+  );
+  expect(replaceWords(notes, empty)).toBe("Fill in the draft");
+
+  d.check([d.need("Fold flat", {}, on(11, 2))], on(12, 3));
+  const more = page(d, 1).notes;
+  const kept = "Your text is still from an earlier draft.";
+  expect(rangeWords(more, "2026-12-01", day, mine)).toBe(
+    `A new draft would have 2 requirements you've checked since day 1. ${kept}`,
+  );
+  expect(replaceWords(more, mine)).toBe("Replace my text with a new draft");
+  expect(rangeWords(more, "2026-12-01", day, empty)).toBe(
+    "A new draft would have 2 requirements you've checked since day 1.",
+  );
+  // Typing goes on from the same draft, unless it says what the new one does.
+  expect(typedOver(more.text, "- Tuned", mine)?.from).toBe("- Stay in tune");
+  expect(typedOver(more.text, more.text, mine)).toBeUndefined();
+  const { notes: none } = page(d, 8);
+  expect(rangeWords(none, "2026-12-08", day, mine)).toBe(
+    `You haven't checked any requirements since day 8. The last check that still counts was on day 3. ${kept}`,
+  );
+  expect(replaceWords(none, mine)).toBeUndefined();
+  expect(typedOver(none.text, "", mine)).toEqual({ text: "", from: "- Stay in tune" });
+});
+
+test("whatever became of the requirements, the page says nothing untrue (B68)", () => {
+  let seed = 7;
+  const upTo = (n: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % n;
+  };
+  const seen = new Set<string>();
+  for (let round = 0; round < 40; round++) {
+    const d = desk();
+    const criteria = [{ text: "It holds" }];
+    const ids = Array.from({ length: 1 + upTo(4) }, (_, i) =>
+      d.need(`Promise ${i}`, { criteria, for: upTo(3) ? "user" : "technical" }, on(11, 2)),
+    );
+    for (let date = 2; date < 14; date += 2) {
+      const id = ids[upTo(ids.length)] ?? "";
+      const accepted = () => requirements(d.p).get(id)?.record.state === "accepted";
+      const open = [...workspace(d.p).items.values()].filter((i) => i.stage !== "Done");
+      const step = upTo(8);
+      if (step < 4 && accepted()) {
+        // What a failed check filed is done by then, or it could not be checked again.
+        for (const { id: bug } of open) d.move(bug, "Done", on(12, date, 8));
+        d.check([id], on(12, date), step ? undefined : [1]);
+      } else if (step === 4 && accepted()) d.piece(`Work ${date}`, [id], { stage: "Done" });
+      else if (step === 5) d.rewrite(id, { title: `Promise ${round} ${date}` }, on(12, date));
+      else if (step === 6) d.set(id, accepted() ? "dropped" : "accepted", on(12, date));
+      else if (open[0]) d.move(open[0].id, "Done", on(12, date));
+    }
+    const views = [...requirements(d.p).values()];
+    const dates = d.p.history.flatMap(({ work, at }) =>
+      work?.type === "requirement" && work.check ? [new Date(at).getDate()] : [],
+    );
+    for (const since of [1, 6, 9, 15])
+      for (const technical of [false, true]) {
+        const { notes, says, beside } = page(d, since, technical);
+        const checkedOn = ({ checked }: (typeof views)[number]) =>
+          new Date(checked?.at ?? "").getDate();
+        const verified = views.filter((v) => v.status === "verified");
+        const range = verified.filter((v) => checkedOn(v) >= since);
+        const asked = range.filter((v) => technical || v.record.for === "user");
+        const claims: [RegExp, boolean][] = [
+          [/^This draft was made from/, asked.length > 0],
+          [/^The only verified/, !asked.length && range.length > 0],
+          [/^Nothing you've checked/, !range.length && dates.some((one) => one >= since)],
+          [/^You haven't checked any/, !dates.some((one) => one >= since)],
+        ];
+        for (const [claim, holds] of claims)
+          expect([says, claim.test(says)]).toEqual([says, holds]);
+        seen.add(says.slice(0, 12));
+        expect(notes.count).toBe(asked.length);
+        if (asked.length) expect(says).toContain(` ${asked.length} requirement`);
+        const last = / still counts was on day (\d+)/.exec(says)?.[1];
+        if (last) expect(Number(last)).toBe(Math.max(...verified.map(checkedOn)));
+        else expect(range.length || !verified.length).toBeTruthy();
+        // None is named twice, or named as left out while it is in the draft.
+        const [left, twice] = [/left out/, /also checked/].map((what) =>
+          beside.filter((l) => what.test(l)).flatMap((l) => l.match(/SY-R\d/g) ?? []),
+        );
+        const inside = asked.map((v) => `SY-R${v.number}`);
+        expect(new Set([...(left ?? []), ...inside]).size).toBe(
+          (left?.length ?? 0) + inside.length,
+        );
+        expect(inside).toEqual(expect.arrayContaining(twice ?? []));
+        if (left?.length) seen.add("left");
+      }
+  }
+  expect(seen.size).toBe(5);
 });
 
 /** A project with checked requirements, its history made at once: writing them one by one takes seconds. */

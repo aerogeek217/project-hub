@@ -149,6 +149,7 @@ What is live, and what isn't yet:
 - **What the owner reads in a check is the agent's word.** Each criterion shows what the agent said of it, in Hub's sentence that names the agent, with its evidence as plain text in a marked block. It has no colour, icon or tick, and no box is ticked from it when the check opens. What speaks against a pass stands out: "says it isn't met" and "didn't test this" are in heavier type, and a line above Pass repeats them. For work that is done, only the report it was accepted with shows. What was said of a round the owner sent back doesn't.
 - An agent can list and read a project's requirements, propose one or a change to one, name the ones a finding serves, and say in a review which criteria its work meets. The guide tells agents to propose one once, only for what the product must do, and never for how the code works inside.
 - History has room for a work item's own ID, which nothing writes (B69).
+- **Release notes are a draft on the owner's screen (B68).** They hold the titles of requirements the owner has checked, and what the owner typed. The text stays in the window's memory: it reaches no file, no network and no agent, and Hub reads no Git for it. **Copy** puts it on the clipboard, where the system's history may keep it. Whatever Markdown would read in a title is made plain, but a site may still read `@name`, `#12` and email addresses its own way, so read the draft before publishing it.
 
 Who may read what:
 

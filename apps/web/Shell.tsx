@@ -16,7 +16,7 @@ import { isAgentTask } from "../../packages/core/tiers";
 import { workspace } from "../../packages/core/work";
 
 /** A project's sub-pages, under its one-page overview (B58). */
-export type ProjectView = "work" | "docs" | "history" | "details" | "plan" | "tools";
+export type ProjectView = "work" | "docs" | "history" | "details" | "plan" | "tools" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
