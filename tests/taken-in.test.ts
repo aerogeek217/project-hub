@@ -12,11 +12,12 @@ import { contextPages } from "../packages/core/context";
 import { controlRoom, queueFor, readyToDispatch } from "../packages/core/control";
 import { bucket, focus } from "../packages/core/focus";
 import { areaChoices, itemLine } from "../packages/core/levelPage";
-import { levelSays, levelWords, planOn } from "../packages/core/levels";
+import { checkComes, levelSays, levelWords, planOn } from "../packages/core/levels";
 import { needsYou, projectLines } from "../packages/core/now";
 import { planCovers, startLine } from "../packages/core/planPage";
 import { planAsk, planChoice, planWords } from "../packages/core/plans";
 import { areaRows, ownerTasksOf } from "../packages/core/project";
+import { concernLost } from "../packages/core/requests";
 import { linkedRows, linkFinds, requirementRows } from "../packages/core/requirementPage";
 import { lastPieceOf } from "../packages/core/requirements";
 import { facts } from "../packages/core/rollup";
@@ -418,6 +419,38 @@ test("moved to where the owner approves plans, what is parked reads as put away 
     dismissed: planWords.putAwayIn("PS-6"),
     parked: planWords.putAwayIn("PS-7"),
   });
+});
+
+test("nobody hears of a problem or sees a fix through work that is parked or was put away (B64)", () => {
+  const b = bench();
+  const ids = five(b, (title) => issue(title));
+  const bugs = {} as Five;
+  for (const s of states) {
+    const id = ids[s];
+    b.act({ type: "claim", id, worker: { kind: "Agent", name: "Builder" } }, asBuilder);
+    const fields = { kind: "Subtask", title: "Measure it", parent: id };
+    const step = b.act({ type: "create", fields } as WorkInput, asBuilder);
+    b.act({ type: "review", id: step, note: "Done", concerns: ["security"] }, asBuilder);
+    const request = b.act({ type: "review", id, note: "Ready", release: true }, asBuilder);
+    bugs[s] = crypto.randomUUID();
+    const bug = { id: bugs[s], title: "It hums" };
+    b.act({ type: "return", id, note: "It hums", request, bug } as WorkInput);
+  }
+  b.act({ type: "level", level: "hands-on" });
+  // The owner hears of a step's problem through the work above it.
+  const { items } = workspace(b.state.p);
+  const lost = each(ids, (id) => {
+    const item = items.get(id) as Item;
+    const suggestion = states.find((s) => s !== "none" && ids[s] === id) as Item["suggestion"];
+    const after = new Map(items).set(id, { ...item, suggestion });
+    return concernLost(b.state.p, { before: items, after }, undefined)?.on.id === id;
+  });
+  expect(states.filter((s) => lost[s])).toEqual(["dismissed", "parked"]);
+  // A bug closes with its fix only when a check of the work it was found in is still to come.
+  sort(b, ids);
+  const comes = (id: string) =>
+    checkComes(b.state.p, b.item(id), workspace(b.state.p).items, undefined);
+  expect(which(bugs, comes)).toEqual(["none", "open", "accepted"]);
 });
 
 test("only an epic that was taken in is an area to set how much is checked, or a capability (B64)", () => {

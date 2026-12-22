@@ -16,6 +16,7 @@ import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf, takenIn } from "./tiers";
+import { waitsAbove } from "./trail";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { localTime, projectSessions } from "./workSession";
 
@@ -61,6 +62,7 @@ export function readyToDispatch(
           counted(i) &&
           !agent.has(i.id) &&
           takenIn(i) &&
+          !waitsAbove(p, i, items) &&
           i.stage === "To do" &&
           (i.lane === "Now" || i.lane === "Next") &&
           !i.worker &&

@@ -10,6 +10,7 @@ import { dispatch, historySince } from "../packages/core/clients";
 import { applyWork, leaseMs, localDay, revisit, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { acceptAll } from "./fixtures/requirements";
 
 test("claims reject a second worker", async () => {
   const store = await openCatalog(":memory:");
@@ -344,6 +345,7 @@ test("reads show the holder, a lapsed lease, a handoff's recipient and dated not
     call("g/a", "issue", { ...issue, title: "Sweep" });
     call("g/a", "issue", { ...issue, title: "Chorus" });
 
+    acceptAll(store, p.id);
     // A claim says when its lease ends; another session sees who holds it.
     const claimed = call("g/a", "claim", { id: "DE-1" });
     expect(Date.parse(String(claimed.claimedUntil)) - Date.now()).toBe(leaseMs);
@@ -390,17 +392,17 @@ test("reads show the holder, a lapsed lease, a handoff's recipient and dated not
     expect(row("g/a", "DE-2")).toMatchObject({ expired: true, mine: false, holder: null });
 
     // History after a revision, one line per change, paged.
-    const since = historySince(store.get(p.id) as Project, 3, 2);
+    const since = historySince(store.get(p.id) as Project, 5, 2);
     expect(since.history).toEqual([
       expect.objectContaining({
-        revision: 4,
+        revision: 6,
         type: "claim",
         key: "DE-1",
         by: "Builder (agent, a)",
       }),
-      expect.objectContaining({ revision: 5, type: "progress", note: "one" }),
+      expect.objectContaining({ revision: 7, type: "progress", note: "one" }),
     ]);
-    expect(since.next).toBe(5);
+    expect(since.next).toBe(7);
     expect(JSON.stringify(since)).not.toContain("before");
   } finally {
     vi.useRealTimers();
@@ -507,6 +509,7 @@ test("notes and history name the session that wrote them (B55)", async () => {
     // Two sessions on one grant, and a one-shot call with no session.
     call("g", "issue", { ...issue, title: "Sweep" });
     call("g", "issue", { ...issue, title: "Chorus" });
+    acceptAll(store, p.id);
     const a = "8c8ca432-1a75-4412-a0e2-e937ff1f18a2";
     call(`g/${a}`, "claim", { id: "DE-1" });
     call(`g/${a}`, "progress", { id: "DE-1", note: "From A" });
@@ -543,7 +546,7 @@ test("notes and history name the session that wrote them (B55)", async () => {
     expect(created).toMatchObject({ actor: "Agent", agent: "claude" });
     expect(created).not.toHaveProperty("session");
     expect(saved.history[0]).not.toHaveProperty("session");
-    expect(historySince(saved, 3).history.map((l) => l.session)).toEqual([
+    expect(historySince(saved, 5).history.map((l) => l.session)).toEqual([
       a,
       a,
       "drill-b",

@@ -4,32 +4,34 @@ import { type Item, triageOutcomes, workCommand, workEvent } from "../packages/c
 import { details, holderSession } from "../packages/core";
 import { blockedBy, landed } from "../packages/core/blockers";
 import {
+  mergedInto,
+  originOf,
+  outOfPlan,
+  ownersIn,
+  reportedBy,
+  trailOf,
+  waitsAbove,
+  withOwner,
+} from "../packages/core/trail";
+import {
   adviceOn,
   agentTriage,
   answered,
   answeredWords,
   decidedByAgents,
   decides,
-  mergedInto,
-  originOf,
-  outOfPlan,
-  ownersIn,
   ownersWords,
   ownerTriage,
   recorded,
-  reportedBy,
   reportsLimit,
   stranded,
   type TriageCall,
   textWrong,
   tooMany,
-  trailOf,
   triageLimit,
   triageWords,
   type Verdict,
-  waitsAbove,
   whatBecame,
-  withOwner,
 } from "../packages/core/triage";
 import { workspace } from "../packages/core/work";
 import {
@@ -45,9 +47,8 @@ import {
 } from "./fixtures/requirements";
 
 /*
- * The rules of triage (H37, B64, ADR 0063). No write uses them yet, so `tell` here does what one
- * will: it asks what a call comes to and puts that into the history. Synthetic projects in
- * memory only.
+ * The rules of triage (H37, B64, ADR 0063), one by one. What the writes around them do with it is
+ * in triage-writes.test.ts. Synthetic projects in memory only.
  */
 
 /** Another session of the agent that reports, and one with a name of its own that can't decide. */
@@ -97,23 +98,36 @@ function desk(level?: Level) {
     const asker = { agent: as.agent ?? "", client: as.client, full: full(as) };
     return agentTriage(b.state.p, b.item(id), said, asker, items(), undefined);
   };
-  /** What an agent's or the owner's call does, written as the write will do it. */
-  const tell = (id: string, call: TriageCall, as: As = asCoordinator, at = now) => {
+  /**
+   * What an agent's or the owner's call does, written. The write does what the rule says: it
+   * refuses it with the same words, or its entry has the answer or the advice.
+   */
+  const tell = (id: string, call: TriageCall, as: As = asCoordinator, at?: Date) => {
+    const before = b.state.p;
     const item = b.item(id);
-    const { note, doneBy } = { note: "Looked at it", ...call };
-    if (!as.agent) {
-      const wrong = ownerTriage(b.state.p, item, call, items(), now);
-      if (wrong) return wrong;
-      put(answered(b.state.p, item, call), as, { type: "triage", triage: recorded(call) }, at);
-      return { does: "settle" };
+    const said = as.agent ? { note: "Looked at it", ...call } : call;
+    const verdict = as.agent ? ask(id, call, as) : undefined;
+    const wrong = as.agent ? undefined : ownerTriage(before, item, call, items(), now);
+    const write = () => b.act({ type: "triage", id, ...said }, { ...as, full: full(as) });
+    if (wrong || verdict?.does === "refuse") {
+      const { reason, why } = wrong ?? (verdict as Extract<Verdict, { does: "refuse" }>);
+      expect(refusal(write)).toEqual({ reason, why });
+      expect(b.state.p).toBe(before);
+      return wrong ?? verdict;
     }
-    const verdict = ask(id, call, as);
-    if (verdict.does === "refuse") return verdict;
-    const advised = verdict.does === "advise" ? { left: verdict.left } : undefined;
-    const next = advised ? item : answered(b.state.p, item, call);
-    const triage = recorded(call, advised);
-    put(next, as, { type: "triage", triage, note, ...(doneBy ? { doneBy } : {}) }, at);
-    return verdict;
+    write();
+    const entry = b.state.p.history.at(-1);
+    const advised = verdict?.does === "advise" ? { left: verdict.left } : undefined;
+    const revision = b.state.p.revision;
+    expect(revision).toBe(before.revision + 1);
+    expect(entry?.work).toMatchObject({ type: "triage", triage: recorded(call, advised) });
+    const { check: _c, ...next } = advised ? item : answered(before, item, call);
+    expect(b.item(id)).toMatchObject({ ...next, revision });
+    if (at && entry) {
+      const history = [...before.history, { ...entry, at: at.toISOString() }];
+      b.state.p = project.parse({ ...b.state.p, history });
+    }
+    return verdict ?? { does: "settle" };
   };
   const waitsFor = (id: string, connected = true) =>
     decides(b.state.p, b.item(id), items(), undefined, connected);
@@ -866,9 +880,14 @@ test("whether it came as a report or as an idea", () => {
 test("answers from before triage had its own entries count the same", () => {
   const d = desk("checkpoints");
   const [taken, dropped, restored] = [d.bug("Hum"), d.bug("Click"), d.bug("Hiss")];
-  d.act({ type: "accept", id: taken }, asCoordinator);
+  // As Hub wrote them then, when an agent could still answer with these.
+  const accept = (id: string, as: As) =>
+    d.change(id, { suggestion: "accepted", lane: "Next" }, as, { type: "accept" });
+  const dismiss = (id: string, as: As) =>
+    d.change(id, { suggestion: "dismissed" }, as, { type: "dismiss" });
+  accept(taken, asCoordinator);
   d.act({ type: "dismiss", id: dropped });
-  d.act({ type: "dismiss", id: restored }, asCoordinator);
+  dismiss(restored, asCoordinator);
   d.act({ type: "accept", id: restored });
   const answers = [taken, dropped, restored].map((id) => {
     const a = trailOf(d.state.p, id)?.answer;
@@ -882,17 +901,13 @@ test("answers from before triage had its own entries count the same", () => {
   expect(trailOf(d.state.p, d.act(issue("Quiet the power supply")))).toBeUndefined();
   // Only what the owner wrote since the last answer counts as touching it.
   const again = d.bug("Buzz");
-  d.act({ type: "dismiss", id: again }, asCoordinator);
+  dismiss(again, asCoordinator);
   d.act({ type: "comment", id: again, note: "Hm" });
   expect(trailOf(d.state.p, again)?.touched).toBe(true);
-  d.act({ type: "accept", id: again }, asCoordinator);
+  accept(again, asCoordinator);
   expect(trailOf(d.state.p, again)?.touched).toBe(false);
   // An idea the owner parked at once never waited, and can still be answered.
-  const idea = d.put(
-    { ...d.item(d.act(issue("A second voice"))), id: crypto.randomUUID(), suggestion: "parked" },
-    owner,
-    { type: "create" },
-  );
+  const idea = d.act(issue("A second voice", {}, { suggest: "park" }));
   expect(trailOf(d.state.p, idea)?.answer?.outcome).toBe("park");
   expect(outOfPlan(d.state.p, d.item(idea))).toBe(true);
   expect(d.tell(idea, { outcome: "accept" }, owner)).toEqual(done);
@@ -916,9 +931,20 @@ test("one name has a limit in a project, and nobody else is held up by it", () =
   expect(full("Builder")).toBe(false);
   d.bug("The last one");
   expect([full("Builder"), full("Reader")]).toEqual([true, false]);
+  // By name, whichever session, and neither another agent nor the owner is held up.
+  for (const as of [asBuilder, otherSession])
+    expect(refusal(() => d.bug("One more", {}, as))).toEqual({
+      reason: "limited",
+      why: triageWords.limit,
+    });
+  d.bug("Another agent's", {}, asReader);
+  d.act(issue("The owner's", {}, { suggest: true, origin: "report" }));
+  // What isn't in triage has no limit of its own.
+  d.act(issue("Quiet the power supply"), asBuilder);
   // Only what waits counts, whoever settles it.
   d.tell(first, { outcome: "park" }, owner);
   expect(full("Builder")).toBe(false);
+  d.bug("One more");
 });
 
 test("what agents decided, and what became of an agent's reports", () => {
@@ -963,7 +989,7 @@ test("what agents decided, and what became of an agent's reports", () => {
   expect(became()).toHaveLength(reportsLimit);
 });
 
-test("the action takes one answer, and core refuses it until the rest is in", () => {
+test("the action takes one answer, and says no more than the item and what should happen", () => {
   const d = desk("delegated");
   const id = d.bug("Hum");
   const takes = (more: object) =>
@@ -985,10 +1011,4 @@ test("the action takes one answer, and core refuses it until the rest is in", ()
   expect(takes({ outcome: "drop", note: "" })).toBe(false);
   // Only planned work or a requirement is named, and only by its ID.
   expect(takes({ outcome: "merge", into: { type: "item", id } })).toBe(false);
-  for (const as of [asCoordinator, owner])
-    expect(refusal(() => d.act({ type: "triage", id, outcome: "drop", note: "Why" }, as))).toEqual({
-      reason: "invalid",
-      why: "Triage isn't in Hub yet.",
-    });
-  expect(d.item(id).suggestion).toBe("open");
 });

@@ -15,6 +15,7 @@ import {
   workspace,
 } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { acceptAll } from "./fixtures/requirements";
 
 const now = new Date(2026, 11, 21, 12);
 const worker = { kind: "Agent", name: "Builder" } as const;
@@ -416,6 +417,7 @@ test("issue tools declare resources, show reservations and name the holder (B72)
     reason: "invalid",
   });
 
+  acceptAll(store, p.id);
   // A claim reserves. Sent twice with one request ID, it is one history entry.
   const revision = store.get(p.id)?.revision as number;
   const requestId = crypto.randomUUID();

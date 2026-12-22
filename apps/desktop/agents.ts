@@ -184,7 +184,10 @@ export function workReply(
   if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
   const by = caller.holder ?? caller.client ?? "desktop-owner";
   try {
-    const project = store.work(input.data, by, agentName(caller));
+    // An agent comes here only with full access, which settling something in triage needs (B64).
+    const agent = agentName(caller);
+    const full = agent !== undefined;
+    const project = store.work(input.data, by, agent, undefined, undefined, full);
     const { action, projectId } = input.data;
     const lost =
       caller.client && action.type === "claim"

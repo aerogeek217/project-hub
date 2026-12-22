@@ -4,7 +4,7 @@ import { agentNamed, drawsNothing, helperLimit, requestLimits } from "../contrac
 import type { Item, ReviewLevel } from "../contracts/work";
 import { clip, holderSession } from "./index";
 import { lastPieceOf, requirementKey } from "./requirements";
-import { agentMade, agentTasks, ownerOf, perProject, taskAmong } from "./tiers";
+import { agentMade, agentTasks, ownerOf, perProject, setAside, taskAmong } from "./tiers";
 
 /**
  * Typed requests (ADR 0044, B60), derived from the work history: a `raise` on
@@ -537,7 +537,7 @@ export function concernLost(
     return (id: string) => {
       const item = items.get(id);
       const on = item && ownerOf(item, items, tasks);
-      return on && on.stage !== "Done" && on.suggestion !== "dismissed" ? on : undefined;
+      return on && on.stage !== "Done" && !setAside(on) ? on : undefined;
     };
   };
   const [was, is] = [carriers(before), carriers(after)];

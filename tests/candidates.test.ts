@@ -5,6 +5,7 @@ import { dispatch } from "../packages/core/clients";
 import { applyWork, blockedBy, recheck, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { noDefault } from "./fixtures/levels";
+import { acceptAll } from "./fixtures/requirements";
 
 const now = new Date(2026, 11, 21, 12);
 const worker = { kind: "Agent", name: "Builder" } as const;
@@ -255,6 +256,7 @@ test("issue tools record the candidate and say when a retest needs a fresh check
     dependencies: ["DE-1"],
     retests: [{ dependency: "DE-1", candidate: A }],
   });
+  acceptAll(store, p.id);
   const row = (key: string) => send("g/b", "list", {}).items.find((i) => i.key === key);
 
   call("g/a", "claim", { id: "DE-1" });

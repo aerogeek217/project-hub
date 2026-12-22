@@ -3,7 +3,9 @@ import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
 import { listed, waitsForCoordinator } from "./requests";
 import { agentTasks, ownerOf, takenIn, waitsInTriage } from "./tiers";
-import { blockedBy, returned, workspace } from "./work";
+import { blockedBy, nextUpOrder, returned, workspace } from "./work";
+
+export { nextUpOrder };
 
 /** Area key for items with no epic ancestor. */
 export const otherArea = "other";
@@ -315,15 +317,6 @@ export function nextUpCompare(
     priority(a) - priority(b) ||
     (a.due ?? "9999-12-31").localeCompare(b.due ?? "9999-12-31") ||
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
-}
-
-/** Item IDs of the newest Next up order event, or none. */
-export function nextUpOrder(p: Project) {
-  for (let i = p.history.length - 1; i >= 0; i--) {
-    const work = p.history[i]?.work;
-    if (work?.type === "order") return work.ids;
-  }
-  return [];
 }
 
 /** Move one Next up item by `step` places and return the order to record. */

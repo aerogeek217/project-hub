@@ -10,6 +10,7 @@ import { rememberedApps } from "../apps/desktop/remembered";
 import { connectSetup, grantFileName } from "../packages/core/connect";
 import { agentGuide } from "../packages/core/guide";
 import { openCatalog } from "../packages/sqlite";
+import { acceptAll } from "./fixtures/requirements";
 
 /* Synthetic catalog, temporary profile and a locally built client only (ADR 0038). */
 const roots: string[] = [];
@@ -171,10 +172,11 @@ test("a remembered app reconnects after a restart with the same setup, until rev
       dependencies: [],
     });
     expect(created).toMatchObject({ ok: true, key: "PS-1" });
+    acceptAll(db, p.id);
     const claimed = await call("claim", {
       projectId: p.id,
       id: "PS-1",
-      expectedRevision: 2,
+      expectedRevision: 3,
       requestId: crypto.randomUUID(),
     });
     expect(claimed).toMatchObject({ ok: true });
@@ -314,13 +316,15 @@ test("two sessions on one remembered grant hold their own claims (B49)", async (
       expectedRevision: revision(),
       ...extra,
     });
-    const issue = async (title: string) =>
-      (
-        await one.call(
-          "issue",
-          at({ title, scope: "Sweep the filter", acceptance: "It sweeps", dependencies: [] }),
-        )
-      ).key as string;
+    /** An agent files it and the owner accepts it, so that agents can work on it. */
+    const issue = async (title: string) => {
+      const { key } = await one.call(
+        "issue",
+        at({ title, scope: "Sweep the filter", acceptance: "It sweeps", dependencies: [] }),
+      );
+      acceptAll(db, p.id);
+      return key as string;
+    };
 
     // Two harness sessions read one grant file. The first claims PS-1.
     const first = await issue("Filter sweep");

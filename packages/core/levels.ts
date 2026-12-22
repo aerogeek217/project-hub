@@ -47,6 +47,7 @@ import {
   madeIn,
   ownerOf,
   perProject,
+  setAside,
   takenIn,
   taskAmong,
   waitsInTriage,
@@ -73,6 +74,11 @@ export type Judged = {
    * to check it. Left out it is no, and that work goes to the owner, which hides nothing.
    */
   coordinator?: boolean;
+  /**
+   * Whether the agent that writes has full access, which settling something in triage needs.
+   * Left out it is no, and what it would do is kept as advice (B64).
+   */
+  full?: boolean;
 };
 /** One close in this many is picked, by a draw nobody can foresee. */
 export const spotEvery = 5;
@@ -191,7 +197,7 @@ export function levelWrong(
  * - is in Hands-on too, or an agent could close it.
  * - can't close itself, as another bug can and a step an agent made. Not even when the
  *   owner marked it, since they may clear the mark after this bug has closed.
- * - hasn't been put away, nor been Done since the bug was filed: once the owner accepted
+ * - hasn't been put away or parked, nor been Done since the bug was filed: once the owner accepted
  *   it, an agent could reopen it for the bug to close and never send it to them again.
  * - isn't in Review. The owner may have read that check with the bug still open, and their
  *   answer may be on its way: then neither it nor the next check would show them the fix.
@@ -203,7 +209,7 @@ export function checkComes(
   standard: ReviewSetting | undefined,
 ) {
   const failed = items.get(requests(p).get(bug.found ?? "")?.on ?? "");
-  if (!failed || failed.suggestion === "dismissed" || failed.stage === "Review") return false;
+  if (!failed || setAside(failed) || failed.stage === "Review") return false;
   if (failed.found || (failed.kind === "Subtask" && agentMade(p).has(failed.id))) return false;
   if (levelOf(p, failed, items, standard).level !== "hands-on") return false;
   const since = p.history.findIndex(({ work: w }) => w && "item" in w && w.item.id === bug.id);

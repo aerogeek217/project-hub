@@ -293,7 +293,12 @@ export type LinkedRow = {
   /** What an agent did to bring it here, until the owner keeps it. */
   by?: { did: string; agent: string };
 };
-const played = { linked: "Linked", reopened: "Reopened", restored: "Brought back" };
+const played = {
+  linked: "Linked",
+  accepted: "Accepted",
+  reopened: "Reopened",
+  restored: "Brought back",
+};
 /** The work linked to a requirement with its stage: what counts first, then what doesn't, which says so. */
 export function linkedRows(
   p: Project,

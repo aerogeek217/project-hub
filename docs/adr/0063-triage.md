@@ -1,6 +1,6 @@
 # 0063 · Triage
 
-Accepted for B64. Built so far are step 1, the documents and the storage, and step 3, the owner's pictures without the form. The rules, the tools and the screens come in the other steps, and SECURITY.md says which. Builds on ADR 0027, 0044 and 0058. Relates to H37, H18, H31, H36 and H38.
+Accepted for B64. Built so far are step 1, the documents and the storage, step 2, the rules, and step 3, the owner's pictures without the form. The tools and the screens come in the other steps, and SECURITY.md says which. Builds on ADR 0027, 0044 and 0058. Relates to H37, H18, H31, H36 and H38.
 
 **Problem.** What agents report and suggest waits for the owner one by one, with two answers: accept or dismiss. There is no way to say that something is already covered, or that an idea is good but not now. The owner said that agents should decide in Delegated, preferably the one that coordinates. They also expect a bug they report themselves to be sorted and worked into the work it belongs to, unless they mark it as a priority. Several rules didn't hold either: an agent could start work on something nobody had accepted, and in Checkpoints it could accept its own report.
 
@@ -38,6 +38,7 @@ A **report** says that something is wrong or needs doing. An **idea** is somethi
 - **Advice is on the history entry and never on the item.** The item in such an entry is as it was.
 - **Pictures are on the `create` entry and not on the item,** because each later entry repeats the whole item.
 - **Who an entry waits for is worked out and never stored,** so a changed level or a connection that comes or goes counts at once.
+- **A priority bug is two entries in one write:** an `order` with the bug on top, and the bug itself, with its pictures if it has any. A requirement made from an entry is two as well: a `triage` entry that says what became of it, and the requirement.
 - **An older item has no `origin`.** It is a report when its description starts with "Scope", as `issue` writes it, and otherwise an idea.
 
 **Limits.**

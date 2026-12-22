@@ -42,6 +42,12 @@ export const takenIn = ({ suggestion }: Item) =>
   suggestion === undefined || suggestion === "accepted";
 /** Whether an item waits in triage for somebody to say what becomes of it. */
 export const waitsInTriage = ({ suggestion }: Item) => suggestion === "open";
+/** Whether an item was put away or parked: nobody means to do it as things stand. */
+export const setAside = ({ suggestion }: Item) =>
+  suggestion === "dismissed" || suggestion === "parked";
+/** Whether an item is a bug the owner reported. `made` has the items an agent made, whatever those say. */
+export const ownersReport = (item: Item, made: ReadonlySet<string>) =>
+  item.origin === "report" && !made.has(item.id);
 
 const work = (i: Item | undefined) => i?.kind === "Issue" || i?.kind === "Subtask";
 

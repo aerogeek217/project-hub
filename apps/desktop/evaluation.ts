@@ -316,7 +316,14 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
    * has gone, Hub takes its files back.
    */
   async function report(
-    { id, projectId, title, description, pictures }: Extract<PictureRequest, { type: "report" }>,
+    {
+      id,
+      projectId,
+      title,
+      description,
+      first,
+      pictures,
+    }: Extract<PictureRequest, { type: "report" }>,
     authorize: () => void,
   ): Promise<PictureResult> {
     const problem = (why: ReportProblem, image?: number): PictureResult => ({
@@ -347,7 +354,8 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
             action: {
               type: "create",
               fields: { kind: "Issue", title, description },
-              suggest: true,
+              // One they need first is planned at once. Any other waits in triage.
+              ...(first ? { first } : { suggest: true }),
               origin: "report",
             },
           },

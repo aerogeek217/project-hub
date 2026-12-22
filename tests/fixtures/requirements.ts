@@ -14,12 +14,15 @@ import { noDefault } from "./levels";
 /* Synthetic projects with requirements, in memory or in temporary catalogs only (B62). */
 export const now = new Date(2026, 11, 22, 12);
 export const builder = { kind: "Agent", name: "Builder" } as const;
-/** Who writes: the owner, or an agent by its client, `<grant>/<session>`, and name. */
-export type As = { client: string; agent?: string };
+/**
+ * Who writes: the owner, or an agent by its client, `<grant>/<session>`, and name. `full` is
+ * whether that agent has full access, which core asks only for what it decides in triage (B64).
+ */
+export type As = { client: string; agent?: string; full?: boolean };
 export const owner: As = { client: "desktop-owner" };
 export const asBuilder: As = { client: "g/build", agent: "Builder" };
-/** Another agent, with full access: core tells no kinds of grant apart. */
-export const asCoordinator: As = { client: "c/lead", agent: "Coordinator" };
+/** Another agent, with full access. */
+export const asCoordinator: As = { client: "c/lead", agent: "Coordinator", full: true };
 
 export function fixture(key: string | undefined = "PS") {
   const fields = { title: "Pocket Synth", ...(key ? { key } : {}) };
@@ -113,10 +116,35 @@ export function bench(key?: string) {
       action,
     });
     const { standard, pick, coordinator } = state;
-    state.p = applyWork(state.p, cmd, as.client, now, as.agent, { standard, pick, coordinator });
+    const judged = { standard, pick, coordinator, full: !!as.full };
+    state.p = applyWork(state.p, cmd, as.client, now, as.agent, judged);
     return cmd.requestId;
   };
   const read = reads(() => state.p);
+  /**
+   * What an agent did on something in triage, or put away from there, before B64: it could still
+   * begin work on that, and add steps. `run` finds the item planned, and the history then reads
+   * as Hub wrote it. A changed time keeps what was worked out of the one history from the other.
+   */
+  const early = <T>(id: string, run: () => T): T => {
+    const { suggestion } = read.item(id);
+    const had = state.p.history;
+    const written = (history: Project["history"], as: Item["suggestion"]) =>
+      history.map((e) => {
+        if (!e.work || !("item" in e.work) || e.work.item.id !== id) return e;
+        const { suggestion: _, ...item } = e.work.item;
+        return { ...e, work: { ...e.work, item: as ? { ...item, suggestion: as } : item } };
+      });
+    const swap = (history: object[]) => {
+      const last = history.at(-1) as Project["history"][number];
+      const at = new Date(Date.parse(last.at) + 1).toISOString();
+      state.p = project.parse({ ...state.p, history: [...history.slice(0, -1), { ...last, at }] });
+    };
+    swap(written(had, undefined));
+    const result = run();
+    swap([...had, ...written(state.p.history.slice(had.length), suggestion)]);
+    return result;
+  };
   /** An entry of a check put into the history as it stands, whoever's it is: past the rules of the write. */
   const check = (id: string, act: "verify" | "fail" = "verify", agent?: string) => {
     const revision = state.p.revision + 1;
@@ -135,7 +163,7 @@ export function bench(key?: string) {
     };
     state.p = project.parse({ ...state.p, revision, history: [...state.p.history, entry] });
   };
-  return { state, act, check, ...read, ...writes(act, () => state.p) };
+  return { state, act, early, check, ...read, ...writes(act, () => state.p) };
 }
 /** How a write was refused: a work reason with its words, or a conflict. */
 export function refusal(write: () => unknown): {
@@ -151,6 +179,24 @@ export function refusal(write: () => unknown): {
     throw e;
   }
   throw Error("Not refused");
+}
+/** The owner accepts all that waits in triage, as an agent works on none of it before (B64). */
+export function acceptAll(
+  store: Pick<Awaited<ReturnType<typeof openCatalog>>, "get" | "work">,
+  projectId: string,
+) {
+  const { items } = workspace(store.get(projectId) as Project);
+  for (const { id, suggestion } of items.values())
+    if (suggestion === "open")
+      store.work(
+        {
+          projectId,
+          requestId: crypto.randomUUID(),
+          expectedRevision: store.get(projectId)?.revision,
+          action: { type: "accept", id },
+        },
+        owner.client,
+      );
 }
 export const temp = () => mkdtempSync(join(tmpdir(), "hub-requirements-"));
 export async function catalog(path = ":memory:", coordinator?: () => boolean) {

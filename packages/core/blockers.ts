@@ -17,7 +17,8 @@ export function landed(id: string, items: ReadonlyMap<string, Item>) {
 }
 
 /**
- * Prerequisites still open. A prerequisite is met when it is Done. One the item
+ * Prerequisites still open. A prerequisite is met when it is Done, and one that was merged
+ * into other work when that is (B64). One the item
  * lists as a retest is also met in Review, so its candidate can be checked
  * before the owner closes it, unless that prerequisite is on hold (B70,
  * ADR 0046, which amends B52), and only while the candidate its review
@@ -27,7 +28,7 @@ export function landed(id: string, items: ReadonlyMap<string, Item>) {
 export function blockedBy(item: Item, items: ReadonlyMap<string, Item>) {
   const tested = new Map(item.retests.map((r) => [r.dependency, r.candidate]));
   return item.dependencies.filter((id) => {
-    const dep = items.get(id);
+    const dep = items.get(landed(id, items));
     if (dep?.stage === "Done") return false;
     const named = tested.get(id);
     return !(

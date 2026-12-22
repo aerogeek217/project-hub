@@ -30,6 +30,7 @@ import {
   withChange,
 } from "../packages/core/requirements";
 import { isAgentTask } from "../packages/core/tiers";
+import { triageWords } from "../packages/core/triage";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
@@ -924,9 +925,10 @@ test("an agent can't take linked work out of a requirement by putting it away (B
     reason: "forbidden",
   });
   expect(b.view(id)).toMatchObject({ status: "inWork", work: [done, open, step] });
-  // A finding the owner hasn't accepted counts for nothing yet, and an agent may drop it.
+  // A finding nobody has accepted counts for nothing yet, and its agent may take it back.
   const finding = b.act(issue("Hiss", {}, { suggest: true, cites: [id] }), asBuilder);
-  b.act({ type: "dismiss", id: finding }, asBuilder);
+  b.act({ type: "triage", id: finding, outcome: "drop", note: "It was the desk" }, asBuilder);
+  expect(b.item(finding).suggestion).toBe("dismissed");
   // The owner may put linked work away, and so may an agent put away work with no link.
   b.act({ type: "dismiss", id: open });
   b.act({ type: "dismiss", id: b.act(issue("Label the box")) }, asCoordinator);
@@ -936,19 +938,26 @@ test("an agent can't take work into a requirement, finished or not (B62)", () =>
   const b = bench();
   const id = b.need("Stay in tune");
   const third: As = { client: "d/one", agent: "Third" };
-  const taken = {
+  const linked = {
     reason: "forbidden",
     why: "This work is linked to a requirement, so only the owner can take it in.",
   };
+  // What waits in triage has words of its own, linked or not (B64).
+  const waits = { reason: "forbidden", why: triageWords.instead };
   // A finding nobody has accepted, and a piece the owner put away: neither counts, so neither
   // is the last piece while agents deliver and close it.
   const finding = b.act(issue("Hiss", {}, { suggest: true, cites: [id] }), asBuilder);
   const away = b.act(issue("Trim the oscillator", {}, { cites: [id] }));
   b.act({ type: "dismiss", id: away });
-  for (const work of [finding, away]) {
+  for (const [work, taken] of [
+    [finding, waits],
+    [away, linked],
+  ] as const) {
     const accept = () => b.act({ type: "accept", id: work }, asCoordinator);
     expect(refusal(accept)).toEqual(taken);
-    b.deliver(work, third);
+    // Before B64 an agent could begin on a finding, and what it began it can still finish.
+    if (work === finding) b.early(work, () => b.deliver(work, third));
+    else b.deliver(work, third);
     b.act({ type: "close", id: work }, asCoordinator);
     expect(refusal(accept)).toEqual(taken);
     expect(b.view(id)).toMatchObject({ status: "accepted", work: [] });
@@ -958,7 +967,8 @@ test("an agent can't take work into a requirement, finished or not (B62)", () =>
   b.act({ type: "accept", id: finding });
   expect(b.view(id)).toMatchObject({ status: "delivered", work: [finding], unchecked: true });
   // Without a link it finishes nothing.
-  const plain = b.act(issue("Label the box", {}, { suggest: true }), asBuilder);
+  const plain = b.act(issue("Label the box"));
+  b.act({ type: "dismiss", id: plain }, asCoordinator);
   b.deliver(plain, third);
   b.act({ type: "close", id: plain }, asCoordinator);
   b.act({ type: "accept", id: plain }, asCoordinator);
@@ -1075,12 +1085,15 @@ test("work that didn't count when it left Done leaves Verified alone (B62)", () 
   b.move(task, { parent: under });
   b.deliver(task);
   const finding = b.act(issue("Hiss", {}, { suggest: true, cites: [id] }), asBuilder);
-  b.deliver(finding);
+  const worker = { kind: "Agent", name: "Builder" } as const;
+  b.early(finding, () => b.act({ type: "claim", id: finding, worker }, asBuilder));
+  b.act({ type: "review", id: finding, note: "Ready", release: true }, asBuilder);
   b.act({ type: "close", id: finding }, asCoordinator);
   b.move(counted, { stage: "Done" });
   expect([task, finding].map((one) => b.item(one).stage)).toEqual(["Done", "Done"]);
   b.verify([id]);
-  for (const one of [task, finding]) b.move(one, { stage: "Doing" }, asCoordinator);
+  b.move(task, { stage: "Doing" }, asCoordinator);
+  b.early(finding, () => b.move(finding, { stage: "Doing" }, asCoordinator));
   expect(b.view(id)).toMatchObject({ status: "verified", reopened: [], others: [task, finding] });
   // Taken in while it is open, the finding is new work beside the check.
   b.move(finding, { stage: "To do" });

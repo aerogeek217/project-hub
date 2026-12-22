@@ -128,6 +128,7 @@ export const suggestions = ["open", "accepted", "dismissed", "parked"] as const;
 const into = z.strictObject({ type: z.enum(["item", "requirement"]), id });
 /** What can become of a report or an idea in triage, and `back`, which undoes that (B64). */
 export const triageOutcomes = ["accept", "merge", "park", "drop", "back"] as const;
+export type TriageOutcome = (typeof triageOutcomes)[number];
 /**
  * What an agent or the owner decided on a report or an idea in triage, or put `back` (B64).
  * `under` is the work it was placed under. With `advice` it only says what an agent would do,
@@ -182,9 +183,11 @@ const item = workFields.extend({
   ref: ownId.optional(),
 });
 /** Explicit Next up order, newest event wins. Reordering changes no priority. */
+/** How many items the owner's order of Up next holds. The rest follow by priority. */
+export const orderMost = 50;
 const order = id
   .array()
-  .max(50)
+  .max(orderMost)
   .refine((ids) => new Set(ids).size === ids.length);
 const docFields = z.strictObject({ kind: z.enum(topics), title, body: text, source: revision });
 const document = docFields.extend({ id, revision });
@@ -227,6 +230,9 @@ const action = z.discriminatedUnion("type", [
   /**
    * `ownerCheck` files it with the owner's mark, in one write. Only the owner
    * sends it (B60). `cites` links it to requirements from the start (B62).
+   * With `suggest` it waits in triage. An idea the owner adds for later is parked from the
+   * start with `"park"`, and a bug they need first is planned with `first`, on top of Up next.
+   * Neither is for an agent, which sends `origin` only with `suggest` (B64).
    * `images` are the owner's pictures of a bug, as Hub wrote them. Like those of
    * a review they are part of the command, and nobody sends them (B64).
    */
@@ -234,10 +240,21 @@ const action = z.discriminatedUnion("type", [
     type: z.literal("create"),
     fields: workFields,
     creator: actor.optional(),
-    suggest: z.literal(true).optional(),
+    suggest: z
+      .union([z.literal(true), z.literal("park")])
+      .optional()
+      .describe(
+        'true puts it in triage. Only the owner parks something from the start with "park".',
+      ),
+    first: z
+      .literal(true)
+      .optional()
+      .describe("Only the owner puts a bug first in Up next from the start."),
     ownerCheck: z.literal(true).optional(),
     cites: cited.optional(),
-    origin: origin.optional(),
+    origin: origin
+      .optional()
+      .describe("Whether what waits in triage is a report or an idea. Goes with suggest."),
     images: reported
       .optional()
       .describe(

@@ -3,224 +3,33 @@ import type { Item, ReviewLevel, ReviewSetting, WorkCommand, WorkEvent } from ".
 import { landed } from "./blockers";
 import { itemKeys } from "./keys";
 import { levelOf, partDelegated, stricter } from "./levels";
+import { helperNameWrong, quoted, type Who } from "./requests";
+import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import {
-  type Author,
-  helperNameWrong,
-  isAgent,
-  openOn,
-  type Party,
-  quoted,
-  type Who,
-} from "./requests";
-import { agentMade, agentTasks, perProject } from "./tiers";
+  type Advice,
+  type Answer,
+  byAgent,
+  mergedInto,
+  originOf,
+  outOfPlan,
+  ownersBug,
+  reportedBy,
+  trailOf,
+  trails,
+  type Untaken,
+  withOwner,
+} from "./trail";
 
 /*
- * Triage (H37, B64, ADR 0063). An entry is a report or an idea while it waits: an item whose
- * suggestion is open. Everything here is worked out from the history and nothing is stored: who
- * reported it, what was advised and answered, whether it is with the owner, and what an agent's
- * answer comes to. work.ts applies it.
+ * The rules of triage (H37, B64, ADR 0063): whom an entry waits for, what an agent's answer to
+ * it comes to, and what the owner can do. trail.ts says what the history has of an entry, and
+ * work.ts writes what is decided here.
  */
 
 type Items = ReadonlyMap<string, Item>;
 /** What an agent or the owner sends about one item. */
 export type TriageCall = Omit<Extract<WorkCommand["action"], { type: "triage" }>, "type" | "id">;
-type Outcome = NonNullable<TriageCall["outcome"]>;
-/** What was decided on an entry, by an agent or the owner, with whichever button or call. */
-export type Answer = {
-  outcome: Exclude<Outcome, "back">;
-  revision: number;
-  at: string;
-  by: Author;
-  note?: string;
-  /** The helper that reported it, on the word of the agent that answered. */
-  doneBy?: string;
-  into?: NonNullable<Item["into"]>;
-  under?: string;
-};
-/** What an agent would do with an entry. It changes nothing. */
-export type Advice = Omit<Answer, "outcome" | "doneBy"> & {
-  /** None when the agent couldn't tell and left it to the owner. */
-  outcome?: Outcome;
-  left?: true;
-};
-/** What the history says of an item that is or was in triage. */
-export type Trail = {
-  id: string;
-  /** The agent that reported it. None when the owner did. */
-  by?: Party;
-  /** When it came into triage: first, or when it was last put back. */
-  at: string;
-  /** Where it waited, for putting it back. */
-  from: Pick<Item, "lane" | "parent">;
-  /** The answer that stands. None while it waits. */
-  answer?: Answer;
-  /** Since it came into triage or its text last changed, oldest first. */
-  advice: readonly Advice[];
-  /** Why it is with the owner for as long as it waits: an agent left it, or they put it back. */
-  kept?: { why: "left" | "back"; by: Author; at: string };
-  /** Whether anybody ever claimed it or took it out of To do. */
-  begun: boolean;
-  /** Whether the owner has written anything on it since the answer. */
-  touched: boolean;
-};
 
-const waits = (item: Item) => item.suggestion === "open";
-const planned = (item: Item) => item.suggestion === undefined || item.suggestion === "accepted";
-const byAgent = ({ actor }: Author) => actor === "Agent";
-const authorOf = ({ actor, agent, session }: Project["history"][number]): Author => ({
-  actor,
-  ...(agent ? { agent } : {}),
-  ...(session ? { session } : {}),
-});
-/** An answer by what became of the item, so one given with `accept`, `dismiss` or a start counts too. */
-function answerIn(work: Extract<WorkEvent, { item: Item }>): Answer["outcome"] {
-  const { suggestion, into } = work.item;
-  if (suggestion === "accepted" || into?.type === "requirement") return "accept";
-  if (suggestion === "parked") return "park";
-  return into ? "merge" : "drop";
-}
-const trails = perProject((p): ReadonlyMap<string, Trail> => {
-  const made = agentMade(p);
-  const filed = new Map<string, Party>();
-  const last = new Map<string, Item>();
-  const out = new Map<string, Trail>();
-  for (const entry of p.history) {
-    const { work, revision, at } = entry;
-    if (!work || !("item" in work)) continue;
-    const { item } = work;
-    const had = last.get(item.id);
-    last.set(item.id, item);
-    // One from before schema 17 has no agent on its entry, only the one it names itself.
-    if (work.type === "create" && made.has(item.id))
-      filed.set(item.id, {
-        agent: entry.agent ?? (item.creator?.kind === "Agent" ? item.creator.name : undefined),
-        session: entry.session,
-      });
-    const known = out.get(item.id);
-    // An idea of the owner's is parked from the start, and never waited.
-    if (!known && !waits(item) && item.suggestion !== "parked") continue;
-    const by = authorOf(entry);
-    const reporter = filed.get(item.id);
-    const trail: Trail = known ?? {
-      id: item.id,
-      ...(reporter ? { by: reporter } : {}),
-      at,
-      from: { lane: item.lane, parent: item.parent },
-      advice: [],
-      begun: false,
-      touched: false,
-    };
-    out.set(item.id, trail);
-    if (item.stage !== "To do" || work.type === "claim") trail.begun = true;
-    if (had && (had.title !== item.title || had.description !== item.description))
-      trail.advice = [];
-    const said = work.triage;
-    const more = {
-      revision,
-      at,
-      by,
-      ...(work.note && said ? { note: work.note } : {}),
-      ...(said?.under ? { under: said.under } : {}),
-    };
-    if (waits(item)) {
-      if (had && !waits(had)) {
-        // What an agent answered and the owner put back is theirs from then on.
-        if (!byAgent(by) && trail.answer && byAgent(trail.answer.by))
-          trail.kept = { why: "back", by, at };
-        delete trail.answer;
-        Object.assign(trail, { at, advice: [], touched: false });
-      }
-      if (said?.advice) {
-        const { outcome, into, left } = said;
-        const advice = { ...more, ...(outcome ? { outcome } : {}), ...(into ? { into } : {}) };
-        trail.advice = [...trail.advice, { ...advice, ...(left ? { left } : {}) }];
-        if (left) trail.kept ??= { why: "left", by, at };
-      }
-      continue;
-    }
-    // Planned work that is put away or brought back has had its answer.
-    const settled = had && !waits(had) && trail.answer?.outcome === "accept";
-    if (settled || (had && had.suggestion === item.suggestion && !said)) {
-      if (!byAgent(by)) trail.touched = true;
-      continue;
-    }
-    if (had && waits(had)) trail.from = { lane: had.lane, parent: had.parent };
-    trail.answer = {
-      outcome: answerIn(work),
-      ...more,
-      ...(work.doneBy && said ? { doneBy: work.doneBy } : {}),
-      ...(item.into ? { into: item.into } : {}),
-    };
-    trail.touched = false;
-  }
-  return out;
-});
-/** What the history says of an item in triage, or undefined for one that never was there. */
-export const trailOf = (p: Project, id: string) => trails(p).get(id);
-
-/**
- * Whether an item is out of the plan because of triage: it waits there, or it was parked,
- * merged or dropped from there. Not planned work that was put away since.
- */
-export function outOfPlan(p: Project, item: Item) {
-  if (planned(item)) return false;
-  const trail = trailOf(p, item.id);
-  return !!trail && trail.answer?.outcome !== "accept";
-}
-/** The nearest item at or above this one that is out of the plan, so that no agent works here. */
-export function waitsAbove(p: Project, item: Item, items: Items) {
-  const seen = new Set<string>();
-  let at: Item | undefined = item;
-  while (at && !seen.has(at.id)) {
-    if (outOfPlan(p, at)) return at;
-    seen.add(at.id);
-    at = at.parent ? items.get(at.parent) : undefined;
-  }
-  return undefined;
-}
-
-/**
- * Whether something came in as a report or as an idea. An item from before B64 doesn't say, but
- * `issue` always started its text with the scope.
- */
-export const originOf = ({ origin, description }: Item) =>
-  origin ?? (description.startsWith("Scope\n") ? "report" : "idea");
-/** Whether it is a bug the owner reported, in triage, planned since, or a priority from the start. */
-export const ownersBug = (p: Project, item: Item) =>
-  item.origin === "report" && !agentMade(p).has(item.id);
-/** Whether this agent reported an entry, told apart as for work it did (B63). */
-export function reportedBy(p: Project, item: Item, who: Who) {
-  const by = trailOf(p, item.id)?.by;
-  return !!by && isAgent(item, by, who);
-}
-/** Everything that was merged into an item, also by way of something else, oldest first. */
-export const mergedInto = (id: string, items: Items) =>
-  [...items.values()].filter((i) => i.id !== id && i.into && landed(i.id, items) === id);
-/**
- * What of the owner's keeps agents from putting an item away, in triage or once it is planned:
- * they reported it or accepted it, or a bug of theirs or anything they merged is in it.
- */
-export function ownersIn(p: Project, item: Item, items: Items) {
-  if (ownersBug(p, item)) return "reported" as const;
-  const { answer } = trailOf(p, item.id) ?? {};
-  if (answer?.outcome === "accept" && !byAgent(answer.by)) return "accepted" as const;
-  const theirs = mergedInto(item.id, items).some((part) => {
-    const merged = trailOf(p, part.id)?.answer;
-    return ownersBug(p, part) || (!!merged && !byAgent(merged.by));
-  });
-  return theirs ? ("merged" as const) : undefined;
-}
-
-/**
- * Why an entry is with the owner, so that no agent settles it: an agent left it to them, they
- * put it back after an agent had answered it, or a question to them about it is open.
- */
-export function withOwner(p: Project, item: Item) {
-  const { kept } = trailOf(p, item.id) ?? {};
-  if (kept) return { why: kept.why, by: kept.by };
-  const asked = openOn(p, item).find((r) => r.kind === "decide");
-  return asked ? { why: "asked" as const, by: asked.by } : undefined;
-}
 /** Whether agents settle such an entry at a level: the owner's bug anywhere but in Hands-on, an agent's in Delegated. */
 const settledAt = (bug: boolean, level: ReviewLevel) =>
   bug ? level !== "hands-on" : level === "delegated";
@@ -235,7 +44,7 @@ export function decides(
   standard: ReviewSetting | undefined,
   connected: boolean | undefined,
 ): "owner" | "coordinator" | undefined {
-  if (!waits(item)) return undefined;
+  if (!waitsInTriage(item)) return undefined;
   const bug = ownersBug(p, item);
   if (!connected || withOwner(p, item) || (!bug && !trailOf(p, item.id)?.by)) return "owner";
   return settledAt(bug, levelOf(p, item, items, standard).level) ? "coordinator" : "owner";
@@ -249,7 +58,7 @@ export function stranded(item: Item, items: Items, into?: string) {
   if (item.stage === "Done") return [];
   const needs = (i: Item) => i.dependencies.map((id) => landed(id, items));
   const waiting = [...items.values()].filter(
-    (i) => planned(i) && i.stage !== "Done" && needs(i).includes(item.id),
+    (i) => takenIn(i) && i.stage !== "Done" && needs(i).includes(item.id),
   );
   if (into === undefined) return waiting;
   const seen = new Set<string>();
@@ -270,7 +79,7 @@ export const triageLimit = 50;
 export const tooMany = (p: Project, agent: string, items: Items) =>
   [...trails(p).values()].filter((t) => {
     const item = items.get(t.id);
-    return t.by?.agent === agent && !!item && waits(item);
+    return t.by?.agent === agent && !!item && waitsInTriage(item);
   }).length >= triageLimit;
 
 /** Why something about triage can't be, or whose it is, in plain words. */
@@ -290,9 +99,8 @@ export const triageWords = {
   instead:
     "Use triage for this, and say why in note: accept, merge, park or drop. Drop also takes back what you reported.",
   back: "This was put away from triage, so it only goes back there. Use triage with back.",
+  ownersAway: "The owner put this away, so only they bring it back.",
   limit: `${triageLimit} of your reports already wait here. Withdraw what isn't needed any more before you report another.`,
-  work: "This is still in triage, so nobody works on it yet. Wait until it's accepted.",
-  gone: "This was put away from triage, so nobody works on it.",
   own: "This was reported from your session. If a helper reported it, pass its name as doneBy and say in note what you checked. If you reported it yourself, leave it to another agent, or to the owner with leave: true.",
   ownByName:
     "This was reported under your name. Leave it to another agent, or to the owner with leave: true.",
@@ -314,7 +122,7 @@ export const triageWords = {
   textAway:
     "This was put away from triage, so its text stays as it was. Add what you know with comment.",
   textTheirs: "The owner has this now, so its text stays as it is. Add what you know with comment.",
-  claimed: "Somebody is working on this. Take it over first, or wait until they are done.",
+  claimed: "An agent is still working on this. Try again once it is done or its claim ends.",
 } as const;
 /** Why an answer is the owner's to give, so that Hub keeps it as advice and leaves the entry to them. */
 export const ownersWords = {
@@ -331,6 +139,14 @@ export const ownersWords = {
   holds: "Something was merged into this, so only the owner puts it away.",
 } as const;
 const keyOf = (p: Project, id: string) => itemKeys(p).get(id) ?? id.slice(0, 8);
+/** Why no agent begins this, or adds it there, naming what nobody has accepted. */
+export function untakenWords(p: Project, { item, at, added }: Untaken) {
+  const what = item.id === at.id ? "This" : `${keyOf(p, at.id)} above this`;
+  const waits = waitsInTriage(at);
+  const how = waits ? "is still in triage" : "was put away from triage";
+  const then = waits ? " yet. Wait until it's accepted." : ".";
+  return `${what} ${how}, so ${added ? "no work goes under it" : "nobody works on it"}${then}`;
+}
 /** Work that would be left waiting, as a reason why only the owner puts something away. */
 export function strandedWords(p: Project, left: readonly Item[]) {
   const [first, ...rest] = left.map((i) => keyOf(p, i.id));
@@ -356,8 +172,9 @@ function targetWrong(
   if (!kinds.includes(on.kind))
     return `${key} is ${on.kind === "Epic" ? "an epic" : "a milestone"}, so nothing goes ${merges ? "into" : "under"} it here. Name an issue or a subtask${merges ? "" : ", or an epic"}.`;
   if (agentTasks(p).has(id)) return `${key} is an agent's own step. Name the work above it.`;
-  if (waits(on)) return merges ? undefined : `${key} is still in triage itself. Name planned work.`;
-  if (!planned(on)) return `${key} was put away. Name other work, or accept this.`;
+  if (waitsInTriage(on))
+    return merges ? undefined : `${key} is still in triage itself. Name planned work.`;
+  if (!takenIn(on)) return `${key} was put away. Name other work, or accept this.`;
   if (on.stage === "Done") return `${key} is done. Name other work, or accept this.`;
   if (!merges && on.stage === "Review")
     return `${key} is in review, so nothing new goes under it. Name other work, or try again later.`;
@@ -457,7 +274,7 @@ export function agentTriage(
       return forbidden(triageWords.holdsBack);
     return own && doneBy === undefined ? forbidden(triageWords.ownBack) : { does: "settle" };
   }
-  if (!waits(item)) return invalid(answeredWords(p, item));
+  if (!waitsInTriage(item)) return invalid(answeredWords(p, item));
   const target = targetWrong(p, item, call, items);
   if (target) return invalid(target);
   if (call.leave) return { does: "advise", left: true };
@@ -471,7 +288,7 @@ export function agentTriage(
   if (theirs) return { does: "advise" };
   if (own && doneBy === undefined && !withdraws) return forbidden(ownWords);
   const into = call.into === undefined ? undefined : items.get(call.into);
-  if (into && waits(into))
+  if (into && waitsInTriage(into))
     return invalid(
       `${keyOf(p, into.id)} is in triage itself. Accept one of the two, then merge the other into it.`,
     );
@@ -521,9 +338,9 @@ function ownersAnswer(
 function backWrong(p: Project, item: Item, items: Items) {
   const trail = trailOf(p, item.id);
   if (!trail) return triageWords.never;
-  if (waits(item)) return triageWords.waiting;
+  if (waitsInTriage(item)) return triageWords.waiting;
   if (trail.answer?.outcome !== "accept") return undefined;
-  if (item.into?.type !== "requirement" && !planned(item)) return triageWords.putAway;
+  if (item.into?.type !== "requirement" && !takenIn(item)) return triageWords.putAway;
   const begun = [...items.values()].some((i) => i.stage !== "To do" && within(i, item.id, items));
   return trail.begun || begun ? triageWords.started : undefined;
 }
@@ -593,7 +410,7 @@ export function recorded(
 /** Why an agent can't change the text of an item, or undefined for planned work, which has rules of its own. */
 export function textWrong(p: Project, item: Item, who: Who) {
   if (!outOfPlan(p, item)) return undefined;
-  if (!waits(item)) return triageWords.textAway;
+  if (!waitsInTriage(item)) return triageWords.textAway;
   if (withOwner(p, item)) return triageWords.textTheirs;
   return reportedBy(p, item, who) ? undefined : triageWords.text;
 }
@@ -607,7 +424,7 @@ export function adviceOn(
   item: Item,
   items: Items,
 ): (Advice & { gone?: string }) | undefined {
-  const advice = waits(item) ? trailOf(p, item.id)?.advice.at(-1) : undefined;
+  const advice = waitsInTriage(item) ? trailOf(p, item.id)?.advice.at(-1) : undefined;
   if (!advice) return undefined;
   const { into, under } = advice;
   const call = { ...(into ? { into: into.id } : {}), ...(under ? { under } : {}) };

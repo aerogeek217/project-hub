@@ -6,6 +6,7 @@ import { controlRoom, queueFor } from "../packages/core/control";
 import { applyWork, leaseMs, reserved, returned, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { noDefault } from "./fixtures/levels";
+import { acceptAll } from "./fixtures/requirements";
 
 const now = new Date(2026, 11, 21, 12);
 const worker = { kind: "Agent", name: "Builder" } as const;
@@ -255,6 +256,7 @@ test("issue tools take a kickoff note, review with release and a note on release
       items: Record<string, unknown>[];
       activity: Record<string, unknown>[];
     };
+  acceptAll(store, p.id);
 
   expect(call("g/a", "claim", { id: "DE-1", note: "fable · dev/garage" })).toMatchObject({
     ok: true,
@@ -314,6 +316,7 @@ test("a reply lost after the write commits replays to one entry and one transiti
   const { store, p, revision, send, call, owner } = await catalog();
   const base = { scope: "Do it", acceptance: "Done", dependencies: [] };
   call("g/a", "issue", { ...base, title: "Garage selection" });
+  acceptAll(store, p.id);
   const id = (send("g/a", "list", {}) as { items: { id: string }[] }).items[0]?.id as string;
   const stage = () => workspace(store.get(p.id) as Project).items.get(id)?.stage;
   /** The write commits, then the connection drops before the reply. */

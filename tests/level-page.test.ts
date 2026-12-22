@@ -487,11 +487,10 @@ test("the line about waiting work counts nothing as free that stays with the own
 test("work that was put away as an idea and still waits says why it shows (B63)", () => {
   for (const to of ["hands-on", "delegated"] as const) {
     const { b } = delegated([]);
-    // An idea the owner put away, which an agent finished all the same.
+    // An idea the owner put away, which an agent finished all the same, as it could before B64.
     const idea = b.act({ ...issue("Label the knob"), suggest: true } as WorkInput, asBuilder);
     b.act({ type: "dismiss", id: idea });
-    b.move(idea, { stage: "Doing" }, asBuilder);
-    const request = b.deliver(idea);
+    const request = b.early(idea, () => b.deliver(idea));
     expect(b.request(request).for).toEqual({ kind: "Coordinator" });
     expect(b.item(idea).suggestion).toBe("dismissed");
     if (to === "hands-on") level(b, to);

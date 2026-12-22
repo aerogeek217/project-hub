@@ -594,6 +594,7 @@ export async function openCatalog(
             current: r.current === 1,
           })),
       preferences: readPreferences,
+      coordinator,
       /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
       configure(input: unknown, agent: string | undefined) {
         return transaction(db, () => {
@@ -692,7 +693,8 @@ export async function openCatalog(
       /**
        * `check` refuses a new request by throwing; a replayed one skips it (B59).
        * `images` are those Hub read for this write (B61), or wrote for it (B64). A command
-       * can't bring its own.
+       * can't bring its own. `full` says that the agent has full access. Without it what it
+       * decides in triage is kept as advice (B64).
        */
       work(
         input: unknown,
@@ -700,6 +702,7 @@ export async function openCatalog(
         agent?: string,
         check?: (p: Project) => void,
         images?: readonly Image[],
+        full = false,
       ) {
         const cmd = workOf(input, agent, images);
         const payload = JSON.stringify([client, cmd]);
@@ -719,6 +722,7 @@ export async function openCatalog(
             standard: prefs.review,
             pick: agent !== undefined && drawn(),
             coordinator: agent !== undefined && coordinator(),
+            full,
           });
           // A composed write stores every entry, and the items it creates ahead
           // of its own, a Fail's bug or a Pass's follow-ups, meet the same

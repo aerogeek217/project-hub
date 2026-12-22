@@ -29,6 +29,7 @@ import { planCovers, planSettled } from "../packages/core/planPage";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { openOn, requests } from "../packages/core/requests";
 import { isAgentTask } from "../packages/core/tiers";
+import { triageWords } from "../packages/core/triage";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
@@ -430,8 +431,9 @@ test("a project without a level behaves as before", () => {
         "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
       ),
     ],
-    ["an agent takes in a finding", "accept To do"],
-    ["an agent dismisses a finding", "dismiss To do"],
+    // An agent answers what is in triage with `triage`, and restores nothing the owner put away (B64).
+    ["an agent takes in a finding", no(triageWords.instead)],
+    ["an agent dismisses a finding", no(triageWords.instead)],
     ["an agent dismisses the owner's work", "dismiss To do"],
     [
       "an agent puts away work that reported a concern itself",
@@ -445,7 +447,7 @@ test("a project without a level behaves as before", () => {
         "A step under PS-2 reported failed tests, so only the owner puts it away. Send it to review, or ask them with decide.",
       ),
     ],
-    ["an agent restores it", "accept To do"],
+    ["an agent restores it", no(triageWords.ownersAway)],
     ["an agent makes its task the owner's work", "edit To do"],
     ["an agent starts the owner's work", "claim Doing"],
   ]);
@@ -1000,12 +1002,12 @@ test("only the owner takes in, puts away or adds work in Hands-on", () => {
   const b = bench();
   b.act(level("hands-on"));
   const work = b.act(issue("Trim the oscillator"));
-  const triage = no(words.triage);
-  // A finding still reaches the owner, and no agent decides on it, its own included.
+  // A finding still reaches the owner, and no agent decides on it, its own included. At every
+  // level an agent is told to use `triage`, which is only advice here (B64).
   const finding = b.act(issue("It hums", {}, { suggest: true }), asCoordinator);
   for (const type of ["accept", "dismiss"] as const)
     for (const as of [asCoordinator, asBuilder])
-      expect(refusal(() => b.act({ type, id: finding }, as))).toEqual(triage);
+      expect(refusal(() => b.act({ type, id: finding }, as))).toEqual(no(triageWords.instead));
   // Planned work isn't in their triage, so an agent is told to ask, which it can.
   expect(refusal(() => b.act({ type: "dismiss", id: work }, asCoordinator))).toEqual(
     no(words.dismiss),
@@ -2163,7 +2165,8 @@ test("work the owner hasn't taken in comes to Hands-on only as To do, and the wo
   const [open, away] = [0, 1].map(() =>
     b.act({ type: "create", suggest: true, fields } as WorkInput, asCoordinator),
   ) as [string, string];
-  claim(b, open);
+  // Begun before B64, when an agent still could.
+  b.early(open, () => claim(b, open));
   b.act({ type: "dismiss", id: away });
   const into = (one: string, more: object = {}) =>
     refusal(() => b.move(one, { parent: audio, ...more }, asBuilder));
@@ -2369,7 +2372,8 @@ test("an agent's own step starts only when the owner's work above it may", () =>
   // Under a finding it waits for the owner to take that in.
   const { fields } = issue("Drifts") as Extract<WorkInput, { type: "create" }>;
   const found = b.act({ type: "create", suggest: true, fields } as WorkInput, asBuilder);
-  const early = own(found);
+  // Added before B64, when an agent still could.
+  const early = b.early(found, () => own(found));
   expect(tries(early)).toBe(above(words.triage));
   expect(says(early)).toBe(stepWords.triage(keyOf(b, found)));
 

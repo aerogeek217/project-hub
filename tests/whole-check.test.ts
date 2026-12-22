@@ -601,6 +601,18 @@ test("open work that turns up stops a Pass, not a Fail, and says whose doing it 
   expect(work.map((id) => b.item(id).stage)).toEqual(["Done", "Doing", "Done"]);
 });
 
+test("a linked report that an agent accepts meanwhile says who accepted it (B64)", () => {
+  const { b, tune } = three();
+  b.act({ type: "level", level: "delegated" });
+  const more = { cites: [tune], suggest: true, origin: "report" };
+  const late = b.act(issue("It drifts when warm", {}, more), asBuilder);
+  const read = readOf(b.state.p, only(b));
+  b.act({ type: "triage", id: late, outcome: "accept", note: "It does" }, asCoordinator);
+  expect(changesSince(b.state.p, read).map((c) => [c.text, c.stops])).toEqual([
+    ["Coordinator accepted PS-4 for PS-R1, and it isn't done yet.", "pass"],
+  ]);
+});
+
 test("open work an agent links to a requirement that is met can't stop the Fail of another (B62)", () => {
   const { b, quiet, tune, trim, request, link } = shared();
   const more = b.act(issue("Shield", {}, { cites: [quiet] }));

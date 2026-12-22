@@ -16,6 +16,7 @@ import {
   type DocumentEntry,
   folded,
   type Item,
+  orderMost,
   type WorkCommand,
   type WorkEvent,
   type WorkInput,
@@ -101,7 +102,21 @@ import {
   spaced,
   withChange,
 } from "./requirements";
-import { agentTasks, ownerOf, tierMove } from "./tiers";
+import { agentTasks, ownerOf, setAside, takenIn, tierMove, waitsInTriage } from "./tiers";
+import { outOfPlan, ownersAway, ownersIn, untaken } from "./trail";
+import {
+  agentTriage,
+  answered,
+  answeredWords,
+  ownersWords,
+  ownerTriage,
+  recorded,
+  type TriageCall,
+  textWrong,
+  tooMany,
+  triageWords,
+  untakenWords,
+} from "./triage";
 import { nextSession, projectSessions, SessionError, sessionWords } from "./workSession";
 
 export class WorkError extends Error {
@@ -150,6 +165,14 @@ export function workspace(p: Project) {
   return { items, documents };
 }
 export { blockedBy };
+/** Item IDs of the newest Next up order event, or none. */
+export function nextUpOrder(p: Project) {
+  for (let i = p.history.length - 1; i >= 0; i--) {
+    const work = p.history[i]?.work;
+    if (work?.type === "order") return work.ids;
+  }
+  return [];
+}
 /**
  * The live claims on an item and on the subtasks above it, up to and including
  * their issue, nearest first (B59).
@@ -464,6 +487,12 @@ const why = {
     "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
   fileMarked: "Only the owner marks work to check themselves. File it without ownerCheck.",
   filePictures: "Only the owner adds pictures to a bug. Describe what you saw in words.",
+  fileFirst:
+    "Only the owner puts a bug first in Up next. Send it to triage with issue, and say there how urgent it is.",
+  fileParked:
+    "Only the owner parks something from the start. Send it to triage with suggest: true.",
+  fileOrigin:
+    "origin goes with suggest. It says whether what waits in triage is a report or an idea.",
   becomesTask:
     "This move would make the owner's work an agent's task, which closes without the owner's check. Add your own step with task instead.",
   finishedTask:
@@ -489,7 +518,7 @@ const why = {
   requirementFrom: "What this requirement was made from isn't in this project.",
   unlink: "Only the owner removes a link between work and a requirement.",
   linkOpen:
-    "An agent links only open work to a requirement. Only the owner links work that is done.",
+    "An agent links only open work to a requirement. Only the owner links work that is done, parked or put away.",
   linkKind: "Link an issue or a subtask to a requirement, not an epic or a milestone.",
   stepFirst:
     "The work above this step has a time limit that starts when that work is claimed. Claim it first, then this step.",
@@ -542,13 +571,12 @@ function newFields(fields: Extract<WorkInput, { type: "create" }>["fields"]) {
   return rest;
 }
 /**
- * Refuses a new link on work that can't have one: from an agent, work that is done or
+ * Refuses a new link on work that can't have one: from an agent, work that is done, parked or
  * dismissed, since a link that finished a requirement at once would pass by the owner's
  * check. From anyone, a kind that never counts, and an agent's `task` (B62).
  */
 function linkable(item: Item, task: boolean, owner: boolean) {
-  if (!owner && (item.stage === "Done" || item.suggestion === "dismissed"))
-    throw refused("forbidden", why.linkOpen);
+  if (!owner && (item.stage === "Done" || setAside(item))) throw refused("forbidden", why.linkOpen);
   if (item.kind !== "Issue" && item.kind !== "Subtask") throw refused("invalid", why.linkKind);
   if (task) throw refused("invalid", why.linkTask);
 }
@@ -658,8 +686,7 @@ function requirementWrite(
     const has = view && view.record.state !== "proposed" ? view.record.capability : null;
     if (capability && capability !== has) {
       const epic = items.get(capability);
-      const planned = epic?.suggestion === undefined || epic.suggestion === "accepted";
-      if (epic?.kind !== "Epic" || epic.parent || !planned) throw invalid(why.capability);
+      if (epic?.kind !== "Epic" || epic.parent || !takenIn(epic)) throw invalid(why.capability);
     }
     const holder = own ? ownIdHolder(records, own) : undefined;
     if (holder && holder !== view)
@@ -1067,7 +1094,7 @@ function checkWhole(
   const epic = capability ? items.get(capability) : undefined;
   const elsewhere = {
     kind: "Issue" as const,
-    parent: epic?.suggestion === "dismissed" ? null : (epic?.id ?? null),
+    parent: epic && takenIn(epic) ? epic.id : null,
     milestone: null,
     lane: "Now",
   };
@@ -1124,8 +1151,19 @@ function checkWhole(
   }
   return entries;
 }
-/** Entries a write composes ahead of its own: a Decision document, a bug, follow-ups and bug closes (B60). */
-function ahead(a: WorkCommand["action"]) {
+/** The report or idea a new requirement is made from, which that settles: it waits in triage or is parked (B64). */
+function madeFrom(a: WorkCommand["action"], items: Map<string, Item>) {
+  const from = a.type === "requirement" && !a.id && a.from?.type === "item" && a.from.id;
+  const item = from ? items.get(from) : undefined;
+  return item && (waitsInTriage(item) || item.suggestion === "parked") ? item : undefined;
+}
+/**
+ * Entries a write composes ahead of its own: a Decision document, a bug, follow-ups and bug
+ * closes (B60), a new order of Up next, and the entry in triage a requirement is made from (B64).
+ */
+function ahead(a: WorkCommand["action"], items: Map<string, Item>) {
+  if (a.type === "create") return a.first ? 1 : 0;
+  if (a.type === "requirement") return madeFrom(a, items) ? 1 : 0;
   if (a.type === "answer") return a.decision ? 1 : 0;
   if (a.type === "return") return a.bug ? 1 : 0;
   if (a.type === "close") return (a.followUps?.length ?? 0) + (a.closes?.length ?? 0);
@@ -1151,7 +1189,7 @@ function update(
   const known = requests(p);
   const records = requirements(p);
   let next = p.revision + 1;
-  const revision = next + ahead(a);
+  const revision = next + ahead(a, items);
   const required = scopeRequired(p);
   const share = () => sharing(p, now.getTime(), owner);
   // A new ID never names an item, document, request or requirement that exists,
@@ -1232,7 +1270,32 @@ function update(
   if (a.type === "requirement" || a.type === "propose" || a.type === "settle") {
     // One that is written or proposed anew takes the write's own ID.
     if (a.type === "propose" ? !a.of : a.type === "requirement" && !a.id) fresh(requestId);
-    return [requirementWrite(p, a, { id: requestId, revision, agent }, { items, documents })];
+    const written = requirementWrite(
+      p,
+      a,
+      { id: requestId, revision, agent },
+      { items, documents },
+    );
+    const from = madeFrom(a, items);
+    if (!from) return [written];
+    // What it was made from has its answer with that, and waits for nobody any more (B64).
+    if (live(from)) throw refused("claimed", triageWords.claimed);
+    const { check: _c, ...rest } = answered(p, from, { outcome: "drop" });
+    const into = { type: "requirement" as const, id: requestId };
+    const item = { ...rest, revision: next++, into };
+    composing.valid(item, from);
+    const resolve = composing
+      .ends(from.id)
+      .map((r) => ({ id: r.id, outcome: "ended" as const, why: "moved" as const }));
+    return [
+      {
+        type: "triage",
+        item,
+        triage: { outcome: "accept", into },
+        ...(resolve.length ? { resolve } : {}),
+      },
+      written,
+    ];
   }
   if (a.type === "verify") {
     // The owner's alone, by whatever path it comes: a requirement is met when the owner says so.
@@ -1245,11 +1308,30 @@ function update(
     // Only the owner marks work, and never what an agent makes or could make its own task (B60).
     if (a.ownerCheck && !owner) throw refused("forbidden", why.fileMarked);
     if (a.ownerCheck && (a.suggest || a.creator?.kind === "Agent")) throw new WorkError("invalid");
+    /** Entries ahead of the item's own. */
+    const composed: WorkEvent[] = [];
     // Pictures come only with a bug the owner reports, and only as Hub named them for it (B64).
     if (a.images && !owner) throw refused("forbidden", why.filePictures);
+    // Nor does an agent say that something which never waits in triage was reported, or put it
+    // before all other work. What it does report has a limit, and the owner has none (B64).
+    if (a.first && !owner) throw refused("forbidden", why.fileFirst);
+    if (a.suggest === "park" && !owner) throw refused("forbidden", why.fileParked);
+    if (a.origin && !a.suggest && !owner) throw refused("invalid", why.fileOrigin);
+    if (agent !== undefined && a.suggest && tooMany(p, agent, items))
+      throw refused("limited", triageWords.limit);
+    if (
+      a.first &&
+      (a.suggest ||
+        a.origin === "idea" ||
+        a.fields.kind !== "Issue" ||
+        a.fields.stage !== "To do" ||
+        a.creator?.kind === "Agent")
+    )
+      throw new WorkError("invalid");
+    const origin = a.first ? ("report" as const) : a.origin;
     if (
       a.images &&
-      (a.origin !== "report" ||
+      (origin !== "report" ||
         a.fields.kind !== "Issue" ||
         a.creator?.kind === "Agent" ||
         !namedByHub(p, requestId, a.images))
@@ -1264,11 +1346,24 @@ function update(
       lease: null,
       ...(a.creator ? { creator: a.creator } : {}),
       ...(a.ownerCheck ? { ownerCheck: true as const } : {}),
-      ...(a.origin ? { origin: a.origin } : {}),
+      ...(origin ? { origin } : {}),
       ...(a.cites ? { cites: linked(p, records, [], a.cites, owner) } : {}),
-      // An agent idea starts in Later and counts only once the owner accepts it.
-      ...(a.suggest ? { suggestion: "open" as const, lane: "Later", stage: "To do" as const } : {}),
+      // What waits in triage starts in Later and counts only once it is accepted.
+      ...(a.suggest
+        ? {
+            suggestion: a.suggest === "park" ? ("parked" as const) : ("open" as const),
+            lane: "Later",
+            stage: "To do" as const,
+          }
+        : {}),
+      ...(a.first ? { lane: "Now" } : {}),
     };
+    // A bug the owner needs first goes on top of the order they have, in the same write (B64).
+    if (a.first) {
+      const ids = [requestId, ...nextUpOrder(p)].slice(0, orderMost);
+      composed.push({ type: "order", ids });
+      next++;
+    }
     // An agent files the owner's work before it is done: work that starts in
     // Review or Done would skip the owner's check. Its own tasks follow B59 (B60).
     const parent = item.parent ? items.get(item.parent) : undefined;
@@ -1293,7 +1388,7 @@ function update(
     )
       refuseEarly(p, parent, items, now, true);
     validate(item, items, required, share());
-    return [{ type: a.type, item, ...(a.images ? { images: a.images } : {}) }];
+    return [...composed, { type: a.type, item, ...(a.images ? { images: a.images } : {}) }];
   }
   const current = items.get(a.id);
   if (!current) throw new Conflict("unknown");
@@ -1309,7 +1404,7 @@ function update(
       throw new WorkError("invalid");
   }
   const active = live(current);
-  const item = { ...current, revision, lease: active };
+  let item: Item = { ...current, revision, lease: active };
   const lease = { client, until: new Date(now.getTime() + leaseMs).toISOString() };
   // The owner's own work, as against an agent's task (B59).
   const own = agentTasks(p).has(current.id);
@@ -1346,6 +1441,12 @@ function update(
   let raise: Raise | undefined;
   // Closed by its own review, as an agent's task or a bug a check found (B59, B60).
   let closesItself = false;
+  /** The owner's answer to what waits in triage, is parked or was put away from there (B64). */
+  const answerAs = (call: TriageCall) => {
+    const wrong = ownerTriage(p, current, call, items, now);
+    if (wrong) throw refused(wrong.reason, wrong.why);
+    item = answered(p, item, call);
+  };
   switch (a.type) {
     case "comment":
       return [{ type: a.type, item, note: a.note }];
@@ -1761,6 +1862,11 @@ function update(
       )
         throw new WorkError("claimed");
       Object.assign(item, { stageId: undefined, kindId: undefined, priority: undefined }, fields);
+      // What somebody reported stays in their words until it is planned (B64).
+      if (me && (item.title !== current.title || item.description !== current.description)) {
+        const wrong = textWrong(p, current, me);
+        if (wrong) throw refused("forbidden", wrong);
+      }
       // The owner's work never becomes an agent's task by an agent's own move, which
       // would let its review close it, nor a finished task the owner's work, which
       // would skip the owner's check, as filing it finished would. The owner may
@@ -1789,44 +1895,63 @@ function update(
       if (item.stage === "Review" && current.stage !== "Review") delete item.candidate;
       break;
     }
-    case "triage":
-      // What it comes to is worked out in triage.ts. Nobody writes it until the rest of B64
-      // step 2b is in.
-      throw refused("invalid", "Triage isn't in Hub yet.");
+    case "triage": {
+      // What a call comes to is worked out in triage.ts (B64).
+      const { type, id: _id, ...call } = a;
+      if (agent === undefined) {
+        answerAs(call);
+        break;
+      }
+      const asker = { agent, client, full: !!judged?.full };
+      const verdict = agentTriage(p, current, call, asker, items, judged?.standard);
+      if (verdict.does === "refuse") throw refused(verdict.reason, verdict.why);
+      // Advice leaves the item as it is.
+      if (verdict.does === "advise")
+        return [{ type, item, note: a.note, triage: recorded(call, verdict) }];
+      item = answered(p, item, call);
+      break;
+    }
     case "accept":
-      // Accept an open idea into Next, or restore a dismissed item where it was.
-      if (current.suggestion === "open") item.lane = "Next";
-      else if (current.suggestion !== "dismissed") throw new WorkError("invalid");
+      // An agent answers what is in triage with `triage`, which has it say why, and brings back
+      // nothing the owner put away (B64).
+      if (!owner && waitsInTriage(current)) throw refused("forbidden", triageWords.instead);
+      if (takenIn(current)) throw new WorkError("invalid");
+      if (!owner && outOfPlan(p, current)) throw refused("forbidden", triageWords.back);
+      // Accept what is in triage or parked into Next, or restore what was put away where it was.
+      if (outOfPlan(p, current)) {
+        answerAs({ outcome: "accept" });
+        if (current.suggestion === "dismissed") item.lane = current.lane;
+        break;
+      }
       // Taken in, linked work counts for its requirements. Finished, it was nobody's last piece,
       // and open, it would keep the owner from checking the whole (B62).
       if (!owner && current.cites) throw refused("forbidden", why.acceptLinked);
-      if (handsOn(current))
-        throw refused(
-          "forbidden",
-          levelWords[current.suggestion === "open" ? "triage" : "restore"],
-        );
+      if (handsOn(current)) throw refused("forbidden", levelWords.restore);
+      if (!owner && ownersAway(p, current.id)) throw refused("forbidden", triageWords.ownersAway);
       item.suggestion = "accepted";
       break;
     case "dismiss":
-      // Keep the item and its history, hidden from the project page and Plan. Only the
-      // owner puts away work they marked to check themselves (B60).
+      // Keep the item and its history, hidden from the project page and Plan. An agent answers
+      // what is in triage with `triage`, which has it say why (B64).
+      if (!owner && waitsInTriage(current)) throw refused("forbidden", triageWords.instead);
+      if (current.suggestion === "dismissed") throw new WorkError("invalid");
+      if (owner && !takenIn(current)) {
+        answerAs({ outcome: "drop" });
+        break;
+      }
+      if (!takenIn(current)) throw refused("invalid", answeredWords(p, current));
+      // Only the owner puts away work they marked to check themselves (B60).
       if (!owner && current.ownerCheck) throw refused("forbidden", why.dismissMarked);
-      // Nor does an agent put away linked work, its own task included, unless it is a finding
-      // nobody has taken in yet (B62).
-      if (
-        !owner &&
-        current.cites &&
-        current.suggestion !== "open" &&
-        current.suggestion !== "dismissed"
-      )
-        throw refused("forbidden", why.dismissLinked);
-      if (current.stage !== "To do" || current.suggestion === "dismissed")
-        throw new WorkError("invalid");
-      if (!own && handsOn(current))
-        throw refused(
-          "forbidden",
-          levelWords[current.suggestion === "open" ? "triage" : "dismiss"],
-        );
+      // Nor does an agent put away linked work, its own task included (B62).
+      if (!owner && current.cites) throw refused("forbidden", why.dismissLinked);
+      if (current.stage !== "To do") throw new WorkError("invalid");
+      if (!own && handsOn(current)) throw refused("forbidden", levelWords.dismiss);
+      // Nor what the owner reported or accepted, or has something of theirs in it: an agent could
+      // else accept their bug and put it away right after (B64).
+      if (!owner) {
+        const theirs = ownersIn(p, current, items);
+        if (theirs) throw refused("forbidden", ownersWords[theirs]);
+      }
       // Reopened under a spot check, it could else be put away where the owner never sees it (B63).
       if (!owner && owed(p, current.id) === "look") throw refused("forbidden", levelWords.putAway);
       // Nor is what is with them until they answer.
@@ -1919,11 +2044,13 @@ function update(
         if (own && a.concerns?.length) {
           const above = ownerOf(current, items, agentTasks(p));
           const how =
-            above.suggestion === "dismissed"
-              ? "was put away"
-              : above.stage === "Done"
-                ? "is already Done"
-                : undefined;
+            above.suggestion === "parked"
+              ? "was parked"
+              : above.suggestion === "dismissed"
+                ? "was put away"
+                : above.stage === "Done"
+                  ? "is already Done"
+                  : undefined;
           const key = itemKeys(p).get(above.id) ?? above.id.slice(0, 8);
           if (how) throw refused("invalid", concernUnseen(key, how, !!current.hold));
         }
@@ -2012,6 +2139,13 @@ function update(
       }
     }
   }
+  // When the owner goes on with what nobody had accepted, that accepts it: they start it, take it
+  // over once a claim has ended, or answer the check of work that began before B64.
+  const goesOn = item.stage !== current.stage || a.type === "claim" || a.type === "close";
+  if (owner && goesOn && item.stage !== "To do" && outOfPlan(p, current)) {
+    const { into: _into, ...rest } = item;
+    item = { ...rest, suggestion: "accepted" };
+  }
   // In Hands-on an agent's work comes to the owner with a review, and so with a check that says
   // what was done and lists what was fixed. That counts where the write puts it (B63).
   const toReview = item.stage === "Review" && current.stage !== "Review" && a.type !== "review";
@@ -2037,8 +2171,9 @@ function update(
     for (const r of left) resolve.push({ id: r.id, outcome: "ended", why: ended });
     delete item.check;
   }
-  // So does work that leaves Done before the owner answered its spot check (B63).
-  if (spot && item.stage !== "Done" && !settled.has(spot.id))
+  // So does work that leaves Done before the owner answered its spot check (B63), or that they
+  // put away from triage as it is (B64).
+  if (spot && (item.stage !== "Done" || setAside(item)) && !settled.has(spot.id))
     resolve.push({ id: spot.id, outcome: "ended", why: "moved" });
   // And a plan the owner hasn't answered, once nothing is left to approve (B63).
   const plan = openOn(p, current.id).find(isPlan);
@@ -2107,6 +2242,9 @@ function update(
       ...(a.type === "review" && a.concerns ? { concerns: a.concerns } : {}),
       ...(unchecked ? { unchecked: true as const } : {}),
       ...(unchecked && a.type === "close" && a.doneBy ? { doneBy: a.doneBy } : {}),
+      ...(a.type === "triage"
+        ? { triage: recorded(a), ...(a.doneBy ? { doneBy: a.doneBy } : {}) }
+        : {}),
     },
   ];
 }
@@ -2162,6 +2300,7 @@ export function applyWork(
   }
   // Nor may it leave the owner's work where they check less, begun without the plan they
   // approve first, or with a reported problem they would no longer hear of, by whatever way (B63).
+  // Nor does it work on what nobody has accepted (B64).
   if (agent !== undefined && judged) {
     const items = { before: workspace(p).items, after: workspace(next).items };
     const { action } = cmd;
@@ -2170,6 +2309,8 @@ export function applyWork(
     if (loose) throw refused("forbidden", loose);
     const early = unplanned(p, next, items, judged, wrote);
     if (early) throw refused("forbidden", early);
+    const waits = untaken(p, items);
+    if (waits) throw refused("forbidden", untakenWords(p, waits));
     const lost = concernLost(p, items, action.type === "review" ? wrote : undefined);
     if (lost)
       throw refused(

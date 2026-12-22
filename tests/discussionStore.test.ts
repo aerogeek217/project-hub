@@ -264,6 +264,8 @@ test("an agent's follow-up waits in triage, as its findings do (PH-12)", async (
   const item = act(p, id, { type: "followUp" }, systems, followUp(p));
   expect(workspace(get(p)).items.get(item)).toMatchObject({
     suggestion: "open",
+    // It says that something needs doing (B64).
+    origin: "report",
     lane: "Later",
     creator: { kind: "Agent", name: "Systems" },
   });

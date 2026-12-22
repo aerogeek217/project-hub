@@ -113,10 +113,12 @@ export function marksIn(p: Project): Marks {
 }
 /** The same for a project as it is, worked out once. */
 export const marks = perProject(marksIn);
-const isOver = (item: Item | undefined) =>
-  item?.stage === "Done" || item?.suggestion === "dismissed";
-/** Whether a go-ahead for the work above would leave an item out. */
-const aside = (item: Item | undefined) => !!item && (item.stage === "Done" || !takenIn(item));
+/**
+ * Whether nothing is left to approve on an item: it is Done, or waits in triage, is parked or was
+ * put away. A go-ahead for the work above would leave it out as well.
+ */
+export const aside = (item: Item | undefined) =>
+  !!item && (item.stage === "Done" || !takenIn(item));
 /**
  * What an item no longer waits for after a write though it isn't Done: taken off the list, or
  * named as something the item only retests, which lets it start sooner. `items` is before it.
@@ -144,7 +146,7 @@ export function planOver(
   byAgent: boolean,
   items: ReadonlyMap<string, Item>,
 ): Resolution["why"] {
-  if (isOver(is)) return "closed";
+  if (aside(is)) return "closed";
   if (is.stage !== "To do") return "moved";
   const other = changed(was, is) || unblocked(was, is, items).length > 0;
   return byAgent && other ? "superseded" : undefined;

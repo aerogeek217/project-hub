@@ -372,6 +372,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       const by = view.playedBy?.get(id);
       const did = {
         linked: `linked ${key} to ${need}`,
+        accepted: `accepted ${key} for ${need}`,
         reopened: `reopened ${key}`,
         restored: `brought ${key} back`,
       };

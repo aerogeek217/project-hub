@@ -2493,12 +2493,17 @@ test("the owner's mark keeps an item theirs, and no agent moves the owner's work
   expect(isAgentTask(state.p, task)).toBe(false);
   expect(refusal(() => lift("Done"))).toMatchObject({ reason: "forbidden" });
 
-  // Accepting a suggested subtask never makes it an agent's task either.
+  // Accepting a suggested subtask never makes it an agent's task either. No agent does that with
+  // accept (B64).
   const idea = act(
     { type: "create", fields: step("Range", { parent: asked }), suggest: true },
     asBuilder,
   );
-  act({ type: "accept", id: idea }, asCoordinator);
+  expect(refusal(() => act({ type: "accept", id: idea }, asCoordinator))).toMatchObject({
+    reason: "forbidden",
+    why: expect.stringMatching(/^Use triage for this/),
+  });
+  act({ type: "accept", id: idea });
   expect(isAgentTask(state.p, idea)).toBe(false);
 
   // Only the owner dismisses work they marked.

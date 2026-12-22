@@ -28,7 +28,7 @@ import {
   type Thread,
   wholeDiscussion,
 } from "./discussionTools";
-import { cursorAt, type FeedEvent, feedEvents, type ItemEvent, placeOf } from "./feed";
+import { cursorAt, type FeedEvent, feedEvents, feedNow, type ItemEvent, placeOf } from "./feed";
 import { agentGuide } from "./guide";
 import { imageKeys, type NamedImage } from "./images";
 import { author, brief, Conflict, list } from "./index";
@@ -52,6 +52,7 @@ import {
 } from "./requirementTools";
 import { facts, rollupOf, tasksOf } from "./rollup";
 import { agentTasks, takenIn } from "./tiers";
+import { waitsAbove } from "./trail";
 import {
   blockedBy,
   claimInHand,
@@ -78,7 +79,8 @@ export interface Owner extends DiscussionShelf {
    * `agent` names the agent the history entry is attributed to (B47). `check`
    * runs on the current project inside the write, after a retry has been
    * answered from its first attempt, and refuses a new request by throwing.
-   * `images` are those Hub read for this write (B61).
+   * `images` are those Hub read for this write (B61). `full` says that the agent has full
+   * access. Without it what it decides in triage is kept as advice (B64).
    */
   work(
     input: unknown,
@@ -86,12 +88,18 @@ export interface Owner extends DiscussionShelf {
     agent?: string,
     check?: (p: Project) => void,
     images?: readonly Image[],
+    full?: boolean,
   ): Project;
   /**
    * The owner's definitions, for how much they check in a project without a level of its
    * own (B63). Not optional: without it agents would be told less than Hub refuses.
    */
   preferences(): { review?: ReviewSetting };
+  /**
+   * Whether an agent with full access is connected, so that something in triage can wait for
+   * one (B64). Left out it is no, and it waits for the owner.
+   */
+  coordinator?(): boolean;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
@@ -435,8 +443,8 @@ function readiness(
 /**
  * Whether an agent could claim some work now and start on it, given its `readiness`. In Review
  * it can't be started: a claim would only take it back from its check. Nor can what waits in
- * triage, is parked or was put away (B64). A claim can say itself what it writes, so a list
- * that is missing is nothing in its way (B72).
+ * triage, is parked or was put away, or what is under such work (B64). A claim can say itself
+ * what it writes, so a list that is missing is nothing in its way (B72).
  */
 function canStart(
   p: Project,
@@ -448,6 +456,7 @@ function canStart(
   if (item.stage !== "To do" && item.stage !== "Doing") return false;
   const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
   if (held || unmet || hold || taken || closed || !takenIn(item)) return false;
+  if (waitsAbove(p, item, items)) return false;
   return !claimWaits(p, item, items, standard);
 }
 /** The time that keeps work on an item from starting or going on, or nothing (PH-4). */
@@ -1447,7 +1456,8 @@ export function dispatch(
       for (const a of db.acknowledgements?.(projectId) ?? [])
         dealt.set(a.event, [...(dealt.get(a.event) ?? []), a]);
       const by = (e: FeedEvent) => dealt.get(e.event) ?? [];
-      const found = feedEvents(p).filter(
+      const standard = db.preferences().review;
+      const found = feedNow(p, standard, db.coordinator?.()).filter(
         (e) =>
           e.event > from &&
           (progress || e.kind !== "progress") &&
@@ -1466,7 +1476,7 @@ export function dispatch(
       const delivery: Delivery = (all) =>
         all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
       const kept = db.alertAcknowledgements?.(projectId) ?? [];
-      const alerts = alertsOf(p, now, db.preferences().review, lead)
+      const alerts = alertsOf(p, now, standard, lead)
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
