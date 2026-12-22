@@ -12,6 +12,7 @@ import {
   sameSetting,
   stricter,
 } from "./levels";
+import { isPlan, takesPlans } from "./plans";
 import { listed, ownersToClose, requests } from "./requests";
 import { lastPieceOf, requirementKey, requirements } from "./requirements";
 import type { Sends } from "./sends";
@@ -21,13 +22,13 @@ import { workspace } from "./work";
 /**
  * What the screens say about how much the owner checks, and how a choice is saved
  * (B63, ADR 0044). The rules themselves are in levels.ts. Nothing here says more than
- * what is built: no plans until step 7, and no agent named to check until step 8.
+ * what is built: no agent is named to check until step 8.
  */
 
 /** What each level means for the owner, after its name. */
 export const levelMeans: Record<ReviewLevel, string> = {
   "hands-on":
-    "Nothing is finished until you've checked it, and work an agent wants to add waits for your yes.",
+    "Before an agent starts on a piece of work, it sends you its plan and waits for your go-ahead. Nothing is finished until you've checked it, and work an agent wants to add waits for your yes.",
   checkpoints:
     "Finished work comes to you to check. An agent that coordinates others may close small things itself, and Hub shows you which.",
   delegated:
@@ -184,9 +185,8 @@ function oneStays(p: Project, open: Item[], items: ReadonlyMap<string, Item>) {
 }
 /**
  * What a choice means for the work that waits for the owner now, the same work Needs
- * you lists, or undefined when it changes nothing for any of it. It all stays with
- * them, so what differs is who may close it first. It never says more than agents could
- * close, and gives a number only where that is how many.
+ * you lists, and for work agents have started or want to start. Undefined when it
+ * changes nothing for any of it.
  */
 export function waitingLine(
   p: Project,
@@ -194,6 +194,45 @@ export function waitingLine(
   standard: ReviewSetting | undefined,
   now: Date,
 ) {
+  const said = [checksLine(p, next, standard, now), ...plansLines(p, next, standard)];
+  return said.filter((line) => line !== undefined).join(" ") || undefined;
+}
+/** What a choice changes about plans (B63): what goes on without one, and who no longer waits for an answer. */
+function plansLines(p: Project, next: Chosen, standard: ReviewSetting | undefined) {
+  const { items } = workspace(p);
+  const agent = agentTasks(p);
+  const then = asIf(p, next);
+  const strict = (of: Project, item: Item) =>
+    levelOf(of, item, items, standard).level === "hands-on";
+  const started = [...items.values()].some(
+    (item) =>
+      (item.stage === "Doing" || item.stage === "Review") &&
+      takesPlans(item) &&
+      !agent.has(item.id) &&
+      strict(then, item) &&
+      !strict(p, item),
+  );
+  const plans = [...requests(p).values()].filter((r) => {
+    const item = items.get(r.on);
+    return isPlan(r) && !r.resolution && item && strict(p, item) && !strict(then, item);
+  }).length;
+  return [
+    ...(started ? ["Work that has started goes on without a plan."] : []),
+    ...(plans
+      ? [
+          plans > 1
+            ? `The ${plans} plans waiting for you stay with you, but agents may start without your answer.`
+            : "The plan waiting for you stays with you, but an agent may start without your answer.",
+        ]
+      : []),
+  ];
+}
+/**
+ * What waits for the owner to check all stays with them, so what differs is who may close
+ * it first. It never says more than agents could close, and gives a number only where that
+ * is how many.
+ */
+function checksLine(p: Project, next: Chosen, standard: ReviewSetting | undefined, now: Date) {
   const { items } = workspace(p);
   const ids = ownerRows([p], now).flatMap((row) =>
     row.check

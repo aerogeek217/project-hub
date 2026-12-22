@@ -406,7 +406,7 @@ function Needs({
                   </small>
                   <span className="now-line">
                     {/* Request text is plain, whatever it looks like (B60). */}
-                    {row.kind === "decide" || row.kind === "verify" || row.requirement ? (
+                    {["plan", "decide", "verify"].includes(row.kind) || row.requirement ? (
                       row.line
                     ) : (
                       <Markdown inline text={row.line} />

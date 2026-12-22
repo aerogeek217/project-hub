@@ -9,6 +9,7 @@ import { awaitingDecision, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { areaLine } from "../../packages/core/levelPage";
 import { type NeedRow, needWords } from "../../packages/core/now";
+import { isPlan } from "../../packages/core/plans";
 import {
   type AreaRow,
   agentMark,
@@ -908,7 +909,8 @@ function WorkDetail({
         <p className="work-request" key={r.id}>
           {r.kind === "decide" ? (
             <>
-              <bdi>{r.by.agent ?? "An agent"}</bdi> asks:{" "}
+              <bdi>{r.by.agent ?? "An agent"}</bdi>{" "}
+              {isPlan(r) ? "wants to start on this:" : "asks:"}{" "}
               <q>
                 <bdi>{r.raise.decide?.question}</bdi>
               </q>{" "}
@@ -922,7 +924,7 @@ function WorkDetail({
             data-nav={`request:${r.id}`}
             onClick={() => answers.open(project.id, { request: r.id, label: "Open" })}
           >
-            {r.kind === "decide" ? "Answer" : "Check it"}
+            {isPlan(r) ? "Read the plan" : r.kind === "decide" ? "Answer" : "Check it"}
           </button>
         </p>
       ))}

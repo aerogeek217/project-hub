@@ -228,7 +228,6 @@ The owner sets a level for a project, for one of its areas, or as the default fo
 This section describes the whole of B63. What is live, and what isn't yet:
 
 - **Live:** the levels themselves, who may set them and the screens to do it on, spot checks and where the owner sees them, plans in Hands-on, what agents are told about all of it, and every rule below that isn't marked.
-- **Not built yet, the rest of step 7:** the owner's own pane for a plan. The rules for plans hold without it.
 - **Not built yet, step 8:** naming the agent who checks in Delegated. Until then finished work goes to the owner there, as in Checkpoints, unless the item names a reviewer.
 
 The history already has room for that agent's name, so the schema changes once. Hub refuses a write that uses it until step 8 is built.

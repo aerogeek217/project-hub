@@ -23,6 +23,7 @@ import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
+import { StartLine } from "./Plans";
 import { Pulls } from "./Pulls";
 import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
 import { Config, Mark, Options } from "./Settings";
@@ -275,6 +276,7 @@ export function Inspector({
             {item.ownerCheck ? "Agents can't close it." : "Then agents can't close it."}
           </small>
           {checks && <p>{checks}</p>}
+          <StartLine project={project} item={item} />
         </div>
       )}
       {awaitingDecision(item) ? null : item.hold ? (

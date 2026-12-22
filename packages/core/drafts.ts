@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import { carriedFrom, cleaned, type Draft, type Went } from "./answers";
 import { type Check, checksOf, needName } from "./checks";
+import { isPlan } from "./plans";
 import { listed, type Request, requests } from "./requests";
 import { requirements } from "./requirements";
 import { doneAnew } from "./wholeCheck";
@@ -232,7 +233,12 @@ export class Drafts {
     if (!r) return {};
     if (this.sent(r.id)) return this.kept.get(r.id) ?? {};
     const before = carriedFrom(p, r, (id) => this.kept.has(id));
-    if (before && !this.kept.has(r.id)) this.move(before, r.id);
+    if (before && !this.kept.has(r.id)) {
+      this.move(before, r.id);
+      const moved = this.kept.get(r.id);
+      // It is about a plan they haven't read yet, so the pane says that it isn't about this one.
+      if (moved?.why?.trim() && isPlan(r)) this.kept.set(r.id, { ...moved, earlier: true });
+    }
     // While its requirement is asked whole, what was written for that stays there.
     const alone = checksOf(p).some(
       (one) => !one.requirements.length && one.requests.some(({ id }) => id === r.id),

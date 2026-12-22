@@ -1,5 +1,9 @@
 import { defaults } from "../../packages/contracts/preferences";
+import type { WorkInput } from "../../packages/contracts/work";
+import { fieldsOf } from "../../packages/core/control";
+import { planAsk } from "../../packages/core/plans";
 import { configure } from "../../packages/core/preferences";
+import { workspace } from "../../packages/core/work";
 import { RequirementDesk } from "./requirements-desk";
 import { WholeCheckDesk } from "./whole-check-desk";
 
@@ -58,6 +62,26 @@ export class LevelsDesk extends WholeCheckDesk {
     const spot = this.act({ type: "close", id, note }, minutes, "Coordinator");
     this.judged = { ...this.judged, pick: false };
     return { id, spot };
+  }
+  /** The owner checks everything, and approves plans before agents start. */
+  handsOn(minutes = -290) {
+    this.act({ type: "level", level: "hands-on" }, minutes);
+  }
+  /** Builder sends a plan for some work. The project has to be Hands-on. */
+  plan(id: string, question: string, why: string, minutes = -20, images: object[] = []) {
+    const decide = planAsk(question, why);
+    const more = images.length ? { images } : {};
+    return this.act(
+      { type: "ask", id, kind: "decide", decide, ...more } as WorkInput,
+      minutes,
+      "Builder",
+    );
+  }
+  /** Coordinator gives some work another title. */
+  reword(id: string, title: string, minutes = 1) {
+    const found = workspace(this.p).items.get(id);
+    if (!found) throw Error("No such work");
+    this.act({ type: "edit", id, fields: { ...fieldsOf(found), title } }, minutes, "Coordinator");
   }
   /** Sound with three pieces that wait for the owner and one an agent closed, and Power with none. */
   levels() {

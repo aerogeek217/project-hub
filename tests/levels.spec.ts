@@ -154,7 +154,7 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
   await box.getByText("Areas", { exact: true }).click();
   await area(box, "Sound").selectOption("Hands-on");
   await expect(waits(page)).toHaveText(
-    "The 3 pieces waiting for you stay with you, and no agent can close them.",
+    "The 3 pieces waiting for you stay with you, and no agent can close them. Work that has started goes on without a plan.",
   );
   await area(box, "Power").selectOption("Checkpoints");
   await expect(box).toContainText("Because part of this project is Delegated");
@@ -273,7 +273,9 @@ test("the settings work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await expect(radio(box, "Same as my other projects")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(radio(box, "Hands-on")).toBeChecked();
-  await expect(radio(box, "Hands-on")).toHaveAccessibleDescription(/^Nothing is finished/);
+  await expect(radio(box, "Hands-on")).toHaveAccessibleDescription(
+    /^Before an agent starts on a piece of work, it sends you its plan/,
+  );
   await page.keyboard.press("Tab");
   await expect(box.locator("summary")).toBeFocused();
   await page.keyboard.press("Enter");
@@ -1006,4 +1008,265 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await tab(page, /^All/).press("Enter");
   await expect(tab(page, "Spot checks")).toHaveCount(0);
+});
+
+/* Plans: before an agent starts on work in Hands-on, the owner says go ahead (B63). */
+
+const brief = "Swap the 741 for a TL072 and trim the oscillator again.";
+const how = [
+  "1. Take out the 741 and fit a TL072 in the same socket.",
+  "2. Trim the oscillator from cold.",
+  "",
+  "You'll hear less hiss, and it holds its pitch after two minutes.",
+].join("\n");
+const until = "Nobody starts on it until you answer.";
+/** A part of the pane, by how it starts. */
+const part = (page: Page, starts: RegExp) =>
+  pane(page).locator(".req-section").filter({ hasText: starts });
+const plan = (page: Page) => part(page, /^The plan/);
+const note = (page: Page) => pane(page).getByLabel("What should be different?");
+const kind = (page: Page) => pane(page).locator(".req-kind");
+
+test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
+  const d = await desk();
+  d.handsOn();
+  const sound = d.issue("Sound", { kind: "Epic" });
+  const need = d.need("Stay in tune");
+  const more = { parent: sound, description: "It drifts by a cent when it warms up." };
+  const trim = d.piece("Trim the oscillator", [need], more);
+  d.issue("Cut the trimmer's hole", { kind: "Subtask", parent: trim });
+  const picture = { folder: "SY", name: "SY-2-before.png", digest: "1".padStart(64, "0") };
+  const request = d.plan(trim, brief, how, -20, [{ ...picture, side: "before" }]);
+  await open(page, d);
+  await expect(now(page)).toHaveAccessibleName("Now, 1 needs you");
+  const row = page.locator(".now-row");
+  await expect(row).toContainText("Plan");
+  await expect(row).toContainText(brief);
+  await expect(row).toContainText("Plan for Trim the oscillator");
+  await expect(row).not.toContainText("Decide");
+  await shot(page, "plan-now");
+  await row.click();
+  await expect(tab(page, "Decide 1")).toBeVisible();
+  await expect(rows(page).first().locator(".inbox-kind")).toHaveText("Plan");
+  await expect(kind(page)).toHaveText("Plan");
+  await expect(title(page)).toHaveText("Builder wants to start on SY-2");
+  await expect(pane(page)).toContainText(brief);
+  await expect(plan(page)).toContainText("Take out the 741");
+  await expect(plan(page)).toContainText("after two minutes.");
+  const work = part(page, /^SY-2, as you wrote it/);
+  await expect(work).toContainText("It drifts by a cent when it warms up.");
+  await expect(work).toContainText("Part of SY-1 Sound");
+  await expect(work).toContainText("For SY-R1 Stay in tune");
+  await expect(work).toContainText("Under it: SY-3 “Cut the trimmer's hole”.");
+  await expect(pane(page).getByRole("region", { name: "Pictures from Builder" })).toBeVisible();
+  const go = button(pane(page), "Go ahead");
+  await expect(go).toBeInViewport();
+  await expect(go).toHaveAccessibleDescription(`${until} Your go-ahead also covers SY-3 under it.`);
+  await shot(page, "plan-pane");
+
+  // Five seconds to take it back, as with any answer.
+  await go.click();
+  await expect(bar(page)).toContainText("You said go ahead with SY-2. Saving in 5 seconds.");
+  await button(bar(page), "Undo").click();
+  await expect(go).toBeVisible();
+  expect(d.sent).toEqual([]);
+  await go.click();
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await page.clock.runFor(5200);
+  await expect(bar(page)).toContainText("Builder can start on SY-2.");
+  // No document comes of it, so there is none to open.
+  await expect(button(bar(page), "Open the document")).toHaveCount(0);
+  expect(d.sent).toEqual([{ type: "answer", id: trim, request, outcome: "answered", choice: 0 }]);
+  await expect(rows(page)).toHaveCount(0);
+
+  // The work says so, with the plan to read again, and so does the history.
+  await now(page).click();
+  const item = await onItem(page, /^SY-2 /);
+  await expect(view(page).locator(".owner-check")).toContainText(
+    "You said go ahead, so agents don't have to ask again.",
+  );
+  await expect(item).toContainText("Plan");
+  await expect(item).toContainText("you said go ahead");
+  await expect(item.getByText(/Take out the 741/)).toBeHidden();
+  await item.getByText("The plan", { exact: true }).click();
+  await expect(item.getByText(/Take out the 741/)).toBeVisible();
+  await expect(amber(item)).toHaveCount(0);
+  await shot(page, "plan-item");
+  await openPage(page, /^History/);
+  await expect(view(page).locator(".project-history")).toContainText("Go ahead");
+});
+
+test("a long plan is turned down by keyboard at 360 pixels, with the note beside it (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.handsOn();
+  const trim = d.issue("Trim the oscillator", { description: "It drifts." });
+  const steps = Array.from(
+    { length: 60 },
+    (_, i) => `${i + 1}. Measure the pitch again, a little later than before.`,
+  );
+  const request = d.plan(trim, brief, steps.join("\n"));
+  await open(page, d, 360);
+  await page.locator(".now-row").focus();
+  await page.keyboard.press("Enter");
+  // All of it is there, and the answer is in reach from the first line to the last.
+  await expect(plan(page)).toContainText("60. Measure");
+  await expect(button(pane(page), "Show all")).toHaveCount(0);
+  const [go, no] = [button(pane(page), "Go ahead"), button(pane(page), "Not like this…")];
+  await rows(page).first().focus();
+  await page.keyboard.press("a");
+  await expect(go).toBeFocused();
+  await expect(go).toBeInViewport();
+  await expect(no).toBeInViewport();
+  await fits(page, 360, pane(page));
+  await shot(page, "plan-360");
+  const inside = (scope: Locator) => scope.evaluate((e) => e.getBoundingClientRect().top);
+  await page.keyboard.press("Tab");
+  await expect(no).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(note(page)).toBeFocused();
+  await expect(note(page)).toBeInViewport();
+  const send = button(pane(page), "Send to Builder");
+  await expect(send).toBeInViewport();
+  await expect(send).toBeDisabled();
+  await expect(pane(page)).toContainText(
+    "Nobody starts on SY-1 until you've said go ahead to a new plan.",
+  );
+  // The plan stays where it is while they write beside it.
+  const before = await inside(plan(page));
+  await page.keyboard.type("Keep the 741.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("It is the sound of it.");
+  expect(await inside(plan(page))).toBe(before);
+  await expect(send).toBeEnabled();
+  await fits(page, 360, pane(page));
+  await shot(page, "plan-note-360");
+  // Cancel keeps the words and gives the focus back.
+  await button(pane(page), "Cancel").press("Enter");
+  await expect(no).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(note(page)).toHaveValue("Keep the 741.\nIt is the sound of it.");
+  await send.press("Enter");
+  await expect(bar(page)).toContainText("You turned down the plan for SY-1. Saving in 5 seconds.");
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+  await page.clock.runFor(5200);
+  await expect(bar(page)).toContainText("Builder gets your note.");
+  expect(d.sent).toEqual([
+    {
+      type: "answer",
+      id: trim,
+      request,
+      outcome: "answered",
+      choice: 1,
+      note: "Keep the 741.\nIt is the sound of it.",
+    },
+  ]);
+  // The next plan says what they wanted different.
+  await meanwhile(page, () => d.plan(trim, "Trim it by hand.", how, 2));
+  await expect(title(page)).toHaveText("Builder wants to start on SY-1");
+  await expect(pane(page)).toContainText("You turned down the last plan and wrote:");
+  await expect(pane(page)).toContainText("It is the sound of it.");
+  await fits(page, 360, pane(page));
+});
+
+test("a go-ahead never counts for work that was changed after the plan was sent (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.handsOn();
+  const trim = d.issue("Trim the oscillator");
+  d.plan(trim, brief, how);
+  await open(page, d);
+  await page.locator(".now-row").click();
+  // The second click of a double-click lands where Cancel has come to be, and leaves the form open.
+  await button(pane(page), "Not like this…").dblclick();
+  await expect(note(page)).toBeVisible();
+  await note(page).fill("Keep the 741.");
+  // Changed while they write: what they had stays, and says why there is nothing to answer.
+  await meanwhile(page, () => d.reword(trim, "Trim the oscillator and the filter"));
+  await expect(kind(page)).toHaveText("Plan");
+  await expect(title(page)).toHaveText(brief);
+  await expect(title(page)).toBeFocused();
+  await expect(pane(page)).toContainText(
+    "Coordinator changed SY-1 after this plan was sent, so it no longer counts.",
+  );
+  await expect(pane(page)).toContainText("Keep the 741.");
+  await expect(button(pane(page), "Go ahead")).toHaveCount(0);
+  await meanwhile(page, () => d.plan(trim, "Trim both by hand.", how, 2));
+  await button(pane(page), "Open the new plan").click();
+  await expect(pane(page)).toContainText("Trim both by hand.");
+  await expect(pane(page)).toContainText(
+    "Coordinator changed SY-1 after the last plan, so this one takes its place.",
+  );
+  await expect(note(page)).toHaveValue("Keep the 741.");
+  await expect(note(page)).toHaveAccessibleDescription("You wrote this about the last plan.");
+  await note(page).fill("Keep the 741, and only by hand.");
+  await expect(pane(page)).not.toContainText("You wrote this about the last plan.");
+  await button(pane(page), "Cancel").click();
+
+  // Changed in the five seconds after Go ahead: nothing is saved, and the bar leads to the new plan.
+  await button(pane(page), "Go ahead").click();
+  await expect(bar(page)).toContainText("You said go ahead with SY-1. Saving in 5 seconds.");
+  d.reword(trim, "Trim everything", 3);
+  d.plan(trim, "Trim all of it.", how, 4);
+  await page.clock.runFor(5200);
+  await expect(bar(page)).toContainText(
+    "Coordinator changed SY-1 after this plan was sent, so your answer wasn't saved.",
+  );
+  await button(bar(page), "Open the new plan").click();
+  await expect(pane(page)).toContainText("Trim all of it.");
+  await button(pane(page), "Go ahead").click();
+  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await page.clock.runFor(5200);
+  await expect(bar(page)).toContainText("Builder can start on SY-1.");
+  await expect(bar(page)).not.toContainText("wasn't saved");
+});
+
+test("a plan the owner no longer has to answer says so, and can still be (B63)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.handsOn();
+  const trim = d.issue("Trim the oscillator");
+  const cut = d.issue("Cut the trimmer's hole", { kind: "Subtask", parent: trim });
+  d.plan(trim, brief, how);
+  await open(page, d);
+  // The panel of the work it covers leads to it.
+  await onItem(page, /^SY-2 /);
+  const line = view(page).locator(".owner-check");
+  await expect(line).toContainText(
+    "Nobody starts on this until you've answered the plan for SY-1.",
+  );
+  await button(line, "Read the plan").click();
+  await expect(title(page)).toHaveText("Builder wants to start on SY-1");
+  await expect(pane(page)).toContainText(until);
+  await meanwhile(page, () => d.act({ type: "level", level: "checkpoints" }, 1));
+  await expect(pane(page)).toContainText(
+    "You check less here now, so an agent may start without your answer.",
+  );
+  await expect(pane(page)).not.toContainText(until);
+  // Started by the owner themselves, there is nothing left to answer.
+  await meanwhile(page, () => d.move(trim, "Doing", 2));
+  await expect(pane(page)).toContainText("You started SY-1, so this plan needs no answer.");
+  expect(cut).toBeTruthy();
+  expect(d.sent).toEqual([]);
+});
+
+test("the dialog says what becomes of a plan that waits (B63)", async ({ page }) => {
+  const d = await desk();
+  d.handsOn();
+  d.plan(d.issue("Trim the oscillator"), brief, how);
+  await open(page, d);
+  await openProject(page);
+  await checks(page).click();
+  const box = dialog(page);
+  await expect(radio(box, "Hands-on")).toHaveAccessibleDescription(
+    /^Before an agent starts on a piece of work, it sends you its plan and waits for your go-ahead\./,
+  );
+  await expect(waits(page)).toBeEmpty();
+  await radio(box, "Delegated").check();
+  await expect(waits(page)).toHaveText(
+    "The plan waiting for you stays with you, but an agent may start without your answer.",
+  );
 });

@@ -15,13 +15,17 @@ import {
   failAction,
   followUpLines,
   freshest,
+  goAction,
+  noAction,
   Outbox,
   passAction,
   undoMs,
   wentWords,
 } from "../packages/core/answers";
+import { fieldsOf } from "../packages/core/control";
 import { needsYou } from "../packages/core/now";
-import { openOn, requests } from "../packages/core/requests";
+import { planAsk } from "../packages/core/plans";
+import { openOn, type Request, requests } from "../packages/core/requests";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { noDefault } from "./fixtures/levels";
@@ -137,9 +141,19 @@ class Desk {
       builder,
     );
   }
+  /** A plan, which agents send where the owner checks everything (B63). */
+  plan(on: string, question = "Swap the op-amp") {
+    const decide = planAsk(question, "A TL072 for the 741.");
+    return this.act({ type: "ask", id: on, kind: "decide", decide }, builder);
+  }
   deliver(on: string, note = "Ready") {
     this.act({ type: "claim", id: on, worker }, builder);
     return this.act({ type: "review", id: on, note, release: true }, builder);
+  }
+  item(id: string) {
+    const item = workspace(this.p).items.get(id);
+    if (!item) throw Error("missing");
+    return item;
   }
   request(id: string) {
     const r = requests(this.p).get(id);
@@ -246,6 +260,102 @@ test("a spot check waits five seconds, is undone and is answered as any check is
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.state(three.spot)).toBe("refused");
   expect(d.words(three.spot)?.text).toMatch(/^Builder reopened SY-3 first, so your /);
+});
+
+test("a plan is answered in the owner's words, with no document, and undone as any answer is (B63)", async () => {
+  const d = new Desk();
+  const id = d.issue("Trim the oscillator");
+  d.act({ type: "level", level: "hands-on" });
+  const plan = d.plan(id);
+  d.look();
+  d.answer(plan, goAction(d.request(plan)));
+  expect(d.words(plan)?.text).toBe("You said go ahead with SY-1. Saving in 5 seconds.");
+  await vi.advanceTimersByTimeAsync(undoMs - 1);
+  d.outbox.undo(plan);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect([d.sent.length, d.request(plan).resolution]).toEqual([0, undefined]);
+  // A no takes what they wrote with it, and there is no document to open for either.
+  d.answer(plan, noAction(d.request(plan), "Keep the 741"));
+  expect(d.words(plan)?.text).toBe("You turned down the plan for SY-1. Saving in 5 seconds.");
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.request(plan).resolution).toMatchObject({ choice: 1, note: "Keep the 741" });
+  expect(d.words(plan)).toEqual({ text: "Builder gets your note.", retry: false });
+  const second = d.plan(id, "Trim it by hand");
+  d.look();
+  d.answer(second, goAction(d.request(second)));
+  // The reply is lost, and what is saved is known for this answer all the same.
+  d.next = ["lost"];
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.words(second)).toEqual({ text: "Builder can start on SY-1.", retry: false });
+  expect([d.verdicts(second), workspace(d.p).documents.size]).toEqual([1, 0]);
+  expect(d.request(second).resolution).not.toHaveProperty("decision");
+  expect(() => d.act({ type: "claim", id, worker }, builder)).not.toThrow();
+});
+
+test("an answer never counts for work that was changed after its plan, and says so (B63)", async () => {
+  const d = new Desk();
+  const id = d.issue("Trim the oscillator");
+  d.act({ type: "level", level: "hands-on" });
+  const reword = (title: string) =>
+    d.act({ type: "edit", id, fields: { ...fieldsOf(d.item(id)), title } }, coordinator);
+  for (const said of ["go", "no"] as const) {
+    const plan = d.plan(id);
+    d.look();
+    const r = d.request(plan);
+    d.answer(plan, said === "go" ? goAction(r) : noAction(r, "Keep the 741"));
+    reword(`Trim it, ${said}`);
+    const sent = d.sent.length;
+    await vi.advanceTimersByTimeAsync(undoMs);
+    expect(d.sent.length - sent).toBe(1);
+    expect(d.request(plan).resolution?.outcome).toBe("ended");
+    const text = `Coordinator changed SY-1 after this plan was sent, so your answer wasn't saved.${said === "no" ? " Your note is kept." : ""}`;
+    expect(d.words(plan)).toMatchObject({ text, retry: false });
+    expect(() => d.act({ type: "claim", id, worker }, builder)).toThrow();
+    // Once there is a new plan it leads there, and the answer to that is the last word.
+    const next = d.plan(id, "Trim it by hand");
+    d.look();
+    expect(d.words(plan)?.open).toEqual({ request: next, label: "Open the new plan" });
+    d.answer(next, noAction(d.request(next), "Not by hand"));
+    await vi.advanceTimersByTimeAsync(undoMs);
+    expect([d.state(plan), d.state(next)]).toEqual([undefined, "saved"]);
+  }
+  // Started by the owner meanwhile, in another window.
+  const plan = d.plan(id);
+  d.look();
+  d.answer(plan, goAction(d.request(plan)));
+  d.act({ type: "edit", id, fields: { ...fieldsOf(d.item(id)), stage: "Doing" } });
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.words(plan)?.text).toBe("You started SY-1, so your answer wasn't saved.");
+});
+
+test("another window's answer to a plan is taken for this one's only when it says the same (B63)", async () => {
+  const d = new Desk();
+  d.act({ type: "level", level: "hands-on" });
+  const cases: [(r: Request) => AnswerInput, (r: Request) => AnswerInput, string | undefined][] = [
+    [goAction, (r) => noAction(r, "Keep the 741"), ""],
+    [(r) => noAction(r, "Keep the 741"), (r) => noAction(r, "Keep it"), " Your note is kept."],
+    [(r) => noAction(r, "Keep the 741"), goAction, " Your note is kept."],
+    [goAction, dismissAction, ""],
+    // It says all they said, so it is saved whichever window did it.
+    [goAction, goAction, undefined],
+    [(r) => noAction(r, "Keep\n741"), (r) => noAction(r, "Keep\n741"), undefined],
+  ];
+  for (const [mine, theirs, kept] of cases) {
+    const plan = d.plan(d.issue("Trim the oscillator"));
+    d.look();
+    const r = d.request(plan);
+    d.answer(plan, mine(r));
+    d.act(theirs(r));
+    await vi.advanceTimersByTimeAsync(undoMs);
+    expect([d.state(plan), d.verdicts(plan)]).toEqual([
+      kept === undefined ? "saved" : "refused",
+      1,
+    ]);
+    if (kept !== undefined)
+      expect(d.words(plan)?.text).toBe(
+        `You had answered this plan already, so your answer wasn't saved.${kept}`,
+      );
+  }
 });
 
 test("a second answer sends the first at once, in order (B60)", async () => {

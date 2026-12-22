@@ -1,8 +1,7 @@
 import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import { defaults, type Preferences } from "../packages/contracts/preferences";
-import { type ReviewLevel, reviewLevels, type WorkInput } from "../packages/contracts/work";
-import { ownerRows } from "../packages/core/attention";
+import { type ReviewLevel, reviewLevels } from "../packages/contracts/work";
 import { entryWords } from "../packages/core/checks";
 import { fieldsOf } from "../packages/core/control";
 import {
@@ -31,17 +30,7 @@ import {
   waitingLine,
 } from "../packages/core/levelPage";
 import { levelNames, levelOf, levelsIn, spotEvery } from "../packages/core/levels";
-import {
-  planCovers,
-  planEntry,
-  planPane,
-  planPaneWords,
-  planSaved,
-  planSettled,
-} from "../packages/core/planPage";
-import { planAsk, planChoice } from "../packages/core/plans";
 import { configure } from "../packages/core/preferences";
-import { type Request, requests } from "../packages/core/requests";
 import { Sends } from "../packages/core/sends";
 import { workspace } from "../packages/core/work";
 import { asBuilder, asCoordinator, bench, issue, now } from "./fixtures/requirements";
@@ -144,7 +133,7 @@ test("the line about waiting work says who may close it, with its real number (B
     "The piece waiting for you stays with you, but another agent may close it first.",
   );
   expect(line(project("hands-on"))).toBe(
-    "The piece waiting for you stays with you, and no agent can close it.",
+    "The piece waiting for you stays with you, and no agent can close it. Work that has started goes on without a plan.",
   );
   // The same level again changes nothing for it.
   expect(line(project("checkpoints"))).toBeUndefined();
@@ -158,14 +147,14 @@ test("the line about waiting work says who may close it, with its real number (B
     "The 3 pieces waiting for you stay with you, but another agent may close them first.",
   );
   expect(line(project("hands-on"))).toBe(
-    "The 3 pieces waiting for you stay with you, and no agent can close them.",
+    "The 3 pieces waiting for you stay with you, and no agent can close them. Work that has started goes on without a plan.",
   );
   expect(line(project("checkpoints"), "hands-on")).toBe(
     "The 3 pieces waiting for you stay with you, but another agent may close small ones first.",
   );
   // An area alone: what is in it.
   expect(line({ own: "hands-on", areas: { [audio]: "delegated" } })).toBe(
-    "The 3 pieces waiting for you stay with you, but another agent may close 1 of them first.",
+    "The 3 pieces waiting for you stay with you, but another agent may close 1 of them first. Work that has started goes on without a plan.",
   );
   expect(line({ own: "checkpoints", areas: { [audio]: "delegated" } })).toBe(
     "The 3 pieces waiting for you stay with you, but another agent may close some of them first.",
@@ -545,8 +534,12 @@ test("the words promise only what is built (B63)", () => {
     alwaysYours,
     ...reviewLevels.map((l) => sameMeans(standard(l))),
   ];
-  // Plans come with step 7, and an agent named to check with step 8.
-  for (const text of said) expect(text).not.toMatch(/\bplans?\b|which agent/i);
+  // An agent named to check comes with step 8.
+  for (const text of said) expect(text).not.toMatch(/which agent/i);
+  // Plans are for one level alone.
+  expect(levelMeans["hands-on"]).toMatch(/^Before an agent starts .* sends you its plan/);
+  for (const other of ["checkpoints", "delegated"] as const)
+    expect(levelMeans[other]).not.toMatch(/\bplans?\b/i);
   expect(spotEvery).toBe(5);
   expect(levelMeans.delegated).toContain("about one in five");
   expect(levelMeans.delegated).toContain("With only one agent this saves you little");
@@ -976,162 +969,4 @@ test("a default that isn't saved, or whose answer is lost, says so and keeps the
 test("every level has a name and says what it means (B63)", () => {
   expect(Object.keys(levelMeans).sort()).toEqual([...reviewLevels].sort());
   expect(Object.values(levelNames)).toEqual(["Hands-on", "Checkpoints", "Delegated"]);
-});
-
-/* Plans, which the owner approves before an agent starts where they check everything */
-
-function planning() {
-  const b = bench();
-  level(b, "hands-on");
-  const id = b.act(issue("Trim the oscillator"));
-  const read = (request: string) => requests(b.state.p).get(request) as Request;
-  const send = (on = id, as = asBuilder) =>
-    b.act(
-      {
-        type: "ask",
-        id: on,
-        kind: "decide",
-        decide: planAsk("Swap the op-amp", "A TL072 for the 741.\nYou hear less hiss."),
-      } as WorkInput,
-      as,
-    );
-  const say = (request: string, more: object) =>
-    b.act({
-      type: "answer",
-      id: read(request).on,
-      request,
-      outcome: "answered",
-      ...more,
-    } as WorkInput);
-  const part = (title: string, more: object = {}, as?: typeof asBuilder) =>
-    b.act(
-      { type: "create", fields: { kind: "Subtask", title, parent: id, ...more } } as WorkInput,
-      as,
-    );
-  return { b, id, read, send, say, part };
-}
-test("a plan's pane says who wants to start on what, and what a go-ahead also covers (B63)", () => {
-  const { b, id, read, send, part } = planning();
-  const early = part("Cut it");
-  part("Started", { stage: "Doing" });
-  part("Measure it", {}, asBuilder);
-  const request = send();
-  const pane = (standard?: ReviewLevel) =>
-    planPane(b.state.p, read(request), standard && { level: standard });
-  expect(pane()).toEqual({
-    title: "Builder wants to start on PS-1",
-    brief: "Swap the op-amp",
-    plan: "A TL072 for the 741.\nYou hear less hiss.",
-    covers: "Your go-ahead also covers PS-2 under it.",
-    until:
-      "Nobody starts on it until you answer. You don't have to: move it to Doing yourself, and any agent may take it up.",
-  });
-  // What an agent changes since isn't covered, so it isn't said to be. What they add is.
-  b.move(early, { title: "Cut it short" }, asBuilder);
-  expect(pane()).not.toHaveProperty("covers");
-  const more = ["Sand it", "Paint it"].map((title) => part(title));
-  expect(planCovers(b.state.p, read(request)).map((i) => i.id)).toEqual(more);
-  expect(pane()?.covers).toBe("Your go-ahead also covers PS-5 and PS-6 under it.");
-  for (const title of ["Pack it", "Ship it"]) part(title);
-  expect(pane()?.covers).toBe("Your go-ahead also covers the 4 pieces of work under it.");
-  // It is what the claim then does, for each of them.
-  b.act({ type: "answer", id, request, outcome: "answered", choice: planChoice.go });
-  for (const [one, ok] of [
-    [early, false],
-    [more[0], true],
-  ] as [string, boolean][]) {
-    const claim = () =>
-      b.act({ type: "claim", id: one, worker: { kind: "Agent", name: "Builder" } }, asBuilder);
-    if (ok) expect(claim).not.toThrow();
-    else expect(claim).toThrow();
-  }
-  // Where the owner checks less by now nobody waits for them, and it doesn't say so.
-  const later = planning();
-  const waits = later.send();
-  level(later.b, "checkpoints");
-  expect(planPane(later.b.state.p, later.read(waits), undefined)?.until).toBe(
-    "You check less here now, so an agent may start without your answer.",
-  );
-  // Another question is no plan.
-  const ask = { question: "Which op-amp?", options: [], fallback: "The 741" };
-  const other = later.b.act(
-    { type: "ask", id: later.id, kind: "decide", decide: ask } as WorkInput,
-    asBuilder,
-  );
-  expect(planPane(later.b.state.p, later.read(other), undefined)).toBeUndefined();
-  expect(planSettled(later.b.state.p, later.read(other))).toBeUndefined();
-  expect(planPaneWords.no).toBe("Not like this…");
-});
-
-test("a settled plan says what became of it, on the plan and in the activity (B63)", () => {
-  type Play = (x: ReturnType<typeof planning>, request: string) => unknown;
-  const go: Play = ({ say }, request) => say(request, { choice: 0 });
-  const cases: [Play, string, string | undefined][] = [
-    [go, "You said go ahead.", "Go ahead"],
-    [
-      ({ say }, request) => say(request, { choice: 1, note: "Keep the 741" }),
-      "You turned this plan down.",
-      "Not like this",
-    ],
-    [
-      ({ say }, request) => say(request, { outcome: "dismissed" }),
-      "You dismissed this plan.",
-      "Plan dismissed",
-    ],
-    [
-      ({ b, id }) => b.move(id, { stage: "Doing" }),
-      "You started PS-1, so this plan needs no answer.",
-      undefined,
-    ],
-    [
-      ({ b, id }) => b.move(id, { stage: "Done" }),
-      "You finished PS-1 or put it away, so this plan needs no answer.",
-      undefined,
-    ],
-    [
-      ({ b, id }) => b.move(id, { title: "Cut it" }, asCoordinator),
-      "Coordinator changed PS-1 after this plan was sent, so it needs a new one.",
-      undefined,
-    ],
-    // An approval that has ended says so, also once another plan has come.
-    [
-      (x, request) => {
-        go(x, request);
-        x.b.move(x.id, { title: "Cut it" }, asCoordinator);
-        x.send();
-      },
-      "You said go ahead, but PS-1 has been changed, moved or finished since, so an agent has to ask again.",
-      "Plan",
-    ],
-  ];
-  for (const [play, words, entry] of cases) {
-    const x = planning();
-    const request = x.send();
-    const { p: before } = x.b.state;
-    expect(planSettled(before, x.read(request))).toBeUndefined();
-    const last = (p: Project) => p.history.at(-1)?.work;
-    const named = (p: Project) => {
-      const work = last(p);
-      return work && planEntry(p, work);
-    };
-    expect(named(before)).toBe("Plan");
-    // Now's row names it as a plan, and it goes once it is settled.
-    const row = () => ownerRows([x.b.state.p], now).filter((one) => one.kind === "decide");
-    expect(row()).toMatchObject([
-      { title: "Swap the op-amp", line: "Plan for Trim the oscillator" },
-    ]);
-    play(x, request);
-    expect(planSettled(x.b.state.p, x.read(request))).toBe(words);
-    expect(named(x.b.state.p)).toBe(entry);
-    expect(row()).toHaveLength(entry === "Plan" ? 1 : 0);
-  }
-  const x = planning();
-  const r = x.read(x.send());
-  expect(
-    [planChoice.go, planChoice.no, undefined].map((c) => planSaved(x.b.state.p, r, c)),
-  ).toEqual([
-    "Builder can start on PS-1.",
-    "Builder gets your note and can send a new plan.",
-    "Plan dismissed. Builder will see it.",
-  ]);
 });

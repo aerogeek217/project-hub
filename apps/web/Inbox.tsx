@@ -25,6 +25,7 @@ import {
 } from "../../packages/core/checks";
 import { changesRequested } from "../../packages/core/control";
 import { pictureCount } from "../../packages/core/images";
+import { isPlan } from "../../packages/core/plans";
 import {
   isSpot,
   quoted,
@@ -37,6 +38,7 @@ import { localDay, workspace } from "../../packages/core/work";
 import { focusPlace, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
+import { PlanPane } from "./Plans";
 import { OwnerOpened } from "./Pulls";
 import { AgentReviewPane, alone, DecidePane, EndedPane, VerifyPane } from "./Requests";
 import { Parts } from "./Said";
@@ -153,6 +155,9 @@ const typed = (row: Row | undefined) =>
   row?.kind === "decide" || row?.kind === "verify" || row?.kind === "spot" ? row : undefined;
 const checkOf = (row: Row | undefined) =>
   row?.kind === "verify" || row?.kind === "spot" ? row.check : undefined;
+/** What a row is called. A plan is among the questions to decide, and says what it is (B63). */
+const labelOf = (row: Row) =>
+  row.kind === "decide" && row.request && isPlan(row.request) ? "Plan" : kindLabel[row.kind];
 /** Keys that scroll the page. */
 const scrollKeys = new Set([" ", "PageDown", "PageUp", "Home", "End", "ArrowDown", "ArrowUp"]);
 /** One column, where the pane is below the list. */
@@ -692,7 +697,7 @@ export function Inbox({
                       className="inbox-kind"
                       data-tone={row.kind === "approval" ? "wait" : undefined}
                     >
-                      {kindLabel[row.kind]}
+                      {labelOf(row)}
                     </span>
                     <span className="inbox-main">
                       <strong>
@@ -1008,7 +1013,7 @@ function RequestPane({
   const request = picked && (requests(project).get(picked.id) ?? picked);
   const item = request && workspace(project).items.get(request.on);
   if (!item) return null;
-  const Pane = row.kind === "decide" ? DecidePane : VerifyPane;
+  const Pane = isPlan(request) ? PlanPane : row.kind === "decide" ? DecidePane : VerifyPane;
   return (
     <Pane
       project={project}

@@ -86,7 +86,7 @@ type Place = "box" | "note" | "ups" | "fail" | "add" | "moved";
  * again when the answer grows or is lifted over it. One the owner had scrolled away
  * from stays where it is: they are reading, and nothing else moves the page.
  */
-function useClearOfAnswer(form: RefObject<HTMLFormElement | null>) {
+export function useClearOfAnswer(form: RefObject<HTMLFormElement | null>) {
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const [page, answer] = [form.current, row.current];

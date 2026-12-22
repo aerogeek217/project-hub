@@ -17,6 +17,7 @@ import {
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { pictureCount } from "./images";
 import { author, holderSession } from "./index";
+import { isPlan } from "./plans";
 import { type RequirementView, requirementKey } from "./requirements";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
 import { portfolioRow } from "./table";
@@ -33,6 +34,7 @@ import { localDay } from "./work";
 export type NeedKind =
   | "approve"
   | "session"
+  | "plan"
   | "decide"
   | "verify"
   | "review"
@@ -43,6 +45,7 @@ export type NeedKind =
 export const needWords: Record<NeedKind, string> = {
   approve: "Approve",
   session: "Session",
+  plan: "Plan",
   decide: "Decide",
   verify: "Verify",
   review: "Review",
@@ -147,7 +150,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
   const fromOwner = (r: OwnerRow): NeedRow => {
     const pictures = r.check ? picturesIn(r.check.requests) : pictureCount(r.request);
     return {
-      kind: r.kind,
+      kind: r.request && isPlan(r.request) ? "plan" : r.kind,
       id: r.id,
       title: r.title,
       ...(r.key ? { key: r.key } : {}),
@@ -240,6 +243,8 @@ export type NeedFilter = (typeof needFilters)[number]["id"];
 const filterOf: Record<NeedKind, NeedFilter> = {
   approve: "approve",
   session: "session",
+  // The owner decides on a plan, so it is under Decide and says what it is on its row (B63).
+  plan: "decide",
   decide: "decide",
   verify: "verify",
   review: "review",

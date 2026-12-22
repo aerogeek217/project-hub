@@ -174,15 +174,31 @@ html:has(.answer) .whole-answer{bottom:calc(var(--answers,92px) + 20px)}
 .whole-answer [aria-disabled=true]{opacity:.55;cursor:default}
 .whole-open{display:flex;flex-wrap:wrap;gap:4px 16px}
 /* A short window, or a page zoomed far in, has no room to spare for it. */
-@media(max-height:480px){.whole .whole-answer{position:static;max-height:none}}
+@media(max-height:480px){:is(.whole,.req-plan) .whole-answer{position:static;max-height:none}}
 /* --whole-answer is its height, from WholeCheck: what has focus never hides behind it. Its own controls
    stand in that room, so they count as standing above it, or focus on one would move the page. */
 @media not all and (max-height:480px){
 html:has(.whole-answer){scroll-padding-bottom:calc(var(--whole-answer,110px) + 12px)}
 html:has(.whole-answer):has(.answer){scroll-padding-bottom:calc(var(--whole-answer,110px) + var(--answers,92px) + 32px)}
-.whole-answer :is(button,summary){scroll-margin:calc(var(--whole-answer,110px) + 1px) 0 calc(-1px - var(--whole-answer,110px))}
+/* Chromium keeps the line being typed in the page's room, and a note in the answer never is: typing would move the page. */
+html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
+.whole-answer :is(button,summary,textarea){scroll-margin:calc(var(--whole-answer,110px) + 1px) 0 calc(-1px - var(--whole-answer,110px))}
 }
 @media(max-width:650px){.whole-criterion{grid-template-columns:minmax(0,1fr)}.whole-answer .actions{gap:6px}.whole-answer .actions>button{padding:0 11px}}
+/* A plan (B63): a column as well, for the same answer at the bottom. The note to a no is written in it, with the plan above. */
+form.req-plan{display:flex;flex-direction:column;gap:12px}
+.req .req-plan-work{font-size:14.5px;font-weight:600;color:#40534e;overflow-wrap:anywhere}
+.req-plan-before{display:grid;gap:4px;background:#f3f5f3;border-radius:8px;padding:8px 12px;font-size:13.5px}
+.req-plan-before p{font-weight:600}
+.req .req-plan-brief{font-size:15px;font-weight:600}
+.req-own .req-text{border-left:0;padding-left:0}
+.req-plan .whole-answer{max-height:none}
+.req-plan .whole-answer textarea{max-height:24vh}
+.req-plan .whole-answer .actions>button{padding-block:5px}
+.req-plan .req-open{align-self:flex-start}
+.item-requests .req-fold{margin:0;min-width:0}
+.req-fold summary{font-size:13px}
+.req-fold[open]{display:grid;gap:8px}
 /* Requests in an item's panel and on the project page: the same parts, in less room. */
 .work .item-requests{padding:0;margin:14px 0}
 .item-requests h3{margin:0 0 8px;padding:0;border:0}

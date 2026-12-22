@@ -20,6 +20,7 @@ import {
   dismissAction,
   failAction,
   followUpLines,
+  nextLabel,
   passAction,
   titleMax,
   wentWords,
@@ -38,10 +39,12 @@ import {
   reportedSince,
   sentBy,
   settledWords,
+  wholeText,
 } from "../../packages/core/checks";
 import { keptWords } from "../../packages/core/drafts";
 import { decisionWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
+import { isPlan } from "../../packages/core/plans";
 import {
   heldQuestion,
   isSpot,
@@ -107,6 +110,23 @@ export function PlainText({
           {all ? "Show less" : "Show all"}
         </button>
       )}
+    </span>
+  );
+}
+
+/** The owner's own words, without the mark an agent's text has. */
+export function OwnText({ text }: { text: string }) {
+  return (
+    <div className="req-own">
+      <PlainText text={text} />
+    </div>
+  );
+}
+/** A plan in full. Nothing of it is behind a button, since a go-ahead is for all of it (B63). */
+export function PlanText({ text }: { text: string }) {
+  return (
+    <span className="req-said">
+      <span className="req-text">{wholeText(text)}</span>
     </span>
   );
 }
@@ -218,7 +238,7 @@ export function Meta({ parts }: { parts: ReactNode[] }) {
     </p>
   );
 }
-type PaneProps = {
+export type PaneProps = {
   project: Project;
   request: Request;
   item: Item;
@@ -386,7 +406,7 @@ export function Open({ label, open }: { label: string; open: () => void }) {
     </button>
   );
 }
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <section className="req-section">
       <h3>{title}</h3>
@@ -1045,9 +1065,7 @@ export function EndedPane({
   }, [under]);
   return (
     <div className="req">
-      <p className="req-kind">
-        {r.kind === "decide" ? "Question" : isSpot(r) ? "Spot check" : "Check"}
-      </p>
+      <p className="req-kind">{kindName(r)}</p>
       <h2 tabIndex={-1} ref={heading}>
         {r.raise.decide?.question ?? (
           <>
@@ -1069,9 +1087,9 @@ export function EndedPane({
           <button
             type="button"
             className="primary"
-            onClick={() => answers.open(project.id, { request: next, label: "Open the new check" })}
+            onClick={() => answers.open(project.id, { request: next, label: nextLabel(r) })}
           >
-            Open the new check
+            {nextLabel(r)}
           </button>
         </div>
       ) : (
@@ -1089,8 +1107,25 @@ export function EndedPane({
 /** Settled requests shown in an item's panel before Show all. */
 const settledShown = 5;
 const kindWords = { decide: "Question", verify: "Check", review: "Agent review" } as const;
-/** A spot check has its own name, since it asks for nothing (B63). */
-const kindName = (r: Request) => (isSpot(r) ? "Spot check" : kindWords[r.kind]);
+/** A spot check has its own name, since it asks for nothing, and so has a plan (B63). */
+const kindName = (r: Request) =>
+  isSpot(r) ? "Spot check" : isPlan(r) ? "Plan" : kindWords[r.kind];
+
+/** A settled plan and the owner's note to it, to read again on the work: Hub writes no document for one. */
+function FoldedPlan({ request: { raise, resolution } }: { request: Request }) {
+  const note = resolution?.note;
+  return (
+    <details className="req-fold">
+      <summary>{note ? "The plan and your note" : "The plan"}</summary>
+      <PlanText text={raise.decide?.why ?? ""} />
+      {note && (
+        <Section title="What you wanted different">
+          <OwnText text={note} />
+        </Section>
+      )}
+    </details>
+  );
+}
 
 /** A question that holds work: said in amber, asked in the agent's words, with a way to answer. */
 export function DecisionHold({
@@ -1188,7 +1223,7 @@ export function ItemRequests({
             <small>
               <Parts parts={[who, when]} /> ·{" "}
               <span data-tone={!r.resolution && !r.for && !spot ? "wait" : undefined}>
-                <Said text={settledWords(r)} />
+                <Said text={settledWords(r, project)} />
               </span>
             </small>
           </div>
@@ -1204,6 +1239,7 @@ export function ItemRequests({
             </button>
           )}
         </div>
+        {r.resolution && isPlan(r) && <FoldedPlan request={r} />}
         <FoldedPictures project={project} request={r} />
         {!r.resolution && r.kind === "verify" && (
           <ItemCheck project={project} request={r} item={item} />

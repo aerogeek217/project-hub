@@ -6,6 +6,8 @@ import { inAgentReview, reviewersOf } from "./focus";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
 import { levelNames } from "./levels";
+import { nextPlan, planEntry, planLate, planSettled } from "./planPage";
+import { isPlan } from "./plans";
 import {
   concernsOf,
   concernText,
@@ -332,18 +334,29 @@ export const tooLarge = (p: Project): ReadonlySet<string> => gathered(p).over;
  * Text only a little over is not worth cutting.
  */
 export function cutText(text: string, max: number, lines = 12): string | undefined {
-  const rows = text.split(/\r\n|[\n\u2028\u2029]/);
+  const rows = rowsOf(text);
   if (text.length <= max * 1.2 && rows.length <= lines * 1.25) return undefined;
+  const kept = closed(rows);
+  const all = kept.join("\n");
+  const short = clip(kept.slice(0, lines).join("\n"), max).trimEnd();
+  return short.length < all.trimEnd().length ? `${short}\u2026` : short;
+}
+const rowsOf = (text: string) => text.split(/\r\n|[\n\u2028\u2029]/);
+/** Lines with one blank one for every run of them, and none at either end. */
+function closed(rows: readonly string[]) {
   const kept: string[] = [];
   for (const row of rows) {
     if (!drawsNothing(row)) kept.push(row);
     else if (kept.length && kept.at(-1) !== "") kept.push("");
   }
   while (kept.at(-1) === "") kept.pop();
-  const all = kept.join("\n");
-  const short = clip(kept.slice(0, lines).join("\n"), max).trimEnd();
-  return short.length < all.trimEnd().length ? `${short}\u2026` : short;
+  return kept;
 }
+/**
+ * All of an agent's text that the owner approves, such as a plan (B63). Nothing of it is
+ * behind a button, and no run of blank lines can put the end of it out of sight.
+ */
+export const wholeText = (text: string) => closed(rowsOf(text)).join("\n");
 
 export type AgentReviewRow = {
   id: string;
@@ -495,8 +508,13 @@ export function spotChecks(projects: Project[], now: number, open?: string): Spo
   return rows.sort((a, b) => a.since.localeCompare(b.since));
 }
 
-/** How a request stands or ended, in the owner's words: who has it, or what became of it. */
-export function settledWords(r: Request): string {
+/**
+ * How a request stands or ended, in the owner's words: who has it, or what became of it. A plan
+ * needs its project, which says what has happened to its work since.
+ */
+export function settledWords(r: Request, p?: Project): string {
+  const plan = p && planSettled(p, r);
+  if (plan) return plan.replace(/^You /, "you ").replace(/\.$/, "");
   const s = r.resolution;
   if (!s && isSpot(r)) return "picked for you to look at";
   if (!s) return r.for ? `with ${r.for.name}` : "waiting on you";
@@ -539,8 +557,8 @@ export const needName = (p: Project, view: RequirementView) =>
 /**
  * What became of a request the owner was on or had answered: who ended it and
  * how. `next` is a newer check of the same work, which is what to answer now, or
- * the spot check on it since an agent closed it. `now` is the time by which a spot
- * check has left its list or not. Without it, it has.
+ * the spot check on it since an agent closed it. For a plan it is the one that waits
+ * now. `now` is the time by which a spot check has left its list or not. Without it, it has.
  */
 export function wentWords(
   p: Project,
@@ -563,6 +581,11 @@ export function wentWords(
         ? `${key} waits for your decision first. This check comes back after it.`
         : `${key} is on hold. This check comes back when the hold is lifted.`,
     };
+  if (isPlan(r)) {
+    const next = nextPlan(p, r);
+    const text = first ? `${planLate(p, r)}.` : (planSettled(p, r) ?? "");
+    return { text, ...(next ? { next } : {}) };
+  }
   const by = s.by.agent ?? "You";
   // Sent again, by a new review or after taking the work back, there is a new check to answer.
   const newer =
@@ -605,6 +628,8 @@ function levelSet(
  * rest by type. `items` has the titles, for an entry about an area.
  */
 export function entryWords(work: WorkEvent, items?: ReadonlyMap<string, Item>): string {
+  const plan = planEntry(work);
+  if (plan) return plan;
   if (work.type === "ask") return work.raise?.kind === "review" ? "Review request" : "Question";
   if (work.type === "answer") {
     const outcome = work.resolve?.[0]?.outcome;
