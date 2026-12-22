@@ -216,28 +216,32 @@ export function waitingLine(
   now: Date,
 ) {
   const then = asIf(p, next);
-  const { items } = workspace(p);
-  const leaves = leavingIn(p, (item) => levelOf(then, item, items, standard).level, standard);
   const said = [
     checksLine(p, next, standard, now),
-    leavingLine(leaves),
+    leavingLine(leavingIn(p, standard, then, standard)),
     ...plansLines(p, next, standard),
   ];
   return said.filter((line) => line !== undefined).join(" ") || undefined;
 }
-/** Finished work that waits for a coordinator where the owner checks more from now on: whether one may still close it. */
+/**
+ * Finished work that waits for a coordinator where the owner checks more from now on: whether one
+ * may still close it, by the project and the default as they will be once this is saved.
+ */
 type Leaving = { closable: boolean };
 function leavingIn(
   p: Project,
-  then: (item: Item) => ReviewLevel,
+  was: ReviewSetting | undefined,
+  then: Project,
   standard: ReviewSetting | undefined,
 ): Leaving[] {
   const { items } = workspace(p);
+  const shared = partDelegated(then, standard);
   return [...items.values()].flatMap((item) => {
     if (item.stage !== "Review" || !openOn(p, item).some(forCoordinator)) return [];
-    const level = then(item);
-    if (level === "delegated" || level === levelOf(p, item, items, standard).level) return [];
-    return [{ closable: level === "checkpoints" && !item.hold && !ownersToClose(p, item) }];
+    const { level } = levelOf(then, item, items, standard);
+    if (level === "delegated" || level === levelOf(p, item, items, was).level) return [];
+    const theirs = item.hold || ownersToClose(p, item) || withOwnerAt(p, item, { level, shared });
+    return [{ closable: level === "checkpoints" && !theirs }];
   });
 }
 /** What becomes of it. It stays with coordinators, and Now shows it to the owner until one has settled it. */
@@ -263,12 +267,7 @@ export function defaultLine(
   was: ReviewSetting | undefined,
   level: ReviewLevel,
 ) {
-  return leavingLine(
-    projects.flatMap((p) => {
-      const { items } = workspace(p);
-      return leavingIn(p, (item) => levelOf(p, item, items, { level }).level, was);
-    }),
-  );
+  return leavingLine(projects.flatMap((p) => leavingIn(p, was, p, { level })));
 }
 /** What a choice changes about plans (B63): what goes on without one, and who no longer waits for an answer. */
 function plansLines(p: Project, next: Chosen, standard: ReviewSetting | undefined) {
@@ -320,8 +319,7 @@ function checksLine(p: Project, next: Chosen, standard: ReviewSetting | undefine
   if (waiting.every((item) => level(p, item) === level(then, item))) return undefined;
   // Nobody closes work on hold, nor what is with the owner already where that stays with them.
   const shared = partDelegated(then, standard);
-  const theirs = (item: Item) =>
-    keptForOwner(item, { level: level(then, item), shared }) && !!leftToOwner(p, item);
+  const theirs = (item: Item) => withOwnerAt(p, item, { level: level(then, item), shared });
   const open = waiting.filter(
     (item) =>
       !item.hold && !ownersToClose(p, item) && !theirs(item) && level(then, item) !== "hands-on",
@@ -422,9 +420,14 @@ export function itemLine(
   return `Another agent may close this${level === "delegated" ? "" : " if it's small"}.`;
 }
 
-/** Whether no agent closes it because it is with the owner already, or names a person. */
+/**
+ * Whether no agent closes it because it is with the owner already, or names a person. `where` is
+ * its level, and whether any part of the project is Delegated, both as they are or are about to be.
+ */
+const withOwnerAt = (p: Project, item: Item, where: Parameters<typeof keptForOwner>[1]) =>
+  keptForOwner(item, where) && !!leftToOwner(p, item);
 const staysTheirs = (p: Project, item: Item, level: ReviewLevel, standard?: ReviewSetting) =>
-  keptForOwner(item, { level, shared: partDelegated(p, standard) }) && !!leftToOwner(p, item);
+  withOwnerAt(p, item, { level, shared: partDelegated(p, standard) });
 /** Why, in the owner's words. */
 const withOwner = ({ reviewer }: Item) =>
   reviewer?.kind === "Human"

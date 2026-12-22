@@ -626,8 +626,8 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
       r && isSpot(r)
         ? "passed. It stays closed."
         : `${took(r) ? "accepted" : "passed"} and closed.`;
-    // Accepted, the last piece leaves its requirement for the owner to check (B63).
-    const last = p && took(r) ? acceptedLast(p, e.on) : undefined;
+    // Closed by itself, the last piece leaves its requirement for the owner to check (B63).
+    const last = p && r && !isSpot(r) ? acceptedLast(p, e.on) : undefined;
     return {
       text: [`${key} ${how}`, ...(last?.text ?? []), ...besides(e)].join(" "),
       ...(last ? { open: last.open } : {}),

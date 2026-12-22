@@ -384,6 +384,26 @@ test("accepting the last piece says that its requirement still needs a check, an
   expect(b.view(need)).toMatchObject({ status: "delivered", unchecked: true });
 });
 
+test("passing the last piece by itself says the same, and leads there too (B63)", async () => {
+  const { b, need, first, finish } = pieces();
+  // Nobody else could check it, so it came to the owner while there was more to do.
+  b.state.coordinator = false;
+  const request = b.deliver(first);
+  expect(b.request(request).kind).toBe("verify");
+  finish();
+  const saved = await bar(b).give(request, passAction(b.request(request), [], []));
+  expect(saved.after).toBe("PS-1 passed and closed. PS-R1 still needs your check.");
+  expect(saved.open).toEqual({ requirement: need, label: "Check it" });
+  expect(b.view(need)).toMatchObject({ status: "delivered", unchecked: true });
+  // One of several says nothing of it.
+  const more = pieces();
+  more.b.state.coordinator = false;
+  const one = more.b.deliver(more.first);
+  const part = await bar(more.b).give(one, passAction(more.b.request(one), [], []));
+  expect(part.after).toBe("PS-1 passed and closed.");
+  expect(part).not.toHaveProperty("open");
+});
+
 test("a piece that became the last one while the answer waited is told so too (B63)", async () => {
   const { b, need, first, finish } = pieces();
   const request = b.deliver(first);

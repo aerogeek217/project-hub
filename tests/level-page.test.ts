@@ -248,6 +248,65 @@ test("leaving Delegated counts only the work whose level changes, area by area (
   expect(line({ own: "hands-on", areas: {} })).toBe(undefined);
 });
 
+test("work that names a person can't be closed where another part stays with agents, and may be where none does (B63)", () => {
+  const small =
+    /^1 finished piece .* may still close it if it's small, and leaves it to you if not\./;
+  const never =
+    /^1 finished piece .* can't close it any more, only send it back or leave it to you\./;
+  /** One piece in an area, which waits for a coordinator and names a person since. */
+  const named = (own: ReviewLevel | null) => {
+    const { b } = delegated([], own);
+    if (!own) b.state.standard = standard("delegated");
+    const [panel = "", audio = ""] = ["Panel", "Audio"].map((title) => b.act(epic(title)));
+    const id = b.act(issue("Tune the filter", { parent: panel }));
+    const request = b.deliver(id);
+    return {
+      b,
+      id,
+      request,
+      panel,
+      audio,
+      name: () => b.move(id, { reviewer: { kind: "Human", name: "Alex" } }),
+    };
+  };
+  const { b, id, request, panel, audio, name } = named("delegated");
+  const line = (own: ReviewLevel, areas: Chosen["areas"] = {}) =>
+    waitingLine(b.state.p, { own, areas }, undefined, now);
+  // Its area leaves, and the rest of the project or another area stays.
+  const parts = [
+    () => line("delegated", { [panel]: "checkpoints" }),
+    () => line("checkpoints", { [audio]: "delegated" }),
+  ];
+  for (const said of parts) expect(said()).toMatch(small);
+  name();
+  for (const said of parts) expect(said()).toMatch(never);
+  // It goes by the levels as they will be: with no part left to agents, one may close it.
+  expect(line("checkpoints")).toMatch(small);
+  level(b, "delegated", audio);
+  expect(line("checkpoints", { [audio]: "delegated" })).toMatch(never);
+  expect(line("checkpoints")).toMatch(small);
+  // As Hub has it once that is saved.
+  const close = { type: "close", id, request, note: "Played it" } as WorkInput;
+  level(b, "checkpoints");
+  expect(() => b.act(close, asCoordinator)).toThrow(
+    expect.objectContaining({ reason: "forbidden", why: expect.stringContaining("Alex") }),
+  );
+  level(b, null, audio);
+  b.act(close, asCoordinator);
+  expect(b.item(id).stage).toBe("Done");
+
+  // In Settings too, where an area may keep its own while the default changes.
+  const other = named(null);
+  const byDefault = () => defaultLine([other.b.state.p], standard("delegated"), "checkpoints");
+  other.name();
+  expect(byDefault()).toMatch(small);
+  // The rest of the project can stay with agents by that default alone.
+  const leaves = { own: null, areas: { [other.panel]: "checkpoints" } } as const;
+  expect(waitingLine(other.b.state.p, leaves, standard("delegated"), now)).toMatch(never);
+  level(other.b, "delegated", other.audio);
+  expect(byDefault()).toMatch(never);
+});
+
 test("in Settings the same is said across the projects that go by the default (B63)", () => {
   const follows = delegated(["Tune the filter"], null);
   follows.b.state.standard = standard("delegated");
