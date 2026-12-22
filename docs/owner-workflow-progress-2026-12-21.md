@@ -27,6 +27,9 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
 - **The other B60 recommendations** in the plan's section 6 are accepted.
 - **Finishing a user requirement** always goes to the owner (decided 21 December, for B62).
 - **Private GitHub repositories** are to be supported for pull request evidence (decided 21 December, for B67).
+- **In Delegated, agents decide what happens to the problems and ideas agents report** (decided 22 December, for B64). In the owner's words: "delegated means delegated, but preferably the coordinator would decide, not the agent."
+  - How B64 reads that: the agent named for the level (B63 step 8) decides, or another agent with full access. The one that reported it never decides on its own. When no such agent comes, it waits for the owner, as finished work does.
+  - The owner hasn't been asked about, and this doesn't change, what comes to them at every level: what the product must do, gated actions and what they reserved for themselves.
 - **Ways of working:**
   - Work on this branch, because Hub is in daily use.
   - Open and merge pull requests without asking, but don't run the Release workflow each time.
@@ -61,7 +64,7 @@ What to know before going on:
 The rows in order:
 
 - **B63**, review settings.
-- **B64**, triage.
+- **B64**, triage. In Delegated the coordinator decides (see What the owner has decided).
 - **B65**, one kind of idea, which needs a migration.
 - **B68**, release notes, after B62.
 - **B69**, the dogfood gate, which needs the owner.
