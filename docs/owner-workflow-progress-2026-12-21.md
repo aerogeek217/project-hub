@@ -6,7 +6,7 @@ This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) s
 
 - **The development branch** is `claude/hopeful-ride-4rpxq9`.
 - **Already merged into main:** B60 with steps 1 and 2 of B67 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
-- **Being built on the branch:** B61, pictures in checks, and B67 step 3, the permission to read pull requests. Nothing calls the B67 reader yet.
+- **On the branch, going into the next pull request:** B61, pictures in checks, and B67, pull request evidence, both complete.
 - **CI on GitHub** runs only on pull requests, on Ubuntu, macOS and Windows. The Release workflow isn't run for each pull request, by the owner's choice.
 
 ## What the owner has decided
@@ -48,19 +48,17 @@ Known gaps to keep in mind (recorded in SECURITY and ADR 0044):
 
 The rows in order:
 
-- **B61**, the rest of evaluation images: in Verify, plus Keep, the cleanup schedule and the `images` operation. No migration needed, since B60 reserved the fields. The plan is [b61-plan-2026-12-22.md](b61-plan-2026-12-22.md).
 - **B62**, requirements. Schema 24. The plan is [b62-plan-2026-12-21.md](b62-plan-2026-12-21.md). The owner has answered its first question: the last piece of a user requirement always goes to them. The plan's opening notes say what that means for technical ones.
 - **B63**, review settings.
 - **B64**, triage.
 - **B65**, one kind of idea, which needs a migration.
-- **B67**, pull request evidence. The plan is [b67-plan-2026-12-21.md](b67-plan-2026-12-21.md). Steps 1 and 2 are built. Steps 3 (permission, saved file and channel) and 4 (screens) are next. Hub asks once per project before it reads from GitHub. The owner wants private repositories too, so step 6 comes before the screens.
 - **B68**, release notes, after B62.
 - **B69**, the dogfood gate, which needs the owner.
 
 What can run in parallel:
 
 - Planning any of these is read-only and safe at any time.
-- B61, B62 and B67's screens all change the check pane, so build them one at a time. B67's step 3 is separate.
+- B62 and later rows change the check pane, so build them one at a time.
 - Most rows change the same core write rules, so building two of those at once is risky.
 
 ## How the work has been run
