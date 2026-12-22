@@ -70,6 +70,7 @@ export function Workspace({
   selected: initialSelection,
   agentWork = false,
   showAgentWork,
+  openDiscussion,
 }: {
   project: Project;
   update: (p: Project) => void;
@@ -80,6 +81,8 @@ export function Workspace({
   /** Show agent work: agent tasks are listed only with it on, and open by key either way (B59). */
   agentWork?: boolean;
   showAgentWork?: (shown: boolean) => void;
+  /** Open a discussion an item is linked to (PH-12). */
+  openDiscussion?: (id: string) => void;
 }) {
   const prefs = useContext(Config);
   const page = initial;
@@ -357,6 +360,7 @@ export function Workspace({
                     select={choose}
                     edit={() => setMode("edit")}
                     sessions={sessionsOf(current.id)}
+                    openDiscussion={openDiscussion}
                   />
                 </div>
               )}

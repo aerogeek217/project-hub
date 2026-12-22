@@ -54,6 +54,7 @@ import "./control.css";
 import "./now.css";
 import "./project.css";
 import "./docs.css";
+import "./discussions.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -677,6 +678,9 @@ function App() {
             projects={projects}
             refresh={adopt}
             open={openProject}
+            openDiscussion={(id, discussion) =>
+              nav.go({ kind: "project", id, view: "discussions", discussion })
+            }
             agentWork={agentWork}
             showAgentWork={showAgentWork}
             crumbs={<Crumbs path={[home]} current="All work" back={nav.back} />}

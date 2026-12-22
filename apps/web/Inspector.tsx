@@ -18,6 +18,7 @@ import {
   sharing,
 } from "../../packages/core/work";
 import { copyText } from "./copy";
+import { ItemDiscussions } from "./Discussions";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
 import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
@@ -32,6 +33,7 @@ export function Inspector({
   send,
   edit,
   sessions = [],
+  openDiscussion,
 }: {
   item: Item;
   items: Map<string, Item>;
@@ -41,6 +43,8 @@ export function Inspector({
   edit: () => void;
   /** Harness sessions linked to this item, read-only (ADR 0030). */
   sessions?: SessionView[];
+  /** Open a discussion the item is linked to or came from (PH-12). */
+  openDiscussion?: (id: string) => void;
 }) {
   const prefs = useContext(Config);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -168,6 +172,7 @@ export function Inspector({
       )}
       <ItemRequests project={project} item={item} now={now} />
       {item.description && <Markdown text={item.description} />}
+      {openDiscussion && <ItemDiscussions project={project} item={id} open={openDiscussion} />}
       <div className="pair">
         <label>
           Move to stage

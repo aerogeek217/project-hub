@@ -28,6 +28,7 @@ import { useAnswerDesk } from "./Answers";
 import { Artwork } from "./Artwork";
 import { demo } from "./catalog";
 import { CoverDesigner, Repository } from "./Discovery";
+import { DiscussionsPage } from "./Discussions";
 import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import {
@@ -153,6 +154,20 @@ export function ProjectPage({
         selected={page.item}
         agentWork={agentWork}
         showAgentWork={showAgentWork}
+        openDiscussion={(discussion) =>
+          nav.go({ kind: "project", id: project.id, view: "discussions", discussion })
+        }
+        update={update}
+      />
+    );
+  else if (view === "discussions")
+    sub = (
+      <DiscussionsPage
+        key="discussions"
+        project={project}
+        discussion={page.discussion}
+        message={page.message}
+        nav={nav}
         update={update}
       />
     );
@@ -839,6 +854,7 @@ function ProjectLinks({
         {top && link(undefined, "Overview")}
         {link("docs", counts.linked ? "Docs" : `Docs (${counts.docs})`)}
         {link("work", `All work (${counts.work})`)}
+        {link("discussions", "Discussions")}
         {link("history", "History")}
         {link("details", "Details and locations")}
         <li>

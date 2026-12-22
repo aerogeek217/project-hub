@@ -12,6 +12,12 @@ import {
   type WorkResult,
   workResult,
 } from "../../packages/contracts";
+import {
+  type DiscussionRequest,
+  type DiscussionResult,
+  discussionEntry,
+  discussionResult,
+} from "../../packages/contracts/discussions";
 import type { LaunchAction } from "../../packages/contracts/launches";
 import {
   type Location,
@@ -28,6 +34,8 @@ import {
 } from "../../packages/contracts/planning";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
 import { applyChange, Conflict } from "../../packages/core";
+import { discussionDesk } from "../../packages/core/discussionDesk";
+import { applyDiscussion } from "../../packages/core/discussions";
 import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/core/keys";
 import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
@@ -57,6 +65,10 @@ const browserData = snapshot.extend({
   definitions: preferences.optional(),
   operations: operations.extend({ projectId: z.string() }).array().default([]),
   planning: planningEntry.array().default([]),
+  discussions: z
+    .strictObject({ projectId: z.string(), entries: discussionEntry.array().min(1) })
+    .array()
+    .default([]),
 });
 /** The demo before its first write, built once so its sample requests keep their times (B60). */
 let fresh: Project[] | undefined;
@@ -64,7 +76,7 @@ function readDemo(): z.infer<typeof browserData> {
   const raw = localStorage.getItem(key);
   if (raw) return browserData.parse(JSON.parse(raw));
   fresh ??= demoProjects(new Date());
-  return { version: 2 as const, projects: fresh, planning: [], operations: [] };
+  return { version: 2 as const, projects: fresh, planning: [], operations: [], discussions: [] };
 }
 export function demoSettings(input?: Preferences) {
   const data = readDemo();
@@ -87,6 +99,41 @@ export function demoSettings(input?: Preferences) {
 }
 function writeDemo(projects: Project[], planning = readDemo().planning) {
   localStorage.setItem(key, JSON.stringify({ ...readDemo(), projects, planning }));
+}
+/** Read or write a project's discussions. The browser demo follows the same rules (PH-12). */
+export async function discuss(request: DiscussionRequest): Promise<DiscussionResult> {
+  try {
+    if (!demo) return discussionResult.parse(await window.portfolio?.discuss?.(request));
+    const projects = await load();
+    const get = (id: string) => projects.find((p) => p.id === id);
+    const rows = () => readDemo().discussions;
+    return discussionDesk({
+      get,
+      discussions: (id) => rows().flatMap((d) => (d.projectId === id ? [d.entries] : [])),
+      discuss(cmd, client, by) {
+        const all = rows();
+        const p = get(cmd.projectId);
+        if (!p) throw new Conflict("unknown");
+        // One window and no agents: an ID already there is this write, sent again.
+        if (all.some((d) => d.entries.some((e) => e.id === cmd.requestId))) return { project: p };
+        const row = all.find(
+          (d) => d.projectId === p.id && d.entries[0]?.id === cmd.discussion,
+        ) ?? { projectId: p.id, entries: [] };
+        const { entry, project } = applyDiscussion(p, row.entries, cmd, {
+          client,
+          by,
+          now: new Date(),
+        });
+        const next = { ...row, entries: [...row.entries, entry] };
+        const discussions = [...all.filter((d) => d !== row), next];
+        const saved = project ? projects.map((q) => (q.id === p.id ? project : q)) : projects;
+        localStorage.setItem(key, JSON.stringify({ ...readDemo(), projects: saved, discussions }));
+        return project ? { project } : {};
+      },
+    })(request);
+  } catch {
+    return { ok: false, reason: "storage" };
+  }
 }
 export async function loadPlanning() {
   return demo

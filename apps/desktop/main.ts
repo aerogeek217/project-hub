@@ -31,6 +31,7 @@ import { type PlanningResult, planningCommand } from "../../packages/contracts/p
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
 import { connectSetup } from "../../packages/core/connect";
+import { discussionDesk } from "../../packages/core/discussionDesk";
 import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
@@ -50,7 +51,6 @@ import { agentName, ask, type Caller, type Handler, Sessions, workFailure } from
 import { approvalDesk } from "./approvals";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
-import { discussionDesk } from "./discussions";
 import { docsSource, readerBudgetMs } from "./docs";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";

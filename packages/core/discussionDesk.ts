@@ -1,22 +1,29 @@
+import type { Project } from "../contracts";
 import {
+  type DiscussionCommand,
+  type DiscussionEntry,
   type DiscussionResult,
   discussionRequest,
   type Voice,
-} from "../../packages/contracts/discussions";
-import { Conflict } from "../../packages/core";
-import { hiddenIn } from "../../packages/core/clients";
-import { DiscussionError, discussionWords } from "../../packages/core/discussions";
-import { WorkError } from "../../packages/core/work";
-import type { openCatalog } from "../../packages/sqlite";
+} from "../contracts/discussions";
+import { hiddenIn } from "./clients";
+import { DiscussionError, discussionWords } from "./discussions";
+import { Conflict } from "./index";
+import { WorkError } from "./work";
 
-type Store = Pick<Awaited<ReturnType<typeof openCatalog>>, "get" | "discussions" | "discuss">;
+/** What keeps discussions: the catalog, or the browser demo's own storage. */
+export interface DiscussionStore {
+  get(projectId: string): Project | undefined;
+  discussions(projectId: string): DiscussionEntry[][];
+  discuss(command: DiscussionCommand, client: string, by: Voice): { project?: Project };
+}
 const owner: Voice = { kind: "Owner" };
 /**
  * Discussions for the app's own window (ADR 0052, PH-12). Whoever writes there is
  * the owner, whatever the request says. It is not a client method, so no agent
  * reaches it.
  */
-export function discussionDesk(store: Store) {
+export function discussionDesk(store: DiscussionStore) {
   return (input: unknown): DiscussionResult => {
     const parsed = discussionRequest.safeParse(input);
     if (!parsed.success) {

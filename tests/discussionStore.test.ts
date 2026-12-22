@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { discussionDesk } from "../apps/desktop/discussions";
 import type { Project } from "../packages/contracts";
 import { tools } from "../packages/contracts/clients";
 import {
@@ -12,6 +11,7 @@ import {
   type Voice,
 } from "../packages/contracts/discussions";
 import { dispatch } from "../packages/core/clients";
+import { discussionDesk } from "../packages/core/discussionDesk";
 import { DiscussionError, linkedTo, readDiscussion } from "../packages/core/discussions";
 import { WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";

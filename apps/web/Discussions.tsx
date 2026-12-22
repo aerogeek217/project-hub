@@ -1,0 +1,881 @@
+import { type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import {
+  type DiscussionInput,
+  type DiscussionKind,
+  type DiscussionRequest,
+  discussionKinds,
+  discussionLimits,
+} from "../../packages/contracts/discussions";
+import type { Item } from "../../packages/contracts/work";
+import { clip } from "../../packages/core";
+import {
+  type Discussion,
+  findDiscussions,
+  linkedTo,
+  type Message,
+  messageLink,
+  messageLinks,
+  type Resolution,
+  readDiscussion,
+  voiceName,
+} from "../../packages/core/discussions";
+import { itemKeys } from "../../packages/core/keys";
+import { workspace } from "../../packages/core/work";
+import { demo, discuss, load } from "./catalog";
+import { copyText } from "./copy";
+import { Config, Mark, Options } from "./Settings";
+import type { Navigation } from "./Shell";
+
+/* Discussions in a project (PH-12, ADR 0052). Agents' text is shown as it was written, never run. */
+
+const kindWords: Record<DiscussionKind, string> = {
+  update: "Update",
+  question: "Question",
+  decision: "Decision",
+};
+const refusals: Partial<Record<string, string>> = {
+  conflict:
+    "The project changed, or this was already saved with other text. It has been read again: check it before you send.",
+  storage: "Could not confirm this was saved. Send it again as it is: it is saved only once.",
+  invalid: "Check the text and try again.",
+};
+const audience = "Who can read it: you, and any agent with access to this project.";
+const when = (at: string) => new Date(at).toLocaleString();
+function stateWords(d: Discussion) {
+  if (d.state === "none") return "For information";
+  if (d.state === "resolved") return "Resolved";
+  return d.answered ? "Answered, not resolved" : "Open";
+}
+const outcomeName = (d: Discussion) => (d.kind === "decision" ? "Decision" : "Answer");
+function addressee(to: Discussion["to"]) {
+  if (!to) return "";
+  if (to.kind === "Owner") return " · to you";
+  return ` · to ${to.name}${to.kind === "Agent" ? " (agent)" : ""}`;
+}
+
+type Command = Extract<DiscussionRequest, { type: "write" }>["command"];
+type Write = (command: Omit<Command, "projectId">) => Promise<string | undefined>;
+/** A project's discussions: undefined while they are read, null when they can't be. */
+function useDiscussions(project: Project, update?: (p: Project) => void) {
+  const { id, revision } = project;
+  const [all, setAll] = useState<Discussion[] | null>();
+  /** Counts what was shown, so a slow read never puts back what a write has replaced. */
+  const shown = useRef(0);
+  const read = useCallback(async () => {
+    const before = shown.current;
+    let next: Discussion[] | null = null;
+    try {
+      const result = await discuss({ type: "read", projectId: id });
+      if (result.ok) next = result.discussions.map(readDiscussion);
+    } catch {
+      // Shown as unreadable, with a way to try again.
+    }
+    if (shown.current !== before) return;
+    shown.current++;
+    setAll(next);
+  }, [id]);
+  // A changed project is read again.
+  useEffect(() => void read(), [read, revision]);
+  /** Writes, and says why when it was refused. */
+  const write: Write = async (command) => {
+    const result = await discuss({ type: "write", command: { projectId: id, ...command } });
+    if (result.ok) {
+      shown.current++;
+      setAll(result.discussions.map(readDiscussion));
+      if (result.project) update?.(result.project);
+      return;
+    }
+    if (result.reason !== "invalid" && result.reason !== "storage") {
+      await read();
+      const latest =
+        result.reason === "conflict" && (await load().catch(() => [])).find((p) => p.id === id);
+      if (latest) update?.(latest);
+    }
+    return result.why ?? refusals[result.reason] ?? refusals.storage;
+  };
+  return { all, read, write };
+}
+
+/** A form for one write. Its request keeps one ID until it is saved, so sending it again adds nothing. */
+function WriteForm({
+  label,
+  button,
+  save,
+  cancel,
+  children,
+}: {
+  label: string;
+  button: string;
+  save: (data: FormData, requestId: string) => Promise<string | undefined>;
+  cancel?: () => void;
+  children: ReactNode;
+}) {
+  const [requestId, setRequestId] = useState<string>(() => crypto.randomUUID());
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  return (
+    <form
+      ref={form}
+      className="work-form discussion-form"
+      aria-label={label}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        const refused = await save(new FormData(e.currentTarget), requestId);
+        setBusy(false);
+        setError(refused ?? "");
+        // What was refused as a conflict has to be looked at again, so it is a new request.
+        if (!refused || refused === refusals.conflict) setRequestId(crypto.randomUUID());
+        if (!refused) form.current?.reset();
+      }}
+    >
+      {children}
+      {error && <p role="alert">{error}</p>}
+      <footer>
+        {cancel && (
+          <button type="button" onClick={cancel}>
+            Cancel
+          </button>
+        )}
+        <button type="submit" className="primary" disabled={busy}>
+          {button}
+        </button>
+      </footer>
+    </form>
+  );
+}
+const text = (data: FormData, name: string) => String(data.get(name) ?? "");
+
+function NewDiscussion({
+  write,
+  opened,
+  cancel,
+}: {
+  write: Write;
+  opened: (id: string) => void;
+  cancel: () => void;
+}) {
+  const [to, setTo] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <WriteForm
+      label="New discussion"
+      button="Start discussion"
+      cancel={cancel}
+      save={async (data, requestId) => {
+        const name = text(data, "name");
+        const action: DiscussionInput = {
+          type: "start",
+          kind: discussionKinds.find((k) => k === data.get("kind")) ?? "question",
+          subject: text(data, "subject"),
+          body: text(data, "body"),
+          to: to === "Human" || to === "Agent" ? { kind: to, name } : null,
+          audience: "project",
+        };
+        const refused = await write({ requestId, discussion: null, action });
+        if (!refused) opened(requestId);
+        return refused;
+      }}
+    >
+      <h2 ref={heading} tabIndex={-1}>
+        New discussion
+      </h2>
+      <div className="pair">
+        <label>
+          Type
+          <select name="kind" defaultValue="question">
+            <option value="question">Question</option>
+            <option value="decision">Decision to make</option>
+            <option value="update">Update, no answer needed</option>
+          </select>
+        </label>
+        <label>
+          Addressed to
+          <select value={to} onChange={(e) => setTo(e.target.value)}>
+            <option value="">Nobody in particular</option>
+            <option value="Human">A person</option>
+            <option value="Agent">An agent</option>
+          </select>
+        </label>
+      </div>
+      {to && (
+        <label>
+          {to === "Agent" ? "Agent's name" : "Person's name"}
+          <input name="name" required maxLength={80} />
+        </label>
+      )}
+      <label>
+        Subject
+        <input name="subject" required maxLength={discussionLimits.subject} />
+      </label>
+      <label>
+        Message
+        <textarea name="body" rows={6} required maxLength={discussionLimits.body} />
+      </label>
+      <p className="discussion-audience">{audience}</p>
+    </WriteForm>
+  );
+}
+
+type Open = (discussion: string, message?: string) => void;
+/** A message as written. A link to another message in this project opens it; nothing else is live. */
+function Body({ text, all, open }: { text: string; all: Discussion[]; open: Open }) {
+  const parts: ReactNode[] = [];
+  let from = 0;
+  for (const link of messageLinks(text)) {
+    const d = all.find((x) => x.id === link.discussion);
+    const m = d?.messages.find((x) => x.id === link.message);
+    if (!d || !m) continue;
+    parts.push(
+      text.slice(from, link.at),
+      <button key={link.at} type="button" className="text-link" onClick={() => open(d.id, m.id)}>
+        #{m.number} in {d.subject}
+      </button>,
+    );
+    from = link.at + link.text.length;
+  }
+  return (
+    <p className="discussion-text">
+      {parts}
+      {text.slice(from)}
+    </p>
+  );
+}
+
+function Outcome({
+  d,
+  outcome,
+  all,
+  open,
+  children,
+}: {
+  d: Discussion;
+  outcome: Resolution;
+  all: Discussion[];
+  open: Open;
+  children?: ReactNode;
+}) {
+  const adopted = d.messages.find((m) => m.id === outcome.answer);
+  const { ended } = outcome;
+  return (
+    <article className="discussion-outcome" data-ended={ended ? true : undefined}>
+      <small>
+        {outcomeName(d)} by {voiceName(outcome.by)} · {when(outcome.at)}
+        {adopted && ` · adopts #${adopted.number}`}
+      </small>
+      <Body text={outcome.text} all={all} open={open} />
+      <h4>Why</h4>
+      <Body text={outcome.rationale} all={all} open={open} />
+      {ended && (
+        <>
+          <small>
+            {ended.how === "reopened" ? "Reopened" : "Replaced"} by {voiceName(ended.by)} ·{" "}
+            {when(ended.at)}
+          </small>
+          {ended.reason && <Body text={ended.reason} all={all} open={open} />}
+        </>
+      )}
+      {children}
+    </article>
+  );
+}
+
+type Panel = "resolve" | "reopen" | "link" | "followUp";
+function Thread({
+  d,
+  all,
+  project,
+  target,
+  picked,
+  write,
+  open,
+  openItem,
+}: {
+  d: Discussion;
+  all: Discussion[];
+  project: Project;
+  /** A message to show first. */
+  target?: string;
+  /** Counts the choices made in the list. */
+  picked: number;
+  write: Write;
+  open: Open;
+  openItem: (id: string) => void;
+}) {
+  const prefs = useContext(Config);
+  const [panel, setPanel] = useState<Panel>();
+  /** The message a reply answers. Null is the opening one. */
+  const [to, setTo] = useState<Message | null>(null);
+  const [said, setSaid] = useState<{ text: string; alert?: boolean }>({ text: "" });
+  const root = useRef<HTMLElement>(null);
+  const base = useId();
+  const { items } = workspace(project);
+  const keys = itemKeys(project);
+  const asks = d.kind !== "update";
+  const standing = d.resolution;
+  const earlier = d.resolutions.filter((r) => r.ended).reverse();
+  const at = (message: string) => `${base}-${message}`;
+  const show = (message: string) => document.getElementById(at(message))?.focus();
+  // The message named, else the subject. Choosing the same one again returns to it.
+  useEffect(() => {
+    root.current?.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+  }, [target, picked]);
+  /** Sends one action from a form, and closes its panel once saved. */
+  const send = async (
+    action: DiscussionInput,
+    requestId: string = crypto.randomUUID(),
+    item?: Command["item"],
+  ) => {
+    const refused = await write({ requestId, discussion: d.id, action, ...(item ? { item } : {}) });
+    if (!refused) setPanel(undefined);
+    return refused;
+  };
+  const toggle = (next: Panel, label: string) => (
+    <button
+      type="button"
+      className="soft"
+      aria-expanded={panel === next}
+      onClick={() => setPanel(panel === next ? undefined : next)}
+    >
+      {label}
+    </button>
+  );
+  const others = [...items.values()].filter((i) => !d.items.some((x) => x.id === i.id));
+  const cancel = () => setPanel(undefined);
+  return (
+    <section className="discussion-thread" aria-labelledby={`${base}-subject`} ref={root}>
+      <small>
+        {kindWords[d.kind]} · {stateWords(d)}
+        {addressee(d.to)}
+      </small>
+      <h2
+        id={`${base}-subject`}
+        tabIndex={-1}
+        data-initial-focus={target && d.messages.some((m) => m.id === target) ? undefined : true}
+      >
+        {d.subject}
+      </h2>
+      {standing && <Outcome d={d} outcome={standing} all={all} open={open} />}
+      {earlier.length > 0 && (
+        <details>
+          <summary>Earlier outcomes ({earlier.length})</summary>
+          {earlier.map((r) => (
+            <Outcome key={r.id} d={d} outcome={r} all={all} open={open} />
+          ))}
+        </details>
+      )}
+      <div className="actions">
+        {asks &&
+          toggle(
+            "resolve",
+            standing
+              ? "Replace it"
+              : d.kind === "decision"
+                ? "Record the decision"
+                : "Resolve with an answer",
+          )}
+        {standing && toggle("reopen", "Reopen")}
+        {others.length > 0 && toggle("link", "Link an item")}
+        {toggle("followUp", "Create a follow-up")}
+      </div>
+      {panel === "resolve" && (
+        <WriteForm
+          key="resolve"
+          label={standing ? "Replace the outcome" : "Resolve"}
+          button={standing ? "Replace" : "Resolve"}
+          cancel={cancel}
+          save={(data, requestId) =>
+            send(
+              {
+                type: "resolve",
+                text: text(data, "text"),
+                rationale: text(data, "rationale"),
+                ...(data.get("answer") ? { answer: text(data, "answer") } : {}),
+                ...(standing ? { replaces: standing.id } : {}),
+                seen: d.revision,
+              },
+              requestId,
+            )
+          }
+        >
+          <label>
+            {outcomeName(d)}
+            <textarea name="text" rows={4} required maxLength={discussionLimits.outcome} />
+          </label>
+          <label>
+            Why
+            <textarea name="rationale" rows={3} required maxLength={discussionLimits.outcome} />
+          </label>
+          {d.messages.length > 1 && (
+            <label>
+              Based on a reply (optional)
+              <select
+                name="answer"
+                defaultValue={d.messages.filter((m) => m.answer).at(-1)?.id ?? ""}
+              >
+                <option value="">None</option>
+                {d.messages.slice(1).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    #{m.number} · {voiceName(m.by)} · {clip(m.body.replace(/\s+/g, " "), 60)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p className="discussion-audience">
+            {standing && "The outcome it replaces stays on record. "}
+            This records an outcome. It approves no request and moves no work.
+          </p>
+        </WriteForm>
+      )}
+      {panel === "reopen" && standing && (
+        <WriteForm
+          key="reopen"
+          label="Reopen"
+          button="Reopen"
+          cancel={cancel}
+          save={(data, requestId) =>
+            send(
+              { type: "reopen", resolution: standing.id, reason: text(data, "reason") },
+              requestId,
+            )
+          }
+        >
+          <label>
+            Reason
+            <textarea name="reason" rows={3} required maxLength={discussionLimits.outcome} />
+          </label>
+          <p className="discussion-audience">
+            The outcome above stays on record, with this reason.
+          </p>
+        </WriteForm>
+      )}
+      {panel === "link" && (
+        <WriteForm
+          key="link"
+          label="Link an item"
+          button="Link"
+          cancel={cancel}
+          save={(data, requestId) => send({ type: "link", item: text(data, "item") }, requestId)}
+        >
+          <label>
+            Item
+            <select name="item" required defaultValue="">
+              <option value="" disabled>
+                Choose an item
+              </option>
+              {others.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {keys.get(i.id)} · {i.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="discussion-audience">Linking changes nothing about the item.</p>
+        </WriteForm>
+      )}
+      {panel === "followUp" && (
+        <WriteForm
+          key="followUp"
+          label="Create a follow-up"
+          button="Create item"
+          cancel={cancel}
+          save={(data, requestId) => {
+            const kind = prefs.kinds.find((k) => k.id === data.get("kind"));
+            return send({ type: "followUp" }, requestId, {
+              expectedRevision: project.revision,
+              fields: {
+                title: text(data, "title"),
+                description: text(data, "description"),
+                kind: (kind?.semantic ?? "Issue") as Item["kind"],
+                kindId: kind && kind.id !== kind.semantic ? kind.id : undefined,
+                lane: text(data, "lane"),
+              },
+            });
+          }}
+        >
+          <label>
+            Item title
+            <input name="title" required maxLength={160} defaultValue={d.subject} />
+          </label>
+          <div className="pair">
+            <label>
+              Item kind
+              <select name="kind" defaultValue="Issue">
+                <Options rows={prefs.kinds.filter((k) => k.semantic !== "Subtask")} />
+              </select>
+            </label>
+            <label>
+              Roadmap lane
+              <select name="lane" defaultValue="Next">
+                <Options rows={prefs.lanes} />
+              </select>
+            </label>
+          </div>
+          <label>
+            Description
+            <textarea
+              name="description"
+              rows={5}
+              maxLength={8000}
+              defaultValue={
+                standing ? clip(`${standing.text}\n\nWhy: ${standing.rationale}`, 8000) : ""
+              }
+            />
+          </label>
+          <p className="discussion-audience">
+            Creates one item, linked to this discussion. Nobody is assigned and nothing starts.
+          </p>
+        </WriteForm>
+      )}
+      {d.items.length > 0 && (
+        <section aria-label="Linked work">
+          <h3>Linked work</h3>
+          <ul className="discussion-items">
+            {d.items.map((link) => {
+              const item = items.get(link.id);
+              return (
+                <li key={link.id}>
+                  <button
+                    type="button"
+                    className="text-link"
+                    data-nav={`discussion-item:${link.id}`}
+                    onClick={() => openItem(link.id)}
+                  >
+                    {keys.get(link.id)} · {item?.title}
+                  </button>
+                  <small>
+                    {item && <Mark rows={prefs.stages} id={item.stageId ?? item.stage} />} ·{" "}
+                    {link.created ? "follow-up created" : "linked"} by {voiceName(link.by)}
+                  </small>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      <h3>{d.messages.length === 1 ? "1 message" : `${d.messages.length} messages`}</h3>
+      <span role={said.alert ? "alert" : "status"} className="discussion-said">
+        {said.text}
+      </span>
+      <ol className="discussion-messages">
+        {d.messages.map((m) => {
+          const answered = d.messages.find((x) => x.id === m.to);
+          const seen = m.acknowledged;
+          // The owner writes here, so these are the owner's own to skip.
+          const mine = [m.by, ...seen].some((v) => v.kind === "Owner");
+          return (
+            <li key={m.id}>
+              <article
+                id={at(m.id)}
+                tabIndex={-1}
+                aria-label={`Message ${m.number}`}
+                data-initial-focus={m.id === target ? true : undefined}
+                data-target={m.id === target ? true : undefined}
+              >
+                <small>
+                  <b>#{m.number}</b> · {voiceName(m.by)} · <time dateTime={m.at}>{when(m.at)}</time>
+                  {answered && (
+                    <>
+                      {" · "}
+                      <button type="button" className="text-link" onClick={() => show(answered.id)}>
+                        replying to #{answered.number}, {voiceName(answered.by)}
+                      </button>
+                    </>
+                  )}
+                </small>
+                {m.answer && <span className="discussion-answer">Answer</span>}
+                <Body text={m.body} all={all} open={open} />
+                {seen.length > 0 && <small>Seen by {seen.map(voiceName).join(", ")}</small>}
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      setTo(m.number === 1 ? null : m);
+                      document.getElementById(`${base}-reply`)?.focus();
+                    }}
+                  >
+                    Reply
+                  </button>
+                  {!mine && (
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={async () => {
+                        const refused = await send({ type: "acknowledge", message: m.id });
+                        setSaid(
+                          refused
+                            ? { text: refused, alert: true }
+                            : { text: `Marked #${m.number} as seen` },
+                        );
+                      }}
+                    >
+                      Mark as seen
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      const link = messageLink(d.id, m.id);
+                      setSaid({
+                        text: copyText(link)
+                          ? `Copied the link to #${m.number}`
+                          : `Couldn't copy. The link is ${link}`,
+                      });
+                    }}
+                  >
+                    Copy link
+                  </button>
+                </div>
+              </article>
+            </li>
+          );
+        })}
+      </ol>
+      <WriteForm
+        label="Reply"
+        button="Post reply"
+        save={async (data, requestId) => {
+          const refused = await write({
+            requestId,
+            discussion: d.id,
+            action: {
+              type: "reply",
+              body: text(data, "body"),
+              to: to?.id ?? null,
+              ...(data.get("answer") ? { answer: true } : {}),
+            },
+          });
+          if (!refused) setTo(null);
+          return refused;
+        }}
+      >
+        <label>
+          {to ? `Reply to #${to.number}, ${voiceName(to.by)}` : "Reply"}
+          <textarea
+            id={`${base}-reply`}
+            name="body"
+            rows={4}
+            required
+            maxLength={discussionLimits.body}
+          />
+        </label>
+        {to && (
+          <button type="button" className="text-link" onClick={() => setTo(null)}>
+            Reply to the whole discussion instead
+          </button>
+        )}
+        {asks && (
+          <label className="discussion-check">
+            <input type="checkbox" name="answer" />
+            This answers it
+          </label>
+        )}
+        <p className="discussion-audience">{audience}</p>
+      </WriteForm>
+    </section>
+  );
+}
+
+export function DiscussionsPage({
+  project,
+  discussion,
+  message,
+  nav,
+  update,
+}: {
+  project: Project;
+  /** The one that is open. */
+  discussion?: string;
+  message?: string;
+  nav: Navigation;
+  update: (p: Project) => void;
+}) {
+  const { all, read, write } = useDiscussions(project, update);
+  const [query, setQuery] = useState("");
+  const [show, setShow] = useState<"" | "open" | "resolved">("");
+  const [kind, setKind] = useState<"" | DiscussionKind>("");
+  const [creating, setCreating] = useState(false);
+  const [picked, setPicked] = useState(0);
+  const page = { kind: "project", id: project.id, view: "discussions" } as const;
+  // The first one is a step from the list, which Back returns to. The next replaces it.
+  const pick: Open = (id, message) => {
+    setCreating(false);
+    setPicked((n) => n + 1);
+    const next = { ...page, discussion: id, ...(message ? { message } : {}) };
+    if (discussion) nav.replace(next);
+    else nav.go(next);
+  };
+  if (all === undefined)
+    return (
+      <section className="work">
+        <p role="status">Reading discussions…</p>
+      </section>
+    );
+  if (all === null)
+    return (
+      <section className="work">
+        <p role="alert">
+          Could not read this project's discussions.{" "}
+          <button type="button" className="text-link" onClick={() => void read()}>
+            Try again
+          </button>
+        </p>
+      </section>
+    );
+  const found = findDiscussions(all, {
+    text: query,
+    ...(show ? { show } : {}),
+    ...(kind ? { kind } : {}),
+  });
+  const current = all.find((d) => d.id === discussion);
+  return (
+    <section className="work discussions">
+      <div className="row">
+        <div className="discussion-filters">
+          <label>
+            Search discussions
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Words, a name or a message link"
+            />
+          </label>
+          <label>
+            Show
+            <select value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
+              <option value="">All</option>
+              <option value="open">Open</option>
+              <option value="resolved">Resolved</option>
+            </select>
+          </label>
+          <label>
+            Type
+            <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+              <option value="">All types</option>
+              {discussionKinds.map((k) => (
+                <option key={k} value={k}>
+                  {kindWords[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button type="button" className="primary" onClick={() => setCreating(true)}>
+          New discussion
+        </button>
+      </div>
+      <div className="discussion-layout" data-open={creating || discussion ? true : undefined}>
+        <div>
+          {found.length > 0 ? (
+            <ul className="doc-list" aria-label="Discussions">
+              {found.map(({ discussion: d, message }) => {
+                const hit = d.messages.find((m) => m.id === message);
+                return (
+                  <li key={d.id}>
+                    <button
+                      type="button"
+                      className="doc-row"
+                      data-nav={`discussion:${d.id}`}
+                      aria-current={!creating && d.id === discussion ? "true" : undefined}
+                      onClick={() => pick(d.id, message ?? undefined)}
+                    >
+                      <b>{d.subject}</b>
+                      <small>
+                        {kindWords[d.kind]} · {stateWords(d)} · {d.messages.length}{" "}
+                        {d.messages.length === 1 ? "message" : "messages"} · {when(d.last)}
+                      </small>
+                      {hit && (
+                        <small>
+                          #{hit.number} {voiceName(hit.by)}:{" "}
+                          {clip(hit.body.replace(/\s+/g, " "), 120)}
+                        </small>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="blank">
+              {all.length
+                ? "No discussions match."
+                : "No discussions yet. Ask a question, record a decision or post an update. It needs no item."}
+            </p>
+          )}
+        </div>
+        {creating ? (
+          <NewDiscussion
+            write={write}
+            opened={(id) => pick(id)}
+            cancel={() => setCreating(false)}
+          />
+        ) : current ? (
+          <Thread
+            key={current.id}
+            d={current}
+            all={all}
+            project={project}
+            target={message}
+            picked={picked}
+            write={write}
+            // A link inside a message is a step forward, so Back returns to it.
+            open={(id, message) => nav.go({ ...page, discussion: id, message })}
+            openItem={(item) => nav.go({ kind: "project", id: project.id, view: "work", item })}
+          />
+        ) : (
+          discussion && <p className="blank">This discussion is not in the project.</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** On an item: the discussions that link it or that it was created from. The item itself holds no link. */
+export function ItemDiscussions({
+  project,
+  item,
+  open,
+}: {
+  project: Project;
+  item: string;
+  open: (discussion: string) => void;
+}) {
+  const { all } = useDiscussions(project);
+  if (!demo && !window.portfolio?.discuss) return null;
+  if (all === null) return <p className="quiet">Could not check for discussions of this item.</p>;
+  const about = linkedTo(all ?? [], item);
+  if (!about.length) return null;
+  return (
+    <section aria-label="Discussions of this item">
+      <h3>Discussions</h3>
+      <ul className="discussion-items">
+        {about.map((d) => (
+          <li key={d.id}>
+            <button
+              type="button"
+              className="text-link"
+              data-nav={`item-discussion:${d.id}`}
+              onClick={() => open(d.id)}
+            >
+              {d.subject}
+            </button>
+            <small>
+              {d.items.some((i) => i.id === item && i.created)
+                ? "This item was created from it"
+                : "Linked"}{" "}
+              · {stateWords(d)}
+            </small>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

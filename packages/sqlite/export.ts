@@ -1,10 +1,10 @@
 import { lstatSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Project } from "../contracts";
-import type { DiscussionEntry, Voice } from "../contracts/discussions";
+import type { DiscussionEntry } from "../contracts/discussions";
 import type { Outcome } from "../contracts/requests";
 import { author, list } from "../core";
-import { readDiscussion } from "../core/discussions";
+import { readDiscussion, voiceName } from "../core/discussions";
 import { itemKeys } from "../core/keys";
 import { launches } from "../core/launches";
 import { type Request, requests } from "../core/requests";
@@ -69,20 +69,18 @@ function requestLines(p: Project) {
 /** One discussion in plain words, every line indented as literal Markdown (PH-12). */
 function discussionLines(entries: DiscussionEntry[], key: (id: string) => string) {
   const d = readDiscussion(entries);
-  const who = (by: Voice) =>
-    author(by.kind === "Owner" ? { actor: "Owner" } : { actor: "Agent", agent: by.name });
   const state = d.state === "none" ? "" : ` · ${d.state}`;
   const lines = [`${d.kind} · ${d.subject}${state}`];
   for (const m of d.messages) {
     const to = m.to === null ? "" : ` · to #${d.messages.find((x) => x.id === m.to)?.number}`;
     lines.push(
-      `  #${m.number} · ${who(m.by)} · ${m.at}${to}${m.answer ? " · answer" : ""}`,
+      `  #${m.number} · ${voiceName(m.by)} · ${m.at}${to}${m.answer ? " · answer" : ""}`,
       m.body,
     );
   }
   for (const r of d.resolutions) {
-    const ended = r.ended ? ` · ${r.ended.how} by ${who(r.ended.by)}` : "";
-    lines.push(`  outcome · ${who(r.by)} · ${r.at}${ended}`, r.text, `why · ${r.rationale}`);
+    const ended = r.ended ? ` · ${r.ended.how} by ${voiceName(r.ended.by)}` : "";
+    lines.push(`  outcome · ${voiceName(r.by)} · ${r.at}${ended}`, r.text, `why · ${r.rationale}`);
     if (r.ended?.reason) lines.push(`${r.ended.how} · ${r.ended.reason}`);
   }
   for (const i of d.items) lines.push(`  ${i.created ? "follow-up" : "linked"} · ${key(i.id)}`);

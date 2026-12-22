@@ -7,7 +7,7 @@ import {
   discussionLimits,
   type Voice,
 } from "../contracts/discussions";
-import { Conflict } from "./index";
+import { author, Conflict } from "./index";
 import { applyWork, workspace } from "./work";
 
 /** The rules of a project's discussions (PH-12, ADR 0052). */
@@ -84,6 +84,29 @@ function same(a: Voice, b: Voice) {
 /** Names and search text compare without regard to case or Unicode form. */
 const fold = (text: string) => text.normalize("NFC").toLowerCase();
 
+/** Who wrote something, as project history names them. */
+export function voiceName(v: Voice) {
+  return v.kind === "Owner"
+    ? author({ actor: "Owner" })
+    : author({ ...v, actor: v.kind, agent: v.name });
+}
+/**
+ * A message as text to paste. It names IDs that never change, so it finds the
+ * message after a restart, in the search field or in another message. It opens
+ * nothing outside Hub.
+ */
+export const messageLink = (discussion: string, message: string) =>
+  `hub:discussion/${discussion}/${message}`;
+const uuid = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+/** The message links in a text, in order. */
+export function messageLinks(text: string) {
+  return [...text.matchAll(new RegExp(`hub:discussion/(${uuid})/(${uuid})`, "gi"))].map((m) => ({
+    text: m[0],
+    at: m.index,
+    discussion: String(m[1]).toLowerCase(),
+    message: String(m[2]).toLowerCase(),
+  }));
+}
 /** A discussion as its entries leave it, in the order they were written. */
 export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion {
   const [first, ...rest] = entries;
@@ -256,11 +279,20 @@ export function linkedTo(discussions: readonly Discussion[], item: string) {
 /**
  * Discussions that match, the last written to first. Every word of `text` has to
  * occur somewhere in one. `message` is the first message that holds them all.
+ * A message link finds its message, whatever the filters say.
  */
 export function findDiscussions(
   discussions: readonly Discussion[],
   filter: { text?: string; show?: "open" | "resolved"; kind?: DiscussionKind },
 ) {
+  const [link] = messageLinks(filter.text ?? "");
+  if (link)
+    return discussions
+      .filter((d) => d.id === link.discussion && d.messages.some((m) => m.id === link.message))
+      .map((discussion): { discussion: Discussion; message: string | null } => ({
+        discussion,
+        message: link.message,
+      }));
   const words = fold(filter.text ?? "")
     .split(/\s+/)
     .filter(Boolean);
