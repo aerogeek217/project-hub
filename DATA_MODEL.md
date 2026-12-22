@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v23
+## Implemented schema v24
+
+Schema 24 changes no tables. It adds two work events. `retest` holds the item with one retest changed and a `retest` record: the prerequisite and its candidate before and after, either of which may be null. `writes` holds the item with its resources set or removed. Neither changes any other field. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–23 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0050](docs/adr/0050-single-field-work-actions.md).
+
+## Schema v23
 
 Schema 23 changes no tables. It stores typed requests (B60): a Decide, a Verify or a Review. A request lives in the project's history on the item it is about. An item event's `raise` opens one, and a later event's `resolve` settles it with an outcome: answered, dismissed, passed, failed, approved, changes, or ended with a reason. Two item events are new: `ask`, which raises a Decide or an extra Review, and `answer`, which settles a Decide or approves a Review. Neither moves the stage. A third, `keep`, is reserved for B61, and nothing writes it yet. An item may carry `check` (the Verify or Reviews open while it is in Review), `heldFor` (the Decide whose question holds it), `found` (the Verify that filed it as a bug) and `ownerCheck` (the owner checks it themselves). An entry may carry `concerns` from its review and `unchecked` when an agent closed the owner's work. Everything else about a request is read from history; nothing else is stored.
 

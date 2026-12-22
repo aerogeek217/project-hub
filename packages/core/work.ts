@@ -37,6 +37,8 @@ export class WorkError extends Error {
       | "held"
       | "reserved"
       | "unscoped"
+      | "mismatch"
+      | "started"
       | "claimed"
       | "expired"
       | "invalid"
@@ -139,6 +141,30 @@ export function overlap(a: string, b: string) {
   const x = folded(a).split("/");
   const y = folded(b).split("/");
   return x.slice(0, y.length).every((segment, i) => segment === y[i]);
+}
+/** Whether `next` still covers everything in `held`: each entry itself or a parent of it. */
+function covers(next: string[], held: string[]) {
+  return held.every((h) => {
+    const y = folded(h).split("/");
+    return next.some((n) => {
+      const x = folded(n).split("/");
+      return x.length <= y.length && x.every((segment, i) => segment === y[i]);
+    });
+  });
+}
+/**
+ * A live claim keeps what it protects. While work is claimed and under way,
+ * only its holder changes what it holds, and only to add to it: narrowing,
+ * replacing, clearing or releasing the reservation waits for a release, so
+ * nothing starts on a file the holder may still be editing (B75).
+ */
+function keepLiveScope(current: Item, item: Item, live: Item["lease"], client: string) {
+  // Finishing or shelving the work ends its reservation, which is the holder's to do.
+  if (!live || (item.stage !== "Doing" && item.stage !== "Review")) return;
+  const before = reserved(current);
+  const after = reserved(item);
+  if (before.map(folded).sort().join("\n") === after.map(folded).sort().join("\n")) return;
+  if (live.client !== client || !covers(after, before)) throw new WorkError("claimed");
 }
 /**
  * What an item holds: its declared resources from the moment it starts, through
@@ -702,9 +728,43 @@ function update(
       // The earlier work is reconciled. The item keeps its stage and holds nothing
       // until it is claimed or started again.
       if (!reserved(current).length) throw new WorkError("invalid");
+      keepLiveScope(current, { ...item, unreserved: true }, active, client);
       return [{ type: a.type, item: { ...item, unreserved: true }, note: a.note }];
     case "attach":
       return [{ type: a.type, item, attachment: a.attachment }];
+    case "retest": {
+      // Only a check nobody has ever started: one under way, finished, or shelved
+      // again after either, keeps the candidate its evidence is about, and a
+      // fresh check is a new item (B75).
+      if (
+        p.history.some(
+          ({ work }) =>
+            work && "item" in work && work.item.id === a.id && work.item.stage !== "To do",
+        )
+      )
+        throw new WorkError("started");
+      if (a.was === a.candidate || !current.dependencies.includes(a.dependency))
+        throw new WorkError("invalid");
+      const from = current.retests.find((r) => r.dependency === a.dependency)?.candidate ?? null;
+      // The caller read another candidate than the item has now.
+      if (from !== a.was) throw new WorkError("mismatch");
+      const { candidate: to, dependency } = a;
+      item.retests = current.retests.flatMap((r) =>
+        r.dependency !== dependency ? [r] : to ? [{ dependency, candidate: to }] : [],
+      );
+      if (from === null && to) item.retests = [...item.retests, { dependency, candidate: to }];
+      validate(item, items, required, share(), current);
+      return [{ type: a.type, item, note: a.note, retest: { dependency, from, to } }];
+    }
+    case "writes":
+      // Checked below as a change of resources is: an overlap with other started
+      // work is refused, and started work keeps a list where the project asks
+      // for one (B75).
+      if (a.resources) item.resources = a.resources;
+      else delete item.resources;
+      keepLiveScope(current, item, active, client);
+      validate(item, items, required, share(), current);
+      return [{ type: a.type, item, note: a.note }];
     case "return":
       // Corrections are wanted. The item goes back to Doing with nobody holding
       // it, also when the reviewer's lease was live: the next claim is how the
@@ -866,6 +926,7 @@ function update(
       // A release by hand lasts until the work is closed, shelved or started again.
       if (item.stage === "Done" || item.stage === "To do" || current.stage === "To do")
         delete item.unreserved;
+      keepLiveScope(current, item, active, client);
       // Moved into Review by hand: nothing says what is delivered now, and what
       // an earlier review delivered may have changed since (B74).
       if (item.stage === "Review" && current.stage !== "Review") delete item.candidate;

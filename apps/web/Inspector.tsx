@@ -298,17 +298,16 @@ export function Inspector({
       {item.resources && (
         <p>
           Writes · {item.resources.length ? item.resources.join(", ") : "nothing"}
-          {reserved(item).length > 0 && (
-            <>
-              {" · reserved "}
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => send({ type: "unreserve", id })}
-              >
-                Release reservation
-              </button>
-            </>
+          {reserved(item).length > 0 && " · reserved "}
+          {/* A live claim keeps what it protects: release the claim first (B75). */}
+          {reserved(item).length > 0 && !live && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => send({ type: "unreserve", id })}
+            >
+              Release reservation
+            </button>
           )}
         </p>
       )}

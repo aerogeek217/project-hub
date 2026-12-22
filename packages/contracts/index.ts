@@ -147,6 +147,8 @@ export const workResult = z.discriminatedUnion("ok", [
       "held",
       "reserved",
       "unscoped",
+      "mismatch",
+      "started",
       "conflict",
       "cycle",
       // Not yours to answer or close; too many open requests (B60).

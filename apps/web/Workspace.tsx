@@ -19,7 +19,8 @@ import { AgentWorkSwitch } from "./Shell";
 import { WorkForm } from "./WorkForm";
 
 export const messages = {
-  claimed: "This item has an active claim. Release it before changing worker.",
+  claimed:
+    "This item has an active claim. Release it before changing its worker or narrowing what it writes.",
   cycle: "That link creates a cycle. Choose a different parent or dependency.",
   blocked:
     "Resolve dependencies before starting work: each prerequisite must be Done, or in Review for a retest.",
@@ -27,6 +28,8 @@ export const messages = {
   reserved:
     "Another item in Doing or Review writes the same files. Finish that item or release its reservation first.",
   unscoped: "This project needs to know what the work writes. Edit the item and fill in Writes.",
+  mismatch: "The retest names another candidate now. Reload current work before changing it.",
+  started: "This check has started. Record a new retest for another candidate.",
   expired: "The claim has expired. Claim again before reporting.",
   conflict: "The project changed. Reload current work and check the worker before retrying.",
   invalid: "Check the fields, dates, parent and links. Subtasks need a parent.",

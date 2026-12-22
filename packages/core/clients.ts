@@ -371,6 +371,19 @@ export function historySince(p: Project, since: number, limit = 50) {
             }
           : {}),
         ...(note ? brief(note) : {}),
+        // A retest moved to another candidate: which prerequisite, from what, to what (B75).
+        ...(work && "retest" in work && work.retest
+          ? {
+              retest: {
+                ...work.retest,
+                dependency: formatKey(
+                  p.key,
+                  numbers.get(work.retest.dependency),
+                  work.retest.dependency,
+                ),
+              },
+            }
+          : {}),
       };
     }),
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,

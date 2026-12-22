@@ -20,6 +20,8 @@ export function summary(e: Entry) {
   if (w.type === "order") return `Next up reordered · ${w.ids.length}`;
   if (w.type === "scope")
     return w.required ? "Work must declare what it writes" : "Work may start without a scope";
+  if (w.type === "retest" && w.retest)
+    return `retest · ${w.item.title} · ${w.retest.from ?? "none"} → ${w.retest.to ?? "none"}`;
   return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}`;
 }
 function Source({ entry }: { entry?: Entry }) {

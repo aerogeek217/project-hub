@@ -291,7 +291,14 @@ test("a project can require a declared scope before work starts (B72)", () => {
   const started = { ...fields, stage: "Doing" as const, worker };
   act({ type: "edit", id: unknown, fields: { ...started, title: "Renamed" } }, "g/two");
   expect(item(unknown)).toMatchObject({ title: "Renamed", resources: ["docs/plan.md"] });
-  // Work under way cannot drop back to an unknown scope.
+  // Work under way cannot drop back to an unknown scope: not under its live
+  // claim, which keeps what it protects (B75), and not after a release either.
+  expect(
+    refusal(() =>
+      act({ type: "edit", id: unknown, fields: { ...started, resources: null } }, "g/two"),
+    )?.reason,
+  ).toBe("claimed");
+  act({ type: "release", id: unknown }, "g/two");
   expect(
     refusal(() =>
       act({ type: "edit", id: unknown, fields: { ...started, resources: null } }, "g/two"),

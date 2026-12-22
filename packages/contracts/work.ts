@@ -183,6 +183,27 @@ const action = z.discriminatedUnion("type", [
   /** `note` is a checkpoint recorded with the release. The stage does not move (B73). */
   z.strictObject({ type: z.literal("release"), id, note: text.optional() }),
   /**
+   * Move one retest of an item that has not started to another candidate. `was`
+   * is the candidate the caller read, `null` for an ordinary prerequisite, and
+   * the write is refused if it is no longer current. A `null` candidate makes
+   * the prerequisite ordinary again. No other field changes (B75).
+   */
+  z.strictObject({
+    type: z.literal("retest"),
+    id,
+    dependency: id,
+    was: candidate.nullable(),
+    candidate: candidate.nullable(),
+    note: text.optional(),
+  }),
+  /** Set what an item writes, or `null` for unknown. No other field changes (B75). */
+  z.strictObject({
+    type: z.literal("writes"),
+    id,
+    resources: resources.nullable(),
+    note: text.optional(),
+  }),
+  /**
    * Send work in Review back to Doing for corrections, with the reason (B73).
    * With `request` it is the verdict on that check: a failed Verify, which can
    * file `bug` under the work, or a Review's changes (B60).
@@ -297,6 +318,8 @@ export const workEvent = z.discriminatedUnion("type", [
         "answer",
         "ownerCheck",
         "keep",
+        "retest",
+        "writes",
       ]),
       item,
       note: text.optional(),
@@ -311,6 +334,10 @@ export const workEvent = z.discriminatedUnion("type", [
       unchecked: z.literal(true).optional(),
       /** An image the owner kept from a request. Reserved for B61: nothing writes it in B60. */
       kept: kept.optional(),
+      /** For `retest`: the prerequisite, and its candidate before and after (B75). */
+      retest: z
+        .strictObject({ dependency: id, from: candidate.nullable(), to: candidate.nullable() })
+        .optional(),
     })
     .refine((e) => (e.type === "keep") === (e.kept !== undefined)),
 ]);
