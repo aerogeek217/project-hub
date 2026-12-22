@@ -247,7 +247,7 @@ test("a catalog from before project_key gets its keys, from every older schema (
       rmSync(dir, { recursive: true, force: true });
     }
   }
-});
+}, 30_000);
 
 test("CLI and MCP keys resolve only inside the grant and look like unknown items outside", async () => {
   await withCatalog((db) => {

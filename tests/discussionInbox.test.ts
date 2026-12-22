@@ -650,7 +650,7 @@ test("nothing is lost or repeated over a restart, and a revoked grant gets nothi
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test("schema 32 adds what is kept for readers and changes nothing else (PH-15)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-readers-"));

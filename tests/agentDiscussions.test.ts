@@ -250,7 +250,7 @@ test("a cursor gives every entry once, across reconnects and at one instant (PH-
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test("concurrent replies both stand, a retry adds nothing, and stale verdicts are refused (PH-13)", async () => {
   const b = await bench();

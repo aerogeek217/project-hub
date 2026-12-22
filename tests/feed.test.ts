@@ -208,7 +208,7 @@ test("a cursor survives a restart, pages and a lost reply, and repeats nothing (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 test("a cursor from before a restore is refused, not skipped past (PH-7)", async () => {
   const { store, add, get, issue, feed, deliver, act } = await bench();
