@@ -339,7 +339,7 @@ If the catalog itself is damaged, restore a backup as described above. Copy the 
 
 ## Desktop builds and releases
 
-The **Verify** workflow runs on every PR, main push and manual dispatch on Linux, Windows and macOS. It runs `pnpm check`, checks the standalone catalog and, on Windows and macOS, starts the unpackaged desktop app in smoke mode. It builds no installers.
+The **Verify** workflow runs on every PR, main push and manual dispatch on Linux, Windows and macOS. A PR or push that changes only `docs/` or the `.md` files at the top level skips it, since no check reads them. It runs `pnpm check`, checks the standalone catalog and, on Windows and macOS, starts the unpackaged desktop app in smoke mode. It builds no installers.
 
 The **Release** workflow builds the installers on demand ([ADR 0042](docs/adr/0042-on-demand-release-builds.md)). Run it from a commit whose Verify run is green:
 
