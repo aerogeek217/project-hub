@@ -1128,8 +1128,9 @@ test("the cleanup keeps a bug's pictures while it waits, is parked or is planned
   const waits = report();
   state.now += 60 * day;
   expect(goes(waits)).toBeNull();
-  // The owner can move it to Done while it waits. Nobody has said what becomes of it even so.
-  edit(waits, "Done");
+  // Before Hub had rules for triage, one moved to Done went on waiting: nobody had said what
+  // becomes of it.
+  answer(waits, { stage: "Done" });
   expect(workspace(state.p).items.get(waits)).toMatchObject({ stage: "Done", suggestion: "open" });
   expect(goes(waits)).toBeNull();
   answer(waits, { suggestion: "parked" });
@@ -1137,11 +1138,19 @@ test("the cleanup keeps a bug's pictures while it waits, is parked or is planned
   answer(waits, { suggestion: "open" });
   // Accepted as it is, it is over from then on.
   const done = report();
-  edit(done, "Done");
+  answer(done, { stage: "Done" });
   state.now += 60 * day;
   write({ type: "accept", id: done });
   expect(workspace(state.p).items.get(done)?.stage).toBe("Done");
   expect(goes(done)).toBe(7);
+  // Now the owner's move to Done accepts it in the same write.
+  const moved = report();
+  edit(moved, "Done");
+  expect(workspace(state.p).items.get(moved)).toMatchObject({
+    stage: "Done",
+    suggestion: "accepted",
+  });
+  expect(goes(moved)).toBe(7);
 
   // Dropped, brought back, and planned.
   const bug = report();
