@@ -1,0 +1,28 @@
+/* The form where the owner reports a bug or adds an idea (B64). Its frame is that of the dialog about levels. */
+.report-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.report-buttons .soft{margin:4px 0 0;padding:4px 10px;font-size:12.5px}
+/* The form is no box of its own, so what is between the title and the buttons scrolls. */
+.report-dialog>form{display:contents}
+.report-dialog .levels-body textarea{overflow-wrap:anywhere}
+.report-dialog .levels-body [aria-invalid]{border-color:#a8442f}
+.report-dialog .hint{font-size:12.5px;line-height:1.5;color:#53635e}
+.report-dialog .levels-body>div>.hint{margin-top:4px}
+.report-dialog input[hidden]{display:none}
+/* A box to tick beside its words, and what that means under them. */
+.report-dialog .report-first{display:flex;align-items:center;gap:9px;justify-self:start;font-size:13.5px;color:#22332f;cursor:pointer}
+.report-first input{width:auto;margin:0;padding:0;border:0;accent-color:#155747}
+.report-dialog .report-goes{margin-top:-6px;color:#53635e}
+.report-pictures{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;margin:0;padding:12px;border:1px dashed #b9c6c0;border-radius:10px;background:#f6f8f6}
+.report-pictures[data-over]{border:1px solid #155747;background:#e7f1ea}
+.report-pictures legend{padding:0 4px;font-size:13px;font-weight:550;color:#324942}
+.report-pictures ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px;margin:0;padding:0;list-style:none}
+.report-pictures li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:baseline;min-width:0;font-size:12.5px;color:#40534e}
+/* One height whatever arrives, so what is below never moves once a picture is read. */
+.report-small{grid-column:1/-1;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;height:96px;overflow:hidden;border:1px solid #cbd6d1;border-radius:8px;background:#e3e9e6}
+.report-small img{display:block;max-width:100%;max-height:100%;object-fit:contain}
+.report-pictures .text-link{padding:2px 0;font-size:12.5px}
+.report-add{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.report-add .soft{display:inline-flex;align-items:center;gap:6px}
+.report-add [aria-disabled=true],.report-dialog .primary[aria-disabled=true]{opacity:.6;cursor:default}
+.report-failed{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.report-failed p{flex:1 1 100%}

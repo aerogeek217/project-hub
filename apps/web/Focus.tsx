@@ -235,7 +235,7 @@ export function NextUp({
   );
 }
 
-/** Uncommitted ideas in the Later lane, as chips (ADR 0027). */
+/** What is parked, and uncommitted work in the Later lane, as chips (ADR 0027, B64). */
 export function Ideas({ data }: { data: FocusData }) {
   return (
     <section aria-labelledby="project-ideas">
@@ -247,7 +247,7 @@ export function Ideas({ data }: { data: FocusData }) {
           ))}
         </ul>
       ) : (
-        <p className="quiet">Items in the Later lane appear here.</p>
+        <p className="quiet">Ideas you add or park appear here, with the work in Later.</p>
       )}
     </section>
   );
@@ -396,13 +396,19 @@ export function QuickAdd({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  /** What nobody said was saved, and the ID it went by. Added again as it is, it keeps that and is made once. */
+  const unsure = useRef<{ said: string; id: string }>(undefined);
   const scope = area?.epic ? area.title : "project";
   async function add() {
     const text = title.trim();
     if (!text) return;
+    const action = quickAdd(text, as, area);
+    const said = JSON.stringify(action);
+    const id = unsure.current?.said === said ? unsure.current.id : crypto.randomUUID();
     setBusy(true);
-    const result = await submitWork(project, quickAdd(text, as, area));
+    const result = await submitWork(project, action, id);
     setBusy(false);
+    unsure.current = !result.ok && result.reason === "storage" ? { said, id } : undefined;
     if (!result.ok) {
       setDone("");
       setError(messages[result.reason]);

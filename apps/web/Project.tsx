@@ -24,6 +24,7 @@ import {
   servedBy,
   stageText,
 } from "../../packages/core/project";
+import { type ReportKind, saveLabel } from "../../packages/core/report";
 import { openOn } from "../../packages/core/requests";
 import {
   mapsRequirements,
@@ -130,6 +131,7 @@ export function ProjectPage({
   promotion,
   showPlanning,
   edit,
+  report,
   update,
   access,
 }: {
@@ -162,6 +164,8 @@ export function ProjectPage({
   promotion?: PlanningEntry;
   showPlanning: (dest: Destination) => void;
   edit: () => void;
+  /** Opens the form to report a bug here or add an idea (B64). */
+  report: (kind: ReportKind) => void;
   update: (p: Project) => void;
   /** Open grants, and a count of agents' writes, for what is kept outside the project (PH-13). */
   access?: AccessState;
@@ -276,6 +280,19 @@ export function ProjectPage({
           </small>
         </Crumbs>
         <ChecksButton project={project} standard={prefs.review} update={update} />
+        <div className="report-buttons">
+          {(["bug", "idea"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className="soft"
+              aria-haspopup="dialog"
+              onClick={() => report(kind)}
+            >
+              {saveLabel[kind]}
+            </button>
+          ))}
+        </div>
       </div>
       {view ? (
         <>

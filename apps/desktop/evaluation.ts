@@ -30,6 +30,7 @@ import {
   sentBefore,
 } from "../../packages/core/images";
 import { folderKey } from "../../packages/core/keys";
+import { bugAction } from "../../packages/core/report";
 import {
   linkedFolders,
   openHubFolder,
@@ -351,13 +352,8 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
             projectId,
             requestId: id,
             expectedRevision: current().revision,
-            action: {
-              type: "create",
-              fields: { kind: "Issue", title, description },
-              // One they need first is planned at once. Any other waits in triage.
-              ...(first ? { first } : { suggest: true }),
-              origin: "report",
-            },
+            // The same as without pictures.
+            action: bugAction({ title, description, first }),
           },
           "desktop-owner",
           undefined,

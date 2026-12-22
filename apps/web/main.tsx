@@ -19,7 +19,8 @@ import { type Destination, Planning } from "./Planning";
 import { ProjectPage } from "./Project";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { Queue } from "./Queue";
-import { formPlace } from "./Requirements";
+import { ReportDialog } from "./Report";
+import { formPlace, useSendAny } from "./Requirements";
 import { Changes } from "./SessionBoard";
 import { Config, Options, Settings, settings } from "./Settings";
 import {
@@ -65,6 +66,7 @@ import "./discussions.css";
 import "./requirements.css";
 import "./levels.css";
 import "./release.css";
+import "./report.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -75,9 +77,16 @@ import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { rowOf } from "../../packages/core/checks";
 import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { type NeedRow, needsByProject } from "../../packages/core/now";
+import {
+  type ReportKind,
+  type SavedReport,
+  savedAs,
+  saveLabel,
+  undoReport,
+} from "../../packages/core/report";
 import { requests } from "../../packages/core/requests";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
-import { type EntryRow, triageId } from "../../packages/core/triagePage";
+import { type EntryRow, nameOf, triageId } from "../../packages/core/triagePage";
 import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
 
@@ -167,6 +176,11 @@ function App() {
   const [sort, setSort] = useState<Sort>(null);
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
+  /** The form for a bug or an idea, and the project it is for (B64). */
+  const [reporting, report] = useState<{ project: string; kind: ReportKind }>();
+  /** The same before the owner has said for which project. */
+  const [asking, ask] = useState<ReportKind>();
+  const sendsFor = useSendAny(projects ?? [], put);
   /**
    * Show agent work, one switch for the whole app (B59): off at every launch,
    * kept while the app is open, and passed to every page that lists work.
@@ -383,6 +397,24 @@ function App() {
     },
     restart: start,
   });
+  /** Opens the form for the open project, or for the only one there is. Else the owner is asked. */
+  function startReport(kind: ReportKind) {
+    const p = current ?? (projects?.length === 1 ? projects[0] : undefined);
+    if (p) report({ project: p.id, kind });
+    else ask(kind);
+  }
+  /** Says in the bar what was saved, on whichever page the owner is, with Undo for as long as that shows. */
+  function reported({ project, id }: SavedReport, kind: ReportKind) {
+    put(project);
+    const name = nameOf(project, id);
+    const line = { projectId: project.id, open: { item: id, label: `Open ${name}` } };
+    const undo = async () => {
+      answers.say({ ...line, text: `Taking back ${name}…` });
+      answers.say({ ...line, text: await undoReport(sendsFor(project), id) });
+    };
+    answers.say({ ...line, text: savedAs(project, id, kind), undo: () => void undo() });
+  }
+  const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
   const openProjectId = page.kind === "project" ? page.id : undefined;
   const findDocs = useMemo(
@@ -464,6 +496,12 @@ function App() {
   const commands: PaletteCommand[] = projects
     ? [
         { label: "New project", run: () => setEditing("new") },
+        ...(projects.length
+          ? (["bug", "idea"] as const).map((kind) => ({
+              label: saveLabel[kind],
+              run: () => startReport(kind),
+            }))
+          : []),
         { label: "Now", run: () => nav.home() },
         { label: "Projects", run: () => nav.home("projects") },
         { label: "Needs you", run: () => nav.home("needs") },
@@ -767,6 +805,7 @@ function App() {
                 project={current}
                 update={put}
                 edit={() => setEditing("current")}
+                report={startReport}
                 access={activity.state}
               />
             </Changes.Provider>
@@ -877,6 +916,33 @@ function App() {
           openDoc={openDoc}
           openNote={openNote}
           openRequirement={openRequirement}
+        />
+      )}
+      {asking && projects && (
+        <Palette
+          projects={[]}
+          commands={projects.map((p) => ({
+            label: p.title,
+            hint: p.key ?? "",
+            run: () => report({ project: p.id, kind: asking }),
+          }))}
+          ask={asking === "bug" ? "Which project has the bug?" : "Which project is the idea for?"}
+          agentWork={agentWork}
+          close={() => ask(undefined)}
+          openProject={openProject}
+          openItem={openItem}
+        />
+      )}
+      {reporting && reportOn && (
+        <ReportDialog
+          project={reportOn}
+          kind={reporting.kind}
+          // The demo has no agents, and never hears who is connected.
+          places={{ standard: prefs.review, coordinator: demo ? false : activity.coordinator }}
+          sends={sendsFor(reportOn)}
+          close={() => report(undefined)}
+          saved={(done) => reported(done, reporting.kind)}
+          open={(item) => openItem(reportOn, item)}
         />
       )}
       {preferences && projects && (

@@ -246,7 +246,8 @@ export function AgentWorkSwitch({
   );
 }
 
-export type PaletteCommand = { label: string; run: () => void };
+/** `hint` says what kind of thing it is, when that isn't a command. */
+export type PaletteCommand = { label: string; hint?: string; run: () => void };
 /** Doc and note rows the palette shows after projects and items (B66). */
 const docRowsShown = 4;
 /** Projects and items listed at most; the list scrolls, so a bare prefix such as "AI-" shows plenty. */
@@ -270,6 +271,7 @@ const docSearchDelayMs = 150;
 export function Palette({
   projects,
   commands,
+  ask,
   agentWork,
   close,
   openProject,
@@ -281,6 +283,8 @@ export function Palette({
 }: {
   projects: Project[];
   commands: PaletteCommand[];
+  /** What it asks when it lists only `commands` to choose one of, such as a project (B64). */
+  ask?: string;
   /** Title search finds agent tasks only with Show agent work on; an exact key always does. */
   agentWork: boolean;
   close: () => void;
@@ -392,12 +396,15 @@ export function Palette({
         }))
       : [];
     const matching = commands
-      .filter((c) => words.every((w) => c.label.toLowerCase().includes(w)))
+      .filter((c) => {
+        const said = `${c.label} ${c.hint ?? ""}`.toLowerCase();
+        return words.every((w) => said.includes(w));
+      })
       .map((c, i) => ({
         id: `c${i}`,
         label: c.label,
-        hint: "Command",
-        kind: "command" as const,
+        hint: c.hint ?? "Command",
+        kind: c.hint === undefined ? ("command" as const) : ("project" as const),
         run: c.run,
       }));
     return [
@@ -435,7 +442,7 @@ export function Palette({
     <dialog
       ref={ref}
       className="palette"
-      aria-label="Command palette"
+      aria-label={ask ?? "Command palette"}
       // Escape and a click outside fire cancel at once; close them the same way as a choice.
       onCancel={dismiss}
       onClose={close}
@@ -448,8 +455,8 @@ export function Palette({
           aria-controls={`${id}-list`}
           aria-activedescendant={rows[current] ? `${id}-${rows[current].id}` : undefined}
           aria-autocomplete="list"
-          aria-label="Search projects, items, docs and commands"
-          placeholder="Search projects, items by key, number or title, docs or commands…"
+          aria-label={ask ?? "Search projects, items, docs and commands"}
+          placeholder={ask ?? "Search projects, items by key, number or title, docs or commands…"}
           maxLength={240}
           value={query}
           onChange={(e) => {

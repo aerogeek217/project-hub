@@ -413,7 +413,7 @@ export function keptOf(p: Project, request: string, image: Pick<Image, "folder" 
 
 /* What the owner's screens say of a request's pictures. An agent's label or file name always stands in “ ”. */
 
-const mb = (bytes: number) => `${Math.ceil((bytes / 1024 ** 2) * 10) / 10} MB`;
+export const mb = (bytes: number) => `${Math.ceil((bytes / 1024 ** 2) * 10) / 10} MB`;
 
 /** Which picture it is: its side and label, or its file name when it has neither. */
 export function pictureName(image: NamedImage) {

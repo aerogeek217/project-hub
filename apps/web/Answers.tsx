@@ -47,6 +47,11 @@ type Notice = {
   /** Whether that is an entry in triage, which opens there (B64). */
   entry?: true;
 };
+/**
+ * What the bar says of something else that was saved, a bug the owner reported or an idea they
+ * added (B64). It stays until the next one, or until they close it, so Undo is there all the time.
+ */
+export type Told = { text: string; projectId: string; open?: Target; undo?: () => void };
 /** What an answer or a draft is for: a request, or the first requirement of a check with all else in it (B62). */
 export type About = { request: string; with?: readonly string[] };
 export const aboutOf = (check: Check): About =>
@@ -59,6 +64,8 @@ export type AnswersApi = {
   /** Says in the bar what went wrong somewhere the owner no longer is (B61). */
   tell: (notice: Omit<Notice, "id">) => void;
   hush: (id: string) => void;
+  told: Told | undefined;
+  say: (told: Told | undefined) => void;
   /** The answer to a request, if there is one. */
   of: (request: string) => Entry | undefined;
   /** Whether this window answered a request, so its row may simply go. */
@@ -140,6 +147,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   }, []);
   const list = useSyncExternalStore(subscribe, () => outbox.list());
   const [notices, setNotices] = useState<readonly Notice[]>([]);
+  const [told, say] = useState<Told>();
   useEffect(() => {
     // Closing the desktop window: main holds it while an answer waits, and asks here.
     function close() {
@@ -177,6 +185,8 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       notices,
       tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
       hush: (id) => setNotices((all) => all.filter((one) => one.id !== id)),
+      told,
+      say,
       of: (request) => outbox.of(request),
       savedHere: (request) => outbox.savedHere(request),
       wholeHere: (all) => outbox.wholeHere(all),
@@ -195,7 +205,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       open: (projectId, target) => latest.current.open(projectId, target),
       show: (p) => latest.current.saved(p),
     }),
-    [list, notices, outbox, drafts],
+    [list, notices, told, outbox, drafts],
   );
 }
 
@@ -372,12 +382,14 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       </div>
     );
   };
-  const { notices, hush } = answers;
+  const { notices, hush, told, say } = answers;
   const refused = list.filter((e) => e.state === "refused");
   const rest = list.filter((e) => e.state !== "refused");
   // Empty, it is no place on the page, only a region that waits for something to say.
   const place =
-    list.length || notices.length ? { "aria-label": "Your answers" } : { role: "presentation" };
+    list.length || notices.length || told
+      ? { "aria-label": "Your answers" }
+      : { role: "presentation" };
   return (
     <aside className="answers" ref={box} {...place}>
       {refused.length + notices.length > 0 && (
@@ -418,7 +430,48 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
         </div>
       )}
       {/* Always there, so a screen reader says the first line put in it, and each change after. */}
-      <div role="status">{rest.map(line)}</div>
+      <div role="status">
+        {rest.map(line)}
+        {told && (
+          <div className="answer" data-state="saved" key="told">
+            <span>
+              <Said text={told.text} />
+            </span>
+            {told.open && (
+              <button
+                type="button"
+                onClick={() => told.open && answers.open(told.projectId, told.open)}
+              >
+                <Said text={told.open.label} />
+              </button>
+            )}
+            {told.undo && (
+              <button
+                type="button"
+                className="answer-undo"
+                onClick={(event) => {
+                  if (again(event)) return;
+                  told.undo?.();
+                  focusPlace();
+                }}
+              >
+                Undo
+              </button>
+            )}
+            <button
+              type="button"
+              className="answer-close"
+              aria-label="Close this message"
+              onClick={() => {
+                say(undefined);
+                focusPlace();
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+      </div>
     </aside>
   );
 }
