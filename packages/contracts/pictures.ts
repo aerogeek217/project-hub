@@ -58,6 +58,10 @@ export type KeepProblem = z.infer<typeof keepProblem>;
  * `unwritable` are about Hub's picture folder, `taken` is a file that already has
  * the name, and `late` a disk that didn't answer. With `repeated` the ID was used
  * for another bug, so that one is saved, and this one isn't.
+ *
+ * After `taken` send a new ID, which is safe, since no bug was saved. The same one
+ * can get `taken` for 30 days: when Hub couldn't take back a file it wrote, the name
+ * is free again only after the cleanup.
  */
 export const reportProblem = z.enum([
   "not-image",

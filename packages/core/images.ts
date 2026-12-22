@@ -16,7 +16,7 @@ import {
   spotDays,
   spotUntil,
 } from "./requests";
-import { agentTasks, ownerOf, perProject } from "./tiers";
+import { agentTasks, ownerOf, perProject, takenIn } from "./tiers";
 
 /**
  * Images on requests (ADR 0044, B61): how an agent names them, how they pair
@@ -287,9 +287,10 @@ export function picturesOn(
   return images && { on: id, images };
 }
 /**
- * When the work on an item ended, Done or put away, or never while it goes on. A merged one
- * goes on for as long as what it was merged into, and `checked` says when an item's last
- * check ended, a spot check included (B64).
+ * When the work on an item ended, Done or put away, or never while it goes on. One that waits
+ * in triage or is parked goes on, whatever its stage says. A merged one goes on for as long as
+ * what it was merged into, and `checked` says when an item's last check ended, a spot check
+ * included (B64).
  */
 function endings(p: Project, checked: ReadonlyMap<string, number>) {
   const ended = new Map<string, number>();
@@ -297,7 +298,8 @@ function endings(p: Project, checked: ReadonlyMap<string, number>) {
   for (const { at, work } of p.history) {
     if (!work || !("item" in work)) continue;
     const { id, stage, suggestion, into } = work.item;
-    if (stage !== "Done" && suggestion !== "dismissed") ended.delete(id);
+    const over = suggestion === "dismissed" || (stage === "Done" && takenIn(work.item));
+    if (!over) ended.delete(id);
     else if (!ended.has(id)) ended.set(id, Date.parse(at));
     if (into?.type === "item") merged.set(id, into.id);
     else merged.delete(id);

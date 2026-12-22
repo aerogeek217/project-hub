@@ -383,15 +383,35 @@ const newFile =
   constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
 class Taken extends Error {}
 /**
+ * Flushes a folder, so the files just made in it still have their names after a power cut.
+ * Like Keep's in packages/sqlite, it does nothing on Windows, which can't, and a file system
+ * that refuses only makes the promise weaker.
+ */
+async function flushFolder(path: string) {
+  if (process.platform === "win32") return;
+  try {
+    const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = constants;
+    const folder = await open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    try {
+      await folder.sync();
+    } finally {
+      await folder.close();
+    }
+  } catch {
+    // The files are in place all the same.
+  }
+}
+/**
  * Writes the owner's pictures of a bug into a project's folder in `_hub`, all of
  * them or none, under names Hub gives (B64). `openHubFolder` has made and checked
  * the folder. Each is a new file for the owner only: never over another one, and
  * never through a link, one that leads nowhere included. Where the folder was
  * swapped for a link since, the new file is found to be somewhere else while it is
- * still empty, so no picture goes there. What it wrote it takes back when a later
- * one fails or `signal` is aborted, and `undo` does that when the bug itself isn't
- * saved: by identity and time, so a file changed since stays for the cleanup. A
- * root, key or name Hub would never supply throws.
+ * still empty, so no picture goes there. A folder moved away after that look takes
+ * the picture along, and reading it back finds that. What it wrote it takes back
+ * when a later one fails or `signal` is aborted, and `undo` does that when the bug
+ * itself isn't saved: by identity and time, so a file changed since stays for the
+ * cleanup. A root, key or name Hub would never supply throws.
  */
 export async function saveHubImages(
   root: string,
@@ -441,6 +461,7 @@ export async function saveHubImages(
         if (info && fileKey(info) === made.id) made.stamp = stampOf(info);
       }
     }
+    await flushFolder(folder);
     return { undo };
   } catch (error) {
     await undo();

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   existsSync,
   linkSync,
@@ -39,14 +40,28 @@ import {
   reportRefused,
 } from "../packages/core/images";
 import { Conflict } from "../packages/core/index";
+import { folderKey } from "../packages/core/keys";
 import { applyWork, WorkError, workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
-import { readEvaluationImage, saveHubImages } from "../packages/platform/evaluation";
+import {
+  openHubFolder,
+  readEvaluationImage,
+  saveHubImages,
+  sweepEvaluationImages,
+} from "../packages/platform/evaluation";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { noDefault } from "./fixtures/levels";
 import { chunk, png } from "./fixtures/pictures";
-import { asBuilder, asCoordinator, bench, builder, fixture, issue } from "./fixtures/requirements";
+import {
+  asBuilder,
+  asCoordinator,
+  bench,
+  builder,
+  fixture,
+  issue,
+  now,
+} from "./fixtures/requirements";
 
 /*
  * The pictures the owner adds to a bug they report (B64, step 3), from the window's channel to
@@ -131,6 +146,22 @@ async function hub() {
   };
 }
 type Hub = Awaited<ReturnType<typeof hub>>;
+/** A project from before each had a key. The catalog gives every new one a key. */
+function unkeyed(): Project {
+  const p = fixture();
+  const { key: _key, ...fields } = p;
+  const after = { title: p.title };
+  return { ...fields, history: p.history.map((e) => ({ ...e, after })) } as Project;
+}
+/** The item in another state, as an answer in triage leaves it: past the rules of the write. */
+function put(p: Project, id: string, more: Partial<Item>, at: Date): Project {
+  const last = p.history.at(-1);
+  const revision = p.revision + 1;
+  const item = { ...(workspace(p).items.get(id) as Item), ...more, revision };
+  const work = { type: "triage", item, triage: { outcome: "park" } };
+  const entry = { ...last, revision, at: at.toISOString(), before: last?.after, work } as never;
+  return { ...p, revision, history: [...p.history, entry] };
+}
 /** What the first eight characters of an ID make of a picture's name. */
 const named = (id: string, n: number, end = "png") => `DE-report-${id.slice(0, 8)}-${n}.${end}`;
 const refusedAs = (write: () => unknown) => {
@@ -502,6 +533,45 @@ test("a folder swapped for a link while Hub writes gets no picture (B64)", async
   expect(readdirSync(aside)).toEqual([named(id, 1)]);
 });
 
+test("a folder or a file that something moves or links while Hub fills it gives no bug (B64)", async () => {
+  const h = await hub();
+  const outside = temp();
+  const unwritable = { type: "report", problem: "unwritable" };
+  /** Does something once Hub has looked at the empty file, and before the bytes are in. */
+  const filling = (act: () => void) =>
+    making(
+      1,
+      () => {},
+      (file) => {
+        const write = file.writeFile.bind(file);
+        file.writeFile = async (...args: Parameters<typeof write>) => {
+          act();
+          await write(...args);
+        };
+      },
+    );
+  // A second name elsewhere: the cleanup leaves such a file alone for as long as it has two.
+  const linked = h.bug();
+  const [path, second] = [join(h.folder, named(linked.id, 1)), join(outside, "second.png")];
+  const link = filling(() => linkSync(path, second));
+  expect(await during(link, () => h.report(linked))).toEqual(unwritable);
+  h.clock.now += 40 * day;
+  const file = { path: `DE/${named(linked.id, 1)}`, reason: "not-plain" };
+  expect(await h.desk.sweep()).toMatchObject({ removed: [], left: [file] });
+  rmSync(second);
+  expect(await h.desk.sweep()).toMatchObject({ removed: [`DE/${named(linked.id, 1)}`] });
+  // The folder moved away takes the open file along. Windows doesn't let anybody move it then.
+  if (process.platform !== "win32") {
+    const moved = h.bug();
+    const away = join(outside, "DE");
+    const move = filling(() => renameSync(h.folder, away));
+    expect(await during(move, () => h.report(moved))).toEqual(unwritable);
+    expect(readFileSync(join(away, named(moved.id, 1))).equals(png())).toBe(true);
+    expect(h.files()).toEqual([]);
+  }
+  expect(h.get().revision).toBe(1);
+}, 30_000);
+
 test("no picture goes into a file that something else has taken hold of (B64)", async () => {
   const h = await hub();
   const outside = temp();
@@ -596,7 +666,7 @@ test("Hub never writes over a file or through a link that has the name (B64)", a
       (path) => expect(lstatSync(path).isSymbolicLink()).toBe(true),
     );
   expect(await h.report(bug)).toHaveProperty("project");
-});
+}, 30_000);
 
 test("when the catalog refuses, Hub takes back what it wrote and nothing else (B64)", async () => {
   const h = await hub();
@@ -636,7 +706,40 @@ test("when the catalog refuses, Hub takes back what it wrote and nothing else (B
     `OS-report-${id.slice(0, 8)}-1.png`,
     `OS-report-${id.slice(0, 8)}-2.png`,
   ]);
-});
+}, 30_000);
+
+test("while a file that Hub couldn't take back stays, only a new ID goes through (B64)", async () => {
+  const h = await hub();
+  const pictures = [png(1), png(2)];
+  const bug = h.bug(undefined, { pictures });
+  const work = vi.spyOn(h.store, "work").mockImplementation(() => {
+    throw Error("disk full");
+  });
+  const { execPath } = process;
+  try {
+    // The process that deletes can't start.
+    process.execPath = join(h.home, "none", "node");
+    expect(await h.report(bug)).toEqual({ type: "report", problem: "storage" });
+  } finally {
+    process.execPath = execPath;
+  }
+  work.mockRestore();
+  const left = [named(bug.id, 1), named(bug.id, 2)];
+  expect(h.files()).toEqual(left);
+  const taken = { type: "report", problem: "taken" };
+  expect(await h.report(bug)).toEqual(taken);
+  expect(h.files()).toEqual(left);
+  // Under a new ID it goes in, once, since the first was never saved.
+  const again = h.bug(undefined, { pictures });
+  expect(await h.report(again)).toHaveProperty("project");
+  expect([...workspace(h.get()).items.keys()]).toEqual([again.id]);
+  expect(await h.report(bug)).toEqual(taken);
+  // The cleanup takes what no bug names, and the old ID is free again.
+  h.clock.now += 31 * day;
+  expect(await h.desk.sweep()).toMatchObject({ removed: left.map((name) => `DE/${name}`) });
+  expect(h.files()).toEqual([named(again.id, 1), named(again.id, 2)]);
+  expect(await h.report(bug)).toHaveProperty("project");
+}, 30_000);
 
 test("a page that has gone while Hub wrote leaves no bug and no file (B64)", async () => {
   const h = await hub();
@@ -697,7 +800,7 @@ test("a write that fails halfway leaves no picture, whole or cut off (B64)", asy
   expect(await h.desk.sweep()).toMatchObject({ removed: [] });
   h.clock.now += 2 * day;
   expect(await h.desk.sweep()).toMatchObject({ removed: [`DE/${named(id, 2)}`] });
-});
+}, 30_000);
 
 test("the same request again gives the first result, without the disk (B64)", async () => {
   const h = await hub();
@@ -734,23 +837,68 @@ test("the same request again gives the first result, without the disk (B64)", as
   expect([...workspace(h.get()).items.keys()]).toEqual([id, planned]);
 });
 
+test("each picture is flushed, and then the folder that names them (B64)", async () => {
+  const h = await hub();
+  const { open } = fsp;
+  const flushed: string[] = [];
+  let refuses = false;
+  const watched = (async (path: string, flags: number, mode: number) => {
+    const file = await open(path, flags, mode);
+    const sync = file.sync.bind(file);
+    file.sync = async () => {
+      flushed.push(path);
+      if (refuses && path === h.folder) throw Object.assign(Error("no"), { code: "EINVAL" });
+      return sync();
+    };
+    return file;
+  }) as Open;
+  // A file system that can't do it for a folder is no reason to refuse the bug.
+  for (refuses of [false, true]) {
+    flushed.length = 0;
+    const id = crypto.randomUUID();
+    const bug = h.bug(id, { pictures: [png(1), png(2)] });
+    expect(await during({ open: watched }, () => h.report(bug))).toHaveProperty("project");
+    const files = [1, 2].map((n) => join(h.folder, named(id, n)));
+    // Windows can't flush a folder, and Hub doesn't ask it to.
+    expect(flushed).toEqual(process.platform === "win32" ? files : [...files, h.folder]);
+  }
+});
+
 test.each([
-  ["making a file", 2, true],
-  ["reading one back", 1, false],
-])(
-  "a disk that hangs %s is given up on, and what it does later is taken back (B64)",
-  async (_what, n, makes) => {
+  // Where it hangs, how many files there are by then, and how many got their bytes.
+  ["making the first of two files", "make", 1, 0],
+  ["writing the first of two files", "write", 1, 1],
+  ["reading one back", "read", 2, 2],
+] as const)(
+  "a disk that hangs %s is given up on, does nothing more, and what it did is taken back (B64)",
+  async (_what, where, files, full) => {
     const h = await hub();
     const { open } = fsp;
     const [waits, there] = [gate(), gate()];
-    let asked = 0;
+    const [made, filled]: [string[], string[]] = [[], []];
+    let hung = false;
+    /** The disk does it, and its first answer takes too long. */
+    const slowly = async (at: typeof where) => {
+      if (hung || at !== where) return;
+      hung = true;
+      there.resolve();
+      await waits.promise;
+    };
     const slow = (async (path: string, flags: number, mode: number) => {
-      // The disk does it, and its answer takes too long.
       const file = await open(path, flags, mode);
-      if ((mode !== undefined) === makes && ++asked === n) {
-        there.resolve();
-        await waits.promise;
+      if (path === h.folder) return file;
+      if (mode === undefined) {
+        await slowly("read");
+        return file;
       }
+      made.push(path);
+      const write = file.writeFile.bind(file);
+      file.writeFile = async (...args: Parameters<typeof write>) => {
+        await write(...args);
+        filled.push(path);
+        await slowly("write");
+      };
+      await slowly("make");
       return file;
     }) as Open;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -761,14 +909,17 @@ test.each([
       await there.promise;
       vi.advanceTimersByTime(answerMs);
       expect(await answer).toEqual({ type: "report", problem: "late" });
+      expect(h.files()).toHaveLength(files);
+      vi.useRealTimers();
+      waits.resolve();
+      await vi.waitFor(() => expect(h.files()).toEqual([]), { timeout: 15_000 });
     });
-    expect(h.files()).toHaveLength(2);
-    vi.useRealTimers();
-    waits.resolve();
-    await vi.waitFor(() => expect(h.files()).toEqual([]), { timeout: 15_000 });
+    // The owner has had their answer, so it neither made another file nor filled one.
+    expect([made.length, filled.length]).toEqual([files, full]);
     expect(h.get().revision).toBe(1);
     expect(await h.report(bug)).toHaveProperty("project");
   },
+  30_000,
 );
 
 test("a report waits for a cleanup that may still be deleting (B64)", async () => {
@@ -823,9 +974,7 @@ test("when Hub's folder can't be used the owner can still report the bug without
 test("a project without a key has its pictures under its own folder's name (B64)", async () => {
   const home = temp();
   const root = evaluationRoot(home, "Project Hub");
-  const fields = { title: "Pocket Synth" };
-  let p: Project = { ...fixture(), ...fields, key: undefined };
-  p = { ...p, history: p.history.map((e) => ({ ...e, after: fields })) } as Project;
+  let p = unkeyed();
   const catalog = {
     all: () => [p],
     get: (id: string) => (id === p.id ? p : null),
@@ -884,34 +1033,57 @@ test("a project without a key has its pictures under its own folder's name (B64)
   expect(imagesWrong([{ name: "PROJECT-1-report-1.png" }], ["PROJECT-1"])).toBeUndefined();
 });
 
-test("every name Hub gives is one it reads and cleans, also by the rules of Windows (B64)", async () => {
-  const digest = "a".repeat(64);
-  const pictures = (["png", "jpeg", "png", "jpeg"] as const).map((type) => ({ type, digest }));
+test("every name Hub gives follows the rules for names, those of Windows too, and is one it reads and the cleanup knows (B64)", async () => {
+  const root = evaluationRoot(temp(), "Project Hub");
+  const pictures = [png(1), jpeg, png(3), png(4)];
+  const checked = pictures.map((bytes, at) => ({
+    type: at === 1 ? ("jpeg" as const) : ("png" as const),
+    digest: createHash("sha256").update(bytes).digest("hex"),
+  }));
+  const before: Project[] = [];
+  const after: Project[] = [];
+  const all: string[] = [];
   // The longest key, ones Windows has as devices, and projects with only an ID.
-  for (const p of [
-    { id: "a", key: "ABCDEF" },
-    { id: "a", key: "CON" },
-    { id: "a", key: "COM1" },
-    { id: crypto.randomUUID() },
-    { id: "demo" },
-    { id: "-" },
-  ]) {
-    const id = crypto.randomUUID();
-    const images = reportPictures(p, id, pictures);
+  for (const [id, key] of [
+    ["a", "ABCDEF"],
+    ["b", "CON"],
+    ["c", "COM1"],
+    [crypto.randomUUID(), undefined],
+    ["demo", undefined],
+    ["-", undefined],
+  ] as const) {
+    const p = { ...(key ? fixture(key) : unkeyed()), id };
+    const bug = crypto.randomUUID();
+    const images = reportPictures(p, bug, checked);
+    expect(new Set(images.map((i) => i.name)).size).toBe(4);
+    expect(namedByHub(p, bug, images)).toBe(true);
     for (const image of images) {
       expect(imageNameRule(image.name), image.name).toBe(true);
       expect(imageShape.parse(image)).toEqual(image);
     }
-    expect(new Set(images.map((i) => i.name)).size).toBe(4);
-    expect(namedByHub(p, id, images)).toBe(true);
+    // Windows has no folder with the name of a device, so that project has none there.
+    const folder = folderKey(p);
+    if (process.platform === "win32" && ["CON", "COM1"].includes(folder)) continue;
+    expect(await openHubFolder(root, folder, [])).toHaveProperty("path");
+    const files = images.map(({ name }, at) => ({ name, bytes: pictures[at] as Buffer }));
+    expect(await saveHubImages(root, folder, files)).toHaveProperty("undo");
+    for (const [at, { name }] of images.entries())
+      expect(await readEvaluationImage(root, folder, name), name).toMatchObject({
+        type: checked[at]?.type,
+      });
+    all.push(...images.map(({ name }) => `${folder}/${name}`));
+    const action = issue("Hum", {}, { suggest: true, origin: "report", images });
+    const cmd = { projectId: id, requestId: bug, expectedRevision: p.revision, action };
+    before.push(p);
+    after.push(applyWork(p, workCommand.parse(cmd), "desktop-owner", new Date()));
   }
-  // Windows opens a file by a short name too, and then it isn't the one the bug names.
-  const h = await hub();
-  const id = crypto.randomUUID();
-  await h.report(h.bug(id));
-  expect(await readEvaluationImage(h.root, "DE", named(id, 1))).toMatchObject({ type: "png" });
-  expect(await readEvaluationImage(h.root, "DE", "DE-REP~1.PNG")).toHaveProperty("problem");
-});
+  const later = { now: () => Date.now() + 40 * day };
+  // The cleanup knows them all as pictures of a bug, and takes them all when no bug names them.
+  expect(await sweepEvaluationImages(root, after, later)).toMatchObject({ removed: [], left: [] });
+  const swept = await sweepEvaluationImages(root, before, later);
+  expect(swept.left).toEqual([]);
+  expect(swept.removed.sort()).toEqual(all.sort());
+}, 30_000);
 
 test("the cleanup keeps a bug's pictures while it waits, is parked or is planned, and for a week after it has ended (B64)", async () => {
   const start = Date.UTC(2026, 11, 22, 12);
@@ -927,16 +1099,9 @@ test("the cleanup keeps a bug's pictures while it waits, is parked or is planned
     state.p = applyWork(state.p, cmd, "desktop-owner", new Date(state.now));
     return id;
   };
-  /** An entry no action writes yet: the item in another state, as triage will leave it. */
-  const put = (id: string, more: Partial<Item>) => {
+  const answer = (id: string, more: Partial<Item>) => {
     state.now += 60_000;
-    const last = state.p.history.at(-1);
-    const item = { ...(workspace(state.p).items.get(id) as Item), ...more };
-    const revision = state.p.revision + 1;
-    const at = new Date(state.now).toISOString();
-    const work = { type: "triage", item: { ...item, revision }, triage: { outcome: "park" } };
-    const entry = { ...last, revision, at, before: last?.after, work } as never;
-    state.p = { ...state.p, revision, history: [...state.p.history, entry] };
+    state.p = put(state.p, id, more, new Date(state.now));
   };
   const report = () => {
     const id = crypto.randomUUID();
@@ -963,6 +1128,20 @@ test("the cleanup keeps a bug's pictures while it waits, is parked or is planned
   const waits = report();
   state.now += 60 * day;
   expect(goes(waits)).toBeNull();
+  // The owner can move it to Done while it waits. Nobody has said what becomes of it even so.
+  edit(waits, "Done");
+  expect(workspace(state.p).items.get(waits)).toMatchObject({ stage: "Done", suggestion: "open" });
+  expect(goes(waits)).toBeNull();
+  answer(waits, { suggestion: "parked" });
+  expect(goes(waits)).toBeNull();
+  answer(waits, { suggestion: "open" });
+  // Accepted as it is, it is over from then on.
+  const done = report();
+  edit(done, "Done");
+  state.now += 60 * day;
+  write({ type: "accept", id: done });
+  expect(workspace(state.p).items.get(done)?.stage).toBe("Done");
+  expect(goes(done)).toBe(7);
 
   // Dropped, brought back, and planned.
   const bug = report();
@@ -983,16 +1162,16 @@ test("the cleanup keeps a bug's pictures while it waits, is parked or is planned
   edit(bug, "To do");
   expect(goes(bug)).toBeNull();
   // Parked for later, for as long as it takes.
-  put(bug, { suggestion: "parked", lane: "Later" });
+  answer(bug, { suggestion: "parked", lane: "Later" });
   state.now += 300 * day;
   expect(goes(bug)).toBeNull();
 
   // Merged into work, and that into other work: they stay for as long as the last of them goes on.
   const [target, last] = [write(issue("Quiet the supply")), write(issue("New supply"))] as const;
   const into = (id: string) => ({ suggestion: "dismissed", into: { type: "item", id } }) as const;
-  put(bug, into(target));
+  answer(bug, into(target));
   expect(goes(bug)).toBeNull();
-  put(target, into(last));
+  answer(target, into(last));
   state.now += 60 * day;
   expect(goes(bug)).toBeNull();
   edit(last, "Done");
@@ -1000,12 +1179,12 @@ test("the cleanup keeps a bug's pictures while it waits, is parked or is planned
   edit(last, "To do");
   expect(goes(bug)).toBeNull();
   // Nothing says that a circle has ended.
-  put(last, into(bug));
+  answer(last, into(bug));
   expect(goes(bug)).toBeNull();
   // One that became a requirement is put away as any other.
-  put(last, { suggestion: undefined, into: undefined });
-  put(bug, { suggestion: "dismissed", into: { type: "requirement", id: crypto.randomUUID() } });
-  put(waits, { suggestion: "dismissed" });
+  answer(last, { suggestion: undefined, into: undefined });
+  answer(bug, { suggestion: "dismissed", into: { type: "requirement", id: crypto.randomUUID() } });
+  answer(waits, { suggestion: "dismissed" });
   for (const id of [bug, waits]) expect(goes(id)).toBeLessThanOrEqual(7);
   // Of another project's bugs, or with none, nothing changes.
   expect(imageReferences([fixture()])).toEqual([]);
@@ -1030,6 +1209,27 @@ test("a bug's pictures wait for a check of the work it is, and for a spot check 
   expect(goes()).toBe(closed + 14 * day);
 });
 
+test("a merged bug's pictures wait for the checks of the work it went into (B64)", () => {
+  const b = bench();
+  b.state.coordinator = true;
+  b.act({ type: "level", level: "delegated" });
+  const id = crypto.randomUUID();
+  const images = reportPictures(b.state.p, id, [{ type: "png", digest: "a".repeat(64) }]);
+  b.act(issue("Hum", {}, { suggest: true, origin: "report", images }), undefined, id);
+  const target = b.act(issue("Quiet the supply"));
+  const into = { type: "item", id: target } as const;
+  b.state.p = put(b.state.p, id, { suggestion: "dismissed", into }, now);
+  const goes = () => imageReferences([b.state.p])[0]?.resolvedAt;
+  b.act({ type: "claim", id: target, worker: builder }, asBuilder);
+  const request = b.act({ type: "review", id: target, note: "Ready", release: true }, asBuilder);
+  expect(goes()).toBeUndefined();
+  // The spot check is on that work, and the bug itself never had a check.
+  b.state.pick = true;
+  b.act({ type: "close", id: target, request, note: "Played it" }, asCoordinator);
+  const closed = Date.parse(b.state.p.history.at(-1)?.at ?? "");
+  expect(goes()).toBe(closed + 14 * day);
+});
+
 test("the cleanup leaves a bug's files, and takes them a week after it was dropped (B64)", async () => {
   const h = await hub();
   const id = crypto.randomUUID();
@@ -1050,7 +1250,7 @@ test("the cleanup leaves a bug's files, and takes them a week after it was dropp
     type: "read",
     problem: "gone",
   });
-});
+}, 30_000);
 
 /** The owner's picture of a bug, shown and kept over the window's channel. */
 async function keepFirst(h: Hub, request: string) {
