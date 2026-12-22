@@ -809,7 +809,8 @@ test("a project full of requirements pages, 25 at a time, and stays small (B62)"
   const db: Owner = {
     get: () => p,
     work: (input, client, agent) => {
-      p = applyWork(p, workCommand.parse(input), client, now, agent);
+      // By the real clock, as the catalog does: the tools ask it whether a claim still stands.
+      p = applyWork(p, workCommand.parse(input), client, new Date(), agent);
       return p;
     },
   };
