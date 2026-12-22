@@ -314,9 +314,11 @@ test("the settings work by keyboard at 360 pixels (B63)", async ({ page }) => {
   // Closed and opened again at once, before the browser has told the page that it closed.
   await checks(page).click();
   await expect(box).toBeVisible();
-  await button(box, "Close").evaluate((close: HTMLElement) => {
+  await button(box, "Close").evaluate(async (close: HTMLElement) => {
     const opener = document.querySelector<HTMLElement>(".checks-button");
     close.click();
+    // What the page does about one press is done before the next. No frame is drawn in between.
+    await null;
     opener?.click();
   });
   await expect(radio(box, "Hands-on")).toBeFocused();
