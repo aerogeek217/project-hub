@@ -7,6 +7,7 @@ import { itemKeys } from "../core/keys";
 import { launches } from "../core/launches";
 import { type Request, requests } from "../core/requests";
 import { workspace } from "../core/work";
+import { projectSessions } from "../core/workSession";
 import { openCatalog } from "./index";
 import { stage } from "./recovery";
 
@@ -107,10 +108,16 @@ export async function exportCatalog(profile: string, destination: string) {
         for (const item of items.values()) lines.push(`    work · ${JSON.stringify(item)}`);
         for (const doc of documents.values()) lines.push(`    knowledge · ${JSON.stringify(doc)}`);
         lines.push(...requestLines(p));
+        for (const s of projectSessions(p).values())
+          lines.push(`    work session · ${JSON.stringify(s)}`);
         for (const { revision, work } of p.history)
           if (work && "item" in work && (work.note || work.attachment))
             lines.push(
               `    v${revision} · ${JSON.stringify(work.item.title)} · ${JSON.stringify(work.note ?? work.attachment)}`,
+            );
+          else if (work?.type === "session" && work.note)
+            lines.push(
+              `    v${revision} · work session ${work.act} · ${JSON.stringify(work.note)}`,
             );
         lines.push("");
       }

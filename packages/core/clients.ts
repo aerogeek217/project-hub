@@ -27,6 +27,7 @@ import {
   workAbove,
   workspace,
 } from "./work";
+import { projectSessions, sessionClock } from "./workSession";
 export interface Owner {
   get(id: string): Project | undefined;
   /**
@@ -345,6 +346,34 @@ function decisionHolding(item: Item | undefined, items: Map<string, Item>, hold:
   if (!item) return undefined;
   return [item, ...workAbove(item, items)].find((i) => i.hold === hold && i.heldFor)?.heldFor;
 }
+/**
+ * The project's latest work session, as an agent reads it (PH-2). Not the
+ * `session` of a holder or a note, which is an agent's own. Once it has ended
+ * only its window is left, so a late reader can tell a session that is over
+ * from work nobody timed. Absent when the project never had one.
+ */
+function sessionNow(p: Project, now = new Date()) {
+  const s = [...projectSessions(p).values()].at(-1);
+  if (!s) return {};
+  const { phase, left } = sessionClock(s, now);
+  return {
+    workSession: {
+      id: s.id,
+      state: phase,
+      start: s.start,
+      end: s.end,
+      timeZone: s.timeZone,
+      ...(s.finished ? { finished: s.finished } : {}),
+      ...(left > 0
+        ? {
+            minutesLeft: Math.floor(left / 60_000),
+            objectives: s.objectives,
+            coordinator: s.coordinator,
+          }
+        : {}),
+    },
+  };
+}
 const requestPage = 25;
 /** History after a revision, one line per change, for the full-access `project` read (B51). */
 export function historySince(p: Project, since: number, limit = 50) {
@@ -371,6 +400,10 @@ export function historySince(p: Project, since: number, limit = 50) {
             }
           : {}),
         ...(note ? brief(note) : {}),
+        // Named apart from the entry's `session`, the agent session that wrote it (PH-2).
+        ...(work?.type === "session"
+          ? { workSession: { id: work.session.id, act: work.act, end: work.session.end } }
+          : {}),
         // A retest moved to another candidate: which prerequisite, from what, to what (B75).
         ...(work && "retest" in work && work.retest
           ? {
@@ -622,6 +655,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         ...(asked.length ? { requests: asked } : {}),
         ...(bugs.length ? { bugs } : {}),
         ...(unchecked ? { unchecked } : {}),
+        ...sessionNow(p),
         activity,
         earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
       };
@@ -653,6 +687,7 @@ export function dispatch(db: Owner, grant: Grant, input: unknown) {
         title: p.title,
         // Work here must declare what it writes before it starts (B72).
         ...(scopeRequired(p) ? { scopeRequired: true } : {}),
+        ...sessionNow(p),
         items: rows,
         next: offset + rows.length < items.size ? offset + rows.length : null,
       };

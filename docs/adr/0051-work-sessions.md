@@ -1,6 +1,6 @@
 # 0051 · Work sessions with a fixed deadline
 
-Proposed. The contract, core rules and tests are built (B76, PH-2, first part). Nothing stores or shows a session yet. Relates to C03, W03 and A04.
+Accepted for B76 (PH-2). Sessions are stored, and agents can read them. The app has no controls for them yet (PH-5). Relates to C03, W03 and A04.
 
 **Problem.** The owner wants to say "work on this project until 13:00" and have several agents share that time. Hub has no record of such a window. A claim's 30-minute lease says who holds an item, and nothing says when the work as a whole should stop.
 
@@ -17,16 +17,13 @@ Proposed. The contract, core rules and tests are built (B76, PH-2, first part). 
 - **Only the owner changes a session.** Every action from an agent is refused as `owner`, with full access or without. Time is the owner's to give. Letting the named coordinator pause or finish is left to PH-4.
 - **A session grants nothing else.** It gives no right to merge, close, push, publish or wake a client.
 
-**Not built yet.**
+- **Sessions are entries in the project's history.** They are written through the same path as other work, by the action `session`. So a stale revision is refused, a request sent twice writes once, and a repeated start does not begin a later window. The entry holds the whole session, and items are untouched.
+- **Agents read it as `workSession`.** `list` and `inspect` give the latest session, and the history read gives each change. Once a session has ended only its window and state are left, so an agent that reads late can tell time that is over from work nobody timed. The tools level goes from 6 to 7. `workSession` is a name of its own because `session` already means an agent's own session in those replies.
+- **Refusals say why.** `open`, `over`, `mismatch`, `forbidden` and `invalid` each carry a plain reason.
 
-- The `session` entry in project history and the action that writes it, through `applyWork`. Stale revisions and retries of a request are handled there, as for other work, and are not yet tested for sessions.
-- The schema number, the backup before it and the restore. B60 has 23 on main, so B75, which was built with the same number, has to move as well.
-- Reads for connectors, the tools level and the guide.
-- Tests that another project and work without a session are unaffected.
+**Not built here.** PH-3 links claims to a session. PH-4 refuses work outside it: for now a claim is taken as before, also while a session is paused or over. PH-5 shows it in the app, with the effect of an extension before the owner confirms it (`extension` works that out) and turning a finish time the owner types into an instant. The context folder does not mention sessions, because it is written on a change and nothing changes when a deadline passes.
 
-PH-3 links claims to a session. PH-4 refuses work outside it. PH-5 shows it in the app, including turning a finish time the owner types into an instant.
-
-**Migration.** None in this part. Sessions will be entries in history, with no new table. To roll back, revert the commit.
+**Migration.** Schema 25, with no table change. The event is new, so the bump makes an older build refuse the catalog. A backup is taken first. To roll back, restore it with the matching build: sessions made since are lost with it.
 
 **Consequences.**
 

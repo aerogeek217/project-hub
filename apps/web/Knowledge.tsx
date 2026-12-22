@@ -1,12 +1,26 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { type DocumentEntry, topics } from "../../packages/contracts/work";
+import type { SessionEvent } from "../../packages/contracts/workSession";
 import { author } from "../../packages/core";
 import { entryWords } from "../../packages/core/checks";
+import { localTime } from "../../packages/core/workSession";
 import { Markdown } from "./Markdown";
 import type { Send } from "./WorkForm";
 
 type Entry = Project["history"][number];
+const acts = {
+  start: "started",
+  pause: "paused",
+  resume: "resumed",
+  extend: "extended",
+  finish: "finished",
+} as const;
+/** The deadline in the session's own zone, as the owner set it (PH-2). */
+function sessionLine({ act, session }: SessionEvent) {
+  const { date, time, zone } = localTime(session.end, session.timeZone);
+  return `Work session ${acts[act]} · until ${date} ${time} ${zone}`;
+}
 export function summary(e: Entry) {
   const w = e.work;
   if (!w)
@@ -20,6 +34,7 @@ export function summary(e: Entry) {
   if (w.type === "order") return `Next up reordered · ${w.ids.length}`;
   if (w.type === "scope")
     return w.required ? "Work must declare what it writes" : "Work may start without a scope";
+  if (w.type === "session") return sessionLine(w);
   if (w.type === "retest" && w.retest)
     return `retest · ${w.item.title} · ${w.retest.from ?? "none"} → ${w.retest.to ?? "none"}`;
   return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}`;
@@ -42,7 +57,9 @@ function Source({ entry }: { entry?: Entry }) {
             ? [w.item.description, w.item.stage, w.note, w.attachment?.content]
                 .filter(Boolean)
                 .join("\n")
-            : entry.after.brief}
+            : w?.type === "session"
+              ? [...w.session.objectives, w.note].filter(Boolean).join("\n")
+              : entry.after.brief}
       </p>
       <details>
         <summary>Revision data</summary>

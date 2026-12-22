@@ -30,6 +30,8 @@ export const messages = {
   unscoped: "This project needs to know what the work writes. Edit the item and fill in Writes.",
   mismatch: "The retest names another candidate now. Reload current work before changing it.",
   started: "This check has started. Record a new retest for another candidate.",
+  open: "A work session is already open in this project. Finish it before starting another.",
+  over: "This work session has ended. Start a new one.",
   expired: "The claim has expired. Claim again before reporting.",
   conflict: "The project changed. Reload current work and check the worker before retrying.",
   invalid: "Check the fields, dates, parent and links. Subtasks need a parent.",

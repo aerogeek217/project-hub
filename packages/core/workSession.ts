@@ -1,3 +1,4 @@
+import type { Project } from "../contracts";
 import {
   type SessionAction,
   type SessionEvent,
@@ -24,11 +25,24 @@ export class SessionError extends Error {
     super(reason);
   }
 }
+/** Why a session's change was refused, in plain words. */
+export const sessionWords: Record<Refusal, string> = {
+  invalid:
+    "That change doesn't fit this work session. Check its state, the time zone, and that the deadline is later than now and at most seven days away.",
+  open: "A work session is already open in this project. Finish it before starting another.",
+  over: "This work session has ended. Start a new one.",
+  mismatch: "The deadline has changed since you read it. Look at the new one before you extend it.",
+  owner: "Only the owner starts, pauses, resumes, extends or finishes a work session.",
+};
 /** Each session as it now stands, oldest first. */
 export function workSessions(events: Iterable<SessionEvent>) {
   const sessions = new Map<string, WorkSession>();
   for (const { session } of events) sessions.set(session.id, session);
   return sessions;
+}
+/** The work sessions in a project's history. */
+export function projectSessions(p: Project) {
+  return workSessions(p.history.flatMap(({ work }) => (work?.type === "session" ? [work] : [])));
 }
 export type SessionClock = {
   /** `over` once the deadline passes, paused or not, unless it was finished first. */

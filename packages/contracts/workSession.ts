@@ -5,7 +5,7 @@ import { line, prose } from "./requests";
  * A work session: a stretch of time the owner sets for a project, with a fixed
  * deadline (PH-2, ADR 0051). Not the `session` of a history entry, which names
  * the agent session that wrote it (ADR 0043). Imports nothing from work.ts,
- * which is to build its events from this file.
+ * which builds its events from this file.
  */
 
 const id = z.uuid();

@@ -1,6 +1,10 @@
 # Data model
 
-## Implemented schema v24
+## Implemented schema v25
+
+Schema 25 changes no tables. It adds one work event, `session`, for a project's work sessions. The entry holds `act` (`start`, `pause`, `resume`, `extend` or `finish`), an optional `note` and the whole `session` as it then stands: `id`, `revision`, one to ten `objectives`, an optional `coordinator`, `timeZone`, `start` and `end` as UTC instants, `original` (the first deadline and whether it came from `minutes` or `until`), `state` (`running`, `paused` or `finished`) and `finished`. A session belongs to a project and is not an item. It is not the `session` field of schema 18, which names the agent session that wrote an entry. Passing the deadline writes nothing: whether a session is over is worked out from `end`. Existing projects have none, and nothing is converted. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–24 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0051](docs/adr/0051-work-sessions.md).
+
+## Schema v24
 
 Schema 24 changes no tables. It adds two work events. `retest` holds the item with one retest changed and a `retest` record: the prerequisite and its candidate before and after, either of which may be null. `writes` holds the item with its resources set or removed. Neither changes any other field. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–23 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0050](docs/adr/0050-single-field-work-actions.md).
 

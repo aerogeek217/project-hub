@@ -85,6 +85,8 @@ Remembered access (ADR 0038, H32) is an opt-in exception: a named desktop app ke
 
 ## Requests
 
+A work session (ADR 0051) is the owner's time for a project. Only the owner's own path starts, pauses, resumes, extends or finishes one. Every agent is refused as `forbidden`, with full access or as the coordinator the session names. Any grant for the project reads its window, state and objectives, a read-only grant as well, as it reads titles in `list`. A session gives no right to claim, merge, close, publish or run anything, and it stops nothing by itself. Its deadline is worked out from this computer's clock, so whoever can set that clock can make a session look over or still open.
+
 Agents ask the owner through typed requests (ADR 0044, B60). A Decide is a question with options. A Verify asks the owner to check work an agent delivered. A Review asks another agent to look at the work first. Approve stays the in-memory Gate of ADR 0032 and is never stored. Requests live in each project's work history, like holds and returns, so they are plaintext in the catalog, backups and exports. Keep secrets out of them.
 
 What agents gain:

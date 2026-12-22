@@ -28,6 +28,7 @@ import {
   yourReviewWords,
 } from "./requests";
 import { agentTasks, ownerOf, tierMove } from "./tiers";
+import { nextSession, projectSessions, SessionError, sessionWords } from "./workSession";
 
 export class WorkError extends Error {
   constructor(
@@ -39,6 +40,9 @@ export class WorkError extends Error {
       | "unscoped"
       | "mismatch"
       | "started"
+      // Another work session is open; this one has ended (PH-2).
+      | "open"
+      | "over"
       | "claimed"
       | "expired"
       | "invalid"
@@ -51,7 +55,7 @@ export class WorkError extends Error {
     public hold?: string,
     /** The reservations in the way, for `reserved` (B72). */
     public conflicts?: Reservation[],
-    /** Why, in plain words, for `forbidden` and some `invalid` (B60). */
+    /** Why, in plain words, for `forbidden`, some `invalid` and every session refusal (B60, PH-2). */
     public why?: string,
   ) {
     super(reason);
@@ -61,9 +65,9 @@ export function workspace(p: Project) {
   const items = new Map<string, Item>();
   const documents = new Map<string, DocumentEntry>();
   for (const { work } of p.history) {
-    if (!work || work.type === "snooze" || work.type === "order" || work.type === "scope") continue;
+    if (!work) continue;
     if (work.type === "document") documents.set(work.document.id, work.document);
-    else items.set(work.item.id, work.item);
+    else if ("item" in work) items.set(work.item.id, work.item);
   }
   return { items, documents };
 }
@@ -458,6 +462,16 @@ function update(
   if (a.type === "order") {
     if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
     return [a];
+  }
+  if (a.type === "session") {
+    if (a.action.type === "start") fresh(requestId);
+    try {
+      return [nextSession(projectSessions(p), a.action, { id: requestId, revision, now, owner })];
+    } catch (e) {
+      if (!(e instanceof SessionError)) throw e;
+      const reason = e.reason === "owner" ? "forbidden" : e.reason;
+      throw new WorkError(reason, undefined, undefined, undefined, sessionWords[e.reason]);
+    }
   }
   if (a.type === "document") {
     if (

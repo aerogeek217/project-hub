@@ -12,6 +12,7 @@ import {
   textLimits,
   verifyFields,
 } from "./requests";
+import { sessionAction, sessionEvent } from "./workSession";
 
 const id = z.uuid();
 const title = z.string().trim().min(1).max(160);
@@ -280,6 +281,8 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("ownerCheck"), id, on: z.boolean() }),
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
+  /** The owner starts, pauses, resumes, extends or finishes a work session (PH-2). */
+  z.strictObject({ type: z.literal("session"), action: sessionAction }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
   z.strictObject({ type: z.literal("document"), id: id.optional(), fields: docFields }),
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
@@ -295,6 +298,7 @@ export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("snooze"), date: z.iso.date() }),
   z.strictObject({ type: z.literal("order"), ids: order }),
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
+  sessionEvent,
   z
     .strictObject({
       type: z.enum([
