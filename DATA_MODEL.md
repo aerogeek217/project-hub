@@ -6,7 +6,7 @@ Schema 23 changes no tables. It stores typed requests (B60): a Decide, a Verify 
 
 One write may now add several history entries, each with the next revision and the same author. Answering a Decide writes the Decision document and then the answer. A Fail with a bug writes the bug and then the return. A Pass writes its follow-ups, then its bug closes, then the close. All of them commit together or not at all. The request ID and its command are stored on the last entry, so a retry of the same request gets the whole write back. Items a write creates this way are checked against the definitions like any other new item.
 
-Backups check two image references reserved for B61, an entry's `work.kept.artifact` and a resolution's `artifacts`, the way they check covers. The export lists each request in plain words: its kind, the item, who raised it, and whether it is open or how it was settled.
+Backups check two image references reserved for B61, an entry's `work.kept.artifact` and a resolution's `artifacts`, the way they check covers. A request's `images`, also reserved, name a folder, a file and the SHA-256 of the bytes Hub read when the agent named it, so B61 needs no schema change. The export lists each request in plain words: its kind, the item, who raised it, and whether it is open or how it was settled.
 
 Nothing is converted. Work already in Review stays a plain review with no request, and holds and returns read as before. Upgrade backs up schemas 1–22 first. To roll back: a v22 build refuses a v23 catalog, so restore the pre-upgrade backup with the old build. Requests raised after the upgrade are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
 

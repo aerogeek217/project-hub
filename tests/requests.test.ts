@@ -3012,3 +3012,21 @@ test("a check says which concerns were reported, and by whom (B60)", () => {
     "Builder reported a security-sensitive change, and agent tasks under it reported skipped tests and a large overrun.",
   );
 });
+
+test("a request's reserved images carry the digest of what was named (B61)", () => {
+  const image = { folder: "SY", name: "after.png", side: "after", digest: "a".repeat(64) };
+  const named = (images: object[]) =>
+    raise.safeParse({
+      id: crypto.randomUUID(),
+      kind: "verify",
+      for: null,
+      grant: crypto.randomUUID(),
+      verify: {},
+      images,
+    }).success;
+  expect(named([image])).toBe(true);
+  const { digest: _none, ...without } = image;
+  expect(named([without])).toBe(false);
+  for (const digest of ["A".repeat(64), "a".repeat(63), ""])
+    expect(named([{ ...image, digest }])).toBe(false);
+});

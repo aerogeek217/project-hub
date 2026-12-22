@@ -155,10 +155,15 @@ export const concernList = concern
   .min(1)
   .max(concerns.length)
   .refine((list) => new Set(list).size === list.length);
-/** An image an agent left in `_hub`, by project folder and file name. Reserved for B61. */
+/**
+ * An image an agent left in `_hub`, by project folder and file name. `digest` is
+ * the SHA-256 of the bytes Hub read when the agent named it, so the owner can be
+ * told when the file has changed since. Reserved for B61.
+ */
 const image = z.strictObject({
   folder: z.string().regex(/^(?:[A-Z][A-Z0-9]{1,5}|project-[a-z0-9]{1,8})$/),
   name: line(120).regex(/^[^\\/:.][^\\/:]*\.(?:png|jpe?g|webp)$/i),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
   side: z.enum(["before", "after"]).optional(),
   pair: line(80).optional(),
 });

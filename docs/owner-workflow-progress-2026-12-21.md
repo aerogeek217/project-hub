@@ -48,7 +48,7 @@ Known gaps to keep in mind (recorded in SECURITY and ADR 0044):
 
 The rows in order:
 
-- **B61**, the rest of evaluation images: in Verify, plus Keep, the cleanup schedule and the `images` operation. No migration needed, since B60 reserved the fields.
+- **B61**, the rest of evaluation images: in Verify, plus Keep, the cleanup schedule and the `images` operation. No migration needed, since B60 reserved the fields. The plan is [b61-plan-2026-12-22.md](b61-plan-2026-12-22.md).
 - **B62**, requirements. Schema 24. The plan is [b62-plan-2026-12-21.md](b62-plan-2026-12-21.md). The owner has answered its first question: the last piece of a user requirement always goes to them. The plan's opening notes say what that means for technical ones.
 - **B63**, review settings.
 - **B64**, triage.
