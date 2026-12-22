@@ -276,7 +276,7 @@ export function pictureName(image: NamedImage) {
   return [side, label && quoted(label)].filter(Boolean).join(", ");
 }
 /** The same with its size, once Hub knows it: what a canvas says to someone who can't see it. */
-export function pictureText(image: NamedImage, size?: { width: number; height: number }) {
+export function pictureText(image: NamedImage, size?: Size) {
   return `${pictureName(image)}${size ? `, ${size.width} by ${size.height} pixels` : ""}`;
 }
 /** Every picture by its place in the list, in the order the groups show them: a before, then its after. */
@@ -311,20 +311,30 @@ export function pictureCount(r: Pick<Request, "raise"> | undefined) {
   return n ? `${n} ${n === 1 ? "picture" : "pictures"}` : undefined;
 }
 
-/** Past this many times as tall as wide, a small view shows a picture's top, not all of it too small to read. */
-const tall = 2;
+type Size = { width: number; height: number };
+/**
+ * Whether a picture is more than twice as tall as wide, such as a whole page. All
+ * of it at once would be too small to read, so a small view shows its top, and a
+ * large one its width.
+ */
+export const pictureTall = ({ width, height }: Size) => height > width * 2;
+/** The size that holds each of these, so a pair is drawn to one scale and flipping moves nothing. */
+export const pictureSpan = (sizes: readonly Size[]): Size | undefined =>
+  sizes.length
+    ? {
+        width: Math.max(...sizes.map((s) => s.width)),
+        height: Math.max(...sizes.map((s) => s.height)),
+      }
+    : undefined;
 /**
  * How a picture is drawn in a small frame: its size there, and how much of its
  * height shows, from the top. Never larger than it is.
  */
-export function pictureFit(
-  picture: { width: number; height: number },
-  frame: { width: number; height: number },
-) {
+export function pictureFit(picture: Size, frame: Size) {
   const { width, height } = picture;
   const wide = Math.min(1, frame.width / width);
   const whole = Math.min(wide, frame.height / height);
-  const scale = Math.max(height > width * tall ? wide : whole, 1 / width);
+  const scale = Math.max(pictureTall(picture) ? wide : whole, 1 / width);
   const source = Math.max(1, Math.min(height, Math.round(frame.height / scale)));
   return {
     width: Math.max(1, Math.round(width * scale)),

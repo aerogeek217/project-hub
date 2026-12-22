@@ -36,7 +36,9 @@ import {
   pictureName,
   pictureOrder,
   pictureRows,
+  pictureSpan,
   picturesGo,
+  pictureTall,
   pictureText,
   pictureWords,
   sentBefore,
@@ -1356,6 +1358,20 @@ test("a picture fits its frame whole, a tall one shows its top, and a small one 
   });
 });
 
+test("a pair is drawn to one scale, and only a long page is too tall to show whole (B61)", () => {
+  const [one, two] = [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 1000 },
+  ];
+  // The size that holds both, so what is in both stands in one place.
+  expect(pictureSpan([one, two])).toEqual({ width: 1440, height: 1000 });
+  expect(pictureSpan([two])).toEqual(two);
+  expect(pictureSpan([])).toBeUndefined();
+  expect(pictureTall(one)).toBe(false);
+  expect(pictureTall({ width: 400, height: 800 })).toBe(false);
+  expect(pictureTall({ width: 400, height: 801 })).toBe(true);
+});
+
 test("everything that can keep a picture from showing has words of its own, and only what may pass offers another try (B61)", () => {
   const all = [...pictureProblem.options, "broken"] as const;
   const said = all.map((one) => pictureWords(one, false).text);
@@ -1439,6 +1455,7 @@ test("pictures are read one at a time, what the owner looks at first, and one no
   line(2, work("small 2"));
   const left = line(2, work("small 3"));
   line(1, work("the other half"));
+  line(2, work("small 4"));
   const late = line(0, work("the one opened"));
   left();
   await end("small 1");
@@ -1447,7 +1464,8 @@ test("pictures are read one at a time, what the owner looks at first, and one no
   late();
   await end("the other half");
   await end("small 2");
-  expect(done).toEqual(["small 1", "the one opened", "the other half", "small 2"]);
+  await end("small 4");
+  expect(done).toEqual(["small 1", "the one opened", "the other half", "small 2", "small 4"]);
   expect(most).toBe(1);
   // Two that join together go by rank, whichever joined first.
   line(1, work("half"));

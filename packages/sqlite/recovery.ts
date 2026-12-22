@@ -107,8 +107,8 @@ function inspect(file: string, keys: string[]) {
       for (const { cover } of refs)
         if (cover !== null && !available.has(digest.parse(cover)))
           throw Error("Missing cover artifact");
-      // Images reserved for B61: one the owner kept from a request, and those a
-      // resolution names (B60).
+      // An image the owner kept from a request (B61), and those a resolution names,
+      // which nothing writes yet (B60).
       if (version >= 23)
         for (const { image } of db
           .prepare(`SELECT json_extract(record,'$.work.kept.artifact') image FROM history

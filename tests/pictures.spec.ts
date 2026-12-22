@@ -267,6 +267,21 @@ const box = async (one: Locator) => {
   if (!found) throw Error("Not on the page");
   return found;
 };
+/** Whether all of a large picture is in the window, with nothing left to scroll to. */
+async function whole(page: Page, picture: Locator) {
+  const [p, d] = [await box(picture), await box(large(page))];
+  const inside =
+    p.x >= d.x && p.y >= d.y && p.x + p.width <= d.x + d.width && p.y + p.height <= d.y + d.height;
+  return (
+    inside &&
+    (await large(page).evaluate(
+      (e) => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth,
+    ))
+  );
+}
+/** The switch between all of a picture and the window's width. */
+const fullWidth = (page: Page) =>
+  large(page).getByRole("button", { name: "Full width", exact: true });
 /** The colour a canvas has near its lower left corner, where only the page's own colour shows. */
 const corner = (canvas: Locator) =>
   canvas.evaluate((c) => {
@@ -458,6 +473,8 @@ test("by keyboard the owner opens a picture, flips to its other half in place, a
   const one = shown(page, `Before, “Settings page”, ${sizes}`);
   await expect(one).toBeVisible();
   await expect(dialog).toContainText("1 of 2");
+  // A long page takes the window's width and scrolls: all of it at once could not be read.
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "true");
   expect((await box(one)).width).toBe(1200);
   // Its other half is read as well, so flipping is at once.
   await expect.poll(async () => (await reads(page)).length).toBe(4);
@@ -494,10 +511,88 @@ test("by keyboard the owner opens a picture, flips to its other half in place, a
   await page.keyboard.press("End");
   await expect.poll(() => dialog.evaluate((d) => d.scrollTop)).toBeGreaterThan(2500);
 
+  // All of it is one press away.
+  await press(dialog, "Full width");
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => whole(page, one)).toBe(true);
+
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(thumb).toBeFocused();
   expect((await most(page)).decoded).toBe(1);
+});
+
+test("an ordinary picture opens whole, and Full width stays as the owner set it while the dialog is open (B61)", async ({
+  page,
+}) => {
+  const { project } = await check([...pair("Settings page"), ...pair("Icon", 2)]);
+  const icon = { width: 300, height: 200 };
+  await openDesktop(
+    page,
+    [project],
+    [
+      { ...twoPages[0] },
+      // A little longer than it was, as a page often is.
+      { ...twoPages[1], height: 1100 },
+      { ...icon, text: "Icon", colour: cream },
+      { ...icon, text: "Icon", colour: mint },
+    ],
+  );
+  await openCheck(page);
+  await small(page, openBefore).click();
+  const one = shown(page, before);
+  const other = shown(page, "After, “Settings page”, 1440 by 1100 pixels");
+  await expect(one).toBeVisible();
+  // Its other half is there too, out of sight, so both have the scale they share.
+  await expect(large(page).locator("canvas:not([hidden])")).toHaveCount(2);
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "false");
+  expect(await whole(page, one)).toBe(true);
+  const fitted = await box(one);
+  // As large as the window allows, and in its own shape.
+  expect(fitted.width).toBeGreaterThan(800);
+  expect(fitted.width / fitted.height).toBeCloseTo(1.6, 1);
+  await shot(page, "fitted", false);
+  await page.keyboard.press("ArrowRight");
+  await expect(other).toBeVisible();
+  expect(await whole(page, other)).toBe(true);
+  // One scale for both, so what didn't change doesn't move.
+  const flipped = await box(other);
+  expect([flipped.x, flipped.y, flipped.width]).toEqual([fitted.x, fitted.y, fitted.width]);
+  await shot(page, "fitted-flipped", false);
+
+  await fullWidth(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(fullWidth(page)).toBeFocused();
+  await expect.poll(async () => (await box(other)).width).toBeGreaterThan(1150);
+  await shot(page, "full-width", false);
+  await large(page).evaluate((d) => d.scrollTo(0, 120));
+  const was = await box(other);
+  await page.keyboard.press("ArrowLeft");
+  await expect(one).toBeVisible();
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "true");
+  const now = await box(one);
+  expect([now.x, now.y, now.width]).toEqual([was.x, was.y, was.width]);
+  // Another pair keeps it too, and a small picture is never blown up.
+  await press(large(page), "Next");
+  await press(large(page), "Next");
+  const small1 = shown(page, "Before, “Icon”, 300 by 200 pixels");
+  await expect(small1).toBeVisible();
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "true");
+  expect(await box(small1)).toMatchObject(icon);
+  await press(large(page), "Full width");
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "false");
+  expect(await box(small1)).toMatchObject(icon);
+  // Switching read nothing again: only the second pair was read on the way.
+  await expect.poll(async () => (await reads(page)).slice(4).sort()).toEqual([0, 1, 2, 3]);
+
+  // The next time it opens, the picture decides again.
+  await press(large(page), "Full width");
+  await page.keyboard.press("Escape");
+  await small(page, openBefore).click();
+  await expect(one).toBeVisible();
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => whole(page, one)).toBe(true);
 });
 
 test("Keep says what it means, keeps the picture shown, and then says Kept (B61)", async ({
@@ -823,6 +918,35 @@ test("at 360 pixels they stand one above the other, and the dialog takes the win
   await press(large(page), "Next");
   await expect(shown(page, after)).toBeVisible();
   expect(await box(large(page).locator(".picture-bar"))).toEqual(bars);
+
+  // A tall screen opens whole here as well, and Full width makes it as wide as the window.
+  const phone = { width: 800, height: 1600 };
+  await openDesktop(
+    page,
+    [project],
+    twoPages.map((one) => ({ ...one, ...phone })),
+  );
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openCheck(page);
+  await small(page, "Open before, “Settings page”, 800 by 1600 pixels").click();
+  const tall = shown(page, "Before, “Settings page”, 800 by 1600 pixels");
+  await expect(tall).toBeVisible();
+  await expect.poll(() => whole(page, tall)).toBe(true);
+  const fitted = await box(tall);
+  expect(fitted.height).toBeGreaterThan(400);
+  // The buttons share one row, and keep their names.
+  const [first, last] = [
+    await box(fullWidth(page)),
+    await box(large(page).getByRole("button", { name: "Close", exact: true })),
+  ];
+  expect(first.y).toBe(last.y);
+  await shot(page, "narrow-fitted", false);
+  await press(large(page), "Full width");
+  await expect(fullWidth(page)).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await box(tall)).width).toBeGreaterThan(fitted.width + 30);
+  expect(await large(page).evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+  expect(await large(page).evaluate((d) => d.scrollHeight > d.clientHeight)).toBe(true);
+  await shot(page, "narrow-full-width", false);
 });
 
 test("a question shows its pictures after the reason and before the choices (B61)", async ({
@@ -873,6 +997,8 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
   const id = one.issue("Settings page", { reviewer });
   one.deliver(id, -60, { verify, images: recorded(pair("Settings page")) });
   await openDesktop(page, [one.p], twoPages);
+  // The page listens for the keys once it has drawn what it loaded.
+  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await palette.getByRole("combobox").fill("requests");

@@ -1,5 +1,13 @@
-import { Check, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Check, ChevronLeft, ChevronRight, MoveHorizontal, X } from "lucide-react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import type { Project } from "../../packages/contracts";
 import type {
@@ -19,7 +27,9 @@ import {
   pictureName,
   pictureOrder,
   pictureRows,
+  pictureSpan,
   picturesGo,
+  pictureTall,
   pictureText,
   pictureWords,
   tooBigToKeep,
@@ -58,6 +68,7 @@ type View =
   | { state: "failed"; problem: PictureProblem | "broken" };
 type Draw = (bitmap: ImageBitmap) => void;
 type Place = { projectId: string; request: string; image: number };
+type Size = Pick<Facts, "width" | "height">;
 
 async function show(place: Place, draw: Draw, live: () => boolean): Promise<View> {
   let found: PictureResult;
@@ -122,7 +133,7 @@ function usePicture(
   return [view, () => setTries((n) => n + 1)] as const;
 }
 
-/** Draws a picture, or its top `source` rows, `width` wide on the page: sharp on any screen, never blown up. */
+/** Draws a picture, or its top `source` rows, for up to `width` on the page: sharp on any screen, never blown up. */
 function paint(
   canvas: HTMLCanvasElement | null,
   bitmap: ImageBitmap,
@@ -133,7 +144,6 @@ function paint(
   const scale = Math.min(1, (width * window.devicePixelRatio) / bitmap.width);
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(source * scale));
-  canvas.style.width = `${width}px`;
   context.imageSmoothingQuality = "high";
   context.drawImage(
     bitmap,
@@ -225,6 +235,7 @@ function Small({
       const { clientWidth = 0, clientHeight = 0 } = frame.current ?? {};
       const fit = pictureFit(bitmap, { width: clientWidth, height: clientHeight });
       paint(canvas.current, bitmap, fit);
+      if (canvas.current) canvas.current.style.width = `${fit.width}px`;
       setCut(fit.cut);
     },
   );
@@ -385,12 +396,18 @@ export function FoldedPictures(props: { project: Project; request: Request }) {
   );
 }
 
-/** One half of a pair at the dialog's width. Both stand in one place, so flipping moves nothing. */
+/**
+ * One half of a pair, large. Both stand in one place at one scale, so flipping
+ * moves nothing: `span` is the size that holds both, and the CSS fits that in the
+ * dialog, by its width alone when `full`.
+ */
 function Half({
   place,
   image,
   current,
   round,
+  span,
+  full,
   report,
   ...words
 }: {
@@ -398,6 +415,8 @@ function Half({
   image: Image;
   current: boolean;
   round: number;
+  span: Size | undefined;
+  full: boolean;
   report: (image: number, view: View) => void;
   who: string;
   answered: boolean;
@@ -406,25 +425,38 @@ function Half({
   const canvas = useRef<HTMLCanvasElement>(null);
   const rank = current ? ranks.opened : ranks.half;
   const [view, again] = usePicture(place, { rank, round }, (bitmap) =>
+    // Drawn once for either size: with pixels to spare, but not with all of a photo's.
     paint(canvas.current, bitmap, {
-      width: Math.min(bitmap.width, box.current?.clientWidth || bitmap.width),
+      width: 2 * (box.current?.clientWidth || bitmap.width),
       source: bitmap.height,
     }),
   );
-  useEffect(() => report(place.image, view), [view]);
+  useLayoutEffect(() => report(place.image, view), [view]);
   const facts = view.state === "shown" ? view.facts : undefined;
+  const { width, height } = span ?? facts ?? { width: 1, height: 1 };
+  const own = facts?.width ?? 1;
+  const fits = [`${own}px`, `${(100 * own) / width}cqw`];
+  if (!full) fits.push(`${(100 * own) / height}cqh`);
   return (
     <div className="picture-half" ref={box} data-away={!current || undefined}>
-      <canvas ref={canvas} role="img" aria-label={pictureText(image, facts)} hidden={!facts} />
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={pictureText(image, facts)}
+        hidden={!facts}
+        style={{ width: `min(${fits.join()})` }}
+      />
       {current && <Words view={view} name={pictureName(image)} retry={again} {...words} />}
     </div>
   );
 }
 
 /**
- * One picture at the window's width, under a bar that stays and says whose it is.
- * Previous and Next, or the left and right arrows, go through them all and round
- * again. Between a before and its after nothing moves, the scroll included.
+ * One picture, all of it in the window, under a bar that stays and says whose it
+ * is. A long page takes the window's width instead and scrolls, and Full width
+ * does the same for any. Previous and Next, or the left and right arrows, go
+ * through them all and round again. Between a before and its after nothing
+ * moves, the scroll included.
  */
 function Large({
   projectId,
@@ -457,6 +489,8 @@ function Large({
   const heading = useRef<HTMLHeadingElement>(null);
   const [at, go] = useState(start);
   const [views, setViews] = useState<ReadonlyMap<number, View>>(new Map());
+  /** Full width or all of it, once the owner has chosen. Until then the pictures decide. */
+  const [wide, setWide] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<{ image: number; text: string }>();
   /** One ID for each picture to keep, so trying again after a lost reply is the same write. */
@@ -483,6 +517,13 @@ function Large({
   const view = views.get(at) ?? { state: "reading" };
   const facts = view.state === "shown" ? view.facts : undefined;
   const failed = view.state === "failed" ? pictureWords(view.problem, !!r.resolution) : undefined;
+  const span = pictureSpan(
+    here.flatMap((one) => {
+      const known = views.get(one);
+      return known?.state === "shown" ? [known.facts] : [];
+    }),
+  );
+  const full = wide ?? (!!span && pictureTall(span));
   const name = pictureName(image);
   const done = kept.has(at) || facts?.kept === "yes";
   const big = facts && tooBigToKeep(facts.size);
@@ -562,7 +603,7 @@ function Large({
       }}
     >
       {/* A click on the picture leaves the focus in here, so the arrows still work. */}
-      <div className="picture-all" tabIndex={-1}>
+      <div className="picture-all" tabIndex={-1} data-full={full || undefined}>
         <div className="picture-bar">
           <div>
             <p className="picture-note">
@@ -582,13 +623,21 @@ function Large({
             </h2>
           </div>
           <div className="picture-steps">
+            <button
+              type="button"
+              className="picture-wide"
+              aria-pressed={full}
+              onClick={() => setWide(!full)}
+            >
+              <MoveHorizontal size={16} aria-hidden="true" /> Full width
+            </button>
             {order.length > 1 && (
               <>
                 <button type="button" className="soft" onClick={() => step(-1)}>
-                  <ChevronLeft size={16} aria-hidden="true" /> Previous
+                  <ChevronLeft size={16} aria-hidden="true" /> <span>Previous</span>
                 </button>
                 <button type="button" className="soft" onClick={() => step(1)}>
-                  Next <ChevronRight size={16} aria-hidden="true" />
+                  <span>Next</span> <ChevronRight size={16} aria-hidden="true" />
                 </button>
               </>
             )}
@@ -618,6 +667,8 @@ function Large({
                 <Half
                   key={one}
                   round={round}
+                  span={span}
+                  full={full}
                   place={{ projectId, request: r.id, image: one }}
                   image={half}
                   current={one === at}
