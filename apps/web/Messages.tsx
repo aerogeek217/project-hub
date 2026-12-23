@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { Project } from "../../packages/contracts";
 import { type MessageRow, messageRows } from "../../packages/core/messages";
 import { demo, discuss, discussed } from "./catalog";
+import { KeyText } from "./KeyText";
 import { Parts } from "./Said";
 import { ProjectDot } from "./TopBar";
 import { age } from "./time";
@@ -113,30 +114,33 @@ export function Messages({
       {rows.length ? (
         <ul className="message-list" aria-label="Messages">
           {rows.map((row) => (
-            <li key={row.id}>
-              <button
-                type="button"
-                className="message-row"
-                data-nav={`message:${row.id}`}
-                onClick={() => open(row)}
-              >
-                <span className="message-main">
-                  <strong>
-                    <bdi>{row.subject}</bdi>
-                  </strong>
-                  <span className="message-line">
-                    <bdi>{row.who}</bdi>: <bdi>{row.line}</bdi>
-                  </span>
-                  <small>
-                    <ProjectDot id={row.project.id} /> <Parts parts={[row.project.title]} />
-                  </small>
-                </span>
-                <span className="message-side">
-                  <small>{age(Date.parse(row.at), now)}</small>
-                  {waiting.has(row.id) && <b data-tone="wait">Waits on you</b>}
-                  {row.fresh > 0 && <b>{row.fresh} new</b>}
-                </span>
-              </button>
+            // The subject's button lies over the whole row, and a key in the line over that.
+            <li className="message-row" key={row.id}>
+              <div className="message-main">
+                <button
+                  type="button"
+                  className="message-open"
+                  data-nav={`message:${row.id}`}
+                  aria-describedby={`${row.id}-line ${row.id}-side`}
+                  onClick={() => open(row)}
+                >
+                  <bdi>{row.subject}</bdi>
+                </button>
+                <p className="message-line" id={`${row.id}-line`}>
+                  <bdi>{row.who}</bdi>:{" "}
+                  <bdi>
+                    <KeyText text={row.line} />
+                  </bdi>
+                </p>
+                <small>
+                  <ProjectDot id={row.project.id} /> <Parts parts={[row.project.title]} />
+                </small>
+              </div>
+              <div className="message-side" id={`${row.id}-side`}>
+                <small>{age(Date.parse(row.at), now)}</small>
+                {waiting.has(row.id) && <b data-tone="wait">Waits on you</b>}
+                {row.fresh > 0 && <b>{row.fresh} new</b>}
+              </div>
             </li>
           ))}
         </ul>

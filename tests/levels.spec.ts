@@ -15,7 +15,9 @@ import {
 import type { LevelsDesk } from "./fixtures/levels-desk";
 import {
   expectNeedYou,
+  fold,
   goTo,
+  issue,
   openProject,
   projectLink,
   settingsButton,
@@ -189,13 +191,13 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
     .getByRole("button", { name: /Tune the filter/ })
     .first()
     .click();
-  const line = view(page).locator(".owner-check p");
+  const line = issue(page).locator(".owner-check small");
   await expect(line).toHaveText("Only you can finish work here.");
   // It is ticked once the desktop has answered.
-  const mark = view(page).getByRole("checkbox", { name: "I'll check this myself" });
+  const mark = issue(page).getByRole("checkbox", { name: "I check this myself" });
   await mark.click();
   await expect(mark).toBeChecked();
-  await expect(line).toHaveCount(0);
+  await expect(line).toHaveText("No agent can close it without you.");
   expect(d.sent.at(-1)).toEqual({ type: "ownerCheck", id: filter, on: true });
 
   // Cleared again, history says so in words.
@@ -466,7 +468,9 @@ test("Settings saves the default with the other definitions, and says how it wen
     .getByRole("button", { name: /Tune the filter/ })
     .first()
     .click();
-  await expect(view(page).locator(".owner-check p")).toHaveText("Only you can finish work here.");
+  await expect(issue(page).locator(".owner-check small")).toHaveText(
+    "Only you can finish work here.",
+  );
 
   // Its answer lost, it is still known to be saved.
   await both("Delegated", "Now");
@@ -654,12 +658,13 @@ const sent = {
   build: "dist/synth-0.4.uf2",
 };
 
-/** The requests on a piece of work, on its own page in the project. */
+/** The requests on a piece of work, in its panel. */
 async function onItem(page: Page, name: RegExp) {
   await openProject(page);
   await projectLink(page, "All work");
   await button(view(page), name).click();
-  return view(page).getByRole("region", { name: "Requests on this item" });
+  await fold(page, "Requests and checks");
+  return issue(page).getByRole("region", { name: "Requests on this item" });
 }
 
 test("a spot check is passed from Landed (B63)", async ({ page }) => {
@@ -934,7 +939,8 @@ test("work the owner passed with its whole requirement isn't put before them aga
   await shot(page, "spot-since");
   // It leads to the work, where they can say something of it still.
   await button(landed(page), /Trim the oscillator$/).click();
-  const item = view(page).getByRole("region", { name: "Requests on this item" });
+  await fold(page, "Requests and checks");
+  const item = issue(page).getByRole("region", { name: "Requests on this item" });
   await expect(item).toContainText("Spot check");
   await button(item, "Approve").click();
   await page.clock.runFor(5200);
@@ -1103,7 +1109,7 @@ test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
 
   // The work says so, with the plan to read again, and so does the history.
   const item = await onItem(page, /^SY-2 /);
-  await expect(view(page).locator(".owner-check")).toContainText(
+  await expect(await fold(page, "Requests and checks")).toContainText(
     "You approved the plan, so agents don't have to ask again.",
   );
   await expect(item).toContainText("Plan");
@@ -1379,7 +1385,7 @@ test("a plan the owner no longer has to answer says so, and can still be (B63)",
   await open(page, d);
   // The panel of the work it covers leads to it.
   await onItem(page, /^SY-2 /);
-  const line = view(page).locator(".owner-check");
+  const line = issue(page).locator(".panel-troubles");
   await expect(line).toContainText(
     "Nobody starts on this until you've answered the plan for SY-1.",
   );
@@ -1896,22 +1902,27 @@ test("long titles and names fit at 360 pixels, while it waits and once it is clo
   await fits(page, 360);
   await shot(page, "coordinator-long-landed");
   await button(row, new RegExp(long)).click();
-  const history = view(page).getByRole("article").filter({ hasText: helper });
+  await fold(page, "Activity");
+  const history = issue(page).getByRole("article").filter({ hasText: helper });
   await expect(history).toBeVisible();
   await fits(page, 360);
+  await fits(page, 360, issue(page));
   await shot(page, "coordinator-long-history");
 });
 
-test("work that waits for a coordinator is settled on its own page too (B63)", async ({ page }) => {
+test("work that waits for a coordinator is settled in its panel too (B63)", async ({ page }) => {
   const { d, ids, checks: sentIn } = await leftToAgents();
   await open(page, d);
   const on = await onItem(page, /Trim the oscillator/);
   await expect(on).toContainText("waiting for a coordinator");
-  await expect(view(page).locator(".owner-check p")).toHaveText("Another agent may close this.");
+  await expect(issue(page).locator(".owner-check small")).toHaveText(
+    "Another agent may close this.",
+  );
   await expect(button(on, "Accept as Done")).toHaveCount(1);
+  await fold(page, "Activity");
   // The panel's own two buttons would settle it without naming what was read.
-  await expect(button(view(page), "Accept as Done")).toHaveCount(1);
-  await expect(button(view(page), "Return for corrections")).toHaveCount(0);
+  await expect(button(issue(page), "Accept as Done")).toHaveCount(1);
+  await expect(button(issue(page), "Return for corrections")).toHaveCount(0);
   await button(on, "Accept as Done").click();
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("SY-1 accepted and closed.");

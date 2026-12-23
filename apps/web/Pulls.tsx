@@ -23,6 +23,7 @@ import {
 } from "../../packages/core/pulls";
 import { pullsReady, readPulls } from "./catalog";
 import { copyText } from "./copy";
+import { Fold } from "./Fold";
 import { age, ago } from "./time";
 
 /** Opens Git and GitHub in a project's Details: `key` goes straight to private repositories. */
@@ -66,6 +67,8 @@ type Props = {
   items: string[];
   /** On a check Hub says when there is no pull request, and offers to set GitHub up. */
   check?: boolean;
+  /** In a fold that says how many there are, and only while there are any. */
+  fold?: boolean;
   now: number;
 };
 
@@ -81,7 +84,7 @@ export function Pulls(props: Props) {
   return <Block key={`${props.project.id}:${props.items.join()}`} {...props} />;
 }
 
-function Block({ project, items, check, now }: Props) {
+function Block({ project, items, check, fold, now }: Props) {
   const [result, setResult] = useState<PullsResult>();
   const [busy, setBusy] = useState(false);
   const opened = useContext(OwnerOpened);
@@ -215,7 +218,7 @@ function Block({ project, items, check, now }: Props) {
     </button>
   );
   const others = rows.some((row) => row.pull?.checks?.actions);
-  return (
+  const found = (
     <section className="pulls" aria-label="Pull requests" tabIndex={-1} ref={section}>
       {(notice?.text || lost) && (
         <p className="pulls-notice">
@@ -268,6 +271,13 @@ function Block({ project, items, check, now }: Props) {
         {said}
       </p>
     </section>
+  );
+  return fold ? (
+    <Fold name="Pull requests" note={rows.length ? `${rows.length}` : undefined}>
+      {found}
+    </Fold>
+  ) : (
+    found
   );
 }
 

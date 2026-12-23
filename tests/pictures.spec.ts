@@ -6,7 +6,7 @@ import type { KeepProblem, PictureProblem, ShownPicture } from "../packages/cont
 import type { PullsResult } from "../packages/contracts/pulls";
 import type { WorkInput } from "../packages/contracts/work";
 import { folded, openRow, pane, rows, title, worthALook } from "./fixtures/inbox";
-import { goTo, openProject, projectLink, view } from "./fixtures/nav";
+import { fold, goTo, issue, openProject, projectLink, view } from "./fixtures/nav";
 
 /* An agent's pictures beside its questions and checks (B61): the demo's two, or a stubbed desktop
    that answers as a test says. Synthetic projects, and pictures drawn in the page. */
@@ -842,7 +842,8 @@ test("a Keep that fails once the dialog has closed says so under the picture, or
   await shot(page, "keep-failed-elsewhere");
   // It leads to the item, whose panel still has the picture.
   await press(bar(page), "Open");
-  await expect(view(page).locator(".inspector")).toContainText("Pictures (2)");
+  await fold(page, "Requests and checks");
+  await expect(issue(page)).toContainText("Pictures (2)");
   await press(bar(page), "Close this message");
   await expect(bar(page)).toHaveCount(0);
 });
@@ -1312,12 +1313,13 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
   await openProject(page, "Synth");
   await projectLink(page, "All work");
   await view(page).locator(".ticket", { hasText: "Settings page" }).click();
-  const panel = view(page).locator(".inspector");
-  const fold = panel.getByText("Pictures (2)");
-  await expect(fold).toBeVisible();
+  const panel = issue(page);
+  await fold(page, "Requests and checks");
+  const shut = panel.getByText("Pictures (2)");
+  await expect(shut).toBeVisible();
   await page.clock.runFor(2000);
   expect(await asked(page)).toEqual([]);
-  await fold.click();
+  await shut.click();
   await expect(
     pictures(panel).getByRole("button", { name: openBefore, exact: true }),
   ).toBeVisible();

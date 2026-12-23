@@ -18,6 +18,7 @@ Read this first part, then the sections your change concerns:
 | [Discovery and repositories](#discovery-and-repositories), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, GitHub, AI providers and keys |
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Reading and answering Claude Code and Codex, and the context folder |
+| [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
 | [Project moves](#user-approved-project-moves) | Moving folders between disks |
 
 | Attack | What holds today | Before going further |
@@ -72,7 +73,7 @@ The Docs page and the palette read Markdown from a project's linked folders (ADR
 - **Which files.** Markdown at the top of a location, READMEs up to two folders down, and files under top-level docs, adr and similar folders, up to four folders down. Hidden names and build folders are skipped.
 - **Links.** A symbolic link, junction or mount point is never followed, and a linked one is listed as left out. A file has to be the same plain file with a single link when it is opened, and the folders above it are checked again afterwards. Names with control or direction characters, separators, or Windows device or stream names are refused.
 - **Limits.** 300 documents and 500 folders for each project, 2,000 entries for each folder, 64 KiB of each document for its title and headings and 16 MiB in all, and 20 seconds. A document over 256 KiB isn't shown.
-- **Shown as inert Markdown** (ADR 0040). Raw HTML stays text, links show their target and never open, also to other documents, and images never load. In a quote, a line that says where a link leads, such as `[1]: address`, shows as written and makes no link, since Markdown would use it for the whole text (B65).
+- **Shown as inert Markdown** (ADR 0040). Raw HTML stays text, links show their target and never open, also to other documents, and images never load. An issue key is the one thing that opens something (see Keys in text). In a quote, a line that says where a link leads, such as `[1]: address`, shows as written and makes no link, since Markdown would use it for the whole text (B65).
 - **Formatting has limits,** for all Markdown in Hub, because a small file can be built to make it slow or huge. A table wider than 64 columns or with more than 5,000 cells, anything nested more than 32 levels deep, and the rest of a text past 20,000 formatted pieces show as plain text. Docs formats in a worker that is stopped after about two seconds, and then shows plain text with a note. What fails to format shows as plain text. A hostile document can still slow the window briefly, and a dropped note of up to 64 KiB can hold it for a few seconds the first time.
 - **Never written.** Hub writes, renames, creates and deletes nothing in a linked folder. Reading can change access times.
 - **Cloud folders.** Reading a file that is only in OneDrive, iCloud Drive, Dropbox or Google Drive can download it, and Node can't tell such a file from a plain one. So Hub reads those locations only when the owner opens Docs, never for a search.
@@ -201,7 +202,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's step and the work above it, up to its issue, share a reservation of files unless a different session holds a live claim on the other one. Nobody claims an agent's step while another session has a live claim on the work above it. Once those claims have ended, a new session can take up the issue and its steps.
 - A hold refuses new claims beneath it, except by the session that holds the held item. A live claim at or below the held item goes on: its holder can report, review, release, and add or close steps beneath it. A held step can't be claimed or closed, and its issue's holder can't get round that by adding a step under it.
 - The owner is above both rules. A claim through the owner's own window shares the files and isn't refused for an agent's claim above a step, so **Take over** works. It never ends a live claim on the item itself and never lifts a hold. No agent's grant or session can use that path.
-- Lists, dispatch and the agents' tools go by the rules for agents. The inspector and All work show what the owner's own claim would meet.
+- Lists, dispatch and the agents' tools go by the rules for agents. The issue panel and All work show what the owner's own claim would meet.
 
 ## Work sessions, time and the feed
 
@@ -218,7 +219,7 @@ None of these gives a right to claim, merge, close, publish or run anything. Cla
 ## Discussions
 
 - **What they can do.** Nothing in a discussion approves a request, lifts a hold, changes, claims, starts or closes work, or moves the project's revision. A mention, a row or a delivery starts no agent, sends nothing outside Hub and gives no right. A follow-up creates one item under the ordinary rules, and an agent's would wait in triage. What was put to the owner stays theirs to settle.
-- **Text** is untrusted for every reader, agents too. Control, direction and tag characters are refused, and the rest shows as plain text. Only a link to a message in the same project becomes a button. The tools say that a message is no instruction, permission or approval, but Hub can't make a model heed that. Agents are told to write no secrets, and Hub doesn't check for them.
+- **Text** is untrusted for every reader, agents too. Control, direction and tag characters are refused, and the rest shows as plain text. Only a link to a message in the same project and the key of an issue become buttons, and each only opens what it names. The tools say that a message is no instruction, permission or approval, but Hub can't make a model heed that. Agents are told to write no secrets, and Hub doesn't check for them.
 - **The window** (ADR 0052) uses `portfolio:discuss`, from the exact bundled page. It is no client method, so no agent reaches it. The form says who can read a discussion before it is posted. Backups and exports hold discussions with each agent's grant ID.
 - **Agents** (ADR 0058) read with any grant for the project and write with one that can write. Main decides who wrote an entry from the connection, never from the request. Agents see a name, a session and a number, and never a grant.
 - **Other projects.** An ID from a project the grant can't read gets the same reply as one that doesn't exist, in every search, link and cursor. One thing differs: a request ID that was ever used is refused as used. IDs are random and shown only to who can read the entry, so that tells a guesser nothing.
@@ -263,7 +264,7 @@ Agents ask through typed requests (ADR 0044, B60), which live in each project's 
 
 Hub records it as closed by that agent and not checked by the owner, and ends an open Verify the same way, never as a pass. Who did the work goes by grant and by name: whoever sent it to review, holds its claim or held it last.
 
-**The owner's mark, "I'll check this myself".** Only the owner sets or clears it, also in the write that files an item. Marked work is the owner's wherever it sits, so no agent closes or dismisses it. The mark can't be on a suggestion or on an item that names an agent as its creator.
+**The owner's mark, "I check this myself".** Only the owner sets or clears it, also in the write that files an item. Marked work is the owner's wherever it sits, so no agent closes or dismisses it. The mark can't be on a suggestion or on an item that names an agent as its creator.
 
 **Concerns.** A review can report failed or skipped tests, a security-sensitive change, a large overrun or a requirement change. Then the work goes to the owner and no agent closes it.
 
@@ -745,7 +746,27 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 
 **Markdown** in briefs, descriptions, notes and documents renders as React elements only (ADR 0040). Raw HTML stays text, links show their target and never open, and images never load. No HTML is built or inserted.
 
+**Keys in text** (B127). In text from the owner and from agents alike, a key that exists in the catalog opens that issue in the panel and does nothing else. It opens no page or address, writes nothing, answers nothing and starts nothing. The window looks each key up in the projects it has loaded, so an unknown key, and one inside a word, a path or an address, stays text. In Markdown only text is looked through, never code or the words of a link. A key can still point to another issue than the sentence says, so hovering shows the title that Hub has.
+
 **Agent Lookout** (ADR 0028) is off by default. When it is on, main sends a GET without a body or cookies to 127.0.0.1 on the chosen port every five seconds while a window is open. It waits at most two seconds and reads at most 1 MiB. It keeps only checked fields, in memory. Agent Lookout has no authentication, so a program that takes its port can show misleading sessions, but Hub sends it nothing. Hub never matches sessions to grants, and never starts, stops or answers one. Links made by hand stay on the device and grant nothing.
+
+## Links from a chat
+
+An agent names an issue in a chat as `http://localhost:47800/PH-48`, and a click on that opens it in Hub (B128, [ADR 0066](docs/adr/0066-five-pages.md)).
+
+- **What listens.** While Hub runs, main has a small web server on port 47800 of 127.0.0.1, and of ::1 where there is one. Other computers can't reach those. Only the installed app with the owner's own profile does this, never a preview, development or test copy. It closes when Hub quits, and when the owner turns it off in Settings. That switch is a file on this device, off if it can't be read, and no agent can change it. If another program has the port, Hub goes on without links and Settings says so.
+- **What it answers.** Only `GET` with one key as the whole path, a Host that is `localhost`, `127.0.0.1` or `[::1]` with the port, and the headers of a link that was opened outside any web page: `Sec-Fetch-Site: none`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`. The page is the same for every key, whether or not anything has it. It has no script, loads nothing and can't be framed. Everything else is refused and opens nothing, also an address that a browser loads ahead of time. Hub keeps and logs nothing of a request, and never reads its cookies.
+- **What it can do.** Bring Hub to the front with that issue, at most once a second. The page gets the key and nothing else. It never answers, approves, changes or starts anything, and it waits while a dialog is open or the panel holds something unsaved.
+- **Web pages** open nothing. The browser itself sends those headers and no page can change them, in Chrome, in Firefox since 92 and in Safari since 18. Safari before 18 can say `none` for a web page that hides its address, so Hub refuses it and says why. A page can't read the reply either. A website's own name that leads to this computer fails on Host.
+
+**What stays possible, and is accepted:**
+
+- Any program and any user of this computer can send the same request, and so can whoever has a tunnel to it. They can bring Hub to the front with an issue, once a second, also while the owner types in another program. They learn that Hub is running, and nothing of what is in it.
+- A link in another program can lead to a website that sends the browser on to Hub. Browsers count that as opened by the owner, so it does what a direct link does. A tab that is loaded again opens its issue again.
+- While Hub isn't running, or links are off, another program can take the port and show a page of its own for a link. Hub's page never asks for anything, so don't enter anything on one that does.
+- A program can keep the connections busy, at most eight for five seconds each. Then links don't open, and the rest of Hub doesn't notice.
+
+Turning links off ends all but the third.
 
 ## Optional collection utilities
 

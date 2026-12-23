@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -46,7 +47,8 @@ import { discussionDesk, waitingForOwner } from "../../packages/core/discussionD
 import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
-import { PrefixTaken } from "../../packages/core/keys";
+import { linkPort } from "../../packages/core/issueLink";
+import { itemKeys, PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
@@ -54,6 +56,7 @@ import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
 import { execute } from "../../packages/platform/launch";
+import { listenForLinks } from "../../packages/platform/links";
 import { claudeEntry, localFolders, localReader } from "../../packages/platform/localSessions";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { shortcutSession } from "../../packages/platform/shortcuts";
@@ -78,6 +81,7 @@ import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
 import { manageLaunch } from "./launch";
+import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
 import { chooseProfile, profileTitle } from "./profile";
@@ -243,6 +247,26 @@ app
         const body = `It's still open, so agents stay connected. Quit it from the ${where}.`;
         new Notification({ title, body }).show();
       },
+    });
+    // A link in a chat comes to Hub's own address on this computer and opens one issue here (B128,
+    // ADR 0066). Only the copy the owner uses every day listens: no preview, test or smoke run.
+    const openLink = linksToPage(win.webContents, () => {
+      stay.show();
+      if (process.platform === "darwin") app.focus({ steal: true });
+    });
+    const links = linkDesk({
+      profile,
+      port: app.isPackaged && !smoke && !named ? linkPort : undefined,
+      open: openLink,
+    });
+    win.once("closed", () => void links.stop());
+    app.once("will-quit", () => void links.stop());
+    ipcMain.handle("portfolio:links", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const state = await links.request(args[0]);
+      authorize(event);
+      return state;
     });
     const commands = new Map<Method, Handler>();
     function register(method: Method, run: Handler) {
@@ -806,6 +830,7 @@ app
       gate,
       pictures,
       workflow,
+      links.opens,
     );
     coordinator = () => agents.coordinator();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
@@ -939,6 +964,8 @@ app
         granting = false;
       }
     });
+    // One that comes while the page loads waits for it.
+    await links.start();
     await win.loadFile(page);
     if (!smoke && existsSync(join(profile, "pending-move-v1.json"))) {
       await dialog.showMessageBox(win, {
@@ -1851,7 +1878,40 @@ app
       if (win.isDestroyed()) throw Error("Staying open smoke failed: the window closed");
       if (agents.status().grants.length !== grantsOpen)
         throw Error("Staying open smoke failed: an agent lost its access");
-      stay.show();
+      // A link in a chat (B128). This run doesn't listen, and the window can't change that. On a
+      // port of its own, what a browser sends brings the hidden window back with the issue open.
+      const linkKey = itemKeys(store.get(projectId) ?? { history: [] }).get(issueId);
+      const quiet = await win.webContents.executeJavaScript(
+        `(async()=>{const state=await window.portfolio.links({type:"status"})
+        for(const input of [undefined,{},{type:"status",port:47800},{type:"open"},{type:"open",on:true}])
+          if(await window.portfolio.links(input).then(()=>true,()=>false))return false
+        return !state.on&&state.state==="elsewhere"})()`,
+      );
+      if (!quiet || links.opens() || !linkKey) throw Error("Links smoke failed: it listens");
+      const linked = await listenForLinks({ port: 0, open: openLink });
+      const linkPage = await new Promise<string>((resolve, reject) => {
+        const headers = {
+          Host: `localhost:${linked.port}`,
+          "Sec-Fetch-Site": "none",
+          "Sec-Fetch-Mode": "navigate",
+          "Sec-Fetch-Dest": "document",
+        };
+        get({ host: "127.0.0.1", port: linked.port, path: `/${linkKey}`, headers }, (response) => {
+          let text = "";
+          response.on("data", (part) => {
+            text += part;
+          });
+          response.on("end", () => resolve(text));
+        }).on("error", reject);
+      });
+      const linkShown = await win.webContents.executeJavaScript(
+        `(async()=>{for(let i=0;i<100;i++){if([...document.querySelectorAll("main :is(h1,h2,h3)")].some(h=>h.textContent==="Smoke issue"))return true
+        await new Promise(resolve=>setTimeout(resolve,50))}return document.querySelector(".link-line")?.textContent??"no issue"})()`,
+      );
+      await linked.close();
+      if (!linkPage.includes(`Hub is opening ${linkKey}.`)) throw Error("Links smoke failed: page");
+      if (linkShown !== true) throw Error(`Links smoke failed: ${linkShown}`);
+      if (!win.isVisible()) throw Error("Links smoke failed: the window stayed hidden");
       // Also with an answer that still waits: it is saved, and the window hides (B118).
       const [kept, reloaded, closing] = [
         put("Keep which?"),

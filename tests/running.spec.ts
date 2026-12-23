@@ -4,7 +4,7 @@ import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
 import { moreAbout, openRow } from "./fixtures/inbox";
 import type { LevelsDesk } from "./fixtures/levels-desk";
-import { command, more, openProject, ready, view } from "./fixtures/nav";
+import { command, issue, more, openProject, ready, view } from "./fixtures/nav";
 
 /* Working with agents, on screen (B114 to B121). A stubbed desktop answers by the rules every write
    follows, on synthetic projects. No agent and no runner is started. */
@@ -169,7 +169,8 @@ test("the control room shows runs, one gone quiet and a usage limit (B116)", asy
     .getByRole("button", { name: /Trim the oscillator/ })
     .first()
     .click();
-  await expect(view(page)).toHaveAccessibleName("Synth");
+  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Trim the oscillator");
+  await expect(issue(page).getByRole("button", { name: "Open Synth" })).toBeVisible();
 });
 
 test("a check says how often agents sent the work back (B117)", async ({ page }) => {

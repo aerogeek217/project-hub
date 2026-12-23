@@ -1,6 +1,6 @@
 # Connecting local agents
 
-How an agent gets access to Hub, and every tool it can use. Hub sends its own guide on how to work when an MCP client connects, and `standard` returns the same guide. The desktop bridge and the protocol are in [API_SPEC](API_SPEC.md), and what each agent may do is in [SECURITY](SECURITY.md).
+How an agent gets access to Hub, and every tool it can use. Hub sends its own guide on how to work when an MCP client connects, and `standard` returns the same guide, except that it says so when links from a chat are off. The desktop bridge and the protocol are in [API_SPEC](API_SPEC.md), and what each agent may do is in [SECURITY](SECURITY.md).
 
 | Read | For |
 |---|---|

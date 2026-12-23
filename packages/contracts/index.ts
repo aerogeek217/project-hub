@@ -208,6 +208,7 @@ import type { ContextRequest, ContextResult } from "./context";
 import type { DocsRequest, DocsResult } from "./docs";
 import type { HarnessRequest, HarnessState } from "./harness";
 import type { InboxRequest, InboxResult } from "./inbox";
+import type { LinksRequest, LinksState } from "./links";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { OperationRequest, OperationResult } from "./operations";
 import type { PictureRequest, PictureResult } from "./pictures";
@@ -281,4 +282,9 @@ export interface Portfolio {
    * native prompt. A key never crosses the bridge.
    */
   githubKeys?(input: GithubKeysRequest): Promise<GithubKeysResult>;
+  /**
+   * Whether links from a chat open here, and the owner's switch for that (B128); desktop only,
+   * not a client method. When a link opens, main fires `linkEvent` on the page's window.
+   */
+  links?(input: LinksRequest): Promise<LinksState>;
 }

@@ -36,7 +36,7 @@ export type Page =
       id: string;
       /** A sub-page; none is the overview. */
       view?: ProjectView;
-      /** The chosen work: a chip on the overview, or the item All work selects. */
+      /** The chosen work: a chip on the overview. */
       item?: string;
       /** All work opens by lane, where what is planned for later has its own (B65). */
       lanes?: true;
@@ -90,8 +90,52 @@ export function menuOf(page: Page): MenuPage {
 export const isMenuPage = (page: Page) =>
   page.kind === menuOf(page) && !(page.kind === "agents" && page.projectId);
 
-type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
+/** What the panel beside the page shows: an issue, or without `item` the form for a new one (B127). */
+export type Beside = {
+  project: string;
+  item?: string;
+  /** The form for all of its fields. */
+  editing?: true;
+};
+export type Shown = Beside & {
+  /** New each time the panel shows something, so that it takes the focus again. */
+  turn: number;
+  /** What the owner opened the next one with, for the way back to it. */
+  left?: string | null;
+};
+type Opener = { opener: Element | null; nav: string | null };
+type Entry = Opener & {
+  page: Page;
+  scroll: number;
+  /** What the panel showed there, what opened it, and whether the way on was in it. */
+  beside?: readonly Shown[];
+  from?: Opener;
+  within?: boolean;
+};
+const none: readonly Shown[] = [];
+const panelOf = (el: Element | null) => el?.closest<HTMLElement>(".issue-panel") ?? null;
+const openedBy = (opener: Element | null): Opener => ({
+  opener,
+  nav: opener?.closest("[data-nav]")?.getAttribute("data-nav") ?? null,
+});
+/** What opened something, or what stands in its place by now. */
+function openerOf({ opener, nav }: Opener, inside: ParentNode = document) {
+  if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body)
+    return opener;
+  return nav ? inside.querySelector<HTMLElement>(`[data-nav="${CSS.escape(nav)}"]`) : null;
+}
+/** Focuses it, or else what it leads to in its row, or else the heading. */
+function focusFirst(target: HTMLElement | null, heading: string) {
+  target?.focus({ preventScroll: true });
+  if (target && document.activeElement === target) return;
+  const place = (target && startOf(target)) ?? document.querySelector<HTMLElement>(heading);
+  place?.focus({ preventScroll: true });
+}
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The page without what is chosen on it. */
+const placeOf = (page: Page) =>
+  JSON.stringify([page.kind, "id" in page && page.id, "view" in page && page.view]);
 
 /** Where the focus goes in a row that can't take it: what it is read from, else its first button. */
 export const startOf = (row: Element) =>
@@ -114,9 +158,46 @@ export function useNavigation() {
   /** How the owner left each page of the menu. */
   const left = useRef(new Map<MenuPage, Entry>());
   const mounted = useRef(false);
+  const [beside, setBeside] = useState(none);
+  const turns = useRef(0);
+  const from = useRef<Opener>(undefined);
+  const closing = useRef(false);
+  /** Opens the panel. From inside it, what it showed before is one step back. */
+  function show(next: Beside) {
+    const opener = document.activeElement;
+    const top = panelOf(opener) ? beside.at(-1) : undefined;
+    const shown = { ...next, turn: ++turns.current };
+    if (!top) from.current = openedBy(opener);
+    const left = { ...top, left: openedBy(opener).nav } as Shown;
+    const again = top?.project === next.project && top.item === next.item;
+    setBeside(top ? [...beside.slice(0, -1), ...(again ? [] : [left]), shown] : [shown]);
+  }
+  /** The same step with something else on it, such as the form for `was`, if it still shows that. */
+  function turn(next: Beside, was: Shown) {
+    const shown = { ...next, turn: ++turns.current };
+    setBeside((had) => (had.at(-1)?.turn === was.turn ? [...had.slice(0, -1), shown] : had));
+  }
+  function stepBack() {
+    const before = beside.at(-2);
+    if (before) setBeside([...beside.slice(0, -2), { ...before, turn: ++turns.current }]);
+  }
+  /** Closes the panel and gives the page back. */
+  function hide() {
+    closing.current = true;
+    setBeside(none);
+  }
+  useEffect(() => {
+    if (!closing.current || beside.length) return;
+    closing.current = false;
+    focusFirst(from.current ? openerOf(from.current) : null, "[data-page-focus]");
+  }, [beside]);
   function replace(next: Page) {
     still.current = true;
     kept.current = undefined;
+    // A tab leaves the panel open. Another place, or a way there from inside it, doesn't.
+    const { again } = next as { again?: number };
+    if (again || placeOf(next) !== placeOf(page) || panelOf(document.activeElement))
+      setBeside(none);
     setPage(next);
   }
   /**
@@ -127,21 +208,29 @@ export function useNavigation() {
     kept.current = here;
   }
   /**
-   * Opens a page. Back returns focus to `from`, else to what had focus. It returns to `here`,
+   * Opens a page. Back returns focus to `by`, else to what had focus. It returns to `here`,
    * for a page that keeps what the owner chose on it to itself, such as a note in Docs.
    */
-  function go(next: Page, from?: Element | null, here: Page = kept.current ?? page) {
-    if (same(next, page)) return;
+  function go(next: Page, by?: Element | null, here: Page = kept.current ?? page) {
+    const opener = by ?? document.activeElement;
+    if (same(next, page)) {
+      // It is under the panel already.
+      if (!panelOf(opener)) return;
+      from.current = undefined;
+      return hide();
+    }
     kept.current = undefined;
-    const opener = from ?? document.activeElement;
     trail.current.push({
       page: here,
-      opener,
-      nav: opener?.closest("[data-nav]")?.getAttribute("data-nav") ?? null,
+      ...openedBy(opener),
       scroll: window.scrollY,
+      beside,
+      within: !!panelOf(opener),
+      ...(from.current ? { from: from.current } : {}),
     });
     restore.current = null;
     setDepth(trail.current.length);
+    setBeside(none);
     setPage(next);
   }
   function back() {
@@ -149,12 +238,15 @@ export function useNavigation() {
     if (!entry) return;
     kept.current = undefined;
     restore.current = entry;
+    from.current = entry.from;
     setDepth(trail.current.length);
+    setBeside(entry.beside ?? none);
     setPage(entry.page);
   }
   /** Goes to the top of the page that is open, which then has nothing behind it. */
   function top() {
     trail.current = [];
+    setBeside(none);
     setDepth(0);
     window.scrollTo(0, 0);
     document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
@@ -179,6 +271,7 @@ export function useNavigation() {
     kept.current = undefined;
     restore.current = entry;
     setDepth(0);
+    setBeside(none);
     setPage(typeof next === "string" ? (entry?.page ?? { kind: next }) : next);
   }
   // Before the page is drawn, so that nobody sees it jump. Hub itself opens at the top.
@@ -199,20 +292,19 @@ export function useNavigation() {
     if (entry) {
       // Again, for a page that had to work out its rows first.
       window.scrollTo(0, entry.scroll);
-      const target =
-        entry.opener?.isConnected && entry.opener instanceof HTMLElement
-          ? entry.opener
-          : entry.nav
-            ? document.querySelector<HTMLElement>(`[data-nav="${CSS.escape(entry.nav)}"]`)
-            : null;
-      target?.focus({ preventScroll: true });
-      if (target && document.activeElement === target) return;
-      const place =
-        (target && startOf(target)) ??
-        // Back in the Inbox from a button beside the list, the row that is open is where they were.
-        (entry.opener && document.querySelector<HTMLElement>("[data-initial-focus]")) ??
-        document.querySelector<HTMLElement>("[data-page-focus]");
-      place?.focus({ preventScroll: true });
+      const panel = entry.within && document.querySelector(".issue-panel");
+      if (panel) {
+        focusFirst(openerOf(entry, panel), ".issue-panel h2");
+        document.activeElement?.scrollIntoView({ block: "nearest" });
+      }
+      // Back in the Inbox from a button beside the list, the row that is open is where they were.
+      else
+        focusFirst(
+          openerOf(entry),
+          entry.opener && document.querySelector("[data-initial-focus]")
+            ? "[data-initial-focus]"
+            : "[data-page-focus]",
+        );
       return;
     }
     window.scrollTo(0, 0);
@@ -223,7 +315,21 @@ export function useNavigation() {
   }, [page]);
   /** The page Back would return to. */
   const previous = () => trail.current.at(-1)?.page;
-  return { page, go, keep, replace, back, open, previous, canGoBack: depth > 0 };
+  return {
+    page,
+    go,
+    keep,
+    replace,
+    back,
+    open,
+    previous,
+    canGoBack: depth > 0,
+    beside,
+    show,
+    turn,
+    stepBack,
+    hide,
+  };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
 

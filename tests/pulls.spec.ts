@@ -9,7 +9,7 @@ import type {
   SavedPull,
 } from "../packages/contracts/pulls";
 import { row as listed, openRow, pane, rows, title } from "./fixtures/inbox";
-import { goTo, openProject, projectLink, ready, view } from "./fixtures/nav";
+import { fold, goTo, issue, openProject, projectLink, ready, view } from "./fixtures/nav";
 
 /* Pull requests beside work and their settings (B67): the demo's sample, or a stubbed desktop that
    answers as a test says. Synthetic data only, and nothing is ever contacted. */
@@ -17,7 +17,7 @@ const noon = Date.parse("2026-12-21T12:00:00Z");
 const minute = 60_000;
 const inbox = (page: Page) => page.getByRole("region", { name: "Inbox", exact: true });
 const details = pane;
-/** The pull requests in a place: the check, the inspector or the panel on the project page. */
+/** The pull requests in a place: the check, the issue panel or the panel on the project page. */
 const pulls = (scope: Locator) => scope.getByRole("region", { name: "Pull requests", exact: true });
 const press = (scope: Locator, name: string) =>
   scope.getByRole("button", { name, exact: true }).click();
@@ -804,7 +804,7 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await press(here, "Refresh");
   await expect(here).toContainText("Links to another repository, not checked");
 
-  // The panel on the project page, and the inspector in All work.
+  // The panel on the project page, and the issue's own in All work.
   await openProject(page, "Presets");
   const chip = view(page)
     .getByRole("button", { name: /Sort items/ })
@@ -828,8 +828,9 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await shot(page, "project-panel");
   await projectLink(page, "All work");
   await view(page).locator(".ticket", { hasText: "Sort items" }).click();
-  await expect(pulls(view(page).locator(".inspector"))).toContainText("Pull request 41 · Merged");
-  await shot(page, "inspector");
+  await fold(page, "Pull requests");
+  await expect(pulls(issue(page))).toContainText("Pull request 41 · Merged");
+  await shot(page, "issue-panel");
 });
 
 /* When something is wrong */

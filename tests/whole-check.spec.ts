@@ -3,7 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
 import { bar as foot, moreAbout, openRow, pane, row, rows, title, waits } from "./fixtures/inbox";
-import { expectNeedYou, goTo, ready, view } from "./fixtures/nav";
+import { expectNeedYou, fold, goTo, issue, moreFields, newTask, ready, view } from "./fixtures/nav";
 import type { WholeCheckDesk } from "./fixtures/whole-check-desk";
 
 /* Checking a whole requirement, and requirements on the Inbox and elsewhere (B62). A stubbed desktop
@@ -285,7 +285,7 @@ test("the owner says what isn't met, and only the piece it is about goes back (B
     },
   ]);
   await press(bar(page), "Open the bug");
-  await expect(view(page).locator(".inspector h2")).toHaveText("It was flat after an hour");
+  await expect(issue(page).locator("h2")).toHaveText("It was flat after an hour");
 });
 
 test("text that changes while the owner reads is said, shown on request, and loses nothing (B62)", async ({
@@ -695,7 +695,8 @@ test("a whole answered right after one of its pieces waits for that, and says so
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
   await page.keyboard.press("Enter");
-  const inspector = view(page).locator(".inspector");
+  await fold(page, "Requests and checks");
+  const inspector = issue(page);
   await press(inspector, "Approve");
   await expect(bar(page)).toContainText("SY-1 approved. Saving in 5 seconds.");
   await press(inspector, "Check it whole");
@@ -726,7 +727,8 @@ test("what goes out with a piece isn't in its whole, until the owner takes it ba
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
   await page.keyboard.press("Enter");
-  const inspector = view(page).locator(".inspector");
+  await fold(page, "Requests and checks");
+  const inspector = issue(page);
   const ups = (scope: Locator) => scope.getByRole("textbox", { name: "Follow-ups, one per line" });
   await press(inspector, "Approve with follow-ups…");
   await ups(inspector).fill("Sand the edge");
@@ -1017,6 +1019,7 @@ test("a problem reported on work is read before its Pass, on its own page and on
 
   // An item's page doesn't look for news by itself, and the answer finds out all the same.
   await press(pane(page), "SY-1");
+  await fold(page, "Requests and checks");
   const item = page.getByRole("region", { name: "Requests on this item" });
   await expect(item).toContainText(news);
   d.trouble(jack, "Fourth", 6);
@@ -1461,14 +1464,16 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   // An item says which it is for, and leads there. Its own check has a way to the whole.
   await find("sy-1");
   await page.keyboard.press("Enter");
-  const inspector = view(page).locator(".inspector");
+  await fold(page, "Requests and checks");
+  await fold(page, "Details");
+  const inspector = issue(page);
   await expect(inspector).toContainText("For SY-R1 Stay in tune for an hour");
   await expect(inspector).toContainText("Part of SY-R1, 3 of 3 pieces done.");
   // While the whole can be checked, that is the main button.
   const green = "rgb(21, 87, 71)";
   await expect(button(inspector, "Check it whole")).toHaveCSS("background-color", green);
   await expect(button(inspector, "Approve")).not.toHaveCSS("background-color", green);
-  await shot(page, "inspector");
+  await shot(page, "issue-panel");
   await press(inspector, "Check it whole");
   await expect(title(page)).toHaveText("Stay in tune for an hour");
   await page.keyboard.press("Escape");
@@ -1478,14 +1483,16 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   await meanwhile(page, () => d.link(extra, tune, "Coordinator", 1));
   await find("sy-1");
   await page.keyboard.press("Enter");
+  await fold(page, "Requests and checks");
   await expect(button(inspector, "Open SY-R1")).toBeVisible();
   await expect(button(inspector, "Check it whole")).toHaveCount(0);
   await expect(button(inspector, "Approve")).toHaveCSS("background-color", green);
 
   // A new item can be for one from the start.
-  await press(view(page), "New item");
-  const form = view(page).locator(".work-form");
-  await form.getByLabel("Item title").fill("Print the tuning card");
+  await newTask(page);
+  const form = issue(page).locator(".work-form");
+  await form.getByLabel("Title", { exact: true }).fill("Print the tuning card");
+  await moreFields(page);
   await form.getByRole("checkbox", { name: "SY-R1 Stay in tune for an hour" }).check();
   await press(form, "Save item");
   await expect(form).toHaveCount(0);
@@ -1499,12 +1506,10 @@ test("a new item finds the requirement it is for among many (B62)", async ({ pag
   const tune = d.need("Stay in tune", { ref: "H33" });
   d.issue("Label the box");
   await open(page, d);
-  await page.keyboard.press("Control+k");
-  await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
-  await page.keyboard.press("Enter");
-  await press(view(page), "New item");
-  const form = view(page).locator(".work-form");
-  await form.getByLabel("Item title").fill("Print the tuning card");
+  await newTask(page);
+  const form = issue(page).locator(".work-form");
+  await form.getByLabel("Title", { exact: true }).fill("Print the tuning card");
+  await moreFields(page);
   const list = form.getByRole("group", { name: "Requirements it is for" });
   await expect(list.getByRole("checkbox")).toHaveCount(13);
   const find = list.getByRole("searchbox", { name: "Find a requirement" });

@@ -11,7 +11,6 @@
 .switches button{background:transparent;color:#51625d}
 .switches [aria-pressed=true]{background:#e1efe9;color:#114c40}
 .work-layout,.docs{margin-top:16px;display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:18px}
-.split{grid-template-columns:minmax(0,1fr) 320px}
 .columns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .roadmap{grid-template-columns:repeat(3,minmax(0,1fr))}
 .lane{background:#f1f4f3;border-radius:12px;padding:10px;min-height:245px}
@@ -22,7 +21,7 @@
 .lane:nth-child(4) h3:before,.roadmap .lane:first-child h3:before{background:#30936e}
 .lane h3 span{margin-left:auto;font-size:12px;color:#48635a}
 .ticket{display:grid;width:100%;text-align:left;gap:6px;background:white;border:1px solid #dce4df;padding:12px;border-radius:10px;box-shadow:0 2px 3px #182a2005;margin-bottom:8px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
-.ticket:hover,.ticket[aria-pressed=true]{border-color:#22755f;background:#f5fcf9}
+.ticket:hover,.ticket:is([aria-pressed=true],[aria-current]){border-color:#22755f;background:#f5fcf9}
 .ticket small,.ticket span,.ticket em{font-size:12px}
 .ticket em,.warning{color:#8f4717;font-style:normal;font-weight:570}
 .ticket span{justify-self:start;background:#e3f1ec;color:#235746;padding:4px 7px;border-radius:6px;max-width:100%}
@@ -41,14 +40,6 @@
 .work .inspector{border:1px solid #dce5e0;border-radius:12px;padding:16px;margin-top:10px;font-size:13px}
 .inspector h2{font-size:19px}
 .inspector h3{margin-top:20px;padding-top:14px;border-top:1px solid #dee7e2}
-.inspector .actions{margin:10px 0}
-.inspector .actions button{padding:7px 9px}
-.inspector dl{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;margin:18px 0}
-.inspector dl div{display:contents}
-.inspector dt{text-transform:capitalize;color:#677871}
-.inspector dd{margin:0}
-.inspector dd button{display:block}
-.inspector form{padding:12px 0}
 .inspector pre{white-space:pre-wrap;font-size:12px}
 .inspector small{font-size:12px}
 .blank{background:#f6f8f5;color:#546961;padding:22px;border-radius:10px;text-align:center}
@@ -65,13 +56,11 @@
 .queue-title{display:grid;text-align:left;gap:6px;flex:1 1 220px}
 .queue-title:hover b{text-decoration:underline}
 .queue-title span{color:#586964;font-size:13px}
-@media(max-width:1230px){.split .columns{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){
  .work{padding:16px}
  .work h2{font-size:20px}
- .split,.docs{grid-template-columns:minmax(0,1fr)}
- .split>div:last-child{grid-row:1}
- .columns,.split .columns{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .docs{grid-template-columns:minmax(0,1fr)}
+ .columns{grid-template-columns:repeat(2,minmax(0,1fr))}
  .lane{min-height:95px;padding:8px}
  .switches button{padding:8px 6px;font-size:12px}
  .ticket{padding:9px}
@@ -79,8 +68,7 @@
  .bar .actions{width:100%;justify-content:space-between}
 }
 @media(min-width:761px){
- .split>div,.docs>div,.docs>.inspector{max-height:max(340px,calc(92dvh - 260px));overflow:auto;scrollbar-gutter:stable}
- .split>div:last-child{padding-right:5px}
+ .docs>div,.docs>.inspector{max-height:max(340px,calc(92dvh - 260px));overflow:auto;scrollbar-gutter:stable}
 }
 .work [role=alert]{position:sticky;top:0;background:#fff3ea;border-radius:8px;padding:10px;z-index:1}
 .work .warning button{margin-right:6px}
@@ -120,10 +108,11 @@ header .soft{display:flex;align-items:center;gap:6px}
 @media(max-width:700px){.studio.settings footer{bottom:-16px;margin-bottom:-16px;padding-bottom:16px}}
 .settings-open{display:grid;gap:9px;min-width:0;margin:6px 0 0;padding:0;border:0}
 .settings-open legend{padding:0 0 8px;font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
+/* What was chosen stays in sight when the list beside it is longer than the window. */
+@media(min-width:701px){.settings .plan-split>:last-child{position:sticky;top:86px}}
 .settings-backup .actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 @media(max-width:650px){.definition small{width:50px;font-size:11px}.definition{gap:3px}.definition button{padding:2px}.studio .definition-add{flex-wrap:wrap}}
 .issues input[type=search]{flex:1;min-width:160px}
-.issues .choose-project,.issues .inspector{max-width:720px;margin:18px auto}
 .issue-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
 .issues table{margin-top:18px}
 .issues tbody tr:hover{background:#f7faf8}

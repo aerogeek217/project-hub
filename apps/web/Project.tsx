@@ -127,6 +127,7 @@ export function ProjectPage({
   openLeft,
   openTriage,
   openNeeds,
+  openItem,
   projects,
   sync,
   agentWork,
@@ -159,6 +160,8 @@ export function ProjectPage({
   openTriage: (row?: EntryRow) => void;
   /** Opens the Inbox, for what the strip has no room for. */
   openNeeds: () => void;
+  /** Opens work in the panel beside the page (B127). */
+  openItem: (item: string) => void;
   /** All of them, for a discussion shared between two (PH-14). */
   projects: readonly Project[];
   /** When Hub last answered this window, in the app (PH-5). */
@@ -202,8 +205,6 @@ export function ProjectPage({
     else if (!view) nav.go({ kind: "project", id: project.id, view: next });
     else nav.replace({ kind: "project", id: project.id, view: next });
   }
-  const openItem = (item: string) =>
-    nav.go({ kind: "project", id: project.id, view: "work", item });
   // Returning to the overview in place removes the link that had focus: the heading takes it.
   const last = useRef(view);
   useEffect(() => {
@@ -216,16 +217,15 @@ export function ProjectPage({
   if (view === "work")
     sub = (
       <Workspace
-        key={`work:${page.item ?? ""}`}
+        key="work"
         project={project}
         initial="Work"
-        selected={page.item}
         lanes={page.lanes}
         agentWork={agentWork}
         showAgentWork={showAgentWork}
-        openDiscussion={(discussion) =>
-          nav.go({ kind: "project", id: project.id, view: "discussions", discussion })
-        }
+        beside={nav.beside.at(-1)}
+        openItem={openItem}
+        create={() => nav.show({ project: project.id })}
         update={update}
       />
     );
@@ -238,6 +238,7 @@ export function ProjectPage({
         discussion={page.discussion}
         message={page.message}
         nav={nav}
+        openItem={openItem}
         update={update}
         access={access}
       />
@@ -863,7 +864,7 @@ function AreaLine({
  * The chosen chip: its stage, the owner's hold, description, tasks and
  * blockers, with a way into All work. Its tasks are the owner's own subtasks,
  * then its agent tasks with Show agent work on; the roll-up of its agent tasks
- * shows either way (B59). The hold is set and lifted here as in the inspector (B70).
+ * shows either way (B59). The hold is set and lifted here as in the issue panel (B70).
  */
 function WorkDetail({
   project,
@@ -1074,7 +1075,7 @@ function WorkDetail({
         data-nav={`open-work:${item.id}`}
         onClick={() => open(item.id)}
       >
-        Open in All work
+        Open {keys.get(item.id) ?? "it"}
       </button>
     </section>
   );

@@ -64,6 +64,62 @@ export async function projectLink(page: Page, name: ProjectLink) {
   await links.getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) }).click();
 }
 
+/** The panel with one issue, or with the form for a new one, beside any page (B127). */
+export const issue = (page: Page) => page.locator(".issue-panel");
+/** The page together with the panel, for a test that goes from one to the other. */
+export const both = (page: Page) => page.locator("main > .page, .issue-panel");
+/** What stage the open issue is in, and the way to change it. */
+export const status = (page: Page) =>
+  issue(page).getByRole("combobox", { name: "Status", exact: true });
+/** New issue › Task, for the project that is open or chosen, or else for the one named. */
+export async function newTask(page: Page, project?: string) {
+  await topBar(page).getByRole("button", { name: "New issue" }).click();
+  await topBar(page).getByRole("button", { name: "Task", exact: true }).click();
+  if (project)
+    await page
+      .getByRole("dialog", { name: "Which project is the task for?" })
+      .getByRole("option", { name: project })
+      .click();
+  await expect(issue(page).getByRole("heading", { name: "New task" })).toBeVisible();
+  await expect(issue(page).getByLabel("Title", { exact: true })).toBeFocused();
+}
+type FoldName =
+  | "Agents' own steps"
+  | "Requests and checks"
+  | "Merged into it"
+  | "What it waits for"
+  | "Sessions"
+  | "Files and reservations"
+  | "Pull requests"
+  | "Discussions"
+  | "Claim and hold"
+  | "Activity"
+  | "Details";
+/** A part of the open issue that starts closed. Opens it. */
+export async function fold(page: Page, name: FoldName) {
+  const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( · |$)`) });
+  const part = issue(page).locator("details.fold", { has: summary });
+  if (!(await part.evaluate((d) => (d as HTMLDetailsElement).open)))
+    await part.locator("summary").first().click();
+  return part;
+}
+/** The fields of the form for work that stay folded until they are wanted. */
+export async function moreFields(page: Page) {
+  const more = issue(page).locator(".work-form details.fold");
+  if (!(await more.evaluate((d) => (d as HTMLDetailsElement).open)))
+    await more.locator("summary").click();
+  return more;
+}
+/** Every part of the open issue, for a test that goes through them. */
+export async function unfold(page: Page) {
+  await expect(issue(page).locator("details.fold").first()).toBeVisible();
+  for (const summary of await issue(page)
+    .locator("details.fold:not([open]) > summary")
+    .all()
+    .then((all) => all.reverse()))
+    await summary.click();
+}
+
 /** Runs a command of the palette by its name. */
 export async function command(page: Page, name: string) {
   await page.keyboard.press("Control+k");

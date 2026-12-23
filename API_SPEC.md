@@ -2,7 +2,7 @@
 
 What the window can ask of the desktop app, and the protocol that agents' clients use. The tools for agents, with every argument, field and refusal, are in [CLIENTS](CLIENTS.md). The exact shapes are the Zod definitions in packages/contracts. Who may do what is in [SECURITY](SECURITY.md).
 
-The service, `node dist/service.cjs`, prints a snapshot (version 2) and exits, with a nonzero code on failure. It takes an optional trusted SQLite path, and uses memory without one. Opening a file may set it up or migrate it. There is no network listener. A network API of any kind would need a new threat review.
+The service, `node dist/service.cjs`, prints a snapshot (version 2) and exits, with a nonzero code on failure. It takes an optional trusted SQLite path, and uses memory without one. Opening a file may set it up or migrate it. It has no network listener. The app has one, on this computer only, that opens an issue from a link and can do nothing else ([SECURITY](SECURITY.md#links-from-a-chat)). A network API of any kind would need a new threat review.
 
 ## The window's bridge
 
@@ -42,6 +42,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | … `report` | Saves the owner's bug with 1 to 4 pictures, PNG or JPEG of up to 4 MiB: a new UUID, which becomes its ID, projectId, title, description, and `first: true` to plan it on top of Up next. Problems save nothing: `not-image` or `too-large` with `image`, its place, `refused`, `inside-project` or `unwritable`, `taken` (use a new ID), `late`, `repeated` or `storage`. A bug without pictures goes through `work` (ADR 0063) |
 | `portfolio.pulls(input)` | `status` takes 1 to 50 item IDs and gives what was last read, sending nothing. `check` reads what is older than two minutes from GitHub, or all with `refresh`, if the owner allowed the project. `allow` and `link` ask in a native prompt, and `forget` ends the permission and deletes what was read. Replies have `access`, `repo`, the key's state, up to three rows, how many more, times, and the last problem: `offline`, `denied`, `limited`, `slow`, `unreadable`, `refused`, `blocked`, `reach`, `classic`, `locked` or `public`. No request has an address or a pull request, and only `link` has a repository (ADR 0044, B67) |
 | `portfolio.githubKeys(input)` | `list` gives the accounts with a key, its state and end, and whether this computer can seal one. `save` asks, then takes a fine-grained key from the clipboard and clears that. `remove` asks, and ends the permissions that used it. `stopped` says why nothing was done: `cancelled`, `nokey`, `older`, `unsealed` or `unsaved`. No request or reply has a key |
+| `portfolio.links(input)` | `status` and `open` (`on`: true or false) give whether the owner wants links from a chat to open here, and `state`: `listening`, `off`, `taken` (another program has the port) or `elsewhere` (this copy of Hub never listens, and `open` is refused). When a link opens, the app fires `portfolio:link` on the page with the key as its detail |
 | `portfolio.holding(on, close?)` | Whether an answer waits to be saved. Then the app holds the window when it is closed and fires `portfolio:closing`, so that the page saves it first. With `close` it has, and the app closes the window |
 
 **A save** replaces all fields. To edit, give the id, the current expectedRevision and a new requestId.

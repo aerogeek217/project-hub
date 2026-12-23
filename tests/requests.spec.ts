@@ -3,7 +3,18 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { Project } from "../packages/contracts";
 import { moreAbout, openRow, pane, row, rows, title, waits, worthALook } from "./fixtures/inbox";
-import { controlRoom, expectNeedYou, goTo, openProject, projectLink, view } from "./fixtures/nav";
+import {
+  controlRoom,
+  expectNeedYou,
+  fold,
+  goTo,
+  issue,
+  moreFields,
+  openProject,
+  projectLink,
+  status,
+  view,
+} from "./fixtures/nav";
 
 /* The owner's questions and checks (B60): the demo's samples, or a stubbed desktop. Synthetic data only. */
 const at = new Date(2026, 11, 21, 12);
@@ -131,11 +142,9 @@ const strays = (scope: Locator) =>
 const fits = async (page: Page, width: number) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 const allWork = (page: Page) => projectLink(page, "All work");
-const inspector = (page: Page) => view(page).locator(".inspector");
-const onItem = (page: Page) =>
-  inspector(page).getByRole("region", { name: "Requests on this item" });
+const onItem = (page: Page) => issue(page).getByRole("region", { name: "Requests on this item" });
 const press = (page: Page, name: string) =>
-  inspector(page).getByRole("button", { name, exact: true }).click();
+  issue(page).getByRole("button", { name, exact: true }).click();
 
 test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) => {
   await openDemo(page);
@@ -260,7 +269,7 @@ test("the owner fails a Verify: the work goes back and a bug is filed (B60)", as
   expect(back).toMatchObject({ type: "return", item: { stage: "Doing", id: bug?.item?.parent } });
   expect(await verdicts(page, "failed")).toBe(1);
   await bar(page).getByRole("button", { name: "Open the bug" }).click();
-  await expect(view(page).locator(".inspector .key")).toHaveText("MP-3");
+  await expect(issue(page).locator(".panel-head .key")).toHaveText("MP-3");
 });
 
 test("Pass with follow-ups adds them (B60)", async ({ page }) => {
@@ -518,14 +527,14 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
   expect(await strays(inbox(page))).toEqual([]);
   // The owner can open it to decide themselves: an agent's review keeps Accept and Return.
   await button(page, "Open SY-1").click();
-  await expect(view(page).locator(".inspector .key")).toHaveText("SY-1");
+  await expect(issue(page).locator(".panel-head .key")).toHaveText("SY-1");
+  await fold(page, "Requests and checks");
+  await fold(page, "Activity");
   await expect(onItem(page)).toContainText(/Agent review.*Builder · 3 h ago · with Coordinator/s);
   await expect(onItem(page).locator("[data-tone=wait]")).toHaveCount(0);
   for (const name of ["Return for corrections", "Accept as Done"])
-    await expect(inspector(page).getByRole("button", { name, exact: true })).toBeVisible();
-  await expect(inspector(page).getByRole("button", { name: "Approve", exact: true })).toHaveCount(
-    0,
-  );
+    await expect(issue(page).getByRole("button", { name, exact: true })).toBeVisible();
+  await expect(issue(page).getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
   // Open leads back to it.
   await onItem(page).getByRole("button", { name: "Open the agent review" }).click();
   await expect(details(page)).toContainText("Coordinator is reviewing this.");
@@ -579,7 +588,7 @@ test("a request can be answered by keyboard at 360 pixels, with no sideways scro
   await expect(button(page, "Send back…")).toBeFocused();
 });
 
-test("the inspector passes and fails an open check, and keeps Accept and Return for older reviews (B60)", async ({
+test("the panel passes and fails an open check, and keeps Accept and Return for older reviews (B60)", async ({
   page,
 }) => {
   await openDemo(page);
@@ -587,29 +596,31 @@ test("the inspector passes and fails an open check, and keeps Accept and Return 
     await openProject(page, "Macro Pad");
     await allWork(page);
     await view(page).locator(".ticket", { hasText: "Label the function row" }).click();
+    await fold(page, "Requests and checks");
+    await fold(page, "Activity");
   };
   await label();
   await expect(onItem(page)).toContainText(/Check.*Builder · 45 min ago · waiting on you/s);
   await expect(onItem(page).getByText("waiting on you")).toHaveCSS("color", amber);
   // Only a verdict settles an open check: nothing here closes or returns the work past it.
   for (const name of ["Return for corrections", "Accept as Done"])
-    await expect(inspector(page).getByRole("button", { name, exact: true })).toHaveCount(0);
-  await page.screenshot({ path: "test-results/inspector-check.png", fullPage: true });
+    await expect(issue(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+  await page.screenshot({ path: "test-results/panel-check.png", fullPage: true });
 
   // Pass goes through the same five seconds, with the same Undo.
   await press(page, "Approve");
   await expect(bar(page)).toContainText("MP-2 approved. Saving in 5 seconds.");
   await expect(onItem(page)).toContainText("Your answer is being saved.");
   await bar(page).getByRole("button", { name: "Undo" }).click();
-  await expect(inspector(page).getByRole("button", { name: "Approve", exact: true })).toBeVisible();
-  await expect(inspector(page).getByRole("heading", { level: 2 })).toBeFocused();
+  await expect(issue(page).getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+  await expect(issue(page).getByRole("heading", { level: 2 })).toBeFocused();
   await page.clock.runFor(10_000);
   expect(await stored(page)).toBeNull();
   await press(page, "Approve");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("MP-2 approved and closed.");
   await expect(onItem(page)).toContainText("you approved it");
-  await expect(inspector(page).getByLabel("Move to stage")).toHaveValue("Done");
+  await expect(status(page)).toHaveValue("Done");
   expect(await verdicts(page, "passed")).toBe(1);
 
   // On a fresh demo, Fail sends the work back with a bug, from the same place.
@@ -617,64 +628,63 @@ test("the inspector passes and fails an open check, and keeps Accept and Return 
   await page.reload();
   await label();
   await press(page, "Send back…");
-  await inspector(page).getByLabel("What went wrong").fill("The spare key has no mark");
+  await issue(page).getByLabel("What went wrong").fill("The spare key has no mark");
   await press(page, "Send back");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("MP-2 is back with Builder, with bug MP-3.");
   await expect(onItem(page)).toContainText("you sent it back");
-  await expect(inspector(page)).toContainText("Returned for corrections");
+  await expect(issue(page)).toContainText("Returned for corrections");
   expect(await verdicts(page, "failed")).toBe(1);
 
   // Work moved into Review by hand has no check, as before B60, so it keeps the older buttons.
   await view(page).getByRole("button", { name: "New item", exact: true }).click();
-  await view(page).getByLabel("Item title").fill("Paint the case");
-  await view(page).getByRole("combobox", { name: "Stage", exact: true }).selectOption("Review");
-  await view(page).getByRole("button", { name: "Save item", exact: true }).click();
-  await expect(inspector(page).getByRole("heading", { level: 2 })).toHaveText("Paint the case");
+  await issue(page).getByLabel("Title", { exact: true }).fill("Paint the case");
+  await moreFields(page);
+  await status(page).selectOption("Review");
+  await issue(page).getByRole("button", { name: "Save item", exact: true }).click();
+  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Paint the case");
+  await fold(page, "Activity");
   await expect(onItem(page)).toHaveCount(0);
-  await expect(
-    inspector(page).getByRole("button", { name: "Return for corrections" }),
-  ).toBeVisible();
+  await expect(issue(page).getByRole("button", { name: "Return for corrections" })).toBeVisible();
   await press(page, "Accept as Done");
-  await expect(inspector(page).getByLabel("Move to stage")).toHaveValue("Done");
+  await expect(status(page)).toHaveValue("Done");
 });
 
-test("I'll check this myself is set when filing and switched in the inspector (B60)", async ({
-  page,
-}) => {
+test("I check this myself is set when filing and switched in the panel (B60)", async ({ page }) => {
   await openDemo(page);
   await openProject(page, "Macro Pad");
   await allWork(page);
   await view(page).getByRole("button", { name: "New item", exact: true }).click();
-  await view(page).getByLabel("Item title").fill("New key map");
-  const mark = view(page).getByRole("checkbox", { name: "I'll check this myself", exact: true });
+  await issue(page).getByLabel("Title", { exact: true }).fill("New key map");
+  const mark = issue(page).getByRole("checkbox", { name: "I check this myself", exact: true });
   await expect(mark).toHaveAccessibleDescription("Agents can't close it.");
   await expect(mark).not.toBeChecked();
   await mark.check();
   await page.screenshot({ path: "test-results/new-item-mark.png", fullPage: true });
-  await view(page).getByRole("button", { name: "Save item", exact: true }).click();
+  await issue(page).getByRole("button", { name: "Save item", exact: true }).click();
   // One write files it marked.
-  await expect(inspector(page).getByRole("heading", { level: 2 })).toHaveText("New key map");
+  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("New key map");
+  await fold(page, "Activity");
   await expect(mark).toBeChecked();
   const works = (await stored(page)) ?? [];
   expect(works.at(-1)).toMatchObject({ type: "create", item: { ownerCheck: true } });
   // The panel switches it, and the activity says so in words.
   await mark.uncheck();
-  await expect(inspector(page)).toContainText("Your check mark was cleared");
+  await expect(issue(page)).toContainText("Your check mark was cleared");
   await mark.check();
-  await expect(inspector(page)).toContainText("You'll check this yourself");
+  await expect(issue(page)).toContainText("You'll check this yourself");
   expect((await stored(page))?.map((w) => w.type).slice(-3)).toEqual([
     "create",
     "ownerCheck",
     "ownerCheck",
   ]);
   // An edit has no such box: the panel is where it changes.
-  await press(page, "Edit item");
+  await press(page, "Edit");
   await expect(mark).toHaveCount(0);
-  await view(page).getByRole("button", { name: "Cancel", exact: true }).first().click();
+  await issue(page).getByRole("button", { name: "Cancel", exact: true }).first().click();
 
   // Finished work has nothing left to check.
-  await inspector(page).getByLabel("Move to stage").selectOption("Done");
+  await status(page).selectOption("Done");
   await expect(mark).toHaveCount(0);
 });
 
@@ -697,20 +707,21 @@ test("an agent's own task has no mark, and a branch name copies without the clip
   await openDesktop(page, [d.p]);
   await openProject(page, "Synth");
   await allWork(page);
-  const mark = inspector(page).getByRole("checkbox", { name: "I'll check this myself" });
+  const mark = issue(page).getByRole("checkbox", { name: "I check this myself" });
   await view(page).locator(".ticket", { hasText: "Filter sweep" }).click();
   await expect(mark).toBeVisible();
+  await fold(page, "Details");
   await press(page, "Copy branch name");
-  await expect(inspector(page)).toContainText("Copied sy-1-filter-sweep");
+  await expect(issue(page)).toContainText("Copied sy-1-filter-sweep");
   expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(
     "sy-1-filter-sweep",
   );
   await expect(
-    inspector(page).getByRole("button", { name: "Copy branch name", exact: true }),
+    issue(page).getByRole("button", { name: "Copy branch name", exact: true }),
   ).toBeFocused();
   await view(page).getByRole("checkbox", { name: "Show agent work" }).check();
   await view(page).locator(".ticket", { hasText: "Measure" }).click();
-  await expect(inspector(page)).toContainText("Agent task · Builder");
+  await expect(issue(page)).toContainText("Agent task · Builder");
   await expect(mark).toHaveCount(0);
 });
 
@@ -750,7 +761,8 @@ test("Landed says who closed work unchecked, and Show all lists the rest (B60)",
   await expect(rows).toHaveCount(8);
   // The item keeps the record in its activity.
   await rows.nth(0).getByRole("button").click();
-  await expect(inspector(page)).toContainText(/close, not checked by you · Coordinator/);
+  await fold(page, "Activity");
+  await expect(issue(page)).toContainText(/close, not checked by you · Coordinator/);
 });
 
 test("the project page and board show a decision in amber, and so does everywhere else (B60)", async ({
@@ -810,10 +822,13 @@ test("the project page and board show a decision in amber, and so does everywher
   await allWork(page);
   await said(view(page).locator(".columns"), 2);
   await view(page).locator(".ticket", { hasText: "Pick knobs" }).click();
-  await expect(inspector(page).locator(".decision-hold")).toContainText("Metal or plastic?");
-  await expect(inspector(page)).not.toContainText("On hold");
+  await fold(page, "Requests and checks");
+  await expect(issue(page).locator(".decision-hold")).toContainText("Metal or plastic?");
+  await expect(issue(page)).toContainText("On hold until you answer “Metal or plastic?”");
+  await expect(issue(page)).not.toContainText("On hold ·");
   await page.screenshot({ path: "test-results/decision-board.png", fullPage: true });
   expect(await strays(view(page))).toEqual([]);
+  expect(await strays(issue(page))).toEqual([]);
 
   // All issues, Projects' cards and table, and the control room.
   await goTo(page, "Issues");
@@ -903,25 +918,22 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   };
   // An item: its form still says Review when the Pass closes it.
   await pass();
-  await openProject(page, "Macro Pad");
-  await allWork(page);
-  await view(page).locator(".ticket", { hasText: "Label the function row" }).click();
-  await press(page, "Edit item");
-  const name = view(page).getByLabel("Item title");
+  await details(page).getByRole("button", { name: "MP-2", exact: true }).click();
+  await press(page, "Edit");
+  const name = issue(page).getByLabel("Title", { exact: true });
   await name.fill("Label the top row");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("MP-2 approved and closed.");
-  await view(page).getByRole("button", { name: "Save item", exact: true }).click();
-  await expect(view(page).getByRole("alert")).toContainText("The project changed.");
+  await issue(page).getByRole("button", { name: "Save item", exact: true }).click();
+  await expect(issue(page).getByRole("alert")).toContainText("The project changed.");
   await expect(name).toHaveValue("Label the top row");
   expect(await last("edit")).toEqual([]);
-  await view(page).getByRole("button", { name: "Reload work" }).click();
-  await expect(inspector(page).getByLabel("Move to stage")).toHaveValue("Done");
-  // Opened again, it saves.
-  await press(page, "Edit item");
-  await name.fill("Label the top row");
-  await view(page).getByRole("button", { name: "Save item", exact: true }).click();
-  await expect(inspector(page).getByRole("heading", { level: 2 })).toHaveText("Label the top row");
+  await issue(page).getByRole("button", { name: "Reload work" }).click();
+  // What they typed stays, and it saves on top of what is true now.
+  await expect(name).toHaveValue("Label the top row");
+  await issue(page).getByRole("button", { name: "Save item", exact: true }).click();
+  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Label the top row");
+  await expect(status(page)).toHaveValue("Done");
   expect((await last("edit")).map((w) => w.item?.stage)).toEqual(["Done"]);
 
   // The project's own details, on a fresh demo.
@@ -1103,6 +1115,7 @@ test("a check shows the bugs it can't close, and Enter on a box doesn't pass (B6
 
   // The item's own panel gives the reason it came to the owner, above the same buttons.
   await details(page).getByRole("button", { name: "SY-1", exact: true }).click();
+  await fold(page, "Requests and checks");
   const words = onItem(page).getByText("Builder reported failed tests.");
   await expect(words).toBeVisible();
   const [above, below] = await Promise.all([

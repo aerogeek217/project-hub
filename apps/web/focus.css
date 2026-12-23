@@ -109,7 +109,6 @@ button.item-row:hover{background:#f1f5f3}
 .rows-choice{display:flex;align-items:center;gap:6px;font-size:13px}
 .work .row label.rows-choice{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;margin:0 0 0 auto}
 .work .row label.rows-choice select{width:auto;min-width:0}
-.inspector .inspector-sessions{padding:0;margin:8px 0;border:0}
 /* Agents page: Sessions and Sources (ADR 0030) */
 .agent-panel.page.sessions,.agent-panel.page.sources{max-width:none}
 .agent-head{flex-wrap:wrap}
@@ -172,8 +171,8 @@ button.item-row:hover{background:#f1f5f3}
 .context-settings .link{background:none;border:0;padding:0;color:#155747;text-decoration:underline;cursor:pointer;font-size:13px}
 .context-projects,.edited-files{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
 .edited-files code{overflow-wrap:anywhere}
-.context-settings label.check{display:flex;flex-direction:row;align-items:center;gap:8px;text-align:left;width:auto}
-.context-settings label.check input{width:auto;margin:0}
+:is(.context-settings,.link-settings) label.check{display:flex;flex-direction:row;align-items:center;gap:8px;text-align:left;width:auto}
+:is(.context-settings,.link-settings) label.check input{width:auto;margin:0}
 .context-settings .row{display:flex;align-items:flex-end;gap:8px}
 .context-settings .grow{text-align:left}
 .context-settings>*{text-align:left}

@@ -29,8 +29,14 @@ const api: Portfolio = {
   images: (input) => ipcRenderer.invoke("portfolio:images", input),
   pulls: (input) => ipcRenderer.invoke("portfolio:pulls", input),
   githubKeys: (input) => ipcRenderer.invoke("portfolio:githubKeys", input),
+  links: (input) => ipcRenderer.invoke("portfolio:links", input),
   holding: (...said) => ipcRenderer.invoke("portfolio:holding", ...said),
 };
 // Main asks once, with nothing in it, when a closing window has an answer to save (B60).
 ipcRenderer.on("portfolio:closing", () => window.dispatchEvent(new Event("portfolio:closing")));
+// A link in a chat names an issue, and main passes on its key and nothing else (B128).
+ipcRenderer.on("portfolio:link", (_event, key: unknown) => {
+  if (typeof key === "string")
+    window.dispatchEvent(new CustomEvent("portfolio:link", { detail: key }));
+});
 contextBridge.exposeInMainWorld("portfolio", api);

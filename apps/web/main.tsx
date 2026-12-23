@@ -4,14 +4,17 @@ import { defaults } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { AgentsDemo, AgentsOverview, type OverviewProps } from "./AgentsOverview";
 import { AnswerBar, Answers, useAnswers } from "./Answers";
+import { useChatLinks } from "./ChatLinks";
 import { ClientAccess, useActivity } from "./ClientAccess";
 import { ControlRoom, controlCount } from "./Control";
 import { DiscoveryView } from "./Discovery";
 import { docsBridge, searchDocs } from "./Docs";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
 import { InboxPage } from "./InboxPage";
+import { IssuePanel, Main } from "./IssuePanel";
 import { Issues, useIssues } from "./Issues";
 import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
+import { useKeys } from "./KeyText";
 import { Menu, type MenuNote, type MoreItem } from "./Menu";
 import { Messages, useMessages } from "./Messages";
 import { MoveDialog } from "./Moves";
@@ -38,7 +41,7 @@ import {
   useNavigation,
 } from "./Shell";
 import { useRank } from "./Table";
-import { LeftOutLine, TopBar } from "./TopBar";
+import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useNow } from "./useNow";
 import { Connected } from "./Waiting";
 import { Watch } from "./Watches";
@@ -50,6 +53,7 @@ import "./import.css";
 import "./focus.css";
 import "./shell.css";
 import "./frame.css";
+import "./panel.css";
 import "./table.css";
 import "./cards.css";
 import "./inbox.css";
@@ -78,6 +82,7 @@ import {
   nothingMore,
 } from "../../packages/core/choice";
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
+import { knownKeys } from "../../packages/core/keyText";
 import { freshMessages } from "../../packages/core/messages";
 import { agentsWorking } from "../../packages/core/now";
 import {
@@ -192,8 +197,8 @@ function App() {
   const [editing, setEditing] = useState<false | "new" | "current">(false);
   /** The form for a bug or an idea, and the project it is for (B64). */
   const [reporting, report] = useState<{ project?: string | undefined; kind: ReportKind }>();
-  /** The form for a bug before the owner has said in which project. */
-  const [asking, ask] = useState(false);
+  /** What the owner wants to make before they have said in which project. */
+  const [asking, ask] = useState<"bug" | "task">();
   const sendsFor = useSendAny(projects ?? [], put);
   /**
    * Show agent work, one switch for the whole app (B59): off at every launch,
@@ -298,11 +303,14 @@ function App() {
     choice,
     (row) => row.projects.find((id) => choice.has(id)) ?? row.project.id,
   );
+  /** A project's page. An issue opens in the panel instead, beside whatever page is open (B127). */
   function open(p: Project, view?: ProjectView, item?: string) {
-    nav.go({ kind: "project", id: p.id, view, item });
+    if (item) nav.show({ project: p.id, item });
+    else nav.go({ kind: "project", id: p.id, view });
   }
   const openProject = useCallback((p: Project) => open(p), [nav.go]);
   const openItem = useCallback((p: Project, item: string) => open(p, "work", item), [nav.go]);
+  const keysOf = useKeys(projects, openItem);
   // The palette opens a doc or a note on the project's Docs page, as one Back step (B66).
   const openDoc = useCallback(
     (p: Project, doc: string) => nav.go({ kind: "project", id: p.id, view: "docs", doc }),
@@ -322,11 +330,7 @@ function App() {
     (id, github) => nav.go({ kind: "project", id, view: "details", github }),
     [nav.go],
   );
-  /** A page of the menu. Issues goes back to its list, unless something is being written there. */
-  function openMenu(to: MenuPage) {
-    if (to === "issues" && page.kind === "issues" && !held) issues.select(undefined);
-    nav.open(to);
-  }
+  const openMenu = (to: MenuPage) => nav.open(to);
   const showInbox = (id: string | undefined) => {
     if (page.kind === "inbox") nav.replace({ kind: "inbox", id, again: Date.now() });
     else nav.go({ kind: "inbox", id });
@@ -388,12 +392,13 @@ function App() {
   }
   /**
    * Opens the form for the open project, or for the only one chosen or there. Else the owner is asked
-   * where a bug is, and an idea belongs to no project until they choose one in the form.
+   * which, and an idea belongs to no project until they choose one in the form.
    */
-  function startReport(kind: ReportKind) {
+  function startReport(kind: IssueKind) {
     const p = current ?? (chosen.length === 1 ? chosen[0] : undefined);
-    if (p || kind === "idea") report({ project: p?.id, kind });
-    else ask(true);
+    if (!p && kind !== "idea") ask(kind);
+    else if (kind !== "task") report({ project: p?.id, kind });
+    else if (p) nav.show({ project: p.id });
   }
   /** The same for an idea that belongs to no project. In the window with ideas it opens there. */
   function keptFree({ id, title }: { id: string; title: string }) {
@@ -418,6 +423,26 @@ function App() {
     };
     answers.say({ ...line, text: savedAs(project, id, kind), undo: () => void undo() });
   }
+  /** Opens the issue a link in a chat names, as the palette does. False when nothing has the key (B128). */
+  async function openKey(key: string) {
+    let rows = latest.current;
+    let to = knownKeys(rows)(key);
+    if (!to) {
+      // An agent may have filed it a moment ago.
+      rows = await load();
+      to = knownKeys(rows)(key);
+      if (to) adopt(rows);
+    }
+    const p = rows.find((one) => one.id === to?.project);
+    if (p && to) openItem(p, to.item);
+    return !!to;
+  }
+  const chatLink = useChatLinks({
+    ready: !!projects,
+    held,
+    known: (key) => !!keysOf.known(key),
+    openKey,
+  });
   const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
   const openProjectId = page.kind === "project" ? page.id : undefined;
@@ -516,9 +541,11 @@ function App() {
     openRequest,
   };
   const reports: ReportKind[] = projects?.length ? ["bug", "idea"] : entries ? ["idea"] : [];
+  const creates: IssueKind[] = projects?.length ? ["task", ...reports] : reports;
   const commands: PaletteCommand[] = projects
     ? [
         { label: "New project", run: () => setEditing("new") },
+        ...(projects.length ? [{ label: "New task", run: () => startReport("task") }] : []),
         ...reports.map((kind) => ({ label: saveLabel[kind], run: () => startReport(kind) })),
         // The names these pages had before still find them.
         {
@@ -592,13 +619,13 @@ function App() {
           choice={choice}
           choose={choose}
           search={() => showPalette(true)}
-          report={startReport}
-          reports={reports}
+          create={startReport}
+          creates={creates}
         />
       ) : (
         <header className="topbar" />
       )}
-      <main className="wrap paged">
+      <Main keys={keysOf} covered={nav.beside.length > 0}>
         {/* Watched folders poll on every page, and show on Projects. */}
         {!demo && !discovering && !preferences && (
           <div hidden={page.kind !== "portfolio"}>
@@ -628,6 +655,7 @@ function App() {
                 openNeed={(row) => openInbox(row.id, row.projectId)}
                 openLeft={({ project, request }) => openRequest(project, request.id)}
                 openTriage={(row) => (row ? openInbox(row.id, current.id) : openTriage(current.id))}
+                openItem={(item) => openItem(current, item)}
                 openNeeds={() => {
                   include(current.id);
                   nav.go({ kind: "inbox" });
@@ -671,9 +699,8 @@ function App() {
             projects={projects}
             refresh={adopt}
             open={openProject}
-            openDiscussion={(id, discussion) =>
-              nav.go({ kind: "project", id, view: "discussions", discussion })
-            }
+            beside={nav.beside.at(-1)}
+            openItem={openItem}
             agentWork={agentWork}
             showAgentWork={showAgentWork}
             crumbs={plain("Issues")}
@@ -819,8 +846,21 @@ function App() {
             />
           </>
         )}
-      </main>
+      </Main>
+      {projects && (
+        <IssuePanel
+          projects={projects}
+          nav={nav}
+          keys={keysOf}
+          changes={changes}
+          put={put}
+          needs={nowData.needs}
+          openNeed={(row) => openInbox(row.id, row.projectId)}
+          openProject={openProject}
+        />
+      )}
       {projects && <AnswerBar projects={projects} />}
+      {chatLink}
       {palette > 0 && projects && (
         <Palette
           key={palette}
@@ -842,11 +882,14 @@ function App() {
           commands={projects.map((p) => ({
             label: p.title,
             hint: p.key ?? "",
-            run: () => report({ project: p.id, kind: "bug" }),
+            run: () =>
+              asking === "bug"
+                ? report({ project: p.id, kind: "bug" })
+                : nav.show({ project: p.id }),
           }))}
-          ask="Which project has the bug?"
+          ask={asking === "bug" ? "Which project has the bug?" : "Which project is the task for?"}
           agentWork={agentWork}
-          close={() => ask(false)}
+          close={() => ask(undefined)}
           openProject={openProject}
           openItem={openItem}
         />

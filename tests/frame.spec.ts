@@ -4,7 +4,9 @@ import { rows as listed, title as opened, waits } from "./fixtures/inbox";
 import {
   entry,
   expectNeedYou,
+  fold,
   goTo,
+  issue,
   type MenuPage,
   menu,
   moreButton,
@@ -168,11 +170,9 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await expect(chips(page).getByRole("listitem")).toHaveText(["Pocket Synth", "Macro Pad"]);
   await goTo(page, "Issues");
   await expect(view(page).locator("tbody tr")).toHaveCount(2);
-  await expect(view(page).getByRole("combobox", { name: "Project" }).locator("option")).toHaveText([
-    "All projects",
-    "Pocket Synth",
-    "Macro Pad",
-  ]);
+  // The choice is made in the bar alone.
+  await expect(view(page).getByRole("combobox", { name: "Project" })).toHaveCount(0);
+  await goTo(page, "Inbox");
   await openProject(page, "Macro Pad");
   await expect(leftOut(page)).toHaveCount(0);
   await chips(page).getByRole("button", { name: "Remove Macro Pad" }).click();
@@ -201,7 +201,7 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await expect(leftOut(page)).toHaveCount(0);
 });
 
-test("New issue asks Bug or Idea, and starts in the only project chosen or the open one (W21)", async ({
+test("New issue asks Task, Bug or Idea, and starts in the only project chosen or the open one (W21)", async ({
   page,
 }) => {
   await page.goto("/");
@@ -212,6 +212,17 @@ test("New issue asks Bug or Idea, and starts in the only project chosen or the o
     await topBar(page).getByRole("button", { name: kind, exact: true }).click();
   };
   const dialog = page.getByRole("dialog");
+  await button.click();
+  await expect(topBar(page).locator(".new-issue").getByRole("listitem")).toHaveText([
+    "Task",
+    "Bug",
+    "Idea",
+  ]);
+  await button.click();
+  await pick("Task");
+  await expect(dialog).toHaveAccessibleName("Which project is the task for?");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await pick("Bug");
   await expect(dialog).toHaveAccessibleName("Which project has the bug?");
   await page.keyboard.press("Escape");
@@ -220,6 +231,13 @@ test("New issue asks Bug or Idea, and starts in the only project chosen or the o
   await pick("Bug");
   await expect(dialog).toHaveAccessibleName("Report a bug in Orbit Simulator");
   await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+  await pick("Task");
+  await expect(issue(page).getByRole("heading", { name: "New task" })).toBeVisible();
+  await expect(issue(page).getByLabel("Title", { exact: true })).toBeFocused();
+  await expect(issue(page)).toContainText("Orbit Simulator");
+  await page.keyboard.press("Escape");
+  await expect(issue(page)).toHaveCount(0);
   await expect(button).toBeFocused();
   // Two chosen are not one, but an open project is.
   await choose(page, "Macro Pad");
@@ -330,7 +348,7 @@ test("Messages lists discussions of all projects, newest first, and opens them (
   await ready(page);
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 new");
   await goTo(page, "Messages");
-  const rows = view(page).getByRole("list", { name: "Messages" }).getByRole("button");
+  const rows = view(page).getByRole("list", { name: "Messages" }).getByRole("listitem");
   await expect(rows).toHaveText([/Which bus\?.*App.*CAN or ARINC\?.*Radio.*1 new/s]);
   // What comes while the page is open shows at once, on top.
   await page.waitForTimeout(20);
@@ -347,7 +365,7 @@ test("Messages lists discussions of all projects, newest first, and opens them (
   await choose(page, "Radio");
   await expect(rows).toHaveText([/Which bus\?/]);
   await expect(leftOut(page)).toContainText("1 more in another project");
-  await rows.first().click();
+  await rows.first().getByRole("button").first().click();
   await expect(view(page).getByRole("region", { name: "Which bus?", exact: true })).toBeVisible();
   await expect(entry(page, "Projects")).toHaveAttribute("aria-current", "true");
   await view(page).getByRole("button", { name: "Back" }).click();
@@ -372,22 +390,22 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
 
   // With a form open the page waits: nothing typed is lost, and the save says what happened.
   await rows.filter({ hasText: "Filter sweep" }).getByRole("button").first().click();
-  await view(page).getByRole("button", { name: "Edit item" }).click();
-  const title = view(page).getByLabel("Item title");
+  await issue(page).getByRole("button", { name: "Edit" }).click();
+  const title = issue(page).getByLabel("Title", { exact: true });
   await title.fill("Filter sweep, slower");
   hub.idea("Longer release");
   await page.waitForTimeout(6_000);
   await expect(title).toHaveValue("Filter sweep, slower");
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1));
-  await view(page).getByRole("button", { name: "Save item" }).click();
-  await expect(view(page).getByRole("alert")).toContainText("changed");
+  await issue(page).getByRole("button", { name: "Save item" }).click();
+  await expect(issue(page).getByRole("alert")).toContainText("changed");
   await expect(title).toHaveValue("Filter sweep, slower");
-  await view(page).locator("footer").getByRole("button", { name: "Cancel" }).click();
+  await issue(page).locator("footer").getByRole("button", { name: "Cancel" }).click();
   // The form is gone, so the page catches up.
   await expectNeedYou(page, 2);
 
   // A note typed beside an item stays through a write as well, and is still there for the owner to send.
-  const note = view(page).getByRole("textbox", { name: "Activity note" });
+  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Activity note" });
   await note.fill("Try 5 ms");
   hub.idea("Warmer reverb");
   await page.waitForTimeout(6_000);
