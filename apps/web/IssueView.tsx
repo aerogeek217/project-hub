@@ -169,7 +169,7 @@ export function IssueView({
       )}
       <Troubles {...props} />
       {item.suggestion === "dismissed" && (
-        <EntryStanding project={project} item={item} row={undefined} send={send} select={select} />
+        <EntryStanding project={project} item={item} send={send} select={select} />
       )}
       {item.description && <Markdown className="panel-text" text={item.description} />}
       <BugPictures project={project} item={id} />
@@ -823,9 +823,7 @@ function Details({ project, item, now, send, select }: Props) {
           </button>
         </p>
       ))}
-      {accepted && (
-        <EntryStanding project={project} item={item} row={undefined} send={send} select={select} />
-      )}
+      {accepted && <EntryStanding project={project} item={item} send={send} select={select} />}
       <label className="panel-lane">
         Move to lane
         <select

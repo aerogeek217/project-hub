@@ -1036,20 +1036,17 @@ function Entry({
 }
 
 /**
- * Where an item stands with triage, in its panel: it waits there, somebody decided on it, or it
- * was planned work and was put away. Nothing for any other item.
+ * What was decided about an item in triage, in its panel, or that it was planned work and was put
+ * away. Nothing for any other item, and what waits or is an idea has IdeaView.
  */
 export function EntryStanding({
   project,
   item,
-  row,
   send,
   select,
 }: {
   project: Project;
   item: Item;
-  /** Its row, while it waits. */
-  row: EntryRow | undefined;
   send: Send;
   select: (id: string) => void;
 }) {
@@ -1074,36 +1071,6 @@ export function EntryStanding({
   const back = canGoBack(project, item, new Date()) && [
     press(backWords(project, item), triage({ outcome: "back" })),
   ];
-  if (row) {
-    const advice = advised(project, item);
-    const waits = waitsWords(project, row);
-    return (
-      <div className="suggestion-row">
-        <p>
-          <Named text={`${fromWords(row)}. `} name={row.mine ? undefined : row.who} />
-          {waits ? <Named text={waits.words} name={waits.by} /> : "It waits for you in triage."}
-        </p>
-        {advice && (
-          <p>
-            <Named text={advice.words} name={advice.by} />
-          </p>
-        )}
-        {advice?.note && <PlainText text={advice.note} />}
-        {line(ownWords(project, item))}
-        {stuckWords(project, item).map(line)}
-        <div className="actions">
-          {advice?.call && press("Do that", triage(advice.call))}
-          {press("Accept", triage({ outcome: "accept" }))}
-          {press("Drop", triage({ outcome: "drop" }))}
-          {press(
-            "Open in the Inbox",
-            () => answers.open(project.id, { entry: item.id, label: "Open" }),
-            false,
-          )}
-        </div>
-      </div>
-    );
-  }
   if (outOfPlan(project, item)) {
     const { items } = workspace(project);
     const into = landed(item.id, items);
@@ -1111,19 +1078,9 @@ export function EntryStanding({
     return (
       <div className="suggestion-row">
         <Decision project={project} item={item} />
-        {item.suggestion === "parked" && line(ownWords(project, item))}
-        {item.suggestion === "parked" && stuckWords(project, item).map(line)}
         {back && line(backLeaves(project, item))}
         <div className="actions">
-          {item.suggestion === "parked" && press("Accept", triage({ outcome: "accept" }))}
           {back}
-          {item.suggestion === "parked" && press("Drop", triage({ outcome: "drop" }))}
-          {item.suggestion === "parked" &&
-            press(
-              "Make it a requirement…",
-              () => answers.open(project.id, { requirementFrom: item.id, label: "Open" }),
-              false,
-            )}
           {into !== item.id && (
             <button type="button" className="text-link" onClick={firstClick(() => select(into))}>
               <Said text={`Open ${nameOf(project, into)}`} />
