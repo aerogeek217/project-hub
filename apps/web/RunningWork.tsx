@@ -400,11 +400,22 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
           work.
         </p>
       )}
+      {worker.service === "codex" && (
+        <p role="note">
+          By its documentation, Codex's sandbox can't commit in a folder like the runner's. Claude
+          Code as the worker and Codex as the reviewer should work.
+        </p>
+      )}
       <p>
         Save this as <code>{file}</code>. It holds no secret, only where Hub keeps each name's
         sign-in. Check the project's folder and the name of its main branch.
       </p>
       <Copy text={text} label="the settings file" />
+      <p>
+        Nobody can answer a permission question in these sessions, so what isn't allowed is refused.
+        For Claude Code this file allows Hub's tools, edits and commits. Add the commands that build
+        and test your project, such as <code>"Bash(pnpm test *)"</code>.
+      </p>
       <p>Do a dry run first. It says what would start, and starts nothing:</p>
       <Copy text={line(["--dry-run"])} label="the dry run" />
       <p>Then start it, and leave that window open:</p>

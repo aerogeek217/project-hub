@@ -250,6 +250,10 @@ test("the page says how to run work with agents, and its settings are off at fir
   await guide.getByRole("combobox", { name: "Reviewer", exact: true }).selectOption("Reviewer");
   await expect(guide.getByRole("alert")).toHaveCount(0);
   await guide.getByRole("combobox", { name: "Reviewer runs in" }).selectOption("codex");
+  await expect(guide.getByRole("note")).toHaveCount(0);
+  await guide.getByRole("combobox", { name: "Worker runs in" }).selectOption("codex");
+  await expect(guide.getByRole("note")).toContainText("can't commit");
+  await guide.getByRole("combobox", { name: "Worker runs in" }).selectOption("claude");
   await expect(guide).toContainText(`"grantFile": "${folder}/reviewer-1a2b3c4d.grant"`);
   await expect(guide).toContainText(
     "runner.cjs' --settings /Users/sam/hub-runner/settings.json --dry-run",

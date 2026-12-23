@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { AccessState } from "../contracts/clients";
 import type { ReviewSetting } from "../contracts/work";
 import { shellWord } from "./approvals";
+import { serverName } from "./connect";
 import { levelsIn } from "./levels";
 
 /**
@@ -105,6 +106,21 @@ export function runnerFolder(grantFile: string | undefined) {
   return home.includes("\\") ? `${home}\\hub-runner` : `${home}/hub-runner`;
 }
 /**
+ * What a run needs at least, for a program that can ask nobody: Hub's tools, and for Claude Code
+ * to edit files and commit. Pushing and the project's own commands are left for the owner to add.
+ */
+const allowed: Record<RolePick["service"], readonly string[]> = {
+  claude: [
+    "--permission-mode",
+    "acceptEdits",
+    "--allowedTools",
+    `mcp__${serverName}`,
+    "Bash(git add *)",
+    "Bash(git commit *)",
+  ],
+  codex: ["--sandbox", "workspace-write"],
+};
+/**
  * A settings file for the runner, filled in with what Hub knows. It names files with a grant in
  * them, never a grant. What Hub doesn't know stands there as something to fill in.
  */
@@ -117,10 +133,11 @@ export function runnerSettings(
   const missing = isWindows(hub.runtime)
     ? "C:\\full\\path\\to\\the\\project"
     : "/full/path/to/the/project";
-  const services: Record<string, { grantFile: string }> = {};
+  const services: Record<string, { args: readonly string[]; grantFile: string }> = {};
   // Each service needs a name to work under. A role that has its own uses that instead.
   for (const pick of [roles.worker, roles.reviewer, roles.coordinator])
-    if (pick && !services[pick.service]) services[pick.service] = { grantFile: pick.grantFile };
+    if (pick && !services[pick.service])
+      services[pick.service] = { args: allowed[pick.service], grantFile: pick.grantFile };
   const role = (pick: RolePick | undefined) =>
     pick && { service: pick.service, grantFile: pick.grantFile };
   const settings = {
