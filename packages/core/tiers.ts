@@ -42,6 +42,22 @@ export const takenIn = ({ suggestion }: Item) =>
   suggestion === undefined || suggestion === "accepted";
 /** Whether an item waits in triage for somebody to say what becomes of it. */
 export const waitsInTriage = ({ suggestion }: Item) => suggestion === "open";
+/**
+ * Whether Hub wrote an entry to park an idea when it was updated, and not the owner or an agent
+ * (B65, ADR 0064). It isn't news: nobody did anything, and nobody has anything to do.
+ */
+export const sortedByHub = ({ actor, work }: Pick<Project["history"][number], "actor" | "work">) =>
+  actor === "Migration" && work?.type === "triage";
+/** When something last happened in a project, or to one item in it. The sorting at an update doesn't count. */
+export function lastTouched({ history }: Pick<Project, "history">, item?: Item) {
+  for (let i = item?.revision ?? history.length; i > 0; i--) {
+    const entry = history[i - 1];
+    if (!entry || sortedByHub(entry)) continue;
+    const { work, at } = entry;
+    if (!item || (work && "item" in work && work.item.id === item.id)) return at;
+  }
+  return undefined;
+}
 /** Whether an item was put away or parked: nobody means to do it as things stand. */
 export const setAside = ({ suggestion }: Item) =>
   suggestion === "dismissed" || suggestion === "parked";

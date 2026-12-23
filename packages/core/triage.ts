@@ -9,6 +9,7 @@ import {
   type Advice,
   type Answer,
   byAgent,
+  hubKept,
   mergedInto,
   originOf,
   outOfPlan,
@@ -103,6 +104,7 @@ export const triageWords = {
   planned: "This is planned work, so there is nothing to decide in triage.",
   putAway: "This was planned work when it was put away, so it doesn't go back to triage.",
   wasPlanned: "This was planned work when it was parked, so it doesn't go back to triage.",
+  sorted: "Hub kept this as an idea when it was updated",
   gone: "This was planned work when it was put away, so there is nothing to decide in triage.",
   parkGone: "This was put away, so it can't be an idea. Bring it back first, then park it.",
   parkHolds: "This holds other work and is none itself, so it can't be an idea.",
@@ -258,6 +260,7 @@ export function answeredWords(p: Project, item: Item) {
   const { answer } = trailOf(p, item.id) ?? {};
   if (!answer) return triageWords.planned;
   const { by, outcome, into } = answer;
+  if (hubKept(answer)) return `${triageWords.sorted}, so there is nothing left to decide.`;
   const where = outcome === "merge" && into ? ` into ${keyOf(p, into.id)}` : "";
   return `${by.agent ?? "The owner"} has already ${did[outcome]} this${where}, so there is nothing left to decide.`;
 }
@@ -399,6 +402,7 @@ function backWrong(p: Project, item: Item, items: Items) {
   const trail = trailOf(p, item.id);
   if (!trail) return triageWords.never;
   if (waitsInTriage(item)) return triageWords.waiting;
+  if (hubKept(trail.answer)) return `${triageWords.sorted}, so it doesn't go back to triage.`;
   if (trail.wasPlanned) return triageWords.wasPlanned;
   const was = trail.from.parent && items.get(trail.from.parent);
   if (was && within(was, item.id, items))
@@ -450,16 +454,22 @@ export function ownerTriage(
   return claimed ? { reason: "claimed", why: triageWords.claimed } : undefined;
 }
 
-/** An item as an answer leaves it. Only for a call that `agentTriage` settles or `ownerTriage` allows. */
+/**
+ * An item as an answer leaves it. Only for a call that `agentTriage` settles or `ownerTriage`
+ * allows, and for what Hub parks itself when it is updated.
+ */
 export function answered(p: Project, item: Item, { outcome, into, under }: TriageCall): Item {
   const { into: _was, ...rest } = item;
-  if (outcome === "accept")
+  if (outcome === "accept") {
+    // What only Hub took for an idea is planned again as it was, which is for later (B65).
+    const stays = item.stage !== "To do" || hubKept(trailOf(p, item.id)?.answer);
     return {
       ...rest,
       suggestion: "accepted",
-      ...(item.stage === "To do" ? { lane: "Next" } : {}),
+      ...(stays ? {} : { lane: "Next" }),
       ...(under === undefined ? {} : { parent: under }),
     };
+  }
   // Nobody works on what is put away or waits. What was finished stays that.
   const still: Item = { ...rest, lease: null };
   if (item.stage === "Doing" || item.stage === "Review") {

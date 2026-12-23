@@ -51,7 +51,7 @@ import {
   wholeRequirement,
 } from "./requirementTools";
 import { facts, rollupOf, tasksOf } from "./rollup";
-import { agentTasks, setAside, takenIn } from "./tiers";
+import { agentTasks, setAside, sortedByHub, takenIn } from "./tiers";
 import { waitsAbove } from "./trail";
 import { triageWords } from "./triage";
 import { entryOf, standingOf } from "./triageSays";
@@ -918,9 +918,12 @@ function closingRow(p: Project, { item, assignment: a, worker, note, waits, ...r
 }
 const feedPage = 25;
 const requestPage = 25;
-/** History after a revision, one line per change, for the full-access `project` read (B51). */
+/**
+ * History after a revision, one line per change, for the full-access `project` read (B51). What
+ * Hub sorted when it was updated is no change to tell of, and could fill page after page (B65).
+ */
 export function historySince(p: Project, since: number, limit = 50) {
-  const after = p.history.filter((e) => e.revision > since);
+  const after = p.history.filter((e) => e.revision > since && !sortedByHub(e));
   const page = after.slice(0, limit);
   const numbers = itemNumbers(p);
   return {

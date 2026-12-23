@@ -65,6 +65,8 @@ function build() {
   add("demo", { title: "Record demo", parent: ids.filter, lane: "Next" });
   add("topology", { title: "Pick topology", parent: ids.filter, stage: "Done" });
   add("ladder", { title: "Ladder variant", parent: ids.filter, lane: "Later" });
+  const wave = { kind: "Issue" as const, title: "Wavefolder", parent: ids.filter as string };
+  p = run(p, { type: "create", fields: wave, suggest: "park" }).p;
   add("sub", { kind: "Epic", title: "Nested", parent: ids.parts });
   add("bom", { title: "Generate BOM", parent: ids.sub, lane: "Now", priority: "Low" });
   add("order", {
@@ -87,7 +89,8 @@ test("areas come from top-level epics and items join their topmost epic", () => 
   const f = focus(p, rank, now);
   expect(f.areas.map((a) => a.title)).toEqual(["Filter", "Parts", "Other"]);
   const filter = f.areas[0];
-  expect(filter?.counts).toEqual({ ideas: 1, planned: 1, inWork: 1, done: 1 });
+  // Later is planned, though not for now. Only what is parked is an idea (B65).
+  expect(filter?.counts).toEqual({ ideas: 1, planned: 2, inWork: 1, done: 1 });
   expect(filter?.current?.item.title).toBe("Tune resonance");
   expect(filter?.current?.waiting).toBe(true);
   expect(filter?.current?.who).toEqual({ kind: "Human", name: "Alex" });
@@ -107,8 +110,8 @@ test("next up orders Now before Next, then priority, due date and creation", () 
     "Generate BOM",
     "Record demo",
   ]);
-  expect(f.ideas.map((i) => i.title)).toEqual(["Ladder variant"]);
-  expect(f.total).toBe(7);
+  expect(f.ideas.map((i) => i.title)).toEqual(["Wavefolder"]);
+  expect(f.total).toBe(8);
   expect(f.done).toBe(1);
   expect(f.waiting).toBe(1);
 });

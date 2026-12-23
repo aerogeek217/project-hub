@@ -47,14 +47,15 @@ import {
   pullsResult,
 } from "../../packages/contracts/pulls";
 import { type WorkInput, workCommand } from "../../packages/contracts/work";
-import { applyChange, Conflict } from "../../packages/core";
+import { applyChange, by, Conflict } from "../../packages/core";
 import { discussionDesk } from "../../packages/core/discussionDesk";
 import { applyDiscussion } from "../../packages/core/discussions";
+import { sortLater } from "../../packages/core/ideas";
 import { keptOf } from "../../packages/core/images";
 import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/core/keys";
 import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
-import { InvalidPlan, preparePlan, replayPlan } from "../../packages/core/planning";
+import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { requests } from "../../packages/core/requests";
 import { applyWork, WorkError } from "../../packages/core/work";
 import { demoPicture, demoProjects, demoPulls, samples } from "./fixtures";
@@ -85,14 +86,44 @@ const browserData = snapshot.extend({
     .strictObject({ projectId: z.string(), entries: discussionEntry.array().min(1) })
     .array()
     .default([]),
+  /** Whether ideas in Later are kept as such, as the catalog does it once for schema 36 (B65). */
+  sorted: z.literal(true).optional(),
 });
+type BrowserData = z.infer<typeof browserData>;
 /** The demo before its first write, built once so its sample requests keep their times (B60). */
 let fresh: Project[] | undefined;
-function readDemo(): z.infer<typeof browserData> {
+/** What an older demo stored, sorted and stored at once, so that later work in Later stays planned. */
+function sortDemo(data: BrowserData): BrowserData {
+  const linked = new Set(
+    data.discussions.flatMap(({ entries }) =>
+      entries.flatMap((e) => ("item" in e ? [e.item] : [])),
+    ),
+  );
+  const now = new Date();
+  const projects = data.projects.map((p) => sortLater(p, linked, now));
+  const sorted = { ...data, projects, sorted: true as const };
+  try {
+    localStorage.setItem(key, JSON.stringify(sorted));
+  } catch {
+    // The browser has no room left. The demo still opens, and sorts again the next time.
+  }
+  return sorted;
+}
+function readDemo(): BrowserData {
   const raw = localStorage.getItem(key);
-  if (raw) return browserData.parse(JSON.parse(raw));
+  if (raw) {
+    const data = browserData.parse(JSON.parse(raw));
+    return data.sorted ? data : sortDemo(data);
+  }
   fresh ??= demoProjects(new Date());
-  return { version: 2 as const, projects: fresh, planning: [], operations: [], discussions: [] };
+  return {
+    version: 2,
+    projects: fresh,
+    planning: [],
+    operations: [],
+    discussions: [],
+    sorted: true,
+  };
 }
 export function demoSettings(input?: Preferences) {
   const data = readDemo();
@@ -194,10 +225,25 @@ export async function storePlan(entries: PlanningEntry[], action: Action): Promi
   if (!request.success) return { ok: false, reason: "invalid" };
   try {
     if (!demo) return planningResult.parse(await window.portfolio?.plan(request.data));
+    if (isMove(request.data)) {
+      const cmd = request.data;
+      const { planning } = readDemo();
+      const projects = await load();
+      const previous = replayPlan(planning, cmd);
+      if (previous) return { ok: true, entry: previous };
+      const current = projects.find((p) => p.id === cmd.action.projectId);
+      const { entry, project } = putIn(planning, cmd, current, new Date());
+      writeDemo(
+        projects.map((p) => (p.id === project.id ? project : p)),
+        [...planning, entry],
+      );
+      return { ok: true, entry };
+    }
     const { entry, versions } = await preparePlan(
       entries,
       request.data,
       new Date(),
+      by(),
       demoSettings(),
     );
     const latest = readDemo();

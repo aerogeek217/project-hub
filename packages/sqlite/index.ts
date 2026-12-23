@@ -12,20 +12,21 @@ import {
 import { launchEvent } from "../contracts/launches";
 import { type Location, location, locationAction } from "../contracts/locations";
 import { type Operations, operations } from "../contracts/operations";
-import { planningCommand, planningEntry } from "../contracts/planning";
+import { type PlanningEntry, planningCommand, planningEntry } from "../contracts/planning";
 import { defaults, preferences, upgradePreferences } from "../contracts/preferences";
 import type { Image } from "../contracts/requests";
 import { workCommand } from "../contracts/work";
-import { applyChange, Conflict } from "../core";
+import { applyChange, by, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
 import { applyDiscussion } from "../core/discussions";
+import { sortLater } from "../core/ideas";
 import { keptOf, picturesOn } from "../core/images";
 import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
 import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
-import { preparePlan, replayPlan } from "../core/planning";
+import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
@@ -253,6 +254,58 @@ function migrate(db: DatabaseSync, version: number) {
   )
     throw Error("Migration failed");
 }
+// Aggregate ordered children in SQLite so loading the portfolio costs one
+// statement regardless of the number of projects. Validate at the boundary.
+const query = `
+      SELECT p.id, p.revision, p.title, p.status, p.brief, p.priority,
+        (SELECT k.key FROM project_key k WHERE k.projectId=p.id AND k.current=1) key,
+        p.nextAction, p.resumeConditions, p.revisitDate, p.cover,
+        (SELECT json_group_array(name ORDER BY position)
+          FROM membership m JOIN label l ON m.labelId=l.id
+          WHERE m.projectId=p.id AND l.kind='categories') categories,
+        (SELECT json_group_array(name ORDER BY position)
+          FROM membership m JOIN label l ON m.labelId=l.id
+          WHERE m.projectId=p.id AND l.kind='tags') tags,
+        (SELECT json_group_array(json_object('id',id,'path',path,'kind',kind,'platform',platform,'rootDevice',rootDevice,'device',device,'fileId',fileId) ORDER BY position)
+          FROM project_location r WHERE r.projectId=p.id) locations,
+        (SELECT json_group_array(json(record) ORDER BY revision)
+          FROM history h WHERE h.projectId=p.id) history
+      FROM project p`;
+function unpack(row: Record<string, unknown>) {
+  return {
+    ...row,
+    cover: row.cover ?? undefined,
+    key: row.key ?? undefined,
+    categories: JSON.parse(String(row.categories)),
+    tags: JSON.parse(String(row.tags)),
+    locations: JSON.parse(String(row.locations)),
+    history: JSON.parse(String(row.history)),
+  };
+}
+/**
+ * Schema 36: what never was anything but an idea in Later is parked, and the rest of Later counts
+ * as planned from now on (B65, ADR 0064). Called once, in the transaction that sets the number,
+ * after every table is as this build has it. An item that any discussion names is no plain idea,
+ * and one that is shared can name another project's.
+ */
+function sortIdeas(db: DatabaseSync) {
+  const linked = new Set(
+    db
+      .prepare(
+        "SELECT DISTINCT json_extract(record,'$.item') item FROM discussion WHERE json_extract(record,'$.item') IS NOT NULL",
+      )
+      .all()
+      .map((row) => String(row.item)),
+  );
+  const now = new Date();
+  const read = db.prepare(`${query} WHERE p.key=?`);
+  // One at a time, so that no more than one project's history is in memory.
+  for (const { key } of db.prepare("SELECT key FROM project ORDER BY key").all()) {
+    const p = project.parse(unpack(read.get(Number(key)) ?? {}));
+    const sorted = sortLater(p, linked, now);
+    if (sorted !== p) persist(db, sorted, null, null, p.revision);
+  }
+}
 /**
  * On macOS, fsync leaves writes in the drive's cache; F_FULLFSYNC flushes them
  * (ADR 0034). Other platforms keep SQLite's defaults.
@@ -329,10 +382,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 35)
+    if (typeof initial === "number" && initial >= 1 && initial < 36)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 35)
+    if (typeof initial !== "number" || initial < 13 || initial > 36)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -368,7 +421,8 @@ export async function openCatalog(
         v !== 32 &&
         v !== 33 &&
         v !== 34 &&
-        v !== 35
+        v !== 35 &&
+        v !== 36
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -427,7 +481,11 @@ export async function openCatalog(
       // Schema 35: a parked item, what became of a report or an idea, and the owner's
       // pictures of a bug (B64), no table change. A v34 build can't read "parked" or a
       // `triage` entry, and would fail on the first project that has one.
-      if (v !== 35) db.exec("PRAGMA user_version=35");
+      // Schema 36: moving, dropping and putting back an idea with no project, who wrote each
+      // entry of the journal, and ideas in Later kept as such (B65), no table change. A v35
+      // build can't read such a journal. The sorting comes last and happens once, with the number.
+      if (typeof v === "number" && v < 36) sortIdeas(db);
+      if (v !== 36) db.exec("PRAGMA user_version=36");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -436,23 +494,6 @@ export async function openCatalog(
       );
     }
     readPreferences();
-    // Aggregate ordered children in SQLite so loading the portfolio costs one
-    // statement regardless of the number of projects. Validate at the boundary.
-    const query = `
-      SELECT p.id, p.revision, p.title, p.status, p.brief, p.priority,
-        (SELECT k.key FROM project_key k WHERE k.projectId=p.id AND k.current=1) key,
-        p.nextAction, p.resumeConditions, p.revisitDate, p.cover,
-        (SELECT json_group_array(name ORDER BY position)
-          FROM membership m JOIN label l ON m.labelId=l.id
-          WHERE m.projectId=p.id AND l.kind='categories') categories,
-        (SELECT json_group_array(name ORDER BY position)
-          FROM membership m JOIN label l ON m.labelId=l.id
-          WHERE m.projectId=p.id AND l.kind='tags') tags,
-        (SELECT json_group_array(json_object('id',id,'path',path,'kind',kind,'platform',platform,'rootDevice',rootDevice,'device',device,'fileId',fileId) ORDER BY position)
-          FROM project_location r WHERE r.projectId=p.id) locations,
-        (SELECT json_group_array(json(record) ORDER BY revision)
-          FROM history h WHERE h.projectId=p.id) history
-      FROM project p`;
     // Read only the four identity columns once per review. No project history crosses IPC.
     function insertCandidate(
       r: Location,
@@ -517,17 +558,6 @@ export async function openCatalog(
     }
     const byId = db.prepare(`${query} WHERE p.id=?`);
     const portfolio = db.prepare(`${query} ORDER BY p.title,p.id`);
-    function unpack(row: Record<string, unknown>) {
-      return {
-        ...row,
-        cover: row.cover ?? undefined,
-        key: row.key ?? undefined,
-        categories: JSON.parse(String(row.categories)),
-        tags: JSON.parse(String(row.tags)),
-        locations: JSON.parse(String(row.locations)),
-        history: JSON.parse(String(row.history)),
-      };
-    }
     function get(id: string) {
       const row = byId.get(id);
       return row ? project.parse(unpack(row)) : undefined;
@@ -610,8 +640,16 @@ export async function openCatalog(
         });
       },
       planning,
-      /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
-      async plan(input: unknown, agent: string | undefined, authorize?: () => void) {
+      /**
+       * `agent` names who writes, or is undefined for the owner, as in `work` (B63). `session` is
+       * that agent's, when it had one.
+       */
+      async plan(
+        input: unknown,
+        agent: string | undefined,
+        authorize?: () => void,
+        session?: string,
+      ) {
         const cmd = planningCommand.parse(input);
         const entries = planning();
         const prior = replayPlan(entries, cmd);
@@ -619,8 +657,39 @@ export async function openCatalog(
         // By who writes and not by the level, so nothing can change before the transaction (B65).
         const wrong = agent !== undefined && ideaWrong(cmd.action);
         if (wrong) throw refused("forbidden", wrong);
+        const store = (entry: PlanningEntry, ended: string | null) => {
+          db.prepare("INSERT INTO planning VALUES(?,?,?,?,?)").run(
+            cmd.expected,
+            cmd.requestId,
+            JSON.stringify(entry),
+            ended,
+            entry.projectId ?? null,
+          );
+          return entry;
+        };
+        if (isMove(cmd)) {
+          authorize?.();
+          return transaction(db, () => {
+            const latest = planning();
+            const replayed = replayPlan(latest, cmd);
+            if (replayed) return replayed;
+            // The project is read here, so what is written goes on from how it is now. The item,
+            // its comments and the entry that ends the idea are written together (B65).
+            const current = get(cmd.action.projectId);
+            const { entry, fields, project: next } = putIn(latest, cmd, current, new Date());
+            checkItem(readPreferences(), fields);
+            persist(db, next, null, null, current?.revision);
+            return store(entry, cmd.action.ideaId);
+          });
+        }
         // Hash definitions outside the write lock, then recheck the sequence under BEGIN IMMEDIATE.
-        const { entry, versions } = await preparePlan(entries, cmd, new Date(), readPreferences());
+        const { entry, versions } = await preparePlan(
+          entries,
+          cmd,
+          new Date(),
+          by(agent, session),
+          readPreferences(),
+        );
         authorize?.();
         return transaction(db, () => {
           const replayed = replayPlan(planning(), cmd);
@@ -628,14 +697,7 @@ export async function openCatalog(
           if (entry.projectId && get(entry.projectId)) throw new Conflict();
           if (versions[0]) checkFields(readPreferences(), versions[0]);
           for (const p of versions) persist(db, p, null, null);
-          db.prepare("INSERT INTO planning VALUES(?,?,?,?,?)").run(
-            cmd.expected,
-            cmd.requestId,
-            JSON.stringify(entry),
-            cmd.action.type === "promote" ? cmd.action.ideaId : null,
-            entry.projectId ?? null,
-          );
-          return entry;
+          return store(entry, cmd.action.type === "promote" ? cmd.action.ideaId : null);
         });
       },
       readOperations(id: string) {

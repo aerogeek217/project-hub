@@ -1,6 +1,14 @@
 # Data model
 
-## Implemented schema v35
+## Implemented schema v36
+
+Schema 36 changes no tables. It makes room for one kind of idea (B65). The planning journal takes three more actions. `move` puts an idea that is in no project into one, `drop` puts it away, and `back` takes that back. Every new entry also has `by`, the owner or an agent with its name and session. An older entry has none, and nothing fills it in. The entry of a `move` has `into`, the project and the item the idea became there. That item is a parked one with `origin: "idea"`. Its description and comments hold the whole conversation, each message in a quote below who wrote it. The item, its comments and the entry are written in one transaction.
+
+What Later means changes with it. An item in Later that isn't parked is planned, but not for now. So the update sorts Later once. In each project it parks the items that never were anything but an idea of the owner's. For each it adds one `triage` entry with the outcome `park` and the actor `Migration`, and it changes nothing else. [ADR 0064](docs/adr/0064-one-kind-of-idea.md) has what counts as an idea. The sorting is in the transaction that sets the number, so it happens whole and once, or not at all. These entries aren't in the feed or in what an agent reads of a project's changes, and they don't count as the last time somebody touched the project.
+
+The journal is as it was, byte for byte. Backups need no new check. Upgrade backs up schemas 1–35 first. A backup from before the update is sorted when it is restored and opened with this build, and one from after it isn't sorted again. To roll back: a v35 build refuses a v36 catalog and leaves it as it is, so restore the pre-upgrade backup with the old build. What was written since the backup is lost.
+
+## Schema v35
 
 Schema 35 changes no tables. It makes room for triage (B64). `create` writes `origin` and `images`, `create` with `suggest: "park"` a parked idea of the owner's, and `triage` the rest. An item's `suggestion` can also be `parked`, an idea kept for later. `into` on an item names the item it was merged into, or the requirement it became. Such an item is also `dismissed`. `origin` says whether it came in as a `report` or an `idea`. Items from before have none, and nothing fills it in. An agent's item has one only when it was sent to triage. A bug the owner needs first (`create` with `first`) is planned and has `report`.
 
@@ -124,7 +132,7 @@ The source of truth is packages/sqlite/index.ts. Desktop owns catalog.sqlite in 
 | label and membership | Unique kind/name pairs joined to project by ID with display position. Categories and tags use distinct kinds. No folder required. |
 | project_location | Up to 64 ordered folder or Git references per project with UUID, path, platform, root device, directory device and file ID. Availability is transient. Each change records a before/after location delta in history in the same transaction. |
 | history | Project ID and revision identify a change. JSON record holds time, actor, previous and new fields. Unique request ID and canonical command support retries. Migration has neither. |
-| planning | Position, unique request UUID and validated JSON record. Unique promotedIdea and projectId on promotion. Project ID references the new catalog project. Upgrade v7 after a migration snapshot. See ADR 0011. |
+| planning | Position, unique request UUID and validated JSON record. `promotedIdea` is the idea that a promotion or a move ended, and is unique. `projectId` is the new project of a promotion, unique as well. A move has none there: its project and item are `into` in the record (schema 36). Upgrade v7 after a migration snapshot. See ADR 0011. |
 | inference_usage | UUID, UTC day, task, model, reserved maximum, actual integer simulated cents and status. No prompt or response. Upgrade v6 after a migration snapshot. |
 | project_search | External-content FTS5 title and brief index, maintained on insert/update/delete. UI currently filters the snapshot. |
 

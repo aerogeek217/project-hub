@@ -1,9 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { planReply } from "../apps/desktop/agents";
 import { decode, Markdown } from "../apps/web/Markdown";
-import { type PlanningEntry, planningCommand, planningEntry } from "../packages/contracts/planning";
+import { type PlanningEntry, planningEntry } from "../packages/contracts/planning";
 import {
   commentMost,
   descriptionMost,
@@ -19,7 +18,7 @@ import { feedNow } from "../packages/core/feed";
 import { ideaList, plainLater } from "../packages/core/ideas";
 import { levelWords } from "../packages/core/levels";
 import { needsYou } from "../packages/core/now";
-import { conversation, copied, InvalidPlan, preview, stillTo } from "../packages/core/planning";
+import { conversation, copied, preview, stillTo } from "../packages/core/planning";
 import { planSettled } from "../packages/core/planPage";
 import { planAsk } from "../packages/core/plans";
 import { openOn } from "../packages/core/requests";
@@ -129,32 +128,6 @@ test("no agent decides what becomes of such an idea, at any level, and the owner
   }
 });
 
-test("until schema 36 nobody puts an idea in a project, drops one or puts it back", async () => {
-  const c = await catalog();
-  // `planReply` is what main.ts registers, here for the owner's window.
-  const window_ = { authorize: () => {} } as Parameters<typeof planReply>[0];
-  try {
-    const id = uuid();
-    await c.store.plan({ requestId: id, expected: 0, action: opening }, undefined);
-    const before = [c.store.all(), c.store.planning()];
-    for (const [action, thrown, reason] of [
-      [{ type: "move", ideaId: id, projectId: c.id }, InvalidPlan, "invalid"],
-      [{ type: "drop", ideaId: id }, InvalidPlan, "invalid"],
-      // It hasn't ended, so there is nothing to put back.
-      [{ type: "back", ideaId: id }, Conflict, "conflict"],
-    ] as const) {
-      const cmd = { requestId: uuid(), expected: 1, action };
-      expect(planningCommand.safeParse(cmd).success).toBe(true);
-      await expect(c.store.plan(cmd, undefined)).rejects.toThrow(thrown);
-      expect(await planReply(window_, c.store, cmd)).toEqual({ ok: false, reason });
-    }
-    expect([c.store.all(), c.store.planning()]).toEqual(before);
-    expect(c.store.planning()[0]).not.toHaveProperty("by");
-  } finally {
-    c.store.close();
-  }
-});
-
 test("an entry says who wrote it, and only a move says where the idea went", () => {
   const entry = { requestId: uuid(), expected: 0, at: now.toISOString(), action: opening };
   const reads = (more: object) => planningEntry.safeParse({ ...entry, ...more }).success;
@@ -176,7 +149,7 @@ test("an entry says who wrote it, and only a move says where the idea went", () 
   expect(reads({ action: { type: "drop", ideaId: uuid() }, into })).toBe(false);
 });
 
-/** A journal as it will be, for what core reads of one before the catalog writes it. */
+/** A journal made here, for what core reads of one. The catalog's own is in ideas-store.test.ts. */
 function journal() {
   const entries: PlanningEntry[] = [];
   const add = (action: object, by?: PlanningEntry["by"], more: object = {}) => {
@@ -721,6 +694,14 @@ const planned: Record<string, (l: Later) => void> = {
     const id = l.act(issue("Tune it"));
     put(l, id, { milestone: l.id });
   },
+  "a requirement was made from it": (l) => {
+    const from = { type: "item", id: l.id } as const;
+    l.act({ type: "requirement", fields: { title: "Two voices" }, from } as WorkInput);
+  },
+  "it comes next in somebody's session": (l) => {
+    const id = l.act(issue("Tune it"));
+    put(l, id, { assignment: { session: uuid(), followUp: l.id } });
+  },
   "something was merged into it": (l) => {
     const id = l.act(issue("Another voice", {}, { suggest: true, creator: builder }), asBuilder);
     l.act({ type: "triage", id, outcome: "merge", into: l.id });
@@ -769,6 +750,17 @@ for (const [why, change] of Object.entries(planned))
     change(l);
     expect(l.plain()).not.toContain(l.id);
   });
+
+test("what the owner adds when they accept work in Later comes after it, and is no idea", () => {
+  const l = later();
+  const id = l.act(issue("Tune it", { lane: "Later" }));
+  const request = l.deliver(id);
+  const next = uuid();
+  const followUps = [{ id: next, title: "Tune it by ear" }];
+  l.act({ type: "close", id, request, note: "In tune", followUps });
+  expect(l.item(next)).toMatchObject({ lane: "Later", stage: "To do", parent: null });
+  expect(l.plain()).toEqual([l.id]);
+});
 
 /* The one list */
 

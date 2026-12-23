@@ -102,7 +102,15 @@ import {
   spaced,
   withChange,
 } from "./requirements";
-import { agentTasks, ownerOf, setAside, takenIn, tierMove, waitsInTriage } from "./tiers";
+import {
+  agentTasks,
+  lastTouched,
+  ownerOf,
+  setAside,
+  takenIn,
+  tierMove,
+  waitsInTriage,
+} from "./tiers";
 import { mergedInto, outOfPlan, ownersAway, ownersIn, trailOf, untaken, waitsAbove } from "./trail";
 import {
   agentTriage,
@@ -2385,7 +2393,7 @@ export function localDay(date: Date, offset = 0) {
 export function revisit(projects: Project[], now: Date) {
   const today = localDay(now);
   const rows = projects.map((project) => {
-    const last = project.history.at(-1)?.at;
+    const last = lastTouched(project);
     const date = project.revisitDate;
     const activity = last ? localDay(new Date(last)) : null;
     const reason = date

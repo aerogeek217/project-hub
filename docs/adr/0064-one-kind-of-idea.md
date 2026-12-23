@@ -1,6 +1,6 @@
 # 0064 · One kind of idea
 
-Accepted for B65. Built so far is step 1, the rules and the shapes. The storage, the owner's screens and what agents are told come in steps 2 to 4. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01.
+Accepted for B65. Built so far are steps 1 and 2: the rules, the storage, and what Later means. The owner's screens and what agents are told come in steps 3 and 4. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01.
 
 **Problem.** Ideas live in two places that know nothing of each other. A **free idea** belongs to no project and is a conversation in the planning journal. An **idea in a project** is an item. A free idea has one way out, which is a new project. When it belongs in a project that exists already, somebody has to type it again, and one that comes to nothing can't be put away. In a project, the Later lane means both "maybe one day" and "planned, but not now", so Hub counts plans as ideas. And an agent with full access could make a project of an idea, with work in it that the history has as the owner's.
 
@@ -21,14 +21,18 @@ Accepted for B65. Built so far is step 1, the rules and the shapes. The storage,
 - **A comment or a priority makes an item planned,** alone as well. A new item has no priority, so somebody chose it. Either one means that somebody thought about it as work.
 - **An area must be as bare as the idea in it.** An epic with a date, a requirement or a comment is a plan, and so is what is in it. An area can be in any lane and hold other work, and an agent may have made it, since none of that says anything about the idea.
 - **A plan for a part ends with the work it is in.** Once the owner has parked or put away the work above, a yes to that plan would start nothing. The part gets an entry of its own that ends the plan, ahead of the entry of the write, because everything that waits on a part goes by its own entries. Other questions stay, since an answer to them is still worth something.
+- **What Hub sorted goes back to Later.** Anything else that is accepted goes to Next. But nobody parked these, so **Accept** only takes back what Hub did, and leaves the lane as it was.
+- **The sorting isn't news.** It writes an entry for each idea, and with fifty of them every agent would get fifty lines about nothing. So the feed and the changes an agent reads leave them out. Nor do they count as something that happened: a project nobody has touched for a month is still in Revisit after the update. The history on the project page has them all, as Hub's.
 
-**What is stored.** Only the shapes are there. Nothing writes them before step 2, which changes the schema number to 36, since an older build can't read such a journal.
+**What is stored.** Schema 36, with no new table or column. The number changes because an older build can't read such a journal, and because Later is sorted once.
 
 | Where | What |
 |---|---|
 | An action in the journal | `move` with the idea and the project, `drop` and `back` with the idea |
 | Any new entry in the journal | `by`: the owner, or an agent with its name and session. An older entry has none |
 | The entry of a `move` | `into`: the project and the item the idea became. It isn't `projectId`, since that names the project a promotion made, and is unique |
+| The column `promotedIdea` | The idea, for a `move` as for a promotion. It is unique, so the database itself refuses to end an idea twice in one of these ways |
+| The history of a project | For each plain item in Later, an ordinary `triage` entry with the outcome `park`, by `Migration`, which is what the history calls Hub |
 
 **What is plain in Later,** all of it:
 
@@ -37,18 +41,19 @@ Accepted for B65. Built so far is step 1, the rules and the shapes. The storage,
 - those entries only made it or changed it. So nobody ever commented on it, claimed it, asked or answered something about it, put it on hold, added a file or decided on it in triage, and it isn't a bug the owner reported;
 - nothing was ever on it but a title, a description, a kind of the owner's own, and who made it. So no priority, no stage of the owner's own such as "Ready", no milestone, date, person, prerequisite, reserved file, hold, assignment, link to a requirement or owner's mark;
 - it never was in the order the owner gave to what comes next;
-- nothing ever was under it, waited for it, retested it or was merged into it, and no discussion names it;
-- each epic it was ever in is still there and always was an epic. The same holds for that epic as for the issue: nothing but its words was ever on it, and nothing waited for it. It also never had a review setting or a requirement of its own. That goes for the epics above it too.
+- nothing ever was under it, waited for it, retested it or was merged into it;
+- nothing else in the project's history names it, such as the check that asked for it, an agent's assignment that has it as what comes next, or a requirement made from it. No discussion names it either, also not one of another project;
+- each epic it was ever in is still there and always was an epic. The same holds for that epic as for the issue: nothing but its words was ever on it, and nothing waited for it. It also never had a review setting, or a requirement of its own or one that was proposed for it. That goes for the epics above it too.
 
 **Limits.**
 
-- History can't tell an idea in Later from a plan when nothing but its words was ever written, so the sorting is still a guess. **Accept** makes planned work of what was taken for an idea, but in Next and not in Later. What was taken for a plan needs the button of step 3.
+- History can't tell an idea in Later from a plan when nothing but its words was ever written, so the sorting is still a guess. **Accept** makes planned work of what was taken for an idea, in Later as it was. What was taken for a plan needs the button of step 3.
 - Entries from before schema 17 don't say when an agent wrote them. They count as the owner's, except for making an item, which the item itself says.
 - The window shows a text as it is stored when it can't format it. A long line then wraps, and its later rows have no quote mark. Step 3 has to deal with that.
 - With two computers there are two lists of free ideas, since the journal belongs to no project and doesn't leave the computer.
 - An agent with full access can still make a project of its own and write an idea's text in it. The history has its name on it.
 
-**Migration.** None in step 1. The three actions are refused, for the owner as well, so nothing new is stored. To roll back, install the older build.
+**Migration.** Schema 36. Hub backs up the catalog first, as for every schema. Then, in one transaction with the new number, it parks what is plain in Later, in every project. If any of it fails, nothing has changed, and the older build opens the catalog as before. Nothing else is converted: what stays in Later isn't written to and counts as planned, and the journal isn't touched. To roll back, restore that backup with the older build. What was written since is lost. An older build refuses an updated catalog and leaves it as it is.
 
 **Rejected.**
 

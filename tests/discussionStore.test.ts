@@ -423,7 +423,7 @@ test("a v26 catalog upgrades after a backup, and rolls back whole (PH-12)", asyn
     expect(upgraded.store.discussions(p)).toEqual([]);
     upgraded.act(p, null, question);
     upgraded.store.close();
-    expect(version(path)).toBe(35);
+    expect(version(path)).toBe(36);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
@@ -446,7 +446,7 @@ test("a backup and an export keep every discussion (PH-12)", async () => {
     made.store.close();
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
-    expect(manifest).toMatchObject({ schema: 35 });
+    expect(manifest).toMatchObject({ schema: 36 });
     restoreBackup(saved, join(dir, "restored"));
     const restored = await bench(join(dir, "restored", "catalog.sqlite"));
     expect(restored.store.discussions(p)).toEqual(all);

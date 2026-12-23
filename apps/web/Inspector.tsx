@@ -498,7 +498,8 @@ export function Inspector({
             work.item.id === id && (
               <article key={revision}>
                 <small>
-                  v{revision} · <Said text={triageEntryWords(work, named) ?? entryWords(work)} />
+                  v{revision} ·{" "}
+                  <Said text={triageEntryWords({ actor, work }, named) ?? entryWords(work)} />
                   {work.unchecked && ", not checked by you"} · {author({ actor, agent, session })}
                   {work.doneBy && (
                     <Said

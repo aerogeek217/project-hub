@@ -1602,11 +1602,9 @@ test("the project page maps areas, next up and ideas, and closes back to Now (B5
   await add("Cutoff knob", "Filter");
   await press("Claim");
   await add("Resonance", "Filter");
-  await press("New item");
-  await d.getByLabel("Item title").fill("Case sketch");
-  await press("Save item");
-  await d.getByLabel("Move to lane").selectOption("Later");
   await projectLink(page, "Overview");
+  await d.getByLabel("Add to project").fill("Case sketch");
+  await d.getByLabel("Add to project").press("Enter");
   const filter = d.locator(".map-row").filter({ hasText: "Filter" });
   await expect(filter.locator(".chip")).toHaveText([
     /PS-2.*Cutoff knob.*In work/,
@@ -1620,7 +1618,7 @@ test("the project page maps areas, next up and ideas, and closes back to Now (B5
   await expect(d.locator(".next-up")).toContainText("Resonance");
   await expect(d.locator(".next-up")).not.toContainText("Case sketch");
   await expect(d.locator(".idea-chips")).toContainText("Case sketch");
-  await expect(d.getByRole("link", { name: "All work (3 open)" })).toBeVisible();
+  await expect(d.getByRole("link", { name: "All work (2 open)" })).toBeVisible();
   await page.setViewportSize({ width: 360, height: 740 });
   const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -4021,7 +4019,7 @@ function projectSynth(at: Date) {
   const wire = item("Wire jack", { parent: sound.id, dependencies: [tune.id] });
   const knobs = item("Pick knobs");
   const paint = item("Paint case", { stage: "Doing", worker: { kind: "Human", name: "Sam" } });
-  const sketch = item("Case sketch", { lane: "Later" });
+  const sketch = item("Case sketch", { lane: "Later", suggestion: "parked" });
   const old = item("Old knob", { parent: sound.id, stage: "Done" });
   let synth = make("Synth");
   for (const i of [sound, filter, tune, log, wire, knobs, paint, sketch, old])
@@ -4139,7 +4137,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(detail).toBeVisible();
   // Open in All work, then Back returns to the chosen chip's detail.
   await detail.getByRole("button", { name: "Open in All work" }).click();
-  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4181,7 +4179,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const links = d.getByRole("navigation", { name: "More about this project" });
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
-    "All work (7 open)",
+    "All work (6 open)",
     "Discussions",
     "History",
     "Details and locations",
@@ -4272,7 +4270,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
 
   // All work on the project: the issue carries the roll-up and its owner subtask shows; the task does not.
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4367,7 +4365,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   expect(await d.getByRole("region", { name: "Up next" }).textContent()).toBe(upNext);
   expect(await map.locator(".section-head").textContent()).toBe(areas);
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );

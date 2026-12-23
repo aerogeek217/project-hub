@@ -1,12 +1,14 @@
-import type { Project } from "../contracts";
+import { type Project, project } from "../contracts";
 import type { PlanningEntry } from "../contracts/planning";
 import type { Item, WorkEvent } from "../contracts/work";
+import { details } from "./index";
 import { itemKeys } from "./keys";
 import { conversation, type Ended } from "./planning";
 import type { Author } from "./requests";
 import { facts } from "./rollup";
 import { agentMade, waitsInTriage } from "./tiers";
 import { originOf, trailOf } from "./trail";
+import { answered, recorded } from "./triage";
 import { workspace } from "./work";
 
 /*
@@ -33,6 +35,19 @@ const bare = ({ type, item }: Extract<WorkEvent, { item: Item }>) =>
   (type === "create" || type === "edit") &&
   item.stage === "To do" &&
   Object.entries(item).every(([key, value]) => harmless.has(key) || empty(key, value));
+/** Every text in something, at any depth, and so every ID. */
+function* texts(value: unknown): Generator<string> {
+  if (typeof value === "string") yield value;
+  else if (value && typeof value === "object")
+    for (const one of Object.values(value)) yield* texts(one);
+}
+/** The same for an entry, without the item it is about and where that is. */
+function named(work: WorkEvent) {
+  if (!("item" in work)) return texts(work);
+  const { item, ...more } = work;
+  const { id: _id, parent: _parent, ...rest } = item;
+  return texts([more, rest]);
+}
 /**
  * The items in Later that never were anything but ideas, oldest first. Hub parks these when it
  * is updated, once, and everything else in Later counts as planned from then on. Parked work
@@ -53,16 +68,12 @@ export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
   /** Where each has ever been. */
   const places = new Map<string, Set<string>>();
   for (const { work: w, actor } of p.history) {
-    if (w?.type === "order") for (const id of w.ids) planned.add(id);
-    // How closely the owner follows an area, and what it must do.
-    if (w?.type === "level" && w.capability) planned.add(w.capability);
-    if (w?.type === "requirement" && w.requirement.capability)
-      planned.add(w.requirement.capability);
-    if (!w || !("item" in w)) continue;
-    const { id, kind, lane, parent, milestone, dependencies, retests, into, origin } = w.item;
-    // Other work that waited for it, retested it, belonged to it or went into it.
-    for (const other of [milestone, into?.id, ...dependencies, ...retests.map((r) => r.dependency)])
-      if (other) planned.add(other);
+    if (!w) continue;
+    // Whatever names it needs it for something: the owner's order, work that waits for it or went
+    // into it, the check that asked for it, a requirement made from it, an area's level or areas.
+    for (const id of named(w)) if (items.has(id)) planned.add(id);
+    if (!("item" in w)) continue;
+    const { id, kind, lane, parent, origin } = w.item;
     if (parent) {
       // An area holds work and ideas alike. Anything else that holds something is work.
       notIdea.add(parent);
@@ -84,6 +95,35 @@ export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
   return [...items.values()].filter(
     ({ id }) => !made.has(id) && !planned.has(id) && !notIdea.has(id) && placed(id),
   );
+}
+/**
+ * A project as Hub leaves it when it is updated to schema 36: what `plainLater` finds is parked,
+ * each with an entry that says Hub did it. Nothing else changes, and without any of those it is
+ * the same project. Whoever calls this sees to it that it happens once.
+ */
+export function sortLater(p: Project, linked: ReadonlySet<string>, now: Date): Project {
+  const ideas = plainLater(p, linked);
+  if (!ideas.length) return p;
+  const facts = details(p);
+  const call = { outcome: "park" } as const;
+  const entries = ideas.map((idea, i) => {
+    const revision = p.revision + 1 + i;
+    const item = { ...answered(p, idea, call), revision };
+    const work = { type: "triage", item, triage: recorded(call) };
+    return {
+      actor: "Migration",
+      at: now.toISOString(),
+      before: facts,
+      after: facts,
+      work,
+      revision,
+    };
+  });
+  return project.parse({
+    ...p,
+    revision: p.revision + entries.length,
+    history: [...p.history, ...entries],
+  });
 }
 
 /** An idea in the list, wherever it is. */

@@ -236,8 +236,8 @@ export function NextUp({
 }
 
 /**
- * What is parked, and uncommitted work in the Later lane, as chips (ADR 0027, B64). Each opens
- * its panel, where the owner accepts a parked one.
+ * The project's ideas, which are parked, as chips (ADR 0027, B64, B65). Each opens its panel,
+ * where the owner accepts it.
  */
 export function Ideas({ data, open }: { data: FocusData; open: (item: string) => void }) {
   return (
@@ -254,7 +254,7 @@ export function Ideas({ data, open }: { data: FocusData; open: (item: string) =>
           ))}
         </ul>
       ) : (
-        <p className="quiet">Ideas you add or park appear here, with the work in Later.</p>
+        <p className="quiet">Ideas you add or park appear here.</p>
       )}
     </section>
   );

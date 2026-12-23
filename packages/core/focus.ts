@@ -56,13 +56,15 @@ export function counted(item: Item) {
   return (item.kind === "Issue" || item.kind === "Subtask") && item.suggestion !== "dismissed";
 }
 
-/** Ideas are uncommitted To do items in the Later lane (ADR 0027). */
+/**
+ * What nobody has taken in is no plan, whatever its lane: it waits in triage or is parked. The
+ * rest is planned, in Later as well, which only says not now (B65, ADR 0064).
+ */
 export function bucket(item: Item): Bucket {
-  // What nobody has taken in is not planned, whatever its lane: it waits in triage or is parked.
   if (!takenIn(item)) return "ideas";
   if (item.stage === "Done") return "done";
   if (item.stage === "Doing" || item.stage === "Review") return "inWork";
-  return item.lane === "Later" ? "ideas" : "planned";
+  return "planned";
 }
 
 /**

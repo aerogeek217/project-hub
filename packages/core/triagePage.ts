@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import { evaluationLimits } from "../contracts/evaluation";
 import type { PictureProblem } from "../contracts/pictures";
 import type { Image } from "../contracts/requests";
-import type { Item, ReviewSetting, WorkEvent } from "../contracts/work";
+import type { Item, ReviewSetting } from "../contracts/work";
 import { alike } from "./alike";
 import { landed } from "./blockers";
 import { forNextUp, nextUpLimit } from "./focus";
@@ -12,10 +12,11 @@ import { listed, quoted } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import { agentTasks, perProject, takenIn, waitsInTriage } from "./tiers";
+import { agentTasks, perProject, sortedByHub, takenIn, waitsInTriage } from "./tiers";
 import {
   type Advice,
   byAgent,
+  hubKept,
   mergedInto,
   originOf,
   trailOf,
@@ -31,6 +32,7 @@ import {
   reportedByWords,
   stranded,
   type TriageCall,
+  triageWords,
 } from "./triage";
 import { workspace } from "./work";
 
@@ -897,6 +899,7 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
   const answer = trailOf(p, id)?.answer;
   if (!answer) return undefined;
   const { outcome, into, under, note, at, doneBy } = answer;
+  if (hubKept(answer)) return { words: `${triageWords.sorted}.`, at, outcome };
   const by = byAgent(answer.by) ? (answer.by.agent ?? "An agent") : undefined;
   const who = by ?? "You";
   const withdrew =
@@ -1107,8 +1110,13 @@ const did = {
   back: "Put back in triage",
 } as const;
 /** What a history entry about triage is called, with `name` for other work. Undefined for any other entry. */
-export function triageEntryWords(work: WorkEvent, name: (id: string) => string) {
-  if (work.type !== "triage" || !("item" in work) || !work.triage) return undefined;
+export function triageEntryWords(
+  entry: Pick<Project["history"][number], "actor" | "work">,
+  name: (id: string) => string,
+) {
+  const { work } = entry;
+  if (work?.type !== "triage" || !work.triage) return undefined;
+  if (sortedByHub(entry)) return "Kept as an idea at the update";
   const { outcome, into, under, advice, left } = work.triage;
   if (into?.type === "requirement") return "Made a requirement";
   const to = into ? ` into ${name(into.id)}` : under ? ` under ${name(under)}` : "";

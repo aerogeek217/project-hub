@@ -1425,8 +1425,8 @@ test("lists and activity say triage in words, never as Hub stores it", () => {
   const name = (one: string) => nameOf(d.p, one);
   const away = () => awayWords(d.item(id));
   const last = () => {
-    const work = d.p.history.at(-1)?.work;
-    return work?.type === "triage" ? triageEntryWords(work, name) : undefined;
+    const entry = d.p.history.at(-1);
+    return entry && triageEntryWords(entry, name);
   };
   expect(away()).toBe("In triage");
   expect(awayWords(d.item(power))).toBeUndefined();

@@ -1,22 +1,40 @@
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import type { Item, WorkInput } from "../packages/contracts/work";
 import { details } from "../packages/core";
 import { ownerRows } from "../packages/core/attention";
+import { historySince } from "../packages/core/clients";
 import { fieldsOf, queueFor, readyToDispatch } from "../packages/core/control";
-import { plainLater } from "../packages/core/ideas";
+import { feedEvents } from "../packages/core/feed";
+import { ideaList, plainLater, sortLater } from "../packages/core/ideas";
 import { needsYou } from "../packages/core/now";
+import { preview } from "../packages/core/planning";
 import { goAhead, planAsk } from "../packages/core/plans";
 import { requests } from "../packages/core/requests";
 import { standing } from "../packages/core/requirementPage";
 import { requirements } from "../packages/core/requirements";
+import { lastTouched } from "../packages/core/tiers";
 import { trailOf } from "../packages/core/trail";
 import { answered } from "../packages/core/triage";
-import { blockedBy, WorkError, workspace } from "../packages/core/work";
-import { type As, asBuilder, asCoordinator, bench, now, owner } from "./fixtures/requirements";
+import { blockedBy, revisit, WorkError, workspace } from "../packages/core/work";
+import { openCatalog } from "../packages/sqlite";
+import {
+  type As,
+  asBuilder,
+  asCoordinator,
+  bench,
+  catalog,
+  now,
+  owner,
+  temp,
+} from "./fixtures/requirements";
 
 /*
- * Random projects from fixed seeds, sorted as Hub will do it once at the update (B65). Nothing
+ * Random ideas and random projects from fixed seeds. First: whatever the owner and agents do with
+ * ideas, in whatever order and from an old view, none is lost, ended twice or decided on by an
+ * agent (B65). Then random projects, sorted as Hub does it once at the update (B65). Nothing
  * else in a project may change because of it: no requirement, nothing that waits for the owner
  * or blocks other work, and nothing an agent is offered. Synthetic projects in memory only.
  */
@@ -100,7 +118,7 @@ function made(seed: number) {
   }
   return fresh(b.state.p);
 }
-/** Parks what is plain, as Hub will at the update: in the project's history, and by Hub. */
+/** Parks what is plain, one entry at a time, to compare with what Hub writes at the update. */
 function sorted(p: Project, plain: Item[]) {
   let out = p;
   for (const { id } of plain) {
@@ -136,6 +154,10 @@ function seen(p: Project) {
     "go-aheads": [...items.values()].map((i) => [i.id, goAhead(p, i, items).state]),
     queues: [asBuilder, asCoordinator].map((as) => queue(as).map((i) => i.id)),
     offered: readyToDispatch([p], () => 0, now.getTime()).map((r) => r.item.id),
+    feed: feedEvents(p),
+    changes: historySince(p, 0, 1000),
+    "last touched": lastTouched(p),
+    "to look at again": revisit([p], now).map((r) => [r.reason, r.date]),
     "everything else": [...items.values()].filter((i) => i.suggestion !== "parked"),
   };
 }
@@ -155,7 +177,8 @@ for (let from = 1; from <= 121; from += 20)
             ...[seed, "Owner", expect.stringMatching(/^(create|edit)$/)],
             ...["Later", "To do"],
           ]);
-      const after = sorted(p, plain);
+      const after = sortLater(p, new Set(), now);
+      expect({ ...sorted(p, plain), id: p.id }).toEqual(after);
       const [was, is] = [seen(p), seen(after)];
       const others = was["everything else"].filter((i) => !ids.has(i.id));
       expect({ seed, ...is }).toEqual({ seed, ...was, "everything else": others });
@@ -168,4 +191,167 @@ for (let from = 1; from <= 121; from += 20)
       expect(plainLater(after, new Set())).toEqual([]);
     }
     expect(ideas).toBeGreaterThan(5);
+  }, 60_000);
+
+/** What this test knows of an idea, worked out here from what went through. */
+type Known = {
+  texts: string[];
+  /** Who wrote each, as the entry should say. */
+  by: (string | undefined)[];
+  /** How it ended, and the item it became in a project. */
+  how?: "drop" | "promote" | "move";
+  item?: string;
+};
+for (let from = 1; from <= 17; from += 4)
+  test(`no idea is lost, ended twice or decided on by an agent: seeds ${from} to ${from + 3}`, async () => {
+    let [moves, refusals] = [0, 0];
+    for (let seed = from; seed < from + 4; seed++) {
+      const { pick, chance } = dice(seed);
+      const dir = temp();
+      const path = join(dir, "catalog.sqlite");
+      const c = await catalog(path);
+      const second = await openCatalog(path);
+      try {
+        const windows = [c.store, second];
+        const save = { version: 2, requestId: crypto.randomUUID(), expectedRevision: 0 };
+        c.store.save({ ...save, fields: { title: "Desk lamp", key: "DL" } });
+        const ideas = new Map<string, Known>();
+        /** Items that came from an idea, and whether the owner has decided on them since. */
+        const parked = new Map<string, boolean>();
+        let skills = 0;
+        const projects = () => c.store.all() as Project[];
+        for (let n = 0; n < 45; n++) {
+          const had = c.store.planning();
+          const before = JSON.stringify([projects(), had]);
+          const agent = pick([undefined, undefined, "Builder", "Coordinator"]);
+          const open = [...ideas.keys()];
+          const ideaId = open.length && chance(0.95) ? pick(open) : crypto.randomUUID();
+          const known = ideas.get(ideaId);
+          const text = `Text ${seed}-${n}\n# ${pick(["Loud", "**Quiet**", "> You said so"])}`;
+          const source = chance(0.5) ? `Source ${seed}-${n}` : "";
+          const type = pick([
+            ...(["idea", "idea", "turn", "turn", "turn", "turn", "move", "move"] as const),
+            ...(["drop", "back", "back", "promote", "publish", "answer"] as const),
+          ]);
+          if (type === "answer") {
+            // What is in a project now is answered there: by the owner, and by no agent.
+            const [item] = parked.size ? [pick([...parked.keys()])] : [];
+            const p = projects().find((q) => item && itemsOf(q).has(item));
+            if (!p || !item) continue;
+            const outcome = pick(["accept", "drop"] as const);
+            const cmd = {
+              ...{
+                projectId: p.id,
+                requestId: crypto.randomUUID(),
+                expectedRevision: p.revision,
+              },
+              action: { type: "triage", id: item, outcome, note: "It fits" },
+            };
+            const write = (as: As) =>
+              c.store.work(cmd, as.client, as.agent, undefined, undefined, !!as.full);
+            for (const as of [asBuilder, asCoordinator]) expect(() => write(as)).toThrow(WorkError);
+            expect(JSON.stringify([projects(), had])).toBe(before);
+            if (parked.get(item)) continue;
+            write(owner);
+            parked.set(item, true);
+            continue;
+          }
+          const step = { instruction: "Read", gate: true, evidence: "Notes" };
+          const promotable = known && !known.how ? ideaId : undefined;
+          if (type === "promote" && !promotable) continue;
+          const projectId = chance(0.9) ? pick(projects()).id : "nowhere";
+          const action = {
+            idea: { type, title: `Idea ${n}`, category: "Software", prompt: source, text },
+            turn: { type, ideaId, kind: "Note", text, source },
+            drop: { type, ideaId },
+            back: { type, ideaId },
+            move: { type, ideaId, projectId },
+            promote: { type, ideaId, draft: promotable && preview(had, promotable) },
+            publish: {
+              ...{ type, kind: "Skill" },
+              content: { title: `Skill ${n}`, purpose: "Check it", steps: [step] },
+            },
+          }[type];
+          // Sometimes from a window that hasn't seen the last entry.
+          const old = had.length > 0 && chance(0.15);
+          const requestId = crypto.randomUUID();
+          const cmd = { requestId, expected: had.length - (old ? 1 : 0), action };
+          const may =
+            type === "idea" || type === "publish"
+              ? true
+              : type === "turn"
+                ? !!known && !known.how
+                : !agent && !!known && (type === "back" ? known.how === "drop" : !known.how);
+          const allowed = may && !old && !(type === "move" && projectId === "nowhere");
+          const store = pick(windows);
+          const done = await store.plan(cmd, agent).then(
+            () => true,
+            () => false,
+          );
+          expect([seed, n, type, agent, done]).toEqual([seed, n, type, agent, allowed]);
+          if (!done) {
+            refusals++;
+            expect(JSON.stringify([projects(), c.store.planning()])).toBe(before);
+          } else {
+            // Sent again it is the same write, from either window.
+            const once = JSON.stringify([projects(), c.store.planning()]);
+            await pick(windows).plan(cmd, agent);
+            expect(JSON.stringify([projects(), c.store.planning()])).toBe(once);
+            const entry = c.store.planning().at(-1);
+            const wrote = [text, ...(source ? [source] : [])];
+            if (type === "idea") ideas.set(requestId, { texts: wrote, by: [agent] });
+            else if (type === "publish") skills++;
+            else if (known && type === "turn") {
+              known.texts.push(...wrote);
+              known.by.push(agent);
+            } else if (known && type === "back") delete known.how;
+            else if (known && (type === "drop" || type === "promote" || type === "move"))
+              known.how = type;
+            if (known && type === "move") {
+              moves++;
+              known.item = entry?.into?.item as string;
+              parked.set(known.item, false);
+            }
+          }
+          // Only added to, and everything anybody wrote is still there, with who wrote it.
+          const journal = c.store.planning();
+          expect(journal.slice(0, had.length)).toEqual(had);
+          for (const [id, { texts, by, item }] of ideas) {
+            const own = journal.filter(
+              ({ requestId: r, action: a }) => r === id || (a.type === "turn" && a.ideaId === id),
+            );
+            const kept = own.flatMap(({ action: a }) =>
+              a.type === "idea" ? [a.text, a.prompt] : a.type === "turn" ? [a.text, a.source] : [],
+            );
+            expect(kept.filter(Boolean)).toEqual(texts);
+            expect(own.map((e) => e.by?.actor === "Agent" && e.by.agent)).toEqual(
+              by.map((name) => name ?? false),
+            );
+            if (!item) continue;
+            const p = projects().filter((q) => itemsOf(q).has(item));
+            expect(p).toHaveLength(1);
+            const said = (p[0]?.history ?? []).flatMap(({ work: w }) =>
+              w && "item" in w && w.item.id === item
+                ? [w.type === "create" ? w.item.description : (w.note ?? "")]
+                : [],
+            );
+            for (const one of texts) expect(said.join("\n")).toContain(one.replace(/^/gm, "> "));
+          }
+          // Each is in the list once: as itself, as what it became, or with those that ended.
+          const list = ideaList(projects(), journal);
+          const waits = [...ideas].filter(([, i]) => !i.how).map(([id]) => id);
+          const inside = [...parked].filter(([, answered]) => !answered).map(([id]) => id);
+          expect(list.ideas.map((r) => r.id).sort()).toEqual([...waits, ...inside].sort());
+          const over = [...ideas].filter(([, i]) => i.how).map(([id]) => id);
+          expect(list.ended.map((r) => r.id).sort()).toEqual(over.sort());
+        }
+        expect(c.store.planning().filter((e) => e.action.type === "publish")).toHaveLength(skills);
+      } finally {
+        second.close();
+        c.store.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    expect(moves).toBeGreaterThan(0);
+    expect(refusals).toBeGreaterThan(20);
   }, 60_000);

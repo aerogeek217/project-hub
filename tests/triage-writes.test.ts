@@ -363,7 +363,7 @@ test("nor does an agent take planned work out from under any of these, to begin 
           expect(refusal(() => b.move(work, fields, as)).why, where).toMatch(
             how === "dismiss"
               ? /^The owner put PS-2 above this away, so leave it\.$/
-              : /^PS-2 above this (is still in triage|was put away from triage), so nobody works/,
+              : /^PS-2 above this (is still in triage|is parked|was put away from triage), so nobody works/,
           );
       expect(b.state.p).toBe(before);
       // Under it things can still move, and there nobody begins them.

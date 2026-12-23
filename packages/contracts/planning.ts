@@ -65,8 +65,7 @@ const promote = z.strictObject({ type: z.literal("promote"), ideaId: id, draft: 
 const projectId = z.string().min(1);
 /**
  * What else can become of an idea that belongs to no project (B65, ADR 0064): the owner puts it
- * in a project they have, drops it, or puts a dropped one back. The catalog refuses all three
- * until schema 36.
+ * in a project they have, drops it, or puts a dropped one back. Only the owner sends any of them.
  */
 const move = z.strictObject({ type: z.literal("move"), ideaId: id, projectId });
 const drop = z.strictObject({ type: z.literal("drop"), ideaId: id });
@@ -76,7 +75,7 @@ export const planningCommand = z.strictObject({
   expected: z.number().int().nonnegative(),
   action: z.discriminatedUnion("type", [idea, turn, publish, promote, move, drop, back]),
 });
-/** Who wrote an entry. An older one has none, and then nobody guesses (B65). */
+/** Who wrote an entry. One from before schema 36 has none, and then nobody guesses (B65). */
 const by = z.discriminatedUnion("actor", [
   z.strictObject({ actor: z.literal("Owner") }),
   z.strictObject({
@@ -88,7 +87,6 @@ const by = z.discriminatedUnion("actor", [
 export const planningEntry = planningCommand
   .extend({
     at: z.iso.datetime(),
-    /** Nothing writes it before schema 36, since an older build can't read it. */
     by: by.optional(),
     /**
      * Where a `move` put the idea, and the item it is there. Not in `projectId`, which is the
@@ -113,6 +111,7 @@ export const planningEntry = planningCommand
     path: ["into"],
   });
 export type PlanningEntry = z.infer<typeof planningEntry>;
+export type Writer = z.infer<typeof by>;
 export type Command = z.infer<typeof planningCommand>;
 export type Action = Command["action"];
 export type Instructions = z.infer<typeof instructions>;

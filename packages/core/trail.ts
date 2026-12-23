@@ -61,6 +61,8 @@ export type Trail = {
 };
 
 export const byAgent = ({ actor }: Author) => actor === "Agent";
+/** Whether Hub gave the answer that stands: it kept an idea as one when it was updated (B65). */
+export const hubKept = (answer: Pick<Answer, "by"> | undefined) => answer?.by.actor === "Migration";
 const authorOf = ({ actor, agent, session }: Project["history"][number]): Author => ({
   actor,
   ...(agent ? { agent } : {}),

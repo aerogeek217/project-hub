@@ -1,4 +1,4 @@
-import { change, type Project } from "../contracts";
+import { change, type Project, project } from "../contracts";
 import {
   type Action,
   type Command,
@@ -7,9 +7,16 @@ import {
   type Proposal,
   planningEntry,
   type Turn,
+  type Writer,
 } from "../contracts/planning";
-import { commentMost, descriptionMost, type WorkInput, workCommand } from "../contracts/work";
-import { applyChange, Conflict } from "./index";
+import {
+  commentMost,
+  descriptionMost,
+  type WorkInput,
+  workCommand,
+  workFields,
+} from "../contracts/work";
+import { applyChange, by, Conflict, details } from "./index";
 import { applyWork } from "./work";
 
 export class InvalidPlan extends Error {}
@@ -278,13 +285,18 @@ export function replayPlan(entries: PlanningEntry[], cmd: Command) {
   if (entries.length !== cmd.expected || entries.some((e) => e.requestId === cmd.requestId))
     throw new Conflict();
 }
+/**
+ * Any entry but a move, which `putIn` makes. Hashing takes a moment, so a catalog does this before
+ * it locks, and then sees that the journal is as it was.
+ */
 export async function preparePlan(
   entries: PlanningEntry[],
   cmd: Command,
   now: Date,
+  writer: Writer,
   prefs?: InitialDefaults,
 ) {
-  const entry: PlanningEntry = { ...cmd, at: now.toISOString() };
+  const entry: PlanningEntry = { ...cmd, at: now.toISOString(), by: writer };
   const { action: a, requestId: id } = cmd;
   let versions: Project[] = [];
   if (a.type === "idea") {
@@ -304,10 +316,52 @@ export async function preparePlan(
       versions = built.versions;
       entry.children = built.children;
       entry.publication = await publish(entries, id, "Workflow", a.draft.workflow);
-    } else {
-      // To move, drop or put back an idea comes with schema 36: no build could read it before.
-      throw new InvalidPlan();
-    }
+    } else if (a.type === "move") throw new InvalidPlan();
   }
   return { entry: planningEntry.parse(entry), versions };
+}
+export type Move = Command & { action: Extract<Action, { type: "move" }> };
+export const isMove = (cmd: Command): cmd is Move => cmd.action.type === "move";
+/**
+ * An idea put in a project the owner has (B65): the project with a parked idea and the whole
+ * conversation in it, and the entry that ends the free one. `p` is the project as it is when
+ * both are written, so read it under the same lock. Nothing here goes by a revision the owner saw:
+ * all it does is add an item. The project's history has it as theirs, since only they move one.
+ */
+export function putIn(entries: PlanningEntry[], cmd: Move, p: Project | undefined, now: Date) {
+  const { ideaId } = cmd.action;
+  const { ended } = conversation(entries, ideaId);
+  if (!p || !stillTo(ended).includes("move")) throw new Conflict();
+  const { title, description, comments } = copied(entries, ideaId);
+  const fields = workFields.parse({ kind: "Issue", title, description });
+  const create = workCommand.parse({
+    requestId: crypto.randomUUID(),
+    projectId: p.id,
+    expectedRevision: p.revision,
+    action: { type: "create", fields, suggest: "park", origin: "idea" },
+  });
+  const made = applyWork(p, create, "desktop-owner", now);
+  const first = made.history.at(-1)?.work;
+  if (first?.type !== "create") throw Error("Missing item");
+  const { item } = first;
+  // Each is what a comment of the owner's writes. All at once, because a write of its own for
+  // each would read the whole project as often as the conversation is long.
+  const facts = details(made);
+  const at = now.toISOString();
+  const said = comments.map((note, i) => {
+    const revision = made.revision + 1 + i;
+    const work = { type: "comment", item: { ...item, revision }, note };
+    return { ...by(), at, before: facts, after: facts, work, revision };
+  });
+  const entry = { ...cmd, at, by: by(), into: { projectId: p.id, item: item.id } };
+  return {
+    entry: planningEntry.parse(entry),
+    /** What the item was made of, for the definitions to look at as for any other. */
+    fields,
+    project: project.parse({
+      ...made,
+      revision: made.revision + said.length,
+      history: [...made.history, ...said],
+    }),
+  };
 }
