@@ -1,6 +1,6 @@
 # 0063 · Triage
 
-Accepted for B64. Built so far are step 1, the documents and the storage, step 2, the rules, step 3, the owner's pictures without the form, step 4, the agents' tools, and step 5, the owner's screens. The form where the owner reports a bug or adds an idea comes in step 6. Builds on ADR 0027, 0044 and 0058. Relates to H37, H18, H31, H36 and H38.
+Accepted for B64. Built in B64, whose steps are in [the check of its plan](../b64-plan-check-2026-12-22.md). Builds on ADR 0027, 0044 and 0058. Relates to H37, H18, H31, H36 and H38.
 
 **Problem.** What agents reported and suggested waited for the owner one by one, with two answers: accept or dismiss. There was no way to say that something is already covered, or that an idea is good but not now. The owner said that agents should decide in Delegated, preferably the one that coordinates. They also expect a bug they report themselves to be sorted and worked into the work it belongs to, unless they mark it as a priority. Several rules didn't hold either: an agent could start work on something nobody had accepted, and in Checkpoints it could accept its own report.
 
@@ -22,7 +22,7 @@ A **report** says that something is wrong or needs doing. An **idea** is somethi
 - **A coordinator puts back only what an agent decided,** in Delegated, and not what it reported itself. It is the owner's once they have written on it or marked it to check themselves, when it is linked to a requirement, and when other work is in it, under it or, after a merge, waits for it. Work that somebody has begun, or that was put away after it was planned, doesn't go back to triage at all.
 - **No agent puts away planned work that the owner reported or accepted,** or that something of the owner's was merged into. Otherwise it could accept the owner's bug and put it away right after.
 - **An agent merges only into planned work.** Of two entries that say the same it accepts one and merges the other into it. So merges by agents can't go in a circle, and an entry has one reporter to go by. The owner can merge one entry into another.
-- **No agent works on an entry or on anything under one,** nor on what was parked, merged or dropped there. The same goes for planned work that the owner put away, which an agent could take up before B64. What an agent had begun by then it can still finish.
+- **No agent works on an entry or on anything under one,** nor on what was parked, merged or dropped there. The same goes for planned work that the owner put away, which an agent could take up before B64. What an agent had begun by then it can still finish. Nor does an agent take planned work out from under any of these, by a move or by putting it back in triage. Otherwise it could work on it somewhere else.
 - **Only the agent that reported an entry changes its text,** and nobody but the owner does once it is with them. Others add what they know as a comment.
 - **Nothing is accepted or merged into a place where nobody works,** by an agent or by the owner. It would count as planned, and no agent could start on it.
 - **A bug that a check found goes to a check of its own once something was merged into it.** Before, it closed with the review of its fix. An agent could merge the owner's bug into it and be the only one who ever looked at that.
