@@ -860,6 +860,7 @@ function App() {
             id={page.id}
             again={page.again}
             only={page.project}
+            keep={(id) => nav.keep({ ...page, id })}
             choose={(tab, project) => nav.replace({ kind: "inbox", tab, project })}
             crumbs={<Crumbs path={[home]} current="Requests" back={nav.back} />}
           />

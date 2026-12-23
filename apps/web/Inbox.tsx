@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Project } from "../../packages/contracts";
 import {
@@ -37,11 +37,10 @@ import {
   requests,
   uncheckedWords,
 } from "../../packages/core/requests";
-import type { TriageCall } from "../../packages/core/triage";
+import type { Sends } from "../../packages/core/sends";
 import {
   advised,
   answerMany,
-  type DecidedRow,
   type EntryAnswered,
   type EntryRow,
   fromWords,
@@ -49,8 +48,12 @@ import {
   gathered,
   type Many,
   manyCalls,
+  ownWords,
+  readAgainWords,
   type TriageRow,
+  tickOf,
   triageId,
+  undoneWords,
   waitsForOwner,
 } from "../../packages/core/triagePage";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
@@ -62,7 +65,7 @@ import { PlanPane } from "./Plans";
 import { OwnerOpened } from "./Pulls";
 import { AgentReviewPane, alone, DecidePane, EndedPane, VerifyPane } from "./Requests";
 import { useHere, useSendAny } from "./Requirements";
-import { Named, Parts } from "./Said";
+import { Named, Parts, Said } from "./Said";
 import { Config } from "./Settings";
 import {
   type After,
@@ -73,9 +76,11 @@ import {
   linkOn,
   ManyBar,
   ProposalPane,
+  putBack,
   SettledPane,
   settle,
   takeBack,
+  type Undo,
   unsaved,
 } from "./Triage";
 import { age } from "./time";
@@ -245,8 +250,8 @@ function since(row: Row, now: number) {
   if (!row.since) return "";
   return row.kind === "revisit" ? `since ${row.since}` : age(Date.parse(row.since), now);
 }
-/** What a row says in the list, whatever it is about. */
-function rowSays(row: Row, p: Project | undefined) {
+/** What a row says in the list, whatever it is about. `more` are the lines of its own below that. */
+function rowSays(row: Row, p: Project | undefined): RowSays {
   if (row.kind === "approval") {
     const { message, action, project, agent } = row.request;
     return { title: message, line: action, parts: [p?.title ?? project, agent] };
@@ -265,16 +270,20 @@ function rowSays(row: Row, p: Project | undefined) {
     const { item, project, key, title, mine, who } = row;
     const from = <Named text={fromWords(row)} name={mine ? undefined : who} />;
     const advice = advised(project, item);
-    const more = advice ? (
-      <Named text={advice.words} name={advice.by} />
-    ) : (
-      row.waits === "coordinator" && "Waits for a coordinator"
-    );
+    const own = ownWords(project, item);
+    const more = [
+      advice ? (
+        <Named text={advice.words} name={advice.by} />
+      ) : (
+        row.waits === "coordinator" && "Waits for a coordinator"
+      ),
+      own && <Said text={own} />,
+    ];
     return { title, line: gist(item.description), parts: [p?.title, key, from], more };
   }
   const check = checkOf(row);
   const pictures = check ? picturesIn(check.requests) : pictureCount(row.request);
-  const more = row.kind === "verify" && row.part;
+  const more = [row.kind === "verify" && row.part];
   return {
     title: row.title,
     line: row.line,
@@ -282,6 +291,12 @@ function rowSays(row: Row, p: Project | undefined) {
     more,
   };
 }
+type RowSays = {
+  title: string;
+  line: string | undefined;
+  parts: ReactNode[];
+  more?: ReactNode[];
+};
 const said = {
   approved: "Approved. The agent's request goes ahead.",
   cancelled: "Cancelled at the confirmation. The request is still waiting.",
@@ -321,6 +336,7 @@ export function Inbox({
   sessionsWaiting,
   tab,
   only,
+  keep,
   choose,
   crumbs,
   id,
@@ -343,6 +359,8 @@ export function Inbox({
   tab: InboxTab;
   /** The only project whose entries Triage lists, when it was opened from there (B64). */
   only?: string | undefined;
+  /** The row that shows now, which Back opens again after the owner has been elsewhere. */
+  keep: (id: string | undefined) => void;
   choose: (tab: InboxTab, only?: string) => void;
   crumbs: React.ReactNode;
   /** The row to open with, selected and focused (B58). */
@@ -357,16 +375,23 @@ export function Inbox({
   /** What the last answer did, with Undo for one in triage. */
   const [after, setAfter] = useState<After>();
   const say = (text: string) => setAfter({ text });
+  /**
+   * What the owner typed for an entry, which they ticked to answer together and how far that is.
+   * All of it is still there when they come back from another page.
+   */
+  const { triage: desk } = answers;
+  const [{ ticks, running }, showDesk] = useState(desk.state);
+  useEffect(() => {
+    const show = () => showDesk(desk.state());
+    // One of many can have been answered between drawing this and listening.
+    show();
+    return desk.listen(show);
+  }, [desk]);
   /** Entries with an answer on its way, and those this page answered, which are no news to the owner. */
   const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
   const settled = useRef(new Set<string>());
-  /** The entries the owner ticked, to answer them together, and how far that is. */
-  const [ticks, setTicks] = useState<ReadonlySet<string>>(new Set());
-  const [running, setRunning] = useState<{ done: number; of: number }>();
   /** Whether the fold with what agents decided is open. */
   const looking = useState(false);
-  /** What the owner typed for an entry, kept while they look at another. */
-  const notes = useRef(new Map<string, string>());
   const sends = useSendAny(projects, update);
   /** Counts the owner's picks of a row, so that picking the same one again shows it afresh. */
   const [, setTaken] = useState(0);
@@ -537,6 +562,7 @@ export function Inbox({
   useEffect(() => {
     if (here && here !== selected) select(here);
   }, [selected, here]);
+  useEffect(() => keep(here ?? selected));
   // What comes up because of the owner is theirs. What was up before says whether it was, also
   // while its pane still says that it ended, until the reply to the owner's answer is here.
   useEffect(() => {
@@ -564,88 +590,90 @@ export function Inbox({
   });
   /** What can be ticked: the reports and ideas on the tab. A requirement or a note is answered by itself. */
   const entries = shown === "triage" ? rows.filter((r): r is EntryRow => r.kind === "entry") : [];
-  const ticked = entries.filter((r) => ticks.has(r.id));
-  const tick = (ids: string[], on: boolean) =>
-    setTicks((had) =>
-      on ? new Set([...had, ...ids]) : new Set([...had].filter((one) => !ids.includes(one))),
-    );
+  const ticked = entries.filter((r) => tickOf(ticks, r) === "on");
   const onWay = (ids: string[], on: boolean) =>
     setUnder((had) =>
       on ? new Set([...had, ...ids]) : new Set([...had].filter((one) => !ids.includes(one))),
     );
-  /** Answers all that is ticked. What was refused, and what Do what's advised skips, stays ticked. */
+  /**
+   * Answers all that is ticked. What was refused, and what Do what's advised skips, stays
+   * ticked, but for what has changed: that is read again before it is ticked again.
+   */
   async function answerAll(what: Many) {
     const ids = manyCalls(ticked, what).map(({ row }) => row.id);
     if (running || !ids.length) return;
-    setRunning({ done: 0, of: ids.length });
+    let done = 0;
+    desk.run({ done, of: ids.length });
     onWay(ids, true);
     let refused: { project: Project; item: string } | undefined;
-    const { text, saved } = await answerMany(sends, ticked, what, (row, sent) => {
-      if (sent.ok) {
-        settled.current.add(row.id);
-        notes.current.delete(row.id);
-        tick([row.id], false);
-      } else refused ??= { project: sent.project, item: row.item.id };
-      onWay([row.id], false);
-      setRunning((had) => had && { ...had, done: had.done + 1 });
-    });
-    setRunning(undefined);
-    const undo = saved.map((row) => ({ project: row.project.id, item: row.item.id }));
-    setAfter({ text, ...(undo.length ? { undo } : {}) });
-    if (refused && !onPage.current) answers.tell(unsaved(refused.project, refused.item, text));
+    try {
+      const { text, saved } = await answerMany(sends, ticked, ticks, what, (row, sent) => {
+        if (sent.ok) {
+          settled.current.add(row.id);
+          desk.done(row.id);
+        } else refused ??= { project: sent.project, item: row.item.id };
+        onWay([row.id], false);
+        done += 1;
+        desk.run({ done, of: ids.length });
+      });
+      const undo = saved.map(({ row, answer }) => ({
+        project: row.project.id,
+        item: row.item.id,
+        answer,
+      }));
+      setAfter({ text, ...(undo.length ? { undo } : {}) });
+      if (refused && !onPage.current) answers.tell(unsaved(refused.project, refused.item, text));
+    } finally {
+      desk.run(undefined);
+    }
   }
-  /** Takes back what an agent decided. It is in the list again then. */
-  async function undoDecided(row: DecidedRow) {
-    if (under.has(row.id)) return;
-    onWay([row.id], true);
-    const { sent, after } = await takeBack(sends(row.project), row);
-    onWay([row.id], false);
-    if (sent.ok) settled.current.delete(row.id);
-    setAfter(after);
-    if (!sent.ok && !onPage.current) answers.tell(unsaved(sent.project, row.item.id, sent.text));
-  }
-  /** Sends the owner's answer to an entry, or takes one back, and says so above the list. */
-  async function answerIn(
+  /**
+   * Sends what the owner does with one entry, and says above the list what came of it. `back`
+   * puts it in the list again. `quiet` is for one of many, which are told together.
+   */
+  async function sendOn(
     project: Project,
     item: string,
-    call: TriageCall,
-    still?: (p: Project) => boolean,
-    /** One of many, which are told together. */
-    quiet = false,
+    write: (sends: Sends) => ReturnType<typeof settle>,
+    { back = false, quiet = false } = {},
   ): Promise<EntryAnswered | undefined> {
     const row = triageId(project, item);
     if (under.has(row)) return undefined;
     onWay([row], true);
-    const { sent, after } = await settle(sends(project), project, item, call, still);
-    if (call.outcome === "back" ? sent.ok : !sent.ok) settled.current.delete(row);
-    else if (sent.ok) {
+    const { sent, after } = await write(sends(project));
+    if (sent.ok && !back) {
       settled.current.add(row);
-      notes.current.delete(row);
-    }
+      desk.done(row);
+    } else if (sent.ok || !back) settled.current.delete(row);
     onWay([row], false);
     if (quiet) return sent;
     setAfter(after);
     if (!sent.ok && !onPage.current) answers.tell(unsaved(sent.project, item, sent.text));
     return sent;
   }
-  async function undoIn(all: NonNullable<After["undo"]>) {
+  async function undoIn(all: Undo[]) {
     if (running) return;
     const many = all.length > 1;
-    if (many) setRunning({ done: 0, of: all.length });
+    if (many) desk.run({ done: 0, of: all.length });
     const back: string[] = [];
-    let refused: Extract<EntryAnswered, { ok: false }> | undefined;
-    for (const { project: from, item } of all) {
-      const project = projects.find((p) => p.id === from);
-      const sent = project && (await answerIn(project, item, { outcome: "back" }, undefined, many));
-      if (sent?.ok) back.push(triageId(sent.project, item));
-      else refused ??= sent;
-      setRunning((had) => had && { ...had, done: had.done + 1 });
+    const left: string[] = [];
+    try {
+      for (const [i, one] of all.entries()) {
+        const project = projects.find((p) => p.id === one.project);
+        const sent =
+          project &&
+          (await sendOn(project, one.item, (to) => putBack(to, project, one), {
+            back: true,
+            quiet: many,
+          }));
+        if (sent?.ok) back.push(triageId(sent.project, one.item));
+        else if (sent) left.push(sent.text);
+        if (many) desk.run({ done: i + 1, of: all.length });
+      }
+    } finally {
+      if (many) desk.run(undefined);
     }
-    setRunning(undefined);
-    if (many)
-      say(
-        `${back.length} of ${all.length} are back in triage.${refused ? ` ${refused.text}` : ""}`,
-      );
+    if (many) say(undoneWords(back.length, all.length, left));
     // Back where the owner can see it, and answer it another way.
     if (back[0] && (shown === "triage" || shown === "all")) select(back[0]);
   }
@@ -819,7 +847,9 @@ export function Inbox({
       now={now}
       shown={looking}
       under={(row) => under.has(row.id)}
-      undo={(row) => void undoDecided(row)}
+      undo={(row) =>
+        void sendOn(row.project, row.item.id, (to) => takeBack(to, row), { back: true })
+      }
       open={(row) => open(row.project, row.item.id)}
     />
   );
@@ -903,12 +933,7 @@ export function Inbox({
         <ManyBar
           rows={entries}
           ticked={ticked}
-          tickAll={(on) =>
-            tick(
-              entries.map((r) => r.id),
-              on,
-            )
-          }
+          tickAll={(on) => desk.tick(entries, on)}
           running={running}
           answer={(what) => void answerAll(what)}
         />
@@ -943,6 +968,8 @@ export function Inbox({
               // These keep Enter for opening them, but no key answers one unread (B64).
               const reached = inPane || inTriage(row) || row.kind === "drop";
               const canTick = shown === "triage" && row.kind === "entry" && entries.length > 1;
+              const tick = canTick ? tickOf(ticks, row) : undefined;
+              const more = [...(says.more ?? []), tick === "changed" && readAgainWords];
               return (
                 <li key={row.id} data-tick={canTick || undefined}>
                   {canTick && (
@@ -950,9 +977,9 @@ export function Inbox({
                       <input
                         type="checkbox"
                         aria-label={`Tick ${row.title}`}
-                        checked={ticks.has(row.id)}
+                        checked={tick === "on"}
                         disabled={!!running}
-                        onChange={(e) => tick([row.id], e.target.checked)}
+                        onChange={(e) => desk.tick([row], e.target.checked)}
                       />
                     </label>
                   )}
@@ -960,6 +987,7 @@ export function Inbox({
                     type="button"
                     className="inbox-row"
                     data-kind={row.kind}
+                    data-nav={row.id}
                     data-initial-focus={(row.id === id && !narrow()) || undefined}
                     aria-current={current?.id === row.id ? "true" : undefined}
                     onClick={() => {
@@ -989,7 +1017,7 @@ export function Inbox({
                       else if (k === "a") reached ? reach("answer") : void approve(row);
                       else if (k === "d") reached ? reach("refuse") : startDeny(row);
                       else if (k === "x" && canTick) {
-                        if (!event.repeat && !running) tick([row.id], !ticks.has(row.id));
+                        if (!event.repeat && !running) desk.tick([row], tick !== "on");
                       } else if (k === "e") void snooze(row);
                       else if (k === "Enter") inPane ? toPane() : openRow(row);
                       else return;
@@ -1008,7 +1036,14 @@ export function Inbox({
                         <Parts parts={says.parts} />
                       </small>
                       {says.line && <span className="inbox-line">{says.line}</span>}
-                      {says.more && <span className="inbox-part">{says.more}</span>}
+                      {more.map(
+                        (one, i) =>
+                          one && (
+                            <span className="inbox-part" key={i}>
+                              {one}
+                            </span>
+                          ),
+                      )}
                     </span>
                     <span className="inbox-age">{saving ? "Saving…" : since(row, now)}</span>
                   </button>
@@ -1034,23 +1069,31 @@ export function Inbox({
                 key={away.item.id}
                 {...away}
                 under={under.has(triageId(away.project, away.item.id))}
-                back={() => void answerIn(away.project, away.item.id, { outcome: "back" })}
+                back={(answer) => {
+                  const { project, item } = away;
+                  const undo = { item: item.id, answer };
+                  void sendOn(project, item.id, (to) => putBack(to, project, undo), { back: true });
+                }}
                 open={() => open(away.project, away.item.id)}
               />
             </aside>
           )}
           {inTriage(current) && (
-            <aside className="inbox-detail" aria-label="Details" ref={detail}>
+            <aside className="inbox-detail" aria-label="Details" data-nav={current.id} ref={detail}>
               {current.kind === "entry" ? (
                 <EntryPane
                   key={current.id}
                   project={current.project}
                   row={current}
                   now={now}
-                  note={notes.current.get(current.id) ?? ""}
-                  keep={(note) => notes.current.set(current.id, note)}
+                  note={desk.notes.get(current.id) ?? ""}
+                  keep={(note) => desk.notes.set(current.id, note)}
                   under={under.has(current.id)}
-                  answer={(call, still) => answerIn(current.project, current.item.id, call, still)}
+                  answer={(call, still) =>
+                    sendOn(current.project, current.item.id, (to) =>
+                      settle(to, current.project, current.item.id, call, still),
+                    )
+                  }
                   open={(item) => open(current.project, item)}
                 />
               ) : current.kind === "proposal" ? (

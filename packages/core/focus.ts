@@ -163,6 +163,10 @@ export function areaOf(item: Item, items: Map<string, Item>) {
   return area?.id ?? otherArea;
 }
 
+/** Whether an item can stand in Up next, which shows the first few of these. An epic or a milestone never does. */
+export const forNextUp = (item: Item) =>
+  counted(item) && bucket(item) === "planned" && (item.lane === "Now" || item.lane === "Next");
+
 function blocked(item: Item, items: Map<string, Item>) {
   return item.stage !== "Done" && blockedBy(item, items).length > 0;
 }
@@ -277,7 +281,7 @@ export function focus(
   const list = [...areas.values()];
   if (other) list.push(other);
   const nextUp = work
-    .filter((i) => bucket(i) === "planned" && (i.lane === "Now" || i.lane === "Next"))
+    .filter(forNextUp)
     .sort(nextUpCompare(p, rank, order))
     .slice(0, nextUpLimit);
   return {

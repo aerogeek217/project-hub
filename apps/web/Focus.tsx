@@ -240,15 +240,22 @@ export function NextUp({
   );
 }
 
-/** What is parked, and uncommitted work in the Later lane, as chips (ADR 0027, B64). */
-export function Ideas({ data }: { data: FocusData }) {
+/**
+ * What is parked, and uncommitted work in the Later lane, as chips (ADR 0027, B64). Each opens
+ * its panel, where the owner accepts a parked one.
+ */
+export function Ideas({ data, open }: { data: FocusData; open: (item: string) => void }) {
   return (
     <section aria-labelledby="project-ideas">
       <h2 id="project-ideas">Ideas</h2>
       {data.ideas.length ? (
         <ul className="idea-chips">
           {data.ideas.map((item) => (
-            <li key={item.id}>{item.title}</li>
+            <li key={item.id}>
+              <button type="button" data-nav={`idea:${item.id}`} onClick={() => open(item.id)}>
+                <bdi>{item.title}</bdi>
+              </button>
+            </li>
           ))}
         </ul>
       ) : (

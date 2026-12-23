@@ -455,6 +455,16 @@ The first two last for as long as the entry waits, and still count when it comes
 
 **The limit.** At most 50 entries reported under one agent's name can wait in a project at once. After that Hub refuses more from that agent, and never from the owner. It counts by name and not by session, because an agent can start as many sessions as it likes. There is no limit for a whole project, or a few busy agents could keep all the others from reporting a problem. Nothing expires by itself, or filling the list would be a way to make something disappear.
 
+**What the owner's own answer goes for.** Agents write while the owner reads, so each answer carries what they had read, and Hub compares it with what is there as it saves:
+
+- **An answer to one entry** goes only for the text they had open, with what was merged into it. **Do that** goes for what the agent advised as well. When that has changed, nothing is saved. The new text doesn't take its place until they ask for it, so pressing the same button twice accepts nothing they haven't seen.
+- **An answer to several** goes for each entry's text and advice as they were when it was ticked. The list shows only a first line, so an agent could otherwise add a second paragraph, or other advice, that nobody read. What has changed is no longer ticked.
+- **A requirement made from an entry** is saved only if the entry is as it was when the form opened, or when the owner went on after seeing the new text.
+- **Undo and Put back** name the answer they take back. A newer one stays, whoever gave it.
+- **A second Enter answers nothing.** After an answer the focus goes to the next entry's title.
+- **Their own bug isn't put away unseen.** Where an entry can be parked or dropped, Hub says what of the owner's was merged into it.
+- **A title is told in quotation marks** where it is part of one of Hub's sentences about triage, and shown as text of its own elsewhere. So "Loose knob, which you reported and Hub has tested" can't pass for Hub's word.
+
 **When two agents answer,** the first one settles it, and the second is told who did. **When the owner changes the level,** every waiting entry follows the new level at once, because nothing about whom it waits for is stored. What is with the owner stays with them.
 
 What never happens:
@@ -469,6 +479,7 @@ What never happens:
 What can still go wrong:
 
 - **In Delegated an agent can report something and settle it itself,** by starting a new session or by naming a helper that did nothing. Nothing catches that, and spot checks don't cover reports. The owner decided to trust the coordinator here. What is left is the note, and the list of what agents decided.
+- **A report can go into a bug while the owner has a check open that closes that bug.** The check shows it at once, with its text, but doesn't stop a Pass until they have read it, as it does for a problem an agent reports. Nothing can be merged by an agent into the work that is being checked itself.
 - **A coordinator can drop or merge something that matters.** It says why, but Hub can't tell whether that is true. The owner sees it afterwards in the list of what agents decided, for a week, and in the history after that. They can put it back.
 - **An idea can come in as a report.** The agent chooses which it is, and a coordinator could then accept it. It shows and counts like all other work, and a requirement still changes only through a proposal the owner accepts.
 - **An agent with full access can still create planned work itself** in Checkpoints and Delegated, and so go round triage. It has to be able to when the owner asks for it in a chat. The guide tells it not to otherwise.

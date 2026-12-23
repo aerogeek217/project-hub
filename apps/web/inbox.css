@@ -264,6 +264,7 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .entry-near .text-link{padding:2px 0;font-size:13px}
 .entry .req-form{display:grid;gap:12px}
 .entry .req-form>*{margin:0}
+.entry .entry-refused{font-weight:600}
 .entry-becomes{justify-self:start;padding:2px 0;font-size:13px}
 /* What was merged into some work, where that is read or checked. Its first line is a sentence. */
 .req-section.req-also{gap:6px;padding:0}

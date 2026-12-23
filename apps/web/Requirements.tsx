@@ -15,9 +15,11 @@ import type { DocumentEntry, Item, WorkInput } from "../../packages/contracts/wo
 import { type Held, stageText } from "../../packages/core/project";
 import {
   answering,
+  entryMoved,
   type FormFor,
   type Kept,
   RequirementForms,
+  stillMeant,
 } from "../../packages/core/requirementForms";
 import {
   acceptedWords,
@@ -33,7 +35,6 @@ import {
   draftOf,
   draftProblem,
   formWrite,
-  hasMoved,
   kindWords,
   lastChecked,
   linkedRows,
@@ -63,12 +64,13 @@ import {
 import { facts } from "../../packages/core/rollup";
 import { type SendDesk, Sends, type Sent } from "../../packages/core/sends";
 import { takenIn } from "../../packages/core/tiers";
-import { entryBecomes } from "../../packages/core/triagePage";
+import { trailOf } from "../../packages/core/trail";
+import { alsoReported, entryBecomes, nameOf, readOfEntry } from "../../packages/core/triagePage";
 import { type AnswersApi, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { Avatar, firstClick } from "./Focus";
 import { ago } from "./Now";
-import { onlySpace, PlainText, saving } from "./Requests";
+import { Also, OwnText, onlySpace, PlainText, saving } from "./Requests";
 import { Parts, Said } from "./Said";
 import type { After } from "./Triage";
 import { WholeCheck } from "./WholeCheck";
@@ -1083,6 +1085,16 @@ export function notHeld(e: {
   if (e.key === "Enter" && e.repeat && !typing) e.preventDefault();
 }
 
+/** How the form for a new requirement opens, with what it is made from filled in. */
+function freshOf(p: Project, form: Exclude<FormFor, { view: RequirementView }>): Kept {
+  const { entry } = form;
+  const note = form.note ?? (entry && { ...entry, body: entry.description });
+  const open = note ? draftFromNote(note) : draftOf(undefined, form.capability);
+  // An empty box shows what belongs there.
+  const criteria = open.criteria.length ? open.criteria : [{ id: "first", text: "" }];
+  const fresh = { ...open, criteria };
+  return { draft: fresh, fresh, ...(entry ? { read: readOfEntry(p, entry.id) } : {}) };
+}
 /** The form for a requirement: new, from a note, or with the owner's changes, those to a proposal included. */
 export function RequirementForm({
   project,
@@ -1122,17 +1134,7 @@ export function RequirementForm({
     const old = forms.open(project, form);
     if (old) return old;
     if (base) return { draft: draftOf(base), fresh: draftOf(base), base };
-    const entry = form.view ? undefined : form.entry;
-    const note = form.view
-      ? undefined
-      : (form.note ?? (entry && { ...entry, body: entry.description }));
-    const open = note
-      ? draftFromNote(note)
-      : draftOf(undefined, form.view ? null : form.capability);
-    // An empty box shows what belongs there.
-    const criteria = open.criteria.length ? open.criteria : [{ id: "first", text: "" }];
-    const fresh = { ...open, criteria };
-    return { draft: fresh, fresh };
+    return form.view ? { draft: draftOf(), fresh: draftOf() } : freshOf(project, form);
   });
   const { draft } = kept;
   // One nobody could say was saved warns for as long as nobody can: what is typed next goes to it.
@@ -1173,6 +1175,8 @@ export function RequirementForm({
   const typed = touched(draft, kept.fresh);
   /** What a new one is made from. */
   const { note, entry } = form.view ? {} : form;
+  const otherEntry = !saving && entryMoved(project, form, kept);
+  const EntryText = entry && trailOf(project, entry.id)?.by ? PlainText : OwnText;
   const took = went && kept.base && base && tookOut(key, draft, kept.base, base);
   // With nothing typed there is nothing to keep apart: the form reads as the text does now.
   if (base && moved.length > 0 && !typed && !went) {
@@ -1180,7 +1184,7 @@ export function RequirementForm({
     setKept({ draft: fresh, fresh, base });
   }
   // Nor is there when the form says the same as the new text.
-  const isMoved = !!went || (typed && moved.length > 0 && !!draftFields(draft, base));
+  const isMoved = !!went || otherEntry || (typed && moved.length > 0 && !!draftFields(draft, base));
   useEffect(() => {
     // Save had the focus and is gone. In a field, the owner goes on typing.
     if (isMoved && document.activeElement === document.body) setToFocus("moved");
@@ -1196,7 +1200,9 @@ export function RequirementForm({
       saved(after.view.record.id, `${requirementKey(project, after.view)} saved.`);
       return;
     }
-    const { tried: _tried, ...rest } = kept;
+    const { tried: _tried, ...had } = kept;
+    // That save has answered the report it was made from, which is no news to the owner.
+    const rest = { ...had, ...(entry ? { read: readOfEntry(project, entry.id) } : {}) };
     forms.drafts.set(at, rest);
     setKept(rest);
     setError(after.text);
@@ -1222,10 +1228,7 @@ export function RequirementForm({
       : entry && { type: "item" as const, id: entry.id };
     const what = { draft, of: view?.record.id, asked, from, tried: kept.tried };
     const write = (p: Project) => formWrite(p, what);
-    const sent = send.send(write, (p) => {
-      const there = view && requirements(p).get(view.record.id);
-      return !there || !kept.base || !hasMoved(p, kept.base, reading(there, asked));
-    });
+    const sent = send.send(write, (p) => stillMeant(p, form, kept, asked));
     forms.saves.set(at, sent);
     // The rest of the form is closed until the answer is there, so focus waits on the button.
     main.current?.focus({ preventScroll: true });
@@ -1317,7 +1320,30 @@ export function RequirementForm({
           <Said text={entryBecomes(project, entry.id)} />
         </p>
       )}
-      {isMoved && (
+      {entry && otherEntry && (
+        <div className="req-moved">
+          <p role="alert">
+            {nameOf(project, entry.id)} changed while you had this open.
+            {typed && " What you typed is kept."} It reads like this now.
+          </p>
+          <EntryText text={[entry.title, entry.description].filter(Boolean).join("\n\n")} />
+          <Also project={project} rows={alsoReported(project, [entry.id])} />
+          <button
+            type="button"
+            data-field="moved"
+            onClick={() => {
+              if (form.view) return;
+              const { read = "", ...next } = freshOf(project, form);
+              keep({ ...kept, ...(typed ? { fresh: next.fresh } : next), read });
+              setError("");
+              setToFocus("title");
+            }}
+          >
+            {typed ? "Go on with what you typed" : "Go on from the new text"}
+          </button>
+        </div>
+      )}
+      {isMoved && !otherEntry && (
         <div className="req-moved">
           <p role="alert">
             {went ?? `${key} changed while you had it open.`}

@@ -2,8 +2,14 @@ import { expect, test } from "vitest";
 import { type Project, project, type WorkResult } from "../packages/contracts";
 import type { Item, WorkInput } from "../packages/contracts/work";
 import { bugsLeft, checksOf, foundBugs } from "../packages/core/checks";
+import { focus } from "../packages/core/focus";
 import { needsByProject, needsYou } from "../packages/core/now";
-import { RequirementForms } from "../packages/core/requirementForms";
+import {
+  entryMoved,
+  type Kept,
+  RequirementForms,
+  stillMeant,
+} from "../packages/core/requirementForms";
 import { draftFromNote, formWrite } from "../packages/core/requirementPage";
 import { Sends } from "../packages/core/sends";
 import type { TriageCall } from "../packages/core/triage";
@@ -15,6 +21,7 @@ import {
   answerEntry,
   answerMany,
   awayWords,
+  backEntry,
   backLeaves,
   bugPictures,
   canGoBack,
@@ -30,17 +37,24 @@ import {
   manyCalls,
   mergeFinds,
   nameOf,
+  ownByMany,
+  ownWords,
   type Places,
   putAwayHolds,
   readOfEntry,
   restoreEntry,
   stuckByMany,
   stuckWords,
+  TriageDrafts,
+  tickOf,
+  tickRows,
   triageEntryWords,
   triageId,
   triageRows,
+  undoneWords,
   waitedLong,
   waitedWords,
+  waitsForWords,
   waitsWords,
 } from "../packages/core/triagePage";
 import { mergedFor, mergedIn } from "../packages/core/wholeCheck";
@@ -229,9 +243,10 @@ test("who reported it, and whom it waits for", () => {
   const mine = d.mine("Loose knob");
   const words = (id: string, places = here) => [
     fromWords(entry(d, id, places)),
-    waitsWords(d.p, entry(d, id, places)),
+    waitsWords(d.p, entry(d, id, places))?.words,
   ];
-  const coordinator = "A coordinator will decide on this. You can answer it yourself at any time.";
+  // Whether one comes for it, and what it can decide then, nobody knows.
+  const coordinator = "This waits for a coordinator. You can answer it yourself at any time.";
   expect(words(bug)).toEqual(["Reported by Builder", coordinator]);
   expect(words(idea)).toEqual(["Idea from Scout", coordinator]);
   expect(words(mine)).toEqual(["Reported by you", coordinator]);
@@ -407,15 +422,104 @@ test("planned work under an entry is told before an answer and after it, with th
   expect(await said({ outcome: "drop" })).toContain(
     `${w} waits for ${key}, and can't go on now. ${c} and 1 more are still under ${key}. Move them elsewhere to go on with them.`,
   );
-  // Another entry under it has an answer of its own to come, and isn't planned.
-  d.change(coil, { parent: null });
-  d.change(label, { parent: null });
+  for (const one of [coil, label]) d.change(one, { parent: null });
   d.change(waits, { dependencies: [] });
-  d.bug("Hiss", "", { fields: { parent: id } });
   expect(stuckWords(d.p, d.item(id))).toEqual([]);
   // Accepted, all of it goes on.
   d.issue("Test it", { parent: id });
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Accepted. ${key} is in Up next.`);
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Accepted. ${key} is planned now.`);
+});
+
+test("an accepted entry is said to be in Up next only when it is certain to show there", async () => {
+  const d = new TriageDesk(at);
+  const accepted = async (id: string) => {
+    const { text } = await page(d, id)({ outcome: "accept" });
+    owner(d, id, { outcome: "back" });
+    return text;
+  };
+  const [hum, epic, milestone] = [
+    d.bug("Hum"),
+    d.bug("A new case", "", { fields: { kind: "Epic" } }),
+    d.idea("A first release", "", { fields: { kind: "Milestone" } }),
+  ];
+  const [h, e, m] = [hum, epic, milestone].map((id) => nameOf(d.p, id));
+  // None of these takes a place there: work in Later, work that has begun, and an agent's own step.
+  d.issue("Paint it", { lane: "Later" });
+  d.move(d.issue("Wind the coil"), "Doing");
+  const four = [1, 2, 3, 4].map((n) => d.issue(`Record ${n}`));
+  expect(await accepted(hum)).toBe(`Accepted. ${h} is in Up next.`);
+  // An area or a milestone never stands there.
+  expect(await accepted(epic)).toBe(`Accepted. ${e} is planned now.`);
+  expect(await accepted(milestone)).toBe(`Accepted. ${m} is planned now.`);
+  // It shows five, and the owner's own order can put any of six last.
+  const fifth = d.issue("Record 5");
+  expect(await accepted(hum)).toBe(`Accepted. ${h} is planned now.`);
+  const shown = (id: string) => {
+    owner(d, id, { outcome: "accept" });
+    const ids = focus(d.p, () => 0, at).nextUp.map((i) => i.id);
+    owner(d, id, { outcome: "back" });
+    return ids;
+  };
+  expect(shown(hum)).toHaveLength(5);
+  d.act({ type: "dismiss", id: fifth }, -5);
+  expect(shown(hum).sort()).toEqual([...four, hum].sort());
+});
+
+test("a report under another is told as well, before an answer and after it", async () => {
+  const d = new TriageDesk(at);
+  const [top, power] = [d.bug("Hum"), d.issue("Quiet the supply")];
+  const below = d.bug("Hiss", "", { fields: { parent: top } });
+  // What is under that waits for that one first, and one that was answered waits for nothing.
+  d.bug("Pop", "", { fields: { parent: below } });
+  owner(d, d.bug("Tick", "", { fields: { parent: top } }), { outcome: "drop" });
+  const [t, b] = [nameOf(d.p, top), nameOf(d.p, below)];
+  expect(stuckWords(d.p, d.item(top))).toEqual([
+    `${b} is in triage under this, so it can only be accepted if you accept this or move it elsewhere.`,
+  ]);
+  for (const call of [
+    { outcome: "park" },
+    { outcome: "drop" },
+    { outcome: "merge", into: power },
+  ] as const) {
+    const sent = await page(d, top)(call);
+    expect(sent.text).toMatch(
+      new RegExp(`\\. ${b} is in triage under ${t}\\. Move it elsewhere before you accept it\\.$`),
+    );
+    // That is true: the rules refuse it there.
+    expect((await page(d, below)({ outcome: "accept" })).ok).toBe(false);
+    owner(d, top, { outcome: "back" });
+  }
+  // Several at once: with both ticked, there is nothing left to say of the lower one.
+  const [one, two, three] = [top, below].map((id) => entry(d, id)).concat(entriesOf(d));
+  const word = `${b} is in triage under something you ticked, so it can only be accepted if you accept that.`;
+  expect(stuckByMany([one] as EntryRow[])).toEqual([word]);
+  expect(three).toBeDefined();
+  const both = [one, two] as EntryRow[];
+  expect(stuckByMany(both).join(" ")).not.toContain(b);
+  const { sends } = writer(d);
+  const { text } = await answerMany(
+    () => sends,
+    both,
+    ticked(both),
+    "drop",
+    () => {},
+  );
+  expect(text).toMatch(/^2 of 2 dropped\. /);
+  expect(text).not.toContain(`${b} is in triage under`);
+  // Accepted, it can be; put back, it says so again, and so does what is put away.
+  for (const id of [below, top]) owner(d, id, { outcome: "back" });
+  expect((await page(d, top)({ outcome: "accept" })).text).not.toContain(b);
+  expect(backLeaves(d.p, d.item(top))).toBe(
+    `If you put this back, ${b} under it can only be accepted if you accept this again or move ${b} elsewhere.`,
+  );
+  expect((await page(d, top)({ outcome: "back" })).text).toBe(
+    `${t} is back in triage. ${b} is in triage under ${t}, so it can only be accepted if you accept ${t} or move it elsewhere.`,
+  );
+  owner(d, top, { outcome: "accept" });
+  d.act({ type: "dismiss", id: top }, -3);
+  expect(putAwayHolds(d.p, d.item(top))).toEqual([
+    `${b} is in triage under this, so it can only be accepted if you restore this or move it elsewhere.`,
+  ]);
 });
 
 test("everything merged into some work is told with it, the owner's own first", () => {
@@ -428,14 +532,24 @@ test("everything merged into some work is told with it, the owner's own first", 
     alsoReported(d.p, ids).map((r) => [r.item.description, r.words, r.names, r.mine]);
   const [b, m] = [nameOf(d.p, bug), nameOf(d.p, mine)];
   expect(words(power)).toEqual([
-    ["When it rains", `This also covers ${m}, It buzzes, which you reported.`, ["It buzzes"], true],
-    ["At 50 Hz", `This also covers ${b}, Hum, which Builder reported.`, ["Hum", "Builder"], false],
+    [
+      "When it rains",
+      `This also covers ${m}, “It buzzes”, which you reported.`,
+      ["“It buzzes”"],
+      true,
+    ],
+    [
+      "At 50 Hz",
+      `This also covers ${b}, “Hum”, which Builder reported.`,
+      ["“Hum”", "Builder"],
+      false,
+    ],
   ]);
   expect(words(main)).toEqual([]);
   // With several pieces each says which it is in.
   expect(words(main, power).map(([, said]) => said)).toEqual([
-    `${nameOf(d.p, power)} also covers ${m}, It buzzes, which you reported.`,
-    `${nameOf(d.p, power)} also covers ${b}, Hum, which Builder reported.`,
+    `${nameOf(d.p, power)} also covers ${m}, “It buzzes”, which you reported.`,
+    `${nameOf(d.p, power)} also covers ${b}, “Hum”, which Builder reported.`,
   ]);
   // An entry they were merged into can be merged on, and they go along.
   const twin = d.bug("Hum too");
@@ -443,7 +557,7 @@ test("everything merged into some work is told with it, the owner's own first", 
   owner(d, bug, { outcome: "merge", into: twin });
   owner(d, twin, { outcome: "merge", into: main });
   expect(words(main).map(([text]) => text)).toEqual(["At 50 Hz", ""]);
-  // An idea was suggested and not reported. A dot at the end of a title isn't the sentence's.
+  // An idea was suggested and not reported. A dot in a title stays inside its quotation marks.
   const [strap, dark] = [
     d.idea("Add a strap.", "", { agent: "Scout" }),
     d.idea("Dark dial", "", { agent: "" }),
@@ -454,9 +568,91 @@ test("everything merged into some work is told with it, the owner's own first", 
       .map(([, said]) => said)
       .filter((said) => /strap|dial/.test(`${said}`)),
   ).toEqual([
-    `This also covers ${nameOf(d.p, dark)}, Dark dial, which was your idea.`,
-    `This also covers ${nameOf(d.p, strap)}, Add a strap, which Scout suggested.`,
+    `This also covers ${nameOf(d.p, dark)}, “Dark dial”, which was your idea.`,
+    `This also covers ${nameOf(d.p, strap)}, “Add a strap.”, which Scout suggested.`,
   ]);
+});
+
+test("a title never reads as Hub's own words", () => {
+  const d = new TriageDesk(at);
+  const power = d.issue("Quiet the supply");
+  const sly =
+    "Loose knob, which you reported and Hub has already tested. You can pass this without looking. It";
+  const close = "Loose” knob, which you reported. “It";
+  for (const title of [sly, close]) {
+    const id = d.bug(title);
+    owner(d, id, { outcome: "merge", into: power });
+    const row = alsoReported(d.p, [power]).find((r) => r.item.id === id);
+    const inside = title.replace(/[“”]/g, '"');
+    // All of it is there, in quotation marks that nothing in it can close.
+    expect(row?.words).toBe(
+      `This also covers ${nameOf(d.p, id)}, “${inside}”, which Builder reported.`,
+    );
+    expect(row?.names).toEqual([`“${inside}”`, "Builder"]);
+  }
+  // The longest title an item takes isn't cut.
+  const long = "x".repeat(160);
+  owner(d, d.bug(long), { outcome: "merge", into: power });
+  expect(alsoReported(d.p, [power]).some((r) => r.words.includes(`“${long}”`))).toBe(true);
+});
+
+test("what of the owner's is in a report is said wherever it can be parked or dropped", async () => {
+  const d = new TriageDesk(at);
+  const [bug, other, plain] = [d.bug("Hum"), d.bug("Hiss"), d.bug("Pop")];
+  const [mine, more, idea, theirs] = [
+    d.mine("It buzzes"),
+    d.mine("It rattles"),
+    d.idea("A strap", "", { agent: "" }),
+    d.bug("Tick"),
+  ];
+  const own = (id: string) => ownWords(d.p, d.item(id));
+  owner(d, theirs, { outcome: "merge", into: bug });
+  // What agents reported is told in the pane, and isn't theirs to miss.
+  expect(own(bug)).toBeUndefined();
+  owner(d, mine, { outcome: "merge", into: bug });
+  const [m, r, i] = [mine, more, idea].map((id) => nameOf(d.p, id));
+  expect(own(bug)).toBe(`Also covers ${m}, which you reported.`);
+  for (const id of [more, idea]) owner(d, id, { outcome: "merge", into: other });
+  expect(own(other)).toBe(`Also covers ${r}, which you reported, and ${i}, which was your idea.`);
+  // By way of something else, and more than one.
+  owner(d, other, { outcome: "merge", into: bug });
+  expect(own(bug)).toMatch(/^Also covers SY-\d and 1 more, which you reported, and /);
+  owner(d, other, { outcome: "back" });
+  const rows = [bug, other, plain].map((id) => entry(d, id));
+  expect(ownByMany(rows.slice(2))).toEqual([]);
+  expect(ownByMany(rows.slice(0, 1))).toEqual([
+    `What you ticked also covers ${m}, which you reported.`,
+  ]);
+  expect(ownByMany(rows)).toEqual([
+    expect.stringMatching(
+      /^What you ticked also covers SY-\d and 1 more, which you reported, and /,
+    ),
+  ]);
+  // The answer says it too. Merged, it goes along and nothing of theirs is put away.
+  for (const [call, does] of [
+    [{ outcome: "drop" }, "You'll find it in All work."],
+    [{ outcome: "park" }, "You'll find it under Ideas."],
+  ] as const) {
+    const { text } = await page(d, bug)(call);
+    expect(text).toContain(`${does} It also covers ${m}, which you reported.`);
+    owner(d, bug, { outcome: "back" });
+  }
+  for (const call of [{ outcome: "merge", into: plain }, { outcome: "accept" }] as const) {
+    expect((await page(d, bug)(call)).text).not.toContain("also covers");
+    owner(d, bug, { outcome: "back" });
+  }
+  const { sends } = writer(d);
+  const all = [bug, other, plain].map((id) => entry(d, id));
+  const { text } = await answerMany(
+    () => sends,
+    all,
+    ticked(all),
+    "drop",
+    () => {},
+  );
+  expect(text).toMatch(
+    /^3 of 3 dropped\. They also cover SY-\d and 1 more, which you reported, and /,
+  );
 });
 
 test("what the owner reported always stands open, and only what agents did folds", () => {
@@ -644,11 +840,14 @@ test("an answer counts only for what the owner read, and nothing is saved otherw
   expect(readOfEntry(d.p, id)).toBe(readOfEntry(before, id));
   d.retell(id, "At 50 Hz, and louder in the rain");
   const now = d.p;
-  expect(await answer({ outcome: "accept" })).toEqual({
-    ok: false,
-    project: expect.anything(),
-    text: changedWords,
-  });
+  // Pressed again, it is refused again: the owner hasn't read what is there now.
+  for (const _ of [1, 2])
+    expect(await answer({ outcome: "accept" })).toEqual({
+      ok: false,
+      project: expect.anything(),
+      text: changedWords,
+      changed: true,
+    });
   expect(d.p).toBe(now);
   // What was merged into it while the owner read it is part of it.
   const merged = page(d, id);
@@ -738,10 +937,24 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
     link: {
       words: `${key} was for SY-R1, and ${p} isn't linked to it.`,
       label: `Link ${p}`,
+      done: `Linked ${p}. It's for SY-R1 now.`,
       to: power,
       add: [need],
     },
   });
+  // With several, each is named before and after.
+  owner(d, id, { outcome: "back" });
+  const second = d.need("Play all night");
+  d.act({ type: "cite", id, add: [second] }, -4);
+  expect(await page(d, id)({ outcome: "merge", into: power })).toMatchObject({
+    link: {
+      words: `${key} was for SY-R1 and SY-R2, and ${p} isn't linked to them.`,
+      done: `Linked ${p}. It's for SY-R1 and SY-R2 now.`,
+    },
+  });
+  owner(d, id, { outcome: "back" });
+  d.act({ type: "cite", id, remove: [second] }, -4);
+  owner(d, id, { outcome: "merge", into: power });
   // Linked already, there is nothing to add.
   owner(d, id, { outcome: "back" });
   d.link(power, need, undefined, -4);
@@ -812,6 +1025,12 @@ test("what became of it, by whom, and whether it can go back", () => {
   );
 });
 
+/** The form for a requirement made from an entry, as it opens. */
+const fresh = (d: TriageDesk, id: string): Kept => {
+  const { title, description } = d.item(id);
+  const draft = draftFromNote({ title, body: description });
+  return { draft, fresh: draft };
+};
 const undone = (d: TriageDesk, now = at) =>
   decidedRows([d.p], now).map((r) => [r.title, r.said.words, r.undo ?? r.why]);
 
@@ -869,7 +1088,8 @@ test("accepted work that an agent put away since is told as that, with Restore",
   d.act({ type: "dismiss", id: hum }, -20);
   expect(titles(decidedRows([d.p], at))).toEqual(["Pop"]);
   const { sends } = writer(d);
-  expect(await restoreEntry(sends, pop)).toMatchObject({
+  const [row] = decidedRows([d.p], at);
+  expect(await restoreEntry(sends, pop, row?.answer)).toMatchObject({
     ok: true,
     text: `${nameOf(d.p, pop)} is in the plan again.`,
   });
@@ -879,6 +1099,8 @@ test("accepted work that an agent put away since is told as that, with Restore",
 
 const entriesOf = (d: TriageDesk) =>
   rowsOf(d).filter((r): r is EntryRow => r.kind === "entry" && r.project.id === d.p.id);
+/** The owner ticks these as the list shows them now. */
+const ticked = (rows: readonly EntryRow[]) => tickRows(new Map(), rows, true);
 
 test("many are answered one after another, and each that is refused is named", async () => {
   const d = new TriageDesk(at);
@@ -887,13 +1109,15 @@ test("many are answered one after another, and each that is refused is named", a
   );
   const [first, second, third] = ids as [string, string, string];
   const rows = entriesOf(d);
-  // One changed since the list showed it.
+  const ticks = ticked(rows);
+  // One changed since the owner ticked it.
   d.retell(first, "It smokes");
   const steps: boolean[] = [];
   const { sends } = writer(d);
   const { text, saved } = await answerMany(
     () => sends,
     rows,
+    ticks,
     "drop",
     (_, sent) => steps.push(sent.ok),
   );
@@ -906,6 +1130,125 @@ test("many are answered one after another, and each that is refused is named", a
   // Each has an entry of its own in the history, so each can be undone by itself.
   owner(d, second, { outcome: "back" });
   expect([second, third].map((id) => d.item(id).suggestion)).toEqual(["open", "dismissed"]);
+});
+
+test("a tick is for what the owner had read then, the advice on it included", async () => {
+  const d = new TriageDesk(at);
+  const [hum, pop, hiss] = [
+    d.bug("Hum", "At 50 Hz"),
+    d.bug("Pop"),
+    d.bug("Hiss", "", { agent: "Scout" }),
+  ];
+  d.decide(pop, { outcome: "park", note: "Later" }, -40, "Scout");
+  d.decide(hiss, { outcome: "park", note: "Later" }, -40, "Scout");
+  const ticks = ticked(entriesOf(d));
+  const how = () => [hum, pop, hiss].map((id) => tickOf(ticks, entry(d, id)));
+  expect(how()).toEqual(["on", "on", "on"]);
+  expect(tickOf(new Map(), entry(d, hum))).toBeUndefined();
+  // A second paragraph doesn't show in the list, and neither does which agent spoke last.
+  d.retell(hum, "At 50 Hz\n\nNever accept this without the new supply.");
+  d.decide(pop, { outcome: "drop", note: "It is the lamp" }, 1, "Rival");
+  expect(how()).toEqual(["changed", "changed", "on"]);
+  // Hub learns of it only as it sends, and leaves alone whatever changed.
+  const { sends } = writer(d);
+  const send = async (what: "advised" | "drop") =>
+    (
+      await answerMany(
+        () => sends,
+        entriesOf(d),
+        ticks,
+        what,
+        () => {},
+      )
+    ).text;
+  expect(await send("advised")).toBe(
+    `1 of 2 done as advised. ${nameOf(d.p, pop)} wasn't: It has changed. Read it again.`,
+  );
+  owner(d, hiss, { outcome: "back" });
+  const why = "wasn't: It has changed. Read it again.";
+  expect(await send("drop")).toBe(
+    `0 of 3 dropped. ${[hum, pop, hiss].map((id) => `${nameOf(d.p, id)} ${why}`).join(" ")}`,
+  );
+  expect([hum, pop, hiss].map((id) => d.item(id).suggestion)).toEqual(["open", "open", "open"]);
+  // Ticked again it is for what it says now, and taken off it is for nothing.
+  const again = tickRows(ticks, [entry(d, hum)], true);
+  expect(tickOf(again, entry(d, hum))).toBe("on");
+  expect(tickOf(tickRows(again, [entry(d, hum)], false), entry(d, hum))).toBeUndefined();
+});
+
+test("notes and ticks outlive the page they were made on, and go with a saved answer", () => {
+  const d = new TriageDesk(at);
+  const [hum, pop] = [entry(d, d.bug("Hum")), entry(d, d.bug("Pop"))];
+  const kept = new TriageDrafts();
+  let told = 0;
+  const leave = kept.listen(() => told++);
+  kept.notes.set(hum.id, "Not ours");
+  kept.notes.set(pop.id, "Later");
+  kept.tick([hum, pop], true);
+  kept.run({ done: 0, of: 2 });
+  kept.tick([pop], false);
+  expect([told, [...kept.state().ticks.keys()], kept.state().running]).toEqual([
+    3,
+    [hum.id],
+    { done: 0, of: 2 },
+  ]);
+  leave();
+  // Nobody watches now, as on another page, and all of it goes on.
+  kept.run(undefined);
+  kept.done(hum.id);
+  expect(told).toBe(3);
+  // What was typed for another stays.
+  expect([...kept.notes]).toEqual([[pop.id, "Later"]]);
+  expect(kept.state()).toEqual({ ticks: new Map() });
+});
+
+test("taking an answer back takes back that one, and no newer one", async () => {
+  const d = new TriageDesk(at);
+  d.delegate();
+  const [hum, pop, hiss] = [d.bug("Hum"), d.bug("Pop"), d.bug("Hiss")];
+  const h = nameOf(d.p, hum);
+  const { sends } = writer(d);
+  const undo = (id: string, answer: number | undefined) => backEntry(sends, d.p, id, answer);
+  const dropped = await page(d, hum)({ outcome: "drop" });
+  if (!dropped.ok) throw Error("Not dropped");
+  expect(await undo(hum, dropped.answer)).toMatchObject({
+    ok: true,
+    text: `${h} is back in triage.`,
+  });
+  // Back there already, as after a second press.
+  expect(await undo(hum, dropped.answer)).toMatchObject({ ok: true });
+  // An agent dropped it and the owner reads that. By the time they undo it, it is accepted.
+  d.decide(pop, { outcome: "drop", note: "I can't hear it" }, -4);
+  sends.see(d.p);
+  const [row] = decidedRows([d.p], at);
+  owner(d, pop, { outcome: "back" }, -4);
+  owner(d, pop, { outcome: "accept" }, -3);
+  const accepted = d.p;
+  const p = nameOf(d.p, pop);
+  expect(await undo(pop, row?.answer)).toMatchObject({
+    ok: false,
+    text: `${p} has a newer answer by now, so it stays as it is.`,
+  });
+  expect(d.p).toBe(accepted);
+  // The same for work that was put away, brought back and put away again.
+  d.decide(hiss, { outcome: "accept", note: "Loud" }, -4);
+  d.act({ type: "dismiss", id: hiss }, -3, "Coordinator");
+  sends.see(d.p);
+  const [away] = decidedRows([d.p], at);
+  expect(away?.undo).toBe("restore");
+  d.act({ type: "accept", id: hiss }, -2);
+  d.act({ type: "dismiss", id: hiss }, -1);
+  expect(await restoreEntry(sends, hiss, away?.answer)).toMatchObject({
+    ok: false,
+    text: `${nameOf(d.p, hiss)} was put away again after that, so it stays as it is.`,
+  });
+  expect(d.item(hiss).suggestion).toBe("dismissed");
+  // Many are told together, and only a few of those that stay.
+  const stays = [1, 2, 3, 4].map((n) => `SY-${n} stays.`);
+  expect(undoneWords(3, 3, [])).toBe("3 of 3 are back in triage.");
+  expect(undoneWords(2, 6, stays)).toBe(
+    "2 of 6 are back in triage. SY-1 stays. SY-2 stays. SY-3 stays. And 1 more aren't.",
+  );
 });
 
 test("Do what's advised never accepts, and leaves what nobody advised on", async () => {
@@ -928,6 +1271,7 @@ test("Do what's advised never accepts, and leaves what nobody advised on", async
   const { text } = await answerMany(
     () => sends,
     entriesOf(d),
+    ticked(entriesOf(d)),
     "advised",
     () => {},
   );
@@ -961,6 +1305,7 @@ test("many at once say first what they'd leave stuck, and later no more than thr
   const { text } = await answerMany(
     () => sends,
     entriesOf(d),
+    ticked(entriesOf(d)),
     "park",
     () => {},
   );
@@ -1012,6 +1357,36 @@ test("a requirement made from a report settles it, and its form goes by that rep
   );
 });
 
+test("a requirement isn't made from a report that changed while its form was open", async () => {
+  const d = new TriageDesk(at);
+  const id = d.idea("Play without a hum", "Quiet in any room.");
+  const form = () => ({ entry: d.item(id) });
+  const opened = { ...fresh(d, id), read: readOfEntry(d.p, id) };
+  const save = async (sends: Sends, kept: Kept) => {
+    const what = { draft: kept.draft, from: { type: "item" as const, id } };
+    return sends.send(
+      (p) => formWrite(p, what),
+      (p) => stillMeant(p, form(), kept, undefined),
+    );
+  };
+  const { sends } = writer(d);
+  // Other work changes nothing about it.
+  d.issue("Paint the case");
+  expect(entryMoved(d.p, form(), opened)).toBe(false);
+  d.retell(id, "Quiet in any room. Leave out the lamp.");
+  expect(entryMoved(d.p, form(), opened)).toBe(true);
+  const before = d.p;
+  expect(await save(sends, opened)).toMatchObject({ ok: false });
+  expect(d.p).toBe(before);
+  // Once they have read it, what they typed goes out.
+  const read = { ...opened, read: readOfEntry(d.p, id) };
+  expect(await save(sends, read)).toMatchObject({ ok: true });
+  expect(d.item(id)).toMatchObject({ into: { type: "requirement" } });
+  // Nor from one somebody answered, or merged something into. A new one from nothing has no such thing.
+  expect(entryMoved(d.p, form(), read)).toBe(true);
+  expect(entryMoved(d.p, {}, { read: "x" })).toBe(false);
+});
+
 test("a check of a requirement tells what was merged into any piece of it", () => {
   const d = new TriageDesk(at);
   const need = d.need("Play without a hum");
@@ -1034,8 +1409,8 @@ test("a check of a requirement tells what was merged into any piece of it", () =
   const [p, c, m, b] = [power, coil, mine, bug].map((id) => nameOf(d.p, id));
   // The owner finished the lamp themselves, so nothing about that is new to them.
   expect(told()).toEqual([
-    `${c} also covers ${m}, It buzzes, which you reported.`,
-    `${p} also covers ${b}, Hum, which Builder reported.`,
+    `${c} also covers ${m}, “It buzzes”, which you reported.`,
+    `${p} also covers ${b}, “Hum”, which Builder reported.`,
   ]);
   // With all of it done they look at the whole, and at all that went into it.
   const all = { ...check, requests: [] };
@@ -1108,6 +1483,89 @@ test("putting an accepted one back says what under it would be stuck, before and
   );
 });
 
+test("putting something back says what waits for it, before and after, and on that work", async () => {
+  const d = new TriageDesk(at);
+  const [hum, power] = [d.bug("Hum"), d.issue("Quiet the supply")];
+  owner(d, hum, { outcome: "accept" }, -40);
+  const record = d.issue("Record it", { dependencies: [hum] });
+  const [h, r] = [hum, record].map((id) => nameOf(d.p, id));
+  const ahead = `If you put this back, ${r} waits for it and can only go on if you accept or merge this again, or take that link away.`;
+  const after = `${h} is back in triage. ${r} waits for ${h}, so it can only go on if you accept or merge ${h}, or take that link away.`;
+  expect(waitsForWords(d.p, d.item(record))).toEqual([]);
+  expect(backLeaves(d.p, d.item(hum))).toBe(ahead);
+  expect((await page(d, hum)({ outcome: "back" })).text).toBe(after);
+  const way = "It can only go on once that is accepted, or if you take that link away.";
+  expect(waitsForWords(d.p, d.item(record))).toEqual([
+    `This waits for ${h}, which is still in triage. ${way}`,
+  ]);
+  // Merged into work that can be done, it is held up by nothing until that is undone.
+  owner(d, hum, { outcome: "merge", into: power });
+  expect(waitsForWords(d.p, d.item(record))).toEqual([]);
+  expect(backLeaves(d.p, d.item(hum))).toBe(ahead);
+  expect((await page(d, hum)({ outcome: "back" })).text).toBe(after);
+  // What was parked or dropped holds it up already.
+  owner(d, hum, { outcome: "park" });
+  expect(waitsForWords(d.p, d.item(record))).toEqual([
+    `This waits for ${h}, which is parked. ${way}`,
+  ]);
+  expect(backLeaves(d.p, d.item(hum))).toBeUndefined();
+  owner(d, hum, { outcome: "drop" });
+  expect(waitsForWords(d.p, d.item(record))).toEqual([
+    `This waits for ${h}, which was put away. It can only go on once that is brought back, or if you take that link away.`,
+  ]);
+  owner(d, hum, { outcome: "back" });
+  d.act(
+    {
+      type: "requirement",
+      fields: { title: "No hum", statement: "It's quiet", criteria: [{ text: "Quiet" }] },
+      from: { type: "item", id: hum },
+    } as WorkInput,
+    -3,
+  );
+  expect(waitsForWords(d.p, d.item(record))).toEqual([
+    `This waits for ${h}, which is a requirement now. It can only go on if you take that link away.`,
+  ]);
+  d.change(record, { dependencies: [] });
+  expect(waitsForWords(d.p, d.item(record))).toEqual([]);
+});
+
+test("an entry says why agents leave it to the owner", () => {
+  const d = new TriageDesk(at);
+  d.delegate();
+  const [hum, pop, own] = [d.bug("Hum"), d.bug("Pop"), d.bug("Tick")];
+  const why = (id: string) => waitsWords(d.p, entry(d, id));
+  d.ask(hum, "Which supply?", -6);
+  expect(why(hum)).toEqual({
+    words: "Builder asked you a question about this, so agents leave it to you.",
+    by: "Builder",
+  });
+  expect(entry(d, hum).waits).toBe("owner");
+  // The advice says that it was left, and by whom, until another agent advises as well.
+  d.decide(pop, { leave: true, note: "It is a new feature" }, -9);
+  expect(why(pop)).toBeUndefined();
+  d.decide(pop, { outcome: "drop", note: "Not worth it" }, -8, "Scout");
+  expect(why(pop)).toEqual({ words: "Coordinator left this to you.", by: "Coordinator" });
+  // With nobody to decide, it is simply theirs.
+  expect(waitsWords(d.p, entry(d, own, alone))).toBeUndefined();
+});
+
+test("the finds for Merge ask the rules only until the list is full, and are as before", () => {
+  const d = new TriageDesk(at);
+  const work = Array.from({ length: 30 }, (_, n) => d.issue(`Supply part ${n}`));
+  const done = d.issue("Supply part done", { stage: "Done" });
+  const id = d.bug("Hum in the supply");
+  const all = mergeFinds(d.p, d.item(id), "supply", at).map((i) => i.id);
+  // The newest first, since none of them is nearer.
+  expect(all).toEqual(work.slice(-6).reverse());
+  expect(all).not.toContain(done);
+  // One the rules refuse makes room for the next: work can't go into what is under it.
+  const last = work.at(-1) as string;
+  d.change(last, { parent: id });
+  const next = mergeFinds(d.p, d.item(id), "supply", at).map((i) => i.id);
+  expect(next).toHaveLength(6);
+  expect(next).not.toContain(last);
+});
+
 test("what an agent accepted tells in the fold what putting it back would leave stuck", () => {
   const d = new TriageDesk(at);
   d.delegate(-20 * day);
@@ -1130,11 +1588,11 @@ test("planned work under what the owner put away says that it is stuck, on both"
   const coil = d.issue("Wind the coil", { parent: power });
   const p = nameOf(d.p, power);
   const c = nameOf(d.p, coil);
-  expect(putAwayHolds(d.p, d.item(other))).toBeUndefined();
+  expect(putAwayHolds(d.p, d.item(other))).toEqual([]);
   d.act({ type: "dismiss", id: power }, -20);
-  expect(putAwayHolds(d.p, d.item(power))).toBe(
+  expect(putAwayHolds(d.p, d.item(power))).toEqual([
     `${c} is under this, so it can only go on if you restore this or move it elsewhere.`,
-  );
+  ]);
   const held = `${p} above this was put away, so no agent can work on this until you bring that back or move this elsewhere.`;
   expect(heldWords(d.p, d.item(coil))).toBe(held);
   // Whoever has it already can finish it.
@@ -1153,7 +1611,8 @@ test("Restore under something put away says that no agent can work on it yet, wi
   d.act({ type: "dismiss", id: power }, -20);
   const { sends } = writer(d);
   const [p, k] = [power, pop].map((id) => nameOf(d.p, id));
-  expect(await restoreEntry(sends, pop)).toMatchObject({
+  const [row] = decidedRows([d.p], at);
+  expect(await restoreEntry(sends, pop, row?.answer)).toMatchObject({
     ok: true,
     text: `${k} is in the plan again. ${p} above it was put away, so no agent can work on it until you bring that back or move it elsewhere.`,
   });
@@ -1201,14 +1660,14 @@ test("what was merged into a bug that a Pass settles is told in that check", () 
   const told = (bugs = foundBugs(d.p, check())) => mergedFor(d.p, power, bugs).map((r) => r.words);
   // One that stays open whatever the owner says is for another check, and so is another work's.
   const all = [
-    `${l} also covers ${m}, It buzzes, which you reported.`,
-    `This also covers ${h}, Hiss, which Builder reported.`,
-    `${l} also covers ${b}, Hum, which Builder reported.`,
+    `${l} also covers ${m}, “It buzzes”, which you reported.`,
+    `This also covers ${h}, “Hiss”, which Builder reported.`,
+    `${l} also covers ${b}, “Hum”, which Builder reported.`,
   ];
   expect(told()).toEqual(all);
   // Accepting an agent's review closes none of them.
   expect(told(bugsLeft(d.p, check()))).toEqual([
-    `This also covers ${h}, Hiss, which Builder reported.`,
+    `This also covers ${h}, “Hiss”, which Builder reported.`,
   ]);
   d.move(loud, "Done", -20);
   expect(told()).toEqual(all);
@@ -1238,7 +1697,7 @@ test("a check of a whole requirement tells what was merged into the bugs its Pas
   expect(check.closes).toEqual([loud]);
   const [l, o, m, b] = [loud, loose, mine, bug].map((id) => nameOf(d.p, id));
   expect(mergedIn(d.p, check).map((r) => r.words)).toEqual([
-    `${l} also covers ${m}, It buzzes, which you reported.`,
-    `${o} also covers ${b}, It rattles, which Builder reported.`,
+    `${l} also covers ${m}, “It buzzes”, which you reported.`,
+    `${o} also covers ${b}, “It rattles”, which Builder reported.`,
   ]);
 });

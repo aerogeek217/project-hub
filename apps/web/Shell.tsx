@@ -93,6 +93,8 @@ const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
 export function useNavigation() {
   const [page, setPage] = useState<Page>({ kind: "now" });
   const trail = useRef<Entry[]>([]);
+  /** The page as Back should open it again, where that says more than `page`. */
+  const kept = useRef<Page>(undefined);
   const restore = useRef<Entry | null>(null);
   const [depth, setDepth] = useState(0);
   /** A change within the page, such as a tab: no Back entry and no focus move. */
@@ -102,14 +104,23 @@ export function useNavigation() {
   const mounted = useRef(false);
   function replace(next: Page) {
     still.current = true;
+    kept.current = undefined;
     setPage(next);
+  }
+  /**
+   * For a page on which the owner chooses again and again, such as a row in Requests: what Back
+   * opens, whichever way they leave it. Nothing is drawn again for it.
+   */
+  function keep(here: Page) {
+    kept.current = here;
   }
   /**
    * Opens a page. Back returns focus to `from`, else to what had focus. It returns to `here`,
    * for a page that keeps what the owner chose on it to itself, such as a note in Docs.
    */
-  function go(next: Page, from?: Element | null, here: Page = page) {
+  function go(next: Page, from?: Element | null, here: Page = kept.current ?? page) {
     if (same(next, page)) return;
+    kept.current = undefined;
     const opener = from ?? document.activeElement;
     trail.current.push({
       page: here,
@@ -124,6 +135,7 @@ export function useNavigation() {
   function back() {
     const entry = trail.current.pop();
     if (!entry) return;
+    kept.current = undefined;
     restore.current = entry;
     setDepth(trail.current.length);
     setPage(entry.page);
@@ -135,6 +147,7 @@ export function useNavigation() {
   function home(to?: NowSection) {
     const first = trail.current.find((e) => e.page.kind === "now");
     trail.current = [];
+    kept.current = undefined;
     restore.current = to ? null : (first ?? null);
     section.current = to ?? null;
     setDepth(0);
@@ -182,7 +195,7 @@ export function useNavigation() {
   }, [page]);
   /** The page Back would return to. */
   const previous = () => trail.current.at(-1)?.page;
-  return { page, go, replace, back, home, previous, canGoBack: depth > 0 };
+  return { page, go, keep, replace, back, home, previous, canGoBack: depth > 0 };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
 

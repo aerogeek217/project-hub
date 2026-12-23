@@ -4096,7 +4096,8 @@ test("the project page shows what needs you here, its areas, what is in work and
     await strip.getByRole("button").evaluateAll((links) => links.map((l) => l.textContent)),
   ).toEqual(["Run the tuner?", "SY-2 Filter sweep", "SY-11 Ladder variant"]);
   await strip.getByRole("button", { name: /Ladder variant/ }).click();
-  await expect(d.getByRole("button", { name: "Accept Ladder variant" })).toBeFocused();
+  // On its title, so that a second Enter reads it and never accepts it.
+  await expect(d.getByRole("button", { name: "Ladder variant", exact: true })).toBeFocused();
   await strip.getByRole("button", { name: /Filter sweep/ }).click();
   const inbox = page.getByRole("region", { name: "Requests" });
   await expect(inbox.locator(".inbox-row[data-kind=review]")).toBeFocused();

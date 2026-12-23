@@ -146,7 +146,13 @@ export const ownersWords = {
   merged: "Something the owner reported or merged is in this, so only they put it away.",
   holds: "Something was merged into this, so only the owner puts it away.",
 } as const;
-const keyOf = (p: Project, id: string) => itemKeys(p).get(id) ?? id.slice(0, 8);
+/** The Merge box asks for one place after another, so the keys are worked out once for a project. */
+const keysIn = new WeakMap<Project, ReadonlyMap<string, string>>();
+function keyOf(p: Project, id: string) {
+  const keys = keysIn.get(p) ?? itemKeys(p);
+  keysIn.set(p, keys);
+  return keys.get(id) ?? id.slice(0, 8);
+}
 /** Why no agent begins this, or adds it there, naming what nobody has accepted. */
 export function untakenWords(p: Project, { item, at, added }: Untaken) {
   const what = item.id === at.id ? "This" : `${keyOf(p, at.id)} above this`;
