@@ -1,0 +1,55 @@
+/**
+ * A made-up agent for the runner's tests (B122). It starts no model and asks nothing of Hub. It
+ * writes down how it was started, and then does what the test puts in a file for its run.
+ * Node runs this file as it is, so it uses no syntax that needs building.
+ */
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const plans = process.argv[2] ?? "";
+const run = /PROJECT_HUB_SESSION\W{1,8}([0-9a-f-]{36})/.exec(process.argv.join(" "))?.[1] ?? "none";
+/** What a test may ask of it. */
+type Steps = {
+  print?: string[];
+  /** Go on when it is asked to stop. */
+  stubborn?: boolean;
+  /** Start a program of its own that never ends. */
+  child?: boolean;
+  exit?: number;
+};
+let stubborn = false;
+process.on("SIGTERM", () => {
+  if (!stubborn) process.exit(143);
+});
+function follow({ print = [], stubborn: goesOn, child, exit }: Steps) {
+  for (const line of print) process.stdout.write(`${line}\n`);
+  if (goesOn !== undefined) stubborn = goesOn;
+  if (child) {
+    const wait = "process.on('SIGTERM', () => {}); setTimeout(() => {}, 60000)";
+    const { pid } = spawn(process.execPath, ["-e", wait], { stdio: "ignore" });
+    writeFileSync(join(plans, `${run}.child`), String(pid));
+  }
+  if (exit !== undefined) process.exit(exit);
+}
+const started = {
+  run,
+  pid: process.pid,
+  args: process.argv.slice(3),
+  cwd: process.cwd(),
+  env: process.env,
+};
+writeFileSync(join(plans, `${run}.tmp`), JSON.stringify(started));
+renameSync(join(plans, `${run}.tmp`), join(plans, `${run}.json`));
+
+const all = join(plans, "all.do");
+if (existsSync(all)) follow(JSON.parse(readFileSync(all, "utf8")) as Steps);
+const mine = join(plans, `${run}.do`);
+setInterval(() => {
+  if (!existsSync(mine)) return;
+  const steps = JSON.parse(readFileSync(mine, "utf8")) as Steps;
+  rmSync(mine);
+  follow(steps);
+}, 20);
+// Whatever happens to a test, nothing of it stays.
+setTimeout(() => process.exit(9), 60_000);

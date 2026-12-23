@@ -43,6 +43,11 @@ test("the settings file it fills in is one the runner takes, and holds no grant 
     claude: { grantFile: grant("worker") },
     codex: { grantFile: grant("reviewer") },
   });
+  // Unattended, a session gets nothing it isn't allowed. It can use Hub and commit, and not push.
+  expect(settings.services.claude?.args).toEqual(
+    expect.arrayContaining(["mcp__project-hub", "Bash(git commit *)"]),
+  );
+  expect(text).not.toMatch(/push|Bash\(git \*\)|dangerously/);
   expect(settings.roles).toMatchObject({
     worker: "claude",
     reviewer: { service: "codex", grantFile: grant("reviewer") },
