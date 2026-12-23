@@ -57,6 +57,7 @@ import {
   useAct,
   useFocus,
 } from "./Focus";
+import { Groomed } from "./Groomed";
 import { SessionsPanel } from "./Harness";
 import { entryLine } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -491,7 +492,11 @@ function Overview({
     openNeed(row);
   }
 
-  const next = <NextUp key="next" data={data} keys={keys} work={work} />;
+  const next = (
+    <NextUp key="next" data={data} keys={keys} work={work}>
+      <Groomed project={project} work={work} />
+    </NextUp>
+  );
   return (
     <div className="project-overview">
       <div className="project-summary">

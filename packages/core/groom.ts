@@ -1,0 +1,245 @@
+import type { Project } from "../contracts";
+import type { GroomAction, GroomChange, GroomField } from "../contracts/groom";
+import { type Item, orderMost, type WorkInput, workFields } from "../contracts/work";
+import { itemKeys } from "./keys";
+import { plannedWork } from "./next";
+import { agentTasks } from "./tiers";
+import { nextUpOrder, workspace } from "./work";
+
+/**
+ * Grooming (B115, ADR 0065): one small change to the backlog, turned into the `order` or `edit`
+ * that says the same in full. So every rule of those holds, and history has nothing new in it.
+ */
+export const groomWords = {
+  shape:
+    "Give groom an item and a note of up to 2,000 characters that says why, and either place, which is top, or before or after with another item, or change, with field, from and to. A lane is Now, Next or Later, or its ID, a priority High, Normal, Low, its ID or null, a due date like 2027-01-31 or null, and dependencies a list.",
+  elsewhere: "One of the items you named isn't in this project.",
+  one: "Pass either place, to move the item in Up next, or change, to set one field.",
+  unplanned:
+    "Only planned work in Now or Next that nobody has started is in Up next. Set its lane first.",
+  beside:
+    "The item you named to place it by isn't in Up next any more. Read next again and name another.",
+  itself: "An item can't be placed before or after itself.",
+  far: `Only the first ${orderMost} places of Up next are kept in order. Move it further up, or set its priority.`,
+  back: (agent: string) => `Put back what ${agent} changed.`,
+  same: "That is what it already is, so nothing changes.",
+  stale: (field: GroomField, now: string) =>
+    `Its ${field} isn't what you read: it is ${now} now. Read it again before you change it.`,
+};
+/** A groomed change that can't be made, in words an agent can act on. */
+export class GroomRefused extends Error {
+  constructor(readonly why: string) {
+    super(why);
+  }
+}
+
+export type GroomValue = GroomChange["to"];
+/** What an item has in a field now, as a coordinator reads and sends it. */
+export function groomValue(item: Item, field: GroomField): GroomValue {
+  if (field === "dependencies") return item.dependencies;
+  return item[field] ?? null;
+}
+/** The same value, whatever the order of a list. */
+export const sameValue = (a: GroomValue, b: GroomValue) =>
+  Array.isArray(a) && Array.isArray(b)
+    ? a.length === b.length && a.every((id) => b.includes(id))
+    : a === b;
+/** An edit that changes one field and keeps every other as it is. */
+export function setField(item: Item, field: GroomField, to: GroomValue): WorkInput {
+  const fields: Record<string, unknown> = {};
+  for (const key of workFields.keyof().options)
+    if (item[key] !== undefined) fields[key] = item[key];
+  if (to === null && field === "priority") delete fields.priority;
+  else fields[field] = to;
+  // A retest names one of the prerequisites, so it goes with that one.
+  if (Array.isArray(to)) fields.retests = item.retests.filter((r) => to.includes(r.dependency));
+  return {
+    type: "edit",
+    id: item.id,
+    fields: fields as Extract<WorkInput, { type: "edit" }>["fields"],
+  };
+}
+function saidOf(p: Project, value: GroomValue) {
+  if (value === null || (Array.isArray(value) && !value.length)) return "none";
+  const keys = itemKeys(p);
+  return [value]
+    .flat()
+    .map((one) => keys.get(one) ?? one)
+    .join(", ");
+}
+
+export type Groomed = {
+  action: WorkInput;
+  /** For a move in Up next: what it did, in Hub's words, since `order` has no room for any. */
+  moved?: string;
+};
+/** What one groomed change comes to. `priorities` is their order in Settings, highest first. */
+export function groomed(
+  p: Project,
+  a: GroomAction,
+  priorities: readonly string[] = ["High", "Normal", "Low"],
+): Groomed {
+  if (!a.place === !a.change) throw new GroomRefused(groomWords.one);
+  const { items } = workspace(p);
+  const item = items.get(a.id);
+  if (!item) throw new GroomRefused(groomWords.unplanned);
+  if (a.change) {
+    const { field, from, to } = a.change;
+    const now = groomValue(item, field);
+    if (!sameValue(now, from)) throw new GroomRefused(groomWords.stale(field, saidOf(p, now)));
+    if (sameValue(now, to)) throw new GroomRefused(groomWords.same);
+    return { action: setField(item, field, to) };
+  }
+  const place = a.place ?? "top";
+  const rank = (priority: string) => {
+    const at = priorities.indexOf(priority);
+    return at < 0 ? priorities.length : at;
+  };
+  // Everything shown ahead of its new place is written down as well, so that nothing else moves.
+  const shown = plannedWork(p, rank).map((i) => i.id);
+  if (!shown.includes(item.id)) throw new GroomRefused(groomWords.unplanned);
+  const others = shown.filter((id) => id !== item.id);
+  const beside = place === "top" ? undefined : "before" in place ? place.before : place.after;
+  if (beside === item.id) throw new GroomRefused(groomWords.itself);
+  const found = beside === undefined ? 0 : others.indexOf(beside);
+  if (found < 0) throw new GroomRefused(groomWords.beside);
+  const at = place !== "top" && "after" in place ? found + 1 : found;
+  if (at >= orderMost) throw new GroomRefused(groomWords.far);
+  if (shown.indexOf(item.id) === at) throw new GroomRefused(groomWords.same);
+  const placed = new Set(nextUpOrder(p));
+  const next = [...others.slice(0, at), item.id, ...others.slice(at)];
+  // Behind the last one somebody has placed, the ordinary rule goes on deciding.
+  const last = next.reduce((far, id, i) => (i <= at || placed.has(id) ? i : far), 0);
+  const name = beside === undefined ? "" : (itemKeys(p).get(beside) ?? "another item");
+  return {
+    action: { type: "order", ids: next.slice(0, Math.min(last + 1, orderMost)) },
+    moved:
+      place === "top"
+        ? "Moved to the top of Up next."
+        : `Moved ${"before" in place ? "before" : "after"} ${name} in Up next.`,
+  };
+}
+
+/** How the comment of a groomed move begins. */
+const movedSays = /^Moved .+ Up next\.$/;
+/** How far back the owner sees what agents changed. */
+export const groomedDays = 7;
+export type GroomedRow = {
+  /** The revision of the entry, which names the row. */
+  revision: number;
+  at: string;
+  agent: string;
+  session?: string;
+  id: string;
+  key: string;
+  title: string;
+  /** What changed, in one line. */
+  says: string;
+  /** Why, in the agent's words. */
+  note?: string;
+  /**
+   * The owner's write that puts it back, while it is still as the agent left it. For a field it
+   * is a groomed change too, so it touches nothing else and is refused if that has moved since.
+   */
+  back?: WorkInput;
+};
+const fieldWords: Record<GroomField, string> = {
+  lane: "Lane",
+  priority: "Priority",
+  due: "Due date",
+  parent: "Part of",
+  dependencies: "Waits for",
+};
+/**
+ * What agents groomed in the owner's work, the newest first (B115): those entries of history that
+ * carry a reason, as `groom` writes them. A change that is no longer there, because it was put
+ * back or changed again, has no `back`.
+ */
+export function groomedRows(p: Project, now = Date.now(), label = (id: string) => id) {
+  const { items } = workspace(p);
+  const own = agentTasks(p);
+  const keys = itemKeys(p);
+  const since = now - groomedDays * 86_400_000;
+  const before = new Map<string, Item>();
+  const rows: GroomedRow[] = [];
+  let order: string[] = [];
+  let orderAt = 0;
+  for (const h of p.history) if (h.work?.type === "order") orderAt = h.revision;
+  const say = (value: GroomValue) => {
+    if (value === null || (Array.isArray(value) && !value.length)) return "none";
+    return [value]
+      .flat()
+      .map((one) => keys.get(one) ?? label(one))
+      .join(", ");
+  };
+  for (const [i, h] of p.history.entries()) {
+    const w = h.work;
+    if (!w) continue;
+    const agent = h.agent;
+    const recent = agent !== undefined && Date.parse(h.at) >= since;
+    if (w.type === "order") {
+      const was = order;
+      order = w.ids;
+      if (!recent) continue;
+      // The comment that `groom` writes with a move says which item it was about, and why.
+      const beside = p.history[i + 1]?.work;
+      if (beside?.type !== "comment" || p.history[i + 1]?.agent !== agent) continue;
+      const { id } = beside.item;
+      const item = items.get(id);
+      const [said = "", ...why] = (beside.note ?? "").split("\n\n");
+      if (!item || !movedSays.test(said)) continue;
+      const kept = was.filter((one) => items.has(one));
+      rows.push({
+        revision: h.revision,
+        at: h.at,
+        agent,
+        ...(h.session ? { session: h.session } : {}),
+        id,
+        key: keys.get(id) ?? id,
+        title: item.title,
+        says: said,
+        ...(why.length ? { note: why.join("\n\n") } : {}),
+        ...(h.revision === orderAt ? { back: { type: "order", ids: kept } } : {}),
+      });
+      continue;
+    }
+    if (!("item" in w)) continue;
+    const was = before.get(w.item.id);
+    before.set(w.item.id, w.item);
+    const item = items.get(w.item.id);
+    if (!recent || w.type !== "edit" || !w.note || !was || !item || own.has(item.id)) continue;
+    for (const field of ["lane", "priority", "due", "parent", "dependencies"] as const) {
+      const [from, to] = [groomValue(was, field), groomValue(w.item, field)];
+      if (sameValue(from, to)) continue;
+      // Only while it is as the agent left it, and nothing it would name again is gone.
+      const stands =
+        sameValue(groomValue(item, field), to) &&
+        item.stage !== "Done" &&
+        (field === "parent" || field === "dependencies"
+          ? [from ?? []].flat().every((id) => items.has(id))
+          : true);
+      rows.push({
+        revision: h.revision,
+        at: h.at,
+        agent,
+        ...(h.session ? { session: h.session } : {}),
+        id: item.id,
+        key: keys.get(item.id) ?? item.id,
+        title: item.title,
+        says: `${fieldWords[field]}: ${say(from)} → ${say(to)}`,
+        note: w.note,
+        ...(stands
+          ? {
+              back: {
+                type: "groom",
+                id: item.id,
+                change: { field, from: to, to: from } as GroomChange,
+                note: groomWords.back(agent),
+              },
+            }
+          : {}),
+      });
+    }
+  }
+  return rows.reverse();
+}

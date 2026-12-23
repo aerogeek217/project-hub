@@ -23,6 +23,7 @@ import { quoted } from "../../packages/core/requests";
 import { rollupOf, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { submitWork } from "./catalog";
 import { Help } from "./Help";
+import { Runs } from "./Runs";
 import { Config } from "./Settings";
 import { AgentWorkSwitch } from "./Shell";
 import { useRank } from "./Table";
@@ -263,6 +264,7 @@ export function ControlRoom({
           )}
         </section>
         <section aria-label="Agent lanes" className="control-lanes">
+          <Runs runs={access.runs ?? []} index={index} since={now - ms} now={now} open={open} />
           <div className="lanes-head">
             <h3>Agents</h3>
             <AgentWorkSwitch shown={agentWork} show={showAgentWork} />

@@ -17,9 +17,12 @@ import {
   dialog,
   type IpcMainInvokeEvent,
   ipcMain,
+  Menu,
   Notification,
+  nativeImage,
   safeStorage,
   session,
+  Tray,
 } from "electron";
 import {
   change,
@@ -67,6 +70,7 @@ import {
   workReply,
 } from "./agents";
 import { approvalDesk } from "./approvals";
+import { background, trayPixels } from "./background";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
@@ -79,6 +83,7 @@ import { moveSession } from "./moves";
 import { chooseProfile, profileTitle } from "./profile";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
+import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
 // A named profile keeps its data in its own folder (ADR 0045). This must run
@@ -111,8 +116,13 @@ app
     const path = join(app.getPath("userData"), "catalog.sqlite");
     // Known once the agents' channels are open, further down (B63).
     let coordinator = () => false;
-    const store = await openCatalog(smoke ? ":memory:" : path, process.platform, () =>
-      coordinator(),
+    // Runs that are reported, and what the owner switched on for agents: never in the catalog (ADR 0065).
+    const workflow = workflowStore({ profile: app.getPath("userData"), readOnly: smoke });
+    const store = await openCatalog(
+      smoke ? ":memory:" : path,
+      process.platform,
+      () => coordinator(),
+      (projectId) => workflow.returnLimit(projectId),
     );
     if (!smoke) {
       store.ledger.recover();
@@ -204,6 +214,23 @@ app
       holding = args[0];
       if (!holding) asked = 0;
     });
+    // Closing the window may leave Hub open, if the owner chose that (B118). It hears of a close
+    // after the two above, and nothing changes while the setting is off.
+    let windowSeen = (_seen: boolean) => {};
+    const stay = background({
+      win,
+      app,
+      stayOpen: () => workflow.settings().stayOpen,
+      // The smoke test on Linux may have no desktop to put an icon on.
+      tray: (menu) => (smoke && process.platform === "linux" ? () => {} : hubTray(title, menu)),
+      seen: (visible) => windowSeen(visible),
+      told: () => {
+        if (smoke || !Notification.isSupported()) return;
+        const where = process.platform === "darwin" ? "menu bar" : "notification area";
+        const body = `It's still open, so agents stay connected. Quit it from the ${where}.`;
+        new Notification({ title, body }).show();
+      },
+    });
     const commands = new Map<Method, Handler>();
     function register(method: Method, run: Handler) {
       commands.set(method, run);
@@ -224,10 +251,12 @@ app
     // Agent requests for gated actions wait here, in memory only (ADR 0032).
     const gate = new Gate(Date.now, (request) => {
       if (smoke || !Notification.isSupported()) return;
-      new Notification({
+      const note = new Notification({
         title,
         body: `${request.agent} is waiting for you: ${request.message}`.slice(0, 200),
-      }).show();
+      });
+      note.on("click", stay.show);
+      note.show();
     });
     // Claude Code permission requests join the same inbox (ADR 0036). Off until turned on.
     const claudeHome = localFolders().claude;
@@ -274,6 +303,7 @@ app
       },
     });
     harness.windowOpen(true);
+    windowSeen = (visible) => harness.windowOpen(visible);
     win.on("closed", () => harness.stop());
     // The shared context folder (ADR 0037): generated pages only, off by default.
     const context = contextFolder({
@@ -762,6 +792,7 @@ app
       (id) => scans.delete(id),
       gate,
       pictures,
+      workflow,
     );
     coordinator = () => agents.coordinator();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
@@ -804,6 +835,14 @@ app
         agents.pause(action.paused);
         return status();
       }
+      // The owner's own switches: this is their window's channel, and agents have none (B117, B118).
+      if (action.type === "workflow") {
+        const { change } = action;
+        if ("projectId" in change && !store.get(change.projectId)) throw Error("Unknown project");
+        workflow.change(change);
+        stay.update();
+        return status();
+      }
       if (smoke || granting) throw Error("Unavailable");
       if (action.type === "revoke") {
         agents.close(action.id);
@@ -815,7 +854,11 @@ app
         const g = agents.status().grants.find((x) => x.id === action.id);
         if (!g?.grantFile) throw Error("Unknown app");
         clipboard.writeText(
-          connectSetup(action.host, { runtime: process.execPath, script, grantFile: g.grantFile }),
+          connectSetup(
+            action.host,
+            { runtime: process.execPath, script, grantFile: g.grantFile },
+            action.reach,
+          ),
         );
         return status();
       }
@@ -1785,6 +1828,16 @@ app
         ) as Promise<string>;
       };
       const broke = (why: string) => Error(`Answers smoke failed: ${why}`);
+      // Hub stays open without its window while the owner wants that, and grants with it (B118).
+      const grantsOpen = agents.status().grants.length;
+      workflow.change({ stayOpen: true });
+      stay.update();
+      win.close();
+      await wait(200);
+      if (win.isDestroyed()) throw Error("Staying open smoke failed: the window closed");
+      if (agents.status().grants.length !== grantsOpen)
+        throw Error("Staying open smoke failed: an agent lost its access");
+      workflow.change({ stayOpen: false });
       const [reloaded, closing] = [put("Reload which?"), put("Close which?")];
       let step = await give("Reload which?");
       if (step !== "waiting") throw broke(step);
@@ -1832,3 +1885,27 @@ app
     app.exit(1);
   });
 app.on("window-all-closed", () => app.quit());
+/** Hub in the menu bar, or the notification area, while the owner wants it to stay open (B118). */
+function hubTray(title: string, menu: { open: () => void; quit: () => void }) {
+  const mac = process.platform === "darwin";
+  const size = 36;
+  const icon = nativeImage.createFromBitmap(trayPixels(size, mac ? [0, 0, 0] : [47, 160, 134]), {
+    width: size,
+    height: size,
+    scaleFactor: 2,
+  });
+  // The menu bar colours it to suit.
+  if (mac) icon.setTemplateImage(true);
+  const tray = new Tray(icon);
+  tray.setToolTip(title);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: `Open ${title}`, click: menu.open },
+      { type: "separator" },
+      { label: `Quit ${title}`, click: menu.quit },
+    ]),
+  );
+  // A click opens the menu on a Mac. Elsewhere it opens the window, as other programs do.
+  if (!mac) tray.on("click", menu.open);
+  return () => tray.destroy();
+}

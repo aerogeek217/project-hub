@@ -483,7 +483,13 @@ function App() {
   const more: MoreItem[] = [
     { label: "Portfolio", run: () => nav.go({ kind: "portfolio" }) },
     ...(bridge
-      ? [{ label: "Control room", run: () => nav.go({ kind: "agents", view: "control" }) }]
+      ? [
+          { label: "Control room", run: () => nav.go({ kind: "agents", view: "control" }) },
+          {
+            label: "Running work with agents",
+            run: () => nav.go({ kind: "agents", view: "running" }),
+          },
+        ]
       : []),
     ...(entries
       ? [
@@ -517,6 +523,10 @@ function App() {
               {
                 label: "Control room",
                 run: () => nav.go({ kind: "agents", view: "control" }),
+              },
+              {
+                label: "Running work with agents",
+                run: () => nav.go({ kind: "agents", view: "running" }),
               },
               {
                 label: activity.state.paused ? "Resume agents" : "Pause all agents",

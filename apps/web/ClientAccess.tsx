@@ -2,10 +2,19 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Access, AccessState } from "../../packages/contracts/clients";
 import type { HarnessSession } from "../../packages/contracts/harness";
-import { type ConnectHost, connectHosts, connectSetup } from "../../packages/core/connect";
+import {
+  type ConnectHost,
+  type ConnectReach,
+  connectHosts,
+  connectReaches,
+  connectSetup,
+  connectWhere,
+  hostsFor,
+} from "../../packages/core/connect";
 import type { SessionLink } from "../../packages/core/harness";
 import { SessionsView, SourcesView } from "./Harness";
 import { Help } from "./Help";
+import { RunningWork } from "./RunningWork";
 
 export function useActivity(open: boolean) {
   const [state, set] = useState<AccessState>({ grants: [], events: [], changes: 0 });
@@ -61,6 +70,7 @@ export const agentViews = [
   { id: "access", label: "Access" },
   { id: "sessions", label: "Sessions" },
   { id: "sources", label: "Sources" },
+  { id: "running", label: "Running work" },
 ] as const;
 export type AgentView = (typeof agentViews)[number]["id"];
 export function ClientAccess({
@@ -100,7 +110,11 @@ export function ClientAccess({
       activity.update(next);
       if (input.type === "revoke") tell("Access revoked.");
       else if (input.type === "setup")
-        tell("Setup copied. It holds no secret. Restart the app after adding it.");
+        tell(
+          input.reach && input.reach !== "app"
+            ? "Setup copied. It holds no secret."
+            : "Setup copied. It holds no secret. Restart the app after adding it.",
+        );
       else if (input.type === "session" || input.type === "grant" || input.type === "remember") {
         const created = next.grants.find((g) => g.name === input.name);
         if (created) {
@@ -148,6 +162,13 @@ export function ClientAccess({
             createProject={createProject}
           />
         </section>
+      ) : view === "running" ? (
+        <RunningWork
+          projects={projects}
+          state={activity.state}
+          update={activity.update}
+          go={chooseView}
+        />
       ) : view === "sources" ? (
         <section>
           <SourcesView projects={projects} />
@@ -188,10 +209,17 @@ export function ClientAccess({
                 {g.grantFile && runtime && script && (
                   <AppSetup
                     name={g.name}
-                    setup={(host) =>
-                      connectSetup(host, { runtime, script, grantFile: g.grantFile ?? "" })
+                    setup={(host, reach) =>
+                      connectSetup(host, { runtime, script, grantFile: g.grantFile ?? "" }, reach)
                     }
-                    copy={(host) => void send({ type: "setup", id: g.id, host })}
+                    copy={(host, reach) =>
+                      void send({
+                        type: "setup",
+                        id: g.id,
+                        host,
+                        ...(reach === "app" ? {} : { reach }),
+                      })
+                    }
                     busy={busy}
                   />
                 )}
@@ -327,18 +355,36 @@ function AppSetup({
   busy,
 }: {
   name: string;
-  setup: (host: ConnectHost) => string;
-  copy: (host: ConnectHost) => void;
+  setup: (host: ConnectHost, reach: ConnectReach) => string;
+  copy: (host: ConnectHost, reach: ConnectReach) => void;
   busy: boolean;
 }) {
-  const [host, choose] = useState<ConnectHost>("claude");
-  const current = connectHosts.find((h) => h.id === host) ?? connectHosts[0];
+  const [picked, choose] = useState<ConnectHost>("claude");
+  const [reach, reachFor] = useState<ConnectReach>("app");
+  const hosts = hostsFor(reach);
+  const current = hosts.find((h) => h.id === picked) ?? hosts[0] ?? connectHosts[0];
+  const host = current?.id ?? "claude";
   return (
     <details className="app-setup">
       <summary>Set up {name}</summary>
       <fieldset>
+        <legend>Use this name for</legend>
+        {connectReaches.map((r) => (
+          <label key={r.id} className="check">
+            <input
+              type="radio"
+              name={`reach-${name}`}
+              checked={reach === r.id}
+              onChange={() => reachFor(r.id)}
+            />
+            {r.label}
+          </label>
+        ))}
+      </fieldset>
+      <p className="note">{connectReaches.find((r) => r.id === reach)?.what}</p>
+      <fieldset>
         <legend>App</legend>
-        {connectHosts.map((h) => (
+        {hosts.map((h) => (
           <label key={h.id} className="check">
             <input
               type="radio"
@@ -350,11 +396,11 @@ function AppSetup({
           </label>
         ))}
       </fieldset>
-      <p className="note">Add this to {current?.where}, then restart the app.</p>
+      <p className="note">{connectWhere(host, reach)}</p>
       <figure aria-label={`Setup for ${current?.label}`}>
-        <pre>{setup(host)}</pre>
+        <pre>{setup(host, reach)}</pre>
       </figure>
-      <button type="button" className="soft" disabled={busy} onClick={() => copy(host)}>
+      <button type="button" className="soft" disabled={busy} onClick={() => copy(host, reach)}>
         Copy setup
       </button>
     </details>

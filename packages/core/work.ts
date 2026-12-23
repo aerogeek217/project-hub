@@ -20,6 +20,7 @@ import {
   type WorkCommand,
   type WorkEvent,
   type WorkInput,
+  workCommand,
   workFields,
 } from "../contracts/work";
 import {
@@ -35,6 +36,7 @@ import {
 } from "./assignments";
 import { blockedBy, landed } from "./blockers";
 import { goesToCoordinator, helperWords, helperWrong, lateWords } from "./coordinators";
+import { type Groomed, GroomRefused, groomed } from "./groom";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
@@ -102,6 +104,7 @@ import {
   spaced,
   withChange,
 } from "./requirements";
+import { agentReturns, backTooOften, returnsWords } from "./returns";
 import { agentTasks, ownerOf, setAside, takenIn, tierMove, waitsInTriage } from "./tiers";
 import { mergedInto, outOfPlan, ownersAway, ownersIn, untaken } from "./trail";
 import {
@@ -1187,6 +1190,38 @@ function ahead(a: WorkCommand["action"], items: Map<string, Item>) {
   return 0;
 }
 /**
+ * One small change by a coordinator (B115), as the `edit` or `order` it comes to. Every rule of
+ * those is asked here again, so grooming gives no agent more than it had. The reason goes with
+ * the edit, or in a comment on the item that moved, in the same write.
+ */
+function groom(
+  p: Project,
+  a: Extract<WorkCommand["action"], { type: "groom" }>,
+  requestId: string,
+  client: string,
+  now: Date,
+  agent?: string,
+  judged?: Judged,
+): WorkEvent[] {
+  let step: Groomed;
+  try {
+    step = groomed(p, a, judged?.priorities);
+  } catch (e) {
+    if (e instanceof GroomRefused) throw refused("invalid", e.why);
+    throw e;
+  }
+  const { action, moved } = step;
+  const send = { projectId: p.id, requestId, expectedRevision: p.revision, action };
+  const works = update(p, workCommand.parse(send), client, now, agent, judged);
+  if (!moved)
+    return works.map((w) => (w.type === "edit" && w.item.id === a.id ? { ...w, note: a.note } : w));
+  const item = workspace(p).items.get(a.id);
+  if (!item) throw new Conflict("unknown");
+  const note = `${moved}\n\n${a.note}`;
+  const revision = p.revision + works.length + 1;
+  return [...works, { type: "comment", item: { ...item, revision }, note }];
+}
+/**
  * The entries one write adds, usually one. A write that composes several, such
  * as a Fail that files a bug and sends the work back, gives them in order, each
  * with the next revision; its own entry comes last (B60). Without `agent` the
@@ -1250,6 +1285,7 @@ function update(
     if (a.ids.some((id) => !items.has(id))) throw new WorkError("invalid");
     return [a];
   }
+  if (a.type === "groom") return groom(p, a, requestId, client, now, agent, judged);
   if (a.type === "level") {
     // Refused for an agent before anything else about it is looked at (B63).
     if (!owner) throw refused("forbidden", levelWords.set);
@@ -2043,6 +2079,7 @@ function update(
             !a.concerns?.length &&
             !reportedOn(p, current.id).tasks.length &&
             !checks.length &&
+            !backTooOften(p, current.id, judged?.returns) &&
             !mergedInto(current.id, items).length &&
             !lastPieceOf(p, current.id).length &&
             !(handsOn(current) && !fixCloses(p, current, items, judged?.standard)) &&
@@ -2136,7 +2173,11 @@ function update(
           known === agent ||
           known === current.worker?.name ||
           (known !== undefined && reviewsItself(p, current, known, { shared }));
-        const reviewer = did ? undefined : known;
+        // Sent back and forth as often as the owner allows, it is theirs from now on, whoever it
+        // names and whatever the level: the mark is the one thing no agent can take away (B117).
+        const tooOften = backTooOften(p, current.id, judged?.returns);
+        if (tooOften) item.ownerCheck = true;
+        const reviewer = did || tooOften ? undefined : known;
         const nobody = !current.reviewer || (known !== undefined && !reviewer);
         const connected = judged?.coordinator;
         const { concerns } = a;
@@ -2204,6 +2245,9 @@ function update(
   // approving its own, as its verdict (B60).
   let unchecked = false;
   if (agent !== undefined && item.stage === "Done" && current.stage !== "Done" && !own) {
+    // Also when it came to Review by hand, without the check that would have marked it (B117).
+    if (backTooOften(p, current.id, judged?.returns))
+      throw refused("forbidden", returnsWords.owners(agentReturns(p, current.id).length));
     if (!closesItself) {
       const waiting = checks.filter(
         (r) =>

@@ -164,6 +164,7 @@ The rules of the shipped shell still hold: amber only for something waiting on a
 | Sessions and Sources (ADR 0030) | See every harness session, what it waits on and how it links. | Off, absent or invalid sources say why. Hub never answers a session. |
 | Inbox (ADR 0032) | Decide approvals, reviews, handoffs and revisits from one list. | Approve opens a cancel-first native confirmation. Expired and revoked requests say so. |
 | Control room (ADR 0033) | Dispatch ready items to agents and see who is working, waiting or failed. | Pause stops agent writes until resumed. Take over claims for the owner. |
+| Running work (ADR 0065) | Read how to let agents go through the list, by hand or with the runner, and copy what is needed. Turn on two settings. | Hub runs none of the commands. Both settings are off at first. |
 
 Network and provider failures stay local to the requesting feature. Never block navigation behind account setup, show fabricated progress or offer an inert control as a working action.
 

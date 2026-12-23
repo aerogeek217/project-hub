@@ -1,0 +1,44 @@
+/* Working with agents (ADR 0065): what a coordinator changed, runs, and the page that says how. */
+.groomed,.sent-back{margin:8px 0 0;font-size:13px;color:#40534e}
+.groomed summary,.sent-back summary{cursor:pointer;color:#5b6965}
+.groomed ul{list-style:none;margin:6px 0 0;padding:0}
+.groomed li{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:6px 0;border-top:1px solid #eef1ef}
+.groomed li>span{min-width:0;overflow-wrap:anywhere}
+.groomed small{display:block;color:#5b6965}
+.groomed .groomed-why{color:#40534e}
+.groomed .text-link{flex:none;width:auto;font-size:13px}
+.sent-back ol{margin:6px 0 0;padding-left:20px}
+.sent-back p{margin:2px 0 6px;white-space:pre-wrap;overflow-wrap:anywhere}
+.runs ul{list-style:none;margin:0;padding:0;border:1px solid #e4e9e5;border-radius:10px;background:white}
+.runs li{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:7px 12px;font-size:13px}
+.runs li+li{border-top:1px solid #eef1ee}
+.runs li>.text-link{flex:1 1 180px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.runs li>.muted{flex:1 1 180px}
+.runs li>small{margin-left:auto;color:#63716d}
+.runs li[data-state=silent]>small,.runs li[data-state=failed]>small{color:#9a3d12}
+.runs li[data-state=limited]>small,.runs-limit{color:#7a4600}
+.runs-who{font-weight:600}
+.runs-limit{margin:0 0 6px;font-size:13px}
+/* The page (B121). */
+.agent-panel .running-work{padding-top:16px}
+.agent-panel .running-work section{padding:0}
+.running-work h3{margin:26px 0 6px;font-size:15.5px}
+.running-work p,.running-work li{line-height:1.55;overflow-wrap:anywhere}
+.running-work ul{padding-left:20px}
+.running-work li+li{margin-top:6px}
+.running-work .text-link{display:inline;width:auto;padding:0}
+.running-now{font-size:13px;color:#5b6965;padding-left:16px;position:relative}
+.running-now::before{content:"";position:absolute;left:0;top:.55em;width:8px;height:8px;border-radius:50%;border:1.5px solid #8a9a94;box-sizing:border-box}
+.running-now[data-ok=true]{color:#155747}
+.running-now[data-ok=true]::before{background:#2f8f74;border-color:#2f8f74}
+.running-copy{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:8px 0 12px}
+.running-copy pre{flex:1 1 100%;margin:0;padding:10px 12px;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8f6;border:1px solid #e4e9e5;border-radius:8px;font-size:12.5px;line-height:1.5}
+.running-copy [role=status]{font-size:13px}
+.running-setting{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin:10px 0;padding:12px;border:1px solid #e4e9e5;border-radius:10px}
+.agent-panel .running-setting label:not(.check){display:flex;flex-direction:column;align-items:stretch;gap:4px;font-size:13px}
+.running-setting label:not(.check) select{width:100%;min-width:0}
+.running-setting p{flex:1 1 100%;margin:0;font-size:13px;color:#5b6965}
+.agent-panel .running-setting label.check{flex:1 1 100%;display:flex;gap:8px;align-items:center;width:auto}
+.running-setting label.check input{width:auto;flex:none}
+.running-role{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:10px 14px}
+.running-runner summary{cursor:pointer;font-weight:600}
