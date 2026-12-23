@@ -1,0 +1,33 @@
+# 0066 · Five pages, one frame
+
+Accepted for B125 to B136 (W21 to W24), with H23, H27, H33, H36, H40 and I01. Replaces the header and the first screen of ADR 0044 (B58) and what was left of the sidebar and breadcrumb of ADR 0031. Amends ADR 0064 on what agents' ideas do.
+
+**Problem.** The owner called the interface a hot mess: too much text on one screen, links that jump around the page, hard to navigate while keeping an overview, no way to filter what is shown, and too hard to find an issue. Every wish got a page or a section of its own, and each opened in place of the one before.
+
+**What the owner decided on 23 December 2026,** from boards they could click through.
+
+- Five pages: Inbox, Agents, Issues, Projects, Messages. Hub opens on the Inbox. Everything else folds into these five or moves out of sight. Nothing stored is deleted.
+- A list stays beside what is open. After an answer the next one opens. What stops an agent comes first.
+- One choice of projects, one or several, filters every page.
+- Issues work as in Jira: a list with filters, a board, a backlog in order, and epics. Agents' own issues are hidden behind a switch.
+- An idea is an issue that isn't planned. An agent's idea goes to a coordinator first, and only what the coordinator passes on reaches the owner.
+- Each agent shows its model and who coordinates it.
+- An issue named in a chat links to Hub. Desktop chat apps first.
+
+**Decision.**
+
+- **The frame comes first, and pages move into it one by one.** Old pages keep working inside the frame until their replacement is there. There is no switch between an old and a new interface: it would mean two navigations and every browser test twice.
+- **The owner tries each of the three parts before it is merged.** Hub is in daily use.
+- **No schema change.** Stored data stays at schema 36, so the build before still opens it. A new field that would need one is left out or kept in the profile.
+- **Navigation stays in memory.** There are no URL routes, so the desktop's navigation lock is unchanged.
+- **The filter hides, and says so.** A page that leaves something out because of the choice of projects says how much. Nothing that needs the owner is ever left out without a word: every kind of need has a place in the Inbox, and the type check fails when one has none.
+- **A requirement can be drawn as an epic,** and is grouped under its area. The requirement and its criteria stay records of their own (ADR 0044). It is never met because its issues are done.
+- **Model and coordinator are for display.** The model is the agent's own word. Neither gives a right.
+- **A coordinator may merge, park or drop an agent's idea** in Checkpoints and Delegated, with a reason, and the owner can put it back. In Hands-on it only advises. Accepting stays with the owner. With no coordinator connected, one quiet line counts the ideas that nobody has sorted.
+- **A link only opens.** It carries an item key and nothing else, and never answers, changes or starts anything. Hub still opens no address that an agent gave.
+
+**Rejected.** A switch beside the old interface, for the reason above. One backlog across projects: order is kept for each project, so with several chosen the backlog is grouped. A button that opens a preview an agent built: the address stays text to copy. A column for the goal of a project: the first line of the brief does it.
+
+**Tests.** A browser test goes only when what it covers goes, and the pull request names what replaces it. None is skipped.
+
+**Roll back** with the build before.
