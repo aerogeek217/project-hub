@@ -1,6 +1,6 @@
 # 0048 · Common transitions take one write
 
-Accepted. Implemented in B73. Covers W03 and A04. Follows the [coordination requirements of 21 December 2026](../coordination-requirements-2026-12-21.md), agreed with the AircraftMX coordinator on AI-14.
+Accepted. Implemented in B73. Covers W03 and A04. Agreed with the coordinator of [AircraftMX](../aircraftmx-coordination.md) on 21 December 2026.
 
 **Problem.** Every write needs the project's current revision, and a project with several agents moves between any two writes. Three everyday steps took two writes or a whole item:
 

@@ -59,10 +59,10 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B50 · merged #36 | Details of a conflict, and replays | W03, A04. ADR 0043 |
 | B51 · merged #36 | Who holds what, in reads | W02, W03, A04. ADR 0043 |
 | B52 · merged #36 | Dependents start at Review | W01, H01. ADR 0043. Replaced by B70: Review counts only for a named retest |
-| B53 · release gate | Agent attribution in the installed app after B47 | C03, drill finding 2. The owner installs a build with B47 and bumps the version first. A write through a scoped tool records `actor: "Agent"` with the agent's name. The catalog moves to schema 17; going back means restoring the backup taken before the upgrade. |
-| B54 · later | Coordination extras after B51 | W01, W03, drill findings 6, 8 and 10, for the owner to prioritise. An optional list of resources on an issue (worktree, branch, paths) that `claim` checks against live claims. A lease length chosen at claim, within bounds. A source key on items, related and supersedes links, a blocked state with a reason, and more than one review verdict per issue. The blocked state and review verdicts were built in B60 under ADR 0044. The resource list moves to B72. |
+| B53 · release gate | Agent attribution in the installed app after B47 | C03. A write through a scoped tool records `actor: "Agent"` with the agent's name. The re-check of 20 December 2026 saw this in the installed app on a Mac, so the owner can close it. |
+| B54 · later | Coordination extras after B51 | W01, W03, for the owner to prioritise. A lease length chosen at claim, within bounds. A source key on items, and related and supersedes links. The rest was built in B60 and B72. |
 | B55 · merged #37 | Notes name their session | W03, A04, C03. ADR 0043 |
-| B56 · agreed | Screens for the owner's workflow | H43. UX_SPEC, "Owner workflow screens" |
+| B56 · agreed | Screens for the owner's workflow | H43. UX_SPEC |
 | B57 · merged #39 | Named profiles | F04, S03. ADR 0045 |
 | B58 · merged #39 | Simpler shell | H43, H23–H26, H17, H24. ADR 0044 |
 | B59 · merged #39 | Two tiers | H34, H01, H18, H27. ADR 0044 |
@@ -71,7 +71,7 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B62 · merged #44 | Requirements | H33, W04, C06. ADR 0044. No real screen reader tried |
 | B63 · merged #46 | Review settings | H36, H01, H16. ADR 0044 |
 | B64 · merged #49 | Triage | H37, H18, H31, H36. ADR 0063 |
-| B65 · proposed | One kind of idea after B64 | H38, I01, I02. Merge the Ideas conversations of ADR 0011 and Later-lane ideas, with a migration after a snapshot. |
+| B65 · built | One kind of idea | H38, H17, I01, I02, P01. ADR 0064 |
 | B66 · merged #39 | Docs from linked folders | H39, S02. ADRs 0040, 0044 |
 | B67 · merged #43 | Pull requests beside work | H41, D03. ADR 0044. The real GitHub with a real key wasn't tried |
 | B68 · merged #46 | Release notes | H42. ADR 0044 |
