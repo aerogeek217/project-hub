@@ -92,9 +92,12 @@ test(
       const second = go();
       expect(await second.over).toBe(3);
       expect(second.said.err).toContain("already uses this state folder");
+      expect(await system.startedAt(agent.pid)).toBeDefined();
       first.child.kill("SIGKILL");
       await first.over;
-      expect(await system.startedAt(agent.pid)).toBeDefined();
+      // Its agent goes on without it, except on Windows, which ends it together with the runner.
+      const goesOn = (await system.startedAt(agent.pid)) !== undefined;
+      expect(goesOn).toBe(process.platform !== "win32");
       const third = go();
       const again = await until(() => {
         const one = w.shown(agent.run);

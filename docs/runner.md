@@ -133,6 +133,8 @@ It stops a run that has met the limit, so that it doesn't go on with usage that 
 
 Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own.
 
+On Windows a session ends together with the runner, so usually none is left. A command that the session had started may go on, such as a long test run. The runner doesn't look for those, so end them yourself.
+
 Only one runner can use a `state` folder. A second one says so and ends.
 
 ## Logs, worktrees and cleaning up
