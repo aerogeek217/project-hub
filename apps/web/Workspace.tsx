@@ -323,6 +323,7 @@ export function Workspace({
                                 <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} />
                                 {item.parent && ` · ${items.get(item.parent)?.title}`}
                                 {tier(item) && ` · ${tier(item)}`}
+                                {awayWords(item) && ` · ${awayWords(item)}`}
                               </small>
                             </td>
                             <td>

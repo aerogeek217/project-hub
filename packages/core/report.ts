@@ -3,10 +3,12 @@ import type { PictureRequest, PictureResult, ReportProblem } from "../contracts/
 import { type Item, reportImages, type WorkInput, workFields } from "../contracts/work";
 import { landed } from "./blockers";
 import { ideaAction } from "./focus";
-import { mb, reportLimits, reportRefused } from "./images";
+import { givenLimits, mb, reportLimits, reportRefused } from "./images";
 import { clip } from "./index";
+import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
-import { decides } from "./triage";
+import { byAgent, mergedInto, trailOf } from "./trail";
+import { decides, stranded } from "./triage";
 import { nameOf, type Places } from "./triagePage";
 import { workspace } from "./work";
 
@@ -121,73 +123,183 @@ export function savedAs(p: Project, id: string, kind: ReportKind) {
   return planned ? `Added ${name} to Up next.` : `Reported as ${name}.`;
 }
 const there = (p: Project | undefined, id: string) => !!p && workspace(p).items.has(id);
-/** Takes back what the owner has just reported or added, which drops it, and says what came of that. */
-export async function undoReport(sends: Sends, id: string): Promise<string> {
-  const away = (p: Project) => workspace(p).items.get(id)?.suggestion === "dismissed";
-  let was = false;
-  const sent = await sends.send((p) => {
-    was = away(p);
-    return was ? undefined : { action: { type: "dismiss", id } };
-  });
-  const { project } = sent;
-  const { items } = workspace(project);
-  const name = nameOf(project, id);
+/** Whether anybody ever began work on it, also when they gave it back since. */
+const begun = (p: Project, id: string) =>
+  p.history.some(
+    ({ work }) =>
+      !!work &&
+      "item" in work &&
+      work.item.id === id &&
+      (work.type === "claim" || work.item.stage !== "To do"),
+  );
+/**
+ * Why what the owner reported or added stays, or undefined while it is as they left it. The line
+ * with Undo can stand for hours. Dropping it then would undo what somebody else decided, or leave
+ * other work that hangs on it with nothing to hang on.
+ */
+function stays(p: Project, id: string): string | undefined {
+  const { items } = workspace(p);
+  const item = items.get(id);
+  if (!item) return undefined;
+  const name = nameOf(p, id);
   const into = landed(id, items);
-  if (into !== id)
-    return `${name} went into ${nameOf(project, into)} meanwhile. Open it to undo that.`;
-  if (sent.ok)
-    return was ? `${name} is dropped already.` : `Dropped ${name}. You'll find it in All work.`;
-  const stage = items.get(id)?.stage;
-  if (!sent.unsure && stage && stage !== "To do")
-    return stage === "Done"
-      ? `${name} is done by now, so it stays.`
-      : `Work on ${name} has started, so it stays. Open it to see who has it.`;
-  return `${name} wasn't dropped. ${sent.text}`;
+  if (into !== id) return `${name} went into ${nameOf(p, into)} meanwhile. Open it to undo that.`;
+  const because = (why: string) => `${name} stays, because ${why}.`;
+  if (item.into) return because("it's a requirement now");
+  if (item.suggestion === "dismissed") return undefined;
+  if (item.stage === "Done") return because("it's done by now");
+  if (begun(p, id)) return because("work on it has started");
+  // Nobody but the owner parks or drops it, and then Undo is only the last word.
+  const answer = trailOf(p, id)?.answer;
+  if (answer?.outcome === "accept") {
+    const who = byAgent(answer.by) ? (answer.by.agent ?? "an agent") : "you";
+    return because(`${who} accepted it meanwhile`);
+  }
+  const below = [...items.values()].filter((i) => i.parent === id && i.suggestion !== "dismissed");
+  for (const [others, one, more] of [
+    [mergedInto(id, items), "was merged into it", "were merged into it"],
+    [below, "is under it", "are under it"],
+    [stranded(item, items), "waits for it", "wait for it"],
+  ] as const) {
+    if (!others.length) continue;
+    const names = others.slice(0, 3).map((other) => nameOf(p, other.id));
+    if (others.length > 3) names.push(`${others.length - 3} more`);
+    return because(`${listed(names)} ${others.length === 1 ? one : more}`);
+  }
+  return undefined;
 }
+/** What became of Undo. With `again` nobody can say, or nothing was written, so it can be pressed again. */
+export type Undone = { text: string; again?: true };
+/** Takes back what the owner has just reported or added, which drops it, unless it `stays`. */
+export async function undoReport(sends: Sends, id: string): Promise<Undone> {
+  const gone = (p: Project) => workspace(p).items.get(id)?.suggestion === "dismissed";
+  const sent = await sends.send((p) =>
+    stays(p, id) || gone(p) ? undefined : { action: { type: "dismiss", id } },
+  );
+  const { project } = sent;
+  const name = nameOf(project, id);
+  const text = stays(project, id);
+  if (text) return { text };
+  if (gone(project)) return { text: `Dropped ${name}. You'll find it in All work.` };
+  if (sent.ok || !sent.unsure)
+    return { text: `${name} wasn't dropped.${sent.ok ? "" : ` ${sent.text}`}`, again: true };
+  return { text: `Hub couldn't confirm that ${name} was dropped. Try again.`, again: true };
+}
+
+/** A line in the bar about something that was saved, by what it is about. */
+export type ToldLine = {
+  id: string;
+  /** Undo is on its way, so there is more to say about it. */
+  busy?: true;
+};
+/**
+ * The lines once this one is said. It takes the place of the one about the same thing, or of all
+ * that are finished. One whose Undo is still on its way stays, and says what came of it later.
+ */
+export const toldWith = <Line extends ToldLine>(lines: readonly Line[], line: Line) =>
+  lines.some(({ id }) => id === line.id)
+    ? lines.map((one) => (one.id === line.id ? line : one))
+    : [...lines.filter(({ busy }) => busy), line];
 
 /**
  * Whether what is pasted is taken as pictures. When there is text with them, as from a document
  * or a table, that is what the owner means. Only the names of the files themselves don't count:
- * some systems add those to a copied file.
+ * some systems add those to a copied file, by themselves or at the end of a path or an address.
  */
 export function takesFiles(text: string, names: readonly string[]) {
   if (!names.length) return false;
-  const lines = text.split(/[\r\n]+/).flatMap((line) => line.trim() || []);
-  return lines.every((line) => names.some((name) => line === name || line.endsWith(`/${name}`)));
+  const named = (line: string) => {
+    const end = line.split(/[\\/]/).pop() ?? "";
+    let plain = end;
+    try {
+      plain = decodeURIComponent(end);
+    } catch {
+      // It is no address, only a name with a % in it.
+    }
+    return names.some((name) => name === line || name === end || name === plain);
+  };
+  return text
+    .split(/[\r\n]+/)
+    .map((line) => line.trim())
+    .every((line) => !line || named(line));
 }
 
+type Size = { width: number; height: number };
 /** A picture the window has saved anew. `small` is what the form shows of it. */
-export type Anew = { bytes: Uint8Array<ArrayBuffer>; width: number; height: number; small: string };
+export type Anew = Size & {
+  bytes: Uint8Array<ArrayBuffer>;
+  small: string;
+  /** It didn't fit as it was. */
+  smaller?: true;
+};
+/** The size at a share of itself, in whole pixels. */
+const scaled = ({ width, height }: Size, by: number): Size => ({
+  width: Math.max(1, Math.floor(width * by)),
+  height: Math.max(1, Math.floor(height * by)),
+});
+/** The size with no side longer than this. */
+export const within = (size: Size, side: number) =>
+  scaled(size, Math.min(1, side / Math.max(size.width, size.height)));
+/**
+ * Makes a file of a picture that main takes, by trying: at its own size when it can be, as a PNG
+ * and then as a JPEG of less quality. Otherwise smaller each time until it fits, since any phone's
+ * photo has to go in. `make` gives undefined when it can't be made at all.
+ */
+export async function toFit<File extends { size: number }>(
+  own: Size,
+  make: (size: Size, type: "png" | "jpeg", quality?: number) => Promise<File | undefined>,
+  { bytes, pixels, side }: { bytes: number; pixels: number; side: number } = reportLimits,
+): Promise<{ file: File; size: Size; smaller: boolean } | undefined> {
+  const { width, height } = own;
+  let by = Math.min(1, side / Math.max(width, height), Math.sqrt(pixels / (width * height)));
+  let size = scaled(own, by);
+  let file = await make(size, "png");
+  for (const quality of [0.9, 0.7])
+    if (file && file.size > bytes) file = await make(size, "jpeg", quality);
+  while (file && file.size > bytes) {
+    // Told from how far it is over, so a very large one takes few tries, and never a tiny step.
+    by *= Math.min(0.9, Math.sqrt(bytes / file.size));
+    size = scaled(own, by);
+    file = await make(size, "jpeg", 0.7);
+  }
+  return file && { file, size, smaller: size.width < width || size.height < height };
+}
+
 /** One in the form, by its number there. Without `anew` it is still being read. */
 export type FormPicture = { n: number; anew?: Anew };
 /** Why a picture isn't in the form. */
-export type NotTakenWhy =
-  "not-image" | "too-large" | "still-large" | "broken" | "unread" | "many" | "saving";
+export type NotTakenWhy = "not-image" | "too-large" | "broken" | "unread" | "many" | "saving";
 export class NotTaken extends Error {
   constructor(readonly why: NotTakenWhy) {
     super(why);
   }
 }
-const { side, pixels } = reportLimits;
-/** `given` is the largest file the window takes, and what it saves is smaller still. */
-const notTaken = (given: number): Record<NotTakenWhy, string> => ({
+/** A file that isn't in the form, by its name. */
+export type LeftOut = { why: NotTakenWhy; name: string };
+const notTaken: Record<NotTakenWhy, string> = {
   "not-image": "Hub takes PNG, JPEG and WebP pictures that don't move.",
-  "too-large": `Hub takes pictures up to ${mb(given)}, ${pixels / 1e6} megapixels and ${side.toLocaleString("en-US")} pixels a side.`,
-  "still-large": `Saved for the report it's still over ${mb(reportLimits.bytes)}. Try a smaller one, or only the part that matters.`,
+  "too-large": `Hub takes pictures up to ${mb(givenLimits.bytes)}, ${Math.floor(givenLimits.pixels / 1e6)} megapixels and ${givenLimits.side.toLocaleString("en-US")} pixels a side.`,
   broken: "It can't be opened. The file may be damaged.",
   unread: "Hub couldn't read the file. Try it again.",
   many: `A bug can have up to ${reportImages} pictures.`,
   saving: "The bug was just being saved.",
-});
-/** The same for all that weren't added, one sentence or two for each reason. */
-export function notTakenWords(all: readonly NotTakenWhy[], given: number): string {
-  const words = notTaken(given);
-  return [...new Set(all)]
+};
+/** Which files weren't added and why, a sentence or two for each reason. */
+export const notTakenWords = (all: readonly LeftOut[]) =>
+  [...new Set(all.map(({ why }) => why))]
     .map((why) => {
-      const n = all.filter((one) => one === why).length;
-      return `${n === 1 ? "A picture wasn't" : `${n} pictures weren't`} added. ${words[why]}`;
+      const names = all.filter((one) => one.why === why).map(({ name }) => quoted(name, 40));
+      const which = names.length > 3 ? `${names.length} files` : listed(names);
+      return `${which} ${names.length === 1 ? "wasn't" : "weren't"} added. ${notTaken[why]}`;
     })
     .join(" ");
+/** Which pictures had to be made smaller, by their place in the form. Empty when none had to. */
+export function smallerWords(pictures: readonly FormPicture[]) {
+  const which = pictures.flatMap(({ anew }, at) => (anew?.smaller ? `${at + 1}` : []));
+  if (!which.length) return "";
+  return which.length === 1
+    ? `Picture ${which[0]} was too large, so Hub made it smaller.`
+    : `Pictures ${listed(which)} were too large, so Hub made them smaller.`;
 }
 
 export type ReportRequest = Extract<PictureRequest, { type: "report" }>;
@@ -199,13 +311,15 @@ export type ReportDesk = {
   /** The project as it is stored now, or undefined when that can't be read. */
   read: () => Promise<Project | undefined>;
 };
+/** Something this form was saved as before, by its ID and what the owner calls it. */
+export type Earlier = { id: string; name: string };
 /** Why nothing was saved, or that nobody can say. */
 export type NotSaved = {
   text: string;
   /** Only the pictures stand in the way, so it can go without them. */
   without?: true;
   /** What was saved under this form's name before the owner changed it. */
-  earlier?: { id: string; name: string };
+  earlier?: Earlier;
 };
 export type SavedReport = { project: Project; id: string };
 /** What is wrong with Hub's picture folder, and not with a picture. */
@@ -221,16 +335,17 @@ export const saveLabel = { bug: "Report bug", idea: "Add idea" } as const;
 /**
  * One form for one project: what is typed, the pictures, and the ID it is saved under. It
  * outlives its dialog, so closing that loses nothing, and a picture goes on being read. `Given`
- * is a file as the window has it, and `saveAnew` makes the picture of it that is sent.
+ * is a file as the window has it, and `saveAnew` makes the picture of it that is sent. That
+ * can ask whether the picture is still wanted.
  */
-export class ReportForm<Given> {
+export class ReportForm<Given extends { name: string }> {
   text = blank;
   pictures: readonly FormPicture[] = [];
-  /** Why pictures weren't added, since the owner last added any. */
-  left: readonly NotTakenWhy[] = [];
+  /** The files that weren't added, since the owner last added any. */
+  left: readonly LeftOut[] = [];
   /** What became of the pictures, for who can't see them. */
   said = "";
-  /** What it waits for while it saves. */
+  /** What it waits for while it saves. Until it waits for an answer nothing has been sent. */
   busy?: "pictures" | "answer";
   /** Saved with nothing in the first field. */
   empty = false;
@@ -241,15 +356,21 @@ export class ReportForm<Given> {
   /** What was sent under that ID and nobody answered for. Any of it may be saved. */
   private readonly tried = new Set<string>();
   private count = 0;
-  /** The pictures are read one after another. */
-  private last: Promise<void> = Promise.resolve();
+  /** Files there is no room for, while one that is being read may turn out to be no use. */
+  private spare: readonly Given[] = [];
+  /** How many files were left out, ever. */
+  private missed = 0;
+  /** Goes up with each save, and when the owner stops one. */
+  private run = 0;
   private readonly listeners = new Set<() => void>();
   /** Goes up with each change, for a window that watches. */
   version = 0;
 
   constructor(
     readonly kind: ReportKind,
-    private readonly saveAnew: (given: Given) => Promise<Anew>,
+    private readonly saveAnew: (given: Given, wanted: () => boolean) => Promise<Anew>,
+    /** What the form before this one was saved as, though nobody heard so then. */
+    readonly before?: Earlier,
   ) {}
 
   readonly subscribe = (tell: () => void) => {
@@ -272,84 +393,125 @@ export class ReportForm<Given> {
   }
   add(given: readonly Given[]) {
     if (!given.length) return;
-    // What is being saved doesn't change any more.
-    const { busy } = this;
-    const some = busy ? [] : given.slice(0, reportImages - this.pictures.length);
-    const more = given.slice(some.length).map(() => (busy ? "saving" : "many") as NotTakenWhy);
-    const reading = this.pictures.some(({ anew }) => !anew);
-    this.left = [...(reading ? this.left : []), ...more];
-    for (const one of some) {
+    if (!this.reading) this.left = [];
+    // What is being sent doesn't change any more.
+    if (this.busy === "answer") this.skip(given, "saving");
+    else this.spare = [...this.spare, ...given];
+    this.fill();
+    this.changed();
+  }
+  private get reading() {
+    return this.pictures.some(({ anew }) => !anew);
+  }
+  private skip(given: readonly Given[], why: NotTakenWhy) {
+    this.missed += given.length;
+    this.left = [...this.left, ...given.map(({ name }) => ({ why, name }))];
+  }
+  /** Reads as many as there is room for, each by itself, so one that is stuck holds up no other. */
+  private fill() {
+    const room = reportImages - this.pictures.length;
+    const next = this.spare.slice(0, room);
+    this.spare = this.spare.slice(next.length);
+    for (const one of next) {
       const n = ++this.count;
       this.pictures = [...this.pictures, { n }];
-      this.last = this.last.then(() => this.take(n, one));
+      void this.take(n, one);
     }
-    this.changed();
+    if (this.reading) return;
+    this.skip(this.spare, "many");
+    this.spare = [];
   }
   private async take(n: number, given: Given) {
     const at = () => this.pictures.findIndex((one) => one.n === n);
-    // The owner may have removed it meanwhile.
-    if (at() < 0) return;
     let anew: Anew | undefined;
     let why: NotTakenWhy = "broken";
     try {
-      anew = await this.saveAnew(given);
+      anew = await this.saveAnew(given, () => at() >= 0);
     } catch (error) {
       if (error instanceof NotTaken) why = error.why;
     }
     const place = at();
+    // The owner may have removed it meanwhile.
     if (place < 0) return;
     if (anew) {
       const picture = { n, anew };
       this.pictures = this.pictures.map((one) => (one.n === n ? picture : one));
-      this.said = `Picture ${place + 1} added, ${anew.width} × ${anew.height} pixels.`;
+      this.said = `Picture ${place + 1} added, ${anew.width} × ${anew.height} pixels.${anew.smaller ? " It was too large, so Hub made it smaller." : ""}`;
     } else {
       this.pictures = this.pictures.filter((one) => one.n !== n);
-      this.left = [...this.left, why];
+      this.skip([given], why);
     }
+    this.fill();
     this.changed();
   }
   remove(n: number) {
     const at = this.pictures.findIndex((one) => one.n === n);
-    if (this.busy || at < 0) return;
+    if (this.busy === "answer" || at < 0) return;
     this.pictures = this.pictures.filter((one) => one.n !== n);
     this.said = `Picture ${at + 1} removed.`;
+    this.fill();
     this.changed();
   }
 
+  /** Whether something is missing or too long, which the form says. */
+  private unready() {
+    this.empty = !this.text.what.trim();
+    return this.empty || tooLong(this.kind, this.text) > 0;
+  }
+  private change() {
+    return new Promise<void>((go) => {
+      const stop = this.subscribe(() => {
+        stop();
+        go();
+      });
+    });
+  }
   /**
    * Saves it, and gives the project with it, or undefined when `failed` or a field says why not.
-   * A picture that is still being read is waited for. When it can't be used, nothing goes out, so
-   * no picture is left out without the owner knowing. `without` leaves them all out, as asked.
+   * A picture that is still being read is waited for, and the owner can still change everything,
+   * remove that picture or `stop`. When it can't be used, nothing goes out, so no picture is left
+   * out without the owner knowing. `without` leaves them all out, as asked.
    */
   async save(p: Project, desk: ReportDesk, without = false): Promise<SavedReport | undefined> {
     if (this.busy) return undefined;
     delete this.failed;
-    this.empty = !this.text.what.trim();
-    if (this.empty || tooLong(this.kind, this.text)) {
+    if (this.unready()) {
       this.changed();
       return undefined;
     }
+    const run = ++this.run;
     try {
       if (!without) {
-        const had = this.pictures.length;
+        const { missed } = this;
         this.busy = "pictures";
         this.changed();
-        await this.last;
-        if (this.pictures.length < had) {
+        while (this.run === run && this.missed === missed && this.reading) await this.change();
+        if (this.run !== run) return undefined;
+        if (this.missed > missed) {
           this.failed = {
             text: `Nothing is saved yet, because a picture couldn't be added. Press ${saveLabel[this.kind]} again to go on without it.`,
           };
           return undefined;
         }
+        if (this.unready()) return undefined;
       }
       this.busy = "answer";
       this.changed();
       const sent = without ? [] : this.pictures;
       return await (sent.length ? this.sendPictures(p, desk, sent) : this.sendPlain(desk));
     } finally {
-      delete this.busy;
-      this.changed();
+      if (this.run === run) {
+        delete this.busy;
+        this.changed();
+      }
     }
+  }
+  /** The owner doesn't wait for the pictures after all. Nothing was sent, and all of it stays. */
+  stop() {
+    if (this.busy !== "pictures") return;
+    this.run++;
+    delete this.busy;
+    this.changed();
   }
   /** The form as it would be sent, to tell it from what was sent before. */
   private saying(sent: readonly FormPicture[]) {
@@ -376,7 +538,7 @@ export class ReportForm<Given> {
     const sent = await desk.sends.send(() => ({ action, requestId: id }));
     if (sent.ok) return { project: sent.project, id };
     if (sent.unsure) return this.unheard(this.saying([]), sent.project);
-    if (there(sent.project, id)) this.before(sent.project);
+    if (there(sent.project, id)) this.already(sent.project);
     else this.failed = { text: sent.text };
     return undefined;
   }
@@ -412,7 +574,7 @@ export class ReportForm<Given> {
     if (!result) return this.unheard(this.saying(sent), await desk.read());
     if ("project" in result) return { project: result.project, id };
     const { problem, image } = result;
-    if (problem === "repeated") this.before(await desk.read());
+    if (problem === "repeated") this.already(await desk.read());
     else {
       if (problem === "taken") this.renew();
       this.failed = {
@@ -431,7 +593,7 @@ export class ReportForm<Given> {
     return undefined;
   }
   /** It turned out to be saved as it was before the owner changed it. What is here now would be another one. */
-  private before(now: Project | undefined) {
+  private already(now: Project | undefined) {
     const { id } = this;
     const name = now && there(now, id) ? nameOf(now, id) : undefined;
     this.failed = {
@@ -440,8 +602,10 @@ export class ReportForm<Given> {
     };
     this.renew();
   }
-  /** Whether what the form holds was saved after all, though nobody heard so then. */
-  savedAfterAll(p: Project) {
-    return this.tried.size === 1 && this.tried.has(this.saying(this.pictures)) && there(p, this.id);
+  /** What the form holds was saved as this after all, though nobody heard so then. */
+  savedAfterAll(p: Project): Earlier | undefined {
+    const { id } = this;
+    const same = this.tried.size === 1 && this.tried.has(this.saying(this.pictures));
+    return same && there(p, id) ? { id, name: nameOf(p, id) } : undefined;
   }
 }

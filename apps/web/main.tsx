@@ -407,10 +407,11 @@ function App() {
   function reported({ project, id }: SavedReport, kind: ReportKind) {
     put(project);
     const name = nameOf(project, id);
-    const line = { projectId: project.id, open: { item: id, label: `Open ${name}` } };
+    const line = { id, projectId: project.id, open: { item: id, label: `Open ${name}` } };
     const undo = async () => {
-      answers.say({ ...line, text: `Taking back ${name}…` });
-      answers.say({ ...line, text: await undoReport(sendsFor(project), id) });
+      answers.say({ ...line, text: `Taking back ${name}…`, busy: true });
+      const { text, again } = await undoReport(sendsFor(project), id);
+      answers.say({ ...line, text, ...(again ? { undo: () => void undo() } : {}) });
     };
     answers.say({ ...line, text: savedAs(project, id, kind), undo: () => void undo() });
   }

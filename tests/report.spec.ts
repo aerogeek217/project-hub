@@ -121,11 +121,43 @@ function photo(): Made {
   const buffer = Buffer.concat([jpeg.subarray(0, 2), head, said, jpeg.subarray(2)]);
   return { name: "photo.jpg", mimeType: "image/jpeg", buffer };
 }
-/** The start of a PNG of 30 megapixels. Its header is all Hub ever looks at. */
+/**
+ * Gives the form a photo as a phone takes it: 5712 × 4284, which phones call 24 megapixels, with a
+ * film after the end of its picture. It is made of noise, and in the page, where that is quick.
+ */
+const phonePhoto = (page: Page, after: string) =>
+  page.getByLabel("Pictures of the bug").evaluate(async (input, after) => {
+    const on = (width: number, height: number) => {
+      const canvas = document.createElement("canvas");
+      Object.assign(canvas, { width, height });
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw Error("No canvas");
+      return { canvas, ctx };
+    };
+    const tile = on(256, 256);
+    const image = tile.ctx.getImageData(0, 0, 256, 256);
+    let next = 7;
+    for (let i = 0; i < image.data.length; i += 4) {
+      next = (Math.imul(next, 1664525) + 1013904223) >>> 0;
+      image.data.fill(78 + (next >>> 24) * 0.4, i, i + 3);
+      image.data[i + 3] = 255;
+    }
+    tile.ctx.putImageData(image, 0, 0);
+    const { canvas, ctx } = on(5712, 4284);
+    ctx.fillStyle = ctx.createPattern(tile.canvas, "repeat") ?? "";
+    ctx.fillRect(0, 0, 5712, 4284);
+    const made = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.9));
+    const files = new DataTransfer();
+    files.items.add(new File([made ?? "", after], "phone.jpg", { type: "image/jpeg" }));
+    (input as HTMLInputElement).files = files.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return made?.size ?? 0;
+  }, after);
+/** The start of a PNG of 81 megapixels. Its header is all Hub ever looks at. */
 function huge(): Made {
   const head = Buffer.alloc(13);
-  head.writeUInt32BE(6000, 0);
-  head.writeUInt32BE(5000, 4);
+  head.writeUInt32BE(9000, 0);
+  head.writeUInt32BE(9000, 4);
   head[8] = 8;
   const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const buffer = Buffer.concat([signature, chunk("IHDR", head), chunk("IDAT"), chunk("IEND")]);
@@ -134,8 +166,9 @@ function huge(): Made {
 const heavy = (): Made => ({
   name: "heavy.png",
   mimeType: "image/png",
-  buffer: Buffer.alloc(16 * 1024 * 1024 + 1),
+  buffer: Buffer.alloc(32 * 1024 * 1024 + 1),
 });
+const tooLarge = "Hub takes pictures up to 32 MB, 67 megapixels and 32,768 pixels a side.";
 const drawing: Made = {
   name: "drawing.png",
   mimeType: "image/png",
@@ -143,7 +176,7 @@ const drawing: Made = {
 };
 const choose = (page: Page, ...files: Made[]) =>
   page.getByLabel("Pictures of the bug").setInputFiles(files);
-/** What a picture is once it is decoded, and the colour near its lower edge. */
+/** What a picture is once it is decoded, the colour near its lower edge, and a digest of every pixel. */
 const decoded = (page: Page, bytes: Uint8Array) =>
   page.evaluate(async (encoded) => {
     const raw = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
@@ -153,8 +186,10 @@ const decoded = (page: Page, bytes: Uint8Array) =>
     Object.assign(canvas, { width, height });
     const ctx = canvas.getContext("2d");
     ctx?.drawImage(bitmap, 0, 0);
+    const { data } = ctx?.getImageData(0, 0, width, height) ?? {};
     const colour = [...(ctx?.getImageData(width - 5, height - 5, 1, 1).data ?? [])];
-    return { width, height, colour };
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data ?? new Uint8Array()));
+    return { width, height, colour, pixels: [...digest].join() };
   }, Buffer.from(bytes).toString("base64"));
 const isPng = (bytes: Uint8Array | undefined) =>
   Buffer.from(bytes ?? []).toString("latin1", 1, 4) === "PNG";
@@ -208,7 +243,13 @@ async function desk() {
   return new module.FormDesk(at);
 }
 /** What the page has for the test: to hold a picture while it is decoded, and to say that something changed. */
-type Hub = { hold: () => void; go: (fail?: boolean) => void; changed: () => void };
+type Hub = {
+  hold: () => void;
+  go: (fail?: boolean) => void;
+  changed: () => void;
+  /** Whether the page has told main last that something is being saved. */
+  holds: () => boolean;
+};
 async function open(page: Page, d: FormDesk) {
   await page.clock.install({ time: at });
   await page.exposeFunction("hubProjects", () => {
@@ -222,12 +263,14 @@ async function open(page: Page, d: FormDesk) {
   });
   await page.exposeFunction("hubGrants", () => d.grants());
   await page.exposeFunction("hubSettings", (input?: unknown) => d.settings(input ?? undefined));
-  await page.exposeFunction("hubReport", (request: { pictures: string[] }) =>
-    d.withPictures({
+  await page.exposeFunction("hubReport", async (request: { pictures: string[] }) => {
+    const result = d.withPictures({
       ...request,
       pictures: request.pictures.map((one) => new Uint8Array(Buffer.from(one, "base64"))),
-    }),
-  );
+    });
+    await d.slowPictures;
+    return result;
+  });
   await page.addInitScript(() => {
     const hub = window as unknown as {
       hubProjects: () => Promise<unknown[]>;
@@ -237,6 +280,14 @@ async function open(page: Page, d: FormDesk) {
       hubReport: (request: unknown) => Promise<unknown>;
     };
     let changes = 0;
+    let holds = false;
+    // A file on a drive that doesn't answer.
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () {
+      return this instanceof File && this.name === "stuck.png"
+        ? new Promise(() => {})
+        : read.call(this);
+    };
     let held: Promise<boolean | undefined> | undefined;
     let go: (fail?: boolean) => void = () => {};
     const decode = window.createImageBitmap.bind(window) as (from: Blob) => Promise<ImageBitmap>;
@@ -276,7 +327,11 @@ async function open(page: Page, d: FormDesk) {
       changed: () => {
         changes++;
       },
+      holds: () => holds,
       portfolio: {
+        holding: async (on: boolean) => {
+          holds = on;
+        },
         list: async () => ({ version: 2, projects: await hub.hubProjects() }),
         work: (cmd: unknown) => hub.hubWork(cmd),
         planning: async () => [],
@@ -427,23 +482,21 @@ test("each picture is saved anew before it is sent, with nothing else that was i
   await expect(added(page).nth(0).getByRole("img")).toHaveAccessibleName("640 × 400 pixels");
   // Turned the way the photo was taken, since what says so goes.
   await expect(added(page).nth(1).getByRole("img")).toHaveAccessibleName("480 × 960 pixels");
-  await expect(form(page).getByRole("alert")).toHaveText(
-    "A picture wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move. A picture wasn't added. Hub takes pictures up to 16 MB, 24 megapixels and 32,768 pixels a side.",
+  const left = form(page).getByRole("alert");
+  await expect(left).toContainText(
+    "“drawing.png” wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move.",
   );
+  await expect(left).toContainText(`“huge.png” wasn't added. ${tooLarge}`);
   await choose(page, web, heavy());
-  await expect(added(page)).toHaveCount(3);
-  await expect(form(page).getByRole("alert")).toHaveText(
-    "A picture wasn't added. Hub takes pictures up to 16 MB, 24 megapixels and 32,768 pixels a side.",
-  );
+  await expect(added(page).nth(2).getByRole("img")).toBeVisible();
+  await expect(left).toHaveText(`“heavy.png” wasn't added. ${tooLarge}`);
   // One that would be too large as a PNG goes as a JPEG, and a fifth has no room.
   const noise = await drawn(page, "noise.png", "png", true);
   expect(noise.buffer.length).toBeGreaterThan(4 * 1024 * 1024);
   await choose(page, noise, shotOf);
   await expect(added(page)).toHaveCount(4);
   await expect(added(page).nth(3).getByRole("img")).toHaveAccessibleName("1600 × 1000 pixels");
-  await expect(form(page).getByRole("alert")).toHaveText(
-    "A picture wasn't added. A bug can have up to 4 pictures.",
-  );
+  await expect(left).toHaveText("“shot.png” wasn't added. A bug can have up to 4 pictures.");
   await expect(form(page)).toContainText("That's all 4. Remove one to add another.");
   await shots(page, "filled");
 
@@ -459,18 +512,59 @@ test("each picture is saved anew before it is sent, with nothing else that was i
       expect(Buffer.from(bytes).includes(trace)).toBe(false);
   }
   const [first = new Uint8Array(), second = first, third = first] = sent;
-  expect(await decoded(page, first)).toEqual({
-    width: 640,
-    height: 400,
-    colour: [0xf6, 0xea, 0xd8, 255],
-  });
+  // A screenshot stays as it is, pixel for pixel.
+  const shown = await decoded(page, first);
+  expect(shown).toMatchObject({ width: 640, height: 400, colour: [0xf6, 0xea, 0xd8, 255] });
+  expect(shown).toEqual(await decoded(page, shotOf.buffer));
   expect(await decoded(page, second)).toMatchObject({ width: 480, height: 960 });
   const { colour, ...size } = await decoded(page, third);
-  expect(size).toEqual({ width: 640, height: 400 });
+  expect(size).toMatchObject({ width: 640, height: 400 });
   // WebP changes a colour a little by itself.
   for (const [i, part] of [0xf6, 0xea, 0xd8].entries())
     expect(Math.abs((colour[i] ?? 0) - part)).toBeLessThan(12);
   await shots(page, "saved-pictures");
+});
+
+test("a phone's photo goes in as it comes, made smaller, and one odd file keeps none out (B64)", async ({
+  page,
+}) => {
+  test.slow();
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  await start(page);
+  await what(page).fill("The lamp hums");
+  const film = `A film from ${street}`;
+  const size = await phonePhoto(page, film);
+  expect(size).toBeGreaterThan(4 * 1024 * 1024);
+  await expect(added(page).getByRole("img")).toBeVisible({ timeout: 60_000 });
+  await expect(form(page)).toContainText("Picture 1 was too large, so Hub made it smaller.");
+  await expect(form(page).getByRole("alert")).toHaveCount(0);
+
+  // Four more are given at once, and there is room for three. The one that is no picture takes none.
+  const shotOf = await drawn(page, "shot.png", "png");
+  const longer = { ...shotOf, buffer: Buffer.concat([shotOf.buffer, Buffer.from(film)]) };
+  await choose(page, drawing, longer, shotOf, shotOf);
+  await expect(added(page).getByRole("img")).toHaveCount(4);
+  await expect(form(page).getByRole("alert")).toHaveText(
+    "“drawing.png” wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move.",
+  );
+  await shots(page, "smaller");
+  await save(page);
+  await expect(bar(page)).toContainText("Reported as SY-1.");
+  const sent = d.reports[0]?.pictures ?? [];
+  expect(sent.map(isPng)).toEqual([false, true, true, true]);
+  for (const bytes of sent) {
+    expect(bytes.length).toBeLessThanOrEqual(4 * 1024 * 1024);
+    expect(Buffer.from(bytes).includes(street)).toBe(false);
+  }
+  const [photo = new Uint8Array(), second = photo] = sent;
+  const { width, height } = await decoded(page, photo);
+  expect(width * height).toBeLessThanOrEqual(24_000_000);
+  // Only as small as it has to be, and as wide for its height as it was.
+  expect(width).toBeGreaterThan(2856);
+  expect(width / height).toBeCloseTo(4 / 3, 2);
+  expect(await decoded(page, second)).toEqual(await decoded(page, shotOf.buffer));
 });
 
 test("pictures are pasted and dropped, text stays text, and no file opens in the window (B64)", async ({
@@ -498,7 +592,7 @@ test("pictures are pasted and dropped, text stays text, and no file opens in the
     true,
   );
   expect(await give(button(form(page), "Report bug"), "drop", [drawing])).toBe(true);
-  await expect(form(page).getByRole("alert")).toContainText("A picture wasn't added.");
+  await expect(form(page).getByRole("alert")).toContainText("“drawing.png” wasn't added.");
   await expect(added(page)).toHaveCount(3);
   expect(page.url()).toBe(url);
 
@@ -653,9 +747,6 @@ test("a picture that is still being read is waited for, and never left out unsai
   await expect(added(page)).toHaveText(/Reading…/);
   await save(page);
   await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
-  // It can't be closed while it saves.
-  await page.keyboard.press("Escape");
-  await expect(form(page)).toBeVisible();
   expect(d.reports).toHaveLength(0);
   await hub(page, "go");
   await expect(bar(page)).toContainText("Reported as SY-1.");
@@ -670,12 +761,147 @@ test("a picture that is still being read is waited for, and never left out unsai
   await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
   await hub(page, "go", true);
   await expect(form(page).getByRole("alert")).toHaveText([
-    "A picture wasn't added. It can't be opened. The file may be damaged.",
+    "“one.png” wasn't added. It can't be opened. The file may be damaged.",
     "Nothing is saved yet, because a picture couldn't be added. Press Report bug again to go on without it.",
   ]);
   expect([d.reports.length, d.sent.length]).toEqual([1, 0]);
   await save(page);
   await expect(bar(page)).toContainText("Reported as SY-2.");
+});
+
+test("a picture that never finishes reading doesn't trap the owner (B64)", async ({ page }) => {
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  await start(page);
+  await what(page).fill("The lamp hums");
+  const one = await drawn(page, "one.png", "png");
+  await choose(page, { ...one, name: "stuck.png" }, one);
+  // The one after it is read all the same.
+  await expect(added(page)).toHaveText([/Reading…/, /^Picture 2/]);
+  await expect(added(page).nth(1).getByRole("img")).toBeVisible();
+  const waiting = button(form(page), "Waiting for a picture…");
+  for (const how of ["Escape", "Close"]) {
+    await save(page);
+    await expect(waiting).toBeVisible();
+    await expect(form(page)).toContainText(
+      "Nothing is sent until every picture is read. Remove one to go on without it.",
+    );
+    if (how === "Escape") await shots(page, "waiting");
+    if (how === "Escape") await page.keyboard.press("Escape");
+    else await save(page, how);
+    await expect(form(page)).toHaveCount(0);
+    expect(await hub(page, "holds")).toBe(false);
+    await start(page);
+    await expect(what(page)).toHaveValue("The lamp hums");
+    await expect(added(page)).toHaveCount(2);
+    await expect(button(form(page), "Report bug")).toBeVisible();
+  }
+  expect([d.sent, d.reports]).toEqual([[], []]);
+  // Without it, the bug goes at once.
+  await save(page);
+  await expect(waiting).toBeVisible();
+  let answer = () => {};
+  d.slowPictures = new Promise((done) => {
+    answer = done;
+  });
+  await button(form(page), "Remove picture 1").click();
+  await expect(button(form(page), "Saving…")).toBeVisible();
+  expect(d.reports.map(({ pictures }) => pictures.length)).toEqual([1]);
+  // Now it is on its way: the form stays, and so does the window.
+  await page.keyboard.press("Escape");
+  await expect(form(page)).toBeVisible();
+  expect(await hub(page, "holds")).toBe(true);
+  answer();
+  await expect(bar(page)).toContainText("Reported as SY-1.");
+  expect(await hub(page, "holds")).toBe(false);
+
+  // Cancel works as well, and clears the form.
+  await start(page);
+  await what(page).fill("The dial sticks");
+  await choose(page, { ...one, name: "stuck.png" });
+  await save(page);
+  await save(page, "Cancel");
+  await expect(form(page)).toHaveCount(0);
+  await start(page);
+  await expect(what(page)).toHaveValue("");
+  await expect(added(page)).toHaveCount(0);
+});
+
+test("a bug that was saved after all is named when the form opens again (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  await start(page);
+  await what(page).fill("The lamp hums");
+  await choose(page, await drawn(page, "one.png", "png"));
+  await expect(added(page).getByRole("img")).toBeVisible();
+  d.replies.push("lost", "no answer");
+  d.unread = true;
+  await save(page);
+  await expect(form(page).getByRole("alert")).toContainText("Hub couldn't confirm");
+  await save(page, "Close");
+  await meanwhile(page, () => {
+    d.unread = false;
+  });
+  await start(page);
+  await expect(form(page)).toContainText("Hub saved what was here before, as SY-1.");
+  await expect(what(page)).toHaveValue("");
+  await expect(what(page)).toBeFocused();
+  await shots(page, "saved-before");
+  await button(form(page), "Open SY-1").click();
+  await expect(form(page)).toHaveCount(0);
+  await expect(view(page)).toContainText("The lamp hums");
+  expect(created(d)).toEqual(["The lamp hums"]);
+});
+
+test("Undo keeps its line and the next bug's, and never drops what others went on with (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.delegate();
+  await open(page, d);
+  await openProject(page);
+  const lines = bar(page).getByRole("status").locator(".answer");
+  await start(page);
+  await what(page).fill("The lamp hums");
+  await save(page);
+  await expect(lines).toContainText(["Reported as SY-1."]);
+  // Nobody answers, so nobody can say. Undo is still there.
+  d.down = 9;
+  await button(bar(page), "Undo").click();
+  await expect(lines).toContainText(["Hub couldn't confirm that SY-1 was dropped. Try again."]);
+  await shots(page, "undo-unsure");
+  d.down = 0;
+  // This one takes its time, and the owner reports the next bug meanwhile.
+  let answer = () => {};
+  d.slow = new Promise((done) => {
+    answer = done;
+  });
+  await button(bar(page), "Undo").click();
+  await expect(lines).toContainText(["Taking back SY-1…"]);
+  await start(page);
+  await what(page).fill("The dial sticks");
+  await choose(page, await drawn(page, "one.png", "png"));
+  await save(page);
+  await expect(lines).toContainText(["Taking back SY-1…", "Reported as SY-2."]);
+  answer();
+  await expect(lines).toContainText(["Dropped SY-1.", "Reported as SY-2."]);
+  await expect(button(bar(page), "Undo")).toHaveCount(1);
+  await shots(page, "undo-two");
+
+  // A coordinator has accepted it by the time the owner thinks again.
+  await meanwhile(page, () => {
+    d.connect();
+    const bug = d.p.history.flatMap(({ work }) => (work?.type === "create" ? work.item.id : []))[1];
+    d.decide(bug ?? "", { outcome: "accept", note: "It sticks here too" }, 2);
+  });
+  await button(bar(page), "Undo").click();
+  await expect(bar(page)).toContainText("SY-2 stays, because Coordinator accepted it meanwhile.");
+  await expect(button(bar(page), "Undo")).toHaveCount(0);
+  await expect(button(bar(page), "Open SY-2")).toBeVisible();
 });
 
 test("an idea is kept under Ideas, from the form and from the add box (B64)", async ({ page }) => {
@@ -707,6 +933,14 @@ test("an idea is kept under Ideas, from the form and from the add box (B64)", as
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText("Dropped SY-1. You'll find it in All work.");
   await expect(ideas).not.toContainText("A second voice");
+  // The table says so as well, whatever their stage is.
+  await view(page)
+    .getByRole("link", { name: /^All work/ })
+    .click();
+  await button(view(page), "Table").click();
+  const row = (name: string) => view(page).getByRole("row").filter({ hasText: name });
+  await expect(row("Tape echo")).toContainText("Parked");
+  await expect(row("A second voice")).toContainText("Dropped");
 });
 
 test("the palette reports for the open project, and asks for one when none is open (B64)", async ({

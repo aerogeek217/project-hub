@@ -9,10 +9,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Project } from "../../packages/contracts";
-import { evaluationLimits } from "../../packages/contracts/evaluation";
 import { reportImages } from "../../packages/contracts/work";
 import { imageHeader } from "../../packages/core/evaluation";
-import { reportLimits } from "../../packages/core/images";
+import { givenLimits, inLine } from "../../packages/core/images";
 import {
   type Anew,
   goesTo,
@@ -24,11 +23,15 @@ import {
   type ReportText,
   type SavedReport,
   saveLabel,
+  smallerWords,
   takesFiles,
+  toFit,
   tooLong,
+  within,
 } from "../../packages/core/report";
 import type { Sends } from "../../packages/core/sends";
 import type { Places } from "../../packages/core/triagePage";
+import { useAnswerDesk } from "./Answers";
 import { askPicture, demo, load } from "./catalog";
 import { firstClick } from "./Focus";
 import { onlySpace } from "./Requests";
@@ -43,58 +46,81 @@ import { Said } from "./Said";
 
 /** The longest side of a small picture in the form, twice what it shows at. */
 const smallSide = 320;
-/** What a JPEG is tried at, until it is small enough. */
-const qualities = [0.9, 0.7];
+/** One at a time: decoded, a large picture takes a lot of memory. */
+const line = inLine();
 
-/** What the canvas holds, as a file of this type. Undefined when it is too large, or can't be made. */
-async function encoded(canvas: HTMLCanvasElement, type: "png" | "jpeg", quality?: number) {
-  const mime = `image/${type}`;
-  const made = await new Promise<Blob | null>((done) => canvas.toBlob(done, mime, quality));
-  if (made?.type !== mime || made.size > reportLimits.bytes) return undefined;
-  return new Uint8Array(await made.arrayBuffer());
-}
-function drawn(bitmap: ImageBitmap, scale = 1) {
+/** The picture at this size on a canvas, and what can be made of that. */
+function drawn(bitmap: ImageBitmap, { width, height }: { width: number; height: number }) {
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  Object.assign(canvas, { width, height });
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new NotTaken("broken");
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bitmap, 0, 0, width, height);
   /** A JPEG has no see-through parts, and they would turn black. */
   const onWhite = () => {
     ctx.globalCompositeOperation = "destination-over";
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, width, height);
   };
-  return { canvas, onWhite };
+  return {
+    file: async (type: "png" | "jpeg", quality?: number) => {
+      if (type === "jpeg") onWhite();
+      const mime = `image/${type}`;
+      const made = await new Promise<Blob | null>((done) => canvas.toBlob(done, mime, quality));
+      return made?.type === mime ? made : undefined;
+    },
+    url: () => {
+      onWhite();
+      return canvas.toDataURL("image/jpeg", 0.85);
+    },
+    /** A large one takes a lot of memory, and the next one needs it. */
+    free: () => {
+      canvas.width = 0;
+    },
+  };
+}
+/** A picture from memory, decoded and saved anew: as it is when that fits, else smaller. */
+async function anewOf(from: Blob): Promise<Anew> {
+  const bitmap = await createImageBitmap(from);
+  let last: { size: object; on: ReturnType<typeof drawn> } | undefined;
+  try {
+    const { width, height } = bitmap;
+    const fit = await toFit({ width, height }, (size, type, quality) => {
+      if (last?.size !== size) {
+        last?.on.free();
+        last = { size, on: drawn(bitmap, size) };
+      }
+      return last.on.file(type, quality);
+    });
+    if (!fit) throw new NotTaken("broken");
+    const { file, size, smaller } = fit;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const small = drawn(bitmap, within({ width, height }, smallSide)).url();
+    return { bytes, ...size, small, ...(smaller ? { smaller } : {}) };
+  } finally {
+    last?.on.free();
+    bitmap.close();
+  }
 }
 /**
- * A picture the owner gave, decoded and saved anew: as a PNG, or as a JPEG when that is too large.
- * What it is comes from its bytes, before anything is decoded.
+ * A picture the owner gave, saved anew. What it is comes from its bytes, before anything is
+ * decoded. A file on a slow drive can take forever to read, so each is read by itself, and only
+ * what follows has to wait for its turn.
  */
-async function saveAnew(file: File): Promise<Anew> {
-  if (file.size > evaluationLimits.bytes) throw new NotTaken("too-large");
+async function saveAnew(file: File, wanted: () => boolean): Promise<Anew> {
+  if (file.size > givenLimits.bytes) throw new NotTaken("too-large");
   const read = await file.arrayBuffer().catch(() => {
     throw new NotTaken("unread");
   });
-  const header = imageHeader(new Uint8Array(read), evaluationLimits);
+  const header = imageHeader(new Uint8Array(read), givenLimits);
   if ("problem" in header) throw new NotTaken(header.problem);
-  const bitmap = await createImageBitmap(new Blob([read], { type: `image/${header.type}` }));
-  try {
-    const { width, height } = bitmap;
-    const full = drawn(bitmap);
-    let bytes = await encoded(full.canvas, "png");
-    if (!bytes) full.onWhite();
-    for (const quality of qualities) bytes ??= await encoded(full.canvas, "jpeg", quality);
-    // A large one takes a lot of memory, and the next one needs it.
-    full.canvas.width = 0;
-    if (!bytes) throw new NotTaken("still-large");
-    const small = drawn(bitmap, Math.min(1, smallSide / Math.max(width, height)));
-    small.onWhite();
-    return { bytes, width, height, small: small.canvas.toDataURL("image/jpeg", 0.85) };
-  } finally {
-    bitmap.close();
-  }
+  return new Promise((done, fail) => {
+    line(0, async () => {
+      if (!wanted()) return fail(new NotTaken("unread"));
+      await anewOf(new Blob([read], { type: `image/${header.type}` })).then(done, fail);
+    });
+  });
 }
 
 /**
@@ -106,8 +132,9 @@ function formOf(p: Project, kind: ReportKind) {
   const key = `${p.id}:${kind}`;
   const had = forms.get(key);
   // One that was saved after all is done with, and never becomes the start of the next.
-  if (had && !had.savedAfterAll(p)) return had;
-  const form = new ReportForm<File>(kind, saveAnew);
+  const before = had?.savedAfterAll(p);
+  if (had && !before) return had;
+  const form = new ReportForm<File>(kind, saveAnew, before);
   forms.set(key, form);
   return form;
 }
@@ -145,7 +172,8 @@ export function ReportDialog({
   const bug = kind === "bug";
   // The demo has no picture folder.
   const pictured = bug && !demo;
-  const { text, busy, failed } = form;
+  const { text, busy, failed, before } = form;
+  const { waitFor } = useAnswerDesk();
   const long = tooLong(kind, text);
   useEffect(() => {
     dialog.current?.showModal();
@@ -160,11 +188,16 @@ export function ReportDialog({
     dialog.current?.close();
     close();
   };
-  /** Closes it and keeps what is in it. */
+  /** Closes it and keeps what is in it. What waits for a picture isn't sent then. */
   function leave() {
-    if (busy) return;
+    if (busy === "answer") return;
+    form.stop();
     if (!form.touched) forget(project, kind);
     shut();
+  }
+  function show(item: string) {
+    leave();
+    open(item);
   }
   async function save(without = false) {
     const desk: ReportDesk = {
@@ -178,7 +211,9 @@ export function ReportDialog({
         }
       },
     };
-    const done = await form.save(project, desk, without);
+    const saving = form.save(project, desk, without);
+    waitFor(saving.then((done) => !!done));
+    const done = await saving;
     if (done) {
       forget(project, kind);
       shut();
@@ -197,7 +232,7 @@ export function ReportDialog({
     const files = withFiles(e);
     if (!files && (e.target as HTMLElement).closest("textarea")) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = files && pictured && !busy ? "copy" : "none";
+    e.dataTransfer.dropEffect = files && pictured && busy !== "answer" ? "copy" : "none";
     setOver(files && pictured);
   }
   function drop(e: DragEvent) {
@@ -264,8 +299,18 @@ export function ReportDialog({
             <X size={18} />
           </button>
         </div>
-        <div className="levels-body" inert={!!busy}>
+        <div className="levels-body" inert={busy === "answer"}>
           {kept && <p>This is what you had here before. Cancel clears it.</p>}
+          {before && (
+            <div className="report-before">
+              <p>
+                Hub saved what was here before, as <Said text={before.name} />.
+              </p>
+              <button type="button" className="soft" onClick={() => show(before.id)}>
+                Open <Said text={before.name} />
+              </button>
+            </div>
+          )}
           <div>
             {field("what", bug ? "What goes wrong?" : "What's the idea?", 3, {
               ref: start,
@@ -310,8 +355,10 @@ export function ReportDialog({
         </div>
         <div className="levels-foot">
           <p role="status">
-            {long > 0 &&
-              `That's ${long.toLocaleString("en-US")} ${long === 1 ? "character" : "characters"} more than Hub can keep. Shorten it to save it.`}
+            {long > 0
+              ? `That's ${long.toLocaleString("en-US")} ${long === 1 ? "character" : "characters"} more than Hub can keep. Shorten it to save it.`
+              : busy === "pictures" &&
+                "Nothing is sent until every picture is read. Remove one to go on without it."}
           </p>
           {failed && (
             <div className="report-failed">
@@ -327,11 +374,7 @@ export function ReportDialog({
                 <button
                   type="button"
                   className="soft"
-                  onClick={() => {
-                    const { id: item } = failed.earlier ?? {};
-                    leave();
-                    if (item) open(item);
-                  }}
+                  onClick={() => failed.earlier && show(failed.earlier.id)}
                 >
                   Open <Said text={failed.earlier.name} />
                 </button>
@@ -341,8 +384,9 @@ export function ReportDialog({
           <footer>
             <button
               type="button"
-              inert={!!busy}
+              inert={busy === "answer"}
               onClick={() => {
+                form.stop();
                 forget(project, kind);
                 shut();
               }}
@@ -377,18 +421,20 @@ function PictureBox({ form, over }: { form: ReportForm<File>; over: boolean }) {
   /** The place of the picture just removed, whose button had the focus. */
   const gone = useRef<number>(undefined);
   const { pictures, left, said } = form;
+  const smaller = smallerWords(pictures);
   const full = pictures.length >= reportImages;
-  const count = pictures.length;
-  const had = useRef(count);
+  const newest = pictures.at(-1)?.n ?? 0;
+  const had = useRef(newest);
+  // After each change, since a file that waited can take the place of the one removed at once.
   useEffect(() => {
     // One that is pasted into a field can land below what shows of the form.
-    if (count > had.current) list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
-    had.current = count;
+    if (newest > had.current) list.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+    had.current = newest;
     if (gone.current === undefined) return;
     const buttons = list.current?.querySelectorAll("button") ?? [];
     (buttons[Math.min(gone.current, buttons.length - 1)] ?? choose.current)?.focus();
     gone.current = undefined;
-  }, [count]);
+  });
   return (
     <fieldset
       className="report-pictures"
@@ -396,7 +442,7 @@ function PictureBox({ form, over }: { form: ReportForm<File>; over: boolean }) {
       aria-describedby={`${id}-how ${id}-who`}
     >
       <legend>Pictures (optional)</legend>
-      {count > 0 && (
+      {pictures.length > 0 && (
         <ul ref={list} aria-label="Pictures added">
           {pictures.map(({ n, anew }, at) => (
             <li key={n}>
@@ -457,7 +503,12 @@ function PictureBox({ form, over }: { form: ReportForm<File>; over: boolean }) {
             : `Or paste it, or drop it here. Up to ${reportImages}.`}
         </p>
       </div>
-      {left.length > 0 && <p role="alert">{notTakenWords(left, evaluationLimits.bytes)}</p>}
+      {smaller && <p className="hint">{smaller}</p>}
+      {left.length > 0 && (
+        <p role="alert">
+          <Said text={notTakenWords(left)} />
+        </p>
+      )}
       <p className="hint" id={`${id}-who`}>
         Agents working on this project can open your pictures. They aren't in backups unless you
         keep them.

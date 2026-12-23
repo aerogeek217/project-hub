@@ -42,7 +42,10 @@ export function hubFolderRule(name: string) {
 
 export type ImageHeader = { type: ImageType; width: number; height: number };
 export type HeaderProblem = { problem: "not-image" | "too-large" };
-type Size = Pick<EvaluationLimits, "bytes" | "side" | "pixels">;
+type Size = Pick<EvaluationLimits, "bytes" | "side" | "pixels"> & {
+  /** Lets a file go on after its picture ends. Only for a caller that keeps nothing but the picture (B64). */
+  after?: true;
+};
 
 const notImage = (): HeaderProblem => ({ problem: "not-image" });
 const tooLarge = (): HeaderProblem => ({ problem: "too-large" });
@@ -106,7 +109,9 @@ function png(view: DataView, limits: Size): ImageHeader | HeaderProblem {
     } else if (type === "IHDR" || type === "acTL") return notImage();
     else if (type === "IDAT") data = true;
     else if (type === "IEND")
-      return length === 0 && next === end && data ? { type: "png", width, height } : notImage();
+      return length === 0 && (next === end || limits.after) && data
+        ? { type: "png", width, height }
+        : notImage();
     at = next;
   }
   return notImage();
@@ -138,7 +143,7 @@ function jpeg(bytes: Uint8Array, view: DataView, limits: Size): ImageHeader | He
     if (at >= end) return notImage();
     const marker = bytes[at++] ?? 0;
     if (marker === 0xd9)
-      return scanned && at === end ? { type: "jpeg", width, height } : notImage();
+      return scanned && (at === end || limits.after) ? { type: "jpeg", width, height } : notImage();
     if (restart(marker) || marker === 0x01) continue;
     if (marker === 0x00 || marker === 0xd8 || end - at < 2) return notImage();
     const length = view.getUint16(at);
@@ -197,8 +202,8 @@ function lossless(view: DataView, at: number, size: number) {
  * is not animated, and holds one bitstream the size of its canvas.
  */
 function webp(view: DataView, limits: Size): ImageHeader | HeaderProblem {
-  const end = view.byteLength;
-  if (view.getUint32(4, true) + 8 !== end) return notImage();
+  const end = view.getUint32(4, true) + 8;
+  if (limits.after ? end > view.byteLength : end !== view.byteLength) return notImage();
   let canvas: { width: number; height: number } | undefined;
   let image: { width: number; height: number } | undefined;
   for (let at = 12; at < end; ) {
@@ -233,8 +238,9 @@ function webp(view: DataView, limits: Size): ImageHeader | HeaderProblem {
  * pixels: PNG, JPEG or WebP, whole, not animated, ending where its format
  * says. Anything else, such as SVG, HTML, GIF or BMP, is not an image. A
  * side over `side` or more than `pixels` is too large, decided from the
- * header before any pixel is decoded, and so is a file over `bytes`. One
- * bounded forward pass with no recursion.
+ * header before any pixel is decoded, and so is a file over `bytes`. With
+ * `after`, what follows the end is left unread. One bounded forward pass with
+ * no recursion.
  */
 export function imageHeader(
   bytes: Uint8Array,

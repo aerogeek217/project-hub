@@ -335,6 +335,8 @@ export class Outbox {
   private whole = new Set<string>();
   private written = new Set<string>();
   private held = false;
+  /** Saves that are no answers. */
+  private readonly others = new Set<Promise<boolean>>();
   /** What the owner asked for last, which is what happens once all is saved. */
   private how: "close" | "reload" = "close";
   constructor(private effects: Effects) {}
@@ -361,7 +363,22 @@ export class Outbox {
   }
   /** Something is not written yet. */
   get busy() {
-    return this.entries.some(pending);
+    return this.others.size > 0 || this.entries.some(pending);
+  }
+  /**
+   * Another save, which gives whether it went through. The window waits for it as it does for an
+   * answer, so closing Hub loses neither (B64).
+   */
+  waitFor(save: Promise<boolean>) {
+    const done = save
+      .catch(() => false)
+      .then((saved) => {
+        this.others.delete(done);
+        this.effects.changed();
+        return saved;
+      });
+    this.others.add(done);
+    this.effects.changed();
   }
 
   /**
@@ -444,8 +461,9 @@ export class Outbox {
   async flush() {
     const all = this.entries.filter(pending);
     for (const e of all) if (e.state === "waiting") this.dispatch(e.id);
+    const others = [...this.others];
     await this.tail;
-    return all.every((e) => this.written.has(e.id));
+    return (await Promise.all(others)).every(Boolean) && all.every((e) => this.written.has(e.id));
   }
   /**
    * The window is about to close or reload. True holds it: what waits is sent
