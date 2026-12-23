@@ -134,6 +134,7 @@ None of these is in the catalog, backups, exports, the context folder or logs. D
 | File | What it holds |
 |---|---|
 | harness-v1.json, harness-links-v1.json | Whether harness sessions are on and the port. Manual links from a session to a project and item, removed once the session is gone (ADR 0028) |
+| links-v1.json | Whether links from a chat open here. On without the file, off if it can't be read (B128) |
 | pulls-v1.json | Readable only by the owner, up to 1 MiB. For each project the owner allowed: the repository, `link` and `linkedAt`, when it was allowed, `key` when the yes was for reading with a key, and `saved`, what was last read: up to 50 pull requests, linked numbers GitHub doesn't have, and the last problem. `private` lists up to 200 repositories GitHub called private. Past the size the oldest results go first, and permissions stay. A file that can't be read in full allows nothing (B67) |
 | github-ACCOUNT.sealed.json | One for each account, readable only by the owner: the key sealed by the operating system, when it was saved, its end and when it was last refused. It opens for no other user or computer (B67) |
 | destinations-v1.json, pending-move-v1.json | Destinations with their folder's identity, names and status IDs. The notice of a move that isn't finished, with both paths |

@@ -3,6 +3,7 @@ import type { Action, PlanningEntry } from "../../packages/contracts/planning";
 import { defaults } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { AnswerBar, Answers, useAnswers } from "./Answers";
+import { useChatLinks } from "./ChatLinks";
 import { ClientAccess, useActivity } from "./ClientAccess";
 import { ControlRoom, controlCount } from "./Control";
 import { DiscoveryView } from "./Discovery";
@@ -80,6 +81,7 @@ import {
 } from "../../packages/core/choice";
 import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
+import { knownKeys } from "../../packages/core/keyText";
 import { freshMessages } from "../../packages/core/messages";
 import { agentsWorking, type NeedRow } from "../../packages/core/now";
 import {
@@ -426,6 +428,26 @@ function App() {
     };
     answers.say({ ...line, text: savedAs(project, id, kind), undo: () => void undo() });
   }
+  /** Opens the issue a link in a chat names, as the palette does. False when nothing has the key (B128). */
+  async function openKey(key: string) {
+    let rows = latest.current;
+    let to = knownKeys(rows)(key);
+    if (!to) {
+      // An agent may have filed it a moment ago.
+      rows = await load();
+      to = knownKeys(rows)(key);
+      if (to) adopt(rows);
+    }
+    const p = rows.find((one) => one.id === to?.project);
+    if (p && to) openItem(p, to.item);
+    return !!to;
+  }
+  const chatLink = useChatLinks({
+    ready: !!projects,
+    held,
+    known: (key) => !!keysOf.known(key),
+    openKey,
+  });
   const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
   const openProjectId = page.kind === "project" ? page.id : undefined;
@@ -882,6 +904,7 @@ function App() {
         />
       )}
       {projects && <AnswerBar projects={projects} />}
+      {chatLink}
       {palette > 0 && projects && (
         <Palette
           key={palette}

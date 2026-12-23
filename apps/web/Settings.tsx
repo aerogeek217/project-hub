@@ -17,6 +17,7 @@ import { ContextSettings } from "./ContextFolder";
 import { demo, demoSettings, load } from "./catalog";
 import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
+import { LinkSettings } from "./LinkSettings";
 import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { WatchSettings } from "./Watches";
@@ -286,6 +287,16 @@ export function Settings({
               Context folder
             </button>
           )}
+          {!demo && window.portfolio?.links && (
+            <button
+              type="button"
+              className="ticket"
+              aria-pressed={panel === "links"}
+              onClick={() => panelSet("links")}
+            >
+              Links from chats
+            </button>
+          )}
           {!demo && (
             <button
               type="button"
@@ -346,6 +357,8 @@ export function Settings({
           <WatchSettings review={(id) => leave(() => review(id))} />
         ) : panel === "context" ? (
           <ContextSettings projects={projects} />
+        ) : panel === "links" ? (
+          <LinkSettings />
         ) : panel === "backup" ? (
           <Backup />
         ) : (

@@ -66,6 +66,12 @@ function typedIn(panel: Element) {
   );
 }
 
+/** Whether the open panel holds something typed and not saved, which another issue would take away. */
+export function writesInPanel() {
+  const panel = document.querySelector(".issue-panel");
+  return !!panel && typedIn(panel);
+}
+
 type Props = {
   projects: Project[];
   nav: Navigation;

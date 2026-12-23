@@ -293,3 +293,11 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .project-triage .decided{margin-top:10px}
 @media(min-width:1101px){.inbox-body:has(>.decided){grid-template-rows:auto 1fr}.inbox-body>.decided{grid-column:1;grid-row:2}.inbox-body:has(>.decided)>.inbox-detail{grid-column:2;grid-row:1/span 2}}
 @media(max-width:650px){.triage-after,.inbox-only,.many{margin-inline:12px}.inbox>.decided{margin-inline:12px}.req-form .entry-answers,.many .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.many .actions{flex-basis:100%}}
+/* A link from a chat that waits, or that names nothing (B128). In a dialog it is at the top, away from what saves or closes it. */
+.link-line{display:flex;align-items:center;gap:6px 12px;padding:9px 14px;border-radius:11px;background:#17332d;color:white;font-size:14px;line-height:1.4}
+body>.link-line{position:fixed;left:calc(50% + var(--menu)/2);bottom:calc(var(--answers,0px) + 22px);transform:translateX(-50%);z-index:31;width:min(560px,calc(100vw - var(--menu) - 24px));box-shadow:0 8px 26px #10252140}
+dialog>.link-line{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:5;width:min(400px,calc(100vw - 24px));box-shadow:0 8px 26px #10252140}
+.link-line span{flex:1;min-width:0;min-height:20px}
+.link-line button{display:grid;flex:none;padding:5px 7px;border:0;border-radius:6px;background:none;color:#bfe6d8;font:650 14px 'Inter Variable',sans-serif}
+.link-line button:hover{color:white}
+.link-line button:focus-visible{outline:3px solid #7fd0b6}

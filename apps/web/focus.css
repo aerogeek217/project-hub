@@ -171,8 +171,8 @@ button.item-row:hover{background:#f1f5f3}
 .context-settings .link{background:none;border:0;padding:0;color:#155747;text-decoration:underline;cursor:pointer;font-size:13px}
 .context-projects,.edited-files{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
 .edited-files code{overflow-wrap:anywhere}
-.context-settings label.check{display:flex;flex-direction:row;align-items:center;gap:8px;text-align:left;width:auto}
-.context-settings label.check input{width:auto;margin:0}
+:is(.context-settings,.link-settings) label.check{display:flex;flex-direction:row;align-items:center;gap:8px;text-align:left;width:auto}
+:is(.context-settings,.link-settings) label.check input{width:auto;margin:0}
 .context-settings .row{display:flex;align-items:flex-end;gap:8px}
 .context-settings .grow{text-align:left}
 .context-settings>*{text-align:left}
