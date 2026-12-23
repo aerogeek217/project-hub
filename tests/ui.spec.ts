@@ -3739,12 +3739,12 @@ test("the Inbox shows what needs you, and Agents who works on what and who is st
   await expect(agents(page)).toHaveText([
     "Overview",
     /Builder Waits for you SY-1 Filter sweep\s*\+1 .*3 min/s,
-    /Planner No sign of life SY-4 Wire jack .*1 h/s,
+    /Planner Silent SY-4 Wire jack .*1 h/s,
   ]);
   const amber = "rgb(122, 70, 0)";
   const onAgents = "rgb(138, 75, 0)";
   await expect(agents(page).getByText("Waits for you")).toHaveCSS("color", onAgents);
-  await expect(agents(page).getByText("No sign of life")).not.toHaveCSS("color", onAgents);
+  await expect(agents(page).getByText("Silent")).not.toHaveCSS("color", onAgents);
   // Each piece of its work says how it stands: one with you to check, one with a task under it.
   await openAgent(page, "Builder");
   const works = agentsPart(page, "Works on").getByRole("article");

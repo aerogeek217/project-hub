@@ -76,7 +76,7 @@ for (const size of sizes)
       "Overview",
       "Fixer Waits for you FN-1 Keep the opening question I typed Sonnet 5.6 · coordinated by Lead 40 min",
       "Builder Waits for you PS-1 Add the first filter Opus 5.6 · coordinated by Planner 5 min",
-      "Scout No sign of life FN-2 Show the inbox first Haiku 5.5 · coordinated by Lead 50 min",
+      "Scout Silent FN-2 Show the inbox first Haiku 5.5 · coordinated by Lead 50 min",
       "Planner Working MP-1 Plan the second key layer Opus 5.6 · coordinates Builder 25 min",
       "Tester Working OS-1 Slow time down model not said · coordinated by you 18 min",
       "Lead Working FN-4 Say what changed since last week Opus 5.6 · coordinates Fixer and Scout 12 min",
@@ -426,6 +426,7 @@ test("an agent that isn't in the list any more says so, and what it did last (H2
   const hub = await openAgents(page, {
     before: ({ orbit, connect }) => {
       connect("Helper");
+      connect("Remembered", undefined, true);
       const moons = { kind: "Issue" as const, title: "Count the moons" };
       const id = orbit.act({ type: "create", fields: moons }, -2 * day - 60);
       orbit.send(id, "Helper", -2 * day);
@@ -433,6 +434,8 @@ test("an agent that isn't in the list any more says so, and what it did last (H2
   });
   // It is connected and has nothing to do, so its page says what it did last.
   await expect(agent(page, /^Helper/)).toContainText("Idle");
+  // An app that may connect and hasn't said anything isn't an agent to look at.
+  await expect(agent(page, /^Remembered/)).toHaveCount(0);
   await openAgent(page, "Helper");
   await expect(part(page, "Did last")).toContainText("OS-3 Took it");
   await expect(part(page, "Comes next")).toContainText("Nothing yet.");
@@ -565,7 +568,7 @@ test("what a silent agent left is the owner's once they take it over (B35, H27)"
   await pane(page).getByRole("button", { name: "Take over FN-2" }).click();
   await expect(did(page)).toContainText("You hold FN-2 now. Scout can no longer change it.");
   expect(hub.notes.sent).toMatchObject([{ type: "claim", id: hub.ids.inbox }]);
-  await expect(agent(page, /^Scout/)).not.toContainText("No sign of life");
+  await expect(agent(page, /^Scout/)).not.toContainText("Silent");
   await expect(title(page)).toHaveText("Scout");
 });
 

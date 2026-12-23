@@ -164,7 +164,7 @@ test("Agents shows runs, one gone quiet and a usage limit (B116)", async ({ page
   await list.locator("summary").click();
   await expect(list.getByRole("listitem")).toHaveText([
     /Worker · Claude.*Trim the oscillator.*Running · started 12 min ago/,
-    /Reviewer · Claude.*No sign of life · started 60 min ago|Reviewer · Claude.*No sign of life · started 1 h ago/,
+    /Reviewer · Claude.*Silent · started 60 min ago|Reviewer · Claude.*Silent · started 1 h ago/,
     /Coordinator · Claude.*Finished · 30 min ago/,
     /Worker · Codex.*Waiting for a usage limit · 5 min ago/,
   ]);

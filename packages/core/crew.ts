@@ -90,7 +90,7 @@ export function saidBy(list: readonly Told[], name: string, session: string | un
 export type CrewState = "waits" | "silent" | "working" | "idle";
 export const crewStates: Record<CrewState, string> = {
   waits: "Waits for you",
-  silent: "No sign of life",
+  silent: "Silent",
   working: "Working",
   idle: "Idle",
 };
@@ -132,7 +132,7 @@ export type CrewInput = {
   projects: readonly Project[];
   told: readonly Told[];
   runs?: readonly Run[];
-  /** Who is connected. Each has a row, also with no work, so leave them out for an agent's eyes. */
+  /** Who is there. Each has a row, also with no work, so leave them out for an agent's eyes. */
   grants?: readonly { name: string; scope?: { projectId: string } | undefined }[];
   /** What agents have waiting for the owner's approval, or for their answer in a session. */
   held?: readonly { agent: string; session?: string | undefined; created: number }[];

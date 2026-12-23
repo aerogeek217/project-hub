@@ -68,7 +68,8 @@ export function agentsHub(
   const sessions: Session[] = [];
   const links: Record<string, { projectId: string; itemId?: string }> = {};
   const pending: object[] = [];
-  let grants: { id: string; name: string; started: number; scope?: object }[] = [];
+  let grants: { id: string; name: string; started: number; scope?: object; heard?: string[] }[] =
+    [];
   /** What an agent says of itself, once in its session. */
   const tells = (by: string, model?: string, coordinator?: string) =>
     crew.push({
@@ -76,9 +77,13 @@ export function agentsHub(
       ...(model ? { model } : {}),
       ...(coordinator ? { coordinator } : {}),
     });
-  const connect = (name: string, scope?: object) => {
+  /** An app that may connect. Hub has heard from it, unless it is `asleep`. */
+  const connect = (name: string, scope?: object, asleep = false) => {
     const id = name.toLowerCase();
-    grants = [...grants, { id, name, started: 0, ...(scope ? { scope } : {}) }];
+    grants = [
+      ...grants,
+      { id, name, started: 0, ...(asleep ? {} : { heard: [] }), ...(scope ? { scope } : {}) },
+    ];
   };
   const ids = every ? fill() : undefined;
 

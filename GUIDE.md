@@ -291,7 +291,7 @@ Choose **Docs** on a project's page.
 **Agents** lists them, those that are stuck first. Each row says what an agent works on, which model it is and who coordinates it. Choose one to see its last reports, what comes next and what it finished today. Order the list **By coordinator** to see each team together.
 
 - **Waits for you** means that it asked you something. **Answer now** opens the question in the Inbox.
-- **No sign of life** means that its claim ran out or its program went quiet. Look whether it still runs. **Take over** makes the work yours. If the item is on hold or another one holds its files, Hub names that.
+- **Silent** means that its claim ran out or its program went quiet. Look whether it still runs. **Take over** makes the work yours. If the item is on hold or another one holds its files, Hub names that.
 - **Overview** has the open work session, what comes next and what was finished today for all of them. **Closed without your check** lists what agents closed themselves.
 - **Give out work…** lists what can start now. Pick an agent and choose **Give**. The agent finds it when it next asks for work. Hub never starts an agent.
 - **Pause all agents** stops every agent from changing anything until you choose **Resume agents** or close Hub. They can still read. It is also in the search. You can't pause just one: stop it in its own program.
@@ -304,7 +304,7 @@ You can let agents work through your list one item after another, with one check
 
 - **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move items in Up next, and set a lane, a priority, a due date, what an item belongs to and what it waits for. Each change has a reason. One line under **Up next** on the project's page, such as **Coordinator changed 4 items today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
 - **Names.** Give a worker, a reviewer and a coordinator a name each under **Settings → Agent access**. Under **Set up**, choose whether the name is for the whole app, one folder or one run.
-- **Runs.** When a program that starts agents reports to Hub, **Runs** in the Overview of **Agents** shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **No sign of life**.
+- **Runs.** When a program that starts agents reports to Hub, **Runs** in the Overview of **Agents** shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **Silent**.
 - **A limit on returns.** Agents can send the same work back and forth for a long time. On that page you can choose, for a project, that it comes to you after a number of returns. The check then says how often it was sent back, and why. It's off until you choose it.
 - **Keep Hub open when I close its window.** Agents lose their connection when Hub closes. With this on, Hub stays in the menu bar, or in the notification area on Windows. Choose **Open** there to get the window back, and **Quit** to end Hub. It's off until you choose it.
 - **The runner** is a program that comes with Hub. You start it in a terminal, and it starts one fresh session of Claude Code or Codex for each item. See [the runner](docs/runner.md).

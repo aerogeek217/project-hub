@@ -69,7 +69,7 @@ test("those that are stuck stand first, each with what it is on and who coordina
   expect(rows.map((r) => [r.says, ...keys(r.works), r.about])).toEqual([
     ["Waits for you", "FN-1", "Sonnet 5.6 · coordinated by Lead"],
     ["Waits for you", "PS-1", "Opus 5.6 · coordinated by Planner"],
-    ["No sign of life", "FN-2", "Haiku 5.5 · coordinated by Lead"],
+    ["Silent", "FN-2", "Haiku 5.5 · coordinated by Lead"],
     ["Working", "MP-1", "Opus 5.6 · coordinates Builder"],
     ["Working", "OS-1", "model not said · coordinated by you"],
     ["Working", "FN-4", "Opus 5.6 · coordinates Fixer and Scout"],

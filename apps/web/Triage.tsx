@@ -685,7 +685,9 @@ export function DecidedFold({
   if (!rows.length) return null;
   return (
     <details className="decided" open={shown} onToggle={(e) => show(e.currentTarget.open)}>
-      <summary>Decided by agents this week ({rows.length})</summary>
+      <summary>
+        Decided by agents this week <span className="dim">· {rows.length}</span>
+      </summary>
       <ul ref={list} aria-label="Decided by agents this week">
         {(all ? rows : rows.slice(0, decidedShown)).map((row) => {
           const { said, project, title } = row;

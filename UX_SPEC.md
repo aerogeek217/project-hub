@@ -299,8 +299,8 @@ Agents (B131) says who works on what, who is stuck, what comes next and what is 
 
 **The list** scrolls by itself. Its head counts the agents and those that are stuck. **Overview** comes first, then Stuck, Working and Idle, each with a count. The other order, By coordinator, puts each team together, then those the owner coordinates.
 
-- A row has the name, the state in a word, since when, what it works on with the project's color, its model and who coordinates it. "Waits for you" is amber. An agent whose claim ran out or whose run went quiet reads "No sign of life", without amber, and is stuck too. A model nobody named reads "model not said".
-- An agent is a name and a session, so two sessions of one name are two rows, told apart by the start of the session. A session of a program that works or waits, and that no agent's name, session or work covers, has a row of its own.
+- A row has the name, the state in a word, since when, what it works on with the project's color, its model and who coordinates it. "Waits for you" is amber. An agent whose claim ran out or whose run went quiet reads "Silent", without amber, and is stuck too. A model nobody named reads "model not said".
+- An agent is a name and a session, so two sessions of one name are two rows, told apart by the start of the session. An app that may connect has a row while Hub has heard from it in the last hours, or while there is work under its name. A session of a program that works or waits, and that no agent's name, session or work covers, has a row of its own.
 - While the focus or the pointer is in the list, its rows stay where they are and only say what is so now. What is new stands at the end, under New. The list is sorted again once the owner leaves it.
 - With projects chosen it shows who has something in them. A line counts the others and says how many of those wait for the owner. An agent that also works elsewhere says how much.
 

@@ -1206,7 +1206,7 @@ for (const width of [1280, 360])
     await expectNeedYou(page, 0);
     await overview(page);
     const fold = decided(page);
-    await expect(fold.locator("summary")).toHaveText("Decided by agents this week (3)");
+    await expect(fold.locator("summary")).toHaveText("Decided by agents this week · 3");
     await expect(button(fold, "Put back in triage: Hum at 50 Hz")).toBeHidden();
     await fold.locator("summary").click();
     await expect(fold.getByRole("listitem")).toHaveText([
@@ -1230,7 +1230,7 @@ for (const width of [1280, 360])
     await goTo(page, "Inbox");
     await expect(row(page, "Hum at 50 Hz")).toBeVisible();
     await openProject(page);
-    await expect(fold.locator("summary")).toHaveText("Decided by agents this week (1)");
+    await expect(fold.locator("summary")).toHaveText("Decided by agents this week · 1");
     await fold.locator("summary").click();
     await fits(page, width);
     await shot(page, `decided-project-${width}`);

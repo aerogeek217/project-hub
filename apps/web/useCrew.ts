@@ -14,7 +14,8 @@ function useSame<T>(value: T): T {
 }
 /**
  * What Hub knows of its agents, once for the menu and for Agents, so that both say the same. It is
- * the same object until something in it changes, or the clock the pages share moves on.
+ * the same object until something in it changes, or the clock the pages share moves on. An app
+ * that may connect but hasn't said anything lately isn't listed for that alone.
  */
 export function useCrew(
   projects: Project[] | undefined,
@@ -25,7 +26,7 @@ export function useCrew(
   const said = {
     told: useSame(crew ?? nobody),
     runs: useSame(runs ?? nobody),
-    grants: useSame(grants),
+    grants: useSame(grants.filter(({ heard }) => heard)),
     held: useSame(pending.map(({ agent, created }) => ({ agent, created }))),
   };
   const { told, held } = said;
