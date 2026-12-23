@@ -30,11 +30,17 @@ const empty = (key: string, value: unknown) =>
   value === undefined ||
   value === null ||
   (key !== "resources" && Array.isArray(value) && !value.length);
-/** Whether nothing is on an item as one entry left it, and all that entry did was write it. */
+/**
+ * Whether nothing is on an item as one entry left it, and all that entry did was write it. An
+ * area can be in any stage, also one of the owner's own: they add ideas to it in every stage.
+ */
 const bare = ({ type, item }: Extract<WorkEvent, { item: Item }>) =>
   (type === "create" || type === "edit") &&
-  item.stage === "To do" &&
-  Object.entries(item).every(([key, value]) => harmless.has(key) || empty(key, value));
+  (item.kind === "Epic" || item.stage === "To do") &&
+  Object.entries(item).every(
+    ([key, value]) =>
+      harmless.has(key) || (key === "stageId" && item.kind === "Epic") || empty(key, value),
+  );
 /** Every text in something, at any depth, and so every ID. */
 function* texts(value: unknown): Generator<string> {
   if (typeof value === "string") yield value;
@@ -62,11 +68,12 @@ export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
   const made = agentMade(p);
   /** What says of an item or an area that it is work, whenever that was. */
   const planned = new Set(linked);
-  /** What isn't an area of ideas, and what no idea is. An area can be in any lane. */
+  /** What isn't an area of ideas, and what no idea is. An area can be in any lane and stage. */
   const notArea = new Set<string>();
   const notIdea = new Set<string>();
-  /** Where each has ever been. */
+  /** Where each has ever been, and the stage its last entry left it in. */
   const places = new Map<string, Set<string>>();
+  const stages = new Map<string, string>();
   for (const { work: w, actor } of p.history) {
     if (!w) continue;
     // Whatever names it needs it for something: the owner's order, work that waits for it or went
@@ -80,6 +87,10 @@ export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
       places.set(id, (places.get(id) ?? new Set()).add(parent));
     }
     if (!bare(w)) planned.add(id);
+    // An agent that changes the stage of an area takes it up as a whole.
+    const stage = w.item.stageId ?? w.item.stage;
+    if (actor !== "Owner" && stage !== (stages.get(id) ?? "To do")) planned.add(id);
+    stages.set(id, stage);
     if (kind !== "Epic") notArea.add(id);
     if (kind !== "Issue" || lane !== "Later" || origin === "report" || actor !== "Owner")
       notIdea.add(id);

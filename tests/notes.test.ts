@@ -140,7 +140,7 @@ test("a connector older than the app is told so, and a claim with no session say
   }
 });
 
-test("the tools level rises with the tools, and the release matches the package (B71, B60, B61, B62, B63, B64)", () => {
+test("the tools level rises with the tools, and the release matches the package (B71, B60, B61, B62, B63, B64, B65)", () => {
   const shape = createHash("sha256")
     .update(
       JSON.stringify(Object.entries(tools).map(([name, schema]) => [name, z.toJSONSchema(schema)])),
@@ -148,7 +148,7 @@ test("the tools level rises with the tools, and the release matches the package 
     .digest("hex")
     .slice(0, 16);
   // When this fails the tools changed: raise `toolsLevel` and record the new pair here.
-  expect({ level: toolsLevel, shape }).toEqual({ level: 20, shape: "7d9c52277f47ce9d" });
+  expect({ level: toolsLevel, shape }).toEqual({ level: 21, shape: "7d9c52277f47ce9d" });
   expect(release).toBe(JSON.parse(readFileSync("package.json", "utf8")).version);
 });
 

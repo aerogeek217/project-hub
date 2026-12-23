@@ -7,7 +7,7 @@ import type { Project } from "../packages/contracts";
 import type { Voice } from "../packages/contracts/discussions";
 import type { WorkInput } from "../packages/contracts/work";
 import { author } from "../packages/core";
-import { historySince } from "../packages/core/clients";
+import { dispatch, historySince } from "../packages/core/clients";
 import { feedEvents } from "../packages/core/feed";
 import { ideaList, plainLater } from "../packages/core/ideas";
 import { needsYou } from "../packages/core/now";
@@ -408,6 +408,8 @@ async function filled(path: string) {
   const first = c.act(later("A second voice"));
   const second = c.act(later("A wooden case", { parent: area, description: "Walnut" }));
   c.move(second, { title: "A walnut case" });
+  // The owner finished that area, and says nothing of the idea in it with that.
+  c.move(area, { stage: "Done" });
   const plans = [
     c.act(later("Print the manual", { due: "2027-01-01" })),
     c.act(later("Order knobs")),
@@ -653,6 +655,13 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     if (!item) throw Error("No item");
     const words = "Hub kept this as an idea when it was updated";
     expect(answeredWords(p, item)).toBe(`${words}, so there is nothing left to decide.`);
+    // Whoever reads the item sees the same, and that nobody works on it.
+    const grant = { client: "c/lead", name: "Coordinator", projectId: u.id, write: true };
+    const request = { schemaVersion: 1, requestId: uuid(), operation: "inspect" };
+    expect(dispatch(u.store, grant, { ...request, payload: { id: first } })).toMatchObject({
+      triage: { state: "parked", answer: { outcome: "parked", by: "Hub" } },
+      levelSays: expect.stringContaining("This is parked as an idea, so nobody works on it."),
+    });
     // An agent that tries is told the same, and the owner that it doesn't go back to triage.
     u.act({ type: "level", level: "delegated" });
     const drop = { type: "triage", id: first, outcome: "drop", note: "Nobody needs it" } as const;
@@ -701,12 +710,13 @@ test("Accept puts what Hub sorted back in Later, and anything else in Next", asy
     const [first, second] = u.ideas;
     const lane = (id: string) => [u.item(id)?.suggestion, u.item(id)?.lane, u.item(id)?.stage];
     // Both of the owner's ways to accept, and under other work.
-    u.act({ type: "accept", id: first });
-    expect(lane(first)).toEqual(["accepted", "Later", "To do"]);
-    const under = u.act({ type: "create", fields: { kind: "Epic", title: "Case" } } as WorkInput);
-    u.act({ type: "triage", id: second, outcome: "accept", under });
+    // The second is in an area that is done, which is no reason to refuse it.
+    u.act({ type: "accept", id: second });
     expect(lane(second)).toEqual(["accepted", "Later", "To do"]);
-    expect(u.item(second)?.parent).toBe(under);
+    const under = u.act({ type: "create", fields: { kind: "Epic", title: "Case" } } as WorkInput);
+    u.act({ type: "triage", id: first, outcome: "accept", under });
+    expect(lane(first)).toEqual(["accepted", "Later", "To do"]);
+    expect(u.item(first)?.parent).toBe(under);
     // Once the owner parks it themselves it is their answer, and Accept means what it always did.
     u.act({ type: "triage", id: first, outcome: "park" });
     expect(decidedWords(u.get(), first)?.words).toBe("You parked this.");

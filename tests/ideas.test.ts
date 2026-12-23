@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
@@ -13,8 +14,10 @@ import {
 import { Conflict } from "../packages/core";
 import { foundBugs } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
+import { contextPages } from "../packages/core/context";
 import { controlRoom } from "../packages/core/control";
 import { feedNow } from "../packages/core/feed";
+import { agentGuide } from "../packages/core/guide";
 import { ideaList, plainLater } from "../packages/core/ideas";
 import { levelWords } from "../packages/core/levels";
 import { needsYou } from "../packages/core/now";
@@ -23,6 +26,7 @@ import { planSettled } from "../packages/core/planPage";
 import { planAsk } from "../packages/core/plans";
 import { openOn } from "../packages/core/requests";
 import { sessionBoard } from "../packages/core/sessionBoard";
+import { issueStandard } from "../packages/core/standard";
 import { outOfPlan, ownersIn, trailOf } from "../packages/core/trail";
 import {
   answeredWords,
@@ -55,6 +59,7 @@ import {
   owner,
   refusal,
 } from "./fixtures/requirements";
+import { descriptions } from "./fixtures/toolTexts";
 
 /*
  * One kind of idea (H38, B65, ADR 0064): who decides what becomes of an idea, what a copied
@@ -521,6 +526,23 @@ test("an issue of the owner's that was always in Later with nothing on it is an 
   l.move(area, { parent: top });
   l.act(issue("Tune it", { parent: area, lane: "Now", priority: "High" }));
   expect(l.plain()).toEqual([l.id, second]);
+  // Nor how far along the area is, or the one around it, when the owner says so. They can add
+  // an idea to an area in any stage, also in one of their own.
+  const stages = ["Doing", "Review", "Done", "To do"].map((stage) => ({ stage }));
+  for (const at of [area, top])
+    for (const stage of [{ stage: "Doing", stageId: uuid() }, ...stages]) {
+      l.move(at, stage);
+      expect(l.plain()).toEqual([l.id, second]);
+    }
+  l.move(area, { stage: "Done" });
+  const late = l.act(issue("A fourth voice", { lane: "Later", parent: area }));
+  // An agent that changes something else about it leaves the stage as the owner had it.
+  l.move(area, { title: "Voices", lane: "Next" }, asBuilder);
+  const fields = { kind: "Epic", title: "Case", stage: "Doing" };
+  const started = l.act({ type: "create", fields } as WorkInput);
+  l.move(second, { parent: started });
+  expect(l.plain()).toEqual([l.id, second, late]);
+  l.act({ type: "triage", id: late, outcome: "park" });
   // Sorted once, there is nothing left to sort.
   l.act({ type: "triage", id: l.id, outcome: "park" });
   expect(l.plain()).toEqual([second]);
@@ -709,8 +731,30 @@ const planned: Record<string, (l: Later) => void> = {
   "its area has a date": (l) => l.area({ due: tomorrow }),
   "its area had one": (l) => l.move(l.area({ due: tomorrow }), { due: null }),
   "its area has a priority": (l) => l.area({ priority: "High" }),
-  "its area is under way": (l) => l.area({ stage: "Doing" }),
-  "its area is done": (l) => l.area({ stage: "Done" }),
+  "an agent started its area": (l) => l.move(l.area(), { stage: "Doing" }, asBuilder),
+  "an agent started its area and put it back": (l) => {
+    const area = l.area();
+    l.move(area, { stage: "Doing" }, asBuilder);
+    l.move(area, { stage: "To do" }, asBuilder);
+  },
+  "an agent finished the area the owner had started": (l) =>
+    l.move(l.area({ stage: "Doing" }), { stage: "Done" }, asBuilder),
+  "an agent put the area the owner had started back": (l) =>
+    l.move(l.area({ stage: "Doing" }), { stage: "To do" }, asBuilder),
+  "an agent put its area in a stage of the owner's own": (l) =>
+    l.move(l.area(), { stageId: uuid() }, asBuilder),
+  "an agent made its area, under way at once": (l) => {
+    const fields = { kind: "Epic", title: "Sound", stage: "Doing" };
+    l.move(l.id, { parent: l.act({ type: "create", fields } as WorkInput, asBuilder) });
+  },
+  "its area was claimed": (l) => {
+    const id = l.area();
+    l.act({ type: "claim", id, worker: { kind: "Human", name: "Owner" } });
+    l.act({ type: "release", id });
+    l.move(id, { stage: "To do", worker: null });
+  },
+  "its area was claimed and nothing else changed": (l) => put(l, l.area(), {}, "claim"),
+  "its area is under way, with a priority": (l) => l.area({ stage: "Doing", priority: "High" }),
   "its area is somebody's": (l) => l.area({ assignee: builder }),
   "its area belongs to a milestone": (l) => {
     const fields = { kind: "Milestone", title: "First batch" };
@@ -1292,7 +1336,26 @@ test("a parked bug isn't closed with a check, and an agent isn't asked to fix it
   }
 });
 
+test("agents are told that Later is planned, and that an idea isn't", async () => {
+  const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
+  const told = await descriptions();
+  const readme = contextPages([], { now }).get("README.md") ?? "";
+  for (const text of [agentGuide, readme]) {
+    expect(text).toContain("Later is planned, but not now.");
+    expect(text).toContain("Only what is accepted is planned: a parked idea isn't.");
+    expect(text).toContain("`idea` suggests what the product could do.");
+  }
+  // Nothing they read calls an idea work for later, or Later the place for ideas.
+  for (const text of [agentGuide, readme, issueStandard, skill, ...Object.values(told)])
+    expect(text).not.toMatch(/Later holds|for later/);
+  for (const words of Object.values(triageSays))
+    if (typeof words === "string") expect(words).not.toMatch(/for later/);
+  expect(told.triage).toContain("park (keep it as an idea, which isn't planned)");
+  // The schema of `plan` has all four decisions, and the tool says whose they are.
+  expect(told.schema).toContain("only the owner can promote, move, drop or bring back an idea");
+});
+
 test("words about what is parked don't say that it was put away", () => {
-  expect(triageSays.parked).toBe("This is parked for later, so nobody works on it now.");
+  expect(triageSays.parked).toBe("This is parked as an idea, so nobody works on it.");
   expect(levelWords.freeIdea).toContain("Only the owner decides");
 });

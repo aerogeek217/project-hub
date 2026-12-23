@@ -10,6 +10,7 @@ import {
   workFailure,
 } from "../apps/desktop/agents";
 import { type Project, project } from "../packages/contracts";
+import { release } from "../packages/contracts/clients";
 import { defaults, preferences } from "../packages/contracts/preferences";
 import { hiddenText, raise } from "../packages/contracts/requests";
 import {
@@ -807,7 +808,7 @@ test("the default is read in the write's own transaction", async () => {
   }
 });
 
-test("an agent makes no project of an idea at any default, and is told what to do instead", async () => {
+test("no agent decides what becomes of an idea at any default, and each is told what to do instead", async () => {
   const c = await catalog();
   const sessions = new Sessions(c.store, async (ctx, method, input) =>
     // `planReply` is what main.ts registers.
@@ -828,6 +829,8 @@ test("an agent makes no project of an idea at any default, and is told what to d
           method: "plan",
           input: { requestId, expected: expected ?? c.store.planning().length, action },
         },
+        // One from before B65 goes on working: what it is told here comes from the app.
+        client: { version: release, tools: 20 },
       });
     const idea = async (title: string) => {
       const id = crypto.randomUUID();
@@ -846,17 +849,22 @@ test("an agent makes no project of an idea at any default, and is told what to d
     // It was the owner's alone only with Hands-on, and is at every default since B65.
     for (const level of [undefined, "hands-on", "checkpoints", "delegated"] as const) {
       setting(level);
-      expect(await plan(promote(id))).toMatchObject({
-        ok: false,
-        reason: "forbidden",
-        why: words.promote,
-      });
+      for (const action of [
+        promote(id),
+        { type: "move", ideaId: id, projectId: c.id },
+        { type: "drop", ideaId: id },
+        { type: "back", ideaId: id },
+      ])
+        expect(await plan(action), action.type).toMatchObject({
+          ...{ ok: false, outdated: true, connector: release },
+          ...{ reason: "forbidden", why: words.promote },
+        });
       expect([c.store.all(), c.store.planning()]).toEqual(before);
     }
     // What it is told to do instead works, and the owner makes the project themselves.
     expect(
       await plan({ type: "turn", ideaId: id, kind: "Note", text: "Start with drums", source: "" }),
-    ).toMatchObject({ ok: true });
+    ).toMatchObject({ ok: true, outdated: true });
     const action = promote(id);
     expect(action.draft.knowledge).toContain("Start with drums");
     const expected = c.store.planning().length;

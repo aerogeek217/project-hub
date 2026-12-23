@@ -1,6 +1,6 @@
 # 0064 · One kind of idea
 
-Accepted for B65. Built so far are steps 1 and 2: the rules, the storage, and what Later means. The owner's screens and what agents are told come in steps 3 and 4. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01.
+Accepted for B65. Built so far are steps 1, 2 and 4: the rules, the storage, what Later means, and what agents are told. The owner's screens come in step 3. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01.
 
 **Problem.** Ideas live in two places that know nothing of each other. A **free idea** belongs to no project and is a conversation in the planning journal. An **idea in a project** is an item. A free idea has one way out, which is a new project. When it belongs in a project that exists already, somebody has to type it again, and one that comes to nothing can't be put away. In a project, the Later lane means both "maybe one day" and "planned, but not now", so Hub counts plans as ideas. And an agent with full access could make a project of an idea, with work in it that the history has as the owner's.
 
@@ -20,6 +20,7 @@ Accepted for B65. Built so far are steps 1 and 2: the rules, the storage, and wh
 - **It goes by everything that ever happened to an item,** and not by how it stands now. At first it looked at the item as it is, so work the owner had put off from Now became an idea, and a plan they had approved was lost with it. A hold that was lifted, a date that was cleared or a question that was answered says that somebody once meant to do it. That is over, but it doesn't make the work an idea.
 - **A comment or a priority makes an item planned,** alone as well. A new item has no priority, so somebody chose it. Either one means that somebody thought about it as work.
 - **An area must be as bare as the idea in it.** An epic with a date, a requirement or a comment is a plan, and so is what is in it. An area can be in any lane and hold other work, and an agent may have made it, since none of that says anything about the idea.
+- **The stage of an area doesn't count when the owner set it.** At first an area had to be in To do, like the idea. But the window offers Idea and Planned for whatever the owner adds to an area, also one that is under way or done, so its stage says nothing about a loose idea in it. An agent that changed the stage took up the area as a whole, and that still counts. So do a claim, a check and a review on the area, which are more than a stage.
 - **A plan for a part ends with the work it is in.** Once the owner has parked or put away the work above, a yes to that plan would start nothing. The part gets an entry of its own that ends the plan, ahead of the entry of the write, because everything that waits on a part goes by its own entries. Other questions stay, since an answer to them is still worth something.
 - **What Hub sorted goes back to Later.** Anything else that is accepted goes to Next. But nobody parked these, so **Accept** only takes back what Hub did, and leaves the lane as it was.
 - **The sorting isn't news.** It writes an entry for each idea, and with fifty of them every agent would get fifty lines about nothing. So the feed and the changes an agent reads leave them out. Nor do they count as something that happened: a project nobody has touched for a month is still in Revisit after the update. The history on the project page has them all, as Hub's.
@@ -43,12 +44,12 @@ Accepted for B65. Built so far are steps 1 and 2: the rules, the storage, and wh
 - it never was in the order the owner gave to what comes next;
 - nothing ever was under it, waited for it, retested it or was merged into it;
 - nothing else in the project's history names it, such as the check that asked for it, an agent's assignment that has it as what comes next, or a requirement made from it. No discussion names it either, also not one of another project;
-- each epic it was ever in is still there and always was an epic. The same holds for that epic as for the issue: nothing but its words was ever on it, and nothing waited for it. It also never had a review setting, or a requirement of its own or one that was proposed for it. That goes for the epics above it too.
+- each epic it was ever in is still there and always was an epic. The same holds for that epic as for the issue: nothing but its words was ever on it, and nothing waited for it. Only its lane and its stage don't matter, the owner's own stages included, as long as no agent ever changed the stage. It also never had a review setting, or a requirement of its own or one that was proposed for it. That goes for the epics above it too.
 
 **Limits.**
 
 - History can't tell an idea in Later from a plan when nothing but its words was ever written, so the sorting is still a guess. **Accept** makes planned work of what was taken for an idea, in Later as it was. What was taken for a plan needs the button of step 3.
-- Entries from before schema 17 don't say when an agent wrote them. They count as the owner's, except for making an item, which the item itself says.
+- Entries from before schema 17 don't say when an agent wrote them. They count as the owner's, except for making an item, which the item itself says. That goes for the stage of an area too.
 - The window shows a text as it is stored when it can't format it. A long line then wraps, and its later rows have no quote mark. Step 3 has to deal with that.
 - With two computers there are two lists of free ideas, since the journal belongs to no project and doesn't leave the computer.
 - An agent with full access can still make a project of its own and write an idea's text in it. The history has its name on it.
