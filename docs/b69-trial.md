@@ -20,7 +20,9 @@ The plan's part 3 says "seven entries" in its heading, but lists eight.
 
 PH-48 keeps the opening question the owner typed when they choose something in **Start from**. It was claimed at 09:54, the question went out at 09:55, and the owner answered at 09:59. The fix was committed at 10:03 (36ee3d6) and sent for their check at 10:13. It is in Review.
 
-Tests on macOS at that commit: 390 of 390 browser tests and 86 of 86 agent tests passed. In the full unit run 2029 passed and 3 hit their 5-second limit on a busy Mac. Their files passed when rerun alone. Lint, types and build were clean. The desktop smoke test and Windows were not run.
+Tests on macOS at that commit: 390 of 390 browser tests and 86 of 86 agent tests passed. In the full unit run 2029 passed and 3 hit their 5-second limit on a busy Mac. Their files passed when rerun alone. Lint, types and build were clean.
+
+A full run on Linux in the owner's cloud session, at the same commit and with nothing rerun, had no failures: 2119 unit and agent tests and 390 of 390 browser tests passed, and so did types, lint, build and the desktop smoke test. Windows was not tested.
 
 ## What the owner had to do
 
