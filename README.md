@@ -4,7 +4,7 @@ A local-first Windows and macOS workspace for projects spread across folders, dr
 
 [Windows and macOS test builds](https://github.com/aerogeek217/project-hub/releases) · [User and developer guide](GUIDE.md) · [Agent setup](CLIENTS.md) · [Roadmap](ROADMAP.md)
 
-![Now: what needs you, agents at work, work that landed this week and the projects table](docs/screenshots/now.png)
+![The Inbox: everything that waits for you in a list, and beside it a question from an agent with its options and the answer](docs/screenshots/inbox.png)
 
 ## Bring in an existing collection
 
@@ -59,9 +59,7 @@ Write down what a project must do as **requirements**, each with how you can tel
 
 A check can show **pictures** of before and after, side by side, and the **pull request** it belongs to with whether its tests passed. Hub reads GitHub only after you allow it for a project, and never writes there.
 
-![A check with before and after pictures and its pull request](docs/screenshots/check.png)
-
-![A question from an agent, with its options, reasons and suggestion](docs/screenshots/requests.png)
+![A check in the Inbox with pictures before and after, and what to try](docs/screenshots/check.png)
 
 Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
 

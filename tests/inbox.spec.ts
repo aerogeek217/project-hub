@@ -132,9 +132,9 @@ test("every kind has a row with its word, and opens beside the list with its ans
 }) => {
   await open(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Inbox");
-  // The menu counts the rows, and the group of four is one.
-  await expect(waits(page)).toHaveText(`${each.length + 1} wait for you`);
-  await expectNeedYou(page, each.length + 1);
+  // Each counts, also the four that share a row, here and in the menu.
+  await expect(waits(page)).toHaveText(`${each.length + 4} wait for you`);
+  await expectNeedYou(page, each.length + 4);
   for (const [part, word, name, says] of each) {
     const one = row(page, part).filter({ hasText: word }).first();
     await one.click();
@@ -185,8 +185,8 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
   await open(page);
   await kinds(page).selectOption("Decide");
   await expect(rows(page)).toHaveText([/Which filter/, /Revisit Modular Shelving/, /Shelves open/]);
-  await expect(waits(page)).toHaveText("3 of 12 wait for you");
-  await expect(view(page)).toContainText("9 more of another kind");
+  await expect(waits(page)).toHaveText("3 of 15 wait for you");
+  await expect(view(page)).toContainText("12 more of another kind");
   // What was open isn't among them, so the first of these is.
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
   await topBar(page).getByRole("button", { name: "All projects" }).click();
@@ -195,10 +195,10 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
   await page.keyboard.press("Escape");
   await expect(empty(page).getByRole("heading")).toHaveText("Nothing here with these filters");
   await expect(rows(page)).toHaveCount(0);
-  await expectNeedYou(page, 12);
+  await expectNeedYou(page, 15);
   await shot(page, "filtered-empty");
   await empty(page).getByRole("button", { name: "Show the rest" }).click();
-  await expect(waits(page)).toHaveText("12 wait for you");
+  await expect(waits(page)).toHaveText("15 wait for you");
   await expect(kinds(page)).toHaveValue("");
   // The other order has the newest first, and both stay when the owner has been elsewhere.
   await view(page).getByRole("combobox", { name: "Order" }).selectOption("newest");
@@ -215,21 +215,22 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await pane(page)
     .getByRole("radio", { name: /Low-pass/ })
     .check();
+  await shot(page, "question");
   await press(page, "Answer");
   await expect(title(page)).toHaveText("Sweep agent");
   await expect(row(page, "Which filter")).toHaveCount(0);
-  await expect(waits(page)).toHaveText("11 wait for you");
+  await expect(waits(page)).toHaveText("14 wait for you");
   await answers(page).getByRole("button", { name: "Undo" }).click();
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
   await expect(pane(page).getByRole("radio", { name: /Low-pass/ })).toBeChecked();
-  await expect(waits(page)).toHaveText("12 wait for you");
+  await expect(waits(page)).toHaveText("15 wait for you");
   expect(hub.synth.sent).toEqual([]);
   await press(page, "Answer");
   await expect(title(page)).toHaveText("Sweep agent");
   // The menu counts it until it is saved.
-  await expectNeedYou(page, 12);
+  await expectNeedYou(page, 15);
   await expect.poll(() => hub.synth.sent.length, soon).toBe(1);
-  await expectNeedYou(page, 11);
+  await expectNeedYou(page, 14);
   await expect(title(page)).toHaveText("Sweep agent");
 
   // The same for what is saved at once: a denial, a note, a requirement and a message.
@@ -251,7 +252,7 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await openRow(page, "from-the-train.txt");
   await press(page, "Accept");
   await expect(row(page, "from-the-train.txt")).toHaveCount(0);
-  await expectNeedYou(page, 7);
+  await expectNeedYou(page, 10);
 });
 
 test("many entries of one project are one row, which unfolds to answer one or several (W22)", async ({
@@ -365,7 +366,7 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   await page.keyboard.press("x");
   await expect(view(page).getByRole("checkbox", { name: "Tick Labels overlap" })).toBeChecked();
   expect(Object.values([hub.synth, hub.pad, hub.orbit]).flatMap((d) => d.sent)).toEqual([]);
-  await expect(waits(page)).toHaveText("12 wait for you");
+  await expect(waits(page)).toHaveText("15 wait for you");
   // The page doesn't list them. The buttons that do the same say them.
   await expect(pane(page).getByRole("button", { name: "Next", exact: true })).toHaveAttribute(
     "title",
