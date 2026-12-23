@@ -340,6 +340,10 @@ test("what a coordinator sorted, in a time span, each once and with why", () => 
   ]);
   expect(list({ from: ms(-10) })).toEqual([["SY-7", "A dial", "Dropped", "Old", c]]);
   expect(list({ from: ms(-60), agent: "Builder" })).toEqual([]);
+  // Two sessions can have one name, and each has its own.
+  const last = { from: ms(-10), agent: c };
+  expect(list({ ...last, session: "coordinator" })).toHaveLength(1);
+  expect(list({ ...last, session: "another" })).toEqual([]);
   // Put back by the owner it says so, and what went into what stays told.
   const [row] = sortedByAgents(d.projects(), { from: ms(-41), to: ms(-39.5) });
   expect(row).toMatchObject({ what: "merge", into: "SY-1", origin: "report" });

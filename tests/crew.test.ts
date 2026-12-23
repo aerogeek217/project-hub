@@ -12,6 +12,7 @@ import {
   leadWords,
   modelWords,
   saidBy,
+  toldAlready,
   withTold,
 } from "../packages/core/crew";
 import { feedNow } from "../packages/core/feed";
@@ -128,6 +129,7 @@ const run = (more: Partial<Run>): Run => ({
 });
 
 /* What is said, and how long it is kept */
+const amyOf = { by: amy.name, session: amy.session };
 
 test("an agent's model is one short line that shows something, in its own words", () => {
   const takes = (model: unknown) => me.safeParse({ model }).success;
@@ -153,6 +155,16 @@ test("what an agent leaves out stays as it said, and a week later all of it is g
   expect(list.map((one) => one.model)).toEqual(["Haiku", "Sonnet"]);
   expect(keptTold(list, at + 2 + toldKeptMs).map((one) => one.model)).toEqual(["Haiku"]);
   expect(keptTold(list, at + 3 + toldKeptMs)).toEqual([]);
+});
+
+test("what was said with a date far ahead goes, and can be said again", () => {
+  const old = says(amy, { model: "Old", at: at + 25 * hour });
+  expect(keptTold([old], at)).toEqual([]);
+  expect(toldAlready([old], amyOf, { model: "Old" }, at)).toBe(false);
+  expect(withTold([old], amyOf, { model: "Old" }, at)).toEqual([{ ...amyOf, model: "Old", at }]);
+  // A clock that is a little off is no reason to forget it.
+  const soon = says(amy, { model: "Opus 5.6", at: at + 23 * hour });
+  expect(keptTold([soon], at)).toEqual([soon]);
 });
 
 test("one name can't push out the others, and the list has an end", () => {
@@ -294,6 +306,45 @@ test("helpers in one session are one agent, and two sessions of a name are two",
   ]);
 });
 
+test("what else it was given follows, and what it let go of is told beside what it works on", () => {
+  const d = desk();
+  const [hum, knob, tape, dial] = ["Hum", "Knob", "Tape", "Dial"].map((t) =>
+    d.item(t, { lane: "Now" }),
+  ) as [string, string, string, string];
+  for (const id of [knob, tape]) d.give(id, amy, -200);
+  d.claim(hum, amy, -90);
+  d.claim(dial, amy, -20);
+  const a = row(see(d), "Amy");
+  expect([a.state, keys(a.works), a.next?.key, keys(a.later)]).toEqual([
+    "working",
+    ["SY-4"],
+    "SY-2",
+    ["SY-3"],
+  ]);
+  expect(a.lapsed.map((one) => [one.key, one.at])).toEqual([["SY-1", at - 60 * minute]]);
+  // The order of Up next is that of the owner's priorities, which can change in between.
+  const assignee = { kind: "Agent", name: "Amy" };
+  d.act(issue("Buzz", { lane: "Now", priority: "High", assignee }), -10);
+  const next = (first: string[]) => {
+    const priorities = first.map((id) => ({ id }));
+    return row(see(d, { priorities }), "Amy").next?.key;
+  };
+  expect([next(["High", "Normal"]), next(["Normal", "High"])]).toEqual(["SY-5", "SY-2"]);
+});
+
+test("what a session asks is told of that session, also when another has its name", () => {
+  const d = desk();
+  const [hum, knob] = ["Hum", "Knob"].map((t) => d.item(t)) as [string, string];
+  const other = { name: "Amy", session: "s-2" };
+  d.claim(hum, amy, -20);
+  d.claim(knob, other, -10);
+  const held = [{ agent: "Amy", session: "s-amy", created: at - minute }];
+  expect(see(d, { held }).map((r) => [r.session, r.state])).toEqual([
+    ["s-amy", "waits"],
+    ["s-2", "working"],
+  ]);
+});
+
 test("an agent in two projects is one row, in the one it works in now", () => {
   const [d, other] = [desk(), desk("other", "OT")];
   // An hour ago it left a claim in one, and its last word is there too. It works in the other.
@@ -326,6 +377,71 @@ test("what an agent closes for others is a check, and not what it finished", () 
     ["Cid", []],
     ["Amy", ["SY-1"]],
   ]);
+  expect(row(see(d), "Amy").finished[0]?.at).toBe(at - 30 * minute);
+});
+
+test("a project is read once for as long as it stays as it is", () => {
+  const desks = ["one", "two", "three"].map((id) => desk(id, id.slice(0, 2).toUpperCase()));
+  for (const [i, d] of desks.entries()) {
+    const [hum, knob] = ["Hum", "Knob"].map((t) => d.item(t)) as [string, string];
+    d.claim(hum, { name: `Agent ${i}`, session: `s-${i}` }, -20);
+    d.give(knob, amy, -19);
+  }
+  let reads: Record<string, Set<number>> = {};
+  /** The projects as a new load has them, with which entries of each are read. */
+  const load = () =>
+    desks.map(({ state: { p } }) => ({
+      ...p,
+      history: new Proxy(p.history, {
+        get(entries, name) {
+          if (typeof name === "string" && /^\d+$/.test(name)) {
+            reads[p.id] ??= new Set();
+            reads[p.id]?.add(Number(name));
+          }
+          return Reflect.get(entries, name);
+        },
+      }),
+    }));
+  const priorities = [{ id: "Normal" }];
+  const first = load();
+  const ask = (projects: Project[], more: Partial<CrewInput> = {}) =>
+    crew({ projects, told: [], now: at, today, priorities, ...more });
+  const before = ask(first);
+  expect(before).toHaveLength(4);
+  expect(Object.keys(reads)).toHaveLength(3);
+  // Neither the time nor who is connected has any of it read again.
+  reads = {};
+  const later = ask(first, { now: at + 15 * minute, grants: [{ name: "Newcomer" }] });
+  expect(reads).toEqual({});
+  expect(later.map((r) => [r.name, r.state])).toContainEqual(["Agent 0", "silent"]);
+  expect(later.map((r) => r.name)).toContain("Newcomer");
+  // Nor has a new load, which only looks at the last entry of each. One that changed is read.
+  const [, changed] = desks as [Desk, Desk, Desk];
+  changed.send(
+    [...workspace(changed.state.p).items.keys()][0] ?? "",
+    { name: "Agent 1", session: "s-1" },
+    -1,
+  );
+  const next = ask(load());
+  const [one, two, three] = desks.map(({ state: { p } }) => p.history.length) as number[];
+  expect(reads.two?.size).toBe(two);
+  expect([...(reads.one ?? []), ...(reads.three ?? [])]).toEqual(
+    [one, three].map((n = 0) => n - 1),
+  );
+  expect(next.map((r) => [r.name, keys(r.finished)])).toContainEqual(["Agent 1", ["TW-1"]]);
+  // What it says is of the projects as they were given.
+  const given = load();
+  for (const { project } of ask(given)) expect(!project || given.includes(project)).toBe(true);
+});
+
+test("one entry with an old date hides nobody", () => {
+  const d = desk();
+  const [hum, knob] = ["Hum", "Knob"].map((t) => d.item(t)) as [string, string];
+  d.claim(hum, amy, -40);
+  d.send(hum, amy, -30);
+  // The clock of this computer was a month back for a while.
+  d.act({ type: "comment", id: knob, note: "Later" }, -30 * 24 * 60);
+  expect(see(d).map((r) => [r.name, keys(r.finished)])).toEqual([["Amy", ["SY-1"]]]);
 });
 
 test("a run says that it works and on what, and one that says nothing is silent", () => {

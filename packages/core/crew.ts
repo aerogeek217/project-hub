@@ -8,7 +8,7 @@ import { itemKeys } from "./keys";
 import { plannedWork, rankBy } from "./next";
 import { requests, spelled } from "./requests";
 import { runStands } from "./runs";
-import { agentTasks, ownerOf, setAside, takenIn } from "./tiers";
+import { agentTasks, ownerOf, perProject, setAside, takenIn } from "./tiers";
 import { returned, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
 
@@ -19,14 +19,17 @@ import { openSession, projectSessions } from "./workSession";
  */
 
 const minute = 60_000;
+const day = 24 * 60 * minute;
 /** One agent, or one run, among what was said. */
 const own = ({ by, session, from }: Pick<Told, "by" | "session" | "from">) =>
   JSON.stringify([by, session ?? null, from ?? null]);
-/** What was said, without what is too old or too much. The newest first. */
+/** Too far ahead for a clock that is a little off, so it would never be old. */
+const ahead = ({ at }: Told, now: number) => at - now > day;
+/** What was said, without what is too old, too much or dated ahead. The newest first. */
 export function keptTold(list: readonly Told[], now: number): Told[] {
   const names = new Map<string, number>();
   return list
-    .filter((one) => now - one.at < toldKeptMs)
+    .filter((one) => now - one.at < toldKeptMs && !ahead(one, now))
     .sort((a, b) => b.at - a.at)
     .filter(({ by }) => {
       const n = (names.get(by) ?? 0) + 1;
@@ -67,6 +70,7 @@ export function toldAlready(
   return (
     !!before &&
     now - before.at < refreshMs &&
+    !ahead(before, now) &&
     (model === undefined || model === before.model) &&
     (coordinator === undefined || (coordinator ?? undefined) === before.coordinator)
   );
@@ -103,13 +107,17 @@ export type CrewRow = {
   project?: Project;
   /** What it has a claim on. A step of its own shows as the owner's work it is for. */
   works: CrewWork[];
+  /** Claims and runs of its that stopped without a word, also while it works on something else. */
+  lapsed: (CrewWork & { at: number })[];
   state: CrewState;
   /** Since when it is in that state. Undefined when nobody knows. */
   since?: number;
   /** What it does after that: corrections first, then what follows, then what is assigned to it. */
   next?: CrewWork;
+  /** What else it was given, in the order it comes. */
+  later: CrewWork[];
   /** The owner's work it sent to review today, or closed for a helper of its own, as it stands now. */
-  finished: CrewWork[];
+  finished: (CrewWork & { at: number })[];
   coordinator: Lead;
   /** The rows of those it coordinates. */
   coordinates: string[];
@@ -126,8 +134,8 @@ export type CrewInput = {
   runs?: readonly Run[];
   /** Who is connected. Each has a row, also with no work, so leave them out for an agent's eyes. */
   grants?: readonly { name: string; scope?: { projectId: string } | undefined }[];
-  /** What agents have waiting for the owner's approval. */
-  held?: readonly { agent: string; created: number }[];
+  /** What agents have waiting for the owner's approval, or for their answer in a session. */
+  held?: readonly { agent: string; session?: string | undefined; created: number }[];
   now: number;
   /** When the owner's day began. */
   today: number;
@@ -135,14 +143,127 @@ export type CrewInput = {
   priorities?: readonly { id: string }[];
   order?: "stuck" | "coordinator";
 };
-const day = 24 * 60 * minute;
 const rank: Record<CrewState, number> = { waits: 0, silent: 1, working: 2, idle: 3 };
+type Placed = { id: string; state: CrewState; since?: number };
+/** Those that are stuck first. Who has been stuck or at it longest, and of the idle who stopped last. */
+export const byStuck = (a: Placed, b: Placed) =>
+  rank[a.state] - rank[b.state] ||
+  (a.state === "idle"
+    ? (b.since ?? 0) - (a.since ?? 0)
+    : (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY)) ||
+  a.id.localeCompare(b.id);
+/** Some work, without the project, which is a new object each time it is loaded. */
+type Work = { item: Item; key?: string };
+/** Who somebody is among the agents: a name and, when Hub knows it, a session. */
+type Who = { name: string; session?: string | undefined };
+/** What a project says of its agents, whatever the time and whoever is connected. */
+type Read = {
+  items: ReadonlyMap<string, Item>;
+  keys: ReadonlyMap<string, string>;
+  back: ReturnType<typeof returned>;
+  sessions: ReturnType<typeof projectSessions>;
+  /** Who wrote in it, those that wrote last first, with what each finished. */
+  wrote: (Who & { last: number; finished: (Work & { at: number })[] })[];
+  /** Claims that nobody ended, with when they began and run out. */
+  claims: (Who & { work: Work; doing: boolean; began: number; until: number })[];
+  /** What was sent back to somebody, and what waits for whom it is assigned to. */
+  sent: (Who & { work: Work })[];
+  given: { name: string; work: Work; id: string; until: number }[];
+  /** Open questions to the owner, and whether the work stands still until they answer. */
+  asked: (Who & { at: number; stops: boolean })[];
+};
+/**
+ * The page asks who does what every few seconds, and reading a long history takes a while. So
+ * each project is read once for as long as it stays as it is, and `crew` does the rest: what
+ * depends on the time, on who is connected and on what was said.
+ */
+const readIn = perProject((p): Read => {
+  const keys = itemKeys(p);
+  const { items } = workspace(p);
+  const tasks = agentTasks(p);
+  const back = returned(p);
+  const workOf = (item: Item): Work => {
+    const shown = ownerOf(item, items, tasks);
+    const key = keys.get(shown.id);
+    return { item: shown, ...(key ? { key } : {}) };
+  };
+  const wrote = new Map<string, Read["wrote"][number]>();
+  const told = new Set<string>();
+  for (let i = p.history.length - 1; i >= 0; i--) {
+    const { at, actor, agent, session, work } = p.history[i] as Project["history"][number];
+    if (actor !== "Agent" || !agent) continue;
+    const time = Date.parse(at);
+    const id = idOf(agent, session);
+    let one = wrote.get(id);
+    if (!one) {
+      one = { name: agent, session, last: time, finished: [] };
+      wrote.set(id, one);
+    }
+    one.last = Math.max(one.last, time);
+    if (!work || !("item" in work) || tasks.has(work.item.id)) continue;
+    // What it closes for others is a check, and not work it finished.
+    if (work.type !== "review" && !(work.type === "close" && work.doneBy)) continue;
+    const item = items.get(work.item.id);
+    if (!item || (item.stage !== "Review" && item.stage !== "Done") || setAside(item)) continue;
+    const each = `${item.id} ${id}`;
+    if (told.has(each)) continue;
+    told.add(each);
+    one.finished.push({ ...workOf(item), at: time });
+  }
+  const read: Read = {
+    ...{ items, keys, back, sessions: projectSessions(p), wrote: [...wrote.values()] },
+    ...{ claims: [], sent: [], given: [], asked: [] },
+  };
+  for (const item of items.values()) {
+    if (item.stage === "Done" || setAside(item)) continue;
+    const { id, worker, lease, assignee } = item;
+    const until = lease ? Date.parse(lease.until) : 0;
+    const sent = back.get(id);
+    if (worker?.kind === "Agent" && lease && !sent)
+      read.claims.push({
+        ...{ name: worker.name, session: holderSession(lease.client), work: workOf(item), until },
+        doing: item.stage === "Doing",
+        // The moment only says whether the last one has run out, which is for `crew` to say.
+        began: Date.parse(stints(p, id, new Date(until)).at(-1)?.from ?? "") || until,
+      });
+    if (sent?.to.worker && worker?.kind === "Agent")
+      read.sent.push({
+        name: sent.to.worker,
+        session: sent.to.session ?? undefined,
+        work: workOf(item),
+      });
+    else if (assignee?.kind === "Agent" && item.stage === "To do" && takenIn(item))
+      read.given.push({ name: assignee.name, work: workOf(item), id, until });
+  }
+  for (const r of requests(p).values()) {
+    if (r.kind !== "decide" || r.resolution || !r.by.agent) continue;
+    const on = items.get(r.on);
+    if (!on || on.stage === "Done" || setAside(on)) continue;
+    read.asked.push({
+      ...{ name: r.by.agent, session: r.by.session ?? undefined, at: Date.parse(r.at) },
+      stops: !!on.hold || !!r.raise.decide?.plan,
+    });
+  }
+  return read;
+});
+/** Where each thing stands in Up next, kept for the priorities it was asked with last. */
+const orders = perProject((): { by?: string; at: ReadonlyMap<string, number> } => ({
+  at: new Map(),
+}));
+function orderIn(p: Project, priorities: readonly { id: string }[]) {
+  const kept = orders(p);
+  const by = JSON.stringify(priorities.map(({ id }) => id));
+  if (kept.by === by) return kept.at;
+  kept.by = by;
+  kept.at = new Map(plannedWork(p, rankBy(priorities)).map((item, i) => [item.id, i]));
+  return kept.at;
+}
+const idOf = (name: string, session?: string) => JSON.stringify(session ? [name, session] : [name]);
+
 /** A row while it is worked out. */
 type Draft = Omit<CrewRow, "state" | "coordinator" | "coordinates" | "depth" | "finished"> & {
   last: number;
-  finished: Map<string, CrewWork>;
-  /** Claims that ran out, and since when. */
-  lapsed: { work: CrewWork; at: number }[];
+  finished: Map<string, CrewWork & { at: number }>;
   /** When it asked the owner, and whether its work stands still until they answer. */
   asked: { at: number; stops: boolean }[];
   from?: number;
@@ -189,11 +310,11 @@ export function crew(input: CrewInput): CrewRow[] {
   const { projects, told, runs = [], grants = [], held = [], now, today } = input;
   const drafts = new Map<string, Draft>();
   const of = (name: string, session?: string) => {
-    const id = JSON.stringify(session ? [name, session] : [name]);
+    const id = idOf(name, session);
     let row = drafts.get(id);
     if (!row) {
       row = {
-        ...{ id, name, ...(session ? { session } : {}), works: [], last: 0 },
+        ...{ id, name, ...(session ? { session } : {}), works: [], later: [], last: 0 },
         ...{ finished: new Map(), lapsed: [], asked: [] },
       };
       drafts.set(id, row);
@@ -209,81 +330,39 @@ export function crew(input: CrewInput): CrewRow[] {
     row.last = at;
   };
   const from = Math.min(today, now - day);
-  const rankOf = rankBy(input.priorities ?? []);
-  const given: { name: string; session?: string | null; work: CrewWork; at: number }[] = [];
-  for (const p of projects) {
-    const keys = itemKeys(p);
-    const { items } = workspace(p);
-    const tasks = agentTasks(p);
-    const back = returned(p);
-    const order = new Map(plannedWork(p, rankOf).map((item, i) => [item.id, i]));
-    const workOf = (item: Item): CrewWork => {
-      const shown = ownerOf(item, items, tasks);
-      const key = keys.get(shown.id);
-      return { project: p, item: shown, ...(key ? { key } : {}) };
-    };
-    for (let i = p.history.length - 1; i >= 0; i--) {
-      const { at, actor, agent, session, work } = p.history[i] as Project["history"][number];
-      const time = Date.parse(at);
-      if (time < from) break;
-      if (actor !== "Agent" || !agent) continue;
-      const row = of(agent, session);
-      heard(row, p, time);
-      if (time < today || !work || !("item" in work) || tasks.has(work.item.id)) continue;
-      // What it closes for others is a check, and not work it finished.
-      if (work.type !== "review" && !(work.type === "close" && work.doneBy)) continue;
-      const item = items.get(work.item.id);
-      if (item && (item.stage === "Review" || item.stage === "Done") && !setAside(item))
-        row.finished.set(item.id, workOf(item));
+  const given: { name: string; session?: string | undefined; work: CrewWork; at: number }[] = [];
+  for (const project of projects) {
+    const read = readIn(project);
+    for (const { name, session, last, finished } of read.wrote) {
+      if (last < from) continue;
+      const row = of(name, session);
+      heard(row, project, last);
+      for (const { at, ...work } of finished)
+        if (at >= today && !row.finished.has(work.item.id))
+          row.finished.set(work.item.id, { project, ...work, at });
     }
-    for (const item of items.values()) {
-      if (item.stage === "Done" || setAside(item)) continue;
-      const { worker, lease, assignee } = item;
-      const add = (list: CrewWork[]) => {
-        const work = workOf(item);
-        if (!list.some((w) => w.item.id === work.item.id)) list.push(work);
-      };
-      const until = lease ? Date.parse(lease.until) : 0;
-      if (worker?.kind === "Agent" && lease && !back.has(item.id)) {
-        const row = of(worker.name, holderSession(lease.client));
-        const began = Date.parse(stints(p, item.id, new Date(now)).at(-1)?.from ?? "") || until;
-        if (until > now) {
-          add(row.works);
-          row.from = Math.min(row.from ?? began, began);
-          heard(row, p, began);
-        } else if (item.stage === "Doing") {
-          row.lapsed.push({ work: workOf(item), at: until });
-          heard(row, p, began);
-        }
+    for (const { name, session, work, doing, began, until } of read.claims) {
+      const row = of(name, session);
+      if (until > now) {
+        if (!row.works.some((had) => had.item.id === work.item.id))
+          row.works.push({ project, ...work });
+        row.from = Math.min(row.from ?? began, began);
+        heard(row, project, began);
+      } else if (doing) {
+        row.lapsed.push({ project, ...work, at: until });
+        heard(row, project, began);
       }
-      const sent = back.get(item.id);
-      if (sent?.to.worker && worker?.kind === "Agent")
-        given.push({
-          name: sent.to.worker,
-          session: sent.to.session,
-          work: workOf(item),
-          at: -1,
-        });
-      else if (
-        assignee?.kind === "Agent" &&
-        item.stage === "To do" &&
-        takenIn(item) &&
-        until <= now
-      )
-        given.push({
-          name: assignee.name,
-          work: workOf(item),
-          at: order.get(item.id) ?? order.size,
-        });
     }
-    for (const r of requests(p).values()) {
-      if (r.kind !== "decide" || r.resolution || !r.by.agent) continue;
-      const on = items.get(r.on);
-      if (!on || on.stage === "Done" || setAside(on)) continue;
-      const row = of(r.by.agent, r.by.session);
-      const at = Date.parse(r.at);
-      heard(row, p, at);
-      row.asked.push({ at, stops: !!on.hold || !!r.raise.decide?.plan });
+    for (const { work, ...to } of read.sent)
+      given.push({ ...to, work: { project, ...work }, at: -1 });
+    const free = read.given.filter(({ until }) => until <= now);
+    const order = free.length ? orderIn(project, input.priorities ?? []) : undefined;
+    for (const { name, work, id } of free)
+      given.push({ name, work: { project, ...work }, at: order?.get(id) ?? order?.size ?? 0 });
+    for (const { name, session, at, stops } of read.asked) {
+      const row = of(name, session);
+      heard(row, project, at);
+      row.asked.push({ at, stops });
     }
   }
   for (const r of runs) {
@@ -297,12 +376,13 @@ export function crew(input: CrewInput): CrewRow[] {
     if (stands === "silent") row.quiet = r.seen;
     else row.running = true;
     // A check claims nothing, so only the run says what it is on.
-    const on = r.item ? workspace(project).items.get(r.item) : undefined;
+    const { items, keys } = readIn(project);
+    const on = r.item ? items.get(r.item) : undefined;
     if (on && !row.works.length) {
-      const key = itemKeys(project).get(on.id);
+      const key = keys.get(on.id);
       const work = { project, item: on, ...(key ? { key } : {}) };
       if (stands === "running") row.works.push(work);
-      else row.lapsed.push({ work, at: r.seen });
+      else row.lapsed.push({ ...work, at: r.seen });
     }
     row.from ??= r.started;
   }
@@ -318,13 +398,19 @@ export function crew(input: CrewInput): CrewRow[] {
     const row = of(name);
     if (project) row.project = project;
   }
-  for (const { agent, created } of held)
-    (newest(agent) ?? of(agent)).asked.push({ at: created, stops: true });
+  for (const { agent, session, created } of held) {
+    const row = session ? of(agent, session) : (newest(agent) ?? of(agent));
+    row.asked.push({ at: created, stops: true });
+  }
+  /** Who of a name was heard last, looked up once for each name. */
+  const heardLast = new Map<string, Draft>();
   for (const { name, session, work } of given.sort((a, b) => a.at - b.at)) {
-    const row = (session ? drafts.get(JSON.stringify([name, session])) : undefined) ?? newest(name);
-    const to = row ?? of(name);
+    const own = session ? drafts.get(idOf(name, session)) : undefined;
+    const to = own ?? heardLast.get(name) ?? newest(name) ?? of(name);
+    if (!own) heardLast.set(name, to);
     to.project ??= work.project;
-    to.next ??= work;
+    if (to.next) to.later.push(work);
+    else to.next = work;
   }
 
   const rows = [...drafts.values()].map((d): CrewRow => {
@@ -333,10 +419,12 @@ export function crew(input: CrewInput): CrewRow[] {
     const [work] = d.works;
     // What was sent back comes first. After that, what the assignment says comes next.
     const follow = work?.item.assignment?.followUp;
-    const after = follow ? workspace(work.project).items.get(follow) : undefined;
-    const sent = d.next && returned(d.next.project).has(d.next.item.id);
+    const there = work && readIn(work.project);
+    const after = follow ? there?.items.get(follow) : undefined;
+    const sent = d.next && readIn(d.next.project).back.has(d.next.item.id);
     if (work && after?.stage === "To do" && takenIn(after) && !sent) {
-      const key = itemKeys(work.project).get(after.id);
+      const key = there?.keys.get(after.id);
+      if (row.next) row.later = [row.next, ...row.later];
       row.next = { project: work.project, item: after, ...(key ? { key } : {}) };
     }
     const works = d.works.length > 0 || !!running;
@@ -359,7 +447,8 @@ export function crew(input: CrewInput): CrewRow[] {
     return {
       ...row,
       ...(project ? { project } : {}),
-      works: works ? d.works : lapsed.map((one) => one.work),
+      works: works ? d.works : lapsed,
+      lapsed,
       ...(said.model ? { model: { text: said.model, by: said.by ?? "agent" } } : {}),
       state,
       ...(since === undefined ? {} : { since }),
@@ -372,14 +461,7 @@ export function crew(input: CrewInput): CrewRow[] {
     [...rows].sort((a, b) => a.id.localeCompare(b.id)),
     input,
   );
-  const stuck = (a: CrewRow, b: CrewRow) =>
-    rank[a.state] - rank[b.state] ||
-    // Who has been stuck or at it longest, and of the idle who stopped last.
-    (a.state === "idle"
-      ? (b.since ?? 0) - (a.since ?? 0)
-      : (a.since ?? Infinity) - (b.since ?? Infinity)) ||
-    a.id.localeCompare(b.id);
-  rows.sort(stuck);
+  rows.sort(byStuck);
   if (input.order !== "coordinator") return rows;
   const byId = new Map(rows.map((row) => [row.id, row]));
   const below = (row: CrewRow): CrewRow[] => [
@@ -418,7 +500,7 @@ function leads(rows: CrewRow[], { told, runs = [], now }: CrewInput) {
       return by && (by.agent ? { name: by.agent, session: by.session } : "owner");
     },
     ({ project }) => {
-      const open = project && openSession(projectSessions(project), new Date(now));
+      const open = project && openSession(readIn(project).sessions, new Date(now));
       if (!open?.coordinator) return undefined;
       return open.coordinator.kind === "Agent" ? { name: open.coordinator.name } : "owner";
     },

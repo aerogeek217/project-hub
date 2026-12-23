@@ -1108,12 +1108,17 @@ export type SortedRow = {
 /**
  * What agents did with reports and ideas in a time span, the newest first, for the page of a
  * coordinator (B129, W23): each entry once, with the last such thing. `agent` is for one of them,
- * by name. What an agent takes back of its own is no sorting, and nor is an accept, which the
- * plan shows.
+ * by name, and `session` for one of those that share it. What an agent takes back of its own is no
+ * sorting, and nor is an accept, which the plan shows.
  */
 export function sortedByAgents(
   projects: readonly Project[],
-  { from, to = Number.POSITIVE_INFINITY, agent }: { from: number; to?: number; agent?: string },
+  {
+    from,
+    to = Number.POSITIVE_INFINITY,
+    agent,
+    session: own,
+  }: { from: number; to?: number; agent?: string; session?: string | undefined },
 ): SortedRow[] {
   const rows = projects.flatMap((project) => {
     const keys = itemKeys(project);
@@ -1123,14 +1128,15 @@ export function sortedByAgents(
       const time = Date.parse(at);
       if (work?.type !== "triage" || !work.triage || actor !== "Agent") continue;
       if (time < from || time >= to || (agent !== undefined && by !== agent)) continue;
+      if (own !== undefined && session !== own) continue;
       const { outcome, into, advice, left } = work.triage;
       const { id } = work.item;
       const item = items.get(id);
       const what = left ? "passed" : advice ? undefined : outcome;
       if (!item || !what || what === "accept" || what === "back") continue;
       const trail = trailOf(project, id);
-      const own = sameAgent(trail?.by, { agent: by, ...(session ? { session } : {}) });
-      if (what === "drop" && own && work.doneBy === undefined) continue;
+      const itsOwn = sameAgent(trail?.by, { agent: by, ...(session ? { session } : {}) });
+      if (what === "drop" && itsOwn && work.doneBy === undefined) continue;
       const name = into?.type === "item" ? nameOf(project, into.id) : undefined;
       const key = keys.get(id);
       last.set(id, {
