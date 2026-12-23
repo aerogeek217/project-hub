@@ -63,10 +63,15 @@ export function runSays(r: Run, now: number): string {
   if (stands === "limited") return "Waiting for a usage limit";
   return { running: "Running", finished: "Finished", stopped: "Stopped", failed: "Failed" }[stands];
 }
-/** The latest time a service said its usage limit lifts, while that is still ahead. */
+/**
+ * The latest time a service said its usage limit lifts, while that is still ahead. A run that
+ * started since and met no limit shows that it has lifted already.
+ */
 export function limitedUntil(runs: readonly Run[], service: string, now: number) {
-  const latest = runs
-    .filter((r) => r.service === service && r.until && Date.parse(r.until) > now)
+  const own = runs.filter((r) => r.service === service);
+  const latest = own
+    .filter((r) => r.until && Date.parse(r.until) > now)
+    .filter((r) => !own.some((o) => o.state !== "limited" && o.started > (r.ended ?? r.seen)))
     .map((r) => Date.parse(r.until ?? ""));
   return latest.length ? Math.max(...latest) : undefined;
 }

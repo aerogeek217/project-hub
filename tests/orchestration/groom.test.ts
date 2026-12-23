@@ -2,12 +2,28 @@ import { expect, test } from "vitest";
 import { reads } from "../../packages/contracts/clients";
 import type { WorkInput } from "../../packages/contracts/work";
 import { dispatch, refusalWords } from "../../packages/core/clients";
+import { fieldsOf } from "../../packages/core/control";
 import { nextUpCompare } from "../../packages/core/focus";
 import { groomedRows, groomWords } from "../../packages/core/groom";
 import { itemKeys } from "../../packages/core/keys";
-import { barsOn, nextPage, nextRows, plannedWork, rankBy } from "../../packages/core/next";
+import {
+  barsOn,
+  inactiveStatuses,
+  nextPage,
+  nextRows,
+  plannedWork,
+  rankBy,
+} from "../../packages/core/next";
 import { workspace } from "../../packages/core/work";
-import { asBuilder, asCoordinator, bench, catalog, issue, refusal } from "../fixtures/requirements";
+import {
+  asBuilder,
+  asCoordinator,
+  bench,
+  catalog,
+  issue,
+  now,
+  refusal,
+} from "../fixtures/requirements";
 
 /* What's next for agents, and grooming it (B114, B115), on synthetic projects in memory only. */
 const rank = rankBy([{ id: "High" }, { id: "Normal" }, { id: "Low" }]);
@@ -327,4 +343,70 @@ test("a bar names who is in the way only from the project itself (B114)", () => 
   // Once the claim has run out it is still theirs, and not in their own way.
   expect(bars(now + 3_600_000, "Other")).toEqual([{ reason: "assigned", by: ["Builder"] }]);
   expect(bars(now + 3_600_000, "Builder")).toEqual([]);
+});
+
+test("of several moves the last is put back first, and then the one before it (B115)", () => {
+  const b = board();
+  const [one, two, three] = ["One", "Two", "Three"].map((title) => b.act(issue(title)));
+  for (const id of [two, three, one]) b.act(groom(id as string, { place: "top" }), asCoordinator);
+  expect(titles(b)).toEqual(["One", "Three", "Two"]);
+  const rows = () => groomedRows(b.get(), now.getTime());
+  expect(rows().map((r) => r.back?.type ?? r.stays)).toEqual([
+    "order",
+    "Changed since",
+    "Changed since",
+  ]);
+  for (const left of [
+    ["Three", "Two", "One"],
+    ["Two", "One", "Three"],
+    ["One", "Two", "Three"],
+  ]) {
+    b.act(rows().find((r) => r.back)?.back as WorkInput);
+    expect(titles(b)).toEqual(left);
+  }
+  expect(rows().map((r) => r.stays)).toEqual(Array(3).fill("Changed since"));
+});
+
+test("what can't be put back now says why (B115)", () => {
+  const b = board();
+  const id = b.act(issue("Trim the oscillator"));
+  const other = b.act(issue("Write the manual"));
+  const high = { change: { field: "priority", from: null, to: "High" } };
+  for (const one of [id, other]) b.act(groom(one, high), asCoordinator);
+  b.act({ type: "claim", id, worker: { kind: "Agent", name: "Builder" } }, asBuilder);
+  const done = workspace(b.get()).items.get(other);
+  if (!done) throw Error("missing");
+  b.act({ type: "edit", id: other, fields: { ...fieldsOf(done), stage: "Done" } } as WorkInput);
+  const says = new Map(groomedRows(b.get(), now.getTime()).map((r) => [r.id, r]));
+  expect(says.get(id)).toMatchObject({ stays: "An agent is working on this now" });
+  expect(says.get(other)).toMatchObject({ stays: "Done since" });
+  expect([...says.values()].some((r) => r.back)).toBe(false);
+});
+
+test("a retest that went with a prerequisite isn't put back by half (B115)", () => {
+  const b = board();
+  const first = b.act(issue("Trim the oscillator"));
+  const retests = [{ dependency: first, candidate: "abc1234" }];
+  const id = b.act(issue("Try it again", { dependencies: [first], retests }));
+  b.act(groom(id, { change: { field: "dependencies", from: [first], to: [] } }), asCoordinator);
+  const [row] = groomedRows(b.get(), now.getTime());
+  expect(row).not.toHaveProperty("back");
+  expect(row?.stays).toContain("retest");
+});
+
+test("next sends nobody to a project the owner has paused or finished (B114)", () => {
+  const b = board();
+  b.act(issue("Trim the oscillator"));
+  const inactive = inactiveStatuses([
+    { id: "Active" },
+    { id: "Paused" },
+    { id: "shipped", completed: true },
+  ]);
+  const row = (status: string) => nextRows([{ ...b.get(), status }], rank, { inactive })[0];
+  expect(row("Active")).toMatchObject({ ready: true });
+  expect(row("Paused")).toMatchObject({
+    ready: false,
+    bars: [{ reason: "inactive", by: ["Paused"] }],
+  });
+  expect(row("shipped")).toMatchObject({ ready: false });
 });

@@ -6,6 +6,7 @@
 .groomed li>span{min-width:0;overflow-wrap:anywhere}
 .groomed small{display:block;color:#5b6965}
 .groomed .groomed-why{color:#40534e}
+.groomed .groomed-stays{flex:none;max-width:40%;text-align:right}
 .groomed .text-link{flex:none;width:auto;font-size:13px}
 .sent-back ol{margin:6px 0 0;padding-left:20px}
 .sent-back p{margin:2px 0 6px;white-space:pre-wrap;overflow-wrap:anywhere}

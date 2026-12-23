@@ -354,7 +354,7 @@ A level-19 connector gets the `outdated` warning and works as before. It doesn't
 ] }
 ```
 
-A row with `ready` can be claimed now. Any other says why under `bars`: `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage, ideas and what is in Later aren't in the list. Look at `queue` first, and start nothing while `paused` is true.
+A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has paused or finished the project), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage, ideas and what is in Later aren't in the list. Look at `queue` first, and start nothing while `paused` is true.
 
 **Grooming (ADR 0065, B115, tools level 22).** `groom` changes the backlog one small step at a time. It needs full access. Pass either `place` or `change`, and always a `note` that says why, up to 2,000 characters:
 
@@ -378,7 +378,7 @@ The owner sees each change with its reason under Up next, for seven days, and ca
 
 `role` is `worker`, `reviewer` or `coordinator`, and `service` a short name in small letters. Report `running` at the start and again as a sign of life, then how it ended: `finished`, `stopped`, `silent`, `failed`, or `limited` with `until`, when a usage limit lifts. After 15 minutes without a report Hub shows a run as silent. A run that has ended stays ended. Only the name that reported a run first may report it again. It changes no project, needs no revision and is taken while agents are paused. The reply gives `paused`. Hub keeps the last 200 runs, each for seven days after it ended, in this computer's profile and not in the catalog.
 
-**When the owner limits returns (ADR 0065, B117).** The owner can say that work which agents have sent back a number of times comes to them. Its next review then goes to the owner, whoever it names, and a close by an agent is refused with the reason in `why`. If a check of it already waits for you, answer that with `approved`, which hands it to them.
+**When the owner limits returns (ADR 0065, B117).** The owner can say that work which agents have sent back a number of times comes to them. Moving work out of Review by hand counts as sending it back, unless you sent it there yourself. Its next review then goes to the owner, whoever it names, and a close by an agent is refused with the reason in `why`. If a check of it already waits for you, answer that with `approved`, which hands it to them.
 
 **Sessions hold their own claims (ADR 0043).** Several sessions can share one grant, such as one remembered app running a session per git worktree. Each session holds its own claims: another session on the same grant sees `mine: false` and gets `claimed` if it tries to renew, review, release, hand off or edit them. The client names the session itself, and nothing needs configuring:
 
@@ -427,7 +427,7 @@ Every session of an app has the app's name, and nobody closes their own work. So
 
 - **This app.** As above: every session of the app has this name.
 - **One folder.** Only sessions in one folder have it. For Claude Code the copied command is run once in that folder, and Claude Code keeps it in its own settings for that folder. For Codex the text goes into `.codex/config.toml` in the folder, which has to be trusted in Codex. Keep that file out of Git, because its paths are this computer's.
-- **One run.** Arguments to put after `claude -p` or `codex exec`. Only that run has the name. The runner makes these itself.
+- **One run.** Arguments to put after `claude -p` or `codex exec`. Only that run has the name. The runner makes these itself. Hub doesn't offer this on Windows, where each shell takes quotes in its own way.
 
 The Claude desktop app's chats have no folder, so there is only **This app** for them. These forms follow the vendors' documentation. The desktop apps haven't been tried with a folder's setup yet.
 

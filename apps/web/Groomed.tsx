@@ -55,6 +55,7 @@ export function Groomed({ project, work }: { project: Project; work: Act }) {
                 Put back
               </button>
             )}
+            {row.stays && <small className="groomed-stays">{row.stays}</small>}
           </li>
         ))}
       </ul>

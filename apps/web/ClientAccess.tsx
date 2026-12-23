@@ -6,10 +6,10 @@ import {
   type ConnectHost,
   type ConnectReach,
   connectHosts,
-  connectReaches,
   connectSetup,
   connectWhere,
   hostsFor,
+  reachesOn,
 } from "../../packages/core/connect";
 import type { SessionLink } from "../../packages/core/harness";
 import { SessionsView, SourcesView } from "./Harness";
@@ -209,6 +209,7 @@ export function ClientAccess({
                 {g.grantFile && runtime && script && (
                   <AppSetup
                     name={g.name}
+                    reaches={reachesOn(runtime)}
                     setup={(host, reach) =>
                       connectSetup(host, { runtime, script, grantFile: g.grantFile ?? "" }, reach)
                     }
@@ -350,11 +351,13 @@ export function ClientAccess({
 /** Where and how to add a remembered app's server (ADR 0038). The setup holds no secret. */
 function AppSetup({
   name,
+  reaches,
   setup,
   copy,
   busy,
 }: {
   name: string;
+  reaches: ReturnType<typeof reachesOn>;
   setup: (host: ConnectHost, reach: ConnectReach) => string;
   copy: (host: ConnectHost, reach: ConnectReach) => void;
   busy: boolean;
@@ -369,7 +372,7 @@ function AppSetup({
       <summary>Set up {name}</summary>
       <fieldset>
         <legend>Use this name for</legend>
-        {connectReaches.map((r) => (
+        {reaches.map((r) => (
           <label key={r.id} className="check">
             <input
               type="radio"
@@ -381,7 +384,7 @@ function AppSetup({
           </label>
         ))}
       </fieldset>
-      <p className="note">{connectReaches.find((r) => r.id === reach)?.what}</p>
+      <p className="note">{reaches.find((r) => r.id === reach)?.what}</p>
       <fieldset>
         <legend>App</legend>
         {hosts.map((h) => (

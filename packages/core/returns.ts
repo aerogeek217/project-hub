@@ -5,23 +5,45 @@ import type { Project } from "../contracts";
  * own returns don't count: the work was with them already. Pure.
  */
 export type AgentReturn = { revision: number; at: string; agent: string; note?: string };
-export function agentReturns(p: Project, id: string): AgentReturn[] {
-  let out: AgentReturn[] = [];
+function trace(p: Project, id: string) {
+  let returns: AgentReturn[] = [];
+  /** Whether an agent's review gave it to the owner, who hadn't asked for it themselves. */
+  let handed = false;
+  let before: { stage: string; ownerCheck?: boolean | undefined } | undefined;
+  /** Who sent it to review last. Taking your own work back is no return. */
+  let sender: string | undefined;
   for (const h of p.history) {
     const w = h.work;
     if (!w || !("item" in w) || w.item.id !== id) continue;
+    const { item } = w;
+    const who = h.agent === undefined ? undefined : `${h.agent}/${h.session ?? ""}`;
     // Once it was Done it starts afresh, and so it does when the owner takes their mark off again.
-    const cleared = w.type === "ownerCheck" && !w.item.ownerCheck && h.agent === undefined;
-    if (w.item.stage === "Done" || cleared) out = [];
-    else if (w.type === "return" && h.agent !== undefined)
-      out.push({
+    const cleared = w.type === "ownerCheck" && !item.ownerCheck && who === undefined;
+    // Moved out of Review by hand it is sent back all the same, whatever the write is called.
+    const back =
+      w.type === "return" ||
+      (before?.stage === "Review" && item.stage !== "Review" && who !== sender);
+    if (item.stage === "Done" || cleared) {
+      returns = [];
+      handed = false;
+    } else if (back && h.agent !== undefined)
+      returns.push({
         revision: h.revision,
         at: h.at,
         agent: h.agent,
         ...(w.note ? { note: w.note } : {}),
       });
+    if (who !== undefined && before && !before.ownerCheck && item.ownerCheck) handed = true;
+    if (item.stage === "Review" && before?.stage !== "Review") sender = who;
+    before = item;
   }
-  return out;
+  return { returns, handed };
+}
+export const agentReturns = (p: Project, id: string) => trace(p, id).returns;
+/** The returns to tell the owner of: those of work that came to them because of its limit. */
+export function returnsToTell(p: Project, id: string): AgentReturn[] {
+  const { returns, handed } = trace(p, id);
+  return handed ? returns : [];
 }
 /** Whether it has gone back and forth as often as the owner allows. No limit, never. */
 export const backTooOften = (p: Project, id: string, limit: number | undefined) =>

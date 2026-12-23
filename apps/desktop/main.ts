@@ -189,30 +189,43 @@ app
     });
     // An answer that still waits holds the window (B60). Main holds it, not the page: Chromium
     // gives a page about a second to object to closing and then closes it, so a busy page
-    // would lose the answer. The page saves it and closes the window itself. A second close
-    // goes through, so a page or a write that never comes back can't trap the owner, unless
-    // it comes within a second of the first, as a double click does.
+    // would lose the answer. The page saves it and then asks for the close again. It doesn't
+    // close the window itself, which would destroy it without a word to main (B118). A second
+    // close goes through, so a page or a write that never comes back can't trap the owner,
+    // unless it comes within a second of the first, as a double click does.
     let holding = false;
     let asked = 0;
+    /** The page was asked to save, and closes when it has. */
+    let closing = false;
     win.on("close", (event) => {
       if (event.defaultPrevented || !holding) return;
       event.preventDefault();
       if (asked) {
-        if (Date.now() - asked > 1000) win.destroy();
+        if (Date.now() - asked <= 1000) return;
+        // What it still saves goes on when the window is only hidden.
+        closing = false;
+        if (!stay.leave()) win.destroy();
         return;
       }
       asked = Date.now();
+      closing = true;
       win.webContents.send(closingEvent);
     });
     win.webContents.on("render-process-gone", () => {
       holding = false;
       asked = 0;
+      closing = false;
     });
     ipcMain.handle("portfolio:holding", (event, ...args) => {
       authorize(event);
-      if (args.length !== 1 || typeof args[0] !== "boolean") throw Error("Invalid request");
-      holding = args[0];
+      const [holds, close, ...more] = args;
+      if (typeof holds !== "boolean" || ![undefined, true].includes(close) || more.length)
+        throw Error("Invalid request");
+      holding = holds;
       if (!holding) asked = 0;
+      if (!close || !closing) return;
+      closing = false;
+      win.close();
     });
     // Closing the window may leave Hub open, if the owner chose that (B118). It hears of a close
     // after the two above, and nothing changes while the setting is off.
@@ -1837,8 +1850,24 @@ app
       if (win.isDestroyed()) throw Error("Staying open smoke failed: the window closed");
       if (agents.status().grants.length !== grantsOpen)
         throw Error("Staying open smoke failed: an agent lost its access");
+      stay.show();
+      // Also with an answer that still waits: it is saved, and the window hides (B118).
+      const [kept, reloaded, closing] = [
+        put("Keep which?"),
+        put("Reload which?"),
+        put("Close which?"),
+      ];
+      const stays = await give("Keep which?");
+      if (stays !== "waiting") throw broke(stays);
+      win.close();
+      for (let i = 0; i < 100 && !win.isDestroyed() && stands(kept) === none; i++) await wait(100);
+      await wait(300);
+      if (win.isDestroyed()) throw broke("staying open closed the window");
+      if (stands(kept) !== once) throw broke(`staying open left ${stands(kept)}`);
+      if (win.isVisible()) throw broke("staying open left the window there");
+      stay.show();
       workflow.change({ stayOpen: false });
-      const [reloaded, closing] = [put("Reload which?"), put("Close which?")];
+      stay.update();
       let step = await give("Reload which?");
       if (step !== "waiting") throw broke(step);
       if (stands(reloaded) !== none) throw broke("an answer was written without waiting");

@@ -142,6 +142,14 @@ export type GroomedRow = {
    * is a groomed change too, so it touches nothing else and is refused if that has moved since.
    */
   back?: WorkInput;
+  /** Why it can't be put back, for the owner. */
+  stays?: string;
+};
+const stays = {
+  changed: "Changed since",
+  done: "Done since",
+  claimed: "An agent is working on this now",
+  retest: "A retest went with it, so link it again in the item",
 };
 const fieldWords: Record<GroomField, string> = {
   lane: "Lane",
@@ -153,7 +161,8 @@ const fieldWords: Record<GroomField, string> = {
 /**
  * What agents groomed in the owner's work, the newest first (B115): those entries of history that
  * carry a reason, as `groom` writes them. A change that is no longer there, because it was put
- * back or changed again, has no `back`.
+ * back or changed again, has no `back` and says so. Of several moves the last can be put back,
+ * and then the one before it.
  */
 export function groomedRows(p: Project, now = Date.now(), label = (id: string) => id) {
   const { items } = workspace(p);
@@ -163,8 +172,10 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
   const before = new Map<string, Item>();
   const rows: GroomedRow[] = [];
   let order: string[] = [];
-  let orderAt = 0;
-  for (const h of p.history) if (h.work?.type === "order") orderAt = h.revision;
+  // Work that has been begun or is gone has no place in Up next, so it makes no difference.
+  const places = (ids: readonly string[]) =>
+    ids.filter((id) => items.get(id)?.stage === "To do").join();
+  const current = places(nextUpOrder(p));
   const say = (value: GroomValue) => {
     if (value === null || (Array.isArray(value) && !value.length)) return "none";
     return [value]
@@ -199,7 +210,9 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
         title: item.title,
         says: said,
         ...(why.length ? { note: why.join("\n\n") } : {}),
-        ...(h.revision === orderAt ? { back: { type: "order", ids: kept } } : {}),
+        ...(places(w.ids) === current
+          ? { back: { type: "order", ids: kept } }
+          : { stays: stays.changed }),
       });
       continue;
     }
@@ -212,12 +225,20 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
       const [from, to] = [groomValue(was, field), groomValue(w.item, field)];
       if (sameValue(from, to)) continue;
       // Only while it is as the agent left it, and nothing it would name again is gone.
-      const stands =
-        sameValue(groomValue(item, field), to) &&
-        item.stage !== "Done" &&
-        (field === "parent" || field === "dependencies"
-          ? [from ?? []].flat().every((id) => items.has(id))
-          : true);
+      const named = field === "parent" || field === "dependencies" ? [from ?? []].flat() : [];
+      const lost = was.retests.some(
+        (r) => !w.item.retests.some((s) => s.dependency === r.dependency),
+      );
+      const why =
+        item.stage === "Done"
+          ? stays.done
+          : !sameValue(groomValue(item, field), to) || !named.every((id) => items.has(id))
+            ? stays.changed
+            : item.lease && Date.parse(item.lease.until) > now
+              ? stays.claimed
+              : field === "dependencies" && lost
+                ? stays.retest
+                : undefined;
       rows.push({
         revision: h.revision,
         at: h.at,
@@ -228,16 +249,16 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
         title: item.title,
         says: `${fieldWords[field]}: ${say(from)} → ${say(to)}`,
         note: w.note,
-        ...(stands
-          ? {
+        ...(why
+          ? { stays: why }
+          : {
               back: {
                 type: "groom",
                 id: item.id,
                 change: { field, from: to, to: from } as GroomChange,
                 note: groomWords.back(agent),
               },
-            }
-          : {}),
+            }),
       });
     }
   }

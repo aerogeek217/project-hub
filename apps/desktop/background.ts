@@ -51,6 +51,14 @@ export function background({
     quitting = true;
     clearTimeout(calledOff);
   };
+  /** A quit that something may still stop: after a while it counts as called off. */
+  const mayQuit = () => {
+    clearTimeout(calledOff);
+    calledOff = setTimeout(() => {
+      quitting = false;
+    }, quitWaitsMs);
+    calledOff.unref?.();
+  };
   function show() {
     if (win.isDestroyed()) return;
     if (win.isMinimized()) win.restore();
@@ -70,6 +78,17 @@ export function background({
     said = true;
     told();
   }
+  /** Hides the window instead of closing it, if that is what the owner wants now. */
+  function leave() {
+    if (quitting || !stayOpen()) return false;
+    if (!win.isFullScreen()) hide();
+    else {
+      // macOS leaves an empty screen behind when a window is hidden in full screen.
+      win.once("leave-full-screen", hide);
+      win.setFullScreen(false);
+    }
+    return true;
+  }
   /** The menu bar has Hub exactly while the setting is on. */
   function update() {
     if (stayOpen() && !remove) remove = tray({ open: show, quit: () => app.quit() });
@@ -81,8 +100,11 @@ export function background({
     }
   }
   app.on("before-quit", quits);
-  // Windows ends the session without asking the app to quit.
-  win.on("query-session-end", quits);
+  // Windows ends the session without asking the app to quit, and another program may stop it.
+  win.on("query-session-end", () => {
+    quits();
+    mayQuit();
+  });
   win.on("session-end", quits);
   app.on("activate", show);
   app.on("second-instance", show);
@@ -90,23 +112,12 @@ export function background({
   // first, and may have stopped it.
   win.on("close", (event) => {
     if (event.defaultPrevented) {
-      // The page closes the window itself once the answer is saved, and that still quits. After
-      // a while the quit is over, or the next close would end Hub without a word.
-      clearTimeout(calledOff);
-      if (quitting) {
-        calledOff = setTimeout(() => {
-          quitting = false;
-        }, quitWaitsMs);
-        calledOff.unref?.();
-      }
+      // The window is closed again once the answer is saved, and that still quits. After a
+      // while the quit is over, or the next close would end Hub without a word.
+      if (quitting) mayQuit();
       return;
     }
-    if (quitting || !stayOpen()) return;
-    event.preventDefault();
-    if (!win.isFullScreen()) return hide();
-    // macOS leaves an empty screen behind when a window is hidden in full screen.
-    win.once("leave-full-screen", hide);
-    win.setFullScreen(false);
+    if (leave()) event.preventDefault();
   });
   win.on("closed", () => {
     clearTimeout(calledOff);
@@ -114,7 +125,7 @@ export function background({
     remove = undefined;
   });
   update();
-  return { update, show };
+  return { update, show, leave };
 }
 
 /**

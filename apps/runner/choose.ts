@@ -55,6 +55,7 @@ export type View = {
 };
 const live = (until: string | null | undefined, now: number) => !!until && Date.parse(until) > now;
 const barWords: Record<string, string> = {
+  inactive: "its project is paused or finished",
   held: "it is on hold",
   over: "its time is over",
   sessionPaused: "its work session is paused",

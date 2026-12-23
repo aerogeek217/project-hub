@@ -175,3 +175,26 @@ test("the mark is drawn, clear at the corners and solid in the middle (B118)", (
   expect(at(0, 0)).toEqual([0, 0, 0, 0]);
   expect(at(18, 18)).toEqual([134, 160, 47, 255]);
 });
+
+test("a second close with an answer that can't be saved hides too, and never while quitting (B118)", () => {
+  const d = desk();
+  expect(d.stay.leave()).toBe(true);
+  expect(d.state).toMatchObject({ visible: false, destroyed: false });
+  d.setting.stayOpen = false;
+  expect(d.stay.leave()).toBe(false);
+  d.setting.stayOpen = true;
+  d.app.emit("before-quit");
+  expect(d.stay.leave()).toBe(false);
+});
+
+test("a shutdown of Windows that another program stopped is forgotten (B118)", () => {
+  const d = desk();
+  d.win.emit("query-session-end", {});
+  vi.advanceTimersByTime(quitWaitsMs + 1);
+  d.close();
+  expect(d.state).toMatchObject({ visible: false, destroyed: false });
+  // One that goes on ends Hub.
+  d.win.emit("query-session-end", {});
+  d.close();
+  expect(d.state.destroyed).toBe(true);
+});

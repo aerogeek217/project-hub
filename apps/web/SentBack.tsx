@@ -1,11 +1,14 @@
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
-import { agentReturns } from "../../packages/core/returns";
+import { returnsToTell } from "../../packages/core/returns";
 import "./running.css";
 
-/** How often agents sent this work back before it came to the owner, and why (B117). */
+/**
+ * How often agents sent this work back, and why, when that is what brought it to the owner
+ * (B117). Without a limit on returns there is nothing here.
+ */
 export function SentBack({ project, item }: { project: Project; item: Item }) {
-  const returns = agentReturns(project, item.id);
+  const returns = returnsToTell(project, item.id);
   if (!returns.length) return null;
   return (
     <details className="sent-back">

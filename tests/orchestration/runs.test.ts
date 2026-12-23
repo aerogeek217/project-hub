@@ -13,6 +13,7 @@ import {
   connectSetup,
   connectWhere,
   hostsFor,
+  reachesOn,
   runArguments,
 } from "../../packages/core/connect";
 import { limitedUntil, runSays, runStands, withReport } from "../../packages/core/runs";
@@ -209,8 +210,8 @@ test("a setup for a whole app is as it was, and others keep that name to one pla
 
 test("one run gets its own connection, name and session, each argument one word (B119)", () => {
   const session = crypto.randomUUID();
-  const [strict, flag, json, ...rest] = runArguments("claude-code", { ...paths, session });
-  expect([strict, flag, rest]).toEqual(["--strict-mcp-config", "--mcp-config", []]);
+  const [flag, json, strict, ...rest] = runArguments("claude-code", { ...paths, session });
+  expect([flag, strict, rest]).toEqual(["--mcp-config", "--strict-mcp-config", []]);
   expect(JSON.parse(json ?? "").mcpServers["project-hub"]).toEqual({
     command: paths.runtime,
     args: [paths.script, "mcp", "--grant-file", paths.grantFile],
@@ -222,6 +223,29 @@ test("one run gets its own connection, name and session, each argument one word 
   expect(codex[5]).toContain(`PROJECT_HUB_SESSION = "${session}"`);
   // For the owner to paste, the same words are quoted for a terminal.
   const line = connectSetup("claude-code", paths, "run");
-  expect(line.startsWith("'--strict-mcp-config' '--mcp-config' '")).toBe(true);
+  expect(line.startsWith("'--mcp-config' '{")).toBe(true);
+  expect(line.endsWith("' '--strict-mcp-config'")).toBe(true);
   expect(line).toContain("it'\\''s here");
+});
+
+test("a run that started since shows that a usage limit has lifted (B116)", () => {
+  const until = new Date(start + 5 * 86_400_000).toISOString();
+  const limited = report({ state: "limited", until });
+  let runs = withReport([], limited, "Runner", start) ?? [];
+  const at = start + 60_000;
+  expect(limitedUntil(runs, "claude", at)).toBe(Date.parse(until));
+  // Another service, or one that met the limit as well, says nothing of the kind.
+  runs = withReport(runs, report({ service: "codex" }), "Runner", at) ?? [];
+  runs = withReport(runs, report({ state: "limited", until }), "Runner", at) ?? [];
+  expect(limitedUntil(runs, "claude", at)).toBe(Date.parse(until));
+  runs = withReport(runs, report(), "Runner", at + 60_000) ?? [];
+  expect(limitedUntil(runs, "claude", at + 60_000)).toBeUndefined();
+});
+
+test("one run isn't offered on Windows, and a prompt can follow it elsewhere (B119)", () => {
+  expect(reachesOn("C:\\Hub\\Project Hub.exe").map((r) => r.id)).toEqual(["app", "folder"]);
+  expect(reachesOn("/Apps/hub").map((r) => r.id)).toEqual(["app", "folder", "run"]);
+  const paths = { runtime: "/Apps/hub", script: "/Apps/client.cjs", grantFile: "/g.grant" };
+  // --mcp-config takes every word up to the next option.
+  expect(runArguments("claude-code", paths).at(-1)).toBe("--strict-mcp-config");
 });

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Run, runRoles } from "../../packages/contracts/runs";
 import { limitedUntil, runSays, runStands } from "../../packages/core/runs";
-import { workspace } from "../../packages/core/work";
+import { localDay, workspace } from "../../packages/core/work";
 import { age, ago } from "./time";
 import "./running.css";
 
@@ -15,8 +15,19 @@ const roleWords: Record<(typeof runRoles)[number], string> = {
 /** A service by the name its makers give it, or as it was reported. */
 export const serviceName = (id: string) =>
   ({ claude: "Claude", codex: "Codex" })[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
-const clock = (at: number) =>
-  new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+/** The time, with the day when that isn't today. */
+const clock = (at: number, now: number) => {
+  const time = { hour: "2-digit", minute: "2-digit" } as const;
+  const today = localDay(new Date(at)) === localDay(new Date(now));
+  return today
+    ? new Date(at).toLocaleTimeString(undefined, time)
+    : new Date(at).toLocaleString(undefined, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        ...time,
+      });
+};
 
 /**
  * Agent runs as whatever starts them reports them (B116, ADR 0065): those that go on, and those
@@ -45,7 +56,7 @@ export function Runs({
   const waits = [...new Set(runs.map((r) => r.service))].flatMap((service) => {
     const until = limitedUntil(runs, service, now);
     return until
-      ? [`${serviceName(service)} waits for its usage limit until ${clock(until)}.`]
+      ? [`${serviceName(service)} waits for its usage limit until ${clock(until, now)}.`]
       : [];
   });
   return (

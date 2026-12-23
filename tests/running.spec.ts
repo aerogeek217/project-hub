@@ -137,6 +137,7 @@ test("the owner reads what a coordinator changed, and puts one back (B115)", asy
   await expect(next.getByRole("listitem").first()).toContainText("Write the manual");
   await next.getByRole("button", { name: /^Put back .*Moved to the top/ }).click();
   await expect(next.getByRole("button", { name: /^Put back/ })).toHaveCount(0);
+  await expect(next.getByText("Changed since")).toHaveCount(2);
   await expect(next.getByRole("listitem").first()).toContainText("Trim the oscillator");
   await expect(next).toContainText("Coordinator changed 2 items today");
 });

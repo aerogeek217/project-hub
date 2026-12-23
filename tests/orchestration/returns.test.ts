@@ -4,7 +4,12 @@ import type { WorkInput } from "../../packages/contracts/work";
 import { fieldsOf } from "../../packages/core/control";
 import { itemKeys } from "../../packages/core/keys";
 import { openOn } from "../../packages/core/requests";
-import { agentReturns, backTooOften, returnsWords } from "../../packages/core/returns";
+import {
+  agentReturns,
+  backTooOften,
+  returnsToTell,
+  returnsWords,
+} from "../../packages/core/returns";
 import { workspace } from "../../packages/core/work";
 import { openCatalog } from "../../packages/sqlite";
 import { type As, asBuilder, asCoordinator, issue, owner, refusal } from "../fixtures/requirements";
@@ -165,6 +170,45 @@ test("the owner takes the mark off and the count starts again, and a new limit c
     d.deliver(id);
     expect(d.open(id).map((r) => r.kind)).toEqual(["review"]);
     expect(itemKeys(d.get()).get(id)).toBe("PS-1");
+  } finally {
+    d.store.close();
+  }
+});
+
+test("work moved out of review by hand counts as sent back, and taking back your own doesn't (B117)", async () => {
+  const d = await delegated({ returns: 1 });
+  try {
+    const id = d.act(issue("Trim the oscillator"));
+    const doing = () =>
+      ({ type: "edit", id, fields: { ...fieldsOf(d.item(id)), stage: "Doing" } }) as WorkInput;
+    d.deliver(id);
+    d.act(doing(), asBuilder);
+    expect(agentReturns(d.get(), id)).toEqual([]);
+    d.deliver(id);
+    expect(d.item(id).ownerCheck).toBeUndefined();
+    d.act(doing(), asCoordinator);
+    expect(agentReturns(d.get(), id)).toMatchObject([{ agent: "Coordinator" }]);
+    // Not told yet: it is the next review that comes to the owner.
+    expect(returnsToTell(d.get(), id)).toEqual([]);
+    d.deliver(id);
+    expect(d.item(id).ownerCheck).toBe(true);
+    expect(returnsToTell(d.get(), id)).toHaveLength(1);
+    expect(refusal(() => d.close(id))).toMatchObject({ reason: "forbidden" });
+  } finally {
+    d.store.close();
+  }
+});
+
+test("a check of work that went back says nothing of it while there is no limit (B117)", async () => {
+  const d = await delegated();
+  try {
+    const id = d.act(issue("Trim the oscillator"));
+    d.deliver(id);
+    d.back(id);
+    d.act({ type: "ownerCheck", id, on: true } as WorkInput);
+    d.deliver(id);
+    expect(agentReturns(d.get(), id)).toHaveLength(1);
+    expect(returnsToTell(d.get(), id)).toEqual([]);
   } finally {
     d.store.close();
   }

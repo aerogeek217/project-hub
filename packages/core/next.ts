@@ -39,6 +39,7 @@ export function plannedWork(p: Project, rank: Rank): Item[] {
 }
 
 export const barReasons = [
+  "inactive",
   "claimed",
   "assigned",
   "held",
@@ -103,11 +104,20 @@ export type NextRow = {
   scopeRequired?: true;
 };
 
+/** The statuses of projects that the owner has set aside or finished, so nobody is sent there. */
+export const inactiveStatuses = (statuses: readonly { id: string; completed?: boolean }[]) =>
+  new Set(statuses.filter((s) => s.completed || s.id === "Paused").map((s) => s.id));
+
 /** Every planned item of these projects, in order: by project priority, then as in Up next. */
 export function nextRows(
   projects: readonly Project[],
   rank: Rank,
-  o: { agent?: string; standard?: ReviewSetting; now?: number } = {},
+  o: {
+    agent?: string;
+    standard?: ReviewSetting;
+    inactive?: ReadonlySet<string>;
+    now?: number;
+  } = {},
 ): NextRow[] {
   const now = o.now ?? Date.now();
   return byPriority(projects, rank).flatMap((p) => {
@@ -115,6 +125,7 @@ export function nextRows(
     const scoped = scopeRequired(p);
     return plannedWork(p, rank).map((item) => {
       const bars = barsOn(p, item, { ...o, now });
+      if (o.inactive?.has(p.status)) bars.unshift({ reason: "inactive", by: [p.status] });
       const mine = item.assignee?.kind === "Agent" && item.assignee.name === o.agent;
       return {
         projectId: p.id,

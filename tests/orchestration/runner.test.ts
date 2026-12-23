@@ -168,8 +168,8 @@ test("a run is told fixed words with only a key and a project ID in them (rule 9
   const words = programArguments("claude", program, told, connect);
   expect(words.slice(0, 5)).toEqual(["-p", told, "--output-format", "stream-json", "--verbose"]);
   expect(words.slice(5, 10)).toEqual(["--model", "sonnet", ...program.args]);
-  expect(words.slice(10, 12)).toEqual(["--strict-mcp-config", "--mcp-config"]);
-  expect(JSON.parse(words[12] ?? "")).toMatchObject({
+  expect([words[10], ...words.slice(12)]).toEqual(["--mcp-config", "--strict-mcp-config"]);
+  expect(JSON.parse(words[11] ?? "")).toMatchObject({
     mcpServers: { "project-hub": { env: { PROJECT_HUB_SESSION: connect.session } } },
   });
   const other = programArguments(

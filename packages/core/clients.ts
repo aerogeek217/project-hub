@@ -37,7 +37,7 @@ import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { claimWaits, levelFor, planOn, planWaits } from "./levels";
-import { nextPage, nextRows, rankBy } from "./next";
+import { inactiveStatuses, nextPage, nextRows, rankBy } from "./next";
 import { isPlan, planAsk, planWords } from "./plans";
 import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
@@ -112,7 +112,11 @@ export interface Owner extends DiscussionShelf {
    * own (B63). Not optional: without it agents would be told less than Hub refuses.
    */
   /** `priorities` is their order, highest first, which Up next goes by (B114). */
-  preferences(): { review?: ReviewSetting; priorities?: readonly { id: string }[] };
+  preferences(): {
+    review?: ReviewSetting;
+    priorities?: readonly { id: string }[];
+    statuses?: readonly { id: string; completed?: boolean }[];
+  };
   /**
    * Whether an agent with full access is connected, so that something in triage can wait for
    * one (B64). Left out it is no, and it waits for the owner.
@@ -1117,8 +1121,13 @@ export function dispatch(
           ? list({ all: () => db.all?.() ?? [] }).projects
           : [];
       if (projectId && !projects.length) return fail("unavailable");
-      const { priorities = defaults().priorities, review: standard } = db.preferences();
-      const rows = nextRows(projects, rankBy(priorities), { agent: creator.name, standard });
+      const kept = db.preferences();
+      const { priorities, statuses } = { ...defaults(), ...kept };
+      const rows = nextRows(projects, rankBy(priorities), {
+        agent: creator.name,
+        standard: kept.review,
+        inactive: inactiveStatuses(statuses),
+      });
       const shown = rows.slice(offset, offset + nextPage);
       return {
         ok: true,

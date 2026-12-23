@@ -32,6 +32,14 @@ export const connectReaches: { id: ConnectReach; label: string; what: string }[]
     what: "Only one run of the program has this name, for a script or the runner.",
   },
 ];
+/** A path as Windows writes it. */
+export const isWindows = (path: string) => /^[A-Za-z]:[\\/]|^\\\\/.test(path);
+/**
+ * What a name can be for on this computer. One run is left out on Windows: its shells each take
+ * quotes in a different way, so no text to copy works in all of them. The runner needs none.
+ */
+export const reachesOn = (runtime: string) =>
+  connectReaches.filter((r) => r.id !== "run" || !isWindows(runtime));
 /** The apps a setup of that reach can be made for. The Claude desktop app's chats have no folder. */
 export const hostsFor = (reach: ConnectReach) =>
   reach === "app" ? connectHosts : connectHosts.filter((h) => h.id !== "claude");
@@ -79,7 +87,8 @@ const tomlEnv = (o: Entry) =>
  */
 export function runArguments(host: Exclude<ConnectHost, "claude">, o: Entry): string[] {
   if (host === "claude-code")
-    return ["--strict-mcp-config", "--mcp-config", JSON.stringify(mcpServers(o))];
+    // Last, because --mcp-config takes every word up to the next option, a prompt included.
+    return ["--mcp-config", JSON.stringify(mcpServers(o)), "--strict-mcp-config"];
   const set = (key: string, value: string) => ["-c", `mcp_servers.${serverName}.${key}=${value}`];
   return [
     ...set("command", JSON.stringify(o.runtime)),

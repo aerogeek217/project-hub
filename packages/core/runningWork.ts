@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { AccessState } from "../contracts/clients";
 import type { ReviewSetting } from "../contracts/work";
 import { shellWord } from "./approvals";
-import { serverName } from "./connect";
+import { isWindows, serverName } from "./connect";
 import { levelsIn } from "./levels";
 
 /**
@@ -66,7 +66,6 @@ export function runningNow(
 }
 
 type Installed = { runtime: string; script: string };
-const isWindows = (path: string) => /^[A-Za-z]:[\\/]|^\\\\/.test(path);
 /** A program that comes with Hub, beside its client. */
 export const beside = (script: string, program: "runner" | "turn") =>
   script.replace(/client\.cjs$/, `${program}.cjs`);

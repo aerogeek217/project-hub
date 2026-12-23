@@ -125,7 +125,7 @@ export function useAct(project: Project, update: (p: Project) => void) {
     const result = await submitWork(project, action);
     setBusy(false);
     if (!result.ok) {
-      setError(messages[result.reason]);
+      setError((action.type === "groom" && result.why) || messages[result.reason]);
       return false;
     }
     update(result.project);

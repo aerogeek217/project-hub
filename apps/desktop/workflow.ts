@@ -83,12 +83,13 @@ export function workflowStore({
       const next = withReport(runs, report, by, now());
       if (!next) return false;
       const after = next.find((r) => r.run === report.run);
-      runs = next;
-      // A sign of life every few seconds needn't reach the disk each time.
+      // A sign of life every few seconds needn't reach the disk each time. What can't be written
+      // isn't taken either, so the same report sent again is news once more.
       if (!before || before.state !== after?.state || now() - written > 60_000) {
-        write(runsFile, runs);
+        write(runsFile, next);
         written = now();
       }
+      runs = next;
       return true;
     },
   };
