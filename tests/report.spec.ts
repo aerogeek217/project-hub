@@ -14,7 +14,7 @@ const onProject = (page: Page, name: string | RegExp) => view(page).getByRole("r
 const button = (scope: Locator, name: string | RegExp) =>
   scope.getByRole("button", { name, exact: true });
 const form = (page: Page) =>
-  page.getByRole("dialog", { name: /^(Report a bug in|Add an idea to) / });
+  page.getByRole("dialog", { name: /^(Report a bug in .|Add an idea$)/ });
 const box = (page: Page, name: string) => form(page).getByRole("textbox", { name, exact: true });
 const what = (page: Page) => box(page, "What goes wrong?");
 const priority = (page: Page) => form(page).getByRole("checkbox", { name: "This is a priority" });
@@ -965,7 +965,8 @@ test("an idea is kept under Ideas, from the form and from the add box (B64)", as
   await open(page, d);
   await openProject(page);
   await start(page, "Add idea");
-  await expect(form(page)).toHaveAccessibleName("Add an idea to Synth");
+  await expect(form(page)).toHaveAccessibleName("Add an idea");
+  await expect(form(page).getByLabel("Project").locator("option:checked")).toHaveText("Synth");
   await expect(form(page)).toContainText(
     "It's kept under Ideas. No agent works on it until you accept it.",
   );
@@ -1034,7 +1035,8 @@ test("the palette reports for the open project, and asks for one when none is op
   await page.getByRole("banner").getByRole("link", { name: /^Now/ }).click();
   await openProject(page);
   await command("Add idea");
-  await expect(form(page)).toHaveAccessibleName("Add an idea to Synth");
+  await expect(form(page)).toHaveAccessibleName("Add an idea");
+  await expect(form(page).getByLabel("Project").locator("option:checked")).toHaveText("Synth");
 });
 
 test("the demo's form takes no pictures, and saves in the browser (B64)", async ({ page }) => {

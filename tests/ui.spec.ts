@@ -653,12 +653,13 @@ test("independent conversation, editable promotion and linked project survive re
   const click = async (name: string) => page.getByRole("button", { name, exact: true }).click();
   await more(page, "Ideas");
   await click("New idea");
-  await page.getByLabel("Starting template").selectOption({ label: "Workshop" });
-  await page.getByLabel("Category prompt").fill("What space is available?");
-  await page.getByLabel("Idea title").fill("Plant shelf");
-  await page.getByLabel("Opening message").fill("Fit the window");
-  await click("Start conversation");
-  const dialog = page.getByRole("dialog");
+  const form = page.getByRole("dialog", { name: "Add an idea" });
+  await form.getByText("Category and opening question").click();
+  await form.getByLabel("Start from").selectOption({ label: "Workshop" });
+  await form.getByLabel("Opening question").fill("What space is available?");
+  await form.getByLabel("What's the idea?").fill("Plant shelf\nFit the window");
+  await form.getByRole("button", { name: "Add idea" }).click();
+  const dialog = page.getByRole("dialog", { name: "Planning" });
   await expect(dialog).toContainText("What space is available?");
   for (const [kind, text] of [
     ["Alternative", "Use pine"],
@@ -679,20 +680,21 @@ test("independent conversation, editable promotion and linked project survive re
   await more(page, "Ideas");
   await expect(dialog).toContainText("Check moisture");
   await click("New idea");
-  await dialog.getByLabel("Starting template").selectOption({ label: "Reuse · Plant shelf" });
-  await expect(dialog.getByLabel("Category prompt")).toHaveValue("What space is available?");
+  await form.getByText("Category and opening question").click();
+  await form.getByLabel("Start from").selectOption({ label: "Reuse · Plant shelf" });
+  await expect(form.getByLabel("Opening question")).toHaveValue("What space is available?");
   await click("Cancel");
   const before = await page.evaluate(() => localStorage.getItem("hub.demo.v2"));
-  await click("Preview promotion");
+  await click("Make it a project");
   await expect(page.getByLabel("Prototype plan")).toHaveValue(/Measure span/);
   await expect(dialog.getByRole("textbox", { name: "Requirements", exact: true })).toHaveValue(
     /Hold three plants/,
   );
-  await click("Cancel preview");
+  await click("Cancel");
   expect(await page.evaluate(() => localStorage.getItem("hub.demo.v2"))).toBe(before);
-  await click("Preview promotion");
+  await click("Make it a project");
   await page.getByLabel("Project title").fill("Window garden");
-  await click("Promote once");
+  await click("Create project");
   const project = view(page);
   await expect(project).toHaveAccessibleName("Window garden");
   await projectLink(page, "All work");
@@ -702,7 +704,7 @@ test("independent conversation, editable promotion and linked project survive re
   await projectLink(page, "Details and locations");
   await click("Source idea");
   await expect(dialog).toContainText("Field notes");
-  await expect(dialog.getByText("Preview promotion")).toHaveCount(0);
+  await expect(dialog.getByText("Make it a project")).toHaveCount(0);
   await click("Open project");
   await expect(dialog).toHaveCount(0);
   await projectLink(page, "Details and locations");

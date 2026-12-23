@@ -215,6 +215,7 @@ export function ProjectPage({
         project={project}
         initial="Work"
         selected={page.item}
+        lanes={page.lanes}
         agentWork={agentWork}
         showAgentWork={showAgentWork}
         openDiscussion={(discussion) =>
@@ -492,7 +493,15 @@ function Overview({
     openNeed(row);
   }
 
-  const next = <NextUp key="next" data={data} keys={keys} work={work} />;
+  const next = (
+    <NextUp
+      key="next"
+      data={data}
+      keys={keys}
+      work={work}
+      openLater={() => nav.go({ kind: "project", id: project.id, view: "work", lanes: true })}
+    />
+  );
   return (
     <div className="project-overview">
       <div className="project-summary">
@@ -754,7 +763,7 @@ function Overview({
           )}
         />
         {proposals.length > 0 && next}
-        <Ideas key="ideas" data={data} open={openItem} />
+        <Ideas key="ideas" project={project} data={data} open={openItem} />
       </div>
       {links}
     </div>

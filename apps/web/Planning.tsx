@@ -1,8 +1,9 @@
 import { BookOpen, Lightbulb, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { PlanningEntry } from "../../packages/contracts/planning";
+import type { Project } from "../../packages/contracts";
+import type { Action, PlanningEntry } from "../../packages/contracts/planning";
+import type { Planned } from "../../packages/core/ideaPage";
 import { definitions } from "../../packages/core/planning";
-import { storePlan } from "./catalog";
 import { Ideas } from "./Ideas";
 import { Library, type SavePlan } from "./Library";
 
@@ -10,15 +11,24 @@ export type Destination = { tab: "Ideas" | "Workflows"; id?: string };
 export function Planning({
   start,
   entries,
-  update,
+  projects,
+  plan,
   close,
   open,
+  openItem,
+  openTriage,
+  add,
 }: {
   start: Destination;
   entries: PlanningEntry[];
-  update: (entries: PlanningEntry[]) => void;
+  projects: readonly Project[];
+  /** Saves one of the owner's writes to the journal of ideas, and shows what it left. */
+  plan: (action: Action) => Promise<Planned>;
   close: () => void;
   open: (id: string) => Promise<void>;
+  openItem: (p: Project, item: string) => void;
+  openTriage: (project?: string) => void;
+  add: (project?: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState(start.tab);
@@ -29,25 +39,16 @@ export function Planning({
   useEffect(() => {
     ref.current?.showModal();
   }, []);
+  // The form for a new idea opens over this window, which then shows what it saved.
+  useEffect(() => {
+    if (start.tab === "Ideas" && start.id) selectIdea(start.id);
+  }, [start]);
   const save: SavePlan = async (action) => {
     setBusy(true);
     try {
-      const result = await storePlan(entries, action);
-      if (!result.ok) {
-        setError(
-          {
-            invalid: "Check the required fields, citations and pinned versions.",
-            conflict: "Planning history changed. Reload before saving again.",
-            storage: "Unable to verify the save. Check storage and reload.",
-            // Only an agent is refused this, never the window (B63).
-            forbidden: result.why ?? "That isn't allowed.",
-          }[result.reason],
-        );
-        return;
-      }
-      update([...entries, result.entry]);
-      setError("");
-      return result.entry;
+      const saved = await plan(action);
+      setError(saved.ok ? "" : saved.text);
+      return saved.ok ? saved.entry : undefined;
     } finally {
       setBusy(false);
     }
@@ -69,42 +70,51 @@ export function Planning({
         if (busy) e.preventDefault();
       }}
     >
-      <div className="row studio-head">
-        <nav aria-label="Planning views">
-          {(["Ideas", "Workflows"] as const).map((name) => (
-            <button
-              key={name}
-              type="button"
-              disabled={busy}
-              aria-pressed={tab === name}
-              onClick={() => {
-                setTab(name);
-                setError("");
-              }}
-            >
-              {name === "Ideas" ? <Lightbulb size={17} /> : <BookOpen size={17} />}
-              {name}
-            </button>
-          ))}
-        </nav>
-        <button
-          className="soft"
-          type="button"
-          disabled={busy}
-          aria-label="Close planning"
-          onClick={close}
-        >
-          <X size={18} />
-        </button>
+      <div className="studio-head">
+        <div className="row">
+          <nav aria-label="Planning views">
+            {(["Ideas", "Workflows"] as const).map((name) => (
+              <button
+                key={name}
+                type="button"
+                disabled={busy}
+                aria-pressed={tab === name}
+                onClick={() => {
+                  setTab(name);
+                  setError("");
+                }}
+              >
+                {name === "Ideas" ? <Lightbulb size={17} /> : <BookOpen size={17} />}
+                {name}
+              </button>
+            ))}
+          </nav>
+          <button
+            className="soft"
+            type="button"
+            disabled={busy}
+            aria-label="Close planning"
+            onClick={close}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
       </div>
-      {error && <p role="alert">{error}</p>}
       <fieldset className="workspace-body" disabled={busy}>
         {tab === "Ideas" ? (
           <Ideas
             entries={entries}
+            projects={projects}
             selected={idea}
-            select={selectIdea}
-            open={openProject}
+            select={(id) => {
+              selectIdea(id);
+              setError("");
+            }}
+            openProject={openProject}
+            openItem={openItem}
+            openTriage={openTriage}
+            add={add}
             save={save}
           />
         ) : (

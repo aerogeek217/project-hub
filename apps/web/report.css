@@ -12,6 +12,10 @@
 .report-dialog .report-first{display:flex;align-items:center;gap:9px;justify-self:start;font-size:13.5px;color:#22332f;cursor:pointer}
 .report-first input{width:auto;margin:0;padding:0;border:0;accent-color:#155747}
 .report-dialog .report-goes{margin-top:-6px;color:#53635e}
+/* What only an idea in no project has. */
+.report-more[open]{display:grid;gap:12px}
+.report-more summary{cursor:pointer;font-size:13px;color:#40534e}
+.report-more label{margin-top:12px}
 .report-pictures{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;margin:0;padding:12px;border:1px dashed #b9c6c0;border-radius:10px;background:#f6f8f6}
 .report-pictures[data-over]{border:1px solid #155747;background:#e7f1ea}
 .report-pictures legend{padding:0 4px;font-size:13px;font-weight:550;color:#324942}

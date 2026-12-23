@@ -46,7 +46,7 @@ const day = 86_400_000;
 /** More entries than this from one project are one row in Needs you, and "See all" on its page. */
 export const entriesShown = 3;
 /** How much of a title stands in for a key, for something that has none. */
-const titleShown = 60;
+export const titleShown = 60;
 /** The longest title an item takes, where all of it is told. */
 const titleMost = 160;
 

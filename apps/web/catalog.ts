@@ -216,9 +216,13 @@ export async function loadPlanning() {
     ? readDemo().planning
     : planningEntry.array().parse(await window.portfolio?.planning());
 }
-export async function storePlan(entries: PlanningEntry[], action: Action): Promise<PlanningResult> {
+export async function storePlan(
+  entries: PlanningEntry[],
+  action: Action,
+  requestId: string = crypto.randomUUID(),
+): Promise<PlanningResult> {
   const request = planningCommand.safeParse({
-    requestId: crypto.randomUUID(),
+    requestId,
     expected: entries.length,
     action,
   });

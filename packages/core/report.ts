@@ -1,15 +1,18 @@
 import type { Project } from "../contracts";
 import type { PictureRequest, PictureResult, ReportProblem } from "../contracts/pictures";
+import type { Action, Idea, PlanningEntry } from "../contracts/planning";
 import { type Item, reportImages, type WorkInput, workFields } from "../contracts/work";
 import { landed } from "./blockers";
 import { ideaAction } from "./focus";
+import { type Planned, unsureWords } from "./ideaPage";
 import { givenLimits, mb, reportLimits, reportRefused } from "./images";
 import { clip } from "./index";
+import { conversation, stillTo } from "./planning";
 import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
 import { byAgent, mergedInto, trailOf } from "./trail";
 import { decides, stranded } from "./triage";
-import { nameOf, type Places } from "./triagePage";
+import { nameOf, type Places, titleShown } from "./triagePage";
 import { workspace } from "./work";
 
 /*
@@ -27,12 +30,23 @@ export type ReportText = {
   more: string;
   /** "This is a priority". */
   first: boolean;
+  /**
+   * Only for an idea that belongs to no project yet (B65): its category, the question it begins
+   * with, and the earlier idea both were taken from.
+   */
+  category?: string;
+  question?: string;
+  template?: string | undefined;
 };
 const blank: ReportText = { what: "", should: "", steps: "", more: "", first: false };
 
 /** The longest title and description an item takes, as the contract has them. */
 const titleMost = 160;
 const descriptionMost = 8000;
+/** The longest first message of an idea that belongs to no project. */
+const openingMost = 4000;
+/** The category such an idea has when the owner gives it none. */
+export const plainCategory = "General";
 /**
  * The first line, as a title. One that is too long is cut at a word, and `cut` says so, since
  * then the description has to hold all of it.
@@ -68,9 +82,22 @@ export function reported(
         ).map(([heading, said]) => said && `${heading}\n${said}`);
   return { title, description: parts.filter(Boolean).join("\n\n") };
 }
-/** By how many characters the text is longer than an item can hold. */
-export const tooLong = (kind: ReportKind, text: ReportText) =>
-  Math.max(0, reported(kind, text).description.length - descriptionMost);
+/** By how many characters the text is longer than Hub can hold. `free` is for an idea in no project. */
+export const tooLong = (kind: ReportKind, text: ReportText, free = false) =>
+  Math.max(0, reported(kind, text).description.length - (free ? openingMost : descriptionMost));
+/** An idea that belongs to no project yet, as its first message (B65). One line is both title and text. */
+export function freeIdea(text: ReportText): Idea {
+  const { title, description } = reported("idea", text);
+  const { category = "", question = "", template } = text;
+  return {
+    type: "idea",
+    title,
+    category: category.trim() || plainCategory,
+    prompt: question.trim(),
+    text: description || title,
+    ...(template ? { templateId: template } : {}),
+  };
+}
 
 /** A bug the owner reports, with pictures or without: it waits in triage, or is planned at once with `first`. */
 export const bugAction = ({
@@ -99,11 +126,12 @@ const asked: Item = {
 };
 /** What becomes of it, for the line under the box: true for this project's level and who is connected. */
 export function goesTo(
-  p: Project,
+  p: Project | undefined,
   kind: ReportKind,
   first: boolean,
   { standard, coordinator }: Places,
 ) {
+  if (!p) return "It's kept under Ideas. You can put it in a project later, or make it one.";
   if (kind === "idea") return "It's kept under Ideas. No agent works on it until you accept it.";
   if (first) return "It's accepted at once and stands first in Up next.";
   const { items } = workspace(p);
@@ -122,6 +150,8 @@ export function savedAs(p: Project, id: string, kind: ReportKind) {
   const planned = !workspace(p).items.get(id)?.suggestion;
   return planned ? `Added ${name} to Up next.` : `Reported as ${name}.`;
 }
+/** The same for an idea that belongs to no project (B65). */
+export const savedFree = (title: string) => `Added ${quoted(title, titleShown)} to Ideas.`;
 const there = (p: Project | undefined, id: string) => !!p && workspace(p).items.has(id);
 /** Whether anybody ever began work on it, also when they gave it back since. */
 const begun = (p: Project, id: string) =>
@@ -184,6 +214,26 @@ export async function undoReport(sends: Sends, id: string): Promise<Undone> {
   if (sent.ok || !sent.unsure)
     return { text: `${name} wasn't dropped.${sent.ok ? "" : ` ${sent.text}`}`, again: true };
   return { text: `Hub couldn't confirm that ${name} was dropped. Try again.`, again: true };
+}
+/** The same for an idea that belongs to no project, which stays once it went into one (B65). */
+export async function undoFree(
+  send: (action: Action) => Promise<Planned>,
+  entries: PlanningEntry[],
+  id: string,
+): Promise<Undone> {
+  const { idea, ended: had } = conversation(entries, id);
+  const name = quoted(idea.title, titleShown);
+  const sent = stillTo(had).includes("drop") ? await send({ type: "drop", ideaId: id }) : undefined;
+  const ended = sent ? conversation(sent.entries, id).ended : had;
+  if (ended?.how === "dropped")
+    return { text: `Dropped ${name}. You can put it back under Ideas.` };
+  if (ended)
+    return {
+      text: `${name} stays, because it ${ended.how === "moved" ? "is in a project" : "became a project"} by now.`,
+    };
+  if (!sent || sent.ok || sent.unsure)
+    return { text: `Hub couldn't confirm that ${name} was dropped. Try again.`, again: true };
+  return { text: `${name} wasn't dropped. ${sent.text}`, again: true };
 }
 
 /** A line in the bar about something that was saved, by what it is about. */
@@ -311,8 +361,11 @@ export type ReportDesk = {
   /** The project as it is stored now, or undefined when that can't be read. */
   read: () => Promise<Project | undefined>;
 };
-/** Something this form was saved as before, by its ID and what the owner calls it. */
-export type Earlier = { id: string; name: string };
+/**
+ * Something this form was saved as before, by its ID and what the owner calls it. `project` is
+ * where, and an idea that belongs to none has none.
+ */
+export type Earlier = { id: string; name: string; project?: string };
 /** Why nothing was saved, or that nobody can say. */
 export type NotSaved = {
   text: string;
@@ -329,11 +382,10 @@ const folder: ReadonlySet<ReportProblem> = new Set([
   "unwritable",
   "late",
 ]);
-const unsure = "Hub couldn't confirm that this was saved. Try again: it's never saved twice.";
 export const saveLabel = { bug: "Report bug", idea: "Add idea" } as const;
 
 /**
- * One form for one project: what is typed, the pictures, and the ID it is saved under. It
+ * One form, for a bug in one project or an idea: what is typed, the pictures, and the ID it is saved under. It
  * outlives its dialog, so closing that loses nothing, and a picture goes on being read. `Given`
  * is a file as the window has it, and `saveAnew` makes the picture of it that is sent. That
  * can ask whether the picture is still wanted.
@@ -352,11 +404,18 @@ export class ReportForm<Given extends { name: string }> {
   /** Saved with nothing in the first field. */
   empty = false;
   failed?: NotSaved;
+  /**
+   * The project the owner chose for an idea, or nothing for none. It stays with the words, so
+   * what they meant for no project doesn't go into the one they open the form from next (B65).
+   */
+  place?: string;
 
   /** The bug's own ID, and that of the write. */
   private id = crypto.randomUUID() as string;
   /** What was sent under that ID and nobody answered for. Any of it may be saved. */
   private readonly tried = new Set<string>();
+  /** The project it was last sent to, or null for none. */
+  private to: string | null = null;
   private count = 0;
   /** Files there is no room for, while one that is being read may turn out to be no use. */
   private spare: readonly Given[] = [];
@@ -458,9 +517,9 @@ export class ReportForm<Given extends { name: string }> {
   }
 
   /** Whether something is missing or too long, which the form says. */
-  private unready() {
+  private unready(free = false) {
     this.empty = !this.text.what.trim();
-    return this.empty || tooLong(this.kind, this.text) > 0;
+    return this.empty || tooLong(this.kind, this.text, free) > 0;
   }
   private change() {
     return new Promise<void>((go) => {
@@ -486,6 +545,7 @@ export class ReportForm<Given extends { name: string }> {
       return undefined;
     }
     const run = ++this.run;
+    this.to = p.id;
     try {
       if (!without) {
         const { missed } = this;
@@ -524,8 +584,16 @@ export class ReportForm<Given extends { name: string }> {
     delete this.busy;
     this.paused = true;
   }
+  /**
+   * The project it was sent to, or null for none, while nobody can say whether it was saved, and
+   * undefined otherwise. Until then it can't go anywhere else, or it could end up in both (B65).
+   */
+  get sentTo() {
+    return this.tried.size ? this.to : undefined;
+  }
   /** The form as it would be sent, to tell it from what was sent before. */
   private saying(sent: readonly FormPicture[]) {
+    if (this.to === null) return JSON.stringify(freeIdea(this.text));
     return JSON.stringify([
       reported(this.kind, this.text),
       this.text.first,
@@ -600,16 +668,20 @@ export class ReportForm<Given extends { name: string }> {
     this.tried.add(saying);
     const { id } = this;
     if (now && there(now, id) && this.tried.size === 1) return { project: now, id };
-    this.failed = { text: unsure };
+    this.failed = { text: unsureWords };
     return undefined;
   }
   /** It turned out to be saved as it was before the owner changed it. What is here now would be another one. */
   private already(now: Project | undefined) {
-    const { id } = this;
-    const name = now && there(now, id) ? nameOf(now, id) : undefined;
+    this.savedBefore(now && there(now, this.id) ? nameOf(now, this.id) : undefined);
+  }
+  private earlier(name: string): Earlier {
+    return { id: this.id, name, ...(this.to === null ? {} : { project: this.to }) };
+  }
+  private savedBefore(name: string | undefined) {
     this.failed = {
       text: `Hub saved this before${name ? `, as ${name}` : ""}. What you changed since isn't in it. If you press ${saveLabel[this.kind]} now, that adds a second one.`,
-      ...(name ? { earlier: { id, name } } : {}),
+      ...(name ? { earlier: this.earlier(name) } : {}),
     };
     this.renew();
   }
@@ -617,6 +689,43 @@ export class ReportForm<Given extends { name: string }> {
   savedAfterAll(p: Project): Earlier | undefined {
     const { id } = this;
     const same = this.tried.size === 1 && this.tried.has(this.saying(this.pictures));
-    return same && there(p, id) ? { id, name: nameOf(p, id) } : undefined;
+    return same && there(p, id) ? this.earlier(nameOf(p, id)) : undefined;
+  }
+
+  /** Saves an idea that belongs to no project yet. `keep` sends it under the form's own ID. */
+  async saveFree(
+    keep: (idea: Idea, id: string) => Promise<Planned>,
+  ): Promise<{ id: string; title: string } | undefined> {
+    if (this.busy) return undefined;
+    delete this.failed;
+    if (this.unready(true)) {
+      this.changed();
+      return undefined;
+    }
+    this.busy = "answer";
+    this.to = null;
+    this.changed();
+    const { id } = this;
+    const idea = freeIdea(this.text);
+    try {
+      const sent = await keep(idea, id);
+      if (sent.ok) return { id, title: idea.title };
+      const { was } = sent;
+      if (was?.action.type === "idea") this.savedBefore(quoted(was.action.title, titleShown));
+      else this.failed = { text: sent.text };
+      if (sent.unsure) this.tried.add(this.saying([]));
+      return undefined;
+    } finally {
+      delete this.busy;
+      this.changed();
+    }
+  }
+  /** The same as `savedAfterAll` for one that belongs to no project. */
+  keptAfterAll(entries: readonly PlanningEntry[]): Earlier | undefined {
+    const same = this.tried.size === 1 && this.tried.has(this.saying([]));
+    const { action } = entries.find((e) => e.requestId === this.id) ?? {};
+    return same && action?.type === "idea"
+      ? this.earlier(quoted(action.title, titleShown))
+      : undefined;
   }
 }

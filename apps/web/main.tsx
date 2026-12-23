@@ -1,5 +1,5 @@
 import type { HarnessSession } from "../../packages/contracts/harness";
-import type { PlanningEntry } from "../../packages/contracts/planning";
+import type { Action, PlanningEntry } from "../../packages/contracts/planning";
 import { defaults, display } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
 import { AnswerBar, Answers, useAnswers } from "./Answers";
@@ -76,18 +76,21 @@ import { freshest } from "../../packages/core/answers";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { rowOf } from "../../packages/core/checks";
 import type { LeftWaiting } from "../../packages/core/coordinatorPage";
+import { sendPlan } from "../../packages/core/ideaPage";
 import { type NeedRow, needsByProject } from "../../packages/core/now";
 import {
   type ReportKind,
   type SavedReport,
   savedAs,
+  savedFree,
   saveLabel,
+  undoFree,
   undoReport,
 } from "../../packages/core/report";
 import { requests } from "../../packages/core/requests";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
 import { type EntryRow, nameOf, triageId } from "../../packages/core/triagePage";
-import { demo, load, loadPlanning, submit } from "./catalog";
+import { demo, load, loadPlanning, storePlan, submit } from "./catalog";
 import { Editor } from "./Editor";
 
 /** Catalog definitions, harness sessions, the owner's answers and the way to GitHub's settings. */
@@ -177,9 +180,9 @@ function App() {
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
   /** The form for a bug or an idea, and the project it is for (B64). */
-  const [reporting, report] = useState<{ project: string; kind: ReportKind }>();
-  /** The same before the owner has said for which project. */
-  const [asking, ask] = useState<ReportKind>();
+  const [reporting, report] = useState<{ project?: string | undefined; kind: ReportKind }>();
+  /** The form for a bug before the owner has said in which project. */
+  const [asking, ask] = useState(false);
   const sendsFor = useSendAny(projects ?? [], put);
   /**
    * Show agent work, one switch for the whole app (B59): off at every launch,
@@ -381,6 +384,7 @@ function App() {
     reload: async () => adopt(await load()),
     saved: put,
     open: (projectId, target) => {
+      if ("idea" in target) return showPlanning({ tab: "Ideas", id: target.idea });
       const p = latest.current.find((item) => item.id === projectId);
       if (!p) return;
       if ("doc" in target) openNote(p, target.doc);
@@ -397,11 +401,41 @@ function App() {
     },
     restart: start,
   });
-  /** Opens the form for the open project, or for the only one there is. Else the owner is asked. */
+  /**
+   * One of the owner's writes to the journal of ideas (B65). Agents write there too, so what it
+   * leaves is what the window shows from then on, also when it was refused.
+   */
+  const journal = useRef(entries);
+  journal.current = entries;
+  async function plan(action: Action, id?: string) {
+    const read = () => loadPlanning().catch(() => undefined);
+    const done = await sendPlan({ store: storePlan, read }, journal.current ?? [], action, id);
+    journal.current = done.entries;
+    setEntries(done.entries);
+    // It is in the project's list from now on, and the original says where it went.
+    const moved = done.ok && action.type === "move" && (await load().catch(() => undefined));
+    if (moved) adopt(moved);
+    return done;
+  }
+  /**
+   * Opens the form for the open project, or for the only one there is. Else the owner is asked
+   * where a bug is, and an idea belongs to no project until they choose one in the form.
+   */
   function startReport(kind: ReportKind) {
     const p = current ?? (projects?.length === 1 ? projects[0] : undefined);
-    if (p) report({ project: p.id, kind });
-    else ask(kind);
+    if (p || kind === "idea") report({ project: p?.id, kind });
+    else ask(true);
+  }
+  /** The same for an idea that belongs to no project. In the window with ideas it opens there. */
+  function keptFree({ id, title }: { id: string; title: string }) {
+    if (planning) showPlanning({ tab: "Ideas", id });
+    const line = { id, projectId: "", open: { idea: id, label: "Open" } };
+    const undo = async () => {
+      answers.say({ ...line, text: "Taking it back…", busy: true });
+      const { text, again } = await undoFree(plan, journal.current ?? [], id);
+      answers.say({ ...line, text, ...(again ? { undo: () => void undo() } : {}) });
+    };
+    answers.say({ ...line, text: savedFree(title), undo: () => void undo() });
   }
   /** Says in the bar what was saved, on whichever page the owner is, with Undo for as long as that shows. */
   function reported({ project, id }: SavedReport, kind: ReportKind) {
@@ -497,12 +531,11 @@ function App() {
   const commands: PaletteCommand[] = projects
     ? [
         { label: "New project", run: () => setEditing("new") },
-        ...(projects.length
-          ? (["bug", "idea"] as const).map((kind) => ({
-              label: saveLabel[kind],
-              run: () => startReport(kind),
-            }))
-          : []),
+        ...(["bug", "idea"] as const).flatMap((kind) =>
+          projects.length || (kind === "idea" && entries)
+            ? [{ label: saveLabel[kind], run: () => startReport(kind) }]
+            : [],
+        ),
         { label: "Now", run: () => nav.home() },
         { label: "Projects", run: () => nav.home("projects") },
         { label: "Needs you", run: () => nav.home("needs") },
@@ -926,25 +959,13 @@ function App() {
           commands={projects.map((p) => ({
             label: p.title,
             hint: p.key ?? "",
-            run: () => report({ project: p.id, kind: asking }),
+            run: () => report({ project: p.id, kind: "bug" }),
           }))}
-          ask={asking === "bug" ? "Which project has the bug?" : "Which project is the idea for?"}
+          ask="Which project has the bug?"
           agentWork={agentWork}
-          close={() => ask(undefined)}
+          close={() => ask(false)}
           openProject={openProject}
           openItem={openItem}
-        />
-      )}
-      {reporting && reportOn && (
-        <ReportDialog
-          project={reportOn}
-          kind={reporting.kind}
-          // The demo has no agents, and never hears who is connected.
-          places={{ standard: prefs.review, coordinator: demo ? false : activity.coordinator }}
-          sends={sendsFor(reportOn)}
-          close={() => report(undefined)}
-          saved={(done) => reported(done, reporting.kind)}
-          open={(item) => openItem(reportOn, item)}
         />
       )}
       {preferences && projects && (
@@ -982,8 +1003,18 @@ function App() {
         <Planning
           start={planning}
           entries={entries}
-          update={setEntries}
+          projects={projects ?? []}
+          plan={plan}
           close={() => showPlanning(undefined)}
+          openItem={(p, item) => {
+            showPlanning(undefined);
+            openItem(p, item);
+          }}
+          openTriage={(project) => {
+            showPlanning(undefined);
+            openTriage({ project });
+          }}
+          add={(project) => report({ project, kind: "idea" })}
           open={async (id) => {
             const latest = await load();
             const p = latest.find((item) => item.id === id);
@@ -992,6 +1023,27 @@ function App() {
             showPlanning(undefined);
             reset();
             open(p);
+          }}
+        />
+      )}
+      {/* After the window with ideas, since it opens over that one too. */}
+      {reporting && projects && (reportOn || reporting.kind === "idea") && (
+        <ReportDialog
+          start={reportOn}
+          kind={reporting.kind}
+          projects={projects}
+          entries={entries ?? []}
+          // The demo has no agents, and never hears who is connected.
+          places={{ standard: prefs.review, coordinator: demo ? false : activity.coordinator }}
+          sendsFor={sendsFor}
+          plan={plan}
+          close={() => report(undefined)}
+          saved={(done) => ("project" in done ? reported(done, reporting.kind) : keptFree(done))}
+          open={({ id, project }) => {
+            const p = projects.find((one) => one.id === project);
+            if (!p) return showPlanning({ tab: "Ideas", id });
+            showPlanning(undefined);
+            openItem(p, id);
           }}
         />
       )}

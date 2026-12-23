@@ -27,10 +27,22 @@
 .proposal-row button{padding:10px 4px;color:#98442b}
 .studio footer{position:sticky;bottom:0;background:white;padding:12px 0;border-top:1px solid #e1e8e3}
 .origin{margin-top:10px}
+/* The one list of ideas (B65). It scrolls by itself, so what is chosen stays beside it. */
+.idea-list{display:grid;gap:9px;grid-template-columns:minmax(0,1fr);align-content:start;max-height:62dvh;overflow:auto;padding:3px}
+.idea-list .ticket b{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.idea-list .ticket b>bdi{min-width:0}
+.idea-list .ticket svg{flex:none;color:#53635e}
+.idea-list details{display:grid;gap:9px}
+.idea-list details .ticket{margin-top:9px}
+.idea-list summary{cursor:pointer;font-size:13px;color:#40534e;padding:4px 0}
+.idea-pane{min-width:0;scroll-margin-top:80px}
+.studio .idea-put{max-width:none;display:grid;gap:10px;margin:12px 0;padding:14px;border:1px solid #dce5e0;border-radius:12px;background:#f7faf8}
+.idea-put p{margin:0}
 @media(max-width:700px){
  .studio{padding:0 14px 16px}
  .studio .plan-split{grid-template-columns:minmax(0,1fr);gap:16px}
- .plan-index{max-height:180px;overflow:auto}
+ .plan-index:not(.ideas>*){max-height:180px;overflow:auto}
+ .idea-list{max-height:34dvh}
  .studio-head nav button{padding:8px}
  .proposal-row{grid-template-columns:minmax(0,1fr) 90px}
  .proposal-row button{padding:0;text-align:left}

@@ -1,6 +1,6 @@
 # 0064 · One kind of idea
 
-Accepted for B65. Built so far are steps 1, 2 and 4: the rules, the storage, what Later means, and what agents are told. The owner's screens come in step 3. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01.
+Accepted for B65. Built, with its steps in [the plan](../b65-plan-2026-12-22.md). Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01.
 
 **Problem.** Ideas live in two places that know nothing of each other. A **free idea** belongs to no project and is a conversation in the planning journal. An **idea in a project** is an item. A free idea has one way out, which is a new project. When it belongs in a project that exists already, somebody has to type it again, and one that comes to nothing can't be put away. In a project, the Later lane means both "maybe one day" and "planned, but not now", so Hub counts plans as ideas. And an agent with full access could make a project of an idea, with work in it that the history has as the owner's.
 
@@ -48,9 +48,9 @@ Accepted for B65. Built so far are steps 1, 2 and 4: the rules, the storage, wha
 
 **Limits.**
 
-- History can't tell an idea in Later from a plan when nothing but its words was ever written, so the sorting is still a guess. **Accept** makes planned work of what was taken for an idea, in Later as it was. What was taken for a plan needs the button of step 3.
+- History can't tell an idea in Later from a plan when nothing but its words was ever written, so the sorting is still a guess. **Accept** makes planned work of what was taken for an idea, in Later as it was. For what was taken for a plan, the item's panel has **Make it an idea**.
 - Entries from before schema 17 don't say when an agent wrote them. They count as the owner's, except for making an item, which the item itself says. That goes for the stage of an area too.
-- The window shows a text as it is stored when it can't format it. A long line then wraps, and its later rows have no quote mark. Step 3 has to deal with that.
+- The window shows a text as it is stored when it can't format it. In the item's panel a long line doesn't wrap then, since its later rows would have no quote mark.
 - With two computers there are two lists of free ideas, since the journal belongs to no project and doesn't leave the computer.
 - An agent with full access can still make a project of its own and write an idea's text in it. The history has its name on it.
 

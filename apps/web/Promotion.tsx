@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Proposal } from "../../packages/contracts/planning";
 import { lanes } from "../../packages/contracts/work";
 import type { Definition } from "../../packages/core/planning";
@@ -20,6 +20,8 @@ export function Promotion({
   const [draft, set] = useState(initial);
   const update = (patch: Partial<Proposal>) => set({ ...draft, ...patch });
   const [template, setTemplate] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   return (
     <form
       onSubmit={(e) => {
@@ -27,10 +29,12 @@ export function Promotion({
         promote(draft);
       }}
     >
-      <h2>Promotion preview</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        Make it a project
+      </h2>
       <p>
-        Review the proposed project in {category}. Only the first 4,000 characters of each extracted
-        section are included. The full conversation will stay linked.
+        This is what the project in {category} starts with. Change what you like. Each part has at
+        most 4,000 characters of the conversation, which stays linked in full.
       </p>
       <label>
         Project title
@@ -155,15 +159,15 @@ export function Promotion({
         change={(workflow) => update({ workflow })}
       />
       <p>
-        Promoting closes the conversation for editing. The project and its records can be edited
-        afterward.
+        You can change all of this in the project afterwards. The conversation can only be read
+        then.
       </p>
       <footer>
         <button type="button" onClick={cancel}>
-          Cancel preview
+          Cancel
         </button>
         <button type="submit" className="primary">
-          Promote once
+          Create project
         </button>
       </footer>
     </form>

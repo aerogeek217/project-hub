@@ -19,6 +19,8 @@
 .next-up li::before{content:counter(n);width:14px;color:#5b6965;font-size:12px}
 .next-up li span{min-width:0}
 .next-up small{color:#5b6965}
+.sorted-note{margin:0 0 10px;font-size:13px;line-height:1.5;color:#40534e}
+.make-idea{margin:10px 0 0}
 .idea-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .idea-chips li{max-width:100%}
 .idea-chips button{max-width:100%;min-height:32px;padding:4px 12px;border:1px dashed #a9b5b1;border-radius:16px;background:none;font-size:inherit;text-align:left;overflow-wrap:anywhere}

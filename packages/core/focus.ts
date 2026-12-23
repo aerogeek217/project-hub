@@ -41,6 +41,8 @@ export type Area = {
 export type Focus = {
   areas: Area[];
   nextUp: Item[];
+  /** How much is planned for later, which Up next never shows (B65). */
+  later: number;
   ideas: Item[];
   done: number;
   total: number;
@@ -289,6 +291,7 @@ export function focus(
   return {
     areas: list,
     nextUp,
+    later: work.filter((i) => bucket(i) === "planned" && i.lane === "Later").length,
     ideas: work.filter((i) => bucket(i) === "ideas" && !waitsInTriage(i)),
     done: work.filter((i) => i.stage === "Done").length,
     total: work.length,

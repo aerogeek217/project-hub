@@ -770,7 +770,7 @@ test("what was changed after a lost answer never gets lost, nor made twice unask
   const [first] = sent();
   expect(form.failed).toEqual({
     text: "Hub saved this before, as SY-1. What you changed since isn't in it. If you press Report bug now, that adds a second one.",
-    earlier: { id: first?.id, name: "SY-1" },
+    earlier: { id: first?.id, name: "SY-1", project: d.p.id },
   });
   expect(count(d, "Hum")).toBe(1);
   // The owner was told, so now it is a bug of its own.
@@ -803,7 +803,7 @@ test("a form that was saved after all is done with, and one that was changed isn
   replies.push("lost", "no answer");
   await save();
   // The next form says what it was saved as, or it would look lost.
-  expect(form.savedAfterAll(d.p)).toEqual({ id: sent()[0]?.id, name: "SY-1" });
+  expect(form.savedAfterAll(d.p)).toEqual({ id: sent()[0]?.id, name: "SY-1", project: d.p.id });
   form.write({ first: true });
   expect(form.savedAfterAll(d.p)).toBeUndefined();
 });

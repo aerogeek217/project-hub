@@ -31,6 +31,8 @@ export type Page =
       view?: ProjectView;
       /** The chosen work: a chip on the overview, or the item All work selects. */
       item?: string;
+      /** All work opens by lane, where what is planned for later has its own (B65). */
+      lanes?: true;
       /** The chosen area on the overview. */
       area?: string;
       /** The chosen requirement on the overview (B62). With an `item` as well, that work shows and closes back to it. */

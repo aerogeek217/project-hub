@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
+import { display } from "../../packages/contracts/preferences";
 import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
 import {
   type AddAs,
@@ -31,6 +32,7 @@ import {
   reviewText,
   waiting,
 } from "../../packages/core/focus";
+import { sortedWords } from "../../packages/core/ideaPage";
 import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
@@ -160,10 +162,13 @@ export function NextUp({
   data,
   keys,
   work,
+  openLater,
 }: {
   data: FocusData;
   keys: Map<string, string>;
   work?: Act;
+  /** Opens All work by lane, where the rest of what is planned stands. */
+  openLater: () => void;
 }) {
   const areaTitle = new Map<string, string>();
   for (const a of data.areas) for (const i of a.items) areaTitle.set(i.id, a.title);
@@ -229,20 +234,72 @@ export function NextUp({
           ))}
         </ol>
       ) : (
-        <p className="quiet">Nothing planned in Now or Next.</p>
+        <p className="quiet">Nothing is planned to come next.</p>
+      )}
+      {data.later > 0 && (
+        <button type="button" className="text-link" data-nav="later" onClick={openLater}>
+          {data.later}
+          {data.nextUp.length ? " more" : ""} planned for later
+        </button>
       )}
     </section>
   );
 }
 
+const sortedKey = "hub.sorted.v1";
+/** Whether the owner closed what Hub says about sorting Later. Closed once, it is for every project. */
+function sortedTold() {
+  try {
+    return !!localStorage.getItem(sortedKey);
+  } catch {
+    return false;
+  }
+}
+function tellSorted() {
+  try {
+    localStorage.setItem(sortedKey, "told");
+  } catch {
+    // Storage blocked: it stays closed until the page is left.
+  }
+}
 /**
  * The project's ideas, which are parked, as chips (ADR 0027, B64, B65). Each opens its panel,
  * where the owner accepts it.
  */
-export function Ideas({ data, open }: { data: FocusData; open: (item: string) => void }) {
+export function Ideas({
+  project,
+  data,
+  open,
+}: {
+  project: Project;
+  data: FocusData;
+  open: (item: string) => void;
+}) {
+  const { lanes } = useContext(Config);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [told, setTold] = useState(sortedTold);
+  const sorted = told ? undefined : sortedWords(project, data.later, display(lanes, "Later"));
   return (
     <section aria-labelledby="project-ideas">
-      <h2 id="project-ideas">Ideas</h2>
+      <h2 id="project-ideas" ref={heading} tabIndex={-1}>
+        Ideas
+      </h2>
+      {sorted && (
+        <p className="sorted-note">
+          {sorted}{" "}
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => {
+              tellSorted();
+              setTold(true);
+              heading.current?.focus();
+            }}
+          >
+            Got it
+          </button>
+        </p>
+      )}
       {data.ideas.length ? (
         <ul className="idea-chips">
           {data.ideas.map((item) => (
@@ -254,7 +311,7 @@ export function Ideas({ data, open }: { data: FocusData; open: (item: string) =>
           ))}
         </ul>
       ) : (
-        <p className="quiet">Ideas you add or park appear here.</p>
+        <p className="quiet">No ideas yet.</p>
       )}
     </section>
   );

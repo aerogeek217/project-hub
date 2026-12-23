@@ -9,14 +9,18 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Project } from "../../packages/contracts";
+import type { Action, PlanningEntry } from "../../packages/contracts/planning";
 import { reportImages } from "../../packages/contracts/work";
 import { imageHeader } from "../../packages/core/evaluation";
+import type { Planned } from "../../packages/core/ideaPage";
 import { givenLimits, inLine } from "../../packages/core/images";
 import {
   type Anew,
+  type Earlier,
   goesTo,
   NotTaken,
   notTakenWords,
+  plainCategory,
   type ReportDesk,
   ReportForm,
   type ReportKind,
@@ -124,46 +128,68 @@ async function saveAnew(file: File, wanted: () => boolean): Promise<Anew> {
 }
 
 /**
- * What the owner has typed and added and not saved, by project and form. It is in this window's
- * memory only, as what is typed in the other forms, so closing the dialog loses nothing.
+ * What the owner has typed and added and not saved: a bug by its project, and one idea, whose
+ * project they can still change. It is in this window's memory only, as what is typed in the
+ * other forms, so closing the dialog loses nothing.
  */
 const forms = new Map<string, ReportForm<File>>();
-function formOf(p: Project, kind: ReportKind) {
-  const key = `${p.id}:${kind}`;
+const keyOf = (kind: ReportKind, p: Project | undefined) =>
+  kind === "idea" ? "idea" : `${p?.id}:bug`;
+function formOf(
+  key: string,
+  kind: ReportKind,
+  projects: readonly Project[],
+  entries: readonly PlanningEntry[],
+) {
   const had = forms.get(key);
   // One that was saved after all is done with, and never becomes the start of the next.
-  const before = had?.savedAfterAll(p);
+  const to = projects.find((p) => p.id === had?.sentTo);
+  const before = had?.sentTo === null ? had.keptAfterAll(entries) : to && had?.savedAfterAll(to);
   if (had && !before) return had;
   const form = new ReportForm<File>(kind, saveAnew, before);
   forms.set(key, form);
   return form;
 }
-const forget = (p: Project, kind: ReportKind) => forms.delete(`${p.id}:${kind}`);
 
 /** Whether files are dragged, and not text from this form or a link. */
 const withFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
 
 export function ReportDialog({
-  project,
+  start: opened,
   kind,
+  projects,
+  entries,
   places,
-  sends,
+  sendsFor,
+  plan,
   close,
   saved,
   open,
 }: {
-  project: Project;
+  /** The project it opens for. An idea can still go into another one, or into none yet (B65). */
+  start: Project | undefined;
   kind: ReportKind;
+  projects: readonly Project[];
+  entries: readonly PlanningEntry[];
   places: Places;
-  sends: Sends;
+  sendsFor: (p: Project) => Sends;
+  /** Saves an idea that belongs to no project yet. */
+  plan: (action: Action, id: string) => Promise<Planned>;
   close: () => void;
-  saved: (saved: SavedReport) => void;
-  /** Opens some work of the project. */
-  open: (item: string) => void;
+  saved: (saved: SavedReport | { id: string; title: string }) => void;
+  /** Opens what was saved before. */
+  open: (earlier: Earlier) => void;
 }) {
   const id = useId();
-  const [form] = useState(() => formOf(project, kind));
+  const key = keyOf(kind, opened);
+  const [form] = useState(() => formOf(key, kind, projects, entries));
   useSyncExternalStore(form.subscribe, () => form.version);
+  const [chosen, choose] = useState((form.touched ? form.place : undefined) ?? opened?.id ?? "");
+  form.place = chosen;
+  // While nobody can say whether it was saved, it stays with where it was sent.
+  const { sentTo } = form;
+  const place = sentTo === undefined ? chosen : (sentTo ?? "");
+  const project = projects.find((p) => p.id === place);
   const [kept] = useState(form.touched);
   const [over, setOver] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -175,7 +201,7 @@ export function ReportDialog({
   const pictured = bug && !demo;
   const { text, busy, failed, before } = form;
   const { waitFor } = useAnswerDesk();
-  const long = tooLong(kind, text);
+  const long = tooLong(kind, text, !project);
   useEffect(() => {
     dialog.current?.showModal();
     start.current?.focus();
@@ -198,17 +224,27 @@ export function ReportDialog({
   function leave() {
     if (busy === "answer") return;
     form.stop();
-    if (!form.touched) forget(project, kind);
+    if (!form.touched) forms.delete(key);
     shut();
   }
-  function show(item: string) {
+  function show(earlier: Earlier) {
     leave();
-    open(item);
+    open(earlier);
   }
   async function save(without = false) {
+    const saving = project ? send(project, without) : form.saveFree((idea, id) => plan(idea, id));
+    waitFor(saving.then((done) => !!done));
+    const done = await saving;
+    if (done) {
+      forms.delete(key);
+      shut();
+      saved(done);
+    } else if (form.empty) start.current?.focus();
+  }
+  function send(project: Project, without: boolean) {
     const desk: ReportDesk = {
       report: askPicture,
-      sends,
+      sends: sendsFor(project),
       read: async () => {
         try {
           return (await load()).find((p) => p.id === project.id);
@@ -217,14 +253,7 @@ export function ReportDialog({
         }
       },
     };
-    const saving = form.save(project, desk, without);
-    waitFor(saving.then((done) => !!done));
-    const done = await saving;
-    if (done) {
-      forget(project, kind);
-      shut();
-      saved(done);
-    } else if (form.empty) start.current?.focus();
+    return form.save(project, desk, without);
   }
   function paste(e: ClipboardEvent) {
     const files = [...e.clipboardData.files];
@@ -299,7 +328,8 @@ export function ReportDialog({
       >
         <div className="levels-head">
           <h2 id={`${id}-title`}>
-            {bug ? "Report a bug in" : "Add an idea to"} <bdi>{project.title}</bdi>
+            {bug ? "Report a bug in " : "Add an idea"}
+            {bug && <bdi>{project?.title}</bdi>}
           </h2>
           <button type="button" className="soft" aria-label="Close" onClick={leave}>
             <X size={18} />
@@ -312,7 +342,7 @@ export function ReportDialog({
               <p>
                 Hub saved what was here before, as <Said text={before.name} />.
               </p>
-              <button type="button" className="soft" onClick={() => show(before.id)}>
+              <button type="button" className="soft" onClick={() => show(before)}>
                 Open <Said text={before.name} />
               </button>
             </div>
@@ -340,7 +370,27 @@ export function ReportDialog({
               {field("steps", "How can someone see it happen? (optional)", 3)}
             </>
           ) : (
-            field("more", "More about it (optional)", 4)
+            <>
+              {field("more", "More about it (optional)", 4)}
+              {projects.length > 0 && (
+                <label>
+                  Project
+                  <select
+                    value={project ? place : ""}
+                    disabled={sentTo !== undefined}
+                    aria-describedby={`${id}-goes`}
+                    onChange={(e) => choose(e.target.value)}
+                  >
+                    <option value="">No project yet</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </>
           )}
           {pictured && <PictureBox form={form} over={over} />}
           {bug && (
@@ -358,6 +408,7 @@ export function ReportDialog({
           <p id={`${id}-goes`} role="status" className="report-goes">
             {goesTo(project, kind, text.first, places)}
           </p>
+          {!bug && !project && <Beginning form={form} entries={entries} />}
         </div>
         <div className="levels-foot">
           <p role="status">
@@ -383,7 +434,7 @@ export function ReportDialog({
                   type="button"
                   className="soft"
                   ref={earlier}
-                  onClick={() => failed.earlier && show(failed.earlier.id)}
+                  onClick={() => failed.earlier && show(failed.earlier)}
                 >
                   Open <Said text={failed.earlier.name} />
                 </button>
@@ -396,7 +447,7 @@ export function ReportDialog({
               inert={busy === "answer"}
               onClick={() => {
                 form.stop();
-                forget(project, kind);
+                forms.delete(key);
                 shut();
               }}
             >
@@ -418,6 +469,94 @@ export function ReportDialog({
         </div>
       </form>
     </dialog>
+  );
+}
+
+const starters = [
+  { name: "Freeform", category: plainCategory, question: "" },
+  {
+    name: "Workshop",
+    category: "Workshop",
+    question: "What materials, space and constraints matter most?",
+  },
+  {
+    name: "Software",
+    category: "Software",
+    question: "Who needs this, and what is the smallest useful prototype?",
+  },
+  {
+    name: "Electronics",
+    category: "Electronics",
+    question: "Which inputs, outputs and measurements would verify the design?",
+  },
+];
+/** What only an idea in no project has: a category and an opening question, or those of another one. */
+function Beginning({
+  form,
+  entries,
+}: {
+  form: ReportForm<File>;
+  entries: readonly PlanningEntry[];
+}) {
+  const { category = "", question = "", template } = form.text;
+  const all = [
+    ...starters.map((one) => ({ ...one, template: undefined })),
+    ...entries.flatMap(({ requestId, action: a }) =>
+      a.type === "idea"
+        ? [
+            {
+              name: `Reuse · ${a.title}`,
+              category: a.category,
+              question: a.prompt,
+              template: requestId,
+            },
+          ]
+        : [],
+    ),
+  ];
+  const at = all.findIndex((one) =>
+    template
+      ? one.template === template
+      : one.category === (category || plainCategory) && one.question === question,
+  );
+  return (
+    <details className="report-more">
+      <summary>Category and opening question</summary>
+      <label>
+        Start from
+        <select
+          value={Math.max(at, 0)}
+          onChange={(e) => {
+            const { name: _name, ...picked } = all[e.target.selectedIndex] ?? {};
+            form.write(picked);
+          }}
+        >
+          {all.map((one, i) => (
+            <option key={one.template ?? one.name} value={i}>
+              {one.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Category
+        <input
+          maxLength={80}
+          value={category}
+          placeholder={plainCategory}
+          onChange={(e) => form.write({ category: e.target.value.replace(/[,\r\n]/g, "") })}
+        />
+      </label>
+      <label>
+        Opening question
+        <textarea
+          rows={2}
+          maxLength={1000}
+          value={question}
+          onChange={(e) => form.write({ question: e.target.value })}
+        />
+      </label>
+    </details>
   );
 }
 
