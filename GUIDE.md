@@ -160,7 +160,7 @@ After you save, **Link work** finds work that's already there or adds something 
 
 **More → Ideas** lists every idea, newest first, of all projects and of none. One in a project opens there.
 
-Choose **New idea** to add one. With **No project yet** it is a conversation you can come back to. You can give it a category and an opening question, add alternatives and compare them side by side, and note what you found with its source. Hub asks fixed follow-up questions. It never opens links or uses AI for this.
+Choose **New idea** to add one. With **No project yet** it is a conversation you can come back to. You can give it a category and an opening question. **Start from** fills in both, and keeps a question you typed yourself. You can add alternatives and compare them side by side, and note what you found with its source. Hub asks fixed follow-up questions. It never opens links or uses AI for this.
 
 An idea without a project can go three ways, and only you decide that:
 

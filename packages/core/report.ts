@@ -105,6 +105,37 @@ export function freeIdea(text: ReportText): Idea {
   };
 }
 
+/** What such an idea can start from: a ready-made start, or an earlier idea by its ID. */
+export type Start = { name: string; category: string; question: string; template?: string };
+/** Whether the opening question is the owner's own: there is one, and no start has it. */
+const ownQuestion = (text: ReportText, starts: readonly Start[]) =>
+  !!asks(text) && !starts.some((one) => one.question.trim() === asks(text));
+/** What choosing a start fills in. A question the owner typed stays (PH-48). */
+export const startWith = (
+  { category, question, template }: Start,
+  text: ReportText,
+  starts: readonly Start[],
+): Partial<ReportText> => ({
+  category,
+  template,
+  ...(ownQuestion(text, starts) ? {} : { question }),
+});
+/**
+ * Which start the form shows as chosen. It is the first, which has nothing of its own, when no
+ * other fits: also once the owner has emptied the question, so they can choose the same start again.
+ */
+export function startShown(text: ReportText, starts: readonly Start[]) {
+  const { category, template } = text;
+  const own = ownQuestion(text, starts);
+  const at = starts.findIndex(
+    (one) =>
+      one.template === template &&
+      (template || one.category === (category || plainCategory)) &&
+      (own || one.question.trim() === asks(text)),
+  );
+  return Math.max(at, 0);
+}
+
 /**
  * What becomes of the category and the question when an idea goes into a project after all, which
  * has no place for either. Undefined when the owner gave it none.

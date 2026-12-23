@@ -15,6 +15,8 @@ import {
   reported,
   savedAs,
   smallerWords,
+  startShown,
+  startWith,
   takesFiles,
   titleOf,
   toFit,
@@ -123,6 +125,54 @@ test("the first line is the title, and nothing the owner typed is lost (B64)", (
     title,
     description: `What goes wrong\n${words}\nTwice today.\n\nWhat should happen\nIt stays open.`,
   });
+});
+
+test("a start replaces only an opening question that came with a start (PH-48)", () => {
+  const starts = [
+    { name: "Freeform", category: "General", question: "" },
+    { name: "Workshop", category: "Workshop", question: "Which wood?" },
+    { name: "Reuse · Shelf", category: "Home", question: "How much light?", template: "shelf" },
+  ] as const;
+  const [freeform, workshop, shelf] = starts;
+  const choose = (start: (typeof starts)[number], more: Partial<ReportText>) => {
+    const next = { ...text(more), ...startWith(start, text(more), starts) };
+    return [next.category, next.question, next.template, startShown(next, starts)];
+  };
+  // Nothing typed, only spaces, or what another start brought.
+  for (const question of [undefined, "", " \n", "Which wood?", " How much light? "])
+    expect(choose(workshop, question === undefined ? {} : { question })).toEqual([
+      "Workshop",
+      "Which wood?",
+      undefined,
+      1,
+    ]);
+  expect(choose(freeform, { category: "Workshop", question: "Which wood?" })).toEqual([
+    "General",
+    "",
+    undefined,
+    0,
+  ]);
+  // The owner's own words, also when they began as a start's.
+  for (const question of ["How heavy?", "Which wood is cheap?"]) {
+    expect(choose(workshop, { question })).toEqual(["Workshop", question, undefined, 1]);
+    expect(choose(shelf, { question })).toEqual(["Home", question, "shelf", 2]);
+    // The earlier idea is let go with the choice, and the words stay.
+    expect(choose(freeform, { category: "Home", template: "shelf", question })).toEqual([
+      "General",
+      question,
+      undefined,
+      0,
+    ]);
+  }
+  // With the box empty again no start is shown as chosen, so the same one can be.
+  for (const more of [{ category: "Workshop" }, { category: "Home", template: "shelf" }])
+    expect(startShown(text({ ...more, question: "" }), starts)).toBe(0);
+  // An earlier idea that had no question is still shown as chosen.
+  const bare = { name: "Reuse · Lamp", category: "Home", question: "", template: "lamp" };
+  expect(startShown(text({ category: "Home", template: "lamp" }), [...starts, bare])).toBe(3);
+  // A category of the owner's own belongs to no start, and never to an earlier idea they didn't choose.
+  expect(startShown(text({ category: "Garden", question: "How heavy?" }), starts)).toBe(0);
+  expect(startShown(text({ category: "Home", question: "How heavy?" }), starts)).toBe(0);
 });
 
 test("the parts of a bug stand under their headings, and what is left empty has none (B64)", () => {
