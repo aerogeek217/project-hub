@@ -17,6 +17,16 @@ const rows = (page: Page) => ideas(page).getByRole("region", { name: "Ideas" });
 const form = (page: Page) => page.getByRole("dialog", { name: "Add an idea" });
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/ideas-${name}.png` });
+/** Whether all of it shows: in the window, and with nothing lying over its middle or its corners. */
+const uncovered = (element: Element) => {
+  const { left, right, top, bottom } = element.getBoundingClientRect();
+  const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+  return [
+    [x, y],
+    [left + 9, top + 9],
+    [right - 9, bottom - 9],
+  ].every(([at = 0, down = 0]) => element.contains(document.elementFromPoint(at, down)));
+};
 /** At 360 wide. Nothing scrolls sideways. */
 async function narrow(page: Page, open: Locator, name: string) {
   await page.setViewportSize({ width: 360, height: 740 });
@@ -139,11 +149,34 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await message.fill("In brass");
   // A message that isn't sent yet would be lost.
   await button(ideas(page), "Put it in a project…").click();
-  await expect(ideas(page).getByRole("alert")).toHaveText("Send this message first, or clear it.");
+  const line = ideas(page).getByRole("alert");
+  await expect(line).toHaveText("Send this message first, or clear it.");
   await expect(message).toBeFocused();
+  // Both can be seen, with nothing over them, in a low window too.
+  for (const height of [900, 560]) {
+    await page.setViewportSize({ width: 1280, height });
+    await button(ideas(page), "Put it in a project…").click();
+    for (const one of [line, message]) await expect.poll(() => one.evaluate(uncovered)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   await button(ideas(page), "Send message").click();
   await expect(message).toHaveValue("");
   await expect(message).toBeFocused();
+
+  // A message that comes while the owner makes a project of it shows above what they changed.
+  const more = { type: "turn", ideaId: lamp, kind: "Note", source: "" } as const;
+  await button(ideas(page), "Make it a project").click();
+  await ideas(page).getByLabel("Project title").fill("Bright lamp");
+  await d.tell({ ...more, text: "It flickers" }, "You");
+  await button(ideas(page), "Create project").click();
+  await expect(line).toContainText("changed since you read it");
+  const news = ideas(page).getByRole("region", { name: "Written since you opened this" });
+  await expect(news).toContainText("You (agent)");
+  await expect(news).toContainText("It flickers");
+  await expect(news.getByRole("heading")).toBeFocused();
+  await expect(ideas(page).getByLabel("Project title")).toHaveValue("Bright lamp");
+  await shot(page, "since");
+  await button(ideas(page), "Cancel").click();
 
   await button(ideas(page), "Put it in a project…").click();
   const project = ideas(page).getByLabel("Project");
@@ -158,7 +191,6 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await button(ideas(page), "Put it in a project…").click();
   await project.selectOption("Synth");
   // An agent writes in it before the owner is done, and they read that first.
-  const more = { type: "turn", ideaId: lamp, kind: "Note", source: "" } as const;
   await d.tell({ ...more, text: "It gets hot" }, "Scout");
   await button(ideas(page), "Put it in the project").click();
   await expect(ideas(page).getByRole("alert")).toContainText("changed since you read it");
@@ -193,11 +225,18 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   await form(page).getByLabel("Opening question").fill("Which wood?");
   await shot(page, "form");
   await narrow(page, form(page), "form");
+  // A project has no place for either, and the form says what becomes of them.
+  await project.selectOption("Synth");
+  await expect(project).toHaveAccessibleDescription(
+    "It's kept under Ideas. No agent works on it until you accept it. The opening question goes into its description. The category “Workshop” doesn't go along.",
+  );
+  await project.selectOption("No project yet");
   // Closed and opened again, it is all still there.
   await page.keyboard.press("Escape");
   await button(view(page), "Add idea").click();
   await expect(what).toHaveValue("Desk lamp\nWarm light");
   await expect(project.locator("option:checked")).toHaveText("No project yet");
+  await expect(form(page)).toContainText("This is what you had before, for no project yet.");
   await button(form(page), "Add idea").click();
   await expect(form(page)).toHaveCount(0);
   await expect(bar(page)).toContainText("Added “Desk lamp” to Ideas.");

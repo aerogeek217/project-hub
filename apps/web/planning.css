@@ -1,4 +1,5 @@
-.studio{width:min(1010px,96vw);padding:0 24px 24px}
+/* What takes the focus or is looked for never lands behind the bars at the top and the bottom. */
+.studio{width:min(1010px,96vw);padding:0 24px 24px;scroll-padding:80px 0}
 .studio .studio-head{position:sticky;top:0;z-index:2;background:white;border-bottom:1px solid #dce5e0;padding:16px 0;margin-bottom:20px}
 .studio-head nav{padding:0;border:0;margin:0}
 .studio-head button{display:inline-flex;gap:7px;align-items:center}
@@ -35,7 +36,8 @@
 .idea-list details{display:grid;gap:9px}
 .idea-list details .ticket{margin-top:9px}
 .idea-list summary{cursor:pointer;font-size:13px;color:#40534e;padding:4px 0}
-.idea-pane{min-width:0;scroll-margin-top:80px}
+.idea-pane{min-width:0}
+.idea-news article{margin:8px 0}
 .studio .idea-put{max-width:none;display:grid;gap:10px;margin:12px 0;padding:14px;border:1px solid #dce5e0;border-radius:12px;background:#f7faf8}
 .idea-put p{margin:0}
 @media(max-width:700px){
@@ -52,7 +54,7 @@
 }
 .studio .plan-index .actions:has(input[type=checkbox]){display:grid;grid-template-columns:20px minmax(0,1fr);margin:0}
 .studio .plan-index input[type=checkbox]{width:17px;height:17px;accent-color:#155747}
-.studio .single-import footer{position:static}
+.studio :is(.single-import,.composer) footer{position:static}
 .studio.discovery{width:min(1180px,96vw)}
 .attributes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .collection article small{display:block;margin:4px 0 12px}

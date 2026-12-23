@@ -47,6 +47,7 @@ const descriptionMost = 8000;
 const openingMost = 4000;
 /** The category such an idea has when the owner gives it none. */
 export const plainCategory = "General";
+const asks = ({ question = "" }: ReportText) => question.trim();
 /**
  * The first line, as a title. One that is too long is cut at a word, and `cut` says so, since
  * then the description has to hold all of it.
@@ -61,18 +62,20 @@ export function titleOf(text: string): { title: string; cut: boolean } {
 }
 /**
  * The title and the description. Whatever the owner typed is in one of them. A bug's parts have
- * headings, as an agent's report has.
+ * headings, as an agent's report has. `free` is for an idea in no project, which has a place of
+ * its own for the opening question.
  */
 export function reported(
   kind: ReportKind,
   text: ReportText,
+  free = false,
 ): { title: string; description: string } {
   const what = text.what.trim();
   const { title, cut } = titleOf(what);
   const rest = cut ? what : what.slice(title.length).trim();
   const parts =
     kind === "idea"
-      ? [rest, text.more.trim()]
+      ? [rest, text.more.trim(), !free && asks(text) && `Opening question: ${asks(text)}`]
       : (
           [
             ["What goes wrong", rest],
@@ -84,19 +87,40 @@ export function reported(
 }
 /** By how many characters the text is longer than Hub can hold. `free` is for an idea in no project. */
 export const tooLong = (kind: ReportKind, text: ReportText, free = false) =>
-  Math.max(0, reported(kind, text).description.length - (free ? openingMost : descriptionMost));
+  Math.max(
+    0,
+    reported(kind, text, free).description.length - (free ? openingMost : descriptionMost),
+  );
 /** An idea that belongs to no project yet, as its first message (B65). One line is both title and text. */
 export function freeIdea(text: ReportText): Idea {
-  const { title, description } = reported("idea", text);
-  const { category = "", question = "", template } = text;
+  const { title, description } = reported("idea", text, true);
+  const { category = "", template } = text;
   return {
     type: "idea",
     title,
     category: category.trim() || plainCategory,
-    prompt: question.trim(),
+    prompt: asks(text),
     text: description || title,
     ...(template ? { templateId: template } : {}),
   };
+}
+
+/**
+ * What becomes of the category and the question when an idea goes into a project after all, which
+ * has no place for either. Undefined when the owner gave it none.
+ */
+export function alongWords(text: ReportText) {
+  const category = text.category?.trim();
+  const words = [
+    asks(text) && "The opening question goes into its description.",
+    category && category !== plainCategory && `The category ${quoted(category)} doesn't go along.`,
+  ].filter(Boolean);
+  return words.length ? words.join(" ") : undefined;
+}
+/** What the form says of the words it kept: for which project, when that isn't the one it was opened from. */
+export function keptWords(kept: Project | undefined, opened: Project | undefined) {
+  if (kept?.id === opened?.id) return "This is what you had here before. Cancel clears it.";
+  return `This is what you had before, for ${kept ? kept.title : "no project yet"}. Cancel clears it.`;
 }
 
 /** A bug the owner reports, with pictures or without: it waits in triage, or is planned at once with `first`. */
@@ -221,6 +245,9 @@ export async function undoFree(
   entries: PlanningEntry[],
   id: string,
 ): Promise<Undone> {
+  // One the window doesn't know can't be looked at, and then nothing is dropped.
+  if (!entries.some(({ requestId }) => requestId === id))
+    return { text: "Hub couldn't take that back. Try again.", again: true };
   const { idea, ended: had } = conversation(entries, id);
   const name = quoted(idea.title, titleShown);
   const sent = stillTo(had).includes("drop") ? await send({ type: "drop", ideaId: id }) : undefined;

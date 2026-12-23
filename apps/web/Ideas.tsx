@@ -5,7 +5,15 @@ import type { PlanningEntry, Proposal, Turn } from "../../packages/contracts/pla
 import { topics } from "../../packages/contracts/planning";
 import { becameWords, waitWords } from "../../packages/core/ideaPage";
 import { type IdeaRow, ideaList } from "../../packages/core/ideas";
-import { conversation, definitions, preview, stillTo } from "../../packages/core/planning";
+import {
+  conversation,
+  definitions,
+  messagesIn,
+  preview,
+  stillTo,
+  underMessage,
+  wroteWords,
+} from "../../packages/core/planning";
 import type { SavePlan } from "./Library";
 import { Markdown } from "./Markdown";
 import { Promotion } from "./Promotion";
@@ -13,6 +21,31 @@ import { Named, Parts } from "./Said";
 
 /** A message the owner typed and didn't send, by idea, so looking at another one loses nothing. */
 const unsent = new Map<string, string>();
+
+/** A message as it was written, with who wrote it. `n` is its place in the conversation. */
+function Message({ entry: { action: a, at, by }, n }: { entry: PlanningEntry; n: number }) {
+  if (a.type !== "idea" && a.type !== "turn") return null;
+  return (
+    <article>
+      <small>
+        <Parts
+          parts={[
+            `Turn ${n}`,
+            a.type === "idea" ? "Opening" : a.kind,
+            wroteWords(by),
+            new Date(at).toLocaleString(),
+          ]}
+        />
+      </small>
+      <p>{a.text}</p>
+      {a.type === "turn" && a.source && (
+        <small>
+          Source · <bdi>{a.source}</bdi>
+        </small>
+      )}
+    </article>
+  );
+}
 
 function Thread({
   entries,
@@ -56,6 +89,7 @@ function Thread({
     next.current = undefined;
     to.focus();
   });
+  const alert = useRef<HTMLParagraphElement>(null);
   const length = turns.length;
   useEffect(() => {
     if (length && transcript.current)
@@ -72,6 +106,8 @@ function Thread({
     if (!text.trim()) return go();
     setFull(true);
     message.current?.focus();
+    // The line that says why is below the box.
+    requestAnimationFrame(() => alert.current?.scrollIntoView({ block: "nearest" }));
   }
   async function end(action: Parameters<SavePlan>[0]) {
     if (await save(action)) {
@@ -79,18 +115,16 @@ function Thread({
       next.current = heading;
     }
   }
-  const thread = entries.flatMap((e) => {
-    const a = e.action;
-    if (a.type === "idea" && e.requestId === id)
-      return [{ kind: "Opening", text: a.text, source: "", entry: e }];
-    if (a.type === "turn" && a.ideaId === id)
-      return [{ kind: String(a.kind), text: a.text, source: a.source, entry: e }];
-    return [];
-  });
+  const thread = messagesIn(entries, id);
   return (
     <div className="reading">
       <small>
-        {idea.category} · {thread.length} {thread.length === 1 ? "message" : "messages"}
+        <Parts
+          parts={[
+            idea.category,
+            `${thread.length} ${thread.length === 1 ? "message" : "messages"}`,
+          ]}
+        />
       </small>
       <h2 ref={heading} tabIndex={-1}>
         <bdi>{idea.title}</bdi>
@@ -165,27 +199,20 @@ function Thread({
         </div>
       )}
       <div className="transcript" role="log" ref={transcript} aria-label="Conversation">
-        {thread.map(({ kind, text, source, entry }, i) => (
-          <div key={entry.requestId}>
-            <article>
-              <small>
-                <Parts
-                  parts={[
-                    `Turn ${i + 1}`,
-                    kind,
-                    entry.by && (entry.by.actor === "Owner" ? "You" : entry.by.agent),
-                    new Date(entry.at).toLocaleString(),
-                  ]}
-                />
-              </small>
-              <p>{text}</p>
-              {source && <small>Source · {source}</small>}
-            </article>
-            <p className="reply">
-              <b>Guide</b> {entry.reply}
-            </p>
-          </div>
-        ))}
+        {thread.map((entry, i) => {
+          const { label, text } = underMessage(entry);
+          return (
+            <div key={entry.requestId}>
+              <Message entry={entry} n={i + 1} />
+              <p className="reply">
+                <b>
+                  <bdi>{label}</bdi>
+                </b>{" "}
+                {text}
+              </p>
+            </div>
+          );
+        })}
       </div>
       {can.includes("turn") && (
         <form
@@ -229,7 +256,11 @@ function Thread({
               maxLength={4000}
             />
           </label>
-          {full && <p role="alert">Send this message first, or clear it.</p>}
+          {full && (
+            <p role="alert" ref={alert}>
+              Send this message first, or clear it.
+            </p>
+          )}
           <footer>
             <button type="submit" className="primary">
               Send message
@@ -320,7 +351,8 @@ export function Ideas({
   add: (project?: string) => void;
   save: SavePlan;
 }) {
-  const [draft, setDraft] = useState<{ id: string; proposal: Proposal }>();
+  /** What a project would start with. `read` is how many messages the owner had seen by then. */
+  const [draft, setDraft] = useState<{ id: string; proposal: Proposal; read: number }>();
   const [arrive, setArrive] = useState(false);
   const [shown, show] = useState<Shown>("all");
   const pane = useRef<HTMLDivElement>(null);
@@ -343,9 +375,13 @@ export function Ideas({
   const id =
     entries.find((e) => e.requestId === selected && e.action.type === "idea")?.requestId ??
     list.ideas.find((row) => !row.project)?.id;
-  if (draft)
+  if (draft) {
+    const since = messagesIn(entries, draft.id).slice(draft.read);
     return (
       <Promotion
+        since={since.map((entry, i) => (
+          <Message key={entry.requestId} entry={entry} n={draft.read + i + 1} />
+        ))}
         category={conversation(entries, draft.id).idea.category}
         all={definitions(entries)}
         initial={draft.proposal}
@@ -362,6 +398,7 @@ export function Ideas({
         }}
       />
     );
+  }
   function row(idea: IdeaRow, became?: { short: string; name?: string }) {
     const { title, by, project } = idea;
     return (
@@ -450,7 +487,13 @@ export function Ideas({
             openProject={openProject}
             openItem={openItem}
             arrive={arrive}
-            propose={() => setDraft({ id, proposal: preview(entries, id) })}
+            propose={() =>
+              setDraft({
+                id,
+                proposal: preview(entries, id),
+                read: messagesIn(entries, id).length,
+              })
+            }
           />
         ) : (
           <div className="blank">

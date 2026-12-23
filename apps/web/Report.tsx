@@ -16,8 +16,10 @@ import type { Planned } from "../../packages/core/ideaPage";
 import { givenLimits, inLine } from "../../packages/core/images";
 import {
   type Anew,
+  alongWords,
   type Earlier,
   goesTo,
+  keptWords,
   NotTaken,
   notTakenWords,
   plainCategory,
@@ -39,7 +41,7 @@ import { useAnswerDesk } from "./Answers";
 import { askPicture, demo, load } from "./catalog";
 import { firstClick } from "./Focus";
 import { onlySpace } from "./Requests";
-import { Said } from "./Said";
+import { Named, Said } from "./Said";
 
 /**
  * The form where the owner reports a bug or adds an idea (H37, B64). What is made of it, where it
@@ -190,7 +192,9 @@ export function ReportDialog({
   const { sentTo } = form;
   const place = sentTo === undefined ? chosen : (sentTo ?? "");
   const project = projects.find((p) => p.id === place);
-  const [kept] = useState(form.touched);
+  const [kept] = useState(
+    () => form.touched && { words: keptWords(project, opened), name: project?.title },
+  );
   const [over, setOver] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const start = useRef<HTMLTextAreaElement>(null);
@@ -336,7 +340,11 @@ export function ReportDialog({
           </button>
         </div>
         <div className="levels-body" inert={busy === "answer"}>
-          {kept && <p>This is what you had here before. Cancel clears it.</p>}
+          {kept && (
+            <p>
+              <Named text={kept.words} name={kept.name} />
+            </p>
+          )}
           {before && (
             <div className="report-before">
               <p>
@@ -407,6 +415,7 @@ export function ReportDialog({
           )}
           <p id={`${id}-goes`} role="status" className="report-goes">
             {goesTo(project, kind, text.first, places)}
+            {!bug && project && <Said text={` ${alongWords(text) ?? ""}`} />}
           </p>
           {!bug && !project && <Beginning form={form} entries={entries} />}
         </div>

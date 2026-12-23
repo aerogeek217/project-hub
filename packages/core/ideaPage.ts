@@ -70,6 +70,13 @@ export function sortedWords(p: Project, later: number, lane = "Later") {
   return `When it was updated, Hub kept ${kept}.${later ? rest : ""}`;
 }
 
+/**
+ * The journal a read gave, unless the window has a longer one. It only ever grows, so a read that
+ * started before a write can't take that away again. The same as `freshest` for projects.
+ */
+export const longest = (read: PlanningEntry[], had: PlanningEntry[] | undefined) =>
+  had && had.length > read.length ? had : read;
+
 /** What a page writes to the journal of ideas with. */
 export type PlanDesk = {
   store: (entries: PlanningEntry[], action: Action, id: string) => Promise<PlanningResult>;
@@ -130,5 +137,23 @@ export async function sendPlan(
     if (!since.length || tries === 3 || !stands(action, since))
       return { ok: false, entries: now, text: changedWords };
     entries = now;
+  }
+}
+/**
+ * The IDs the owner's writes go out under. One that nobody could confirm keeps its ID, so the same
+ * again is never saved twice, and a changed one is new. Once another write about the same idea is
+ * saved, the owner means it anew: a drop after a drop that they took back is a second one.
+ */
+export class PlanIds {
+  private unsure: { idea: string | undefined; said: string; id: string }[] = [];
+  of(action: Action): string {
+    const said = JSON.stringify(action);
+    return this.unsure.find((one) => one.said === said)?.id ?? crypto.randomUUID();
+  }
+  heard(action: Action, id: string, sent: Planned) {
+    const idea = "ideaId" in action ? action.ideaId : undefined;
+    const rest = this.unsure.filter((one) => one.id !== id && !(sent.ok && one.idea === idea));
+    const again = { idea, said: JSON.stringify(action), id };
+    this.unsure = !sent.ok && sent.unsure ? [...rest, again] : rest;
   }
 }

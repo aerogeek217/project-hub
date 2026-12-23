@@ -16,7 +16,7 @@ import {
   workCommand,
   workFields,
 } from "../contracts/work";
-import { applyChange, by, Conflict, details } from "./index";
+import { applyChange, author, by, Conflict, details } from "./index";
 import { applyWork } from "./work";
 
 export class InvalidPlan extends Error {}
@@ -66,6 +66,7 @@ export function definitions(entries: PlanningEntry[]) {
   });
 }
 export type Definition = ReturnType<typeof definitions>[number];
+const about = (turn: Turn) => `For “${turn.text.slice(0, 90)}” — `;
 function followUp(turn: Turn) {
   const question = {
     Note: "What would a small prototype help you learn?",
@@ -74,7 +75,24 @@ function followUp(turn: Turn) {
     Feasibility: "What measurable result would make this worth pursuing?",
     Requirement: "How will you verify this requirement?",
   }[turn.kind];
-  return `For “${turn.text.slice(0, 90)}” — ${question}`;
+  return `${about(turn)}${question}`;
+}
+/** Who wrote a message, for the line above it. An agent is said to be one, whatever it calls itself. */
+export const wroteWords = (by: PlanningEntry["by"]) =>
+  by && (by.actor === "Owner" ? "You" : author({ actor: by.actor, agent: by.agent }));
+/**
+ * What stands under a message, and whose it is (B65). Only what Hub asks is the Guide's: without
+ * the start of the message it repeats, since that could be an agent's words in Hub's voice. The
+ * question an idea was given is that of who wrote the idea.
+ */
+export function underMessage({ action: a, by, reply = "" }: PlanningEntry) {
+  if (a.type === "idea" && a.prompt)
+    return {
+      label: `Opening question${by?.actor === "Agent" ? ` from ${wroteWords(by)}` : ""}`,
+      text: a.prompt,
+    };
+  const again = a.type === "turn" ? about(a) : "";
+  return { label: "Guide", text: reply.startsWith(again) ? reply.slice(again.length) : reply };
 }
 export function preview(entries: PlanningEntry[], id: string): Proposal {
   const { idea, turns, ended } = conversation(entries, id);
@@ -132,12 +150,14 @@ function writer(by: PlanningEntry["by"]) {
     ? ", by the owner"
     : `, by the agent \`${by.agent.replace(/`/g, "'")}\``;
 }
-/** Each message of an idea as the copy has it: Hub's line, then what was written in quotes. */
-function messages(entries: PlanningEntry[], id: string) {
-  const said = entries.filter(
+/** The entries that are messages of an idea, the first one included, as they were written. */
+export const messagesIn = (entries: PlanningEntry[], id: string) =>
+  entries.filter(
     ({ requestId, action: a }) => requestId === id || (a.type === "turn" && a.ideaId === id),
   );
-  return said.map(({ action: a, at, by }, i) => {
+/** Each message of an idea as the copy has it: Hub's line, then what was written in quotes. */
+function messages(entries: PlanningEntry[], id: string) {
+  return messagesIn(entries, id).map(({ action: a, at, by }, i) => {
     if (a.type !== "idea" && a.type !== "turn") throw new InvalidPlan();
     const [kind, label, more] =
       a.type === "idea"

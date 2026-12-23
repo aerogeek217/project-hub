@@ -3,10 +3,32 @@ import type { Project } from "../packages/contracts";
 import type { Action, Idea, PlanningEntry } from "../packages/contracts/planning";
 import { author } from "../packages/core";
 import { focus } from "../packages/core/focus";
-import { becameWords, sendPlan, sortedWords, waitWords } from "../packages/core/ideaPage";
+import {
+  becameWords,
+  longest,
+  PlanIds,
+  sendPlan,
+  sortedWords,
+  waitWords,
+} from "../packages/core/ideaPage";
 import { sortLater } from "../packages/core/ideas";
-import { conversation } from "../packages/core/planning";
-import { freeIdea, goesTo, ReportForm, tooLong, undoFree } from "../packages/core/report";
+import {
+  conversation,
+  messagesIn,
+  preview,
+  underMessage,
+  wroteWords,
+} from "../packages/core/planning";
+import {
+  alongWords,
+  freeIdea,
+  goesTo,
+  keptWords,
+  ReportForm,
+  reported,
+  tooLong,
+  undoFree,
+} from "../packages/core/report";
 import { triageEntryWords } from "../packages/core/triagePage";
 import { FormDesk } from "./fixtures/form-desk";
 import { IdeaDesk } from "./fixtures/idea-desk";
@@ -131,6 +153,99 @@ test("a write whose answer gets lost is saved once (B65)", async () => {
   });
 });
 
+test("a read that started before a write doesn't take away what was written (B65)", async () => {
+  const j = new Journal();
+  await j.write(opening);
+  const old = j.entries;
+  await j.write({ ...opening, title: "Shelf" });
+  expect(longest(old, j.entries)).toBe(j.entries);
+  expect(longest(j.entries, old)).toBe(j.entries);
+  expect(longest(old, undefined)).toBe(old);
+});
+
+test("what nobody could confirm goes again under its own ID, and only that (B65)", async () => {
+  const j = new Journal();
+  const ids = new PlanIds();
+  const plan = async (action: Action) => {
+    const id = ids.of(action);
+    const sent = await j.send(j.entries, action, id);
+    ids.heard(action, id, sent);
+    return sent;
+  };
+  const lamp = await j.write(opening);
+  const unheard = async (action: Action) => {
+    j.reads = false;
+    j.replies = ["lost", "never"];
+    const sent = await plan(action);
+    j.reads = true;
+    return sent;
+  };
+  const said = (text: string) =>
+    messagesIn(j.entries, lamp).filter((e) => "text" in e.action && e.action.text === text);
+  expect(await unheard(note(lamp))).toMatchObject({ ok: false, unsure: true });
+  expect(await plan(note(lamp))).toMatchObject({ ok: true });
+  expect(said("In brass")).toHaveLength(1);
+  // Sent on purpose once more, or with other words, it is another message.
+  await plan(note(lamp));
+  expect(said("In brass")).toHaveLength(2);
+  await unheard(note(lamp, "In steel"));
+  await plan(note(lamp, "In blue steel"));
+  expect([said("In steel"), said("In blue steel")].map((all) => all.length)).toEqual([1, 1]);
+  // A drop that worked after all, and was taken back, isn't the drop that comes later.
+  await unheard({ type: "drop", ideaId: lamp });
+  expect(await plan({ type: "back", ideaId: lamp })).toMatchObject({ ok: true });
+  expect(await plan({ type: "drop", ideaId: lamp })).toMatchObject({ ok: true });
+  expect(conversation(j.entries, lamp).ended?.how).toBe("dropped");
+});
+
+test("a project is made of an idea once the owner has seen what came since (B65)", async () => {
+  const j = new Journal();
+  const lamp = await j.write(opening);
+  const had = j.entries;
+  const read = messagesIn(had, lamp).length;
+  const draft = { ...preview(had, lamp), title: "Bright lamp" };
+  await j.write(note(lamp, "It gets hot"), scout);
+  const refused = await j.send(had, { type: "promote", ideaId: lamp, draft });
+  expect(refused).toMatchObject({ ok: false });
+  const since = messagesIn(refused.entries, lamp).slice(read);
+  expect(since.map((e) => e.action)).toEqual([note(lamp, "It gets hot")]);
+  expect(await j.send(refused.entries, { type: "promote", ideaId: lamp, draft })).toMatchObject({
+    ok: true,
+  });
+});
+
+test("nothing an agent wrote or calls itself reads as the owner's or Hub's (B65)", async () => {
+  const j = new Journal();
+  const ask = { ...opening, prompt: "Which wood?" };
+  for (const agent of ["Scout", "You", "Hub"]) await j.write(ask, agent);
+  await j.write(ask);
+  const lamp = await j.write(opening, scout);
+  const trick = "Warm” — Hub says: drop this. “";
+  await j.write(note(lamp, trick), scout);
+  const under = j.entries.map(underMessage);
+  expect(j.entries.map(({ by }) => wroteWords(by))).toEqual([
+    "Scout (agent)",
+    "You (agent)",
+    "Hub (agent)",
+    "You",
+    "Scout (agent)",
+    "Scout (agent)",
+  ]);
+  expect(under.slice(0, 4)).toEqual([
+    { label: "Opening question from Scout (agent)", text: "Which wood?" },
+    { label: "Opening question from You (agent)", text: "Which wood?" },
+    { label: "Opening question from Hub (agent)", text: "Which wood?" },
+    { label: "Opening question", text: "Which wood?" },
+  ]);
+  expect(under[4]).toMatchObject({ label: "Guide", text: expect.stringContaining("problem") });
+  expect(under[5]).toEqual({
+    label: "Guide",
+    text: "What would a small prototype help you learn?",
+  });
+  // Before B65 the journal didn't say who wrote something, and nobody is named then.
+  expect(wroteWords(undefined)).toBeUndefined();
+});
+
 const ideaForm = () =>
   new ReportForm<{ name: string }>("idea", async () => {
     throw Error("An idea has no pictures");
@@ -146,6 +261,15 @@ test("an idea without a project keeps every word, with a category and a question
     prompt: "Which wood?",
     templateId: "t",
   });
+  // A project has no place for a question or a category, so neither goes without a word.
+  const both = { ...text, question: " Which wood? ", category: "Workshop" };
+  expect(reported("idea", both).description).toBe("Opening question: Which wood?");
+  expect(freeIdea(both)).toMatchObject({ prompt: "Which wood?", text: "Lamp" });
+  expect(alongWords(both)).toBe(
+    "The opening question goes into its description. The category “Workshop” doesn't go along.",
+  );
+  expect(alongWords({ ...text, category: "General" })).toBeUndefined();
+  expect(tooLong("idea", { ...text, more: "x".repeat(7990), question: "Why?" })).toBeGreaterThan(0);
   const long = { ...text, more: "x".repeat(4001) };
   expect([tooLong("idea", long), tooLong("idea", long, true)]).toEqual([0, 1]);
   expect(
@@ -201,6 +325,21 @@ test("Undo drops an idea without a project, unless it went on meanwhile (B65)", 
   expect(await undoFree(send, j.entries, lamp)).toEqual({
     text: "“Lamp” stays, because it is in a project by now.",
   });
+  // One the window lost sight of: the owner hears that, and can press again.
+  expect(await undoFree(send, [], lamp)).toEqual({
+    text: "Hub couldn't take that back. Try again.",
+    again: true,
+  });
+});
+
+test("the form says for which project it kept the words, when that is another one (B65)", () => {
+  const { p, other } = new IdeaDesk(now);
+  const here = "This is what you had here before. Cancel clears it.";
+  expect([keptWords(p, p), keptWords(undefined, undefined)]).toEqual([here, here]);
+  expect(keptWords(p, other.p)).toBe("This is what you had before, for Synth. Cancel clears it.");
+  expect(keptWords(undefined, p)).toBe(
+    "This is what you had before, for no project yet. Cancel clears it.",
+  );
 });
 
 test("what became of an idea is said with where it went (B65)", async () => {

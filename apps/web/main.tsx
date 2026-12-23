@@ -76,7 +76,7 @@ import { freshest } from "../../packages/core/answers";
 import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { rowOf } from "../../packages/core/checks";
 import type { LeftWaiting } from "../../packages/core/coordinatorPage";
-import { sendPlan } from "../../packages/core/ideaPage";
+import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
 import { type NeedRow, needsByProject } from "../../packages/core/now";
 import {
   type ReportKind,
@@ -164,6 +164,11 @@ function App() {
   );
   const [preferences, showSettings] = useState(false);
   const [entries, setEntries] = useState<PlanningEntry[]>();
+  /** Shows what a read or a write of the journal gave, and never one that is older (B65). */
+  const showEntries = useCallback(
+    (read: PlanningEntry[]) => setEntries((had) => longest(read, had)),
+    [],
+  );
   const [planning, showPlanning] = useState<Destination>();
   const [discovering, showDiscovery] = useState<boolean | string>(false);
   const [queue, showQueue] = useState(false);
@@ -206,7 +211,7 @@ function App() {
       .then(([projects, records, stored]) => {
         setConfig(stored);
         setProjects(projects);
-        setEntries(records);
+        showEntries(records);
         setFailed(false);
       })
       .catch(() => setFailed(true));
@@ -237,7 +242,7 @@ function App() {
         if (!live) return;
         setConfig(stored);
         adopt(rows);
-        setEntries(records);
+        showEntries(records);
         setFailed(false);
         synced.current = changes;
       })
@@ -407,11 +412,14 @@ function App() {
    */
   const journal = useRef(entries);
   journal.current = entries;
-  async function plan(action: Action, id?: string) {
+  const [ids] = useState(() => new PlanIds());
+  async function plan(action: Action, own?: string) {
     const read = () => loadPlanning().catch(() => undefined);
+    const id = own ?? ids.of(action);
     const done = await sendPlan({ store: storePlan, read }, journal.current ?? [], action, id);
-    journal.current = done.entries;
-    setEntries(done.entries);
+    ids.heard(action, id, done);
+    journal.current = longest(done.entries, journal.current);
+    showEntries(done.entries);
     // It is in the project's list from now on, and the original says where it went.
     const moved = done.ok && action.type === "move" && (await load().catch(() => undefined));
     if (moved) adopt(moved);
