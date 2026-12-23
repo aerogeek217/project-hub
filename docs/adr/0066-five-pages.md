@@ -24,9 +24,10 @@ Accepted for B125 to B136 (W21 to W24), with H23, H27, H33, H36, H40 and I01. Re
 - **A requirement can be drawn as an epic,** and is grouped under its area. The requirement and its criteria stay records of their own (ADR 0044). It is never met because its issues are done.
 - **Model and coordinator are for display.** The model is the agent's own word. Neither gives a right.
 - **A coordinator may merge, park or drop an agent's idea** in Checkpoints and Delegated, with a reason, and the owner can put it back. In Hands-on it only advises. Accepting stays with the owner. With no coordinator connected, one quiet line counts the ideas that nobody has sorted.
-- **A link only opens.** It carries an item key and nothing else, and never answers, changes or starts anything. Hub still opens no address that an agent gave.
+- **A link from a chat goes through this computer's own web address,** `http://localhost:47800/PH-48`. The owner tried both ways on 23 December 2026: the Claude desktop app shows a link to another program's own address as plain text, and this one as a link. The browser opens it, Hub answers with one fixed page and comes to the front with the issue. It works only while Hub runs, and the owner can turn it off.
+- **A link only opens.** It carries an item key and nothing else, and never answers, changes or starts anything. Hub answers only on this computer, says the same whether or not the key exists, and ignores requests that come from a web page. Hub still opens no address that an agent gave.
 
-**Rejected.** A switch beside the old interface, for the reason above. One backlog across projects: order is kept for each project, so with several chosen the backlog is grouped. A button that opens a preview an agent built: the address stays text to copy. A column for the goal of a project: the first line of the brief does it.
+**Rejected.** An address of Hub's own, such as `projecthub://`, since the chat app doesn't show it as a link. A page on the web that leads there: it needs the internet and something to host. A switch beside the old interface, for the reason above. One backlog across projects: order is kept for each project, so with several chosen the backlog is grouped. A button that opens a preview an agent built: the address stays text to copy. A column for the goal of a project: the first line of the brief does it.
 
 **Tests.** A browser test goes only when what it covers goes, and the pull request names what replaces it. None is skipped.
 
