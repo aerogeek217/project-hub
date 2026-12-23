@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { Project } from "../../packages/contracts";
 import { release as hubRelease, type tools, toolsLevel } from "../../packages/contracts/clients";
+import { modelMost } from "../../packages/contracts/crew";
 import type { RunReport } from "../../packages/contracts/runs";
 import { workspace } from "../../packages/core/work";
 import { callOwner } from "../../packages/platform/channel";
@@ -162,6 +163,8 @@ export type Written = {
 const bare: ReadonlySet<Operation> = new Set(["project", "run", "desktop"]);
 /** Everything the runner says to Hub and asks of it, in its own words. */
 export function talk(hub: Hub) {
+  /** Runs whose model this Hub wouldn't take, since it is from before tools level 24 (B130). */
+  const noModel = new Set<string>();
   /** Asks once. Gives nothing when no answer came, or one that may stand for that. */
   async function once(who: Who, operation: Operation, payload: Record<string, unknown>) {
     let reply: unknown;
@@ -279,9 +282,22 @@ export function talk(hub: Hub) {
           }),
         false,
       ),
-    /** Tells Hub how a run stands. Gives whether agents are paused, or nothing if it wasn't taken. */
-    async report(who: Who, report: RunReport): Promise<{ paused: boolean } | undefined> {
-      const reply = await send(who, "run", report);
+    /**
+     * Tells Hub how a run stands, and which model its settings name. Gives whether agents are
+     * paused, or nothing if it wasn't taken. An older Hub refuses a report with a model in it, and
+     * then hears it without.
+     */
+    async report(
+      who: Who,
+      report: RunReport,
+      model?: string,
+    ): Promise<{ paused: boolean } | undefined> {
+      const named = model && !noModel.has(report.run) ? { model: model.slice(0, modelMost) } : {};
+      let reply = await send(who, "run", { ...report, ...named });
+      if (!reply.ok && reply.reason === "invalid" && named.model) {
+        noModel.add(report.run);
+        reply = await send(who, "run", report);
+      }
       return reply.ok ? { paused: reply.paused === true } : undefined;
     },
     /** Whether something in a project waits for the coordinator, and the project's revision. */

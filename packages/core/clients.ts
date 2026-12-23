@@ -204,6 +204,7 @@ export const refusalWords = {
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
   otherProject: "This grant is for another project.",
   fullAccess: "This needs full access.",
+  me: "Give me a model, in one line of up to 60 characters, and in coordinator the name of who coordinates you, if you know it.",
   sharing:
     "Only the owner, or an agent with full access, shares a discussion with another project. Ask the owner.",
   rewound:

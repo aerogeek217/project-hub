@@ -26,7 +26,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | `portfolio.launch(input)` | projectId, expectedRevision and `add` (`local` or `manifest`, locationId, source JSON), `remove` or `run`, by name. A run needs a new native approval. A result that wasn't recorded may still have run |
 | `portfolio.shortcut(input)` | On Windows and macOS: lists, adds with the native picker, removes or opens one by its stored ID. Takes no path and no arguments |
 | `portfolio.discover(command)`, `portfolio.operate(input)` | See Discovery and Operations |
-| `portfolio.access(input)` | A session or scoped grant, status, revoke (one or all), pause, `setup` for the app, one folder or one run (`reach`), and `workflow`, the owner's own switches. A native prompt copies the secret, and pausing needs none. Returns grants, events, a change counter, the client's path, whether agents are paused (ADR 0033), and the runs and switches of ADR 0065 |
+| `portfolio.access(input)` | A session or scoped grant, status, revoke (one or all), pause, `setup` for the app, one folder or one run (`reach`), and `workflow`, the owner's own switches. A native prompt copies the secret, and pausing needs none. Returns grants, events, a change counter, the client's path, whether agents are paused (ADR 0033), the runs and switches of ADR 0065, and as `crew` what agents said of themselves (B130) |
 | `portfolio.backup()` | Writes a snapshot at a fixed place. Returns whether it worked. Restoring is only in the recovery CLI (README) |
 
 **Only the window.** No agent can call these.

@@ -652,3 +652,25 @@ trial(
     expect(runner.state.reports.some((one) => one.grant.endsWith("revoked.grant"))).toBe(false);
   },
 );
+
+trial(
+  "a run's sign of life names the model of the owner's settings, and no log has it (B130)",
+  async (w) => {
+    const id = w.add();
+    const runner = w.runner();
+    await runner.pass();
+    const [first] = await w.agents(1);
+    if (!first) throw Error();
+    expect(w.reports.crew()).toMatchObject([
+      { by: "Runner", session: first.run, model: "opus", from: "run" },
+    ]);
+    // What the runner keeps for itself stays as the build before reads it.
+    expect(JSON.stringify(runner.state)).not.toContain('"model"');
+    expect(w.item(id).lease).toBeNull();
+  },
+  {
+    settings: ({ command, grants }) => ({
+      services: { claude: { command, grantFile: grants.Runner, model: "opus" } },
+    }),
+  },
+);

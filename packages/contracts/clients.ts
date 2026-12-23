@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { me, type Told } from "./crew";
 import { discussionKinds, discussionWrites, madeId, watching } from "./discussionActions";
 import { groomFields } from "./groom";
 import {
@@ -375,6 +376,11 @@ export const tools = {
    * changes no project, so it is taken while agents are paused, too. Full access only.
    */
   run: runReport,
+  /**
+   * What an agent says of itself: its model, and who coordinates it (B130). For display only. It
+   * changes no project, and the reply lists the agents of the grant's own project.
+   */
+  me,
   schema: z.strictObject({ method }),
   desktop: z.strictObject({
     method,
@@ -475,4 +481,6 @@ export type AccessState = {
   runs?: Run[];
   /** What the owner switched on for working with agents (B117, B118). */
   workflow?: WorkflowSettings;
+  /** What agents said of themselves, which `crew` reads, the newest first (B130). */
+  crew?: Told[];
 };

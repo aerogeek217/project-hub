@@ -709,7 +709,7 @@ export function agentMayClose(
   return { ok: true };
 }
 /** A name as it reads, whatever its capitals, spaces and signs. */
-const spelled = (name: string) =>
+export const spelled = (name: string) =>
   name
     .normalize("NFKC")
     .toLowerCase()

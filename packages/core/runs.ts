@@ -28,7 +28,7 @@ export function withReport(
   by: string,
   now: number,
 ): Run[] | undefined {
-  const { state, until, ...about } = report;
+  const { state, until, model: _model, ...about } = report;
   const before = runs.find((r) => r.run === report.run);
   if (
     before &&

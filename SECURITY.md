@@ -810,7 +810,14 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 9. **Hub's text is data.** The runner passes an item's key and an instruction of its own. No title, description or note goes into a command, a file name, a report or a log. The agent reads the item through Hub's tools.
 10. **It cleans up only after itself.** It removes a worktree only when it made it, nothing in it is uncommitted, and its commits are in the main branch.
 
-**What `next`, `groom` and `run` give an agent.** `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
+**What `next`, `groom`, `run` and `me` give an agent.** `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
+
+**What an agent says of itself** with `me` is its own word: which model it is, and who coordinates it (B130).
+
+- It is for display only. No rule, count, review or right looks at it, and a test holds that. An agent can name a model it isn't, or a coordinator that knows nothing of it. A name that means the owner shows as the owner, and what Hub knows itself, such as who gave the work, counts first.
+- It takes a grant that can write, and is taken while agents are paused, since it changes no project. A grant for one project reads in the reply only the agents that this project shows, and nothing of where else they work. What an agent writes in its model or coordinator can be read by every agent of the projects it works in.
+- An agent with full access can report a model for a run, also a wrong one. The agent's own word comes before it.
+- It is one line each, without hidden characters, in `crew-v1.json` in the profile: seven days, up to 200 entries, 50 for each name. It is in no project, backup or export.
 
 **The owner's settings** (staying open, the limit on returns) are changed only in Hub's window. No agent has a tool for them. Any program running as the owner can edit the profile's files, as it can read its grants.
 

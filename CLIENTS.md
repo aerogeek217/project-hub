@@ -127,7 +127,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 15, 16, 17 | `discussions` and `discuss`, `asked` and discussions in the feed, sharing |
 | 18, 19 | What a repeated claim answers. Plans in `decide`, so an older one can't start new work in `hands-on` |
 | 20, 21 | `triage`, so an older one without full access can't advise or withdraw. What Later means |
-| 24 | Agents' ideas are sorted before the owner sees them: `nobody` in `decides`, and who may merge, park and drop in `checkpoints` |
+| 24 | Agents' ideas are sorted before the owner sees them: `nobody` in `decides`, and who may merge, park and drop in `checkpoints`. `me`, and `model` in `run` |
 
 ## Tools
 
@@ -160,7 +160,8 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `discussions` | id, from, after, text, show, kind, item, to, waiting, offset | Find, read and follow discussions. Any grant |
 | `discuss` | discussion, action | Start one, reply and settle. Work grant, no claim |
 | `groom` | expectedRevision, id, note, and place or change | Move one item in Up next, or set one field of it. Full access |
-| `run` | run, projectId, item, role, service, state, until | Report a run of an agent you started. Full access |
+| `run` | run, projectId, item, role, service, state, until, model | Report a run of an agent you started. Full access |
+| `me` | model, coordinator | Say which model you are and who coordinates you. Lists the agents in the project. Work grant |
 
 ## Full access commands
 
@@ -464,6 +465,20 @@ The owner sees each change with its reason under Up next, for seven days, and ca
 ```
 
 `role` is `worker`, `reviewer` or `coordinator`, and `service` a short name in small letters. Report `running` at the start and again as a sign of life, then how it ended: `finished`, `stopped`, `silent`, `failed`, or `limited` with `until`, when a usage limit lifts. After 15 minutes without a report Hub shows a run as silent. A run that has ended stays ended. Only the name that reported a run first may report it again. It changes no project, needs no revision and is taken while agents are paused. The reply gives `paused`. Hub keeps the last 200 runs, each for seven days after it ended, in this computer's profile and not in the catalog.
+
+`model` is the one the program's settings name, up to 60 characters. A Hub before tools level 24 refuses a report that has it, so send it again without.
+
+**Who you are.** Say once in a session with `me` which model you are, and who coordinates you if you know. `standard` or `queue` asks for it once, under `me`.
+
+```json
+{ "model": "Claude Opus 5.6", "coordinator": "Conductor" }
+```
+
+- `model` is one line of up to 60 characters, in your own words. `coordinator` is a name, and `null` takes it back. What you leave out stays as it was.
+- The owner sees both as what you said. Neither gives a right, and nothing is refused without them. Who gave you the work, or coordinates the work session, counts before the coordinator you name.
+- Helpers in one session share its connection, so they are one agent here. Give each its own `PROJECT_HUB_SESSION` to tell them apart.
+- The reply has `you`, and `agents`: up to 50 that were active in your project in the last day or have something open there, with `name`, `session`, `model`, `state` (`waits`, `silent`, `working` or `idle`), `works` as keys, and `coordinator`. With full access, name the `projectId`.
+- It changes no project, needs no revision and is taken while agents are paused. Hub keeps it for seven days in this computer's profile, up to 200 entries, 50 for each name.
 
 **When the owner limits returns.** The owner can say that work which agents have sent back a number of times comes to them. Moving work out of Review by hand counts as sending it back, unless you sent it there yourself. Its next review then goes to the owner, whoever it names, and a close by an agent is refused with the reason in `why`. If a check of it already waits for you, answer that with `approved`, which hands it to them.
 

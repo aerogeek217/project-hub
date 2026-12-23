@@ -522,7 +522,7 @@ export class Runner {
     let failed = 0;
     for (const one of [...this.state.reports]) {
       try {
-        await this.hub.report({ grantFile: one.grant }, one.report);
+        await this.hub.report({ grantFile: one.grant }, one.report, this.modelOf(one.report));
       } catch {
         // Hub is closed, or keeps no runs. A report is news, so an old one is dropped.
         // One that can't be sent, such as for a name that was revoked, doesn't hold up the rest.
@@ -607,7 +607,12 @@ export class Runner {
       state: "running",
     };
     // Only news: a Hub that doesn't take it is no reason to stop anything.
-    return this.hub.report(this.who({ role: run.role }), report).catch(() => undefined);
+    const who = this.who({ role: run.role });
+    return this.hub.report(who, report, this.modelOf(report)).catch(() => undefined);
+  }
+  /** The model the owner's settings name for a run's program, if they name one (B130). */
+  private modelOf({ service }: RunReport) {
+    return this.d.settings.services[service as Service]?.model;
   }
 
   /* ---- Starting ---- */

@@ -46,8 +46,9 @@ import {
   whyNot,
 } from "../../packages/core/clients";
 import { closedSays } from "../../packages/core/coordinators";
+import { crewIn, saidBy } from "../../packages/core/crew";
 import { fold } from "../../packages/core/discussions";
-import { guideWithoutLinks } from "../../packages/core/guide";
+import { askWho, guideWithoutLinks } from "../../packages/core/guide";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
 import { InvalidPlan } from "../../packages/core/planning";
@@ -325,7 +326,7 @@ export class Sessions {
     /** Finds the pictures agents name (B61). Without one, images are refused. */
     private pictures?: PictureSource,
     /** Keeps the runs that are reported (B116). Without one, a report is refused. */
-    private workflow?: Pick<WorkflowStore, "report" | "runs" | "settings">,
+    private workflow?: Pick<WorkflowStore, "report" | "runs" | "settings" | "crew" | "tell">,
     /** Whether a link in a chat opens here now (B128). Agents hear it with `standard`. */
     private links?: () => boolean,
   ) {}
@@ -337,7 +338,13 @@ export class Sessions {
       events: [...this.running.keys(), ...this.recent],
       changes: this.changes,
       paused: this.paused,
-      ...(this.workflow ? { runs: this.workflow.runs(), workflow: this.workflow.settings() } : {}),
+      ...(this.workflow
+        ? {
+            runs: this.workflow.runs(),
+            workflow: this.workflow.settings(),
+            crew: this.workflow.crew(),
+          }
+        : {}),
     };
   }
   /** Whether any agent with full access is connected, so that finished work can wait for one (B63). */
@@ -371,6 +378,7 @@ export class Sessions {
     for (const [key, channel] of this.active) {
       if (id && key !== id) continue;
       this.active.delete(key);
+      for (const holder of this.asked) if (holder.split("/")[0] === key) this.asked.delete(holder);
       channel.close();
       // A revoked or expired grant ends its held requests.
       this.gate.close(key);
@@ -422,6 +430,19 @@ export class Sessions {
         ? { outdated: true, hub: release, connector: client?.version ?? null }
         : {}),
     };
+  }
+  /** The sessions that were asked who they are, so that each hears it once. */
+  private asked = new Set<string>();
+  /**
+   * Asks an agent once in a session to say which model it is (B130). Nothing depends on the
+   * answer. A connector from before tools level 24 can't give one, and nor can a reading grant.
+   */
+  private introduce(info: SessionInfo, session: string | undefined, level = 0) {
+    const holder = session ? `${info.id}/${session}` : info.id;
+    if (!this.workflow || level < 24 || info.scope?.write === false || this.asked.has(holder))
+      return {};
+    this.asked.add(holder);
+    return saidBy(this.workflow.crew(), info.name, session).model ? {} : { me: askWho };
   }
   private async answer(info: SessionInfo, input: unknown, authorize: () => void) {
     const parsed = agentEnvelope.safeParse(input);
@@ -489,7 +510,9 @@ export class Sessions {
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changes++;
           if (operation === "standard" && reply.ok && this.links?.() === false)
-            return { ...reply, standard: guideWithoutLinks };
+            Object.assign(reply, { standard: guideWithoutLinks });
+          if ((operation === "standard" || operation === "queue") && reply.ok)
+            Object.assign(reply, this.introduce(info, session, parsed.data.client?.tools));
           // Whoever takes the next item has to know that none may be taken now (B114).
           return operation === "next" && reply.ok ? { ...reply, paused: this.paused } : reply;
         };
@@ -503,6 +526,31 @@ export class Sessions {
           authorize();
           return this.paused ? fail("paused") : send(found);
         });
+      }
+      if (operation === "me") {
+        // It changes no project either, and every grant that may write can say it (B130).
+        const found = tools.me.safeParse(payload);
+        if (!found.success)
+          return fail("invalid", { why: hiddenIn(found.error) ?? refusalWords.me });
+        const { projectId = info.scope?.projectId, ...said } = found.data;
+        if (info.scope && projectId !== info.scope.projectId)
+          return fail("forbidden", { why: refusalWords.otherProject });
+        if (info.scope && !info.scope.write)
+          return fail("forbidden", { why: refusalWords.readOnly });
+        const p = projectId === undefined ? undefined : this.db.get(projectId);
+        if (!this.workflow || (projectId !== undefined && !p)) return fail("unavailable");
+        if (p) event.project = p.title;
+        const who = { by: info.name, ...(session ? { session } : {}) };
+        if (said.model !== undefined || said.coordinator !== undefined)
+          this.workflow.tell(who, said);
+        const { by: _by, ...words } = saidBy(this.workflow.crew(), info.name, session);
+        const seen = { told: this.workflow.crew(), runs: this.workflow.runs(), now: this.now() };
+        return {
+          ok: true,
+          requestId,
+          you: { name: info.name, ...(session ? { session } : {}), ...words },
+          ...(p ? { agents: crewIn(p, seen) } : {}),
+        };
       }
       if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
       if (operation === "run") {

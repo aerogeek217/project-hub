@@ -97,6 +97,10 @@ export const ownerSees = `## What the owner sees
 
 Hub opens on the Inbox, where Needs you gathers everything that needs the owner: questions you ask with \`decide\`, work you send with \`review\`, requests waiting for approval, reports and ideas that wait for them, work handed to a person, dropped notes and due revisits. Needs you never lists your tasks: on each issue the owner sees how many of its tasks are done, in work and blocked, and opens them only with Show agent work. Nor does it list what waits for a coordinator, or an idea nobody has sorted. Each project's page lists what needs the owner there, its areas with their open work, what is in work and who holds it, then Up next, Triage and Ideas. Keep your notes short and specific so they are quick to act on there. Hub renders Markdown in briefs, descriptions and notes. A project's brief is a short status summary at the top of its page, not a copy of its README.`;
 
+/** What an agent that hasn't said which model it is hears, once in a session (B130). */
+export const askWho =
+  "Say once with me which model you are, in your own words, and who coordinates you if you know. The owner reads it. It changes nothing you may do.";
+
 /** How to name an issue to the owner in a chat, so that a click opens it (B128, ADR 0066). */
 const chatLinks = `## Naming an issue in a chat
 
@@ -114,10 +118,11 @@ ${organization}
 
 ## How to start
 
-1. Call \`queue\`. Check what is under \`review\` first, then sort what is under \`triage\`, then prefer items the owner dispatched to you.
-2. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and \`list\`, take a To do issue in Now, then Next, that nobody holds, with no \`blockedBy\`, \`hold\`, \`reservedBy\` or \`timeGate\`, and confirm it with the owner if you can. A row's \`hold\` stops you unless you hold the live claim on the held work.
-3. \`inspect\` the issue and \`claim\` it before you change anything. If it has a \`plan\` that isn't \`approved\`, send yours first and wait. If the owner will be able to see the change, save a before picture now, in the folder \`images\` gives. Do the work in the project's own folder or repository, as usual.
-4. Split the work into tasks under the issue with \`task\`, and close each with \`review\` as you finish it. File anything outside the issue with \`issue\` or \`idea\`.
+1. Say once with \`me\` which \`model\` you are, in your own words, and who your \`coordinator\` is if you know. Say it again when that changes. The owner reads it, and it changes nothing you may do.
+2. Call \`queue\`. Check what is under \`review\` first, then sort what is under \`triage\`, then prefer items the owner dispatched to you.
+3. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and \`list\`, take a To do issue in Now, then Next, that nobody holds, with no \`blockedBy\`, \`hold\`, \`reservedBy\` or \`timeGate\`, and confirm it with the owner if you can. A row's \`hold\` stops you unless you hold the live claim on the held work.
+4. \`inspect\` the issue and \`claim\` it before you change anything. If it has a \`plan\` that isn't \`approved\`, send yours first and wait. If the owner will be able to see the change, save a before picture now, in the folder \`images\` gives. Do the work in the project's own folder or repository, as usual.
+5. Split the work into tasks under the issue with \`task\`, and close each with \`review\` as you finish it. File anything outside the issue with \`issue\` or \`idea\`.
 
 ## Tools
 
