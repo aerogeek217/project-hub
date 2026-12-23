@@ -75,7 +75,7 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B66 · merged #39 | Docs from linked folders | H39, S02. ADRs 0040, 0044 |
 | B67 · merged #43 | Pull requests beside work | H41, D03. ADR 0044. The real GitHub with a real key wasn't tried |
 | B68 · merged #46 | Release notes | H42. ADR 0044 |
-| B69 · proposed gate | Run this repository in Hub after B62–B64 | ROADMAP Phase 3 handover, ADR 0044. The owner chose on 23 December 2026 to bring in only what is still ahead: the open rows that aren't in Hub yet and the 14 requirements they touch. Finished rows and requirements stay in these documents, and ADRs are read under Docs. Then one small fix goes through Decide, work and Verify in Hub, and what was missing or slow is written down. The plan is docs/b69-plan-2026-12-23.md. |
+| B69 · proposed gate | Run this repository in Hub after B62–B64 | ROADMAP Phase 3 handover, ADR 0044. The owner chose on 23 December 2026 to bring in only what is still ahead: the open rows that aren't in Hub yet and the 14 requirements they touch. Finished rows and requirements stay in these documents, and ADRs are read under Docs. Then one small fix goes through Decide, work and Verify in Hub, and what was missing or slow is written down. The plan is docs/b69-plan-2026-12-23.md, and docs/b69-trial.md says how it went. Still open: the owner's check of that fix (PH-48), and their decision whether daily work moves to Hub. |
 | B70 · merged #40 | When a dependent may start, and holds | W01, W03, H01. ADR 0046 |
 | B71 · merged #40 | Whole notes, and a warning for an old connector | A04, C03. ADR 0043 |
 | B72 · merged #40 | Files reserved with a claim | W03. ADR 0047 |
