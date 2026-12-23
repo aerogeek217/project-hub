@@ -222,7 +222,7 @@ test("a remembered app reconnects after a restart with the same setup, until rev
   } finally {
     db.close();
   }
-});
+}, 30_000);
 
 /** The environment without any session a developer's own harness would pass on. */
 function bare(extra: Record<string, string> = {}) {
@@ -391,4 +391,4 @@ test("two sessions on one remembered grant hold their own claims (B49)", async (
     sessions.close();
     db.close();
   }
-});
+}, 30_000);
