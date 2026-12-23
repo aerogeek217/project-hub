@@ -58,6 +58,11 @@ export type Trail = {
   wasPlanned: boolean;
   /** The answer that made an idea of it, for when that is dropped and put back (B65). */
   parked?: Answer;
+  /**
+   * What it was as an idea and where it stood, for as long as it is the epic the owner made of it
+   * (B132). Planned work that is an issue can be made an idea again. An epic can't, so it goes by this.
+   */
+  idea?: Trail["from"];
   /** The lane the owner last gave it since it came here. An agent's choice of one isn't here. */
   lane?: Item["lane"];
   /** Whether the owner has written anything on it since the answer. */
@@ -162,7 +167,9 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
     // Planned work that is put away or brought back has had its answer. Parked it is an idea
     // again, which is a new one (B65).
     const parks = !!had && takenIn(had) && item.suggestion === "parked";
-    if (parks) trail.wasPlanned = true;
+    const again = said?.outcome === "back";
+    // An epic that goes back to being an idea was never planned before that (B132).
+    if (parks && !again) trail.wasPlanned = true;
     const settled = had && !waitsInTriage(had) && !parks && trail.answer?.outcome === "accept";
     if (settled || (had && had.suggestion === item.suggestion && !said)) {
       if (!byAgent(by)) trail.touched = true;
@@ -178,7 +185,10 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       ...(item.into ? { into: item.into } : {}),
     };
     // Put back it is the idea it was, by whoever made it one.
-    trail.answer = said?.outcome === "back" ? (trail.parked ?? answer) : answer;
+    trail.answer = again ? (trail.parked ?? answer) : answer;
+    const turned = had?.suggestion === "parked" && had.kind !== "Epic" && item.kind === "Epic";
+    if (turned && takenIn(item)) trail.idea = placeOf(had);
+    else delete trail.idea;
     if (trail.answer.outcome === "park") trail.parked = trail.answer;
     trail.touched = false;
     if (byAgent(by)) trail.answeredByAgent = true;
