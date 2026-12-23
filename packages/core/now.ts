@@ -114,6 +114,14 @@ export function gist(text: string | undefined) {
   const line = lines.find((l) => !label.test(l)) ?? lines[0] ?? "";
   return line.replace(/^#+\s*/, "").slice(0, 200);
 }
+/** The work a session is on, with its key: for an agent task the owner's work it counts under (B59). */
+export function sessionWork({ link }: SessionRow, p: Project | undefined) {
+  const f = p ? facts(p) : undefined;
+  const linked = link?.itemId ? f?.items.get(link.itemId) : undefined;
+  const itemId = f && linked ? ownerOf(linked, f.items, f.agent).id : link?.itemId;
+  const key = itemId ? f?.keys.get(itemId) : undefined;
+  return { ...(itemId ? { itemId } : {}), ...(key ? { key } : {}) };
+}
 const oldest = (a: NeedRow, b: NeedRow) =>
   (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY);
 
@@ -143,19 +151,13 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     .filter((r) => r.presence.needsYou)
     .map((r) => {
       const p = r.link ? byId.get(r.link.projectId) : undefined;
-      const f = p ? facts(p) : undefined;
-      // A session linked to an agent task names the owner's work it counts under (B59).
-      const linked = r.link?.itemId ? f?.items.get(r.link.itemId) : undefined;
-      const itemId = f && linked ? ownerOf(linked, f.items, f.agent).id : r.link?.itemId;
-      const key = itemId ? f?.keys.get(itemId) : undefined;
       return {
         kind: "session",
         id: `session:${r.session.id}`,
         title: r.session.name,
-        ...(key ? { key } : {}),
         projectId: p?.id ?? null,
         project: p?.title ?? null,
-        ...(itemId ? { itemId } : {}),
+        ...sessionWork(r, p),
         line: firstLine(r.session.waitingText) || r.presence.text,
         who: r.harness,
         since: r.session.statusSince,
