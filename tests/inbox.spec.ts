@@ -227,11 +227,13 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
   await expect(kinds(page)).toHaveValue("");
   // The other order has the newest first, and both stay when the owner has been elsewhere.
   await view(page).getByRole("combobox", { name: "Order" }).selectOption("newest");
+  // The last is folded, since a coordinator sorts it first.
+  const fresh = [/Volume jumps/, /from-the-train/, /4 reports/, /A second filter/];
   await kinds(page).selectOption("New");
-  await expect(rows(page)).toHaveText([/Volume jumps/, /from-the-train/, /4 reports/]);
+  await expect(rows(page)).toHaveText(fresh);
   await goTo(page, "Issues");
   await goTo(page, "Inbox");
-  await expect(rows(page)).toHaveText([/Volume jumps/, /from-the-train/, /4 reports/]);
+  await expect(rows(page)).toHaveText(fresh);
 });
 
 test("an answer opens the next one, and Undo puts it back as it was (W22)", async ({ page }) => {

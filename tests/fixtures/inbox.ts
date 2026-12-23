@@ -34,10 +34,14 @@ export async function moreAbout(page: Page) {
     await fold.locator("summary").first().click();
   return fold;
 }
-/** Shows the rows of agents that check each other's work, which are only worth a look. */
-export async function worthALook(page: Page) {
-  const fold = view(page).locator(".ip-rows > details");
+/** Opens one of the two folds at the end of the list. */
+async function unfold(page: Page, says: RegExp) {
+  const fold = view(page).locator(".ip-rows > details").filter({ hasText: says });
   if (!(await fold.evaluate((d) => (d as HTMLDetailsElement).open)))
     await fold.locator("summary").first().click();
   return fold;
 }
+/** Shows the rows of agents that check each other's work, which are only worth a look. */
+export const worthALook = (page: Page) => unfold(page, /^Worth a look/);
+/** Shows what agents reported or suggested that nobody has put to the owner yet (B129). */
+export const notSorted = (page: Page) => unfold(page, /^\d+ (report|idea)s? /);
