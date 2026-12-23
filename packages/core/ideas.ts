@@ -1,9 +1,9 @@
 import type { Project } from "../contracts";
 import type { PlanningEntry } from "../contracts/planning";
-import type { Item } from "../contracts/work";
+import type { Item, WorkEvent } from "../contracts/work";
 import { itemKeys } from "./keys";
 import { conversation, type Ended } from "./planning";
-import { type Author, openOn } from "./requests";
+import type { Author } from "./requests";
 import { facts } from "./rollup";
 import { agentMade, waitsInTriage } from "./tiers";
 import { originOf, trailOf } from "./trail";
@@ -18,57 +18,72 @@ import { workspace } from "./work";
  * What an item can have on it and still be a plain idea. A field that isn't here, also one that
  * comes later, says that somebody means to do it.
  */
-const harmless = new Set<keyof Item>([
+const harmless = new Set<string>([
   ...(["id", "revision", "creator", "origin"] as const),
-  ...(["kind", "kindId", "title", "description", "priority"] as const),
+  ...(["kind", "kindId", "title", "description"] as const),
   ...(["parent", "lane", "stage"] as const),
-]);
+] satisfies (keyof Item)[]);
 /** Whether a field holds nothing. An empty list of files does say something: it changes none. */
 const empty = (key: string, value: unknown) =>
   value === undefined ||
   value === null ||
   (key !== "resources" && Array.isArray(value) && !value.length);
+/** Whether nothing is on an item as one entry left it, and all that entry did was write it. */
+const bare = ({ type, item }: Extract<WorkEvent, { item: Item }>) =>
+  (type === "create" || type === "edit") &&
+  item.stage === "To do" &&
+  Object.entries(item).every(([key, value]) => harmless.has(key) || empty(key, value));
 /**
- * The items in Later that nothing says are planned, oldest first. Hub parks these when it is
- * updated, and everything else in Later counts as planned from then on. Parked work counts
- * nowhere and nobody works on it, so what isn't sure to be an idea stays out (SECURITY, "Ideas").
+ * The items in Later that never were anything but ideas, oldest first. Hub parks these when it
+ * is updated, once, and everything else in Later counts as planned from then on. Parked work
+ * counts nowhere and nobody works on it, so every entry an item has must be one of an idea: the
+ * owner's own, with the item in Later and nothing on it. What was planned once, also by an
+ * approved plan or an answered question, isn't an idea because that is over (SECURITY, "Ideas").
+ *
+ * `linked` has the items that a discussion names, which the project's history doesn't say.
  */
-export function plainLater(p: Project): Item[] {
+export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
   const { items } = workspace(p);
   const made = agentMade(p);
-  /** What anybody ever claimed or took out of To do. */
-  const begun = new Set<string>();
-  for (const { work: w } of p.history)
-    if (w && "item" in w && (w.type === "claim" || w.item.lease || w.item.stage !== "To do"))
-      begun.add(w.item.id);
-  /** What other work is under, belongs to, waits for, retests or was merged into. */
-  const needed = new Set<string>();
-  for (const { parent, milestone, dependencies, retests, into } of items.values())
-    for (const id of [
-      parent,
-      milestone,
-      into?.id,
-      ...dependencies,
-      ...retests.map((r) => r.dependency),
-    ])
-      if (id) needed.add(id);
-  return [...items.values()].filter((item) => {
-    const { id, parent, origin } = item;
-    const place = parent ? items.get(parent) : undefined;
-    return (
-      item.kind === "Issue" &&
-      item.lane === "Later" &&
-      !made.has(id) &&
-      origin !== "report" &&
-      (!parent || place?.kind === "Epic") &&
-      !begun.has(id) &&
-      !needed.has(id) &&
-      !openOn(p, id).length &&
-      Object.entries(item).every(
-        ([key, value]) => harmless.has(key as keyof Item) || empty(key, value),
-      )
-    );
-  });
+  /** What says of an item or an area that it is work, whenever that was. */
+  const planned = new Set(linked);
+  /** What isn't an area of ideas, and what no idea is. An area can be in any lane. */
+  const notArea = new Set<string>();
+  const notIdea = new Set<string>();
+  /** Where each has ever been. */
+  const places = new Map<string, Set<string>>();
+  for (const { work: w, actor } of p.history) {
+    if (w?.type === "order") for (const id of w.ids) planned.add(id);
+    // How closely the owner follows an area, and what it must do.
+    if (w?.type === "level" && w.capability) planned.add(w.capability);
+    if (w?.type === "requirement" && w.requirement.capability)
+      planned.add(w.requirement.capability);
+    if (!w || !("item" in w)) continue;
+    const { id, kind, lane, parent, milestone, dependencies, retests, into, origin } = w.item;
+    // Other work that waited for it, retested it, belonged to it or went into it.
+    for (const other of [milestone, into?.id, ...dependencies, ...retests.map((r) => r.dependency)])
+      if (other) planned.add(other);
+    if (parent) {
+      // An area holds work and ideas alike. Anything else that holds something is work.
+      notIdea.add(parent);
+      places.set(id, (places.get(id) ?? new Set()).add(parent));
+    }
+    if (!bare(w)) planned.add(id);
+    if (kind !== "Epic") notArea.add(id);
+    if (kind !== "Issue" || lane !== "Later" || origin === "report" || actor !== "Owner")
+      notIdea.add(id);
+  }
+  // What is in an area that is itself a plan is part of that, however far down.
+  const outside = new Set([...planned, ...notArea]);
+  const placed = (id: string) =>
+    [...(places.get(id) ?? [])].every((at) => items.has(at) && !outside.has(at));
+  for (let had = -1; had < outside.size; ) {
+    had = outside.size;
+    for (const id of places.keys()) if (!placed(id)) outside.add(id);
+  }
+  return [...items.values()].filter(
+    ({ id }) => !made.has(id) && !planned.has(id) && !notIdea.has(id) && placed(id),
+  );
 }
 
 /** An idea in the list, wherever it is. */

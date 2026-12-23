@@ -15,8 +15,12 @@ Accepted for B65. Built so far is step 1, the rules and the shapes. The storage,
 - **The copy says who wrote what, because the history can't.** The owner makes the move, so its entries are theirs. Each description and comment starts with a line of Hub's own, and what was written stands in quotes below who wrote it. SECURITY, under Ideas, has the rule.
 - **A long conversation becomes several comments.** No message is ever cut or split. The first one is the description, unless it has so many short lines that it doesn't fit with the quote marks. Then the description says so, and the message is in the first comment.
 - **Not everything goes along.** Hub's own question after each message, the category and the template stay in the original. Everything that somebody wrote goes along, with the opening question.
-- **The owner can make an idea of planned work nobody has started.** It is the way back for what the sorting got wrong, and it uses the park of ADR 0063. It isn't a report, so it never goes to triage: the owner accepts it again.
+- **The owner can make an idea of planned work nobody has started.** It is the way back for an idea that the sorting took for a plan, and it uses the park of ADR 0063. It isn't a report, so it never goes to triage: the owner accepts it again.
 - **What is plain is worked out by what Hub knows as harmless,** and not by a list of signs of a plan. Anything else on an item, also a field that comes later, leaves it planned. A plan that is taken for an idea counts nowhere and nobody may work on it, which is worse than an idea that is taken for a plan.
+- **It goes by everything that ever happened to an item,** and not by how it stands now. At first it looked at the item as it is, so work the owner had put off from Now became an idea, and a plan they had approved was lost with it. A hold that was lifted, a date that was cleared or a question that was answered says that somebody once meant to do it. That is over, but it doesn't make the work an idea.
+- **A comment or a priority makes an item planned,** alone as well. A new item has no priority, so somebody chose it. Either one means that somebody thought about it as work.
+- **An area must be as bare as the idea in it.** An epic with a date, a requirement or a comment is a plan, and so is what is in it. An area can be in any lane and hold other work, and an agent may have made it, since none of that says anything about the idea.
+- **A plan for a part ends with the work it is in.** Once the owner has parked or put away the work above, a yes to that plan would start nothing. The part gets an entry of its own that ends the plan, ahead of the entry of the write, because everything that waits on a part goes by its own entries. Other questions stay, since an answer to them is still worth something.
 
 **What is stored.** Only the shapes are there. Nothing writes them before step 2, which changes the schema number to 36, since an older build can't read such a journal.
 
@@ -28,15 +32,19 @@ Accepted for B65. Built so far is step 1, the rules and the shapes. The storage,
 
 **What is plain in Later,** all of it:
 
-- an issue the owner made, with no parent or directly under an epic;
-- in To do and in Later, and it never left To do and was never claimed;
-- it never was in triage, and it isn't a bug the owner reported;
-- nothing is on it but a title, a description, a priority, a kind of the owner's own, and who made it. So no stage of the owner's own such as "Ready", no milestone, date, person, prerequisite, reserved file, hold, assignment, link to a requirement or owner's mark, and no open question, plan or check;
-- nothing is under it, waits for it, retests it or was merged into it.
+- an issue the owner made, and every entry in its history is theirs;
+- in every one of those it was an issue in To do and in Later, with no parent or directly under an epic;
+- those entries only made it or changed it. So nobody ever commented on it, claimed it, asked or answered something about it, put it on hold, added a file or decided on it in triage, and it isn't a bug the owner reported;
+- nothing was ever on it but a title, a description, a kind of the owner's own, and who made it. So no priority, no stage of the owner's own such as "Ready", no milestone, date, person, prerequisite, reserved file, hold, assignment, link to a requirement or owner's mark;
+- it never was in the order the owner gave to what comes next;
+- nothing ever was under it, waited for it, retested it or was merged into it, and no discussion names it;
+- each epic it was ever in is still there and always was an epic. The same holds for that epic as for the issue: nothing but its words was ever on it, and nothing waited for it. It also never had a review setting or a requirement of its own. That goes for the epics above it too.
 
 **Limits.**
 
-- History can't tell an idea in Later from a plan, so the sorting is a good guess. One press puts either right.
+- History can't tell an idea in Later from a plan when nothing but its words was ever written, so the sorting is still a guess. **Accept** makes planned work of what was taken for an idea, but in Next and not in Later. What was taken for a plan needs the button of step 3.
+- Entries from before schema 17 don't say when an agent wrote them. They count as the owner's, except for making an item, which the item itself says.
+- The window shows a text as it is stored when it can't format it. A long line then wraps, and its later rows have no quote mark. Step 3 has to deal with that.
 - With two computers there are two lists of free ideas, since the journal belongs to no project and doesn't leave the computer.
 - An agent with full access can still make a project of its own and write an idea's text in it. The history has its name on it.
 

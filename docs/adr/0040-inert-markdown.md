@@ -9,6 +9,7 @@ Briefs, item descriptions, history notes, documents, idea options, draft excerpt
 - Raw HTML, including comments, shows as text, so nothing in a note is hidden from the owner.
 - Links never navigate. The link text is followed by its target in brackets.
 - Images never load. They show as `[image: alt]`.
+- In a quote, a line that says where a link leads, such as `[1]: address`, shows as written (B65). Markdown uses such a line for the whole text. Hub puts what several people wrote in one text, each in a quote, so one of them could put words inside what another wrote. Outside a quote it works as usual, so a README keeps its links.
 - Only common named entities and printable numeric references are decoded. Control and direction characters stay as written.
 
 Titles, one-line summaries, harness text and held permission requests stay plain text.

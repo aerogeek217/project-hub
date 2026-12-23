@@ -16,7 +16,7 @@ import { levelFor, levelOf, partDelegated, planOn } from "./levels";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
-import { agentTasks, ownerOf, takenIn } from "./tiers";
+import { agentTasks, ownerOf, setAside, takenIn } from "./tiers";
 import { trailOf, waitsAbove } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, standingOf } from "./triageSays";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
@@ -585,7 +585,7 @@ export function controlRoom(
     const { items } = workspace(p);
     const back = returned(p);
     for (const item of items.values()) {
-      if (item.stage === "Done" || item.suggestion === "dismissed") continue;
+      if (item.stage === "Done" || setAside(item)) continue;
       const name = item.worker?.kind === "Agent" ? item.worker.name : null;
       // Work on a hidden agent task shows on the owner's work above it, and waits on nobody.
       const task = hidden.has(item.id);

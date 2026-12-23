@@ -246,7 +246,8 @@ test("no agent is offered work nobody has taken in, or puts a task under it (B64
   const ids = five(b, (title) => issue(title, { lane: "Next", assignee: builder }));
   sort(b, ids);
   const ask = await agent(b);
-  // What is assigned to an agent stays in its queue and its lane unless it was put away.
+  // What is assigned to an agent stays in its queue unless it was put away, and that says how it
+  // stands. Its lane counts what it still has to do, so nothing that is parked (B65).
   const rows = queueFor([b.state.p], "Builder", asBuilder.client, undefined, now.getTime());
   expect(
     among(
@@ -261,7 +262,7 @@ test("no agent is offered work nobody has taken in, or puts a task under it (B64
     ),
   ).toEqual(inSight);
   expect(controlRoom([b.state.p], new Map(), 0, now.getTime())).toMatchObject([
-    { name: "Builder", queued: 4 },
+    { name: "Builder", queued: 3 },
   ]);
   expect(readyToDispatch([b.state.p], rank, now.getTime())).toEqual([]);
   // The list is of the whole project.
@@ -342,12 +343,13 @@ test("a work session goes on only with what was taken in (B64)", async () => {
   expect(each(loose, names)).toEqual({ ...wrong, none: undefined, accepted: undefined });
   b.state.p = kept;
 
-  // On the board it stays where somebody can see it, and the handoff goes on without it.
+  // On the board it stays while it can still come to be done in the session, so not parked (B65),
+  // and the handoff goes on without what nobody took in.
   sort(b, ids);
   for (const s of states) if (s !== "none") put(b, reports[s], { suggestion: s });
   put(b, reports.none, { suggestion: "accepted" });
   const board = sessionBoard(b.state.p, now, undefined);
-  expect(among(ids, board?.rows.map((r) => r.item) ?? [])).toEqual(inSight);
+  expect(among(ids, board?.rows.map((r) => r.item) ?? [])).toEqual(["none", "open", "accepted"]);
   b.act({ type: "session", action: { type: "finish", id: session } } as WorkInput);
   const handoff = closingHandoff(b.state.p, session, now);
   expect(handoff?.rows).toHaveLength(5);

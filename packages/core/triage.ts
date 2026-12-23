@@ -103,6 +103,8 @@ export const triageWords = {
   planned: "This is planned work, so there is nothing to decide in triage.",
   putAway: "This was planned work when it was put away, so it doesn't go back to triage.",
   wasPlanned: "This was planned work when it was parked, so it doesn't go back to triage.",
+  gone: "This was planned work when it was put away, so there is nothing to decide in triage.",
+  parkGone: "This was put away, so it can't be an idea. Bring it back first, then park it.",
   parkHolds: "This holds other work and is none itself, so it can't be an idea.",
   parkStep: "This is an agent's own step, so it can't be an idea.",
   parkStarted: "Somebody has started this, so it can't be an idea.",
@@ -221,7 +223,7 @@ const hereWrong = (p: Project, item: Item, { outcome, under }: TriageCall, items
     ? placeWrong(p, items.get(item.parent), items)
     : undefined;
 /** Whether an item is somewhere under another. */
-function within(item: Item, above: string, items: Items) {
+export function within(item: Item, above: string, items: Items) {
   const seen = new Set<string>();
   let at: Item | undefined = item;
   while (at?.parent && !seen.has(at.id)) {
@@ -247,8 +249,12 @@ export const did = {
   park: "parked",
   drop: "dropped",
 } as const;
+/** Whether an item was put away as planned work, so not from triage. */
+const goneFromPlan = (p: Project, item: Item) => !takenIn(item) && !outOfPlan(p, item);
 /** Why there is nothing to decide on an item that doesn't wait in triage. */
 export function answeredWords(p: Project, item: Item) {
+  // What triage made of it once isn't how it stands now.
+  if (goneFromPlan(p, item)) return triageWords.gone;
   const { answer } = trailOf(p, item.id) ?? {};
   if (!answer) return triageWords.planned;
   const { by, outcome, into } = answer;
@@ -409,6 +415,7 @@ const begunUnder = ({ id }: Item, items: Items) =>
  * that nobody has started, so that nothing is left half done where nobody works on it.
  */
 function parkWrong(p: Project, item: Item, items: Items) {
+  if (!takenIn(item)) return triageWords.parkGone;
   if (item.kind !== "Issue" && item.kind !== "Subtask") return triageWords.parkHolds;
   if (agentTasks(p).has(item.id)) return triageWords.parkStep;
   if (item.stage !== "To do") return triageWords.parkStarted;
@@ -435,7 +442,7 @@ export function ownerTriage(
       ? backWrong(p, item, items)
       : outOfPlan(p, item)
         ? (targetWrong(p, item, call, items) ?? hereWrong(p, item, call, items))
-        : call.outcome === "park" && takenIn(item)
+        : call.outcome === "park"
           ? parkWrong(p, item, items)
           : answeredWords(p, item));
   if (wrong) return no(wrong);

@@ -103,7 +103,7 @@ import {
   withChange,
 } from "./requirements";
 import { agentTasks, ownerOf, setAside, takenIn, tierMove, waitsInTriage } from "./tiers";
-import { mergedInto, outOfPlan, ownersAway, ownersIn, trailOf, untaken } from "./trail";
+import { mergedInto, outOfPlan, ownersAway, ownersIn, trailOf, untaken, waitsAbove } from "./trail";
 import {
   agentTriage,
   answered,
@@ -116,6 +116,7 @@ import {
   tooMany,
   triageWords,
   untakenWords,
+  within,
 } from "./triage";
 import { nextSession, projectSessions, SessionError, sessionWords } from "./workSession";
 
@@ -1456,6 +1457,8 @@ function update(
   const coordinated = !!about && about.on === current.id && forCoordinator(about);
   /** Entries composed ahead of this write's own. */
   const before: WorkEvent[] = [];
+  /** Entries that only end what waited on parts of this, which stay as they are (B65). */
+  const quiet: Extract<WorkEvent, { item: Item }>[] = [];
   const resolve: Resolution[] = [];
   let raise: Raise | undefined;
   // Closed by its own review, as an agent's task or a bug a check found (B59, B60).
@@ -1545,6 +1548,9 @@ function update(
         // How it means to do the work, for the owner to approve before anyone starts (B63).
         const wrong = a.decide.plan && planWrong(p, on, items, judged?.standard, a, now);
         if (wrong) throw refused("invalid", wrong);
+        // Nor for a part of what nobody works on, or one that has just ended would be back (B65).
+        const at = a.decide.plan && waitsAbove(p, on, items);
+        if (at) throw refused("invalid", untakenWords(p, { item: on, at, added: false }));
         if (on.stage === "Done") throw new WorkError("invalid");
         if (crowded(p, "decide", agent, on.id)) throw new WorkError("limited");
         let blocks = false;
@@ -2205,8 +2211,20 @@ function update(
     resolve.push({ id: spot.id, outcome: "ended", why: "moved" });
   // And a plan the owner hasn't answered, once nothing is left to approve (B63).
   const plan = openOn(p, current.id).find(isPlan);
-  const over = plan && planOver(current, item, !owner, items);
+  // One for a part ends as well once nobody works on anything in there, since a yes would start
+  // nothing: what it is in was parked or put away, or it was moved into something that is (B65).
+  const stopped = (i: Item) => (owner && i.suggestion === "dismissed") || !!waitsAbove(p, i, items);
+  const stops = stopped(item) && !stopped(current);
+  const over = plan && (planOver(current, item, !owner, items) ?? (stops ? "closed" : undefined));
   if (over) resolve.push({ id: plan.id, outcome: "ended", why: over });
+  const parts = stops ? [...items.values()].filter((i) => within(i, item.id, items)) : [];
+  for (const part of parts) {
+    const ended = openOn(p, part.id)
+      .filter(isPlan)
+      .map((r) => ({ id: r.id, outcome: "ended" as const, why: "closed" as const }));
+    // An entry of its own, as everything that reads what waits on a part goes by the part.
+    if (ended.length) quiet.push({ type: "edit", item: part, resolve: ended });
+  }
   // An agent takes the owner's work to Done only under decision 2 of B60, and
   // the close is recorded as not checked by the owner. A Review comes first: no
   // agent closes past one still open, though the agent it names may close by
@@ -2259,8 +2277,13 @@ function update(
   }
   validate(item, items, required, share(), current);
   if (next !== revision) throw Error("Composed entries out of step");
+  // How many those are shows only once everything else is settled, so they take their revisions
+  // here, and the write's own entry still comes last.
+  const ends = quiet.map((e) => ({ ...e, item: { ...e.item, revision: next++ } }));
+  item = { ...item, revision: next };
   return [
     ...before,
+    ...ends,
     {
       type: a.type,
       item,
