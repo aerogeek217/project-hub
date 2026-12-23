@@ -165,7 +165,7 @@ test("an entry of any kind and stage needs the owner, and one that was answered 
   expect(entry(d, newer).since > entry(d, bug).since).toBe(true);
 });
 
-test("more than three from one project are one need, and proposals and other projects stay apart", () => {
+test("more than three from one project share one row, and proposals and other projects stay apart", () => {
   const d = new TriageDesk(at);
   for (const n of [1, 2, 3]) d.bug(`Hum ${n}`, "", { minutes: -100 + n });
   d.bug("Hiss", "", { in: d.other, minutes: -20 });
@@ -192,10 +192,10 @@ test("more than three from one project are one need, and proposals and other pro
     { title: "Stay in tune", requirement: need },
   ]);
   expect(needs()[0]?.itemId).toBeUndefined();
-  // It counts as one, for the project as well.
+  // Each of them counts all the same, for the project as well.
   expect(needsByProject(needs())).toEqual(
     new Map([
-      [d.p.id, 2],
+      [d.p.id, 5],
       [d.other.p.id, 1],
     ]),
   );
@@ -408,7 +408,9 @@ test("planned work under an entry is told before an answer and after it, with th
     return sent.text;
   };
   const after = `${c} is still under ${key}. Move it elsewhere to go on with it.`;
-  expect(await said({ outcome: "park" })).toBe(`Kept ${key}. You'll find it under Ideas. ${after}`);
+  expect(await said({ outcome: "park" })).toBe(
+    `Kept ${key} for later. You'll find it under Ideas. ${after}`,
+  );
   expect(await said({ outcome: "merge", into: power })).toBe(
     `Merged ${key} into ${nameOf(d.p, power)}. ${after}`,
   );
@@ -796,7 +798,9 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
   expect(await said({ outcome: "merge", into: power })).toBe(
     `Merged ${key} into ${nameOf(d.p, power)}.`,
   );
-  expect(await said({ outcome: "park" })).toBe(`Kept ${key}. You'll find it under Ideas.`);
+  expect(await said({ outcome: "park" })).toBe(
+    `Kept ${key} for later. You'll find it under Ideas.`,
+  );
   expect(await said({ outcome: "drop", note: "Not ours" })).toBe(
     `Dropped ${key}. You'll find it in All work.`,
   );
@@ -1389,7 +1393,7 @@ test("many at once say first what they'd leave stuck, and later no more than thr
     "park",
     () => {},
   );
-  expect(text).toMatch(/^5 of 5 kept\. /);
+  expect(text).toMatch(/^5 of 5 kept for later\. /);
   expect(text.match(/can't go on now/g)).toHaveLength(3);
   expect(text).toMatch(/ And 2 more left something waiting\.$/);
 });

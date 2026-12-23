@@ -124,7 +124,7 @@ export function IdeaView({
         </button>
         {row && (
           <button type="button" onClick={triage({ outcome: "park" })}>
-            {from.origin === "idea" ? "Keep it as an idea" : "Park it"}
+            Keep it for later
           </button>
         )}
         {back && (

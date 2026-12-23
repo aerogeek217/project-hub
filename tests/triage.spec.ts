@@ -194,8 +194,8 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
   expect(d.item(hum)).toMatchObject({ suggestion: "accepted", lane: "Next" });
   await back();
 
-  await button(pane(page), "Keep").click();
-  await expect(after(page)).toContainText("Kept SY-2. You'll find it under Ideas.");
+  await button(pane(page), "Keep for later").click();
+  await expect(after(page)).toContainText("Kept SY-2 for later. You'll find it under Ideas.");
   await back();
 
   await (await reason(page)).fill("The lamp does it");
@@ -489,7 +489,7 @@ test("everything fits and can be pressed on a narrow page (B64)", async ({ page 
   await rows(page).first().click();
   await expect(title(page)).toBeInViewport();
   await fits(page, 360);
-  for (const name of ["Accept", "Merge…", "Keep", "Drop", "Do that"]) {
+  for (const name of ["Accept", "Merge…", "Keep for later", "Drop", "Do that"]) {
     const box = await button(pane(page), name).boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(40);
   }
@@ -497,8 +497,8 @@ test("everything fits and can be pressed on a narrow page (B64)", async ({ page 
   await button(pane(page), "Merge…").click();
   await fits(page, 360);
   await page.keyboard.press("Escape");
-  await button(pane(page), "Keep").click();
-  await expect(after(page)).toContainText("Kept SY-2. You'll find it under Ideas.");
+  await button(pane(page), "Keep for later").click();
+  await expect(after(page)).toContainText("Kept SY-2 for later. You'll find it under Ideas.");
   await expect(after(page)).toBeInViewport();
   await button(after(page), "Undo").click();
   await expect(title(page)).toHaveText(/^Hum of the supply/);
@@ -737,7 +737,7 @@ test("eighty reports can be ticked and dropped at once (B64)", async ({ page }) 
   await expect(many(page).getByRole("button")).toHaveCount(0);
   await many(page).getByRole("checkbox", { name: "Select all" }).check();
   // Each has to be read to be accepted, and nobody advised anything.
-  await expect(many(page).getByRole("button")).toHaveText(["Keep (80)", "Drop (80)"]);
+  await expect(many(page).getByRole("button")).toHaveText(["Keep for later (80)", "Drop (80)"]);
   await shot(page, "many");
   // One says something else by then, which the page hasn't seen.
   d.retell(ids[1] ?? "", "It smokes.", 1, "Scout");
@@ -779,7 +779,7 @@ test("a few can be ticked by key, and what was advised is done for each (B64)", 
   expect(d.sent).toEqual([]);
   await expect(many(page).getByRole("button")).toHaveText([
     "Do what's advised (1)",
-    "Keep (2)",
+    "Keep for later (2)",
     "Drop (2)",
   ]);
   await button(many(page), "Do what's advised (1)").click();
@@ -791,9 +791,9 @@ test("a few can be ticked by key, and what was advised is done for each (B64)", 
   await expect(many(page)).toContainText(
     "SY-5 needs something you ticked, so it can only go on if you accept that.",
   );
-  await button(many(page), "Keep (2)").click();
+  await button(many(page), "Keep for later (2)").click();
   await expect(after(page).getByRole("status")).toHaveText(
-    "2 of 2 kept. SY-5 waits for SY-3, and can't go on now.",
+    "2 of 2 kept for later. SY-5 waits for SY-3, and can't go on now.",
   );
   await expect(rows(page)).toHaveText(each([]));
   expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
@@ -828,7 +828,7 @@ test("what was ticked and changed since isn't answered until it is ticked again 
   await expect(tick(page, "Pop at night")).toBeChecked();
   await expect(many(page).getByRole("button")).toHaveText([
     "Do what's advised (1)",
-    "Keep (1)",
+    "Keep for later (1)",
     "Drop (1)",
   ]);
   await shot(page, "many-changed");
@@ -1055,12 +1055,14 @@ test("an earlier answer can be taken back while several are being saved (B64)", 
   await expect(after(page)).toContainText("Dropped SY-1.");
   for (const name of ["Hiss", "Pop"]) await tick(page, `${name} at night`).check();
   let go = slowly(d);
-  await button(many(page), "Keep (2)").click();
+  await button(many(page), "Keep for later (2)").click();
   await expect(many(page)).toContainText("Saving 1 of 2…");
   await button(after(page), "Undo").click();
   go();
   // Each says what it did, and what can be taken back of the two still can.
-  await expect(after(page).getByRole("status")).toHaveText("SY-1 is back in triage. 2 of 2 kept.");
+  await expect(after(page).getByRole("status")).toHaveText(
+    "SY-1 is back in triage. 2 of 2 kept for later.",
+  );
   await expect(rows(page)).toHaveText(each([/Hum at night/]));
   expect(d.item(hum).suggestion).toBe("open");
   expect(rest.map((id) => d.item(id).suggestion)).toEqual(["parked", "parked"]);
@@ -1075,18 +1077,22 @@ test("an earlier answer can be taken back while several are being saved (B64)", 
   await expect(after(page).getByRole("status")).toHaveText(/^Dropped SY-1\./);
   for (const name of ["Hiss", "Pop"]) await tick(page, `${name} at night`).check();
   go = slowly(d);
-  await button(many(page), "Keep (2)").click();
+  await button(many(page), "Keep for later (2)").click();
   await expect(many(page)).toContainText("Saving 1 of 2…");
   go();
   go = slowly(d);
   await expect(many(page)).toContainText("Saving 2 of 2…");
   await button(after(page), "Undo").click();
   go();
-  await expect(after(page).getByRole("status")).toHaveText("2 of 2 kept. SY-1 is back in triage.");
+  await expect(after(page).getByRole("status")).toHaveText(
+    "2 of 2 kept for later. SY-1 is back in triage.",
+  );
   // While those go back, no Undo is there that would do nothing.
   go = slowly(d);
   await button(after(page), "Undo all 2").click();
-  await expect(after(page).getByRole("status")).toHaveText("2 of 2 kept. SY-1 is back in triage.");
+  await expect(after(page).getByRole("status")).toHaveText(
+    "2 of 2 kept for later. SY-1 is back in triage.",
+  );
   await expect(after(page).getByRole("button")).toHaveCount(0);
   go();
   await expect(after(page).getByRole("status")).toHaveText("2 of 2 are back in triage.");
@@ -1134,12 +1140,12 @@ test("ticked reports fit a narrow page (B64)", async ({ page }) => {
   await many(page).getByRole("checkbox", { name: "Select all" }).check();
   await fits(page, 360);
   const buttons = many(page).getByRole("button");
-  await expect(buttons).toHaveText(["Do what's advised (1)", "Keep (7)", "Drop (7)"]);
+  await expect(buttons).toHaveText(["Do what's advised (1)", "Keep for later (7)", "Drop (7)"]);
   for (const one of await buttons.all())
     expect((await one.boundingBox())?.height).toBeGreaterThanOrEqual(40);
   await shot(page, "many-narrow");
   await tick(page, "Hiss").uncheck();
-  await expect(buttons).toHaveText(["Do what's advised (1)", "Keep (6)", "Drop (6)"]);
+  await expect(buttons).toHaveText(["Do what's advised (1)", "Keep for later (6)", "Drop (6)"]);
 });
 
 for (const width of [1280, 360])
@@ -1448,9 +1454,9 @@ test("work under a report is told before an answer leaves it stuck (B64)", async
     "SY-2 is under this, so it can only go on if you accept this or move it elsewhere.",
   );
   // It is told and never refused.
-  await button(pane(page), "Keep").click();
+  await button(pane(page), "Keep for later").click();
   await expect(after(page)).toContainText(
-    "Kept SY-1. You'll find it under Ideas. SY-2 is still under SY-1. Move it elsewhere to go on with it.",
+    "Kept SY-1 for later. You'll find it under Ideas. SY-2 is still under SY-1. Move it elsewhere to go on with it.",
   );
 });
 

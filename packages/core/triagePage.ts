@@ -855,7 +855,7 @@ function answeredText(p: Project, id: string, { outcome, into, under }: TriageCa
       ? `${name} is an idea again. You'll find it under Ideas.`
       : `${name} is back in triage.`;
   if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
-  if (outcome === "park") return `Kept ${name}. You'll find it under Ideas.`;
+  if (outcome === "park") return `Kept ${name} for later. You'll find it under Ideas.`;
   if (outcome === "drop") return `Dropped ${name}. You'll find it in All work.`;
   if (under) return `Accepted. ${name} is under ${nameOf(p, under)} now.`;
   if (item?.stage !== "To do") return `Accepted ${name}.`;
@@ -1092,7 +1092,7 @@ export function manyCalls(
 }
 export const manyWords = {
   advised: { button: "Do what's advised", done: "done as advised" },
-  park: { button: "Keep", done: "kept" },
+  park: { button: "Keep for later", done: "kept for later" },
   drop: { button: "Drop", done: "dropped" },
 } as const satisfies Record<Many, { button: string; done: string }>;
 /** How many of the entries that weren't answered are named with why, and how much else is said of the rest. */

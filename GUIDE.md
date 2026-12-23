@@ -37,7 +37,7 @@ Hub opens on the **Inbox**, which lists what needs you.
 - From three letters it also finds docs in linked folders, but only of projects whose **Docs** you opened since Hub started, and of the open one.
 - It never deletes, moves or launches anything, and never gives anyone access.
 
-**Keys.** In the Inbox, **j** and **k** move, **a** goes to the answer, **d** opens the form to dismiss, fail or deny, **Enter** goes to what is open to read it, **x** ticks a report, and **e** puts a revisit off for seven days. No single key answers anything for you.
+**Keys.** In the Inbox, **j** and **k** move, **a** goes to the answer, **d** opens the form to dismiss, send back or deny, **Enter** goes to what is open to read it, **x** ticks a report, and **e** puts a revisit off for seven days. No single key answers anything for you.
 
 ## When something needs you
 
@@ -57,8 +57,8 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **A check** tells you what changed, how to test it, what you should see and where to get it.
 
-- **Pass** closes the work. **Pass with follow-ups…** also adds new items, one per line.
-- **Fail…** asks what went wrong, sends the work back and files a bug under it. The next check lists those bugs.
+- **Approve** closes the work. **Approve with follow-ups…** also adds new items, one per line.
+- **Send back…** asks what went wrong, sends the work back and files a bug under it. The next check lists those bugs.
 - If other reports were merged into the work, the check shows them, so you can try those too.
 - If the work is for a requirement, you may get one check for all of it. See [Requirements](#requirements).
 
@@ -118,11 +118,11 @@ You can close the form at any time. What you typed is there when you open it aga
 
 ## Triage
 
-What agents report or suggest waits in triage, and nobody works on it until it is accepted. What waits for you is in the Inbox, as **New**, and on the project's page. A project with more than three has one row, which unfolds. Read one, then choose:
+What agents report or suggest waits in triage, and nobody works on it until it is accepted. What waits for you is in the Inbox, as **New**, and on the project's page. A project with more than three has one row, which unfolds, and each of them counts. Read one, then choose:
 
 - **Accept** to plan it.
 - **Merge…** when other work is about the same thing. Find that by its key or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
-- **Keep** to put it under Ideas for later.
+- **Keep for later** to put it under Ideas.
 - **Drop** to put it away. It stays in All work.
 - **Make it a requirement…** to open a requirement with its text filled in. It leaves triage when you save.
 
@@ -132,7 +132,7 @@ You can add a reason, which the agent that reported it reads. If an agent has sa
 
 **Hub tells you what else an answer does,** such as when a bug of yours was merged into the report, or when other work waits for it. Agents don't work on anything under a report in triage or something that was put away, even when it's in Up next. The panel then says why.
 
-**Several at once.** Unfold a project's row and tick them, or choose **Select all**, then **Do what's advised**, **Keep** or **Drop**. If one changes after you ticked it, its box is empty again and Hub leaves it alone. At the end Hub says which it couldn't answer, with **Undo all**. **Do what's advised** leaves those an agent would accept for you to read. You can't accept several at once, since agents start on what is accepted and somebody should have read it.
+**Several at once.** Unfold a project's row and tick them, or choose **Select all**, then **Do what's advised**, **Keep for later** or **Drop**. If one changes after you ticked it, its box is empty again and Hub leaves it alone. At the end Hub says which it couldn't answer, with **Undo all**. **Do what's advised** leaves those an agent would accept for you to read. You can't accept several at once, since agents start on what is accepted and somebody should have read it.
 
 **What agents decide.** In [Delegated](#how-much-you-check) a coordinator decides on what agents report. There and in Checkpoints it may also plan a bug of yours or merge it into other work, but only you can keep that as an idea or drop it. What waits for it comes last and isn't counted, and you can always answer first. **Decided by agents this week,** a folded line on Agents and on the project's page, shows what they decided and why. Look at it now and then: it's where you'd notice that a real problem was dropped. **Put back in triage** takes a decision back, and from then on only you decide on that report. **Restore** brings back accepted work that an agent put away.
 
@@ -149,7 +149,7 @@ After you save, **Link work** finds work that's already there or adds something 
 
 **Answer a proposal.** An agent can propose a requirement or a change to one. It waits in the Inbox and under Triage on the project's page, and nothing changes until you answer. **Accept** takes it, **Edit** lets you change it first, and **Drop** or **Keep as it is** turns it down.
 
-**Check one.** When all its work is ready, you get one check for the whole. It shows how you wanted to tell that it's met, with what agents say about each point. That's only their word, so try it yourself. **Pass** finishes the work and marks the requirement verified. If something isn't right, tick **Not met** beside it or choose **Fail…**, and say what's wrong. Hub files a bug and sends back the work you pick. If something changes while you read, a line says so, and **Show what changed** shows it. What you wrote is kept.
+**Check one.** When all its work is ready, you get one check for the whole. It shows how you wanted to tell that it's met, with what agents say about each point. That's only their word, so try it yourself. **Approve** finishes the work and marks the requirement verified. If something isn't right, tick **Not met** beside it or choose **Send back…**, and say what's wrong. Hub files a bug and sends back the work you pick. If something changes while you read, a line says so, and **Show what changed** shows it. What you wrote is kept.
 
 **You always have the last word on a user requirement.** No agent can close the last piece of work for it, also when a bug turns up after you've checked it. You then check only that fix. Work that was finished before you accepted the requirement says **Not checked** and waits quietly. Choose **I've checked it** when you're ready.
 
@@ -186,7 +186,7 @@ Open **All work** on a project's page. **Board** groups by stage, **Roadmap** by
 
 - **New item** adds an epic, milestone, issue or subtask, and so does **New issue** at the top with **Task**. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More fields**, which says what is set there.
 - **Edit** sets who it is for, who does it and who checks it, under **More fields**. These are labels and start no agent.
-- **Status** moves it on or back. **Pass** and **Fail…** are under **Requests and checks** while a check is open. Other work in Review has **Return for corrections**, which needs a note, and **Accept as Done**, both under **Activity**.
+- **Status** moves it on or back. **Approve** and **Send back…** are under **Requests and checks** while a check is open. Other work in Review has **Return for corrections**, which needs a note, and **Accept as Done**, both under **Activity**.
 - **Claim,** under **Claim and hold**, takes it for yourself for 30 minutes. **Progress** or **Review** with a note renews that. **Hand off** names who goes on, and **Release** lets it go.
 - **Keys** such as PS-12 never change. You can set the project's **Key prefix** in its editor, and earlier ones keep working. **Copy branch name**, under **Details**, gives a name such as `ps-12-filter-sweep`.
 - **Comments and text files** of up to 32 KiB stay with the item. Keep your own copy of a file.

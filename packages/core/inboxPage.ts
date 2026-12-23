@@ -16,7 +16,7 @@ import type { LeftWaiting, LeftWhy } from "./coordinatorPage";
 import { forNextUp } from "./focus";
 import type { SessionRow } from "./harness";
 import { planWaits } from "./levels";
-import { type NeedKind, type NeedsInput, sessionWork } from "./now";
+import { amount, type NeedKind, type NeedsInput, sessionWork } from "./now";
 import { isPlan } from "./plans";
 import { facts } from "./rollup";
 import { waitsAbove } from "./trail";
@@ -104,6 +104,8 @@ export type InboxRow = {
   expires?: number;
   /** It asks for nothing, so it is in no count and comes last, under "Worth a look". */
   look?: true;
+  /** How many things it gathers, when it is one row for several. */
+  many?: number;
 };
 
 export type InboxInput = NeedsInput & {
@@ -215,7 +217,10 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp }: Read): InboxRow {
     case "group": {
       const ids = r.entries.map(({ item }) => item.id);
       const stops = holdsUp(r.project, ids);
-      return row({ pane: r.kind, row: r }, { ...common, title: r.title, who: null, stops });
+      return row(
+        { pane: r.kind, row: r },
+        { ...common, title: r.title, who: null, stops, many: ids.length },
+      );
     }
     // Agents may wait for one, but nothing in Hub says so, and no work is refused for it.
     case "proposal": {
@@ -421,7 +426,7 @@ export function inboxRows(input: InboxInput): InboxRow[] {
 }
 
 /** How much waits for the owner with nothing filtered: the number in the menu. */
-export const inboxCount = (rows: readonly InboxRow[]) => rows.filter((r) => !r.look).length;
+export const inboxCount = (rows: readonly InboxRow[]) => amount(rows.filter((r) => !r.look));
 
 export type InboxOrder = "stops" | "newest";
 export type InboxGroup = { id: keyof typeof groupWords; rows: InboxRow[]; count: number };
@@ -435,10 +440,10 @@ export const groupWords = {
 export type InboxView = {
   /** Those with rows, in the order they show. */
   groups: InboxGroup[];
-  /** How many of these rows wait for the owner. What is only worth a look isn't in it. */
+  /** How many things in these rows wait for the owner. What is only worth a look isn't in it. */
   count: number;
   /**
-   * How many rows that wait for the owner are left out: by the choice of projects, and of those
+   * How many things that wait for the owner are left out: by the choice of projects, and of those
    * it keeps by the kind. With `count` they are all there are.
    */
   outside: { projects: number; kind: number };
@@ -477,7 +482,7 @@ export function inboxView(
     .sort(order === "stops" ? oldest : newest);
   const waiting = shown.filter((r) => !r.look);
   const group = (id: InboxGroup["id"], list: InboxRow[]): InboxGroup[] =>
-    list.length ? [{ id, rows: list, count: list.length }] : [];
+    list.length ? [{ id, rows: list, count: amount(list) }] : [];
   return {
     groups: [
       ...group("stops", order === "stops" ? waiting.filter((r) => r.stops) : []),
@@ -488,10 +493,10 @@ export function inboxView(
         shown.filter((r) => r.look),
       ),
     ],
-    count: waiting.length,
+    count: amount(waiting),
     outside: {
       projects: inboxCount(rows) - inboxCount(inside),
-      kind: inboxCount(inside) - waiting.length,
+      kind: inboxCount(inside) - amount(waiting),
     },
   };
 }

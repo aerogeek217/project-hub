@@ -73,7 +73,7 @@ How each screen behaves. The owner agreed the main ones on 20 December 2026 (B56
 
 ## Inbox
 
-One list of everything that waits for the owner in the chosen projects, and beside it what is open, with its answer. The count in the menu is this list with nothing filtered.
+One list of everything that waits for the owner in the chosen projects, and beside it what is open, with its answer. The count in the menu is this list with nothing filtered. Every count is of things, not rows: each report counts also where several share a row, so an answer takes one off.
 
 **The list**
 
@@ -186,12 +186,12 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 What is New in the Inbox, and a part of the project page. SECURITY says who may answer what.
 
 - **On the project page** a row says what it is, its title, who reported it and how long it has waited. The owner's own come before those of agents, and ideas last. What waits for a coordinator comes after all of these, and is neither counted nor amber. Three show, then "See all 23", which opens the Inbox on that project.
-- **The pane** has the text, what an agent would do, with **Do that**, "This looks like" with other work about the same thing, **Add a reason**, which opens a field, and Accept, Merge…, Keep and Drop. **Keep** puts it under Ideas. **Make it a requirement…** opens the form filled from it. When agents leave an entry to the owner, it says why.
+- **The pane** has the text, what an agent would do, with **Do that**, "This looks like" with other work about the same thing, **Add a reason**, which opens a field, and Accept, Merge…, Keep for later and Drop. **Keep for later** puts it under Ideas. **Make it a requirement…** opens the form filled from it. When agents leave an entry to the owner, it says why.
 - **An answer goes only for what the pane showed.** If that has changed, nothing is saved, the old text stays, and a line offers **Read it again**. A row on the project page answers nothing then until it was opened. A reason counts only for the text it was typed for, and the pane says when that has changed. If it changes while the requirement form is open, the new text stands above the fields until the owner goes on.
 - **After an answer** one line says where it went, with **Undo**. Undo and Put back leave a newer answer as it is. On the project page the focus goes to the title of a row and never to an answer, so a second Enter accepts nothing.
 - **What the owner would strand or lose is told, and never refused.** Work under the entry, work that depends on it and another report under it are named above the buttons, with a way on. An entry that holds something of the owner's says "Also covers PS-41, which you reported" wherever it can be kept as an idea or dropped. The panels of the work below and of the work that waits say why it can't go on.
 
-**Several at once.** In a project's unfolded row each entry has a box, and a bar has **Select all**, **Do what's advised**, **Keep** and **Drop**, each with its number. There is no Accept, since each has to be read for that. Answers go one after another, so each can be put back by itself. A tick is for the text and advice as they were: when either changes, the box empties and the row says so. One that is refused doesn't stop the rest. The line at the end names three of those at most, and **Undo all** takes back what was saved, but for what has a newer answer. All of it goes on while the owner is elsewhere.
+**Several at once.** In a project's unfolded row each entry has a box, and a bar has **Select all**, **Do what's advised**, **Keep for later** and **Drop**, each with its number. There is no Accept, since each has to be read for that. Answers go one after another, so each can be put back by itself. A tick is for the text and advice as they were: when either changes, the box empties and the row says so. One that is refused doesn't stop the rest. The line at the end names three of those at most, and **Undo all** takes back what was saved, but for what has a newer answer. All of it goes on while the owner is elsewhere.
 
 **Decided by agents this week** is a closed fold on Agents and on the project page, with the title, who reported it, what was decided and why, and **Put back in triage**, or **Restore** for accepted work an agent put away. Where something can't go back, or no agent can work on it yet, the row says why. It is neither counted nor amber. Ten show, then the rest.
 

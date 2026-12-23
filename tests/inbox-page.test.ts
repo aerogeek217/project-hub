@@ -19,7 +19,7 @@ import {
   inboxView,
   inboxWords,
 } from "../packages/core/inboxPage";
-import { needsYou } from "../packages/core/now";
+import { amount, needsByProject, needsYou } from "../packages/core/now";
 import { lineChanges, planChanges } from "../packages/core/planChanges";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { requests } from "../packages/core/requests";
@@ -241,6 +241,37 @@ test("one row stands for many reports of a project, and none of them is out of r
     "Crackle",
     "Pop",
   ]);
+});
+
+test("an answer takes one off every count, also where several share a row (W22)", () => {
+  const d = new TriageDesk(at);
+  const reports = [1, 2, 3, 4, 5, 6].map((n) => d.bug(`Hum ${n}`, "", { minutes: -60 + n }));
+  const counts = () => {
+    const input = { projects: d.projects(), now: ms(0) };
+    const rows = inboxRows(input);
+    const view = inboxView(rows);
+    const needs = needsYou(input);
+    return {
+      rows: rows.length,
+      all: [
+        inboxCount(rows),
+        view.count,
+        view.groups.reduce((n, g) => n + g.count, 0),
+        inboxView(rows, { kind: "Approve" }).outside.kind,
+        inboxView(rows, { projects: ["another"] }).outside.projects,
+        amount(needs),
+        needsByProject(needs).get(d.p.id) ?? 0,
+      ],
+    };
+  };
+  const seen = [counts()];
+  for (const id of reports) {
+    d.decide(id, { outcome: "drop" }, 0, "");
+    seen.push(counts());
+  }
+  expect(seen.map(({ all }) => [...new Set(all)])).toEqual([[6], [5], [4], [3], [2], [1], [0]]);
+  // They share a row while there are more than three.
+  expect(seen.map(({ rows }) => rows)).toEqual([1, 1, 1, 3, 2, 1, 0]);
 });
 
 test("a question stops an agent when it holds its work, and a plan while nobody may start", () => {

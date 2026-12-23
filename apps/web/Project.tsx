@@ -10,7 +10,7 @@ import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { awaitingDecision, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { areaLine } from "../../packages/core/levelPage";
-import { type NeedRow, needWords } from "../../packages/core/now";
+import { amount, type NeedRow, needWords } from "../../packages/core/now";
 import { isPlan } from "../../packages/core/plans";
 import {
   type AreaRow,
@@ -535,14 +535,14 @@ function Overview({
         keys={keys}
         now={now}
         sync={sync}
-        waits={here.length}
+        waits={amount(here)}
         openItem={openItem}
         update={update}
       />
       {here.length > 0 && (
         <section className="project-needs" data-tone="wait" aria-labelledby="project-needs">
           <h2 id="project-needs">
-            {here.length} {here.length === 1 ? "needs" : "need"} you here
+            {amount(here)} {amount(here) === 1 ? "needs" : "need"} you here
           </h2>
           <ul>
             {here.slice(0, needsShown).map((row) => (
@@ -566,7 +566,7 @@ function Overview({
           </ul>
           {here.length > needsShown && (
             <button type="button" className="text-link" onClick={openNeeds}>
-              {here.length - needsShown} more in the Inbox
+              {amount(here.slice(needsShown))} more in the Inbox
             </button>
           )}
         </section>

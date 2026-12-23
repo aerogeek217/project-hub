@@ -84,7 +84,7 @@ import {
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
 import { knownKeys } from "../../packages/core/keyText";
 import { freshMessages } from "../../packages/core/messages";
-import { agentsWorking } from "../../packages/core/now";
+import { agentsWorking, amount } from "../../packages/core/now";
 import {
   type ReportKind,
   type SavedReport,
@@ -506,7 +506,7 @@ function App() {
         ]
       : []),
   ];
-  const waits = nowData.needs.length;
+  const waits = amount(nowData.needs);
   const working = agentsWorking(nowData.moves, nowData.sessions, activity.state.events);
   const fresh = freshMessages(messages.rows);
   const agentsNote: MenuNote | undefined = !bridge

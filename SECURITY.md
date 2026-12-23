@@ -247,8 +247,8 @@ Agents ask through typed requests (ADR 0044, B60), which live in each project's 
 - Only a full session finds a Review in its `queue`, and never the agent that did the work. The reviewer can pass the work on to the owner, send it back, or close it under the rules below.
 - **A Review comes first.** While one is open, no agent closes the work or edits it to Done. Only a named reviewer may, by approving its own when no other is open, and never the agent that asked for it.
 - An approval hands the owner only what the review of this round delivered. Work that was moved into Review by hand brings no build, steps or worker.
-- The owner's Pass closes the work over a live claim and ends that claim, and the same for the bugs it closes. It never closes a bug that was put away or parked. An agent's close is refused over another session's live claim, except for work that waits for a coordinator in Delegated.
-- A Fail sends the work back and files a bug under it, linked to the same requirements. The bug carries the owner's mark when the work does. It shares the files of the work above it, so the worker can claim it.
+- The owner's Approve closes the work over a live claim and ends that claim, and the same for the bugs it closes. It never closes a bug that was put away or parked. An agent's close is refused over another session's live claim, except for work that waits for a coordinator in Delegated.
+- Send back returns the work and files a bug under it, linked to the same requirements. The bug carries the owner's mark when the work does. It shares the files of the work above it, so the worker can claim it.
 - **A bug a check found closes on its worker's review** only when all of this holds, at every level. Otherwise it goes to a check like the owner's work, from the bug's own claim.
   - Neither that review nor a step under the bug reports a concern.
   - No check is open on it, and none that came to the owner went unanswered.
@@ -346,7 +346,7 @@ What the screen shows of a criterion is the agent's word, with its name and evid
 
 **What never happens**
 
-- **An agent's write changes what the owner is answering.** An open check keeps what they read until they ask for what is new. An answer that no longer fits is stopped or refused with the reason, and never fitted to something else. A Fail names only what the owner ticked. A tick goes with its requirement. It is cleared, and the page says so, when its criterion reads differently, the work was sent again or its requirement isn't in a check any more. A bug that is open again stops a Pass that would close it.
+- **An agent's write changes what the owner is answering.** An open check keeps what they read until they ask for what is new. An answer that no longer fits is stopped or refused with the reason, and never fitted to something else. Send back names only what the owner ticked. A tick goes with its requirement. It is cleared, and the page says so, when its criterion reads differently, the work was sent again or its requirement isn't in a check any more. A bug that is open again stops a Pass that would close it.
 - **A proposal changes a requirement before the owner accepts it.** The answer names the proposal and the revision the owner read, and Hub refuses it for any other. The page shows every difference.
 - **Accepting a proposal undoes a change it doesn't touch.** It holds only what the agent would change.
 - **Verified outlives the text.** It goes when the text changes, unless the owner says that only the wording did. That never covers a new criterion.
@@ -357,7 +357,7 @@ What the screen shows of a criterion is the agent's word, with its name and evid
 **What can still go wrong**
 
 - **A proposal can replace the owner's newer words,** when both changed the same part. The page names those parts before the owner accepts.
-- An agent can link the wrong work or reopen finished work. That can make a requirement look unfinished and hold back a Pass, and never makes one verified. The owner can remove the link or answer each piece on its own.
+- An agent can link the wrong work or reopen finished work. That can make a requirement look unfinished and hold back an approval, and never makes one verified. The owner can remove the link or answer each piece on its own.
 - An agent can write a proposal that takes a lot of scrolling, since the page never cuts one.
 - Work can be finished while its requirement is only proposed or deferred. Once accepted, it reads Delivered, and Hub marks a user requirement whose text nobody has checked.
 - An agent that doesn't look again builds to older text. `inspect` marks a requirement that changed since the work was last claimed.
@@ -424,7 +424,7 @@ No agent starts one of the owner's issues or subtasks there without an approved 
 | Needs no plan | Needs one, or can't start |
 |---|---|
 | Work that is started or was sent back | A finding: no agent starts it before the owner takes it in, whatever they said to the work above |
-| A bug a check found, since the owner's Fail asked for the fix, until an agent rewords or moves it | A bug filed with the check of a whole requirement when no work went back |
+| A bug a check found, since the owner sent the work back for the fix, until an agent rewords or moves it | A bug filed with the check of a whole requirement when no work went back |
 | Epics and milestones, which hold work | |
 
 - **What a plan is.** A question with `plan` on it: one line, the plan itself, and pictures if they help. Hub writes the two answers, "Go ahead" and "Not like this". It refuses answers, a recommendation, a default or a hold of the agent's own, and any plan where the owner doesn't check everything. It also refuses one for work that is started, not taken in, already approved or in something nobody works on. One plan at a time can wait on an item, and it counts toward the limits on questions.
@@ -485,7 +485,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 - **Picked for certain** is the next close after a spot check ended because the work was reopened, and after the owner sent the work back, moved it out of Review or reopened it. That lasts until the owner passes the work or closes it.
 - **The agent isn't told in the reply.** A full session can see it afterwards, marked `spotCheck`.
 - **It waits on nobody.** The work stays Done for whatever depends on it. A spot check isn't counted as open, takes no room in the limits and holds up no requirement. After 14 days it leaves the list. The owner can still pass or fail the work on the item.
-- **A Pass** leaves the work Done and records that the owner has looked. **A Fail** files a bug and sends the work back, holding no files until it is claimed again. A requirement it belongs to goes from Verified back to In work.
+- **Approve** leaves the work Done and records that the owner has looked. **Send back** files a bug and sends the work back, holding no files until it is claimed again. A requirement it belongs to goes from Verified back to In work.
 
 ### What agents are told
 
@@ -587,10 +587,10 @@ The first two last as long as the entry waits, and count again when it comes bac
 - **The link of an accepted report counts as one an agent made.** So it can't pass for open work that is still to come, and the last piece of a user requirement goes to the owner as before (see Requirements). A link the owner made on their own bug stays theirs. The links of an entry that was merged, parked or dropped don't count, and the work it was merged into doesn't get them.
 - **A merge writes only on the entry that is merged,** since an agent may be working on the other. Whoever does or checks that work sees the whole text of what was merged into it, and the note, as the word of whoever merged it. Work that depended on the entry waits for the other work instead, and never for what was merged into it. Only the owner can make a merge by which two pieces of work would wait for each other, also when one of them is in triage, parked or dropped.
 - **A bug a check found goes to a check of its own once something was merged into it.** Otherwise one agent could merge the owner's bug into such a fix, send its review and be done with both.
-- **No agent puts away a bug the owner reported,** a priority and one they filed with Fail included, or an entry they accepted, or work that a bug of theirs was merged into or that they merged something into. All other planned work keeps the rules it has.
+- **No agent puts away a bug the owner reported,** a priority and one they filed by sending work back included, or an entry they accepted, or work that a bug of theirs was merged into or that they merged something into. All other planned work keeps the rules it has.
 - **No agent works on an entry, or on anything under one.** It claims, starts, sends and closes nothing there, and adds no steps. Hub looks at the result of each write. The same goes for what was parked or put away from triage, for planned work the owner put away, and for everything under either, until it is brought back. What an agent put away any agent can take up again.
 - **No agent takes planned work out from under any of these,** by moving it or by putting it back in triage. An entry that waits there can still be accepted under other work.
-- **Work an agent had already begun** when the owner puts away what it is under can be finished, with its own steps and the bugs the owner files under it with Fail. So can work from before B64.
+- **Work an agent had already begun** when the owner puts away what it is under can be finished, with its own steps and the bugs the owner files under it by sending it back. So can work from before B64.
 - **Only the agent that reported an entry changes its text,** and only while it waits and isn't with the owner. Advice from before a change no longer shows.
 - **What was put away from triage comes back only to triage.** An agent brings it back with *Put back*, where a coordinator decides and by the rules for an answer. It undoes only what an agent decided, and only when the entry has no link and no mark, nothing was merged into it or put under it, no planned work depends on one that was merged, and the owner has written nothing on it since.
 
@@ -615,7 +615,7 @@ The first two last as long as the entry waits, and count again when it comes bac
 
 - **In Delegated an agent can report something and settle it itself,** by a new session or by naming a helper that did nothing. Spot checks don't cover reports. The owner decided to trust the coordinator here. What is left is the note, and **Decided by agents this week**, where they can take each answer back.
 - **A coordinator can drop or merge something that matters.** Hub can't tell whether its reason is true. After a week only the history has it.
-- **A report can go into a bug while the owner has a check open that closes that bug.** The check shows it at once and doesn't stop a Pass until they have read it.
+- **A report can go into a bug while the owner has a check open that closes that bug.** The check shows it at once and doesn't stop an approval until they have read it.
 - **An idea can come in as a report,** which a coordinator could accept. A requirement still changes only through a proposal the owner accepts.
 - **An agent with full access can still create planned work itself** in Checkpoints and Delegated, and so go round triage. It has to be able to when the owner asks for it in a chat. The guide tells it not to otherwise.
 - **An agent with several connections under different names** has the limit once for each name.

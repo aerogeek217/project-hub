@@ -81,7 +81,12 @@ export type NeedRow = {
   /** When it started waiting, in milliseconds. Revisits have a date instead. */
   since: number | null;
   date?: string;
+  /** How many things it gathers, when it is one row for several. */
+  many?: number;
 };
+/** How many things some rows stand for. Each counts, also in a row for several, so an answer takes one off. */
+export const amount = (rows: readonly { many?: number }[]) =>
+  rows.reduce((n, row) => n + (row.many ?? 1), 0);
 export type NeedsInput = {
   projects: Project[];
   /** Questions, checks, reviews, handoffs and revisits; computed from the projects at `now` when not given. */
@@ -193,7 +198,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       project: project.title,
       since: Date.parse(row.since),
     };
-    if (row.kind === "group") return { ...common, line: "", who: null };
+    if (row.kind === "group") return { ...common, line: "", who: null, many: row.entries.length };
     const key = row.key ? { key: row.key } : {};
     if (row.kind === "proposal") {
       const { record } = row.view;
@@ -601,7 +606,8 @@ export type LineContext = {
 /** How much waits on the owner in each project: what project pages and Projects count (B88). */
 export function needsByProject(rows: NeedRow[]) {
   const needs = new Map<string, number>();
-  for (const r of rows) if (r.projectId) needs.set(r.projectId, (needs.get(r.projectId) ?? 0) + 1);
+  for (const r of rows)
+    if (r.projectId) needs.set(r.projectId, (needs.get(r.projectId) ?? 0) + amount([r]));
   return needs;
 }
 

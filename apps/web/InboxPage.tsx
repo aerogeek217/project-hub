@@ -32,6 +32,7 @@ import {
 import { nearIn, stopWords } from "../../packages/core/inboxPane";
 import { itemKeys } from "../../packages/core/keys";
 import { waitLine } from "../../packages/core/levelPage";
+import { amount } from "../../packages/core/now";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
@@ -811,6 +812,7 @@ export function InboxPage({
       rows.filter((r) => !r.look),
       choice,
       (r) => r.projectId,
+      (r) => amount([r]),
     ).left,
   );
   const words = inboxWords.filter((word) => word === kind || rows.some((r) => r.word === word));
@@ -893,14 +895,9 @@ export function InboxPage({
   const ended = !!here && !found && !under.has(here) && !settled;
   const showsPane = here && (row || ended) && (!narrow || up);
   const key = `${here}:${pane?.turn ?? 0}:${ended}`;
-  const group = here ? inGroup(view, here) : undefined;
-  const entries = group?.entries.map((e) => e.id);
-  const top = view.groups
-    .filter((g) => (g.id === "look") === aside)
-    .flatMap((g) => g.rows.map((r) => r.id));
-  const [nth, of] = entries
-    ? [entries.indexOf(here ?? "") + 1, entries.length]
-    : [top.indexOf(here ?? "") + 1, top.length];
+  /** The same number as at the top of the list, since each entry of a group counts. */
+  const among = line.filter((one) => one.look === aside);
+  const nth = among.findIndex((one) => one.id === here) + 1;
 
   function body(): ReactNode {
     if (!here) return null;
@@ -1105,7 +1102,7 @@ export function InboxPage({
                     project={project}
                     now={now}
                     back={narrow ? back : undefined}
-                    place={nth > 0 ? `${nth} of ${of}` : ""}
+                    place={nth > 0 ? `${nth} of ${among.length}` : ""}
                     prev={near(-1) ? () => step(-1) : undefined}
                     next={near(1) ? () => step(1) : undefined}
                     open={(p, target) =>

@@ -11,18 +11,22 @@ export type LeftOut = {
 };
 export const nothingLeft: LeftOut = { others: 0, none: 0 };
 
-/** Splits rows by the choice. `idOf` names a row's project, if it has one. */
+/**
+ * Splits rows by the choice. `idOf` names a row's project, if it has one, and `many` says for how
+ * many things it stands.
+ */
 export function chosenOnly<T>(
   rows: readonly T[],
   choice: Choice,
   idOf: (row: T) => string | null | undefined,
+  many: (row: T) => number = () => 1,
 ): { rows: T[]; left: LeftOut } {
   if (!choice.size) return { rows: [...rows], left: nothingLeft };
   const left = { others: 0, none: 0 };
   const kept = rows.filter((row) => {
     const id = idOf(row);
     if (id && choice.has(id)) return true;
-    left[id ? "others" : "none"]++;
+    left[id ? "others" : "none"] += many(row);
     return false;
   });
   return { rows: kept, left };

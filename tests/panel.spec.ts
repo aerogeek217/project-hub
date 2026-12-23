@@ -59,6 +59,12 @@ test("an issue opens beside every page, and closing it gives the page back (B127
     [
       "Inbox",
       () => goTo(page, "Inbox"),
+      () => button(view(page).getByRole("complementary", { name: "Details" }), "MP-1"),
+      "Map the rotary encoder",
+    ],
+    [
+      "Agents",
+      () => goTo(page, "Agents"),
       () => view(page).getByRole("region", { name: "Moving" }).getByRole("button").first(),
       "Map the rotary encoder",
     ],
@@ -71,7 +77,6 @@ test("an issue opens beside every page, and closing it gives the page back (B127
     [
       "Macro Pad",
       async () => {
-        await goTo(page, "Inbox");
         await openProject(page, "Macro Pad");
       },
       () => button(view(page), "MP-1 Map the rotary encoder"),
@@ -258,6 +263,7 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
   page,
 }) => {
   await demo(page);
+  await goTo(page, "Issues");
   await find(page, "mp-1");
   await expect(issue(page)).toContainText("It waits for your answer");
   // Why nobody goes on is in view as well, with nothing unfolded.
@@ -267,7 +273,7 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
   );
   await button(issue(page), "Open it").click();
   await expect(issue(page)).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Requests", exact: true })).toContainText(
+  await expect(page.getByRole("region", { name: "Inbox", exact: true })).toContainText(
     "What should the encoder control first?",
   );
   await page.getByRole("button", { name: "Back", exact: true }).click();
@@ -418,6 +424,7 @@ test("a key in text opens its issue, and nothing else in the text does anything 
 
 test("at 360 pixels the panel covers the page, which takes no focus (B127)", async ({ page }) => {
   await demo(page, 360, 740);
+  await goTo(page, "Agents");
   const opener = view(page).getByRole("region", { name: "Moving" }).getByRole("button").first();
   await opener.click();
   await expect(heading(page)).toHaveText("Map the rotary encoder");
@@ -515,7 +522,7 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
   await page.keyboard.press("Escape");
   await find(page, "ra-3");
-  await button(idea, "Keep it as an idea").click();
+  await button(idea, "Keep it for later").click();
   await expect(idea).toContainText("You parked this.");
   await expect(issue(page)).not.toContainText("It waits for your answer");
   await expect(button(idea, "Plan it")).toBeVisible();
