@@ -4,9 +4,8 @@ As of 23 December 2026, for whoever takes over the work of [ADR 0044](adr/0044-o
 
 ## What is left
 
-- **Built:** everything up to B65, one kind of idea ([ADR 0064](adr/0064-one-kind-of-idea.md)). That is schema 36 and tools level 23. B65 sorts what is in Later in the owner's catalog, once.
-- **macOS:** GitHub had no machine free for B64 (PR #49), three times in a row. One run at the end covers B64 and B65.
-- **B69** is what is left, and needs the owner: this repository's own requirements, backlog and ADRs in Hub.
+- **Merged:** everything up to B65, one kind of idea ([ADR 0064](adr/0064-one-kind-of-idea.md)). That is schema 36 and tools level 23. B65 sorts what is in Later in the owner's catalog, once.
+- **B69** is what is left, and needs the owner and a session on their computer: this repository's own open work in Hub ([plan](b69-plan-2026-12-23.md)).
 - **B89 to B92 and B100 to B112** (the hosted Hub, [plan](b100-plan-2026-12-22.md)) are proposed. See BACKLOG.
 - **B113 to B124,** the optional runner ([ADR 0065](adr/0065-optional-runner.md)), were built in another session and merged in PR #50. The trial, B124, is left.
 - **Next free numbers:** ADR 0066, backlog row B125, requirement W21.
@@ -42,7 +41,7 @@ Build one row at a time. Most of them change the same rules for writing and the 
 
 ## Loose ends
 
-- The owner's own catalog was at schema 22 on 22 December. The upgrade from 22 to 34, and the way back from its backup, were rehearsed on Linux with made-up projects and worked. The owner's real catalog, macOS and schemas 35 and 36 weren't part of that.
+- The owner's own catalog was at schema 22 on 22 December. The upgrade from 22, 34 and 35 to 36, and the way back from its backup, were rehearsed on Linux with made-up projects and worked. The owner's real catalog and macOS weren't part of that.
 - **A tick can get lost (B62).** Fail two requirements in one check, have it split within the five seconds, open one half, press Undo and type. The other half's tick is gone, and only the first half says so. Reading the kept draft again after Undo, instead of the pane's copy, may be enough. Fix it with the next change to the check pane.
 - **Show what changed** can very rarely stand there with no sentence beside it, and when one tick is cleared and another moves, the two lines can seem to disagree.
 - If an Accept from the form fails with nothing typed, and the proposal is answered before the owner presses **Open** in the bar, the bar's line stays until they close it.
