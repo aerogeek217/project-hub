@@ -25,6 +25,8 @@ export function countWords(count: number, all: number) {
 
 export type RowKeys = (e: KeyboardEvent<HTMLButtonElement>, id: string) => void;
 type ListProps = {
+  /** The page's name, with a way back when something on another page led here. */
+  crumbs: ReactNode;
   view: InboxView;
   /** How many wait with nothing filtered. */
   all: number;
@@ -57,15 +59,13 @@ type ListProps = {
   rest: ReactNode;
 };
 export function InboxList(props: ListProps) {
-  const { view, all, words, kind, setKind, order, setOrder, looking, look, rest } = props;
+  const { crumbs, view, all, words, kind, setKind, order, setOrder, looking, look, rest } = props;
   const looks = view.groups.find((g) => g.id === "look");
   return (
     <div className="ip-list">
       <div className="ip-list-head">
         <div className="ip-title">
-          <h1 tabIndex={-1} data-page-focus>
-            Inbox
-          </h1>
+          {crumbs}
           <span role="status">{countWords(view.count, all)}</span>
         </div>
         <div className="ip-filters">

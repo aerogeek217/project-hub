@@ -916,9 +916,11 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
     await button(page, "Approve").click();
     await expect(bar(page)).toContainText("MP-2 approved. Saving in 5 seconds.");
   };
-  // An item: its form still says Review when the Pass closes it.
+  // An item: its form still says Review when the answer closes it.
   await pass();
-  await details(page).getByRole("button", { name: "MP-2", exact: true }).click();
+  await openProject(page, "Macro Pad");
+  await projectLink(page, "All work");
+  await view(page).locator(".ticket", { hasText: "Label the function row" }).click();
   await press(page, "Edit");
   const name = issue(page).getByLabel("Title", { exact: true });
   await name.fill("Label the top row");

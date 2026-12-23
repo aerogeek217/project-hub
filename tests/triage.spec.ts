@@ -874,7 +874,7 @@ test("what the owner typed and ticked, and where they were, is there when they c
   // The issue opens beside all of this, and closes again.
   await button(pane(page), "SY-2").click();
   await expect(issue(page).getByRole("heading", { name: "Hiss at night" })).toBeFocused();
-  await expect(await reason(page)).toHaveValue("Not ours");
+  await expect(why(page)).toHaveValue("Not ours");
   await page.keyboard.press("Escape");
   await expect(issue(page)).toHaveCount(0);
   await expect(title(page)).toHaveText(/Hiss at night/);
@@ -1492,8 +1492,7 @@ test("work above and below says what is stuck, before and after it goes back (B6
   await expect(panel).toContainText(
     "SY-3 is under this, so it can only go on if you restore this or move it elsewhere.",
   );
-  await goTo(page, "Agents");
-  await gone.locator("summary").click();
+  // Agents is still as it was beside the panel.
   const leaves =
     "If you put this back, SY-4 under it can only go on if you accept this again or move SY-4 elsewhere.";
   await expect(gone).toContainText(leaves);

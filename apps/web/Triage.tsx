@@ -336,7 +336,7 @@ export function EntryPane({
           className="soft"
           onClick={firstClick(() => void give({ outcome: "park" }))}
         >
-          Keep
+          Keep for later
         </button>
         <button
           type="button"

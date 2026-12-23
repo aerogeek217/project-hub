@@ -480,8 +480,10 @@ function App() {
   }, []);
   const crumb = (label: string, to: MenuPage): Crumb => ({ label, onClick: () => nav.open(to) });
   const projectPath = [crumb("Projects", "portfolio")];
-  /** A page of the menu is its name and nothing before it (W21). */
-  const plain = (name: string) => <Crumbs path={[]} current={name} />;
+  /** A page of the menu is its name (W21), with a way back when something on another page led to it. */
+  const plain = (name: string) => (
+    <Crumbs path={[]} current={name} {...(nav.canGoBack ? { back: nav.back } : {})} />
+  );
   const leftOut = (left: LeftOut) =>
     choice.size > 0 && <LeftOutLine words={leftOutWords(left) || nothingMore} all={showAll} />;
   /** Settings opens a page in its place; Back returns to the Settings button. */
@@ -707,6 +709,7 @@ function App() {
           />
         ) : page.kind === "inbox" ? (
           <InboxPage
+            crumbs={plain("Inbox")}
             projects={projects}
             owner={ownerRows}
             triage={nowData.triage}

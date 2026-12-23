@@ -335,8 +335,8 @@ export type Navigation = ReturnType<typeof useNavigation>;
 
 export type Crumb = { label: string; onClick?: () => void };
 /**
- * Back, then the path to the current page, which is the page heading. A page of the menu has
- * neither: it is a plain heading (W21).
+ * Back, then the path to the current page, which is the page heading. A page of the menu has no
+ * path (W21), and Back only when something on another page led to it.
  */
 export function Crumbs({
   path,
@@ -354,20 +354,22 @@ export function Crumbs({
       {current}
     </h1>
   );
+  const leave = back && (
+    <button type="button" className="back" aria-label="Back" title="Back (Esc)" onClick={back}>
+      <ArrowLeft size={17} />
+    </button>
+  );
   if (!path.length)
     return (
       <div className="crumbs">
+        {leave}
         {heading}
         {children}
       </div>
     );
   return (
     <div className="crumbs">
-      {back && (
-        <button type="button" className="back" aria-label="Back" title="Back (Esc)" onClick={back}>
-          <ArrowLeft size={17} />
-        </button>
-      )}
+      {leave}
       <nav aria-label="Breadcrumb">
         <ol>
           {path.map((c) => (

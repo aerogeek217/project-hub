@@ -107,6 +107,8 @@ export type InboxDesk = {
   note: (request: { type: "accept" | "dismiss"; id: string }) => Promise<ContextResult | undefined>;
 };
 export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
+  /** The page's name, with a way back when something on another page led here. */
+  crumbs: ReactNode;
   inbox: InboxDesk;
   /** The projects of the bar above, which filter this page as any other. */
   choice: Choice;
@@ -206,6 +208,7 @@ const typing = "input:not([type=checkbox],[type=radio]),textarea,select";
 type Held = { id: string; turn: number; check: Check; read: Read; was?: Read };
 
 export function InboxPage({
+  crumbs,
   projects,
   owner,
   triage,
@@ -819,6 +822,7 @@ export function InboxPage({
   const listed = !narrow || !up || !row;
   const list = listed && (
     <InboxList
+      crumbs={crumbs}
       view={view}
       all={all}
       words={words}
