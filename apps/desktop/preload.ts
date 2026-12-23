@@ -29,7 +29,7 @@ const api: Portfolio = {
   images: (input) => ipcRenderer.invoke("portfolio:images", input),
   pulls: (input) => ipcRenderer.invoke("portfolio:pulls", input),
   githubKeys: (input) => ipcRenderer.invoke("portfolio:githubKeys", input),
-  holding: (on) => ipcRenderer.invoke("portfolio:holding", on),
+  holding: (...said) => ipcRenderer.invoke("portfolio:holding", ...said),
 };
 // Main asks once, with nothing in it, when a closing window has an answer to save (B60).
 ipcRenderer.on("portfolio:closing", () => window.dispatchEvent(new Event("portfolio:closing")));

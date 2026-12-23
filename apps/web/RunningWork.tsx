@@ -1,0 +1,425 @@
+import { type ReactNode, useContext, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import type { AccessState } from "../../packages/contracts/clients";
+import { returnsMost, type WorkflowChange } from "../../packages/contracts/runs";
+import {
+  coordinatorPrompt,
+  programLine,
+  type RolePick,
+  runnerFolder,
+  runnerSettings,
+  runningNow,
+  type Seen,
+  turnLine,
+  workerPrompt,
+} from "../../packages/core/runningWork";
+import type { AgentView } from "./ClientAccess";
+import { copyText } from "./copy";
+import { Config } from "./Settings";
+import { age, ago } from "./time";
+import "./running.css";
+
+/** What Hub can see of a step now. */
+function Now({ seen }: { seen: Seen }) {
+  return (
+    <p className="running-now" data-ok={seen.ok}>
+      {seen.says}
+    </p>
+  );
+}
+/** A text or a command to copy. Hub never runs it. */
+function Copy({ text, label }: { text: string; label: string }) {
+  const [said, say] = useState("");
+  return (
+    <div className="running-copy">
+      <pre>{text}</pre>
+      <button
+        type="button"
+        className="soft"
+        aria-label={`Copy ${label}`}
+        onClick={() => say(copyText(text) ? "Copied" : "Couldn't copy. Select the text instead.")}
+      >
+        Copy
+      </button>
+      <span role="status">{said}</span>
+    </div>
+  );
+}
+
+/**
+ * Running work with agents (B121, ADR 0065): how to let agents go through the owner's list, by
+ * hand or with a runner. It is a page to read. All it can change are the two settings on it,
+ * which are off until the owner turns them on.
+ */
+export function RunningWork({
+  projects,
+  state,
+  update,
+  go,
+}: {
+  projects: Project[];
+  state: AccessState;
+  update: (next: AccessState) => void;
+  go: (view: AgentView) => void;
+}) {
+  const { review: standard } = useContext(Config);
+  const now = Date.now();
+  const seen = runningNow(projects, state, standard, (at) => ago(age(at, now)));
+  const access = (
+    <button type="button" className="text-link" onClick={() => go("access")}>
+      Access
+    </button>
+  );
+  return (
+    <section className="running-work" aria-labelledby="running-work">
+      <h2 id="running-work">Running work with agents</h2>
+      <p>
+        This is how to let agents work through your list one item after another, with one checking
+        what another did. <b>It's optional.</b> Hub works the same without it, and nothing here
+        starts by itself.
+      </p>
+      <p>
+        Hub keeps the list, the order and the checks. It never starts an agent. You do that, in a
+        chat or with the runner in step 5.
+      </p>
+
+      <Step n={1} title="Start with a coordinator in a chat">
+        <p>
+          A coordinator keeps your backlog in order and checks finished work. Give an agent full
+          access under {access}, name it Coordinator, connect it, and tell it this:
+        </p>
+        <Copy text={coordinatorPrompt} label="what to tell a coordinator" />
+        <Now seen={seen.coordinator} />
+        <p>Then open another chat for the work, with a name of its own, and tell that one this:</p>
+        <Copy text={workerPrompt} label="what to tell a worker" />
+      </Step>
+
+      <Step n={2} title="Give each role its own name">
+        <p>
+          Hub tells agents apart by name, and nobody can close their own work. So a worker, a
+          reviewer and a coordinator each need a name. Add one for each under {access}, as
+          remembered. In its setup, choose <b>One folder</b> or <b>One run</b> when the same app has
+          more than one of them. With <b>This app</b>, every session of the app has that name.
+        </p>
+        <Now seen={seen.names} />
+      </Step>
+
+      <Step n={3} title="Set the order">
+        <p>
+          Agents take the first item in <b>Up next</b> that can start. You set that order on each
+          project's page, and projects go by their priority. Work that is on hold, blocked, assigned
+          to somebody or still in Later is left alone.
+        </p>
+        <p>
+          A coordinator may move items in Up next, and set a lane, a priority, a due date, what an
+          item belongs to and what it waits for. Each change has a reason. You find them under Up
+          next, where <b>Put back</b> undoes one. If you'd rather keep the order to yourself, tell
+          the coordinator to leave it.
+        </p>
+      </Step>
+
+      <Step n={4} title="Choose how much you check">
+        <p>
+          That's <b>Your checks</b> at the top of each project. On Hands-on and Checkpoints the work
+          soon waits for you. <b>Delegated</b> keeps it going: another agent checks it first, and
+          closes it or sends it back. Questions, concerns and the last piece of a user requirement
+          still come to you.
+        </p>
+        <Now seen={seen.levels} />
+        <p>
+          Two agents can send the same work back and forth for a long time. You can have it come to
+          you instead:
+        </p>
+        <Returns projects={projects} state={state} update={update} />
+      </Step>
+
+      <Step n={5} title="Or let the runner start the agents">
+        <p>
+          The runner is a small program that comes with Hub. You start it in a terminal, and it runs
+          until you stop it. It starts one fresh session for each item, in a separate copy of the
+          project's folder, so no session gets too long. It uses the Claude Code and Codex programs
+          you have signed in to, and your plans' limits. It merges and sends nothing.
+        </p>
+        <Runner projects={projects} state={state} />
+        <Now seen={seen.runs} />
+        <ul>
+          <li>
+            <b>To stop it,</b> press Ctrl-C once. It stops its sessions and lets go of their items.
+            <b> Pause all agents</b> in the control room keeps it from starting anything.
+          </li>
+          <li>
+            <b>At a usage limit</b> the agents on that service wait until it lifts. Those on the
+            other service go on.
+          </li>
+          <li>
+            <b>What an agent may do</b> is set in Claude Code and Codex. The runner refuses to start
+            one with its permissions switched off. Allow only what the work needs, because an item
+            can hold text that somebody else wrote.
+          </li>
+        </ul>
+        <StayOpen state={state} update={update} />
+      </Step>
+
+      <Step n={6} title="When something is stuck">
+        <ul>
+          <li>
+            <b>Nothing starts.</b> Look at the start of Up next. The runner's dry run says why each
+            item isn't started. Often it's a hold, a missing prerequisite, or a plan that waits for
+            you.
+          </li>
+          <li>
+            <b>Everything waits for you.</b> Look at Needs you, and at step 4.
+          </li>
+          <li>
+            <b>An agent went quiet.</b> Its claim ends by itself after 30 minutes, and the item can
+            be taken again. The control room shows it.
+          </li>
+          <li>
+            <b>Heavy jobs get in each other's way,</b> such as two full test runs at once. Put this
+            in front of the command, and they take turns:
+            {state.runtime && state.script && (
+              <Copy
+                text={turnLine({ runtime: state.runtime, script: state.script })}
+                label="the command that makes jobs take turns"
+              />
+            )}
+            An agent in a sandbox needs to be allowed to write in <code>.project-hub</code> in your
+            home folder for this.
+          </li>
+        </ul>
+      </Step>
+    </section>
+  );
+}
+
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <h3>
+        {n}. {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** Changes one of the owner's settings, and says when that didn't work. */
+function useChange(update: (next: AccessState) => void) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function change(change: WorkflowChange) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const next = await window.portfolio?.access({ type: "workflow", change });
+      if (!next) throw Error();
+      update(next);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const alert = failed && <p role="alert">Couldn't save that. Try again.</p>;
+  return { change, busy, alert };
+}
+
+/** After how many returns a project's work comes to the owner (B117). Off for every project at first. */
+function Returns({
+  projects,
+  state,
+  update,
+}: {
+  projects: Project[];
+  state: AccessState;
+  update: (next: AccessState) => void;
+}) {
+  const [picked, pick] = useState("");
+  const { change, busy, alert } = useChange(update);
+  const id = projects.some((p) => p.id === picked) ? picked : (projects[0]?.id ?? "");
+  const returns = state.workflow?.returns ?? {};
+  const set = projects.filter((p) => returns[p.id]);
+  if (!projects.length || !state.workflow) return null;
+  return (
+    <div className="running-setting">
+      <label>
+        Project
+        <select value={id} onChange={(e) => pick(e.target.value)}>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.title}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Work comes to me after agents sent it back
+        <select
+          value={returns[id] ?? ""}
+          disabled={busy}
+          onChange={(e) =>
+            void change({ projectId: id, returns: e.target.value ? Number(e.target.value) : null })
+          }
+        >
+          <option value="">Never</option>
+          {Array.from({ length: returnsMost }, (_, i) => i + 1).map((n) => (
+            <option key={n} value={n}>
+              {n === 1 ? "Once" : `${n} times`}
+            </option>
+          ))}
+        </select>
+      </label>
+      {set.length > 0 && (
+        <p>
+          On for{" "}
+          {set
+            .map((p) => `${p.title} (${returns[p.id] === 1 ? "once" : `${returns[p.id]} times`})`)
+            .join(", ")}
+          .
+        </p>
+      )}
+      {alert}
+    </div>
+  );
+}
+
+/** Closing the window leaves Hub open (B118). Off at first. */
+function StayOpen({ state, update }: { state: AccessState; update: (next: AccessState) => void }) {
+  const { change, busy, alert } = useChange(update);
+  if (!state.workflow) return null;
+  return (
+    <div className="running-setting">
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={state.workflow.stayOpen}
+          disabled={busy}
+          onChange={(e) => void change({ stayOpen: e.target.checked })}
+        />
+        Keep Hub open when I close its window
+      </label>
+      <p>
+        Agents lose their connection when Hub closes. With this on, Hub stays in the menu bar, or in
+        the notification area on Windows, until you quit it.
+      </p>
+      {alert}
+    </div>
+  );
+}
+
+const none = "";
+/** A settings file and the commands, filled in with what Hub knows. */
+function Runner({ projects, state }: { projects: Project[]; state: AccessState }) {
+  const kept = state.grants.flatMap(({ name, grantFile }) =>
+    grantFile ? [{ name, grantFile }] : [],
+  );
+  const [project, pick] = useState("");
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [services, setServices] = useState<Record<string, RolePick["service"]>>({});
+  const { runtime, script } = state;
+  if (!runtime || !script) return null;
+  if (!kept.length || !projects.length)
+    return (
+      <p className="note">
+        {projects.length
+          ? "Add a remembered name for the worker first, in step 2. Then its settings file appears here."
+          : "Add a project first. Then its settings file appears here."}
+      </p>
+    );
+  const chosen = projects.find((p) => p.id === project) ?? projects[0];
+  const roleOf = (role: string, needed = false): RolePick | undefined => {
+    const name = names[role] ?? none;
+    const grant = kept.find((g) => g.name === name) ?? (needed ? kept[0] : undefined);
+    return grant && { grantFile: grant.grantFile, service: services[role] ?? "claude" };
+  };
+  const worker = roleOf("worker", true);
+  if (!chosen || !worker) return null;
+  const [reviewer, coordinator] = [roleOf("reviewer"), roleOf("coordinator")];
+  const shared =
+    reviewer?.grantFile === worker.grantFile || coordinator?.grantFile === worker.grantFile;
+  const hub = { runtime, script };
+  const folder = runnerFolder(worker.grantFile);
+  const file = `${folder}${folder.includes("\\") ? "\\" : "/"}settings.json`;
+  const text = runnerSettings(hub, [chosen], {
+    worker,
+    ...(reviewer ? { reviewer } : {}),
+    ...(coordinator ? { coordinator } : {}),
+  });
+  const line = (args: string[]) => programLine(hub, "runner", ["--settings", file, ...args]);
+  const role = (id: string, label: string, needed = false) => (
+    <div className="running-role">
+      <label>
+        {label}
+        <select
+          value={names[id] ?? (needed ? kept[0]?.name : none)}
+          onChange={(e) => setNames({ ...names, [id]: e.target.value })}
+        >
+          {!needed && <option value={none}>None</option>}
+          {kept.map((g) => (
+            <option key={g.name} value={g.name}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {label} runs in
+        <select
+          value={services[id] ?? "claude"}
+          onChange={(e) =>
+            setServices({ ...services, [id]: e.target.value === "codex" ? "codex" : "claude" })
+          }
+        >
+          <option value="claude">Claude Code</option>
+          <option value="codex">Codex</option>
+        </select>
+      </label>
+    </div>
+  );
+  return (
+    <details className="running-runner">
+      <summary>Set up the runner</summary>
+      <div className="running-setting">
+        <label>
+          Project for the runner
+          <select value={chosen.id} onChange={(e) => pick(e.target.value)}>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        {role("worker", "Worker", true)}
+        {role("reviewer", "Reviewer")}
+        {role("coordinator", "Coordinator")}
+      </div>
+      {shared && (
+        <p role="alert">
+          The worker has the same name as another role. Give each its own, or nobody can check the
+          work.
+        </p>
+      )}
+      {worker.service === "codex" && (
+        <p role="note">
+          By its documentation, Codex's sandbox can't commit in a folder like the runner's. Claude
+          Code as the worker and Codex as the reviewer should work.
+        </p>
+      )}
+      <p>
+        Save this as <code>{file}</code>. It holds no secret, only where Hub keeps each name's
+        sign-in. Check the project's folder and the name of its main branch.
+      </p>
+      <Copy text={text} label="the settings file" />
+      <p>
+        Nobody can answer a permission question in these sessions, so what isn't allowed is refused.
+        For Claude Code this file allows Hub's tools, edits and commits. Add the commands that build
+        and test your project, such as <code>"Bash(pnpm test *)"</code>.
+      </p>
+      <p>Do a dry run first. It says what would start, and starts nothing:</p>
+      <Copy text={line(["--dry-run"])} label="the dry run" />
+      <p>Then start it, and leave that window open:</p>
+      <Copy text={line([])} label="the command that starts the runner" />
+    </details>
+  );
+}

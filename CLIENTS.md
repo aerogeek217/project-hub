@@ -345,6 +345,41 @@ A level-19 connector gets the `outdated` warning and works as before. It doesn't
 
   Codex's newer [permission profiles](https://learn.chatgpt.com/docs/permissions), chosen with `default_permissions`, don't combine with those keys. In a profile of your own, add the folder under `[permissions.<name>.filesystem]` as `"/home/ann/Project Hub/_hub" = "write"`.
 
+**What is next (ADR 0065, B114, tools level 22).** `next` lists planned work in Now and Next in the order of Up next, 25 rows at a time, with `next` as the offset for more. With full access and no `projectId` it covers every project, the most important first. It is a read, so it works while agents are paused, and any grant for the project may use it.
+
+```json
+{ "ok": true, "paused": false, "next": null, "items": [
+  { "projectId": "…", "project": "Pocket Synth", "revision": 41, "id": "…", "key": "PS-12", "title": "Filter sweep", "lane": "Now", "priority": "High", "ready": true },
+  { "projectId": "…", "project": "Pocket Synth", "revision": 41, "id": "…", "key": "PS-14", "title": "Record a demo", "lane": "Now", "priority": "Normal", "ready": false, "bars": [{ "reason": "blocked", "by": ["PS-12"] }] }
+] }
+```
+
+A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has paused or finished the project), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage, ideas and what is in Later aren't in the list. Look at `queue` first, and start nothing while `paused` is true.
+
+**Grooming (ADR 0065, B115, tools level 22).** `groom` changes the backlog one small step at a time. It needs full access. Pass either `place` or `change`, and always a `note` that says why, up to 2,000 characters:
+
+```json
+{ "projectId": "…", "id": "PS-14", "expectedRevision": 41, "place": { "before": "PS-12" }, "note": "The demo needs it first" }
+{ "projectId": "…", "id": "PS-14", "expectedRevision": 43, "change": { "field": "priority", "from": null, "to": "High" }, "note": "It blocks the release" }
+```
+
+- `place` is `"top"`, `{ "before": … }` or `{ "after": … }`. Only planned work in Now or Next that nobody has begun is in Up next, and the first 50 places are kept.
+- `change` sets one `field`: `lane`, `priority`, `due`, `parent` or `dependencies`. `from` is what you read, `null` for none. If that isn't what is there now, the write is refused. Everything else about the item stays as it is.
+- It is stored as an ordinary order or edit, and goes through every rule of those, so a level refuses here what it refuses there.
+- The reply gives the item's `lane`, `priority`, `due`, `parent` and `dependencies` as they are now.
+
+The owner sees each change with its reason under Up next, for seven days, and can put it back.
+
+**Runs (ADR 0065, B116, tools level 22).** A program that starts agents can report each run with `run`, with full access. Hub starts none itself.
+
+```json
+{ "run": "<a UUID of the run>", "projectId": "…", "item": "<the item's ID>", "role": "worker", "service": "claude", "state": "running" }
+```
+
+`role` is `worker`, `reviewer` or `coordinator`, and `service` a short name in small letters. Report `running` at the start and again as a sign of life, then how it ended: `finished`, `stopped`, `silent`, `failed`, or `limited` with `until`, when a usage limit lifts. After 15 minutes without a report Hub shows a run as silent. A run that has ended stays ended. Only the name that reported a run first may report it again. It changes no project, needs no revision and is taken while agents are paused. The reply gives `paused`. Hub keeps the last 200 runs, each for seven days after it ended, in this computer's profile and not in the catalog.
+
+**When the owner limits returns (ADR 0065, B117).** The owner can say that work which agents have sent back a number of times comes to them. Moving work out of Review by hand counts as sending it back, unless you sent it there yourself. Its next review then goes to the owner, whoever it names, and a close by an agent is refused with the reason in `why`. If a check of it already waits for you, answer that with `approved`, which hands it to them.
+
 **Sessions hold their own claims (ADR 0043).** Several sessions can share one grant, such as one remembered app running a session per git worktree. Each session holds its own claims: another session on the same grant sees `mine: false` and gets `claimed` if it tries to renew, review, release, hand off or edit them. The client names the session itself, and nothing needs configuring:
 
 - Claude Code gives each session its own ID.
@@ -385,6 +420,16 @@ The Claude and Codex desktop apps start MCP servers from their own config and ca
 3. Quit and reopen the app, then check its MCP list for **project-hub**.
 
 The app then connects whenever Hub is open, also after Hub restarts, until you revoke it. Each app runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate remembered app for each. **Revoke** forgets the app and deletes its grant file. The Claude and Codex desktop apps have not yet been tested with this; the exact Claude setup was checked against the client on Linux.
+
+### A name for one folder or one run
+
+Every session of an app has the app's name, and nobody closes their own work. So when one app has several roles, such as a worker and a reviewer, each needs a name of its own (B119, ADR 0065). Remember one for each, open its **Set up**, and choose what it is for:
+
+- **This app.** As above: every session of the app has this name.
+- **One folder.** Only sessions in one folder have it. For Claude Code the copied command is run once in that folder, and Claude Code keeps it in its own settings for that folder. For Codex the text goes into `.codex/config.toml` in the folder, which has to be trusted in Codex. Keep that file out of Git, because its paths are this computer's.
+- **One run.** Arguments to put after `claude -p` or `codex exec`. Only that run has the name. The runner makes these itself. Hub doesn't offer this on Windows, where each shell takes quotes in its own way.
+
+The Claude desktop app's chats have no folder, so there is only **This app** for them. These forms follow the vendors' documentation. The desktop apps haven't been tried with a folder's setup yet.
 
 ## Installed client and issue standard
 

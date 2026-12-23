@@ -9,3 +9,12 @@ await build({
   entryNames: "[name]",
   outExtension: { ".js": ".cjs" },
 });
+// Programs the owner may run beside Hub (ADR 0065). Each is a main.ts, so they are named here.
+await build({
+  entryPoints: { turn: "apps/turn/main.ts", runner: "apps/runner/main.ts" },
+  bundle: true,
+  platform: "node",
+  target: "node24",
+  outdir: "dist",
+  outExtension: { ".js": ".cjs" },
+});

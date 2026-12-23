@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { discussionKinds, discussionWrites, madeId, watching } from "./discussionActions";
+import { groomFields } from "./groom";
 import {
   concernList,
   helperNamed,
@@ -11,6 +12,7 @@ import {
   visible,
 } from "./requests";
 import { requirementFor } from "./requirements";
+import { type Run, runReport, type WorkflowSettings, workflowChange } from "./runs";
 import { candidate, resources, triageOutcomes } from "./work";
 
 const id = z.uuid();
@@ -158,6 +160,30 @@ export const operations = {
   }),
   /** `note` is a checkpoint recorded with the release (B73). */
   release: z.strictObject({ ...write, note: note.optional() }),
+  /**
+   * Planned work in Now and Next, in the order of Up next, each with whether it can start and
+   * what is in the way (B114). One project, or every project the grant reads. Read-only.
+   */
+  next: z.strictObject({ offset: z.int().nonnegative().optional() }),
+  /**
+   * Groom the backlog, one small change at a time (B115): `place` moves an item in Up next, and
+   * `change` sets one field, given what the caller read. Full access only. `note` is why, and the
+   * owner reads it. Loose on purpose: core says what is wrong, instead of a bare `invalid`.
+   */
+  groom: z.strictObject({
+    ...write,
+    place: z
+      .union([z.literal("top"), z.strictObject({ before: ref }), z.strictObject({ after: ref })])
+      .optional(),
+    change: z
+      .strictObject({
+        field: z.enum(groomFields),
+        from: z.union([z.string(), ref.array().max(64), z.null()]),
+        to: z.union([z.string(), ref.array().max(64), z.null()]),
+      })
+      .optional(),
+    note,
+  }),
   /** Open items the owner dispatched to this agent, oldest first (ADR 0033). Read-only. */
   queue: z.strictObject({}),
   /**
@@ -297,6 +323,7 @@ export const reads = new Set<string>([
   "standard",
   "inspect",
   "queue",
+  "next",
   "requests",
   "feed",
   "closing",
@@ -343,6 +370,11 @@ export const tools = {
   projects: z.strictObject({ offset: z.int().nonnegative().optional() }),
   /** With `since`, history after that revision in brief, without the project (B51). */
   project: z.strictObject({ projectId, since: z.int().nonnegative().optional() }),
+  /**
+   * Report an agent run to the owner: that it started, still runs, or how it ended (B116). It
+   * changes no project, so it is taken while agents are paused, too. Full access only.
+   */
+  run: runReport,
   schema: z.strictObject({ method }),
   desktop: z.strictObject({
     method,
@@ -363,7 +395,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 20;
+export const toolsLevel = 22;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
@@ -385,12 +417,16 @@ export const access = z.discriminatedUnion("type", [
     type: z.literal("setup"),
     id,
     host: z.enum(["claude", "codex", "claude-code"]),
+    /** Where the setup counts: the whole app, one folder or one run (B119). */
+    reach: z.enum(["app", "folder", "run"]).optional(),
   }),
   z.strictObject({ type: z.literal("grant"), name, projectId, write: z.boolean() }),
   z.strictObject({ type: z.literal("revoke"), id: id.optional() }),
   z.strictObject({ type: z.literal("status") }),
   /** Pause or resume every agent's writes and held requests (ADR 0033). */
   z.strictObject({ type: z.literal("pause"), paused: z.boolean() }),
+  /** What the owner switches on for working with agents on this computer (B117, B118). */
+  z.strictObject({ type: z.literal("workflow"), change: workflowChange }),
 ]);
 export type Access = z.infer<typeof access>;
 export type Permission = { projectId: string; write: boolean; expires: number };
@@ -435,4 +471,8 @@ export type AccessState = {
   runtime?: string;
   /** Agents may read but not write until the owner resumes. */
   paused?: boolean;
+  /** Agent runs, the newest first, as whatever started them reported them (B116). */
+  runs?: Run[];
+  /** What the owner switched on for working with agents (B117, B118). */
+  workflow?: WorkflowSettings;
 };

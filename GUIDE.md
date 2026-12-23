@@ -417,6 +417,20 @@ If setup stalls, check for a hidden confirmation window, then cancel setup. Let 
 
 Start with [vision](VISION.md), [requirements](REQUIREMENTS.md), [roadmap](ROADMAP.md), [backlog](BACKLOG.md) and [contributor guidance](AGENTS.md). See [architecture](ARCHITECTURE.md), [data model](DATA_MODEL.md), [local API](API_SPEC.md), [UX](UX_SPEC.md), [security](SECURITY.md), [tools](TOOL_SPEC.md), [pipelines](PIPELINE_SPEC.md) and [decision records](docs/adr).
 
+## Running work with agents
+
+You can let agents work through your list one item after another, with one checking what another did. It's optional, and Hub works the same without it. **More → Running work with agents** says how, step by step, with texts and commands to copy. It shows beside each step what Hub can see, such as whether a coordinator is connected. Hub never starts an agent itself.
+
+- **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move items in Up next, and set a lane, a priority, a due date, what an item belongs to and what it waits for. Each change has a reason. One line under **Up next** on the project's page, such as **Coordinator changed 4 items today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
+- **Names.** Give a worker, a reviewer and a coordinator a name each under **Agents → Access**. Under **Set up**, choose whether the name is for the whole app, one folder or one run.
+- **Runs.** When a program that starts agents reports to Hub, the control room shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **No sign of life**.
+- **A limit on returns.** Agents can send the same work back and forth for a long time. On that page you can choose, for a project, that it comes to you after a number of returns. The check then says how often it was sent back, and why. It's off until you choose it.
+- **Keep Hub open when I close its window.** Agents lose their connection when Hub closes. With this on, Hub stays in the menu bar, or in the notification area on Windows. Choose **Open** there to get the window back, and **Quit** to end Hub. It's off until you choose it.
+- **The runner** is a program that comes with Hub. You start it in a terminal, and it starts one fresh session of Claude Code or Codex for each item. See [the runner](docs/runner.md).
+- **Heavy jobs,** such as full test runs, can [take turns](docs/turns.md), so that two never run at once.
+
+The two settings and the list of runs belong to this computer. They aren't in backups.
+
 ## Working with a harness
 
 Use **Agent issue standard** and **CLI and MCP access** in a project. See [client setup and issue rules](CLIENTS.md).

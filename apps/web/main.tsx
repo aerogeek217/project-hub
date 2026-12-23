@@ -484,7 +484,13 @@ function App() {
   const more: MoreItem[] = [
     { label: "Portfolio", run: () => nav.go({ kind: "portfolio" }) },
     ...(bridge
-      ? [{ label: "Control room", run: () => nav.go({ kind: "agents", view: "control" }) }]
+      ? [
+          { label: "Control room", run: () => nav.go({ kind: "agents", view: "control" }) },
+          {
+            label: "Running work with agents",
+            run: () => nav.go({ kind: "agents", view: "running" }),
+          },
+        ]
       : []),
     ...(entries
       ? [
@@ -537,6 +543,15 @@ function App() {
           : []),
         ...(projects.length ? [{ label: "Revisit queue", run: () => showQueue(true) }] : []),
         { label: "Settings", run: () => showSettings(true) },
+        // Near the end, so that what people already type still finds the same command first.
+        ...(bridge
+          ? [
+              {
+                label: "Running work with agents",
+                run: () => nav.go({ kind: "agents" as const, view: "running" as const }),
+              },
+            ]
+          : []),
         ...(nav.canGoBack ? [{ label: "Go back", run: nav.back }] : []),
       ]
     : [];

@@ -2,6 +2,8 @@ import type { Project } from "../contracts";
 import { envelope, type Grant, noticeName, operations, release } from "../contracts/clients";
 import type { DiscussionCommand, DiscussionEntry, Voice } from "../contracts/discussions";
 import { evaluationLimits, imageType } from "../contracts/evaluation";
+import { groomAction } from "../contracts/groom";
+import { defaults } from "../contracts/preferences";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
 import type { DocumentEntry, Item, ReviewSetting, WorkInput } from "../contracts/work";
 import { type Alert, alertsOf } from "./alerts";
@@ -29,11 +31,13 @@ import {
   wholeDiscussion,
 } from "./discussionTools";
 import { cursorAt, type FeedEvent, feedEvents, feedNow, type ItemEvent, placeOf } from "./feed";
+import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { claimWaits, levelFor, planOn, planWaits } from "./levels";
+import { inactiveStatuses, nextPage, nextRows, rankBy } from "./next";
 import { isPlan, planAsk, planWords } from "./plans";
 import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
 import { requirementKey, requirements } from "./requirements";
@@ -107,7 +111,12 @@ export interface Owner extends DiscussionShelf {
    * The owner's definitions, for how much they check in a project without a level of its
    * own (B63). Not optional: without it agents would be told less than Hub refuses.
    */
-  preferences(): { review?: ReviewSetting };
+  /** `priorities` is their order, highest first, which Up next goes by (B114). */
+  preferences(): {
+    review?: ReviewSetting;
+    priorities?: readonly { id: string }[];
+    statuses?: readonly { id: string; completed?: boolean }[];
+  };
   /**
    * Whether an agent with full access is connected, so that something in triage can wait for
    * one (B64). Left out it is no, and it waits for the owner.
@@ -258,6 +267,7 @@ function shapeWords(
   if (field("images")) return refusalWords.imageList;
   if (field("requirements")) return refusalWords.requirementList;
   if (field("criteria")) return refusalWords.criteria;
+  if (operation === "groom") return hiddenIn(error) ?? groomWords.shape;
   return hiddenIn(error) ?? (operation === "triage" ? refusalWords.triage : undefined);
 }
 /** Whether an agent's input names an image anywhere in it (B61). */
@@ -1103,6 +1113,29 @@ export function dispatch(
         reports: write ? reportsOf(projects, creator.name, now) : [],
       };
     }
+    if (operation === "next") {
+      const { offset = 0 } = operations.next.parse(payload);
+      const projects = projectId
+        ? [db.get(projectId)].filter((p) => p !== undefined)
+        : db.all
+          ? list({ all: () => db.all?.() ?? [] }).projects
+          : [];
+      if (projectId && !projects.length) return fail("unavailable");
+      const kept = db.preferences();
+      const { priorities, statuses } = { ...defaults(), ...kept };
+      const rows = nextRows(projects, rankBy(priorities), {
+        agent: creator.name,
+        standard: kept.review,
+        inactive: inactiveStatuses(statuses),
+      });
+      const shown = rows.slice(offset, offset + nextPage);
+      return {
+        ok: true,
+        requestId,
+        items: shown,
+        next: offset + shown.length < rows.length ? offset + shown.length : null,
+      };
+    }
     if (operation === "issue") {
       if (!grant.write) return readOnly();
       const {
@@ -1862,6 +1895,61 @@ export function dispatch(
         requestId,
         ...written(updated, id),
         ...triageReply(updated, asker, db.preferences().review),
+      };
+    }
+    if (operation === "groom") {
+      if (!grant.full) return fail("forbidden", refusalWords.fullAccess);
+      const { place, change, note } = operations.groom.parse(payload);
+      const work = (ref: string) => {
+        const found = itemIn(db, projectId, ref);
+        if (!found) throw refused("invalid", groomWords.elsewhere);
+        return found;
+      };
+      // A parent and prerequisites may be named by key, like any other item here.
+      const named = change?.field === "parent" || change?.field === "dependencies";
+      const value = (v: string | string[] | null) =>
+        v === null || !named ? v : Array.isArray(v) ? v.map(work) : work(v);
+      const { data: action } = groomAction.safeParse({
+        type: "groom",
+        id,
+        ...(place === undefined
+          ? {}
+          : {
+              place:
+                place === "top"
+                  ? place
+                  : "before" in place
+                    ? { before: work(place.before) }
+                    : { after: work(place.after) },
+            }),
+        ...(change
+          ? { change: { ...change, from: value(change.from), to: value(change.to) } }
+          : {}),
+        note,
+      });
+      if (!action) return fail("invalid", groomWords.shape);
+      const updated = db.work(
+        { projectId, requestId, expectedRevision, action },
+        client,
+        creator.name,
+        undefined,
+        undefined,
+        true,
+      );
+      const item = workspace(updated).items.get(id);
+      return {
+        ok: true,
+        requestId,
+        ...written(updated, id),
+        ...(item
+          ? {
+              lane: item.lane,
+              priority: item.priority ?? null,
+              due: item.due ?? null,
+              ...(item.parent ? { parent: keyOf(updated, item.parent) } : { parent: null }),
+              dependencies: item.dependencies.map((one) => keyOf(updated, one)),
+            }
+          : {}),
       };
     }
     let action: WorkInput;
