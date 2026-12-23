@@ -891,7 +891,7 @@ test("control room labels stay whole at 360 pixels (B60)", async ({ page }) => {
   const room = page.getByRole("region", { name: "Control room" });
   await expect(room).toBeVisible();
   const views = page.getByRole("navigation", { name: "Agent views" });
-  await expect(views.getByRole("button")).toHaveCount(4);
+  await expect(views.getByRole("button")).toHaveCount(5);
   for (const labels of [views.getByRole("button"), room.locator(".control-counts dt")]) {
     // One line each, and none of it past the edge.
     const lines = await labels.evaluateAll((all) =>

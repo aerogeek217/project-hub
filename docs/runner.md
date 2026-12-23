@@ -1,0 +1,176 @@
+# The runner
+
+The runner works through your list for you. It asks Hub what is next, starts a fresh session of Claude Code or Codex for each item, and goes on with the next when that one ends. Each session works in a folder and on a branch of its own.
+
+It is optional. Hub works the same without it, and you can go on by hand or in chats beside it. Hub never starts it: you do, in a terminal, and you stop it with Ctrl-C (B122, B123, [ADR 0065](adr/0065-optional-runner.md)).
+
+## What you need
+
+- Hub, open. When you close it, nothing new starts. See **Keep Hub open when I close its window** in [the guide](../GUIDE.md#running-work-with-agents).
+- Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
+- Git, and each project in a Git repository on this computer.
+- A remembered name with full access for the worker, under **Agents → Access**. Give a reviewer a name of its own, because nobody closes their own work.
+
+## Set it up
+
+**More → Running work with agents → Set up the runner** fills in the settings file and has each command to copy. In a checkout, after `pnpm build`, the runner is `node` (version 24) and the full path to `dist/runner.cjs`. Below, `hub-runner` stands for that command.
+
+A full example, with a worker in Claude Code and a reviewer in Codex:
+
+```json
+{
+  "hub": {
+    "runtime": "/Applications/Project Hub.app/Contents/MacOS/Project Hub",
+    "script": "/Applications/Project Hub.app/Contents/Resources/client.cjs"
+  },
+  "projects": [
+    { "id": "11111111-2222-4333-8444-555555555555", "folder": "/Users/me/code/synth", "base": "main" }
+  ],
+  "services": {
+    "claude": {
+      "command": ["claude"],
+      "args": ["--permission-mode", "acceptEdits", "--allowedTools", "mcp__project-hub", "Bash(git add *)", "Bash(git commit *)", "Bash(pnpm test *)"],
+      "grantFile": "/full/path/to/the/worker.grant",
+      "atOnce": 1
+    },
+    "codex": {
+      "args": ["--sandbox", "workspace-write", "-c", "sandbox_workspace_write.writable_roots=[\"/Users/me/.project-hub\"]"],
+      "grantFile": "/full/path/to/the/reviewer.grant"
+    }
+  },
+  "roles": {
+    "worker": "claude",
+    "reviewer": { "service": "codex" },
+    "coordinator": { "service": "claude", "grantFile": "/full/path/to/the/coordinator.grant", "below": 3, "everyMinutes": 30 }
+  },
+  "atOnce": 2,
+  "state": "/Users/me/hub-runner",
+  "turn": "/Applications/Project Hub.app/Contents/Resources/turn.cjs"
+}
+```
+
+The setup of a remembered name shows where its grant file is. The settings hold only its path. Never copy what is in it.
+
+| Setting | What it does |
+|---|---|
+| `projects` | The only projects it takes work from. `base` is the main branch, `main` if you leave it out |
+| `services` | The programs it may start. `command`, `args` and `model` are optional. `atOnce` is how many of that service may run together, 1 if you leave it out. Codex can't have more |
+| `roles` | Which service does what. `reviewer` and `coordinator` are optional. Each can have its own `grantFile` |
+| `atOnce` | How many run together in all: 2 if you leave it out, and at most 8 |
+| `silentMinutes` | Stop a run that has printed nothing for this long: 15 |
+| `tries` | How often it tries one item: 3 |
+| `pollSeconds` | How often it looks: 30 |
+| `state` | A folder for its notes, logs and worktrees. It can't be inside a project |
+| `turn` | Optional. Tells agents to let heavy jobs [take turns](turns.md) |
+| `allowKeys` | `true` lets runs use API keys from your environment. **They are then billed by use** |
+
+### Choose permissions with care
+
+A session runs without you, so nobody answers a permission question. What isn't allowed is refused, and the item comes back undone. Allow what the work needs and no more: Hub's tools, commits, and the commands that build and test the project. The page fills in the first two for Claude Code. The last you add yourself. You can do that in `args`, as above, or in the settings of Claude Code or Codex. With `turn`, the command starts with Hub's runtime or `node`, so allow that too.
+
+The runner refuses to start with a setting that switches permissions off, such as `--dangerously-skip-permissions`, `--yolo` or `danger-full-access`, and with a shell as the command. It can't see what you have set in Claude Code's or Codex's own settings.
+
+Text in Hub can mislead an agent that reads it. The permissions you choose are what limits the damage.
+
+### Agents in a sandbox
+
+A sandbox limits where an agent's commands can write. Codex uses one. In Claude Code it is off until you turn it on. Two things need more than the agent's own folder:
+
+- **Heavy jobs.** `hub-turn` writes in `.project-hub` in your home folder. An agent that may not write there gets exit code 74, and its job doesn't start. For Codex, add the folder's full path to `writable_roots`, as in the example. For Claude Code, add `~/.project-hub` to `sandbox.filesystem.allowWrite` in its settings. Use `hub-turn` once yourself first, so that the folder is there.
+- **Commits.** The folder of a run is a Git worktree. Its Git data isn't in that folder but in the `.git` of the project's own folder.
+  - **Codex can't be expected to commit there.** [Its documents](https://learn.chatgpt.com/docs/agent-approvals-security) say that `workspace-write` keeps `.git` read-only, and also the Git folder that a worktree points to. We found no setting there that lifts this. So use Codex as the reviewer, which commits nothing, and Claude Code as the worker.
+  - **Claude Code should be able to.** [Its documents](https://code.claude.com/docs/en/sandbox-reference#git-data-written-inside-the-sandbox) say that a sandboxed command can write there, unless you block it.
+
+None of this has been tried with a real agent yet.
+
+## Start with a dry run
+
+```sh
+hub-runner --settings /Users/me/hub-runner/settings.json --dry-run
+```
+
+It says what would start now, and for each other item why it wouldn't. It changes nothing and starts nothing.
+
+## Start and stop
+
+```sh
+hub-runner --settings /Users/me/hub-runner/settings.json
+```
+
+| Option | What it does |
+|---|---|
+| `--once` | Look once, wait for the runs that started, and stop. Good for a first try |
+| `--forget` | Try again what it left alone after too many tries |
+
+**Ctrl-C** stops it. It ends the runs, which can take 20 seconds, and releases their claims with a note. What they did stays in the worktree and on the branch, and the next start goes on from there. A second Ctrl-C ends everything at once.
+
+**Pause all agents** in Hub keeps new runs from starting. Those that run go on, but can't change anything in Hub.
+
+The control room in Hub shows each run and how it ended.
+
+## What it does with an item
+
+1. It takes work in this order: sent back or unfinished, then checks, then what is assigned to the worker's name, then the first ready item in **Up next**. The order is yours. The runner ranks nothing.
+2. The worker claims the item, works in its folder, commits on the branch `hub/<key>`, and sends the work to review. It is told not to merge or push.
+3. The reviewer, if you have one, looks at it in a new session and a folder of its own.
+4. If a session needs a choice from you, it asks and ends. The item goes on after your answer.
+
+**When a run fails,** by ending without a review, crashing or going silent, the runner tries again after 10 seconds, then waits longer each time. After the last try it leaves a note on the item and leaves it alone. Any change to the item, such as a note from you, lets it try again.
+
+**It stops a run** when someone else takes the item, or when you put it on hold or close it.
+
+**It doesn't start** what is on hold, blocked, claimed, assigned to a person or another agent, or waiting for a plan that you haven't approved.
+
+**A coordinator,** if you have one, starts when fewer than `below` items are ready or something waits for it. That is at most every `everyMinutes`, and only if something has changed.
+
+## At a usage limit
+
+The runner releases the item, says until when the service rests, and starts nothing with it before then. If no time is given it tries again after an hour. It isn't counted as a failed try. The other service goes on.
+
+It stops a run that has met the limit, so that it doesn't go on with usage that costs extra. It never buys usage. It also takes API keys and paid cloud providers out of the environment of what it starts, and says at the start which ones, by name. **If you have allowed extra usage in your account, turn that off there if you don't want it.** The runner can't see it.
+
+## After a crash
+
+Start it again. If a session of the last runner still runs, the runner ends it and starts the same run again, with the claim it had. It stops only a process it can identify as its own.
+
+On Windows a session ends together with the runner, so usually none is left. A command that the session had started may go on, such as a long test run. The runner doesn't look for those, so end them yourself.
+
+Only one runner can use a `state` folder. A second one says so and ends.
+
+## Logs, worktrees and cleaning up
+
+Everything is in the `state` folder:
+
+| Where | What |
+|---|---|
+| `logs/` | What each session printed, the last 50. **Keep these private.** They hold what the agent read and wrote, and your code |
+| `worktrees/` | A folder for each item in work, named by its key |
+| `runner.json` | What runs, what is tried again and when |
+
+The runner removes a worktree when it made it, nothing in it is uncommitted, and its commits are in your main branch. Files that Git ignores, such as build output or a local `.env`, go with it. It keeps the branch.
+
+A worktree stays if you merged with a squash, because its commits aren't in the main branch then. To remove one yourself, run this in the project's folder:
+
+```sh
+git worktree remove /Users/me/hub-runner/worktrees/PS-12
+```
+
+To remove everything, stop the runner, remove the worktrees like that, and delete the `state` folder. The branches stay until you delete them.
+
+## What it never does
+
+- Start by itself, or take work from a project you haven't named.
+- Take what a person or another agent has.
+- Merge, push, or delete a branch.
+- Close or accept work. Only a reviewer session does that, and only where the project's review level lets it.
+- Switch off permissions, read a sign-in, or buy usage.
+- Put a title or a description from Hub into a command, a file name, a report or its own messages.
+
+## Not confirmed yet
+
+The runner has been tested with made-up agents only. These wait for the trial with real ones (B124):
+
+- **Sandboxes,** as above. It also isn't documented how Codex handles approvals for Hub's tools in a run like this.
+- **The end of a run at a limit.** Claude Code's documents describe [the event](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent) that says a limit was met, but not what the program does next. [Codex's](https://learn.chatgpt.com/docs/non-interactive-mode) name no event for it, so the runner goes by the words of the error. A new wording would count as a failed try.
+- **Long quiet commands.** A test run of more than 15 minutes that prints nothing, or a long wait for a turn, may look like silence. Raise `silentMinutes` if that happens.
+- **Windows.** Name an `.exe`, or `node` and the program's script, since a `.cmd` file needs a shell. A session is ended there without time to finish. Agents are told to take turns only if you start the runner with Node 24 instead of Hub's own program.

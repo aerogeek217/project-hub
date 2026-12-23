@@ -28,7 +28,9 @@ test("macOS images are ad hoc signed dmg and zip builds for both architectures (
   expect(extraResources.map((r: { to: string }) => r.to).sort()).toEqual([
     "client.cjs",
     "hook.cjs",
+    "runner.cjs",
     "skills/project-hub/SKILL.md",
+    "turn.cjs",
   ]);
   expect(manifest.scripts["package:mac"]).toMatch(/electron-builder --mac --publish never$/);
 });

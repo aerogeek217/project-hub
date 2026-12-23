@@ -57,6 +57,7 @@ import {
   useAct,
   useFocus,
 } from "./Focus";
+import { Groomed } from "./Groomed";
 import { SessionsPanel } from "./Harness";
 import { entryLine } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -500,7 +501,9 @@ function Overview({
       keys={keys}
       work={work}
       openLater={() => nav.go({ kind: "project", id: project.id, view: "work", lanes: true })}
-    />
+    >
+      <Groomed project={project} work={work} />
+    </NextUp>
   );
   return (
     <div className="project-overview">

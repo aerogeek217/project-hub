@@ -55,7 +55,11 @@ export type Page =
       github?: "open" | "key";
     }
   | { kind: "issues" }
-  | { kind: "agents"; projectId?: string; view?: "control" | "access" | "sessions" | "sources" }
+  | {
+      kind: "agents";
+      projectId?: string;
+      view?: "control" | "access" | "sessions" | "sources" | "running";
+    }
   | {
       kind: "inbox";
       tab?:

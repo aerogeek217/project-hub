@@ -17,34 +17,101 @@ export const connectHosts: { id: ConnectHost; label: string; where: string }[] =
 ];
 export const serverName = "project-hub";
 
-export function connectSetup(
-  host: ConnectHost,
-  o: { runtime: string; script: string; grantFile: string },
-) {
-  const args = [o.script, "mcp", "--grant-file", o.grantFile];
-  if (host === "claude")
-    return JSON.stringify(
-      {
-        mcpServers: {
-          [serverName]: { command: o.runtime, args, env: { ELECTRON_RUN_AS_NODE: "1" } },
-        },
-      },
-      null,
-      2,
-    );
+/** Where a setup counts: the whole app, one folder, or one run of the program (B119). */
+export type ConnectReach = "app" | "folder" | "run";
+export const connectReaches: { id: ConnectReach; label: string; what: string }[] = [
+  { id: "app", label: "This app", what: "Every session of this app has this name." },
+  {
+    id: "folder",
+    label: "One folder",
+    what: "Only sessions in one folder have this name. Others keep theirs.",
+  },
+  {
+    id: "run",
+    label: "One run",
+    what: "Only one run of the program has this name, for a script or the runner.",
+  },
+];
+/** A path as Windows writes it. */
+export const isWindows = (path: string) => /^[A-Za-z]:[\\/]|^\\\\/.test(path);
+/**
+ * What a name can be for on this computer. One run is left out on Windows: its shells each take
+ * quotes in a different way, so no text to copy works in all of them. The runner needs none.
+ */
+export const reachesOn = (runtime: string) =>
+  connectReaches.filter((r) => r.id !== "run" || !isWindows(runtime));
+/** The apps a setup of that reach can be made for. The Claude desktop app's chats have no folder. */
+export const hostsFor = (reach: ConnectReach) =>
+  reach === "app" ? connectHosts : connectHosts.filter((h) => h.id !== "claude");
+/** Where the setup goes, in the words that follow "Add this to" or stand alone. */
+export function connectWhere(host: ConnectHost, reach: ConnectReach) {
+  if (reach === "app") {
+    const { where } = connectHosts.find((h) => h.id === host) ?? { where: "" };
+    return `Add this to ${where}, then restart the app.`;
+  }
+  if (reach === "folder")
+    return host === "codex"
+      ? "Add this to .codex/config.toml in the folder, and trust the folder in Codex. Keep that file out of Git, because its paths are this computer's."
+      : "Run this once in a terminal, in the folder. Claude Code keeps it for that folder and writes nothing in it.";
+  return host === "codex"
+    ? "Put these after codex exec."
+    : "Put these after claude -p. Only this connection to Hub is used, and no other server is started.";
+}
+
+type Paths = { runtime: string; script: string; grantFile: string };
+type Entry = Paths & {
+  /** The session the run speaks for, so that a run started again keeps its claims (ADR 0043). */
+  session?: string;
+};
+const argsOf = (o: Paths) => [o.script, "mcp", "--grant-file", o.grantFile];
+const envOf = (o: Entry): Record<string, string> => ({
+  ELECTRON_RUN_AS_NODE: "1",
+  ...(o.session ? { PROJECT_HUB_SESSION: o.session } : {}),
+});
+const mcpServers = (o: Entry) => ({
+  mcpServers: { [serverName]: { command: o.runtime, args: argsOf(o), env: envOf(o) } },
+});
+// TOML basic strings take the same escapes JSON writes for paths.
+const tomlArgs = (o: Paths) =>
+  `[${argsOf(o)
+    .map((a) => JSON.stringify(a))
+    .join(", ")}]`;
+const tomlEnv = (o: Entry) =>
+  `{ ${Object.entries(envOf(o))
+    .map(([key, value]) => `${key} = ${JSON.stringify(value)}`)
+    .join(", ")} }`;
+
+/**
+ * The arguments that connect one run of a program to Hub under a name of its own (B119), each
+ * as one word, for a program that starts others without a shell.
+ */
+export function runArguments(host: Exclude<ConnectHost, "claude">, o: Entry): string[] {
+  if (host === "claude-code")
+    // Last, because --mcp-config takes every word up to the next option, a prompt included.
+    return ["--mcp-config", JSON.stringify(mcpServers(o)), "--strict-mcp-config"];
+  const set = (key: string, value: string) => ["-c", `mcp_servers.${serverName}.${key}=${value}`];
+  return [
+    ...set("command", JSON.stringify(o.runtime)),
+    ...set("args", tomlArgs(o)),
+    ...set("env", tomlEnv(o)),
+  ];
+}
+
+export function connectSetup(host: ConnectHost, o: Paths, reach: ConnectReach = "app") {
+  if (reach === "run" && host !== "claude") return runArguments(host, o).map(shellWord).join(" ");
+  if (host === "claude") return JSON.stringify(mcpServers(o), null, 2);
   if (host === "codex")
-    // TOML basic strings take the same escapes JSON writes for paths.
     return [
       `[mcp_servers.${serverName}]`,
       `command = ${JSON.stringify(o.runtime)}`,
-      `args = [${args.map((a) => JSON.stringify(a)).join(", ")}]`,
-      `env = { ELECTRON_RUN_AS_NODE = "1" }`,
+      `args = ${tomlArgs(o)}`,
+      `env = ${tomlEnv(o)}`,
     ].join("\n");
   return [
-    "claude mcp add --transport stdio --scope user",
+    `claude mcp add --transport stdio --scope ${reach === "folder" ? "local" : "user"}`,
     serverName,
     "--env ELECTRON_RUN_AS_NODE=1 --",
-    ...[o.runtime, ...args].map(shellWord),
+    ...[o.runtime, ...argsOf(o)].map(shellWord),
   ].join(" ");
 }
 

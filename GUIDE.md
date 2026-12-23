@@ -14,6 +14,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Set time aside, or leave agents working for hours | [Work sessions](#work-sessions) |
 | Talk with agents, read or write notes | [Discussions](#discussions), [Docs and notes](#docs-and-notes) |
 | Connect an agent, or see what agents are doing | [Connecting an agent](#connecting-an-agent), [The control room](#the-control-room), [Working with a harness](#working-with-a-harness) |
+| Let agents take one item after another | [Running work with agents](#running-work-with-agents) |
 | See all projects, change covers, find paused ones | [All your projects](#all-your-projects) |
 | Link, move or discover folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Discover](#discover-projects), [GitHub](#git-and-github) |
 | Change statuses, priorities and stages | [Settings and All work](#settings-and-all-work) |
@@ -262,6 +263,20 @@ Choose **More → Control room** to give out work and see what each agent does.
 - **Each agent has a lane** with what it is working on, what waits, what waits for you, and what it did lately.
 - **Take over** claims an item for you once the agent's claim has ended, or one you sent back. If the item is on hold or another one holds its files, Hub names that.
 - **Pause all agents** stops every agent from changing anything until you choose **Resume agents** or close Hub. They can still read. It is also on Now and in the search.
+
+## Running work with agents
+
+You can let agents work through your list one item after another, with one checking what another did. It's optional, and Hub works the same without it. **More → Running work with agents** says how, step by step, with texts and commands to copy. It shows beside each step what Hub can see, such as whether a coordinator is connected. Hub never starts an agent itself.
+
+- **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move items in Up next, and set a lane, a priority, a due date, what an item belongs to and what it waits for. Each change has a reason. One line under **Up next** on the project's page, such as **Coordinator changed 4 items today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
+- **Names.** Give a worker, a reviewer and a coordinator a name each under **Agents → Access**. Under **Set up**, choose whether the name is for the whole app, one folder or one run.
+- **Runs.** When a program that starts agents reports to Hub, the control room shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **No sign of life**.
+- **A limit on returns.** Agents can send the same work back and forth for a long time. On that page you can choose, for a project, that it comes to you after a number of returns. The check then says how often it was sent back, and why. It's off until you choose it.
+- **Keep Hub open when I close its window.** Agents lose their connection when Hub closes. With this on, Hub stays in the menu bar, or in the notification area on Windows. Choose **Open** there to get the window back, and **Quit** to end Hub. It's off until you choose it.
+- **The runner** is a program that comes with Hub. You start it in a terminal, and it starts one fresh session of Claude Code or Codex for each item. See [the runner](docs/runner.md).
+- **Heavy jobs,** such as full test runs, can [take turns](docs/turns.md), so that two never run at once.
+
+The two settings and the list of runs belong to this computer. They aren't in backups.
 
 ## Working with a harness
 

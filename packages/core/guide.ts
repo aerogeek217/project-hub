@@ -1,3 +1,4 @@
+import { grooming, nextTools } from "./groomGuide";
 import { issueStandard } from "./standard";
 
 /**
@@ -109,6 +110,9 @@ ${organization}
 ## Tools
 
 ${tools}
+${nextTools}
+
+${grooming}
 
 ${rules}
 

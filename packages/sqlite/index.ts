@@ -408,6 +408,8 @@ export async function openCatalog(
   path: string,
   platform: string = process.platform,
   coordinator: () => boolean = () => false,
+  /** After how many returns by agents a project's work goes to the owner, if they said so (B117). */
+  returns: (projectId: string) => number | undefined = () => undefined,
 ) {
   const db = new DatabaseSync(path);
   try {
@@ -816,7 +818,13 @@ export async function openCatalog(
             pick: agent !== undefined && drawn(),
             coordinator: agent !== undefined && coordinator(),
             full,
+            priorities: prefs.priorities.map((r) => r.id),
+            returns: agent === undefined ? undefined : returns(current.id),
           });
+          // What a groomed field becomes meets the same definitions as an edit's (B115).
+          if (cmd.action.type === "groom" && cmd.action.change)
+            for (const { work } of next.history.slice(current.history.length))
+              if (work?.type === "edit") checkItem(prefs, work.item);
           // A composed write stores every entry, and the items it creates ahead
           // of its own, a Fail's bug or a Pass's follow-ups, meet the same
           // definitions as a create (B60).

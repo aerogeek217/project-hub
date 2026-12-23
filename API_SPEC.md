@@ -26,7 +26,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | `portfolio.launch(input)` | projectId, expectedRevision and `add` (`local` or `manifest`, locationId, source JSON), `remove` or `run`, by name. A run needs a new native approval. A result that wasn't recorded may still have run |
 | `portfolio.shortcut(input)` | On Windows and macOS: lists, adds with the native picker, removes or opens one by its stored ID. Takes no path and no arguments |
 | `portfolio.discover(command)`, `portfolio.operate(input)` | See Discovery and Operations |
-| `portfolio.access(input)` | A session or scoped grant, status, revoke (one or all) and pause. A native prompt copies the secret, and pausing needs none. Returns grants, events, a change counter, the client's path and whether agents are paused (ADR 0033) |
+| `portfolio.access(input)` | A session or scoped grant, status, revoke (one or all), pause, `setup` for the app, one folder or one run (`reach`), and `workflow`, the owner's own switches. A native prompt copies the secret, and pausing needs none. Returns grants, events, a change counter, the client's path, whether agents are paused (ADR 0033), and the runs and switches of ADR 0065 |
 | `portfolio.backup()` | Writes a snapshot at a fixed place. Returns whether it worked. Restoring is only in the recovery CLI (README) |
 
 **Only the window.** No agent can call these.
@@ -42,7 +42,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | … `report` | Saves the owner's bug with 1 to 4 pictures, PNG or JPEG of up to 4 MiB: a new UUID, which becomes its ID, projectId, title, description, and `first: true` to plan it on top of Up next. Problems save nothing: `not-image` or `too-large` with `image`, its place, `refused`, `inside-project` or `unwritable`, `taken` (use a new ID), `late`, `repeated` or `storage`. A bug without pictures goes through `work` (ADR 0063) |
 | `portfolio.pulls(input)` | `status` takes 1 to 50 item IDs and gives what was last read, sending nothing. `check` reads what is older than two minutes from GitHub, or all with `refresh`, if the owner allowed the project. `allow` and `link` ask in a native prompt, and `forget` ends the permission and deletes what was read. Replies have `access`, `repo`, the key's state, up to three rows, how many more, times, and the last problem: `offline`, `denied`, `limited`, `slow`, `unreadable`, `refused`, `blocked`, `reach`, `classic`, `locked` or `public`. No request has an address or a pull request, and only `link` has a repository (ADR 0044, B67) |
 | `portfolio.githubKeys(input)` | `list` gives the accounts with a key, its state and end, and whether this computer can seal one. `save` asks, then takes a fine-grained key from the clipboard and clears that. `remove` asks, and ends the permissions that used it. `stopped` says why nothing was done: `cancelled`, `nokey`, `older`, `unsealed` or `unsaved`. No request or reply has a key |
-| `portfolio.holding(on)` | Whether an answer waits to be saved. Then the app holds the window when it is closed and fires `portfolio:closing`, so that the page saves it first |
+| `portfolio.holding(on, close?)` | Whether an answer waits to be saved. Then the app holds the window when it is closed and fires `portfolio:closing`, so that the page saves it first. With `close` it has, and the app closes the window |
 
 **A save** replaces all fields. To edit, give the id, the current expectedRevision and a new requestId.
 
@@ -73,6 +73,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `retest`, `writes`, `hold`, `unhold`, `unreserve`, `comment`, `attach`, `document` | One item, or a document of the project |
 | `assign` | `to`, `was`, `terms` and `note` (see CLIENTS, Work sessions and time) |
 | `order`, `snooze`, `scope` | The order of Up next, a revisit date, and whether work has to say what it writes |
+| `groom` | A `note` and either `place` (`top`, before or after) or `change` (field, from, to). Stored as `order` with a comment, or as `edit`. The owner sends it to put a change back (B115) |
 | `cite` | `add` and `remove` links to requirements. An agent can only add |
 | `propose` | An agent's: `fields`, `why` and `of` |
 | `session` | Owner: `start` (`objectives`, `coordinator` or null, `timeZone`, and `length` as `minutes` or `until`), `pause`, `resume`, `extend` (`was` and the new `end`) or `finish`. The requestId becomes the session's ID (ADR 0051) |

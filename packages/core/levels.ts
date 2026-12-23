@@ -81,6 +81,10 @@ export type Judged = {
    * Left out it is no, and what it would do is kept as advice (B64).
    */
   full?: boolean;
+  /** The IDs of the priorities, highest first, which Up next goes by (B115). */
+  priorities?: readonly string[];
+  /** After how many returns by agents the owner looks at work themselves, if they said so (B117). */
+  returns?: number;
 };
 /** One close in this many is picked, by a draw nobody can foresee. */
 export const spotEvery = 5;

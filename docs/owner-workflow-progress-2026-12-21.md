@@ -4,11 +4,12 @@ As of 23 December 2026, for whoever takes over the work of [ADR 0044](adr/0044-o
 
 ## What is left
 
-- **Built:** everything up to B65, one kind of idea ([ADR 0064](adr/0064-one-kind-of-idea.md)). That is schema 36 and tools level 21. B65 sorts what is in Later in the owner's catalog, once.
+- **Built:** everything up to B65, one kind of idea ([ADR 0064](adr/0064-one-kind-of-idea.md)). That is schema 36 and tools level 23. B65 sorts what is in Later in the owner's catalog, once.
 - **macOS:** GitHub had no machine free for B64 (PR #49), three times in a row. One run at the end covers B64 and B65.
 - **B69** is what is left, and needs the owner: this repository's own requirements, backlog and ADRs in Hub.
 - **B89 to B92 and B100 to B112** (the hosted Hub, [plan](b100-plan-2026-12-22.md)) are proposed. See BACKLOG.
-- **Next free numbers:** ADR 0065, backlog row B93, requirement W17.
+- **B113 to B124,** the optional runner ([ADR 0065](adr/0065-optional-runner.md)), were built in another session and merged in PR #50. The trial, B124, is left.
+- **Next free numbers:** ADR 0066, backlog row B125, requirement W21.
 
 Build one row at a time. Most of them change the same rules for writing and the same check pane. Planning is read-only and can go on beside it.
 

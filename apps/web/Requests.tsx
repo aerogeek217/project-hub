@@ -81,6 +81,7 @@ import { copyText } from "./copy";
 import { BugPictures, FoldedPictures, Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
 import { Named, Parts, Said } from "./Said";
+import { SentBack } from "./SentBack";
 import { Config } from "./Settings";
 import { age, ago } from "./time";
 
@@ -793,6 +794,7 @@ export function VerifyPane({ project, request: r, item, when, now, open }: PaneP
         </p>
       )}
       <Handed project={project} request={r} />
+      <SentBack project={project} item={item} />
       {text.closed?.note && (
         <Section title={`${text.closed.by}'s note`}>
           <PlainText text={text.closed.note} />

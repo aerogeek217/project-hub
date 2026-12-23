@@ -32,6 +32,16 @@ import type { After } from "./Triage";
 /** How long a saved line stays, unless the owner is on it. */
 const savedMs = 8000;
 
+/**
+ * Closes the window once nothing in it waits. On the desktop main does that, because a page that
+ * closes itself takes the window with it, also when the owner wants Hub to stay open (B118).
+ */
+function closeWindow() {
+  const desktop = window.portfolio;
+  if (desktop?.holding) void desktop.holding(false, true);
+  else window.close();
+}
+
 /** What the app does for the answers: its catalog, its pages and starting afresh. */
 export type AnswersApp = {
   project: (id: string) => Project | undefined;
@@ -145,7 +155,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
           for (const tell of listeners.current) tell();
           hold(outbox.busy);
         },
-        leave: (how) => (how === "close" ? window.close() : latest.current.restart()),
+        leave: (how) => (how === "close" ? closeWindow() : latest.current.restart()),
       }),
   );
   // Said before anything else can happen, so main knows by the time the owner closes the window.
@@ -167,7 +177,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
     // Closing the desktop window: main holds it while something is being saved, and asks here.
     function close() {
       if (outbox.busy) outbox.leaving("close");
-      else window.close();
+      else closeWindow();
     }
     // So the page unloading while that goes on is a reload, on the desktop.
     function before(e: BeforeUnloadEvent) {

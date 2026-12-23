@@ -1,0 +1,195 @@
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { branchOf } from "./programs";
+import type { ProjectSettings } from "./settings";
+
+/**
+ * A folder for each run (B122). Git is started without a shell and with the repository's hooks
+ * off, and it never fetches, pushes, merges or deletes a branch.
+ */
+/** A worktree the runner made. Only one that is written down like this is ever removed (rule 10). */
+export type Made = {
+  path: string;
+  /** The project's folder and main branch. */
+  folder: string;
+  base: string;
+  key: string;
+  /** The item's ID, to know whether a run still needs it. */
+  id: string;
+  kind: "work" | "check";
+  /** Where a check began. Something committed on top of it is kept. */
+  at?: string;
+};
+/** Git said no, or a folder is not what it should be. Its message is for the owner. */
+export class WorktreeError extends Error {}
+
+type Git = (folder: string, args: string[]) => Promise<{ ok: boolean; out: string }>;
+/** Git for one state folder. `noHooks` is a folder that never exists, so no hook is found there. */
+const gitWithout =
+  (noHooks: string): Git =>
+  (folder, args) => {
+    const env: NodeJS.ProcessEnv = {};
+    // What points Git at another repository would send this to the wrong place.
+    for (const [name, value] of Object.entries(process.env))
+      if (!/^GIT_/i.test(name)) env[name] = value;
+    return new Promise<{ ok: boolean; out: string }>((done) => {
+      execFile(
+        "git",
+        ["-C", folder, "-c", `core.hooksPath=${noHooks}`, "-c", "core.fsmonitor=false", ...args],
+        {
+          env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
+          maxBuffer: 32 * 1024 * 1024,
+          // A first checkout of a large repository takes a while.
+          timeout: 600_000,
+          windowsHide: true,
+        },
+        (error, out) => done({ ok: !error, out }),
+      );
+    });
+  };
+const real = (path: string) => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+};
+const same = (a: string, b: string) =>
+  process.platform === "win32"
+    ? real(a).toLowerCase() === real(b).toLowerCase()
+    : real(a) === real(b);
+
+type Listed = { path: string; branch?: string };
+async function listed(git: Git, folder: string): Promise<Listed[]> {
+  const { ok, out } = await git(folder, ["worktree", "list", "--porcelain", "-z"]);
+  if (!ok) throw new WorktreeError("Git can't list the worktrees of the project's folder.");
+  const all: Listed[] = [];
+  for (const line of out.split("\0")) {
+    if (line.startsWith("worktree ")) all.push({ path: line.slice("worktree ".length) });
+    const last = all.at(-1);
+    if (last && line.startsWith("branch ")) last.branch = line.slice("branch ".length);
+  }
+  return all;
+}
+const commitIn = async (git: Git, folder: string, ref: string) => {
+  const { ok, out } = await git(folder, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return ok ? out.trim() : undefined;
+};
+const head = (branch: string) => `refs/heads/${branch}`;
+/** Whether nothing in a worktree is uncommitted. When Git can't say, it isn't clean. */
+async function clean(git: Git, path: string) {
+  const { ok, out } = await git(path, ["status", "--porcelain", "--untracked-files=all"]);
+  return ok && !out.trim();
+}
+
+export function worktrees(state: string, make = true) {
+  const root = join(state, "worktrees");
+  if (make) mkdirSync(root, { recursive: true, mode: 0o700 });
+  const git = gitWithout(join(root, "no-hooks"));
+  const commitOf = (folder: string, ref: string) => commitIn(git, folder, ref);
+  return {
+    /** Where an item's work is done. */
+    workPath: (key: string) => join(root, key),
+    checkPath: (key: string, run: string) => join(root, `${key}-check-${run.slice(0, 8)}`),
+    /** The worktree of an item's work, made when it is missing and used again when it is there. */
+    async work({ folder, base }: ProjectSettings, key: string) {
+      const path = join(root, key);
+      const branch = head(branchOf(key));
+      const all = await listed(git, folder);
+      const here = all.find((w) => same(w.path, path));
+      if (existsSync(path)) {
+        if (here?.branch === branch) return path;
+        throw new WorktreeError(
+          here
+            ? `The worktree of ${key} is on another branch than ${branchOf(key)}.`
+            : `A folder that isn't a worktree of the project is in the place of ${key}.`,
+        );
+      }
+      if (all.some((w) => w.branch === branch && w !== here))
+        throw new WorktreeError(`${branchOf(key)} is checked out in another folder.`);
+      const there = await commitOf(folder, branch);
+      if (!there && !(await commitOf(folder, head(base))))
+        throw new WorktreeError(`The project's folder has no branch ${base}.`);
+      // With -f only when our own folder was deleted by hand and Git still knows it.
+      const { ok } = await git(folder, [
+        "worktree",
+        "add",
+        ...(here ? ["-f"] : []),
+        ...(there ? ["--", path, branchOf(key)] : ["-b", branchOf(key), "--", path, head(base)]),
+      ]);
+      if (!ok) throw new WorktreeError(`Git can't make a worktree for ${key}.`);
+      return path;
+    },
+    /** A worktree to check an item's work in, on no branch, at the work or else at the main branch. */
+    async check({ folder, base }: ProjectSettings, key: string, run: string) {
+      const path = this.checkPath(key, run);
+      const all = await listed(git, folder);
+      if (existsSync(path)) {
+        const at = all.some((w) => same(w.path, path)) && (await commitOf(path, "HEAD"));
+        if (at) return { path, at };
+        throw new WorktreeError(`A folder is in the place of the check of ${key}.`);
+      }
+      const at =
+        (await commitOf(folder, head(branchOf(key)))) ?? (await commitOf(folder, head(base)));
+      if (!at) throw new WorktreeError(`The project's folder has no branch ${base}.`);
+      const { ok } = await git(folder, ["worktree", "add", "--detach", "--", path, at]);
+      if (!ok) throw new WorktreeError(`Git can't make a worktree to check ${key}.`);
+      return { path, at };
+    },
+    /**
+     * An empty folder for a coordinator, which works on no files. Codex starts only in a Git
+     * repository, so it gets an empty one, instead of a flag that turns its check off.
+     */
+    async empty(run: string, repository: boolean) {
+      const path = join(state, "empty", run);
+      mkdirSync(path, { recursive: true, mode: 0o700 });
+      if (repository && !existsSync(join(path, ".git"))) await git(path, ["init", "--quiet"]);
+      return path;
+    },
+    /**
+     * Removes a worktree the runner made when nothing in it can be lost: nothing uncommitted,
+     * and every commit in the main branch, or none since the check began. Its branch stays.
+     * Gives false when it stays.
+     */
+    async remove(made: Made): Promise<boolean> {
+      const { path, folder, base, kind, at, key } = made;
+      const all = await listed(git, folder);
+      if (!existsSync(path)) return true;
+      const here = all.find((w) => same(w.path, path));
+      // Not what the runner made any more, so it isn't the runner's to remove.
+      if (!here) return false;
+      const now = await commitOf(path, "HEAD");
+      if (!now || !(await clean(git, path))) return false;
+      if (kind === "check") {
+        if (now !== at) return false;
+      } else {
+        const tip = await commitOf(folder, head(branchOf(key)));
+        for (const commit of new Set([now, tip ?? now]))
+          if (!(await git(folder, ["merge-base", "--is-ancestor", commit, head(base)])).ok)
+            return false;
+      }
+      return (await git(folder, ["worktree", "remove", "--", path])).ok;
+    },
+    /** Removes a coordinator's folder, unless something was put in it. */
+    leave(run: string) {
+      const path = join(state, "empty", run);
+      try {
+        if (readdirSync(path).every((name) => name === ".git"))
+          rmSync(path, { recursive: true, force: true });
+      } catch {
+        // It is gone already, or in use. docs/runner.md says how to clean up.
+      }
+    },
+    /** What is wrong with a project's folder, for the owner, or nothing. */
+    async wrong({ id, folder, base }: ProjectSettings) {
+      if (!existsSync(folder)) return `The folder of project ${id} isn't there: ${folder}`;
+      if (!(await git(folder, ["rev-parse", "--git-dir"])).ok)
+        return `The folder of project ${id} isn't a Git repository: ${folder}`;
+      return (await commitOf(folder, head(base)))
+        ? undefined
+        : `The folder of project ${id} has no branch ${base}. Set base to its main branch.`;
+    },
+  };
+}
+export type Worktrees = ReturnType<typeof worktrees>;

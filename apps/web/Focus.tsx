@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import {
   type Dispatch,
   type MouseEvent,
+  type ReactNode,
   type SetStateAction,
   useContext,
   useEffect,
@@ -126,7 +127,7 @@ export function useAct(project: Project, update: (p: Project) => void) {
     const result = await submitWork(project, action);
     setBusy(false);
     if (!result.ok) {
-      setError(messages[result.reason]);
+      setError((action.type === "groom" && result.why) || messages[result.reason]);
       return false;
     }
     update(result.project);
@@ -163,12 +164,15 @@ export function NextUp({
   keys,
   work,
   openLater,
+  children,
 }: {
   data: FocusData;
   keys: Map<string, string>;
   work?: Act;
   /** Opens All work by lane, where the rest of what is planned stands. */
   openLater: () => void;
+  /** Shown under the list, such as what a coordinator changed in it (B115). */
+  children?: ReactNode;
 }) {
   const areaTitle = new Map<string, string>();
   for (const a of data.areas) for (const i of a.items) areaTitle.set(i.id, a.title);
@@ -242,6 +246,7 @@ export function NextUp({
           {data.nextUp.length ? " more" : ""} planned for later
         </button>
       )}
+      {children}
     </section>
   );
 }

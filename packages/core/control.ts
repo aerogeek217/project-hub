@@ -8,16 +8,17 @@ import {
 } from "../contracts/work";
 import { alike } from "./alike";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
-import { awaitingDecision, counted, nextUpCompare, waiting } from "./focus";
+import { awaitingDecision, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
 import { levelFor, levelOf, partDelegated, planOn } from "./levels";
+import { barsOn, byPriority, plannedWork } from "./next";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
-import { agentTasks, ownerOf, setAside, takenIn } from "./tiers";
-import { trailOf, waitsAbove } from "./trail";
+import { agentTasks, ownerOf, setAside } from "./tiers";
+import { trailOf } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, standingOf } from "./triageSays";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { localTime, projectSessions } from "./workSession";
@@ -38,47 +39,27 @@ const agentAssigned = (item: Item) => item.assignee?.kind === "Agent";
 
 export type Ready = { project: Project; item: Item; key?: string };
 /**
- * Items an agent could start now: the owner's work, To do in the Now or Next
- * lane, accepted, unblocked, not on hold, with time left if it is timed
- * (PH-4), writing nothing another item reserves, with no worker, no live claim
- * and no agent assignee. Agent tasks are never dispatched (B59). Projects
- * follow their priority; items keep Next up order within each project.
+ * Items the owner can give an agent now: planned work that nothing keeps from starting (B114).
+ * What is assigned to a person may still be given to an agent, and a plan comes after that, so
+ * neither counts here. Agent tasks are never dispatched (B59). Projects follow their priority;
+ * items keep Next up order within each project.
  */
 export function readyToDispatch(
   projects: Project[],
   rank: (priority: string) => number,
   now = Date.now(),
 ): Ready[] {
-  const out: Ready[] = [];
-  const sorted = projects
-    .slice()
-    .sort((a, b) => rank(a.priority) - rank(b.priority) || a.title.localeCompare(b.title));
-  for (const p of sorted) {
-    const { items } = workspace(p);
-    const agent = agentTasks(p);
-    const order = new Map([...items.keys()].map((id, i) => [id, i]));
+  return byPriority(projects, rank).flatMap((p) => {
     const keys = itemKeys(p);
-    const ready = [...items.values()]
+    return plannedWork(p, rank)
       .filter(
         (i) =>
-          counted(i) &&
-          !agent.has(i.id) &&
-          takenIn(i) &&
-          !waitsAbove(p, i, items) &&
-          i.stage === "To do" &&
-          (i.lane === "Now" || i.lane === "Next") &&
           !i.worker &&
           !agentAssigned(i) &&
-          !live(i, now) &&
-          !i.hold &&
-          !gateOf(p, i, items, new Date(now)) &&
-          !blockedBy(i, items).length &&
-          !reservedBy(i, items, sharing(p, now)).length,
+          barsOn(p, i, { now }).every(({ reason }) => reason === "assigned" || reason === "plan"),
       )
-      .sort(nextUpCompare(p, rank, order));
-    for (const item of ready) out.push({ project: p, item, key: keys.get(item.id) });
-  }
-  return out;
+      .map((item) => ({ project: p, item, key: keys.get(item.id) }));
+  });
 }
 
 /**

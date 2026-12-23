@@ -8,7 +8,7 @@ How an agent gets access to Hub, and every tool it can use. Hub sends its own gu
 | [Rules for every call](#rules-for-every-call), [Tools](#tools), [Full access commands](#full-access-commands) | What there is |
 | [Reading work](#reading-work), [Starting work](#starting-work), [Delivering work](#delivering-work), [Questions, checks and plans](#questions-checks-and-plans) | An issue from start to Done |
 | [Review settings](#review-settings), [Triage](#triage), [Requirements](#requirements), [Pictures](#pictures), [Ideas and Later](#ideas-and-later) | The owner's workflow |
-| [Work sessions and time](#work-sessions-and-time), [The feed](#the-feed), [The closing handoff](#the-closing-handoff), [Discussions](#discussions) | Several agents at once |
+| [Work sessions and time](#work-sessions-and-time), [What is next, grooming and runs](#what-is-next-grooming-and-runs), [The feed](#the-feed), [The closing handoff](#the-closing-handoff), [Discussions](#discussions) | Several agents at once |
 
 ## Access
 
@@ -71,6 +71,16 @@ The Claude and Codex desktop apps start MCP servers from their own config and ca
 
 The app then connects whenever Hub is open, until you revoke it. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate one for each app. **Revoke** deletes the grant file. The desktop apps themselves haven't been tested with this yet. The Claude setup was checked against the client on Linux.
 
+### A name for one folder or one run
+
+Every session of an app has the app's name, and nobody closes their own work. So when one app has several roles, such as a worker and a reviewer, each needs a name of its own (B119, ADR 0065). Remember one for each, open its **Set up**, and choose what it is for:
+
+- **This app.** As above: every session of the app has this name.
+- **One folder.** Only sessions in one folder have it. For Claude Code the copied command is run once in that folder, and Claude Code keeps it in its own settings for that folder. For Codex the text goes into `.codex/config.toml` in the folder, which has to be trusted in Codex. Keep that file out of Git, because its paths are this computer's.
+- **One run.** Arguments to put after `claude -p` or `codex exec`. Only that run has the name. The runner makes these itself. Hub doesn't offer this on Windows, where each shell takes quotes in its own way.
+
+The Claude desktop app's chats have no folder, so there is only **This app** for them. These forms follow the vendors' documentation. The desktop apps haven't been tried with a folder's setup yet.
+
 ## Letting a sandboxed agent save pictures
 
 Some hosts stop an agent from writing outside the project. Allow only `_hub`, the folder above the one `images` gives: `~/Project Hub/_hub`, or `~/Project Hub (<name>)/_hub` for a named profile. The agent can then read and change the pictures of every project there. To keep it to one project, allow that project's folder, and again whenever its key changes. Have the agent call `images` once first, since Claude Code on Linux ignores a folder that doesn't exist yet. These settings come from each product's documentation of 22 December 2026 and haven't been tried.
@@ -128,6 +138,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `list` | offset | The project's revision and its items, 25 at a time. Any grant |
 | `inspect` | id, before, revision | One item in full. Work grant |
 | `queue` | None | What waits for you, in every project you can read |
+| `next` | offset | Planned work in the order the owner wants it done, and what keeps each from starting. Any grant |
 | `issue` | expectedRevision, title, scope, acceptance, dependencies, retests, resources, requirements | Report something outside the issue you hold. It waits in triage |
 | `idea` | expectedRevision, title, note | Suggest what the product could do. It waits in triage |
 | `triage` | expectedRevision, id, outcome, into, under, note, leave, doneBy | Answer something in triage, or say what you would do with it |
@@ -147,6 +158,8 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `closing` | session, offset | What came of a work session that has ended. Work grant |
 | `discussions` | id, from, after, text, show, kind, item, to, waiting, offset | Find, read and follow discussions. Any grant |
 | `discuss` | discussion, action | Start one, reply and settle. Work grant, no claim |
+| `groom` | expectedRevision, id, note, and place or change | Move one item in Up next, or set one field of it. Full access |
+| `run` | run, projectId, item, role, service, state, until | Report a run of an agent you started. Full access |
 
 ## Full access commands
 
@@ -411,6 +424,45 @@ With full access you give one with `assign`:
 - A repeated `claim` is `ok` only while the claim is still yours. Otherwise it says `claimed` or `expired`: inspect the item, and claim it with a new `requestId` if it is free. In other repeated replies `claimedUntil` is `null` when the claim has ended, and what you wrote stands.
 - `rewound`, or a lower `revision` than you knew, means that the owner restored a backup. Read your items again, and send what is missing.
 - Claiming again gives no new time.
+
+## What is next, grooming and runs
+
+ADR 0065, B114 to B117.
+
+**What is next.** `next` lists planned work in Now and Next in the order of Up next, 25 rows at a time, with `next` as the offset for more. With full access and no `projectId` it covers every project, the most important first. It is a read, so it works while agents are paused, and any grant for the project may use it.
+
+```json
+{ "ok": true, "paused": false, "next": null, "items": [
+  { "projectId": "…", "project": "Pocket Synth", "revision": 41, "id": "…", "key": "PS-12", "title": "Filter sweep", "lane": "Now", "priority": "High", "ready": true },
+  { "projectId": "…", "project": "Pocket Synth", "revision": 41, "id": "…", "key": "PS-14", "title": "Record a demo", "lane": "Now", "priority": "Normal", "ready": false, "bars": [{ "reason": "blocked", "by": ["PS-12"] }] }
+] }
+```
+
+A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has paused or finished the project), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage, ideas and what is in Later aren't in the list. Look at `queue` first, and start nothing while `paused` is true.
+
+**Grooming.** `groom` changes the backlog one small step at a time. It needs full access. Pass either `place` or `change`, and always a `note` that says why, up to 2,000 characters:
+
+```json
+{ "projectId": "…", "id": "PS-14", "expectedRevision": 41, "place": { "before": "PS-12" }, "note": "The demo needs it first" }
+{ "projectId": "…", "id": "PS-14", "expectedRevision": 43, "change": { "field": "priority", "from": null, "to": "High" }, "note": "It blocks the release" }
+```
+
+- `place` is `"top"`, `{ "before": … }` or `{ "after": … }`. Only planned work in Now or Next that nobody has begun is in Up next, and the first 50 places are kept.
+- `change` sets one `field`: `lane`, `priority`, `due`, `parent` or `dependencies`. `from` is what you read, `null` for none. If that isn't what is there now, the write is refused. Everything else about the item stays as it is.
+- It is stored as an ordinary order or edit, and goes through every rule of those, so a level refuses here what it refuses there.
+- The reply gives the item's `lane`, `priority`, `due`, `parent` and `dependencies` as they are now.
+
+The owner sees each change with its reason under Up next, for seven days, and can put it back.
+
+**Runs.** A program that starts agents can report each run with `run`, with full access. Hub starts none itself.
+
+```json
+{ "run": "<a UUID of the run>", "projectId": "…", "item": "<the item's ID>", "role": "worker", "service": "claude", "state": "running" }
+```
+
+`role` is `worker`, `reviewer` or `coordinator`, and `service` a short name in small letters. Report `running` at the start and again as a sign of life, then how it ended: `finished`, `stopped`, `silent`, `failed`, or `limited` with `until`, when a usage limit lifts. After 15 minutes without a report Hub shows a run as silent. A run that has ended stays ended. Only the name that reported a run first may report it again. It changes no project, needs no revision and is taken while agents are paused. The reply gives `paused`. Hub keeps the last 200 runs, each for seven days after it ended, in this computer's profile and not in the catalog.
+
+**When the owner limits returns.** The owner can say that work which agents have sent back a number of times comes to them. Moving work out of Review by hand counts as sending it back, unless you sent it there yourself. Its next review then goes to the owner, whoever it names, and a close by an agent is refused with the reason in `why`. If a check of it already waits for you, answer that with `approved`, which hands it to them.
 
 ## The feed
 

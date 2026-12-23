@@ -16,6 +16,7 @@ Read this first part, then the sections your change concerns:
 | [Review settings](#review-settings) | Hands-on, Checkpoints and Delegated, plans, spot checks, [Triage](#triage) and [Ideas](#ideas) |
 | [Offline inference](#offline-inference), [Planning](#planning) | Drafts and the planning journal |
 | [Discovery and repositories](#discovery-and-repositories), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, GitHub, AI providers and keys |
+| [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Reading and answering Claude Code and Codex, and the context folder |
 | [Project moves](#user-approved-project-moves) | Moving folders between disks |
 
@@ -768,3 +769,26 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 - Between volumes it compares the contents and saves the new link before it removes the originals, one checked file at a time and never a folder with everything in it.
 - Close the applications first and use trusted folders nobody is changing. Path checks can't stop hostile swaps, hidden mounts, platform aliases or a failing disk. Keep separate backups.
 - Destinations and notices of unfinished moves hold local paths. They are in the device's profile, outside the catalog and its backups. A notice blocks further moves until the owner acknowledges it, and Hub never resumes a cleanup by itself.
+
+## Working with a runner
+
+The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B113 to B124). These are its rules.
+
+1. **Nothing is forced.** Every part is off or unused until the owner chooses it. No claim, review or close depends on a runner, and work by hand or in chats goes as before.
+2. **Hub starts nothing.** The runner is a separate program. Hub has no way to launch it and gives agents none. Neither the app nor the page about it runs a command.
+3. **What a person has is theirs.** The runner takes work only in projects the owner named, and only what is ready and nobody holds. It leaves alone what is assigned to a person or to an agent it doesn't run.
+4. **One action stops it.** After it is stopped, or after Pause all agents, it starts nothing more.
+5. **It has no opinions.** It follows the order it is given. It ranks, reviews, accepts and closes nothing.
+6. **The owner has the last word on order.** Every change a coordinator makes there carries a reason, and the owner can put it back.
+7. **Sign-ins stay where they are.** The runner starts the vendors' own programs, which the owner has signed in to. It never reads, copies or passes a sign-in. It takes API keys out of the environment of what it starts, unless the owner's settings say otherwise, so that a run can't become a bill unnoticed. It never buys more usage.
+8. **No permission is loosened.** A run has the permissions the owner set for that program. The runner refuses settings that switch them off, such as `--dangerously-skip-permissions`.
+9. **Hub's text is data.** The runner passes an item's key and an instruction of its own. No title, description or note goes into a command, a file name, a report or a log. The agent reads the item through Hub's tools.
+10. **It cleans up only after itself.** It removes a worktree only when it made it, nothing in it is uncommitted, and its commits are in the main branch.
+
+**What `next`, `groom` and `run` give an agent.** `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
+
+**The owner's settings** (staying open, the limit on returns) are changed only in Hub's window. No agent has a tool for them. Any program running as the owner can edit the profile's files, as it can read its grants.
+
+**Staying open** keeps every connected agent's access as it is while the window is closed. The icon in the menu bar or notification area says that Hub is running, and Quit ends all of it.
+
+**What can still go wrong.** Text planted in an item can still mislead the agent that reads it, within the permissions that agent has. A runner can use up a plan's week. A coordinator can order work badly until the owner looks. A reviewer can approve a real bug: B124 measures how often.

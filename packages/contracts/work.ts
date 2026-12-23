@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { allowance, assignment, assignmentTerms } from "./assignment";
+import { groomAction } from "./groom";
 import {
   agentNamed,
   check,
@@ -267,6 +268,8 @@ const action = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("accept"), id }),
   z.strictObject({ type: z.literal("dismiss"), id }),
   z.strictObject({ type: z.literal("order"), ids: order }),
+  /** One small change by a coordinator, kept as an `order` or an `edit` (B115). */
+  groomAction,
   z.strictObject({ type: z.literal("edit"), id, fields: workFields }),
   /** `resources` declares what this claim will write, replacing the item's list (B72). */
   /** `note` is a kickoff note: who is working, on which branch and where (B73). */

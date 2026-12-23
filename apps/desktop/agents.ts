@@ -56,6 +56,7 @@ import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
 import { WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
+import type { WorkflowStore } from "./workflow";
 
 /**
  * Ask the owner before a gated action. The owner's own calls prompt at once.
@@ -322,6 +323,8 @@ export class Sessions {
     readonly gate = new Gate(now),
     /** Finds the pictures agents name (B61). Without one, images are refused. */
     private pictures?: PictureSource,
+    /** Keeps the runs that are reported (B116). Without one, a report is refused. */
+    private workflow?: Pick<WorkflowStore, "report" | "runs" | "settings">,
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -331,6 +334,7 @@ export class Sessions {
       events: [...this.running.keys(), ...this.recent],
       changes: this.changes,
       paused: this.paused,
+      ...(this.workflow ? { runs: this.workflow.runs(), workflow: this.workflow.settings() } : {}),
     };
   }
   /** Whether any agent with full access is connected, so that finished work can wait for one (B63). */
@@ -463,7 +467,7 @@ export class Sessions {
           info.scope?.projectId ?? target ?? (prefix && this.db.keyOwner?.(prefix)) ?? "";
         if (
           typeof projectId !== "string" ||
-          (!projectId && operation !== "standard" && operation !== "queue")
+          (!projectId && operation !== "standard" && operation !== "queue" && operation !== "next")
         )
           return fail("invalid");
         if (this.paused && !reads.has(operation)) return fail("paused");
@@ -481,7 +485,8 @@ export class Sessions {
           const reply = dispatch(this.db, grant, issued, found, reach);
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changes++;
-          return reply;
+          // Whoever takes the next item has to know that none may be taken now (B114).
+          return operation === "next" && reply.ok ? { ...reply, paused: this.paused } : reply;
         };
         const wanted = this.pictures && picturesFor(this.db, grant, issued);
         if (!this.pictures || !wanted) return send();
@@ -495,6 +500,17 @@ export class Sessions {
         });
       }
       if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
+      if (operation === "run") {
+        // It changes no project, so it is taken in a pause too: that a run stopped is news (B116).
+        const report = tools.run.parse(payload);
+        const p = this.db.get(report.projectId);
+        if (!p || !this.workflow) return fail("unavailable");
+        event.project = p.title;
+        if (report.item && !workspace(p).items.has(report.item)) return fail("invalid");
+        return this.workflow.report(report, info.name)
+          ? { ok: true, requestId, paused: this.paused }
+          : fail("forbidden", { why: "That run was reported by another agent." });
+      }
       if (operation === "projects") {
         const { offset = 0 } = tools.projects.parse(payload);
         const rows = list(this.db).projects;

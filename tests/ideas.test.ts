@@ -22,6 +22,7 @@ import { agentGuide } from "../packages/core/guide";
 import { ideaList, plainLater } from "../packages/core/ideas";
 import { itemKeys } from "../packages/core/keys";
 import { levelWords } from "../packages/core/levels";
+import { nextRows, rankBy } from "../packages/core/next";
 import { needsYou } from "../packages/core/now";
 import { conversation, copied, preview, stillTo } from "../packages/core/planning";
 import { planSettled } from "../packages/core/planPage";
@@ -1047,6 +1048,30 @@ test("the owner makes an idea of planned work at every level, and only they plan
       b.move(id, { stage: "Doing" });
       expect(item(), what).toMatchObject({ suggestion: "accepted", stage: "Doing" });
     }
+});
+
+test("grooming never plans an idea or offers one as next (B115)", () => {
+  const rank = rankBy([{ id: "High" }, { id: "Normal" }, { id: "Low" }]);
+  for (const level of levels) {
+    const b = at(level);
+    const idea = b.act(issue("Hum", { lane: "Later" }, { suggest: "park" }));
+    const work = b.act(issue("Filter"));
+    to(b, level);
+    const groom = (id: string, more: object) =>
+      b.act({ type: "groom", id, note: "It comes next", ...more } as WorkInput, asCoordinator);
+    groom(idea, { change: { field: "lane", from: "Later", to: "Now" } });
+    groom(idea, { change: { field: "priority", from: null, to: "High" } });
+    expect(b.item(idea)).toMatchObject({ suggestion: "parked", lane: "Now", priority: "High" });
+    expect(refusal(() => groom(idea, { place: "top" })).reason).toBe("invalid");
+    expect(
+      refusal(() => groom(work, { change: { field: "parent", from: null, to: idea } })).reason,
+    ).toBe("forbidden");
+    expect(nextRows([b.state.p], rank).map((r) => r.id)).toEqual([work]);
+    // What it moves to Later stays planned.
+    groom(work, { change: { field: "lane", from: "Now", to: "Later" } });
+    expect(b.item(work).suggestion).toBeUndefined();
+    expect(ideaList([b.state.p], []).ideas.map((i) => i.id)).toEqual([idea]);
+  }
 });
 
 test("no agent makes an idea of planned work, whatever it tries and at any level", () => {
