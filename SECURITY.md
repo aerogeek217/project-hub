@@ -764,7 +764,7 @@ An agent names an issue in a chat as `http://localhost:47800/PH-48`, and a click
 - Any program and any user of this computer can send the same request, and so can whoever has a tunnel to it. They can bring Hub to the front with an issue, once a second, also while the owner types in another program. They learn that Hub is running, and nothing of what is in it.
 - A link in another program can lead to a website that sends the browser on to Hub. Browsers count that as opened by the owner, so it does what a direct link does. A tab that is loaded again opens its issue again.
 - While Hub isn't running, or links are off, another program can take the port and show a page of its own for a link. Hub's page never asks for anything, so don't enter anything on one that does.
-- A program can keep the connections busy, at most eight for five seconds each. Then links don't open, and the rest of Hub doesn't notice.
+- A program can keep the connections busy, at most eight on each address for five seconds each. Then links don't open, and the rest of Hub doesn't notice.
 
 Turning links off ends all but the third.
 

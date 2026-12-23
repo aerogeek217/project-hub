@@ -396,10 +396,12 @@ test("what agents have is only worth a look, with why nobody came for it (B63)",
   d.connect(false);
   const { opens } = named(rowsOf(d), "Warm up in the box");
   expect(opens.pane === "agents" && opens.why).toBe("nobody");
-  // Planned work that waits for it waits for an agent, and not for the owner.
+  // Planned work that waits for it is no reason to put it among what waits for the owner.
   const { itemId = "" } = row;
   work(d, "After it", { lane: "Now", dependencies: [itemId] });
-  expect(named(rowsOf(d), "Warm up in the box").stops).toBe(false);
+  const held = named(rowsOf(d), "Warm up in the box");
+  expect(held).toMatchObject({ look: true, stops: true });
+  expect(inboxView([held]).groups.map((g) => g.id)).toEqual(["look"]);
   // The spot check leaves after two weeks, unless the owner has it open.
   const late = ms(14 * 24 * 60);
   const id = `${d.p.id}:${spot}`;
@@ -419,7 +421,7 @@ test("whom an entry waits for is asked in one place, and every entry has a row (
   const idea = looked[0]?.itemId ?? "";
   // Until then planned work that waits for it waits for the coordinator.
   work(d, "After it", { lane: "Now", dependencies: [idea] });
-  expect(named(rowsOf(d), "Idea: Second voice").stops).toBe(false);
+  expect(named(rowsOf(d), "Idea: Second voice")).toMatchObject({ look: true, stops: true });
   d.decide(idea, { leave: true, note: "It is a big one" });
   const theirs = named(rowsOf(d), "Idea: Second voice");
   expect(theirs).not.toHaveProperty("look");
@@ -435,6 +437,28 @@ test("work in an agent's review that was handed to a person has one row, which c
   expect(rowsOf(d).map((r) => [r.opens.pane, !!r.look])).toEqual([["agents", true]]);
   d.act({ type: "handoff", id, worker: alex, note: "Yours" }, -5);
   expect(rowsOf(d).map((r) => [r.opens.pane, !!r.look])).toEqual([["handoff", false]]);
+  // The same where an agent asked for the check.
+  const dial = work(d, "Check the other dial", { reviewer: agent("Checker") });
+  d.act({ type: "claim", id: dial, worker: agent("Builder") }, -5, "Builder");
+  d.act({ type: "review", id: dial, note: "Ready", verify: { changed: "It fits" } }, -4, "Builder");
+  const its = () => rowsOf(d).filter((r) => r.itemId === dial);
+  expect(its().map((r) => [r.opens.pane, !!r.look])).toEqual([["agents", true]]);
+  d.act({ type: "handoff", id: dial, worker: alex, note: "Yours" }, -3, "Builder");
+  expect(its().map((r) => [r.opens.pane, !!r.look])).toEqual([["handoff", false]]);
+});
+
+test("what stops work is found through work that is planned for later", () => {
+  const d = new TriageDesk(at);
+  const last = work(d, "Wind the coil");
+  d.send(last, "Builder", -50);
+  const between = work(d, "Fit the coil", { dependencies: [last] });
+  const stops = () => named(rowsOf(d), "Wind the coil").stops;
+  expect(stops()).toBe(false);
+  work(d, "Play a note", { lane: "Now", dependencies: [between] });
+  expect(stops()).toBe(true);
+  // On hold it stands still because of that.
+  d.act({ type: "hold", id: between, reason: "Not yet" }, -1);
+  expect(stops()).toBe(false);
 });
 
 /** A row as a view needs it. */
@@ -659,6 +683,55 @@ test("long and hostile plans are held against each other in bounded time", () =>
   expect(lineChanges("x".repeat(1_000_000), "y".repeat(1_000_000)).changes).toBe(1);
   expect(performance.now() - started).toBeLessThan(20_000);
 }, 60_000);
+
+test("the same plan for other work says what is different about the work (W22)", () => {
+  const b = bench();
+  b.act({ type: "level", level: "hands-on" });
+  const id = b.act(issue("Trim the oscillator", { description: "Turn the pot." }));
+  const send = () =>
+    b.act(
+      {
+        type: "ask",
+        id,
+        kind: "decide",
+        decide: planAsk("Do the work", "Do what the issue says."),
+      } as WorkInput,
+      asBuilder,
+    );
+  const go = (request: string) =>
+    b.act({ type: "answer", id, request, outcome: "answered", choice: planChoice.go } as WorkInput);
+  const seen = (request: string) => {
+    const { changes, around } = planChanges(b.state.p, b.request(request)) ?? {};
+    return { changes, around };
+  };
+  go(send());
+  b.move(id, { title: "Remove the oscillator", description: "Throw it away." }, asBuilder);
+  b.act(issue("Cut the board", { kind: "Subtask", parent: id }));
+  const again = send();
+  expect(seen(again)).toEqual({
+    changes: 0,
+    around: [
+      "PS-1 reads differently since your last answer.",
+      "New under it since your last answer: PS-2 “Cut the board”.",
+    ],
+  });
+  // Sent once more for the same work, it is different only when its pictures are.
+  b.act({
+    type: "answer",
+    id,
+    request: again,
+    outcome: "answered",
+    choice: planChoice.no,
+    note: "Not now",
+  } as WorkInput);
+  const last = b.request(send());
+  expect(planChanges(b.state.p, last)).toMatchObject({ changes: 0, around: [] });
+  const image = { folder: "PS", name: "scope.png", digest: "a".repeat(64) };
+  const drawn = { ...last, raise: { ...last.raise, images: [image] } } as unknown as typeof last;
+  expect(planChanges(b.state.p, drawn)?.around).toEqual([
+    "The pictures aren't those of the last plan.",
+  ]);
+});
 
 test("a plan is held against the one the owner answered last for the same work", () => {
   const b = bench();

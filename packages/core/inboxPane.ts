@@ -3,8 +3,14 @@ import type { InboxRow } from "./inboxPage";
 /** What the pane of the Inbox says around what is open (B126, W22). Pure, and only for reading. */
 
 /** Who stands still until the owner answers, for the end of the answer bar, and whether anyone does. */
-export function stopWords({ opens, stops, who }: InboxRow): { text: string; wait: boolean } {
-  if (!stops) return { text: "Nobody is stopped by this", wait: false };
+export function stopWords({ opens, stops, who, look }: InboxRow): { text: string; wait: boolean } {
+  if (!stops)
+    // Whoever wrote a message or a proposal may wait for the answer, and Hub isn't told.
+    return {
+      text:
+        opens.pane === "discuss" || opens.pane === "proposal" ? "" : "Nobody is stopped by this",
+      wait: false,
+    };
   const asks = who ?? "An agent";
   switch (opens.pane) {
     case "session":
@@ -16,8 +22,9 @@ export function stopWords({ opens, stops, who }: InboxRow): { text: string; wait
     case "plan":
       return { text: `${asks} can't start until you answer`, wait: true };
     // Whoever sent it has gone on. What comes after it hasn't.
+    // What an agent answers is no wait for the owner, so it says so without amber.
     default:
-      return { text: "Other work waits for this", wait: true };
+      return { text: "Other work waits for this", wait: !look };
   }
 }
 
@@ -47,11 +54,19 @@ export function stepsOf(text: string): Steps {
   return { intro: intro.join("\n"), steps };
 }
 
-/** What says that none did, so that "0 failed" is no failure. */
+/** What says that none did, so that "0 failed" is no failure. The 0 of "Node 24.0 failed" says nothing. */
 const none =
-  /\b(?:0|no|none|zero|without(?: any)?|nothing)(?:\s+(?:tests?|checks?|were|was|have|has|of them))*\s+(?:fail\w*|skip\w*)|\b(?:fail\w*|skip\w*)\s*[:=]\s*(?:0\b|none\b)/gi;
-const badly =
-  /\b(?:fail(?:s|ed|ing|ures?)?|skip(?:s|ped|ping)?|(?:not|never|n't|un)[ -]?(?:run|tested|checked)|didn['\u2019]t (?:run|pass)|couldn['\u2019]t (?:run|test|check)|flaky)\b/i;
+  /(?:(?<![\d.,])0|\b(?:no|none|zero|without(?: any)?|nothing))(?:\s+(?:of|the|these|them|tests?|checks?|were|was|have|has|had))*\s+(?:fail\w*|skip\w*)|\b(?:did|do|does)(?:\s+not|n['\u2019]t)\s+(?:fail|skip)\b|\b(?:fail\w*|skip\w*)\s*[:=]\s*(?:0(?![\d.,]*\d)|none\b)/gi;
+const badly = new RegExp(
+  [
+    String.raw`\b(?:fail(?:s|ed|ing|ures?)?|skip(?:s|ped|ping)?|flaky)\b`,
+    // "Not run", "untested", "haven't run", "did not pass".
+    String.raw`(?:\b(?:not|never|un)|n['\u2019]t)[ -]?(?:been )?(?:run|ran|test(?:ed)?|check(?:ed)?|pass(?:ed)?)\b`,
+    String.raw`\bnot (?:all|every)\b.*\bpass`,
+    String.raw`\b(?:no|none of the) (?:\w+ ){0,2}?(?:tests?|checks?) (?:(?:was|were|has been|have been) )?(?:run|ran|passed)\b`,
+  ].join("|"),
+  "i",
+);
 const longest = 200;
 /**
  * The lines in which an agent says that a test failed, was skipped or didn't run, as it wrote
@@ -69,7 +84,15 @@ export function testsToTell(...texts: (string | undefined)[]): string[] {
   return [...new Set(told)];
 }
 
-/** What comes after one in a list the owner goes through, or before it when it was the last. */
-export function nearIn<T>(list: readonly T[], at: number): T | undefined {
-  return at < 0 ? undefined : (list[at + 1] ?? list[at - 1]);
+/**
+ * What comes after one in a list the owner goes through, or before it when none does. What isn't
+ * `there` any more, such as one answered together with it, is passed over.
+ */
+export function nearIn<T>(
+  list: readonly T[],
+  at: number,
+  there: (one: T) => boolean = () => true,
+): T | undefined {
+  if (at < 0) return undefined;
+  return list.slice(at + 1).find(there) ?? list.slice(0, at).reverse().find(there);
 }

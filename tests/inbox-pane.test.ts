@@ -18,7 +18,15 @@ describe("what the end of the answer bar says (B126, W22)", () => {
     );
     for (const pane of ["verify", "review", "entry", "handoff"] as const)
       expect(stopWords(row(pane, true)).text).toBe("Other work waits for this");
-    for (const pane of ["decide", "plan", "verify", "entry", "discuss", "spot"] as const)
+    // What an agent answers says it too, but not as something for the owner.
+    expect(stopWords({ ...row("agents", true), look: true })).toEqual({
+      text: "Other work waits for this",
+      wait: false,
+    });
+    // Whoever wrote one of these may wait, and Hub doesn't know.
+    for (const pane of ["discuss", "proposal"] as const)
+      expect(stopWords(row(pane, false))).toEqual({ text: "", wait: false });
+    for (const pane of ["decide", "plan", "verify", "entry", "spot"] as const)
       expect(stopWords(row(pane, false))).toEqual({
         text: "Nobody is stopped by this",
         wait: false,
@@ -69,6 +77,36 @@ describe("tests that didn't pass stand in view (B126, W22)", () => {
     expect(testsToTell("- One test fails now and then")).toEqual(["One test fails now and then"]);
     expect(testsToTell("The smoke test was not run.")).toHaveLength(1);
   });
+  it("knows the common ways to say it", () => {
+    for (const line of [
+      "Tests on Windows 11.0 failed",
+      "Node 24.0 failed to start the suite",
+      "The smoke test wasn't run",
+      "Tests weren\u2019t run on a Mac",
+      "I haven't run the tests",
+      "The tests have not been run",
+      "No tests were run",
+      "No browser tests were run",
+      "2 tests did not pass",
+      "Not all tests passed",
+      "None of the tests passed",
+      "One case is untested",
+      "Failed: 0.5 of them",
+    ])
+      expect(testsToTell(line), line).toEqual([line]);
+  });
+  it("takes a good result for one, however it is put", () => {
+    for (const line of [
+      "None of the tests failed",
+      "The tests did not fail",
+      "The tests didn't fail",
+      "No checks were skipped",
+      "0 of the tests failed",
+      "All tests passed",
+      "Everything was tested, and every check passed",
+    ])
+      expect(testsToTell(line), line).toEqual([]);
+  });
   it("says nothing when none did", () => {
     expect(
       testsToTell(
@@ -91,5 +129,14 @@ describe("which of a few comes next", () => {
     expect(nearIn(["a", "b", "c"], 2)).toBe("b");
     expect(nearIn(["a"], 0)).toBeUndefined();
     expect(nearIn(["a"], -1)).toBeUndefined();
+  });
+  it("passes over what was answered with it", () => {
+    const but =
+      (...gone: string[]) =>
+      (one: string) =>
+        !gone.includes(one);
+    expect(nearIn(["a", "b", "c", "d"], 1, but("b", "c"))).toBe("d");
+    expect(nearIn(["a", "b", "c", "d"], 2, but("b", "c", "d"))).toBe("a");
+    expect(nearIn(["a", "b"], 0, but("a", "b"))).toBeUndefined();
   });
 });

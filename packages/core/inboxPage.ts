@@ -98,7 +98,7 @@ export type InboxRow = {
   who: string | null;
   /** When it started waiting, in milliseconds, where that is known. */
   since: number | null;
-  /** Work or an agent can't go on until the owner answers, as far as Hub can tell. */
+  /** Work or an agent can't go on until somebody answers, as far as Hub can tell. */
   stops: boolean;
   /** When an approval runs out by itself. */
   expires?: number;
@@ -139,22 +139,31 @@ export const coordinatorSorts = (row: TriageRow) => !waitsForOwner(row);
 
 /**
  * What planned work in Now or Next can't start without: what it comes after, whatever holds the
- * files it writes, and an entry in triage that it is under. Work on hold stands still because of
- * that, and a question that holds it has a row of its own.
+ * files it writes, an entry in triage that it is under, and what each of those needs in turn,
+ * wherever it is planned. Work on hold stands still because of that, and a question that holds it
+ * has a row of its own.
  */
 function neededFirst(p: Project, now: number): ReadonlySet<string> {
   const { items } = facts(p);
   const share = sharing(p, now);
   const needed = new Set<string>();
-  for (const item of items.values()) {
-    if (!forNextUp(item) || item.hold) continue;
+  const next = [...items.values()].filter(forNextUp);
+  const add = (id: string) => {
+    const item = items.get(id);
+    if (needed.has(id)) return;
+    needed.add(id);
+    if (item) next.push(item);
+  };
+  for (const item of next) {
+    if (item.hold) continue;
     const above = waitsAbove(p, item, items);
     if (above) {
-      needed.add(above.id);
+      add(above.id);
       continue;
     }
-    for (const id of blockedBy(item, items)) needed.add(landed(id, items));
-    for (const { id } of reservedBy(item, items, share)) needed.add(id);
+    for (const id of blockedBy(item, items)) add(landed(id, items));
+    // Only work that hasn't begun still waits for files.
+    if (item.stage === "To do") for (const { id } of reservedBy(item, items, share)) add(id);
   }
   return needed;
 }
@@ -351,7 +360,7 @@ const waits = {
 /** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
 const looks = {
   // Those nobody has come for say so, and have one line on their project's page as well.
-  agents: ({ projects, left }) => {
+  agents: ({ projects, left, holdsUp }) => {
     const whys = new Map(left.map(({ request, why }) => [request.id, why]));
     return agentReviews(projects).map((r) => {
       const why = whys.get(r.request?.id ?? "");
@@ -366,7 +375,7 @@ const looks = {
           ...(r.key ? { key: r.key } : {}),
           who: r.requester,
           since: time(r.since),
-          stops: false,
+          stops: holdsUp(r.project, [r.item.id]),
         },
       );
     });
@@ -417,12 +426,14 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     },
   };
   const counted = Object.values(waits).flatMap((rows) => rows(read));
-  const ids = new Set(counted.map(({ id }) => id));
   // An agent can review work that was handed to a person since. It has one row, which counts.
+  const handed = new Set(
+    counted.flatMap((r) => (r.opens.pane === "handoff" ? [`${r.projectId} ${r.itemId}`] : [])),
+  );
   const rest = Object.values(looks)
     .flatMap((rows) => rows(read))
-    .filter(({ id }) => !ids.has(id));
-  return [...counted, ...rest.map((r) => ({ ...r, stops: false, look: true as const }))];
+    .filter((r) => r.opens.pane !== "agents" || !handed.has(`${r.projectId} ${r.itemId}`));
+  return [...counted, ...rest.map((r) => ({ ...r, look: true as const }))];
 }
 
 /** How much waits for the owner with nothing filtered: the number in the menu. */

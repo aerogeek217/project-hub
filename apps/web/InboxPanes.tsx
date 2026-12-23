@@ -361,11 +361,18 @@ export function PlanOpen({
         </p>
       )}
       <AskedLine {...ask} />
-      {plan.also && (
-        <ul className="ip-lines" aria-label="Also covered">
-          <li id={`${id}-also`}>
-            <Said text={plan.also} />
-          </li>
+      {(plan.also || !!changes?.around.length) && (
+        <ul className="ip-lines" aria-label="What else a go-ahead is for">
+          {changes?.around.map((words) => (
+            <li key={words} data-told>
+              <Said text={words} />
+            </li>
+          ))}
+          {plan.also && (
+            <li id={`${id}-also`}>
+              <Said text={plan.also} />
+            </li>
+          )}
         </ul>
       )}
       <section className="ip-plan" aria-labelledby={`${id}-plan`}>
@@ -374,7 +381,9 @@ export function PlanOpen({
           {changes && (
             <span className="ip-dim">
               {changes.changes === 0
-                ? "Nothing changed since your last answer"
+                ? changes.around.length
+                  ? "The plan reads the same as last time"
+                  : "Nothing changed since your last answer"
                 : `${changes.changes} ${changes.changes === 1 ? "change" : "changes"} since your last answer`}
             </span>
           )}

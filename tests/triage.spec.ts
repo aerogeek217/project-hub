@@ -516,9 +516,9 @@ test("a project page has the first three, and the Inbox has them all (B64)", asy
   d.decide(scouts, { outcome: "drop", note: "The lamp does it." }, -30, "Scout");
   d.bug("Cold solder", "", { in: d.other });
   await open(page, d);
-  // On the Inbox, many from one project are one thing to look at.
-  await expectNeedYou(page, 2);
-  await expect(waits(page)).toHaveText("2 wait for you");
+  // On the Inbox, many from one project are one row, and each of them counts.
+  await expectNeedYou(page, 6);
+  await expect(waits(page)).toHaveText("6 wait for you");
   await expect(rows(page)).toHaveText([
     /New.*5 reports to look at.*Synth/s,
     /New.*Cold solder.*Radio.*1 h/s,
@@ -551,7 +551,7 @@ test("a project page has the first three, and the Inbox has them all (B64)", asy
   await button(onProject(page), "See all 4").click();
 
   // The Inbox has this project's alone, unfolded, until the owner asks for the rest.
-  await expect(waits(page)).toHaveText("1 of 2 wait for you");
+  await expect(waits(page)).toHaveText("4 of 5 wait for you");
   await expect(rows(page)).toHaveText([/4 reports/, /Hum 2/, /Hum 3/, /Hum 4/, /Hum 6/]);
   await expect(title(page)).toHaveText("Hum 2");
   await button(topBar(page), "Remove Synth").click();
@@ -731,7 +731,7 @@ test("eighty reports can be ticked and dropped at once (B64)", async ({ page }) 
     d.bug(`Hum ${n + 1}`, "", { minutes: -90 + n, agent: n % 2 ? "Scout" : "Builder" }),
   );
   await open(page, d);
-  await expect(waits(page)).toHaveText("1 waits for you");
+  await expect(waits(page)).toHaveText("80 wait for you");
   await unfold(page);
   await expect(rows(page)).toHaveCount(81);
   await expect(many(page).getByRole("button")).toHaveCount(0);

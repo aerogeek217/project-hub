@@ -1243,6 +1243,19 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("Builder can start on SY-1.");
   await expect(bar(page)).not.toContainText("wasn't saved");
+
+  // The very same plan for work that says something else by now is not the same thing to approve.
+  await meanwhile(page, () => {
+    d.reword(trim, "Take the oscillator out", 5);
+    d.plan(trim, "Trim all of it.", how, 6);
+  });
+  await openRow(page, "Plan for");
+  await expect(title(page)).toHaveText("Plan for Take the oscillator out");
+  await expect(pane(page)).toContainText("The plan reads the same as last time");
+  await expect(pane(page).getByRole("listitem").first()).toHaveText(
+    "SY-1 reads differently since your last answer.",
+  );
+  await shot(page, "plan-again");
 });
 
 test("what the owner reads can't be swapped, though they touched nothing (B63)", async ({

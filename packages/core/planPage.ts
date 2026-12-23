@@ -14,13 +14,13 @@ import { blockedBy, workspace } from "./work";
  */
 
 /** An item inside a sentence: its key, or its title in quotation marks. */
-function nameOf(p: Project, id: string) {
+export function nameOf(p: Project, id: string) {
   const title = workspace(p).items.get(id)?.title;
   const key = p.key && itemKeys(p).get(id);
   return key || (title === undefined ? "This item" : quoted(title, 60));
 }
 /** The same where there is room for both. */
-function fullName(p: Project, { id, title }: Item) {
+export function fullName(p: Project, { id, title }: Item) {
   const key = p.key && itemKeys(p).get(id);
   return `${key ? `${key} ` : ""}${quoted(title, 60)}`;
 }
@@ -71,7 +71,7 @@ function stillBars(p: Project, r: Request): string[] {
 }
 
 /** Each write to some work, or to any without an ID, with the work before it and after it. */
-function* writesTo(p: Project, id?: string) {
+export function* writesTo(p: Project, id?: string) {
   const last = new Map<string, Item>();
   for (const { revision, actor, agent, work: w } of p.history) {
     if (!w || !("item" in w) || (id && w.item.id !== id)) continue;
@@ -80,7 +80,7 @@ function* writesTo(p: Project, id?: string) {
     last.set(w.item.id, w.item);
   }
 }
-const reworded = (was: Item | undefined, is: Item) =>
+export const reworded = (was: Item | undefined, is: Item) =>
   was?.title !== is.title || was.description !== is.description;
 /**
  * What a write that leaves a plan or a go-ahead behind did, after who did it: "changed SY-12".

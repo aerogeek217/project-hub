@@ -364,8 +364,8 @@ export function InboxPage({
   const follows = (one: string) => {
     const group = inGroup(had.current, one);
     const others = group?.entries.map((entry) => entry.id) ?? [];
-    const near = nearIn(others, others.indexOf(one));
-    if (near && isIn(view, near)) return near;
+    const near = nearIn(others, others.indexOf(one), (other) => isIn(view, other));
+    if (near) return near;
     return after(had.current, group?.id ?? one, view)?.id;
   };
   /** Answers on their way, by what the outbox calls them, with the row that Undo opens again. */
@@ -1247,7 +1247,7 @@ function Pane({
       <div className="ip-foot">
         <div>
           <div className="ip-bar" ref={setBar} />
-          {stops && (
+          {stops?.text && (
             <p className="ip-stops" data-tone={stops.wait ? "wait" : undefined}>
               <bdi>{stops.text}</bdi>
             </p>

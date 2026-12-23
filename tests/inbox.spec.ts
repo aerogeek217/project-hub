@@ -272,14 +272,16 @@ test("many entries of one project are one row, which unfolds to answer one or se
   await did(page).getByRole("button", { name: "Undo" }).click();
   await expect(title(page)).toHaveText("Moon drifts");
   await expect(entries).toHaveCount(4);
-  for (const name of ["Moon drifts", "Zoom forgets"])
+  for (const name of ["Moon drifts", "Labels overlap"])
     await view(page)
       .getByRole("checkbox", { name: `Tick ${name}` })
       .check();
   await shot(page, "ticked");
   await view(page).getByRole("button", { name: "Drop (2)" }).click();
   await expect(row(page, "Moon drifts")).toHaveCount(0);
-  await expect(row(page, "Zoom forgets")).toHaveCount(0);
+  await expect(row(page, "Labels overlap")).toHaveCount(0);
+  // The next of the same project opens, and not the one after all of them.
+  await expect(title(page)).toHaveText("Zoom forgets");
   await did(page).getByRole("button", { name: "Undo all 2" }).click();
   await expect(entries).toHaveCount(4);
 });
