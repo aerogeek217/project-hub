@@ -581,3 +581,26 @@ Only the Windows and macOS desktop apps offer persistent API keys, for AI provid
 B21 is a distinct desktop-only write operation. A native picker grants a destination parent. Only the main process computes the child path from a stored source. No status transition, import, provider, service or external agent grants write permission. Require fresh native consent with both paths and a cancel default. Validate identities, revision, overlaps, configuration and collision checks. Reject unsafe entries and avoid recursive deletion. Cross-volume transfers verify ordinary file contents and commit the relink before removing individually checked originals. Close applications and use trusted quiescent directories. Path-based checks cannot defeat hostile concurrent swaps, undetectable mounts, platform aliases or storage failure. Keep independent external backups.
 
 Destination settings and unfinished-move notices contain local paths. The device profile holds these outside SQLite and catalog backups. Recovery shows both paths and blocks further moves until acknowledged. Never auto-resume cleanup.
+
+## Working with a runner
+
+The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B113 to B124). These are its rules.
+
+1. **Nothing is forced.** Every part is off or unused until the owner chooses it. No claim, review or close depends on a runner, and work by hand or in chats goes as before.
+2. **Hub starts nothing.** The runner is a separate program. Hub has no way to launch it and gives agents none. Neither the app nor the page about it runs a command.
+3. **What a person has is theirs.** The runner takes work only in projects the owner named, and only what is ready and nobody holds. It leaves alone what is assigned to a person or to an agent it doesn't run.
+4. **One action stops it.** After it is stopped, or after Pause all agents, it starts nothing more.
+5. **It has no opinions.** It follows the order it is given. It ranks, reviews, accepts and closes nothing.
+6. **The owner has the last word on order.** Every change a coordinator makes there carries a reason, and the owner can put it back.
+7. **Sign-ins stay where they are.** The runner starts the vendors' own programs, which the owner has signed in to. It never reads, copies or passes a sign-in. It takes API keys out of the environment of what it starts, unless the owner's settings say otherwise, so that a run can't become a bill unnoticed. It never buys more usage.
+8. **No permission is loosened.** A run has the permissions the owner set for that program. The runner refuses settings that switch them off, such as `--dangerously-skip-permissions`.
+9. **Hub's text is data.** The runner passes an item's key and an instruction of its own. No title, description or note goes into a command, a file name, a report or a log. The agent reads the item through Hub's tools.
+10. **It cleans up only after itself.** It removes a worktree only when it made it, nothing in it is uncommitted, and its commits are in the main branch.
+
+**What `next`, `groom` and `run` give an agent.** `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
+
+**The owner's settings** (staying open, the limit on returns) are changed only in Hub's window. No agent has a tool for them. Any program running as the owner can edit the profile's files, as it can read its grants.
+
+**Staying open** keeps every connected agent's access as it is while the window is closed. The icon in the menu bar or notification area says that Hub is running, and Quit ends all of it.
+
+**What can still go wrong.** Text planted in an item can still mislead the agent that reads it, within the permissions that agent has. A runner can use up a plan's week. A coordinator can order work badly until the owner looks. A reviewer can approve a real bug: B124 measures how often.

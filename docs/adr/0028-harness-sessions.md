@@ -19,3 +19,5 @@ Implementation notes for B27: the one preload method, `harness`, returns the in-
 No catalog migration. Roll back by disabling the source or installing the previous build. Delete `harness-links-v1.json` to forget manual links. Tests use a deterministic fake source on an ephemeral loopback port, including malformed, oversized, slow and missing responses. They contact no real harness or Agent Lookout.
 
 Amended by ADR 0035, which adds a built-in reader for Claude Code and Codex beside Agent Lookout, and ADR 0036, which lets the owner answer Claude Code permission requests.
+
+Amended by ADR 0065: an optional runner that the owner starts reports its runs to Hub. Hub still starts and stops none.
