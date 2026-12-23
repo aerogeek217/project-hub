@@ -12,6 +12,7 @@ import {
   heldEntry,
   heldTurns,
   inert,
+  jobEnv,
   labelLimit,
   Turns,
   TurnsError,
@@ -195,7 +196,7 @@ async function run(job: Extract<Request, { do: "run" }>): Promise<number> {
   const held = process.env[heldTurns];
   const mine = heldEntry(held, name);
   // Inside a job that has this turn, waiting for it would never end.
-  if (mine && turns.holds(mine, name)) return runJob(command, args, process.env, () => {});
+  if (mine && turns.holds(mine, name)) return runJob(command, args, jobEnv(process.env), () => {});
 
   const seq = turns.join({ name, label: job.label, program: basename(command) });
   const holder = (e: Entry | undefined) =>
@@ -228,7 +229,7 @@ async function run(job: Extract<Request, { do: "run" }>): Promise<number> {
   const code = await runJob(
     command,
     args,
-    { ...process.env, [heldTurns]: addHeld(held, seq, name) },
+    { ...jobEnv(process.env), [heldTurns]: addHeld(held, seq, name) },
     (pid) =>
       note("the turn won't outlast this program if it is killed.", () => turns.began(seq, pid)),
   );

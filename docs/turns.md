@@ -6,7 +6,7 @@ It is optional. Nothing in Hub needs it, it works with Hub closed, and only jobs
 
 ## Use it
 
-It needs Node 24. In a checkout, after `pnpm build`, the program is `dist/turn.cjs`. Below, `hub-turn` stands for `node` and the full path to that file.
+It comes with Hub. **More → Running work with agents** has the command to copy, at the end of the page. In a checkout, after `pnpm build`, it is `node` (version 24) and the full path to `dist/turn.cjs`. Below, `hub-turn` stands for that command.
 
 ```sh
 hub-turn -- pnpm test
@@ -72,6 +72,6 @@ One small file, `.project-hub/turns.sqlite` in your home folder, which only you 
 - **A very short gap.** Between starting the job and writing down its process number, there is usually less than a hundredth of a second. If `hub-turn` is killed right then, its job runs on without the turn.
 - **Two turns at once can lock up.** If one job has `a` and wants `b` while another has `b` and wants `a`, both wait forever. Ask for them in the same order everywhere, or use `--wait`.
 - **One user on one computer.** Jobs in a container, or on another computer with the same home folder, can't see each other's processes. Don't share the file with them.
-- **An agent in a sandbox** has to be allowed to write in that folder. Otherwise it gets code 74.
+- **An agent in a sandbox** has to be allowed to write in that folder. Otherwise it gets code 74. For Claude Code that is `sandbox.filesystem.allowWrite` with `~/.project-hub`, and for Codex `writable_roots` with the full path. [CLIENTS.md](../CLIENTS.md) shows both for another folder. This is from their documentation, and hasn't been tried.
 - **Don't delete the file while jobs run or wait.** New jobs would start a new line beside the old one.
 - **When it can't tell whether an old job is still there,** it waits. In rare cases that is longer than needed.

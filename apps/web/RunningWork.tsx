@@ -10,6 +10,7 @@ import {
   runnerSettings,
   runningNow,
   type Seen,
+  turnLine,
   workerPrompt,
 } from "../../packages/core/runningWork";
 import type { AgentView } from "./ClientAccess";
@@ -147,8 +148,8 @@ export function RunningWork({
             <b> Pause all agents</b> in the control room keeps it from starting anything.
           </li>
           <li>
-            <b>At a usage limit</b> it waits until that lifts, and goes on with the other service if
-            you have set up two.
+            <b>At a usage limit</b> the agents on that service wait until it lifts. Those on the
+            other service go on.
           </li>
           <li>
             <b>What an agent may do</b> is set in Claude Code and Codex. The runner refuses to start
@@ -178,14 +179,12 @@ export function RunningWork({
             in front of the command, and they take turns:
             {state.runtime && state.script && (
               <Copy
-                text={programLine({ runtime: state.runtime, script: state.script }, "turn", [
-                  "--",
-                  "pnpm",
-                  "test",
-                ])}
+                text={turnLine({ runtime: state.runtime, script: state.script })}
                 label="the command that makes jobs take turns"
               />
             )}
+            An agent in a sandbox needs to be allowed to write in <code>.project-hub</code> in your
+            home folder for this.
           </li>
         </ul>
       </Step>

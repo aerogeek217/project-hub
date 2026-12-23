@@ -72,6 +72,7 @@ export const beside = (script: string, program: "runner" | "turn") =>
 /**
  * The line that starts one of Hub's programs in a terminal with Hub's own runtime, so that
  * nothing else has to be installed: for PowerShell on Windows, and for any other shell elsewhere.
+ * PowerShell waits for a program with windows, which Hub is, only when its output goes somewhere.
  */
 export function programLine(
   { runtime, script }: Installed,
@@ -82,8 +83,16 @@ export function programLine(
   if (!isWindows(runtime))
     return `ELECTRON_RUN_AS_NODE=1 ${words.map((w) => (/^[\w./:=-]+$/.test(w) ? w : shellWord(w))).join(" ")}`;
   const quoted = words.map((w) => (/^[\w./:=-]+$/.test(w) ? w : `'${w.replaceAll("'", "''")}'`));
-  return `$env:ELECTRON_RUN_AS_NODE=1; & ${quoted.join(" ")}`;
+  return `$env:ELECTRON_RUN_AS_NODE=1; & ${quoted.join(" ")} | Out-Host`;
 }
+/** The example of a heavy job on the page. On Windows `pnpm` is a script, which needs a shell. */
+export const turnLine = (hub: Installed) =>
+  programLine(hub, "turn", [
+    "--",
+    ...(isWindows(hub.runtime) ? ["cmd", "/c"] : []),
+    "pnpm",
+    "test",
+  ]);
 
 /** The home folder a path is in, as far as the path tells. */
 const homeIn = (path: string | undefined) =>

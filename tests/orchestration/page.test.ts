@@ -9,6 +9,7 @@ import {
   programLine,
   runnerSettings,
   runningNow,
+  turnLine,
   workerPrompt,
 } from "../../packages/core/runningWork";
 import { bench } from "../fixtures/requirements";
@@ -69,8 +70,10 @@ test("a command is quoted for the terminal it is for (B121)", () => {
   );
   const pc = { runtime: "C:\\Hub\\Project Hub.exe", script: "C:\\Hub\\resources\\client.cjs" };
   expect(programLine(pc, "turn", ["--", "pnpm", "test"])).toBe(
-    "$env:ELECTRON_RUN_AS_NODE=1; & 'C:\\Hub\\Project Hub.exe' 'C:\\Hub\\resources\\turn.cjs' -- pnpm test",
+    "$env:ELECTRON_RUN_AS_NODE=1; & 'C:\\Hub\\Project Hub.exe' 'C:\\Hub\\resources\\turn.cjs' -- pnpm test | Out-Host",
   );
+  expect(turnLine(pc)).toContain(" -- cmd /c pnpm test |");
+  expect(turnLine(mac)).toMatch(/turn\.cjs' -- pnpm test$/);
 });
 
 test("beside each step it says what Hub can see now (B121)", () => {

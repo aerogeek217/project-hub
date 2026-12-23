@@ -421,6 +421,15 @@ export async function waitForTurn(
 
 /** The turns a job already has, for the jobs that it starts itself. */
 export const heldTurns = "PROJECT_HUB_TURN";
+/**
+ * What the job's environment is made from. Hub's own runtime runs this program as Node because of
+ * one variable, and the job must not get that: an Electron app it starts would run as Node too.
+ */
+export function jobEnv(from: NodeJS.ProcessEnv, electron = !!process.versions.electron) {
+  const { ELECTRON_RUN_AS_NODE: _ours, ...rest } = from;
+  return electron ? rest : { ...from };
+}
+
 export const addHeld = (held: string | undefined, seq: number, name: string) =>
   [...(held ? [held] : []), `${seq}:${name}`].join(",");
 /** The entry of this name that the job around this one has, if it says so. */
