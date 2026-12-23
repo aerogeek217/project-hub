@@ -33,8 +33,8 @@ import { blockedBy, reservedBy, sharing } from "./work";
 
 /**
  * The Inbox (B126, W22, ADR 0066): everything that waits for the owner in one list, whatever kind
- * it is, and apart from that what they may want to look at. Pure read projections over what Now
- * and Requests read. Nothing here writes.
+ * it is, and apart from that what they may want to look at. Pure read projections. Nothing here
+ * writes.
  */
 
 /** What a row opens, with what that pane needs. `pane` is the kind of thing it is. */
@@ -84,7 +84,7 @@ const wordOf = {
 } as const satisfies Record<InboxKind, InboxWord>;
 
 export type InboxRow = {
-  /** The same as on Now and Requests, and the same for as long as it waits. */
+  /** The same wherever Hub links to it, and the same for as long as it waits. */
   id: string;
   opens: Opens;
   word: InboxWord;
@@ -227,7 +227,7 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp }: Read): InboxRow {
 }
 const of = ({ owner }: Read, kind: OwnerRow["kind"]) => owner.filter((r) => r.kind === kind);
 
-/** Where the rows of each kind that Needs you counts come from, and why each stops an agent or not. */
+/** Where the rows of each kind that is counted come from, and why each stops an agent or not. */
 const waits = {
   // The agent's call stays open until the owner answers, and is refused once its time is over.
   approve: ({ pending, byId }) =>
@@ -345,7 +345,7 @@ const waits = {
 
 /** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
 const looks = {
-  // Requests has these under Agent reviews. Those nobody came for have one line on Now as well.
+  // Those nobody has come for say so, and have one line on their project's page as well.
   agents: ({ projects, left }) => {
     const whys = new Map(left.map(({ request, why }) => [request.id, why]));
     return agentReviews(projects).map((r) => {

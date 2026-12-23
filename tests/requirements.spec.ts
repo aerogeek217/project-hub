@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
-import { goTo, openProject, view } from "./fixtures/nav";
+import { pane } from "./fixtures/inbox";
+import { goTo, openProject, projects, view } from "./fixtures/nav";
 import type { RequirementDesk } from "./fixtures/requirements-desk";
 
 /* Requirements on the project page (B62). A stubbed desktop answers by the rules every write
@@ -13,7 +14,6 @@ const map = (page: Page) => region(page, "Requirements");
 const areas = (page: Page) => region(page, "Areas");
 const triage = (page: Page) => region(page, /^Triage/);
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
-const inbox = (page: Page) => page.getByRole("region", { name: "Requests", exact: true });
 /** A requirement on the map, by its key. */
 const chip = (page: Page, key: string) => map(page).locator(".req-chip", { hasText: key });
 /** What is open beside the map, by the key it starts with. */
@@ -181,7 +181,7 @@ test("the owner reads a requirement and goes into its work and back (B62)", asyn
   await expect(piece).toContainText("For SY-R1 Stay in tune for an hour");
   await press(piece, "Back to SY-R1");
   await expect(tuned.getByRole("button", { name: /Tune the filter/ })).toBeFocused();
-  // Escape closes one thing at a time, and only then goes back to the Inbox.
+  // Escape closes one thing at a time, and only then goes back to Projects.
   await page.keyboard.press("Enter");
   await expect(heading(piece)).toBeFocused();
   await page.keyboard.press("Escape");
@@ -190,7 +190,7 @@ test("the owner reads a requirement and goes into its work and back (B62)", asyn
   await expect(chip(page, "SY-R1")).toBeFocused();
   await expect(tuned).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(view(page)).toHaveAccessibleName("Inbox");
+  await expect(projects(page)).toBeVisible();
 });
 
 test("the owner opens the check of a requirement whose work is ready (B62)", async ({ page }) => {
@@ -199,9 +199,7 @@ test("the owner opens the check of a requirement whose work is ready (B62)", asy
   await open(page, d);
   await chip(page, "SY-R5").click();
   await press(panel(page, "SY-R5"), "Check it");
-  await expect(inbox(page).getByRole("complementary", { name: "Details" })).toContainText(
-    "Charge over USB-C",
-  );
+  await expect(pane(page)).toContainText("Charge over USB-C");
   await page.keyboard.press("Escape");
   await expect(button(panel(page, "SY-R5"), "Check it")).toBeFocused();
 });
@@ -222,23 +220,23 @@ test("the owner says they have checked a requirement themselves, and that it is 
   // Back and Escape both leave the check first, and the requirement stays open.
   await expect(button(asked, "Close")).toHaveCount(0);
   await press(asked, "Back");
-  await expect(button(asked, "Pass")).toHaveCount(0);
+  await expect(button(asked, "Approve")).toHaveCount(0);
   await expect(heading(asked)).toBeFocused();
   await expect(button(asked, "Close")).toBeVisible();
   await press(asked, "I've checked it");
   await page.keyboard.press("Escape");
-  await expect(button(asked, "Pass")).toHaveCount(0);
+  await expect(button(asked, "Approve")).toHaveCount(0);
   await expect(heading(asked)).toBeFocused();
 
   await press(asked, "I've checked it");
-  await press(asked, "Pass");
+  await press(asked, "Approve");
   await expect(bar(page)).toContainText("Saving in 5 seconds.");
   await expect(asked).toContainText("Your answer is being saved.");
   await press(bar(page), "Undo");
-  await expect(button(asked, "Pass")).toBeVisible();
+  await expect(button(asked, "Approve")).toBeVisible();
   await expect(heading(asked)).toBeFocused();
   expect(d.sent).toEqual([]);
-  await press(asked, "Pass");
+  await press(asked, "Approve");
   await expect(bar(page)).toContainText("Saving in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(asked.locator(".work-stage")).toHaveText("Verified · Power · User requirement");
@@ -262,9 +260,9 @@ test("the owner checks a technical requirement and finds it isn't met (B62)", as
   const asked = panel(page, "SY-R3");
   await expect(asked.locator(".work-stage")).toContainText("Delivered, not checked by you");
   await press(asked, "I've checked it");
-  await press(asked, "Fail…");
+  await press(asked, "Not met…");
   await box(asked, "What went wrong").fill("The mixer still reads the knobs");
-  await press(asked, "Fail and file a bug");
+  await press(asked, "File a bug");
   await expect(bar(page)).toContainText("Saving in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(asked.locator(".work-stage")).toContainText("Not met");

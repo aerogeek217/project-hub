@@ -2,18 +2,19 @@ import type { HarnessSession } from "../../packages/contracts/harness";
 import type { Action, PlanningEntry } from "../../packages/contracts/planning";
 import { defaults } from "../../packages/contracts/preferences";
 import { withLabels } from "../../packages/core/preferences";
+import { AgentsDemo, AgentsOverview, type OverviewProps } from "./AgentsOverview";
 import { AnswerBar, Answers, useAnswers } from "./Answers";
 import { ClientAccess, useActivity } from "./ClientAccess";
 import { ControlRoom, controlCount } from "./Control";
 import { DiscoveryView } from "./Discovery";
 import { docsBridge, searchDocs } from "./Docs";
-import { Harness, needsYouCount, useHarnessSource, useHoldsByProject } from "./Harness";
-import { Inbox, tabFor, useInbox, useOwnerRows } from "./Inbox";
+import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
+import { InboxPage } from "./InboxPage";
 import { Issues, useIssues } from "./Issues";
+import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { Menu, type MenuNote, type MoreItem } from "./Menu";
 import { Messages, useMessages } from "./Messages";
 import { MoveDialog } from "./Moves";
-import { AgentsDemo, chosenData, Now, useDiscussionsWaiting, useNowData } from "./Now";
 import { PictureHost } from "./Pictures";
 import { type Destination, Planning } from "./Planning";
 import { Portfolio, usePortfolio } from "./Portfolio";
@@ -53,7 +54,7 @@ import "./table.css";
 import "./cards.css";
 import "./inbox.css";
 import "./control.css";
-import "./now.css";
+import "./overview.css";
 import "./project.css";
 import "./pictures.css";
 import "./pulls.css";
@@ -63,6 +64,7 @@ import "./requirements.css";
 import "./levels.css";
 import "./release.css";
 import "./report.css";
+import "./inboxPage.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
@@ -75,10 +77,9 @@ import {
   leftOutWords,
   nothingMore,
 } from "../../packages/core/choice";
-import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
 import { freshMessages } from "../../packages/core/messages";
-import { agentsWorking, type NeedRow } from "../../packages/core/now";
+import { agentsWorking } from "../../packages/core/now";
 import {
   type ReportKind,
   type SavedReport,
@@ -88,8 +89,7 @@ import {
   undoFree,
   undoReport,
 } from "../../packages/core/report";
-import { requests } from "../../packages/core/requests";
-import { type EntryRow, nameOf, triageId } from "../../packages/core/triagePage";
+import { nameOf, triageId, waitsForOwner } from "../../packages/core/triagePage";
 import { demo, load, loadPlanning, storePlan } from "./catalog";
 import { Editor } from "./Editor";
 
@@ -256,9 +256,9 @@ function App() {
   }, [changes, blocked, adopt]);
   const input = useRef<HTMLInputElement>(null);
   const rank = useRank(prefs);
-  const agentView = (page.kind === "agents" && page.view) || "control";
+  const agentView = (page.kind === "agents" && page.view) || "overview";
   const holds = useHoldsByProject(harness);
-  // Needs you, Moving and Landed once for the menu, the Inbox and project pages (B58).
+  // What needs the owner and what is moving, once for the menu, the Inbox, Agents and project pages.
   const discussions = useDiscussionsWaiting(projects, changes);
   const nowData = useNowData({
     projects,
@@ -281,15 +281,12 @@ function App() {
     clock: harness.now,
     choice,
   });
-  // What the Inbox, Agents and Messages show of the chosen projects, and what that leaves out.
+  // What Agents and Messages show of the chosen projects, and what that leaves out.
   const chosen = useMemo(
     () => (projects ?? []).filter((p) => !choice.size || choice.has(p.id)),
     [projects, choice],
   );
-  const inboxData = useMemo(
-    () => chosenData(nowData, chosen, choice, tick),
-    [nowData, chosen, choice, tick],
-  );
+  const moves = chosenOnly(nowData.moves, choice, (r) => r.project.id);
   const asked = chosenOnly(inbox.pending, choice, (r) => r.projectId);
   const seen = chosenOnly(
     harness.state?.sessions ?? [],
@@ -330,25 +327,23 @@ function App() {
     if (to === "issues" && page.kind === "issues" && !held) issues.select(undefined);
     nav.open(to);
   }
-  // A request opens where Requests has it: agents' reviews and spot checks in tabs of their own,
-  // since they are not in All.
-  const openRequest = (p: Project, request: string) => {
-    const id = rowOf(p, request);
-    const tab = tabFor(requests(p).get(request));
-    include(p.id);
-    if (page.kind === "inbox") nav.replace({ kind: "inbox", tab, id, again: Date.now() });
-    else nav.go({ kind: "inbox", tab, id });
+  const showInbox = (id: string | undefined) => {
+    if (page.kind === "inbox") nav.replace({ kind: "inbox", id, again: Date.now() });
+    else nav.go({ kind: "inbox", id });
   };
-  /** Finished work nobody came for is among the agents' reviews, oldest first (B63). */
-  const openLeft = ({ project, request }: LeftWaiting) => openRequest(project, request.id);
-  /** Triage, on one report or idea, or on those of one project (B64). */
-  const openTriage = (at: { id?: string; project?: string }, of = at.project) => {
+  /** The Inbox on one row, whatever kind it is. One of no project shows only among all of them. */
+  const openInbox = (id: string, of: string | null) => {
     if (of) include(of);
-    if (page.kind === "inbox")
-      nav.replace({ kind: "inbox", tab: "triage", ...at, again: Date.now() });
-    else nav.go({ kind: "inbox", tab: "triage", ...at });
+    else showAll();
+    showInbox(id);
   };
-  const openEntry = ({ id, project }: EntryRow) => openTriage({ id }, project.id);
+  const openRequest = (p: Project, request: string) => openInbox(rowOf(p, request), p.id);
+  /** The Inbox with one project alone, or all of them, on the first of its reports and ideas (B64). */
+  const openTriage = (of?: string) => {
+    const rows = nowData.triage.filter((r) => r.kind === "entry" && (!of || r.project.id === of));
+    choose(new Set(of ? [of] : []));
+    showInbox((rows.find(waitsForOwner) ?? rows[0])?.id);
+  };
   // The owner's answers, with five seconds to undo each, on every page (B60).
   const answers = useAnswers({
     project: (id) => latest.current.find((p) => p.id === id),
@@ -365,7 +360,7 @@ function App() {
         if (form) nav.go({ kind: "project", id: p.id, ...form });
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
-      else if ("entry" in target) openTriage({ id: triageId(p, target.entry) }, p.id);
+      else if ("entry" in target) openInbox(triageId(p, target.entry), p.id);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
       else openRequest(p, target.request);
@@ -430,22 +425,6 @@ function App() {
     () => (docsBridge() ? (query: string) => searchDocs(query, openProjectId) : undefined),
     [openProjectId],
   );
-  /**
-   * A row in the Inbox opens its request: sessions on Sessions, proposed requirements in their project,
-   * the rest in Requests, with reports and ideas under Triage.
-   */
-  function openNeed(row: NeedRow) {
-    if (row.projectId) include(row.projectId);
-    if (row.kind === "session") nav.go({ kind: "agents", view: "sessions" });
-    else if (row.kind === "triage") {
-      const p = projects?.find((item) => item.id === row.projectId);
-      if (p && row.requirement) openRequirement(p, row.requirement);
-      else if (p) openTriage(row.itemId ? { id: row.id } : { project: p.id }, p.id);
-    } else if (row.message && row.projectId) {
-      const { discussion, id: message } = row.message;
-      nav.go({ kind: "project", id: row.projectId, view: "discussions", discussion, message });
-    } else nav.go({ kind: "inbox", tab: "all", id: row.id });
-  }
   // Ctrl+K opens the palette, / focuses the search on Projects or else opens the palette, and
   // Escape goes Back (ADR 0031, B58).
   const keys = useRef({ nav, page, editing, queue, planning, discovering });
@@ -516,7 +495,7 @@ function App() {
           : undefined;
   const notes = {
     // Of every project, whatever is chosen.
-    now: waits
+    inbox: waits
       ? {
           text: `${waits}`,
           short: `${waits}`,
@@ -527,17 +506,27 @@ function App() {
     agents: agentsNote,
     messages: fresh ? { text: `${fresh} new`, short: `${fresh}`, says: `${fresh} new` } : undefined,
   };
+  const overview: OverviewProps = {
+    projects: chosen,
+    moves: moves.rows,
+    now: tick,
+    update: put,
+    open: openItem,
+    openRequirement,
+    openRequest,
+  };
   const reports: ReportKind[] = projects?.length ? ["bug", "idea"] : entries ? ["idea"] : [];
   const commands: PaletteCommand[] = projects
     ? [
         { label: "New project", run: () => setEditing("new") },
         ...reports.map((kind) => ({ label: saveLabel[kind], run: () => startReport(kind) })),
         // The names these pages had before still find them.
-        { label: "Inbox", also: "now home", run: () => openMenu("now") },
+        {
+          label: "Inbox",
+          also: "now home needs you requests triage",
+          run: () => openMenu("inbox"),
+        },
         { label: "Projects", also: "portfolio", run: () => openMenu("portfolio") },
-        { label: "Needs you", run: () => nav.open("now", "needs") },
-        // Approvals, reviews, handoffs and revisits with their keys; the Inbox's rows open it too.
-        { label: "Requests", run: () => nav.go({ kind: "inbox" }) },
         { label: "Issues", also: "all work", run: () => openMenu("issues") },
         { label: "Messages", also: "discussions", run: () => openMenu("messages") },
         { label: "Agents", also: "moving", run: () => openMenu("agents") },
@@ -610,13 +599,13 @@ function App() {
         <header className="topbar" />
       )}
       <main className="wrap paged">
-        {/* Watched folders poll on every page: in full on Projects, new matches in the Inbox. */}
+        {/* Watched folders poll on every page, and show on Projects. */}
         {!demo && !discovering && !preferences && (
-          <div hidden={page.kind !== "portfolio" && page.kind !== "now"}>
-            <Watch open={showDiscovery} fresh={page.kind === "now"} />
+          <div hidden={page.kind !== "portfolio"}>
+            <Watch open={showDiscovery} />
           </div>
         )}
-        {failed && (!projects || page.kind === "now") && (
+        {failed && (!projects || page.kind === "inbox") && (
           <p role="alert">
             Could not open the local catalog. Check the database version and permissions.
           </p>
@@ -636,12 +625,12 @@ function App() {
                 left={nowData.left}
                 late={nowData.late}
                 now={tick}
-                openNeed={openNeed}
-                openLeft={openLeft}
-                openTriage={(row) => (row ? openEntry(row) : openTriage({ project: current.id }))}
+                openNeed={(row) => openInbox(row.id, row.projectId)}
+                openLeft={({ project, request }) => openRequest(project, request.id)}
+                openTriage={(row) => (row ? openInbox(row.id, current.id) : openTriage(current.id))}
                 openNeeds={() => {
                   include(current.id);
-                  nav.go({ kind: "now" });
+                  nav.go({ kind: "inbox" });
                 }}
                 projects={projects}
                 sync={
@@ -690,64 +679,34 @@ function App() {
             crumbs={plain("Issues")}
           />
         ) : page.kind === "inbox" ? (
-          <>
-            {leftOut(inboxData.left)}
-            <Inbox
-              // Another choice of projects is another list.
-              key={[...choice].join()}
-              projects={chosen}
-              inbox={{
-                ...inbox,
-                pending: asked.rows,
-                drops: chosenOnly(inbox.drops, choice, (note) => note.projectId).rows,
-              }}
-              rows={chosenOnly(ownerRows, choice, (row) => row.project.id).rows}
-              triage={inboxData.data.triage}
-              left={inboxData.data.left}
-              refresh={(rows) => (choice.size ? put(...rows) : adopt(rows))}
-              update={put}
-              open={(p, item) => open(p, item ? "work" : undefined, item)}
-              openRequirement={openRequirement}
-              openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
-              sessionsWaiting={
-                demo ? 0 : needsYouCount(harness, choice.size ? seen.rows : undefined)
-              }
-              tab={page.tab ?? "all"}
-              id={page.id}
-              again={page.again}
-              only={page.project}
-              keep={(id) => nav.keep({ ...page, id })}
-              choose={(tab, project) => nav.replace({ kind: "inbox", tab, project })}
-              crumbs={<Crumbs path={[crumb("Inbox", "now")]} current="Requests" back={nav.back} />}
-            />
-          </>
-        ) : page.kind === "now" ? (
-          <>
-            {leftOut(inboxData.left)}
-            <Now
-              projects={chosen}
-              data={inboxData.data}
-              now={tick}
-              // A running request doesn't say which project it is for.
-              activity={
-                choice.size ? { ...activity, state: { ...activity.state, events: [] } } : activity
-              }
-              agents={bridge}
-              filter={page.filter ?? "all"}
-              choose={(filter) => nav.replace({ kind: "now", filter })}
-              crumbs={plain("Inbox")}
-              openNeed={openNeed}
-              openLeft={openLeft}
-              openEntry={openEntry}
-              openProject={openProject}
-              openItem={openItem}
-              openRequirement={openRequirement}
-              openRequest={openRequest}
-              openControl={() => nav.go({ kind: "agents", view: "control" })}
-              newProject={() => setEditing("new")}
-              allWork={() => nav.go({ kind: "issues" })}
-            />
-          </>
+          <InboxPage
+            projects={projects}
+            owner={ownerRows}
+            triage={nowData.triage}
+            pending={inbox.available ? inbox.pending : undefined}
+            drops={inbox.drops}
+            sessions={nowData.sessions}
+            discussions={discussions}
+            left={nowData.left}
+            standard={prefs.review}
+            inbox={inbox}
+            choice={choice}
+            showAll={showAll}
+            refresh={adopt}
+            update={put}
+            open={(p, item) => open(p, item ? "work" : undefined, item)}
+            openRequirement={openRequirement}
+            openDiscussion={(id, discussion, message) =>
+              nav.go({ kind: "project", id, view: "discussions", discussion, message })
+            }
+            openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
+            openAgents={() => openMenu("agents")}
+            newProject={() => setEditing("new")}
+            keep={(id) => nav.keep({ kind: "inbox", id })}
+            start={!!page.start}
+            id={page.id}
+            again={page.again}
+          />
         ) : page.kind === "messages" ? (
           <>
             {leftOut(said.left)}
@@ -766,16 +725,12 @@ function App() {
           </>
         ) : page.kind === "agents" && !bridge ? (
           <>
-            {leftOut(chosenOnly(nowData.moves, choice, (r) => r.project.id).left)}
-            <AgentsDemo
-              rows={inboxData.data.moves}
-              now={tick}
-              open={openItem}
-              crumbs={plain("Agents")}
-            />
+            {leftOut(moves.left)}
+            <AgentsDemo {...overview} crumbs={plain("Agents")} />
           </>
         ) : page.kind === "agents" ? (
           <>
+            {agentView === "overview" && leftOut(moves.left)}
             {agentView === "control" &&
               leftOut({
                 others:
@@ -826,6 +781,7 @@ function App() {
                   setFromSession(session);
                   setEditing("new");
                 }}
+                overview={<AgentsOverview {...overview} />}
                 control={
                   <ControlRoom
                     projects={chosen}
@@ -940,7 +896,7 @@ function App() {
           }}
           openTriage={(project) => {
             showPlanning(undefined);
-            openTriage({ project });
+            openTriage(project);
           }}
           add={(project) => report({ project, kind: "idea" })}
           open={async (id) => {

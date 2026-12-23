@@ -58,7 +58,6 @@ main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding
 .left-out .text-link{display:inline;padding:4px 2px;font-size:13.5px}
 .page.studio{width:auto;padding:0 20px 20px}
 .page.studio .studio-head{top:var(--top)}
-.now-head+.now-moving{border-top:0}
 .crumbs>h1{font-size:20px}
 main .work>[role=alert]{top:var(--top)}
 

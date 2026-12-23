@@ -1070,6 +1070,6 @@ test("the history says what happened to a spot check in the owner's words", () =
   const { id, spot } = picked(b);
   expect(entryWords(last(b.state.p) as never)).toBe("close");
   pass(b, id, spot);
-  expect(settledWords(b.request(spot))).toBe("you passed it");
+  expect(settledWords(b.request(spot))).toBe("you approved it");
   expect(wentWords(b.state.p, b.request(spot)).text).toBe("PS-1 was already checked.");
 });

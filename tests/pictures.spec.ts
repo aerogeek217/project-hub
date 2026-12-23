@@ -5,14 +5,13 @@ import type { Project } from "../packages/contracts";
 import type { KeepProblem, PictureProblem, ShownPicture } from "../packages/contracts/pictures";
 import type { PullsResult } from "../packages/contracts/pulls";
 import type { WorkInput } from "../packages/contracts/work";
-import { goTo, openProject, projectLink, ready, view } from "./fixtures/nav";
+import { folded, openRow, pane, rows, title, worthALook } from "./fixtures/inbox";
+import { goTo, openProject, projectLink, view } from "./fixtures/nav";
 
 /* An agent's pictures beside its questions and checks (B61): the demo's two, or a stubbed desktop
    that answers as a test says. Synthetic projects, and pictures drawn in the page. */
 const at = new Date(2026, 11, 22, 12);
-const needs = (page: Page) => page.getByRole("list", { name: "Needs you" });
-const inbox = (page: Page) => page.getByRole("region", { name: "Requests" });
-const details = (page: Page) => inbox(page).getByRole("complementary", { name: "Details" });
+const details = pane;
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 /** The box around an agent's pictures, which names the agent. */
 const pictures = (scope: Locator) => scope.getByRole("region", { name: "Pictures from Builder" });
@@ -44,9 +43,9 @@ function outside(page: Page) {
 
 /** What an agent says of a picture. */
 type Named = { name: string; side?: "before" | "after"; pair?: string };
-const pair = (label?: string, n = 1): Named[] =>
+const pair = (label?: string, n = 1, key = "SY-1"): Named[] =>
   (["before", "after"] as const).map((side) => ({
-    name: `SY-1-${n}-${side}.png`,
+    name: `${key}-${n}-${side}.png`,
     side,
     ...(label ? { pair: label } : {}),
   }));
@@ -285,17 +284,13 @@ async function two() {
   const one = await desk();
   const [id, next] = [one.issue("Settings page"), one.issue("Search page")] as [string, string];
   const request = one.deliver(id, -60, { verify, images: recorded(pair("Settings page")) });
-  one.deliver(next, -50);
+  one.deliver(next, -50, { verify, images: recorded(pair("Settings page", 1, "SY-2")) });
   const project = one.p;
   one.act({ type: "close", id, request }, 1);
   return { request, stages: [project, one.p] };
 }
 /** Opens the first check the Inbox lists. */
-const openCheck = (page: Page) =>
-  needs(page)
-    .getByRole("button", { name: /Verify/ })
-    .first()
-    .click();
+const openCheck = (page: Page) => openRow(page, /^Review/);
 const box = async (one: Locator) => {
   const found = await one.boundingBox();
   if (!found) throw Error("Not on the page");
@@ -343,7 +338,6 @@ test("the demo's check shows a before and an after, and keeps one in the browser
   await page.clock.install({ time: at });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await expect(needs(page).getByRole("button", { name: /Verify/ })).toContainText("2 pictures");
   await openCheck(page);
   const thumb = small(page, "Open after, “Function row”, 1200 by 700 pixels");
   await expect(small(page, "Open before, “Function row”, 1200 by 700 pixels")).toBeVisible();
@@ -410,17 +404,15 @@ test("a check shows before beside after whatever order they came in, and nothing
     ],
     { pulls },
   );
-  await expect(needs(page).getByRole("button", { name: /Verify/ })).toContainText("2 pictures");
   await openCheck(page);
-  await expect(inbox(page).locator(".inbox-row")).toContainText("2 pictures");
   const here = pictures(details(page));
   await expect(here.getByText("Reading…")).toHaveCount(2);
   await expect(details(page)).toContainText("Pull request 41");
   // Past the moment it asks GitHub again, so only the pictures are still to come.
   await page.clock.runFor(500);
   await expect(details(page).getByRole("button", { name: "Refresh", exact: true })).toBeVisible();
-  const pass = details(page).getByRole("button", { name: "Pass", exact: true });
-  const place = await box(pass);
+  const below = details(page).getByText("Where to get it");
+  const place = await box(below);
   await shot(page, "reading");
   // One is asked for at a time: the before, which stands first.
   await expect.poll(() => reads(page)).toEqual([1]);
@@ -430,7 +422,7 @@ test("a check shows before beside after whatever order they came in, and nothing
   const [left, right] = [small(page, openBefore), small(page, openAfter)];
   await expect(left).toBeVisible();
   await expect(right).toBeVisible();
-  expect(await box(pass)).toEqual(place);
+  expect(await box(below)).toEqual(place);
   const [l, r] = [await box(left), await box(right)];
   expect(l.x + l.width).toBeLessThan(r.x);
   expect(l.y).toBe(r.y);
@@ -438,18 +430,18 @@ test("a check shows before beside after whatever order they came in, and nothing
   expect(await corner(left.locator("canvas"))).toBe(cream);
   expect(await corner(right.locator("canvas"))).toBe(mint);
 
-  // After where to get it, then the pull request, then what is folded.
+  // Before how to test it, then the pull request, then what is folded.
   const tops = [];
   for (const one of [
-    details(page).getByText("Where to get it"),
     here,
+    below,
     details(page).getByRole("region", { name: "Pull requests", exact: true }),
-    details(page).getByText("More from Builder"),
+    details(page).getByText("More about this"),
   ])
     tops.push((await box(one)).y);
   expect(tops).toEqual([...tops].sort((a, b) => a - b));
   await expect(here.getByText("“Settings page”")).toBeVisible();
-  await expect(here).toContainText(
+  await expect(folded(page)).toContainText(
     "Hub deletes these 7 days after you answer, unless you keep them.",
   );
   await inert(here);
@@ -573,6 +565,7 @@ test("an ordinary picture opens whole, and Full width stays as the owner set it 
     ],
   );
   await openCheck(page);
+  await expect.poll(async () => (await reads(page)).sort()).toEqual([0, 1, 2, 3]);
   await small(page, openBefore).click();
   const one = shown(page, before);
   const other = shown(page, "After, “Settings page”, 1440 by 1100 pixels");
@@ -802,6 +795,7 @@ test("a picture that changed since the pane showed it is shown again there, and 
   await shot(page, "kept-changed");
   // Should Hub's copy be lost one day and the file be another by then, that one isn't marked either.
   await set(page, 1, { changed: true, digest: digest(3), kept: "lost" });
+  await goTo(page, "Issues");
   await goTo(page, "Inbox");
   await openCheck(page);
   await page.clock.runFor(500);
@@ -838,8 +832,8 @@ test("a Keep that fails once the dialog has closed says so under the picture, or
   await press(large(page), "Keep");
   await page.keyboard.press("Escape");
   await expect(note).toHaveText("Saving…");
-  await goTo(page, "Inbox");
-  await expect(view(page)).toHaveAccessibleName("Inbox");
+  await goTo(page, "Issues");
+  await expect(details(page)).toHaveCount(0);
   await release(page);
   await expect(bar(page).getByRole("alert")).toContainText(
     "SY-1 · After, “Settings page” Nothing was kept: Hub's space for kept pictures is full.",
@@ -860,10 +854,12 @@ test("with a picture open the owner can still undo an answer (B61)", async ({ pa
   await openDesktop(page, stages, twoPages, { answers: [1] });
   await openCheck(page);
   await expect(small(page, openBefore)).toBeVisible();
-  await press(details(page), "Pass");
+  await press(details(page), "Approve");
+  // The next check is open by now, with pictures of its own.
+  await expect(title(page)).toHaveText("Search page");
   await small(page, openBefore).click();
   const line = large(page).locator(".answer");
-  await expect(line).toContainText("SY-1 passed. Saving in 5 seconds.");
+  await expect(line).toContainText("SY-1 approved. Saving in 5 seconds.");
   await expect(large(page).getByRole("heading")).toBeFocused();
   await expect(shown(page, before)).toBeVisible();
   await shot(page, "answer-waiting", false);
@@ -875,23 +871,24 @@ test("with a picture open the owner can still undo an answer (B61)", async ({ pa
   await page.clock.runFor(20_000);
   expect(await worked(page)).toEqual([]);
   await page.keyboard.press("Escape");
+  // They were looking at this one, so it stays open. The other is in the list again.
   await expect(small(page, openBefore)).toBeFocused();
-  await expect(details(page).getByRole("button", { name: "Pass", exact: true })).toBeVisible();
+  await expect(title(page)).toHaveText("Search page");
+  await expect(rows(page)).toHaveText([/Settings page/, /Search page/]);
 });
 
-test("a picture stays open as an answer is saved, and closing it moves on (B61)", async ({
-  page,
-}) => {
+test("a picture stays open as the answer before it is saved (B61)", async ({ page }) => {
   const { stages } = await two();
   await openDesktop(page, stages, twoPages, { answers: [1] });
   await openCheck(page);
   await expect(small(page, openBefore)).toBeVisible();
-  await press(details(page), "Pass");
+  await press(details(page), "Approve");
+  await expect(title(page)).toHaveText("Search page");
   await small(page, openBefore).click();
   await expect(shown(page, before)).toBeVisible();
   await page.clock.runFor(5000);
   const line = large(page).locator(".answer");
-  await expect(line).toHaveText("SY-1 passed and closed.");
+  await expect(line).toHaveText("SY-1 approved and closed.");
   expect(await worked(page)).toHaveLength(1);
   await expect(shown(page, before)).toBeVisible();
   await page.keyboard.press("ArrowRight");
@@ -899,13 +896,13 @@ test("a picture stays open as an answer is saved, and closing it moves on (B61)"
   // The bar behind lets its line go after a while. Here it stays, so the picture doesn't move.
   const place = await box(shown(page, after));
   await page.clock.runFor(20_000);
-  await expect(line).toHaveText("SY-1 passed and closed.");
+  await expect(line).toHaveText("SY-1 approved and closed.");
   expect(await box(shown(page, after))).toEqual(place);
   await shot(page, "answer-saved", false);
   await press(large(page), "Close");
   await expect(large(page)).toHaveCount(0);
-  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("Search page");
-  await expect(inbox(page).locator(".inbox-row[aria-current=true]")).toBeFocused();
+  await expect(title(page)).toHaveText("Search page");
+  await expect(small(page, openBefore)).toBeFocused();
 });
 
 /* Zoomed in, the window is this small to the page. */
@@ -1076,8 +1073,8 @@ for (const [name, sent, words] of states)
       await expect(large(page).getByRole("status").last()).toContainText("After, “Settings page”.");
     }
     await page.keyboard.press("Escape");
-    await press(details(page), "Pass");
-    await expect(bar(page)).toContainText("SY-1 passed. Saving in 5 seconds.");
+    await press(details(page), "Approve");
+    await expect(bar(page)).toContainText("SY-1 approved. Saving in 5 seconds.");
   });
 
 test("a slow disk is said to be slow, and one that couldn't be read can be tried again (B61)", async ({
@@ -1091,7 +1088,7 @@ test("a slow disk is said to be slow, and one that couldn't be read can be tried
   await expect(frames(page).nth(0)).toContainText("Still reading. The disk may be slow.");
   // The next one only waits its turn, which says nothing of the disk.
   await expect(frames(page).nth(1).getByRole("status").first()).toHaveText("Reading…");
-  await expect(details(page).getByRole("button", { name: "Pass", exact: true })).toBeEnabled();
+  await expect(details(page).getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
   await shot(page, "state-slow");
   await set(page, 0, { problem: "unreadable" });
   await release(page);
@@ -1157,9 +1154,9 @@ test("moving quickly through requests reads no picture on the way (B61)", async 
   await openCheck(page);
   await expect.poll(async () => (await asked(page)).map((r) => r.request)).toEqual([sent[0]]);
   await page.clock.pauseAt(new Date(at.getTime() + 60_000));
-  await inbox(page).locator(".inbox-row").first().focus();
+  await rows(page).first().focus();
   for (const key of ["j", "j", "j"]) await page.keyboard.press(key);
-  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("Page 4");
+  await expect(title(page)).toContainText("Page 4");
   expect(await asked(page)).toHaveLength(1);
   await page.clock.runFor(500);
   await expect
@@ -1270,9 +1267,7 @@ test("a question shows its pictures after the reason and before the choices (B61
   };
   one.act({ type: "ask", id, kind: "decide", decide, images } as WorkInput, -20, "Builder");
   await openDesktop(page, [one.p], [...twoPages, { text: "Settings, in tabs" }]);
-  await needs(page)
-    .getByRole("button", { name: /Decide/ })
-    .click();
+  await openRow(page, /^Decide/);
   const choices = ["One column", "Two columns", "Tabs"].map((label) =>
     small(page, `Open “${label}”, ${size}`),
   );
@@ -1284,7 +1279,7 @@ test("a question shows its pictures after the reason and before the choices (B61
   expect(right?.x).toBeGreaterThan((left?.x ?? 0) + (left?.width ?? 0));
   const tops = [];
   for (const place of [
-    details(page).getByText("Builder's reason"),
+    details(page).getByText("Both work, and they feel different."),
     pictures(details(page)),
     details(page).getByRole("group", { name: "Your choice" }),
   ])
@@ -1301,16 +1296,10 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
   const id = one.issue("Settings page", { reviewer });
   one.deliver(id, -60, { verify, images: recorded(pair("Settings page")) });
   await openDesktop(page, [one.p], twoPages);
-  // The page listens for the keys once it has drawn what it loaded.
-  await ready(page);
-  await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("combobox").fill("requests");
-  await palette.getByRole("option", { name: /^Requests/ }).click();
-  await inbox(page).getByRole("button", { name: "Agent reviews" }).click();
-  await inbox(page).locator(".inbox-row").click();
+  await worthALook(page);
+  await openRow(page, "Settings page");
   await expect(small(page, openAfter)).toBeVisible();
-  await expect(pictures(details(page))).toContainText(
+  await expect(folded(page)).toContainText(
     "Hub deletes these 7 days after the review ends, unless you keep them.",
   );
   await shot(page, "agent-review");

@@ -246,7 +246,7 @@ test("a spot check waits five seconds, is undone and is answered as any check is
   d.pass(one.spot);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect([d.verdicts(one.spot), d.state(one.spot)]).toEqual([1, "saved"]);
-  expect(d.words(one.spot)).toEqual({ text: "SY-1 passed. It stays closed.", retry: false });
+  expect(d.words(one.spot)).toEqual({ text: "SY-1 approved. It stays closed.", retry: false });
   d.fail(two.spot);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.request(two.spot).resolution).toMatchObject({ outcome: "failed" });
@@ -269,14 +269,14 @@ test("a plan is answered in the owner's words, with no document, and undone as a
   const plan = d.plan(id);
   d.look();
   d.answer(plan, goAction(d.request(plan)));
-  expect(d.words(plan)?.text).toBe("You said go ahead with SY-1. Saving in 5 seconds.");
+  expect(d.words(plan)?.text).toBe("You approved the plan for SY-1. Saving in 5 seconds.");
   await vi.advanceTimersByTimeAsync(undoMs - 1);
   d.outbox.undo(plan);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect([d.sent.length, d.request(plan).resolution]).toEqual([0, undefined]);
   // A no takes what they wrote with it, and there is no document to open for either.
   d.answer(plan, noAction(d.request(plan), "Keep the 741"));
-  expect(d.words(plan)?.text).toBe("You turned down the plan for SY-1. Saving in 5 seconds.");
+  expect(d.words(plan)?.text).toBe("You sent back the plan for SY-1. Saving in 5 seconds.");
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.request(plan).resolution).toMatchObject({ choice: 1, note: "Keep the 741" });
   expect(d.words(plan)).toEqual({ text: "Builder gets your note.", retry: false });
@@ -744,7 +744,7 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
   await vi.advanceTimersByTimeAsync(undoMs);
   expect([d.verdicts(ask), d.verdicts(next)]).toEqual([1, 1]);
 
-  // Work on hold can't be passed. Once the hold is lifted, the same answer can.
+  // Work on hold can't be approved. Once the hold is lifted, the same answer can.
   const id = d.issue("Wire the jack");
   const check = d.deliver(id);
   d.look();
@@ -753,7 +753,7 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.state(check)).toBe("refused");
   expect(d.words(check)).toEqual({
-    text: "SY-3 is on hold, so it can't be passed. Lift the hold first.",
+    text: "SY-3 is on hold, so it can't be approved. Lift the hold first.",
     open: { item: id, label: "Open" },
     retry: true,
   });
@@ -767,7 +767,7 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
   d.outbox.retry(check);
   await settle();
   expect([d.verdicts(check), d.state(check)]).toEqual([1, "saved"]);
-  expect(d.words(check)?.text).toBe("SY-3 passed and closed.");
+  expect(d.words(check)?.text).toBe("SY-3 approved and closed.");
 
   // Work a question holds says so, and leads to the question.
   const other = d.issue("Paint the case");
@@ -787,7 +787,7 @@ test("forbidden, limited and held keep the answer for another try (B60)", async 
   );
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.words(paint)).toEqual({
-    text: "SY-4 waits for your decision, so it can't be passed. Answer the question first.",
+    text: "SY-4 waits for your decision, so it can't be approved. Answer the question first.",
     open: { request: colour, label: "Open the question" },
     retry: true,
   });
@@ -859,9 +859,11 @@ test("a refused answer names itself, and is not sent again once the owner change
   const up = { id: uuid(), title: "Bigger font" };
   // The agent's own quotation marks can't end the quote.
   expect(said(dismissAction(d.request(other)))).toBe('Dismiss “Which "knob"?”');
-  expect(said(passAction(d.request(check), [], []))).toBe("Pass");
-  expect(said(passAction(d.request(check), [up], []))).toBe("Pass with 1 follow-up");
-  expect(said(failAction(d.request(check), "Upside down", { ...up, id: uuid() }))).toBe("Fail");
+  expect(said(passAction(d.request(check), [], []))).toBe("Approve");
+  expect(said(passAction(d.request(check), [up], []))).toBe("Approve with 1 follow-up");
+  expect(said(failAction(d.request(check), "Upside down", { ...up, id: uuid() }))).toBe(
+    "Send back",
+  );
 });
 
 test("a bug closed while a Pass waits is left out, and the saved line says so (B60)", async () => {
@@ -887,7 +889,7 @@ test("a bug closed while a Pass waits is left out, and the saved line says so (B
   expect(workspace(d.p).items.get(bugs[0])?.stage).toBe("Done");
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.words(check)).toEqual({
-    text: "SY-1 passed and closed. 2 bugs closed. 1 was already closed.",
+    text: "SY-1 approved and closed. 2 bugs closed. 1 was already closed.",
     retry: false,
   });
   expect(d.request(check).resolution?.closes).toEqual(bugs.slice(1));
@@ -906,7 +908,7 @@ test("a bug closed while a Pass waits is left out, and the saved line says so (B
   pass(again, [bug.id]);
   close(bug.id);
   await vi.advanceTimersByTimeAsync(undoMs);
-  expect(d.words(again)?.text).toBe("SY-1 passed and closed. 1 bug was already closed.");
+  expect(d.words(again)?.text).toBe("SY-1 approved and closed. 1 bug was already closed.");
 
   // A bug put on hold, or moved elsewhere, needs a new answer: sending this one again can't work.
   d.act({
@@ -1155,12 +1157,12 @@ test("what an answer did reads in the owner's words (B60)", async () => {
     title,
   }));
   d.answer(second, passAction(d.request(second), ups, [bug ?? ""]));
-  expect(said().at(-1)).toBe("SY-2 passed. Saving in 5 seconds.");
+  expect(said().at(-1)).toBe("SY-2 approved. Saving in 5 seconds.");
   await d.outbox.flush();
-  expect(said().at(-1)).toBe("SY-2 passed and closed. 2 follow-ups added. 1 bug closed.");
+  expect(said().at(-1)).toBe("SY-2 approved and closed. 2 follow-ups added. 1 bug closed.");
   expect(workspace(d.p).items.get(ups[0]?.id ?? "")?.title).toBe("Bigger font");
   d.fail(again);
-  expect(said().at(-1)).toBe("SY-1 failed. Saving in 5 seconds.");
+  expect(said().at(-1)).toBe("SY-1 sent back. Saving in 5 seconds.");
 });
 
 test("the owner's text loses hidden characters and keeps its line breaks (B60)", () => {

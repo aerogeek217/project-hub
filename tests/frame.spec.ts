@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
+import { rows as listed, title as opened, waits } from "./fixtures/inbox";
 import {
   entry,
   expectNeedYou,
@@ -74,7 +75,7 @@ test("a page opens at its top, and comes back as the owner left it (W21)", async
   await page.setViewportSize({ width: 1280, height: 500 });
   await page.goto("/");
   await ready(page);
-  await expect(projects(page).locator("tbody tr")).toHaveCount(6);
+  await expect(opened(page)).toBeVisible();
   expect(await scrolled(page)).toBe(0);
   // Issues keeps what was typed there, and Projects where it was scrolled to.
   await goTo(page, "Issues");
@@ -120,6 +121,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
     },
   });
   await ready(page);
+  await goTo(page, "Projects");
   await page.mouse.wheel(0, 900);
   await expect.poll(() => scrolled(page)).toBeGreaterThan(300);
   await page.addInitScript(() => {
@@ -129,8 +131,10 @@ test("Hub opens at the top also when its data comes late, and after a reload far
   });
   await page.reload();
   await expect(page.getByText("Loading projects…")).toBeVisible();
-  await expect(projects(page).locator("tbody tr")).toHaveCount(13);
   await expect(page.getByRole("heading", { name: "Inbox", level: 1 })).toBeInViewport();
+  expect(await scrolled(page)).toBe(0);
+  await goTo(page, "Projects");
+  await expect(projects(page).locator(".card")).toHaveCount(13);
   expect(await scrolled(page)).toBe(0);
 });
 
@@ -143,9 +147,9 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await expect(leftOut(page)).toHaveCount(0);
   await choose(page, "Pocket Synth");
   await expect(chips(page).getByRole("listitem")).toHaveText(["Pocket Synth"]);
-  await expect(leftOut(page)).toContainText("2 more in other projects");
-  await expect(view(page).getByRole("list", { name: "Needs you" })).toHaveCount(0);
-  await expect(projects(page).locator("tbody tr")).toHaveCount(1);
+  await expect(view(page)).toContainText("2 wait for you outside them.");
+  await expect(listed(page)).toHaveCount(0);
+  await expect(waits(page)).toHaveText("0 of 2 wait for you");
   // The menu counts everything that needs the owner, whatever is chosen.
   await expectNeedYou(page, 2);
   await goTo(page, "Agents");
@@ -169,7 +173,6 @@ test("one project or several can be chosen, and each page says what it leaves ou
     "Pocket Synth",
     "Macro Pad",
   ]);
-  await goTo(page, "Inbox");
   await openProject(page, "Macro Pad");
   await expect(leftOut(page)).toHaveCount(0);
   await chips(page).getByRole("button", { name: "Remove Macro Pad" }).click();
@@ -273,7 +276,7 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
   await expect(view(page)).toHaveAccessibleName("Macro Pad");
   // Only then does Escape go back.
   await page.keyboard.press("Escape");
-  await expect(view(page)).toHaveAccessibleName("Inbox");
+  await expect(projects(page)).toBeVisible();
 });
 
 test("a narrow window has the menu as one row, and every page fits at 360 pixels (W21)", async ({

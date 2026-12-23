@@ -89,7 +89,7 @@ export type PortfolioRow = Static & {
   /** Locations not available at the last check, or null when not checked yet. */
   missing: number | null;
   revisitDue: boolean;
-  /** How much waits on the owner, as Now counts it (B88). */
+  /** How much waits on the owner, as the Inbox counts it (B88). */
   needs: number;
   attention: Attention[];
 };

@@ -121,7 +121,7 @@ function rowOf(
     group: groupOf[clock?.state ?? stateOf(item, true, holds.at(-1))],
     clock,
     holds,
-    // As Now counts it.
+    // As the Inbox counts it.
     owner: openOn(p, item).some((r) => r.kind === "decide")
       ? "answer"
       : waiting(item)
@@ -214,7 +214,7 @@ type Names = {
 const planLines: Record<Exclude<PlanState, "approved">, string> = {
   needed: "Needs a plan you've approved",
   waiting: "Its plan waits for your answer",
-  "turned-down": "Needs a new plan, as you turned down the last one",
+  "turned-down": "Needs a new plan, as you sent back the last one",
 };
 /** Whether an agent could start an item now, or the first thing in its way. */
 export function startWords(

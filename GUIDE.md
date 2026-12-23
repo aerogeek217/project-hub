@@ -24,9 +24,10 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 
 ## Finding your way
 
-Hub opens on **Now**. It shows what needs you, what landed this week, what agents are doing, and your projects.
+Hub opens on the **Inbox**, which lists what needs you.
 
-- **The header** has Now, with a count of what needs you, Projects, Search, how many agents are working, Settings and More. **More** has the full Portfolio, the control room, Ideas, Workflows and the Revisit queue.
+- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, More and Settings. **Agents** shows what they are doing and what landed this week. **More** has Ideas, Workflows and the Revisit queue.
+- **The bar above every page** has the projects to show, the search and **New issue**.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
 
@@ -36,20 +37,21 @@ Hub opens on **Now**. It shows what needs you, what landed this week, what agent
 - From three letters it also finds docs in linked folders, but only of projects whose **Docs** you opened since Hub started, and of the open one.
 - It never deletes, moves or launches anything, and never gives anyone access.
 
-**Keys.** On Now, **j** and **k** move and **Enter** opens. In Requests, **a** goes to the answer, or approves, **d** opens the form to dismiss, fail or deny, and **e** puts a revisit off for seven days. In Triage they go to **Accept** and **Drop**, and **x** ticks a report. No single key answers anything for you.
+**Keys.** In the Inbox, **j** and **k** move, **a** goes to the answer, **d** opens the form to dismiss, fail or deny, **Enter** goes to what is open to read it, **x** ticks a report, and **e** puts a revisit off for seven days. No single key answers anything for you.
 
 ## When something needs you
 
-**Needs you** on Now lists everything that waits for you in all projects. Choose a row to open it in **Requests**.
+The **Inbox** lists everything that waits for you. What stops an agent comes first, then the oldest. Choose a row to open it beside the list. Once you answer, the next one opens. Two filters above the list choose the kind and the order. **More about this** has what you don't need for the answer.
 
 | It says | What it is | What you can do |
 |---|---|---|
-| **Decide** | A question from an agent, or its plan | **Answer** with an option or your own words, or **Dismiss…** |
-| **Verify** | Finished work to check | **Pass**, **Pass with follow-ups…** or **Fail…** |
+| **Decide** | A question from an agent, a proposed requirement, or a project due for a revisit | **Answer** with an option or your own words, **Ask something first**, or **Dismiss…**. See also [Requirements](#requirements) |
+| **Review** | Finished work to check, or a plan before an agent starts | **Approve**, **Approve with follow-ups…** or **Send back…**. For a plan, **Approve the plan** or **Send back…** |
 | **Approve** | Something an agent may only do with your yes, such as moving a folder | **Approve…**, then confirm, or **Deny…** with a comment |
-| **Triage** | A report, an idea or a proposed requirement | See [Triage](#triage) and [Requirements](#requirements) |
-
-You'll also find work handed to a person, notes that agents dropped, questions in discussions, sessions that wait for you, and projects due for a revisit.
+| **New** | A report, an idea, or a note someone left | See [Triage](#triage) |
+| **Message** | A question or an answer to you in a discussion | **Reply**, or **Mark as seen** |
+| **Session** | A session that waits for you | Answer it where it runs |
+| **Handoff** | Work an agent handed to a person | Open it |
 
 **A question** shows the options, which one the agent suggests, and what happens if you don't answer. If the agent can't go on without you, the work reads **Waiting on you · decision**. Your answer is saved as a decision in the project's Docs, and the agent sees it.
 
@@ -66,7 +68,7 @@ You'll also find work handed to a person, notes that agents dropped, questions i
 
 **Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the item's panel, under **Pictures**.
 
-**What doesn't wait for you.** An agent can ask another agent to check its work. That reads **In review by** that agent and isn't counted. The **Agent reviews** tab in Requests shows how long each has waited, and you can answer there yourself.
+**What doesn't wait for you.** An agent can ask another agent to check its work. That reads **In review by** that agent and isn't counted. It is folded at the end of the Inbox, under **Worth a look**, and you can answer there yourself.
 
 **To check something yourself,** tick **I'll check this myself** when you add it, or in its panel. Then no agent can close it.
 
@@ -78,10 +80,10 @@ The button **Your checks** at the top of a project says how much you check there
 - **Checkpoints.** Finished work comes to you. A coordinator may close small things itself and Hub shows you which. It also sorts the bugs you report. You decide on what agents report. This is how every project starts.
 - **Delegated.** A coordinator checks finished work and closes it or sends it back, and decides on what is reported. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at. If you leave one of those, it stays closed. Ideas worth building, proposed requirements and your own ideas still come to you.
 
-**A coordinator** is any agent with full access that didn't do the work itself. You don't have to choose one, and it finds the work by itself. But Hub can't start an agent, so ask it to look. In Delegated the work reads **Waiting for a coordinator** until one comes, and isn't counted. You can settle it yourself under **Agent reviews** in Requests, with **Accept as Done** or **Return for corrections…**.
+**A coordinator** is any agent with full access that didn't do the work itself. You don't have to choose one, and it finds the work by itself. But Hub can't start an agent, so ask it to look. In Delegated the work reads **Waiting for a coordinator** until one comes, and isn't counted. You can settle it yourself under **Worth a look** in the Inbox, with **Accept as Done** or **Return for corrections…**.
 
 - **If no such agent is connected,** finished work comes to you. An app with remembered access counts as connected while Hub is open, even if it isn't running.
-- **A line at the top of Needs you** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
+- **A line on its row, and on the project's page,** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
 - **What a coordinator closed** comes first under **Landed this week**, as "not checked by you". When it says that a helper did the work, Hub shows that as its word.
 
 **Always yours, at every level:** agents' questions, work they report a problem with, the last piece of a user requirement, changes to your requirements, actions that need your approval, and what you marked **I'll check this myself**.
@@ -106,7 +108,7 @@ Everything about a project is on one page. At the top are the brief, the next ac
 
 Choose **Report bug** or **Add idea** at the top of a project's page, or in the search. The first line becomes the title, and the other fields are optional.
 
-- **A bug** goes to Triage, where it gets its place. An agent does that while one with full access is connected, and otherwise you. In Hands-on it's always you. Tick **This is a priority** to skip that: then it stands first in Up next at once.
+- **A bug** goes to triage, where it gets its place. An agent does that while one with full access is connected, and otherwise you. In Hands-on it's always you. Tick **This is a priority** to skip that: then it stands first in Up next at once.
 - **An idea** is kept under Ideas. No agent works on it until you open it and choose **Accept**. If it belongs to no project, choose **No project yet**.
 - **Pictures.** Add up to four to a bug: paste them, drop them on the form or use **Choose a picture**. Hub takes PNG, JPEG and WebP and saves each anew, so the place and camera in a photo don't come along. What the picture shows does. It makes one smaller when it is too large. Agents on the project can open them. Hub deletes them seven days after the bug is fixed or dropped, unless you open one and choose **Keep**.
 
@@ -116,11 +118,11 @@ You can close the form at any time. What you typed is there when you open it aga
 
 ## Triage
 
-What agents report or suggest waits in triage, and nobody works on it until it is accepted. What waits for you is in **Needs you**, under **Triage** in Requests, and on the project's page. Read one, then choose:
+What agents report or suggest waits in triage, and nobody works on it until it is accepted. What waits for you is in the Inbox, as **New**, and on the project's page. A project with more than three has one row, which unfolds. Read one, then choose:
 
 - **Accept** to plan it.
 - **Merge…** when other work is about the same thing. Find that by its key or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
-- **Park** to keep it under Ideas.
+- **Keep** to put it under Ideas for later.
 - **Drop** to put it away. It stays in All work.
 - **Make it a requirement…** to open a requirement with its text filled in. It leaves triage when you save.
 
@@ -130,9 +132,9 @@ You can add a reason, which the agent that reported it reads. If an agent has sa
 
 **Hub tells you what else an answer does,** such as when a bug of yours was merged into the report, or when other work waits for it. Agents don't work on anything under a report in triage or something that was put away, even when it's in Up next. The panel then says why.
 
-**Several at once.** Tick them in Requests, or choose **Select all**, then **Do what's advised**, **Park** or **Drop**. If one changes after you ticked it, its box is empty again and Hub leaves it alone. At the end Hub says which it couldn't answer, with **Undo all**. **Do what's advised** leaves those an agent would accept for you to read. You can't accept several at once, since agents start on what is accepted and somebody should have read it.
+**Several at once.** Unfold a project's row and tick them, or choose **Select all**, then **Do what's advised**, **Keep** or **Drop**. If one changes after you ticked it, its box is empty again and Hub leaves it alone. At the end Hub says which it couldn't answer, with **Undo all**. **Do what's advised** leaves those an agent would accept for you to read. You can't accept several at once, since agents start on what is accepted and somebody should have read it.
 
-**What agents decide.** In [Delegated](#how-much-you-check) a coordinator decides on what agents report. There and in Checkpoints it may also plan a bug of yours or merge it into other work, but only you can park or drop that. What waits for it comes last and isn't counted, and you can always answer first. **Decided by agents this week,** a folded line under the list, shows what they decided and why. Look at it now and then: it's where you'd notice that a real problem was dropped. **Put back in triage** takes a decision back, and from then on only you decide on that report. **Restore** brings back accepted work that an agent put away.
+**What agents decide.** In [Delegated](#how-much-you-check) a coordinator decides on what agents report. There and in Checkpoints it may also plan a bug of yours or merge it into other work, but only you can keep that as an idea or drop it. What waits for it comes last and isn't counted, and you can always answer first. **Decided by agents this week,** a folded line on Agents and on the project's page, shows what they decided and why. Look at it now and then: it's where you'd notice that a real problem was dropped. **Put back in triage** takes a decision back, and from then on only you decide on that report. **Restore** brings back accepted work that an agent put away.
 
 ## Requirements
 
@@ -145,7 +147,7 @@ A requirement says what a project must do and how you can tell that it does. The
 
 After you save, **Link work** finds work that's already there or adds something new. **Edit** changes the requirement, **Defer** puts it off and **Drop** gives it up. You can bring it back after either. If you rewrite one you've already checked, it needs your check again, unless you tick that only the wording changed.
 
-**Answer a proposal.** An agent can propose a requirement or a change to one. It waits in **Needs you** and under Triage on the project's page, and nothing changes until you answer. **Accept** takes it, **Edit** lets you change it first, and **Drop** or **Keep as it is** turns it down.
+**Answer a proposal.** An agent can propose a requirement or a change to one. It waits in the Inbox and under Triage on the project's page, and nothing changes until you answer. **Accept** takes it, **Edit** lets you change it first, and **Drop** or **Keep as it is** turns it down.
 
 **Check one.** When all its work is ready, you get one check for the whole. It shows how you wanted to tell that it's met, with what agents say about each point. That's only their word, so try it yourself. **Pass** finishes the work and marks the requirement verified. If something isn't right, tick **Not met** beside it or choose **Fail…**, and say what's wrong. Hub files a bug and sends back the work you pick. If something changes while you read, a line says so, and **Show what changed** shows it. What you wrote is kept.
 
@@ -231,7 +233,7 @@ Choose **Discussions** on a project's page to ask something, put a decision to b
 - **For you** beside a discussion sets what counts as news. In the list, **For you** under **Show** leaves only that.
 - **To call someone,** write `@` and an agent's name. Under a message Hub says whether it waits, was given to the agent, or was acknowledged. Given doesn't mean that the agent is running.
 
-Questions put to you, messages with `@Owner` and answers to your own questions wait in **Needs you**. A question stays there until you answer or settle it.
+Questions put to you, messages with `@Owner` and answers to your own questions wait in the Inbox. A question stays there until you answer or settle it.
 
 **Share** lets another project, or one agent there, read and answer this one discussion. You choose from which message on. Everyone sees the same messages, but only the items of their own project. **Stop sharing** ends it at once. What they have read can't be taken back.
 
@@ -262,7 +264,7 @@ Choose **More → Control room** to give out work and see what each agent does.
 - **Ready to dispatch** lists work that can start now. Pick an agent and choose **Dispatch**. The agent finds it in its queue. Hub never starts an agent.
 - **Each agent has a lane** with what it is working on, what waits, what waits for you, and what it did lately.
 - **Take over** claims an item for you once the agent's claim has ended, or one you sent back. If the item is on hold or another one holds its files, Hub names that.
-- **Pause all agents** stops every agent from changing anything until you choose **Resume agents** or close Hub. They can still read. It is also on Now and in the search.
+- **Pause all agents** stops every agent from changing anything until you choose **Resume agents** or close Hub. They can still read. It is also in the search.
 
 ## Running work with agents
 
@@ -285,14 +287,14 @@ A harness is the program an agent runs in, such as Claude Code or Codex.
 **See their sessions.** Open **Settings → Agent sessions** and choose **Turn on**. Hub then reads Claude Code's and Codex's own files on this computer, in `~/.claude` and `~/.codex` unless you moved them. Nothing needs installing. Claude Code says when a session needs you. Codex doesn't, so Hub shows how long it has been quiet. Hub can't start, stop or answer a session.
 
 - A session belongs to the issue whose key is in its branch name, which **Copy branch name** gives you, and otherwise to the project whose linked folder it runs in. Choose a session to link it yourself, unlink it, or **Create project…** from it.
-- A session that needs you is in **Needs you**. Others show under **In work** and on the item. **Agent sessions** lists them all. **Rows → By holder** on the board shows what people, agents and sessions hold.
+- A session that needs you is in the Inbox. Others show under **In work** and on the item. **Agent sessions** lists them all. **Rows → By holder** on the board shows what people, agents and sessions hold.
 - For other harnesses and other computers, run Agent Lookout too. In **Session sources** tick **Read Agent Lookout** and keep port 4777 or enter its port.
 
-**Answer Claude Code's permission requests from Hub.** In Sources, tick **Answer Claude Code permission requests from the inbox** and run the two commands it shows once in a terminal. While Hub is open, each request then also waits in **Needs you**, where you can **Allow** or **Deny** it. The first answer counts, here or in Claude Code, and after nine minutes Hub lets it go. To stop, untick the box and run the uninstall commands. Install it again if you move Hub to another folder.
+**Answer Claude Code's permission requests from Hub.** In Sources, tick **Answer Claude Code permission requests from the inbox** and run the two commands it shows once in a terminal. While Hub is open, each request then also waits in the Inbox, where you can **Allow** or **Deny** it. The first answer counts, here or in Claude Code, and after nine minutes Hub lets it go. To stop, untick the box and run the uninstall commands. Install it again if you move Hub to another folder.
 
 **Keep a folder that others can read.** Under **Settings → Context folder**, choose a folder and tick **Keep a context folder**. Hub writes a README, `NOW.md` and a page for each project there as plain text. Use it for agents that can't connect. Untick a project to leave it out. If you edit a page, Hub stops updating it until you delete it. Turning the folder off leaves its files.
 
-**Take back notes from agents.** An agent can leave a Markdown note in that folder, under `projects/<KEY>/handoffs/`. It waits in **Needs you** and under Triage in Requests. **Accept** adds it to the item it names, or makes a new one. **Dismiss** records nothing. Settings lists the notes Hub wouldn't take, such as those over 64 KiB.
+**Take back notes from agents.** An agent can leave a Markdown note in that folder, under `projects/<KEY>/handoffs/`. It waits in the Inbox. **Accept** adds it to the item it names, or makes a new one. **Dismiss** records nothing. Settings lists the notes Hub wouldn't take, such as those over 64 KiB.
 
 **Open an app for a project.** **Application shortcuts** keeps programs you trust, an .exe on Windows or an .app on a Mac. Hub asks before each start. After the app is updated, add it again.
 
@@ -354,7 +356,7 @@ Choose **Discover** in the search or in Settings and pick a folder. Hub looks fo
 - **Show linked** also shows projects you already have.
 - To import one with a cover, choose its title, tick **Include this project** and pick a picture.
 
-**Watched folders,** under Settings, are scanned by themselves while Hub is open. Set how often (1 to 1,440 minutes), names to leave out, pause one or remove it. **Review matches** on the portfolio opens what was found, and **Rescan and review** looks at once. A correction there can be kept with **••• → Save for watch**, and **Reset watch rules** takes those back.
+**Watched folders,** under Settings, are scanned by themselves while Hub is open. Set how often (1 to 1,440 minutes), names to leave out, pause one or remove it. **Review matches** on Projects opens what was found, and **Rescan and review** looks at once. A correction there can be kept with **••• → Save for watch**, and **Reset watch rules** takes those back.
 
 ## Git and GitHub
 
@@ -386,7 +388,7 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 - For a stage of your own, choose what it **Behaves like**. Inspection could behave like Review, for example.
 - When you type a category or tag, use the arrows and Enter to pick one or make a new one. The × removes it.
 
-**All work across projects,** under Projects on Now or in the search, shows the work of every project. Filter it, or use **Awaiting review**. A piece of work has its project's priority unless you give it its own. **Reload work** gets changes from elsewhere and drops what you haven't saved.
+**Issues,** in the menu, shows the work of every project. Filter it, or use **Awaiting review**. A piece of work has its project's priority unless you give it its own. **Reload work** gets changes from elsewhere and drops what you haven't saved.
 
 ## Optional AI for housekeeping
 

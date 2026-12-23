@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { Project } from "../packages/contracts";
-import { goTo, openProject, settingsButton, view } from "./fixtures/nav";
+import { openProject, settingsButton, view } from "./fixtures/nav";
 
 /* The work session on the project page (PH-9), in the browser demo with synthetic data. */
 const nine = Date.parse("2026-12-21T14:00:00.000Z");
@@ -366,7 +366,6 @@ test("a session that is being set up keeps what was typed, and a pause leaves th
   const form = view(page).getByRole("form", { name: "Start a work session" });
   await form.getByLabel(/Objectives/).fill("Ship\tthe filter");
   await form.getByLabel("Hours").fill("2");
-  await goTo(page, "Inbox");
   await openProject(page, "Pocket Synth");
   await view(page).getByRole("button", { name: "Start a work session" }).click();
   await expect(form.getByLabel("Hours")).toHaveValue("2");

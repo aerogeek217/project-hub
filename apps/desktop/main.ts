@@ -1827,13 +1827,14 @@ app
           const find=async(pick)=>{for(let i=0;i<100;i++){const el=pick();if(el)return el
           await new Promise(resolve=>setTimeout(resolve,50))}return null}
           const all=(css)=>[...document.querySelectorAll(css)]
-          const row=await find(()=>all('.now-row[data-kind="decide"]').find(b=>b.textContent.includes(${JSON.stringify(question)})))
-          if(!row)return "Now doesn't show the question"
+          const asks=(el)=>el.textContent.includes(${JSON.stringify(question)})
+          const row=await find(()=>all('.inbox-row[data-word="Decide"]').find(asks))
+          if(!row)return "the Inbox doesn't show the question"
           row.click()
-          const blue=await find(()=>all('.req-option input')[1])
+          const blue=await find(()=>all('.inbox-detail h2').some(asks)&&all('.ip-option input')[1])
           if(!blue)return "the question shows no choices"
           blue.click()
-          const answer=await find(()=>all('.req-form button[type=submit]').find(b=>!b.disabled))
+          const answer=await find(()=>all('.ip-foot button[type=submit]').find(b=>!b.disabled))
           if(!answer)return "Answer stays off"
           answer.click()
           return await find(()=>all('.answer[data-state="waiting"]')[0])?"waiting":"no answer waits"})()`,
@@ -1877,7 +1878,7 @@ app
       if (win.isDestroyed()) throw broke("reloading closed the window");
       if (stands(reloaded) !== once) throw broke(`reloading left ${stands(reloaded)}`);
       const again = await win.webContents.executeJavaScript(
-        `(async()=>{for(let i=0;i<100;i++){if(document.querySelector(".now-summary")&&!document.querySelector(".answer"))return true
+        `(async()=>{for(let i=0;i<100;i++){if(document.querySelector(".ip")&&!document.querySelector(".answer"))return true
         await new Promise(resolve=>setTimeout(resolve,50))}return false})()`,
       );
       if (!again) throw broke("the window didn't come back after reloading");

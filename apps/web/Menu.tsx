@@ -21,7 +21,7 @@ export type MoreItem = { label: string; run: () => void };
 export type MenuNote = { text: string; short: string; says: string; waits?: boolean };
 
 const entries: { page: MenuPage; label: string; icon: LucideIcon }[] = [
-  { page: "now", label: "Inbox", icon: Inbox },
+  { page: "inbox", label: "Inbox", icon: Inbox },
   { page: "agents", label: "Agents", icon: Bot },
   { page: "issues", label: "Issues", icon: List },
   { page: "portfolio", label: "Projects", icon: Folder },

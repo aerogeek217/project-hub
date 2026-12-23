@@ -41,15 +41,15 @@ These examples use a simulated desktop connection. Read the [move and recovery g
 
 ## Keep work connected to the project
 
-Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **All work** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
+Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 
-Hub opens on **Now**, which shows what needs you, what agents are doing and what landed this week, across projects. Open a project to see what waits on you there, its areas or requirements, what is in work and who holds it. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
+Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what they are doing and what landed this week. Open a project to see what waits on you there, its areas or requirements, what is in work and who holds it. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
 
 ![A project page: what needs you here, its areas, work in progress, Up next, Triage and Ideas](docs/screenshots/project.png)
 
-Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Pass it, or fail it and Hub sends the work back with a bug. You have five seconds to undo either. Mark an item **I'll check this myself** and no agent can close it.
+Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Approve it, or send it back and Hub files a bug for it. You have five seconds to undo either. Mark an item **I'll check this myself** and no agent can close it.
 
 Choose **how much you check**, for all projects, one project or one of its areas. In **Hands-on** agents send you a plan before they start, and you check everything. **Checkpoints** is what you get if you change nothing: finished work comes to you. In **Delegated** a coordinating agent checks what the others finish, and Hub picks some of it for you to look at. See [how much you check](GUIDE.md#how-much-you-check).
 

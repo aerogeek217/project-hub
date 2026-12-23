@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { FormDesk } from "./fixtures/form-desk";
-import { goTo, openProject, projectLink, ready, view } from "./fixtures/nav";
+import { openProject, projectLink, ready, view } from "./fixtures/nav";
 import { chunk } from "./fixtures/pictures";
 
 /* The form where the owner reports a bug or adds an idea (H37, B64). A stubbed desktop answers by
@@ -636,13 +636,11 @@ test("what was typed and the pictures are still there when the form was closed (
   await start(page, "Add idea");
   await expect(box(page, "What's the idea?")).toHaveValue("");
   await save(page, "Close");
-  await goTo(page, "Inbox");
   await openProject(page, "Radio");
   await start(page);
   await expect(what(page)).toHaveValue("");
   await expect(added(page)).toHaveCount(0);
   await save(page, "Cancel");
-  await goTo(page, "Inbox");
   await openProject(page);
   await start(page);
   await expect(form(page)).toContainText("This is what you had here before. Cancel clears it.");
@@ -1023,7 +1021,6 @@ test("the palette reports for the open project, and asks for one when none is op
   await button(bar(page), "Open RA-1").click();
   await expect(view(page)).toContainText("The dial sticks");
 
-  await goTo(page, "Inbox");
   await openProject(page);
   await command("Add idea");
   await expect(form(page)).toHaveAccessibleName("Add an idea");

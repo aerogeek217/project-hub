@@ -324,7 +324,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       continue;
     }
     const why = stuckBug(p, bug, pieces);
-    if (why) say(`${key} ${why}, so a Pass can't close it.`, "pass");
+    if (why) say(`${key} ${why}, so approving can't close it.`, "pass");
   }
   // A bug that none of these requirements waits for. A Pass closes the open ones as well, so one
   // that is open again, or can be closed only now, has to be read before it.
@@ -348,9 +348,9 @@ export function changesSince(p: Project, read: Read): Change[] {
     } else if (was === "fixed") {
       const by = reopener(p, id);
       say(by ? `${by} reopened ${key}.` : `${key} is open again.`, "pass");
-    } else if (is === "open") say(`A Pass closes ${key} as well now.`, "pass");
+    } else if (is === "open") say(`Approving closes ${key} as well now.`, "pass");
     else if (bug)
-      say(`${key} ${stuckBug(p, bug, pieces) ?? "stays open"}, so a Pass can't close it.`);
+      say(`${key} ${stuckBug(p, bug, pieces) ?? "stays open"}, so approving can't close it.`);
   }
   const { closed } = facts(p);
   for (const { view, work, anew } of going) {
@@ -413,7 +413,7 @@ const liveCheck = (p: Project, { requirements: wanted }: Read) =>
     one.requirements.some((view) => wanted.some(({ id }) => id === view.record.id)),
   );
 /**
- * The check to go on with after something moved: the one Requests has for these
+ * The check to go on with after something moved: the one the Inbox has for these
  * requirements, or else what is left of what the owner read. That can still be
  * failed while other work keeps it from being met. A requirement that has lost all
  * its work has nothing to check. With no requirement left in it, each piece is
@@ -768,7 +768,7 @@ export function partsOf(p: Project, check: Check): PartOf[] {
 
 /**
  * Work for the requirements of a check that is done already, so it isn't in it. `unchecked`
- * says that an agent closed it before the owner checked it, as Now says of it.
+ * says that an agent closed it before the owner checked it, as Landed says of it.
  */
 export function doneBefore(p: Project, check: Check): { item: Item; unchecked?: string }[] {
   const { items } = workspace(p);
@@ -854,7 +854,7 @@ export function endedCheck(p: Project, check: Check): { text: string; next?: str
 export const shares = (a: Check, b: Check) =>
   a.requests.some((r) => b.requests.some(({ id }) => id === r.id));
 /**
- * Where Requests asks about the pieces of a check now that its requirements aren't ready any
+ * Where the Inbox asks about the pieces of a check now that its requirements aren't ready any
  * more: each by itself, or with another requirement it serves. The way on when the whole
  * can't be answered.
  */

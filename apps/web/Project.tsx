@@ -143,7 +143,7 @@ export function ProjectPage({
   page: ProjectPageState;
   nav: Navigation;
   path: Crumb[];
-  /** Needs you across projects, as the menu and the Inbox count them; the strip shows this project's. */
+  /** What needs the owner in every project, as the menu and the Inbox count it. The strip shows this project's. */
   needs: NeedRow[];
   /** What waits in triage, for whoever it is, across projects (B64). */
   triage: TriageRow[];
@@ -155,7 +155,7 @@ export function ProjectPage({
   now: number;
   openNeed: (row: NeedRow) => void;
   openLeft: (first: LeftWaiting) => void;
-  /** Opens the Triage tab on this project's entries, or on one of them. */
+  /** Opens the Inbox on this project's entries, or on one of them. */
   openTriage: (row?: EntryRow) => void;
   /** Opens the Inbox, for what the strip has no room for. */
   openNeeds: () => void;
@@ -377,7 +377,7 @@ function Overview({
   const { items } = useMemo(() => workspace(project), [project]);
   const keys = useMemo(() => itemKeys(project), [project]);
   const work = useAct(project, update);
-  // The same rows and count as Needs you in the Inbox, for this project alone.
+  // The same rows and count as in the Inbox, for this project alone.
   const here = useMemo(() => needs.filter((r) => r.projectId === project.id), [needs, project]);
   const progress = useMemo(
     () => inWork(project, data.areas, now, data.sessions),
@@ -565,7 +565,7 @@ function Overview({
           </ul>
           {here.length > needsShown && (
             <button type="button" className="text-link" onClick={openNeeds}>
-              {here.length - needsShown} more in Needs you
+              {here.length - needsShown} more in the Inbox
             </button>
           )}
         </section>

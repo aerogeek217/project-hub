@@ -439,7 +439,7 @@ No agent starts one of the owner's issues or subtasks there without an approved 
 
 ### Who checks in Delegated
 
-When an agent sends one of the owner's issues or subtasks to review there, the check waits for any **coordinator**: an agent with full access that didn't do the work. The owner names none. The work stays out of Needs you, and the owner can still accept or return it at any time. Accepting names the check the owner read, ends the worker's claim and counts as checked by them. Hub refuses it once the work was sent again.
+When an agent sends one of the owner's issues or subtasks to review there, the check waits for any **coordinator**: an agent with full access that didn't do the work. The owner names none. The work isn't counted for the owner, and they can still accept or return it at any time. Accepting names the check the owner read, ends the worker's claim and counts as checked by them. Hub refuses it once the work was sent again.
 
 **It goes to the owner at once** when no agent with full access is connected, when the work names a person as reviewer, or when no agent could close it: it is marked, may be the last piece of a user requirement, or carries a concern. When it names another agent, that agent comes first.
 
@@ -474,7 +474,7 @@ A resumed session with the same ID is the same agent. A move to Review by hand h
 - Who is connected is the app's list of open grants at the time of the review. It decides only who sees the work first. Who may close it is judged at the close.
 - When the owner turns Delegated off, checks that wait for a coordinator stay there, and a coordinator can do what the new level allows. When they turn it on, checks that wait for the owner stay with them, and coordinators may close those a worker sent first, but not what an agent left to the owner.
 - A Review can name another grant of the very session that did the work. Hub finds that out only when it answers, and refuses. Until the reviewer is changed with `edit` and the work sent again, only the owner can close it.
-- **Nothing waits unseen.** Finished work that isn't on hold is in Needs you, with an agent it names, or in the `queue` of every connected agent with full access. A queue shows 50 rows and leaves out work to check before what was sent to the agent. An assignment whose time is over stops nobody from checking. Now and the project page show what has waited for more than a day, what nobody connected could check and what is the owner's by now, on hold too.
+- **Nothing waits unseen.** Finished work that isn't on hold is in the Inbox, with an agent it names, or in the `queue` of every connected agent with full access. A queue shows 50 rows and leaves out work to check before what was sent to the agent. An assignment whose time is over stops nobody from checking. The Inbox and the project page show what has waited for more than a day, what nobody connected could check and what is the owner's by now, on hold too.
 
 ### Spot checks
 
@@ -543,7 +543,7 @@ What agents report and suggest waits in triage until it is accepted (H37, H18, B
 | Work on an entry, or on anything under one | No agent | No agent | No agent |
 
 - **A coordinator** is any agent with full access that didn't report the entry. The owner names none, and the coordinator a work session names may do no more here than any other. An agent without full access can only advise and withdraw. Main knows from the grant which it is.
-- **When no agent with full access is connected,** entries wait for the owner in Needs you. Hub works out whom an entry waits for each time and stores nothing, so a new level counts for every waiting entry at once.
+- **When no agent with full access is connected,** entries wait for the owner in the Inbox. Hub works out whom an entry waits for each time and stores nothing, so a new level counts for every waiting entry at once.
 - **An idea worth building is the owner's to accept,** because it changes what the product does.
 - **The owner's own bug.** What is left to decide is where it goes. A coordinator accepts it under the open work it belongs to, or merges it into work that covers it. When it stands alone, the note has to say why.
 - **A read-only grant** learns that something waits, and whom it waits for. It gets no note, no advice and no text of what was merged.
@@ -677,7 +677,7 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 **Permission**
 
 - Hub asks once for a project and its linked repository, in a native prompt with cancel as the default that says what GitHub learns: the repository, the pull request numbers and commits, the internet address, the time, the program and, with a key, whose key it is.
-- After that it reads only when the owner opens a check or an issue and stays on it, or presses Refresh. When an agent's write puts a check on screen, Hub shows what it last read, so no agent makes it contact GitHub by sending work. There is no timer, and no read at start, on the Inbox or while the window is closed.
+- After that it reads only when the owner opens a check or an issue and stays on it, or presses Refresh. When an agent's write puts a check on screen, Hub shows what it last read, so no agent makes it contact GitHub by sending work. There is no timer, and no read while the window is closed. Hub opens on the Inbox, and what stands open there at the start reads nothing either until the owner picks it.
 - The permission is for the link as it stood at the yes. It ends when the owner turns it off, unlinks or links another. Linking the same one again needs a new yes, also in a restored catalog. Ending it stops a read under way and deletes what was read. Hub checks the permission and the link before every request and before it keeps anything.
 - Turning it off or removing a key counts at once, even when the file can't be changed. Hub then refuses from memory, says so and tries again. If Hub ends before that works, the next start finds the permission or the key again. A yes that can't be written is none.
 - A yes to read without a key never covers reading with one, or the other way round. When a repository turns out to be private, or public again, Hub asks anew. The first read after it became public still sends the key.

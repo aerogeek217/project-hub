@@ -27,8 +27,8 @@ import { gathered, type TriageRow, triageRows } from "./triagePage";
 import { localDay } from "./work";
 
 /**
- * The Now page (B58, ADR 0044): what needs the owner, what is moving and what
- * landed, across projects. Pure read projections over the catalog and, on the
+ * What needs the owner, for the Inbox and every count of it, and what is moving and what landed,
+ * for Agents (B58, ADR 0044), across projects. Pure read projections over the catalog and, on the
  * desktop, the held requests, dropped notes and harness sessions the bridge
  * already supplies. Nothing here writes.
  */
@@ -242,55 +242,6 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     // Revisits keep the revisit queue's order: overdue first, then by date.
     ...of("revisit"),
   ];
-}
-
-export const needFilters = [
-  { id: "all", label: "All" },
-  { id: "decide", label: "Decide" },
-  { id: "discuss", label: "Discussion" },
-  { id: "verify", label: "Verify" },
-  { id: "approve", label: "Approve" },
-  { id: "review", label: "Review" },
-  { id: "triage", label: "Triage" },
-  { id: "handoff", label: "Handoff" },
-  { id: "revisit", label: "Revisit" },
-  { id: "session", label: "Session" },
-] as const;
-export type NeedFilter = (typeof needFilters)[number]["id"];
-const filterOf: Record<NeedKind, NeedFilter> = {
-  approve: "approve",
-  session: "session",
-  // The owner decides on a plan, so it is under Decide and says what it is on its row (B63).
-  plan: "decide",
-  decide: "decide",
-  discuss: "discuss",
-  verify: "verify",
-  review: "review",
-  triage: "triage",
-  handoff: "handoff",
-  // Somebody has to say what becomes of a note, as of a report (B64).
-  note: "triage",
-  revisit: "revisit",
-};
-export function inFilter(row: NeedRow, filter: NeedFilter) {
-  return filter === "all" || filterOf[row.kind] === filter;
-}
-/**
- * The filters with their counts. Approve and Session appear only where the
- * desktop supplies held requests and harness sessions, Review only while a
- * review with no request waits, as from before B60, and Discussion only while
- * something in one does.
- */
-export function needFilterCounts(
-  rows: NeedRow[],
-  bridge: { approvals: boolean; sessions: boolean },
-) {
-  return needFilters
-    .filter(
-      (f) => (f.id !== "approve" || bridge.approvals) && (f.id !== "session" || bridge.sessions),
-    )
-    .map((f) => ({ ...f, count: rows.filter((r) => inFilter(r, f.id)).length }))
-    .filter((f) => (f.id !== "review" && f.id !== "discuss") || f.count > 0);
 }
 
 /** How a piece of work stands. Only waiting is amber. */
@@ -647,7 +598,7 @@ export type LineContext = {
   needs: NeedRow[];
   moving: MovingRow[];
 };
-/** How much waits on the owner in each project: what Now, project pages and Portfolio count (B88). */
+/** How much waits on the owner in each project: what project pages and Projects count (B88). */
 export function needsByProject(rows: NeedRow[]) {
   const needs = new Map<string, number>();
   for (const r of rows) if (r.projectId) needs.set(r.projectId, (needs.get(r.projectId) ?? 0) + 1);
@@ -702,32 +653,4 @@ export function projectLines(projects: Project[], ctx: LineContext): ProjectLine
     (a, b) =>
       b.needs - a.needs || busy(b) - busy(a) || a.project.title.localeCompare(b.project.title),
   );
-}
-
-const count = (n: number, one: string, many: string) =>
-  n === 1 ? one : many.replace("#", String(n));
-const nothing = "nothing landed";
-/** One sentence under the title: what needs you, agents at work, any lapsed claim and what landed. */
-export function summary(s: {
-  needs: number;
-  working: number;
-  lapsed: number;
-  /** Pieces of work, and requirements verified (B62). */
-  landed: number;
-  verified?: number;
-}) {
-  const parts = [
-    s.needs ? count(s.needs, "1 thing needs you", "# things need you") : "Nothing needs you",
-    s.working
-      ? count(s.working, "1 agent is working", "# agents are working")
-      : "no agents are working",
-    ...(s.lapsed ? [count(s.lapsed, "1 claim has lapsed", "# claims have lapsed")] : []),
-    ...(s.verified
-      ? [count(s.verified, "1 requirement was verified", "# requirements were verified")]
-      : []),
-    ...(s.landed || !s.verified
-      ? [s.landed ? `${count(s.landed, "1 piece of work", "# pieces of work")} landed` : nothing]
-      : []),
-  ];
-  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)} this week.`;
 }

@@ -615,8 +615,10 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
           ? `Answered ${quoted(chosen)}.`
           : "Answered.",
       dismissed: "Question dismissed.",
-      passed: `${key} ${took(r) ? "accepted" : "passed"}.`,
-      failed: `${key} ${took(r) ? "returned" : "failed"}.`,
+      passed: `${key} ${took(r) ? "accepted" : "approved"}.`,
+      failed: onlyBug(a)
+        ? `${p ? are(needsOf(p, a, false), "isn't", "aren't") : "This isn't"} met.`
+        : `${key} ${took(r) ? "returned" : "sent back"}.`,
     }[e.given];
     return { text: `${said} Saving in ${undoMs / 1000} seconds.`, retry: false };
   }
@@ -647,8 +649,8 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
     // Work an agent closed was closed already, and the owner has looked at it now (B63).
     const how =
       r && isSpot(r)
-        ? "passed. It stays closed."
-        : `${took(r) ? "accepted" : "passed"} and closed.`;
+        ? "approved. It stays closed."
+        : `${took(r) ? "accepted" : "approved"} and closed.`;
     // Closed by itself, the last piece leaves its requirement for the owner to check (B63).
     const last = p && r && !isSpot(r) ? acceptedLast(p, e.on) : undefined;
     return {
@@ -802,7 +804,7 @@ function refusedWords(
     };
   if (reason === "held") {
     const item = p && workspace(p).items.get(e.on);
-    const done = took(r) ? "accepted" : "passed";
+    const done = took(r) ? "accepted" : "approved";
     if (item?.heldFor)
       return {
         text: `${key} waits for your decision, so it can't be ${done}. Answer the question first.`,
@@ -838,6 +840,8 @@ function refusedWords(
 
 /** Whether it settles what waits for a coordinator: the owner accepts or returns that, and gives no check (B63). */
 const took = (r: Request | undefined) => !!r && forCoordinator(r);
+/** An answer that a requirement isn't met and that sends no work back, so it only files a bug (B62). */
+const onlyBug = (a: AnswerInput): a is Whole => a.type === "verify" && !a.back?.length;
 /** The option an answer chose, as the owner read it. */
 const chosenBy = (a: AnswerInput, r: Request | undefined) =>
   a.type === "answer" && a.choice !== undefined
@@ -856,14 +860,17 @@ export function answerAbout(e: Entry, p: Project | undefined): { key?: string; s
   const answer = chosenBy(a, r) ?? (a.type === "answer" ? a.note : undefined);
   const ups = followUpsOf(a);
   const said = {
-    answered: `${quoted(answer ?? "", 40)}${to && ` to${to}`}`,
+    answered:
+      r && isPlan(r) && a.type === "answer"
+        ? `${a.choice === planChoice.go ? "Approve the plan" : "Send back the plan"}${to}`
+        : `${quoted(answer ?? "", 40)}${to && ` to${to}`}`,
     dismissed: `Dismiss${to}`,
     passed: took(r)
       ? "Accept as Done"
       : ups
-        ? `Pass with ${count(ups, "follow-up", "follow-ups")}`
-        : "Pass",
-    failed: took(r) ? "Return for corrections" : "Fail",
+        ? `Approve with ${count(ups, "follow-up", "follow-ups")}`
+        : "Approve",
+    failed: took(r) ? "Return for corrections" : onlyBug(a) ? "Not met" : "Send back",
   }[e.given];
   return { ...(p ? { key: answered(p, e) } : {}), said };
 }

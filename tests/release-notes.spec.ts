@@ -185,11 +185,9 @@ test("what the owner typed is still there after another page, and a new day does
   await expect(notes(page)).toHaveCount(0);
   await openNotes(page);
   await expect(text(page)).toHaveValue(mine);
-  await goTo(page, "Inbox");
   await openProject(page, "Drum");
   await openNotes(page);
   await expect(text(page)).toHaveValue("- Keep time");
-  await goTo(page, "Inbox");
   await openProject(page, "Synth");
   await openNotes(page);
   await expect(text(page)).toHaveValue(mine);
@@ -288,7 +286,7 @@ test("an answer saved while the notes are open changes the draft, never what was
   await map.locator(".req-chip", { hasText: "SY-R4" }).click();
   const panel = map.getByRole("region", { name: /^SY-R4 / });
   await panel.getByRole("button", { name: "I've checked it", exact: true }).click();
-  await panel.getByRole("button", { name: "Pass", exact: true }).click();
+  await panel.getByRole("button", { name: "Approve", exact: true }).click();
   const bar = page.getByRole("complementary", { name: "Your answers" });
   await expect(bar).toContainText("Saving in 5 seconds.");
   await openNotes(page);

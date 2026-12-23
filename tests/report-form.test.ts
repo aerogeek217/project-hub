@@ -170,7 +170,7 @@ test("the line under the box says what then happens, at every level and whoever 
   // Before Hub knows who is connected it says only what holds either way.
   const d = new FormDesk(at);
   const unknown = { standard: undefined, coordinator: undefined };
-  expect(goesTo(d.p, "bug", false, unknown)).toBe("It goes to Triage.");
+  expect(goesTo(d.p, "bug", false, unknown)).toBe("It goes to the Inbox.");
   const owner = { ...unknown, standard: { level: "hands-on" as const } };
   expect(goesTo(d.p, "bug", false, owner)).toBe("You decide where it goes.");
   // The project's own level comes before the one for all projects.

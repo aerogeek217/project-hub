@@ -180,7 +180,8 @@ function Block({ project, items, check, now }: Props) {
     if (!result || !leftFrom) return;
     const back = leftFrom === me && section.current?.querySelector<HTMLElement>("[data-leads]");
     leftFrom = undefined;
-    if (back && document.activeElement?.matches("body, [data-page-focus]")) back.focus();
+    if (back && document.activeElement?.matches("body, [data-page-focus], [data-initial-focus]"))
+      back.focus();
   }, [result]);
   // Refresh moves between the row and the line below as rows come and go, and keeps the focus.
   const held = useRef(false);

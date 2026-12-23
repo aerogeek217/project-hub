@@ -35,8 +35,9 @@ export const settingsButton = (page: Page) =>
   menu(page).getByRole("button", { name: "Settings", exact: true });
 
 export const projects = (page: Page) => page.getByRole("region", { name: "Projects", exact: true });
-/** Opens a project from the list on the Inbox. */
+/** Opens a project from its card on Projects, from any page. */
 export async function openProject(page: Page, name = "Synth") {
+  await goTo(page, "Projects");
   await projects(page).getByRole("button", { name, exact: true }).click();
   await expect(view(page)).toHaveAccessibleName(name);
 }
@@ -70,15 +71,13 @@ export async function command(page: Page, name: string) {
   await palette.getByRole("combobox").fill(name);
   await palette.getByRole("option", { name: new RegExp(`^${name}`) }).click();
 }
-/** Opens Requests with no row picked. */
-export async function openRequests(page: Page) {
-  await ready(page);
-  await command(page, "Requests");
-  await expect(page.getByRole("region", { name: "Requests", exact: true })).toBeVisible();
-}
 /** Opens the control room, where the desktop's agents are. */
 export async function controlRoom(page: Page) {
   await goTo(page, "Agents");
+  await page
+    .getByRole("navigation", { name: "Agent views" })
+    .getByRole("button", { name: "Control room" })
+    .click();
   await expect(page.getByRole("region", { name: "Agent lanes" })).toBeVisible();
 }
 /** Opens one of the pages about agents from Settings. */

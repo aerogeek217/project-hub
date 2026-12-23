@@ -126,7 +126,7 @@ test("one list has every idea, with its project or none yet (B65)", async ({ pag
   await expect(view(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
 
   await openIdeas(page);
-  await button(ideas(page), "1 idea waits in Triage").click();
+  await button(ideas(page), "1 idea waits in the Inbox").click();
   await expect(ideas(page)).toHaveCount(0);
   await expect(view(page)).toContainText("Second voice");
   expect(d.entries.filter((e) => "ideaId" in e.action && e.action.ideaId === lamp)).toEqual([]);

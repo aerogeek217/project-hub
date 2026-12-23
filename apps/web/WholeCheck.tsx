@@ -46,18 +46,20 @@ import {
   wholeBugs,
 } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
+import { AnswerForm, More, Slots, useSlots } from "./AnswerForm";
 import { aboutOf, useAnswerDesk } from "./Answers";
+import { AlsoShown, CheckShown } from "./CheckShown";
+import { useKept } from "./DiscussionForm";
 import { Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
+import { afterPress } from "./press";
 import {
-  Also,
   Bugs,
   bodyText,
   CheckBody,
   FollowUps,
   followUpsIn,
   Handed,
-  Meta,
   Open,
   once,
   onePress,
@@ -70,11 +72,12 @@ import {
   useGive,
 } from "./Requests";
 import { Parts, Said } from "./Said";
-import { age, ago } from "./time";
 import { useNow } from "./useNow";
 
 /** Work done earlier that a check names before "and 4 more". */
 const doneShown = 6;
+/** How much of what an agent closed unchecked has a line in view on the Inbox. */
+const unseenShown = 3;
 /** Pieces the owner can check one by one that stand beside the answer. More fold, or they would cover the page. */
 const aloneShown = 3;
 /** Room that stays between the answer and a control that was scrolled clear of it. */
@@ -90,7 +93,7 @@ type Place = "box" | "note" | "ups" | "fail" | "add" | "moved";
  * again when the answer grows or is lifted over it. One the owner had scrolled away
  * from stays where it is: they are reading, and nothing else moves the page.
  */
-export function useClearOfAnswer(form: RefObject<HTMLFormElement | null>) {
+export function useClearOfAnswer(form: RefObject<HTMLElement | null>) {
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const [page, answer] = [form.current, row.current];
@@ -122,27 +125,7 @@ export function useClearOfAnswer(form: RefObject<HTMLFormElement | null>) {
       const down = uncover(at, room);
       if (down) window.scrollBy({ top: down, behavior: "instant" });
     };
-    // After the browser's own scrolling, and before anything is drawn.
-    let frame = 0;
-    const soon = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(clear);
-    };
-    // The page can't move under a pressed pointer, or the press would select text.
-    let pressed = false;
-    let late = false;
-    const press = (e: Event) => {
-      pressed = e.type === "pointerdown";
-      if (pressed || !late) return;
-      late = false;
-      soon();
-    };
-    const settle = () => {
-      if (pressed) late = true;
-      else soon();
-    };
-    const presses = ["pointerdown", "pointerup", "pointercancel", "keydown"];
-    for (const one of presses) window.addEventListener(one, press, true);
+    const { settle, stop } = afterPress(clear);
     page.addEventListener("focusin", settle);
     // The bar of answers lifts it, so that growing counts as well.
     const bar = document.querySelector<HTMLElement>(".answers");
@@ -158,8 +141,7 @@ export function useClearOfAnswer(form: RefObject<HTMLFormElement | null>) {
     watch.observe(answer);
     if (bar) watch.observe(bar);
     return () => {
-      cancelAnimationFrame(frame);
-      for (const one of presses) window.removeEventListener(one, press, true);
+      stop();
       page.removeEventListener("focusin", settle);
       watch.disconnect();
       style.removeProperty("--whole-answer");
@@ -197,7 +179,7 @@ export function WholeCheck({
   const id = useId();
   const now = useNow();
   const answers = useAnswerDesk();
-  const form = useRef<HTMLFormElement>(null);
+  const form = useRef<HTMLElement>(null);
   const row = useClearOfAnswer(form);
   const [shown, show] = useState(() => ({ check, read: readOf(project, check) }));
   const { read } = shown;
@@ -253,16 +235,16 @@ export function WholeCheck({
   const [to, goTo] = useState<Place>();
   useEffect(() => {
     if (!to) return;
-    const place = form.current?.querySelector<HTMLElement>(`[data-place="${to}"]`);
-    (place ?? form.current?.querySelector<HTMLElement>("h2"))?.focus();
+    // On the Inbox the buttons are in the bar beside it.
+    const pane = form.current?.closest<HTMLElement>(".inbox-detail") ?? form.current;
+    const place = pane?.querySelector<HTMLElement>(`[data-place="${to}"]`);
+    (place ?? pane?.querySelector<HTMLElement>("h2"))?.focus();
     goTo(undefined);
   }, [to]);
 
   const { requests, requirements } = current;
   const [first] = requirements;
-  const [oldest] = requests;
   const page = requests.length > 0;
-  const senders = [...new Set(requests.map((r) => sentBy(project, r) ?? "An agent"))];
   const fails = failing(current, draft);
   const adding = !fails && draft.form === "followUps";
   const stop = moved.some((one) => one.stops === "any")
@@ -362,129 +344,144 @@ export function WholeCheck({
   }
 
   return (
-    <form
+    <AnswerForm
+      id={`${id}-form`}
+      box={form}
       className="req req-form whole"
-      data-page={page || undefined}
-      ref={form}
-      onSubmit={(e) => {
-        e.preventDefault();
-        answer();
-      }}
-    >
-      {page && (
+      page={page}
+      submit={answer}
+      above={
         <>
-          <p className="req-kind">
-            {requirements.length > 1 ? "Check these requirements" : "Check this requirement"}
-          </p>
-          <h2 tabIndex={-1}>
-            {first && requirements.length === 1 ? (
-              <NeedTitle project={project} view={first} />
-            ) : (
-              `${requirements.length} requirements that share their work`
-            )}
-          </h2>
-          <Meta
-            parts={[
-              <Parts key="who" parts={senders} />,
-              project.title,
-              oldest && ago(age(Date.parse(oldest.at), now)),
-            ]}
-          />
-        </>
-      )}
-      {(since.length > 0 || gone.length > 0) && (
-        <section className="whole-changed" aria-label="Changed since you read it">
-          <h3 tabIndex={-1} data-place="moved">
-            Changed since you read it
-          </h3>
-          <Changes list={since} />
-          {gone.map((line) => (
-            <p key={line}>
-              <Said text={line} />
-            </p>
-          ))}
-        </section>
-      )}
-      {page && <PartOfLines project={project} check={current} />}
-      {requests.map((r) => {
-        const concerns = concernSentence(then, r);
-        return (
-          concerns && (
-            <p className="req-concerns" key={r.id}>
-              {requests.length > 1 && `${nameOf(project, r.on)}: `}
-              {concerns}
-            </p>
-          )
-        );
-      })}
-      {requirements.map((view) => (
-        <Need
-          key={view.record.id}
-          project={then}
-          check={current}
-          view={view}
-          page={page}
-          since={since}
-          box={box}
-          several={requirements.length > 1}
-        />
-      ))}
-      {page && <Pieces project={project} check={current} now={now} />}
-      {/* Beside the pieces and never in one of them, which can be folded. */}
-      <Also project={project} rows={mergedIn(project, current)} />
-      <Earlier project={then} check={current} />
-      <Bugs
-        project={project}
-        bugs={wholeBugs(then, current)}
-        draft={draft}
-        update={update}
-        failing={fails}
-      />
-      {!under && fails && (
-        <>
-          <label className="req-field">
-            {needsNote(current, draft) ? "What went wrong" : "What went wrong (optional)"}
-            <textarea
-              data-place="note"
-              required={needsNote(current, draft)}
-              maxLength={textLimits.note}
-              value={draft.wrong ?? ""}
-              onChange={(e) => update({ wrong: e.target.value })}
-            />
-          </label>
-          <label className="req-field">
-            Bug title
-            <input
-              maxLength={160}
-              value={draft.bug ?? failTitle(project, current, draft)}
-              onChange={(e) => update({ bug: e.target.value })}
-            />
-          </label>
-          {maybe.length > 0 && (
-            <fieldset className="whole-back">
-              <legend>What goes back</legend>
-              {maybe.map((r) => (
-                <label key={r.id}>
-                  <input
-                    type="checkbox"
-                    checked={goes.has(r.id)}
-                    onKeyDown={onlySpace}
-                    onChange={(e) => update({ back: { ...draft.back, [r.id]: e.target.checked } })}
-                  />
-                  <PieceName project={project} request={r} />
-                </label>
-              ))}
-            </fieldset>
+          {page && (
+            <h2 tabIndex={-1}>
+              {first && requirements.length === 1 ? (
+                <bdi>{first.record.title}</bdi>
+              ) : (
+                `${requirements.length} requirements that share their work`
+              )}
+            </h2>
           )}
+          {(since.length > 0 || gone.length > 0) && (
+            <section className="whole-changed" aria-label="Changed since you read it">
+              <h3 tabIndex={-1} data-place="moved">
+                Changed since you read it
+              </h3>
+              <Changes list={since} />
+              {gone.map((line) => (
+                <p key={line}>
+                  <Said text={line} />
+                </p>
+              ))}
+            </section>
+          )}
+          {page && (
+            <More>
+              <PartOfLines project={project} check={current} />
+            </More>
+          )}
+          {requests.map((r) => {
+            const concerns = concernSentence(then, r);
+            return (
+              concerns && (
+                <p className="req-concerns" key={r.id}>
+                  {requests.length > 1 && `${nameOf(project, r.on)}: `}
+                  {concerns}
+                </p>
+              )
+            );
+          })}
+          {requirements.map((view) => (
+            <Need
+              key={view.record.id}
+              project={then}
+              check={current}
+              view={view}
+              page={page}
+              since={since}
+              box={box}
+              several={requirements.length > 1}
+            />
+          ))}
+          {page && <Pieces project={project} check={current} now={now} />}
+          {/* Beside the pieces and never in one of them, which can be folded. */}
+          <AlsoShown project={project} rows={mergedIn(project, current)} />
+          <Earlier project={then} check={current} />
+          <Bugs
+            project={project}
+            bugs={wholeBugs(then, current)}
+            draft={draft}
+            update={update}
+            failing={fails}
+          />
+          {!under && fails && (
+            <>
+              <label className="req-field">
+                {needsNote(current, draft) ? "What went wrong" : "What went wrong (optional)"}
+                <textarea
+                  form={`${id}-form`}
+                  data-place="note"
+                  required={needsNote(current, draft)}
+                  maxLength={textLimits.note}
+                  value={draft.wrong ?? ""}
+                  onChange={(e) => update({ wrong: e.target.value })}
+                />
+              </label>
+              <label className="req-field">
+                Bug title
+                <input
+                  form={`${id}-form`}
+                  maxLength={160}
+                  value={draft.bug ?? failTitle(project, current, draft)}
+                  onChange={(e) => update({ bug: e.target.value })}
+                />
+              </label>
+              {maybe.length > 0 && (
+                <fieldset className="whole-back">
+                  <legend>What goes back</legend>
+                  {maybe.map((r) => (
+                    <label key={r.id}>
+                      <input
+                        type="checkbox"
+                        checked={goes.has(r.id)}
+                        onKeyDown={onlySpace}
+                        onChange={(e) =>
+                          update({ back: { ...draft.back, [r.id]: e.target.checked } })
+                        }
+                      />
+                      <PieceName project={project} request={r} />
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+            </>
+          )}
+          {!under && adding && <FollowUps draft={draft} update={update} />}
         </>
-      )}
-      {!under && adding && <FollowUps draft={draft} update={update} />}
+      }
+      below={
+        page && (
+          <More>
+            <div className="whole-open">
+              {requirements.map((view) => (
+                <Open
+                  key={view.record.id}
+                  label={requirementKey(project, view)}
+                  open={() =>
+                    answers.open(project.id, { requirement: view.record.id, label: "Open" })
+                  }
+                />
+              ))}
+            </div>
+          </More>
+        )
+      }
+    >
       <div className="whole-answer" ref={row}>
         {/* Said once and short, however much changes: what it was stands below, to read. */}
         <p className="sr-only" role="status">
           {under || !moved.length
             ? ""
-            : `This check has changed${stop ? `, so it can't be ${stop === "any" ? "answered" : "passed"} now` : ""}.`}
+            : `This check has changed${stop ? `, so it can't be ${stop === "any" ? "answered" : "approved"} now` : ""}.`}
         </p>
         {under ? (
           saving
@@ -549,7 +546,7 @@ export function WholeCheck({
                     aria-describedby={`${id}-does${stop === "any" ? ` ${id}-moved` : ""}`}
                     onClick={once}
                   >
-                    {goes.size ? "Fail and send back" : "Fail and file a bug"}
+                    {goes.size || (page && !fail) ? "Send back" : "File a bug"}
                   </button>
                   <button type="button" onClick={onePress(cancel)}>
                     Cancel
@@ -565,7 +562,8 @@ export function WholeCheck({
                     aria-describedby={why(!!stop, true)}
                     onClick={once}
                   >
-                    Pass and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
+                    Approve and add{" "}
+                    {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
                   </button>
                   <button type="button" onClick={onePress(cancel)}>
                     Cancel
@@ -581,7 +579,7 @@ export function WholeCheck({
                     aria-describedby={why(!!stop, true)}
                     onClick={once}
                   >
-                    Pass
+                    Approve
                   </button>
                   <button
                     type="button"
@@ -595,7 +593,7 @@ export function WholeCheck({
                       goTo("ups");
                     })}
                   >
-                    Pass with follow-ups…
+                    Approve with follow-ups…
                   </button>
                   <button
                     type="button"
@@ -606,7 +604,7 @@ export function WholeCheck({
                     aria-describedby={why(stop === "any")}
                     onClick={onePress(openFail)}
                   >
-                    Fail…
+                    {page ? "Send back…" : "Not met…"}
                   </button>
                 </>
               )}
@@ -615,18 +613,7 @@ export function WholeCheck({
         )}
         {alert}
       </div>
-      {page && (
-        <div className="whole-open">
-          {requirements.map((view) => (
-            <Open
-              key={view.record.id}
-              label={requirementKey(project, view)}
-              open={() => answers.open(project.id, { requirement: view.record.id, label: "Open" })}
-            />
-          ))}
-        </div>
-      )}
-    </form>
+    </AnswerForm>
   );
 }
 const includes = (list: Change[], one: Change) => list.some(({ text }) => text === one.text);
@@ -785,6 +772,7 @@ function Need({
  */
 function Earlier({ project, check }: { project: Project; check: Check }) {
   const answers = useAnswerDesk();
+  const slots = useSlots();
   const before = doneBefore(project, check);
   if (!before.length) return null;
   const page = check.requests.length > 0;
@@ -792,7 +780,9 @@ function Earlier({ project, check }: { project: Project; check: Check }) {
   // The requirement's own page has all of its work.
   const rests = check.requirements.find((view) => first && view.work.includes(first.item.id));
   const more = `and ${rest.length + 1} more`;
-  return (
+  // On the Inbox the list is folded, but not that the owner never saw some of it.
+  const unseen = slots ? before.filter(({ unchecked }) => unchecked) : [];
+  const list = (
     <div className="whole-done">
       <b>{page ? "Done earlier" : "The work, all done"}</b>
       <ul>
@@ -834,6 +824,21 @@ function Earlier({ project, check }: { project: Project; check: Check }) {
       </ul>
     </div>
   );
+  return (
+    <>
+      {unseen.length > 0 && (
+        <ul className="ip-lines" aria-label="Done earlier">
+          {unseen.slice(0, unseenShown).map(({ item, unchecked }) => (
+            <li key={item.id}>
+              <Said text={nameOf(project, item.id)} /> was done earlier. <bdi>{unchecked}</bdi>.
+            </li>
+          ))}
+          {unseen.length > unseenShown && <li>and {unseen.length - unseenShown} more like that</li>}
+        </ul>
+      )}
+      <More>{list}</More>
+    </>
+  );
 }
 function WorkName({ project, id }: { project: Project; id: string }) {
   const key = itemKeys(project).get(id);
@@ -873,6 +878,7 @@ function Pieces({ project, check, now }: { project: Project; check: Check; now: 
             return (
               <Fold
                 key={r.id}
+                of={r.id}
                 summary={
                   <>
                     <PieceName project={project} request={r} />
@@ -898,23 +904,43 @@ function Pieces({ project, check, now }: { project: Project; check: Check; now: 
     </section>
   );
 }
-/** Folded until the owner opens it, and nothing in it is read before that. */
-function Fold({ summary, children }: { summary: ReactNode; children: ReactNode }) {
-  const [seen, setSeen] = useState(false);
+/** Folded until the owner opens it, and nothing in it is read before that. It stays as they left it. */
+function Fold({ of, summary, children }: { of: string; summary: ReactNode; children: ReactNode }) {
+  const [open, keep] = useKept(`unfolded:${of}`, false);
+  const [seen, setSeen] = useState(open);
   return (
     <details
       className="whole-piece"
+      open={open}
       onToggle={(e) => {
+        keep(e.currentTarget.open);
         if (e.currentTarget.open) setSeen(true);
       }}
     >
       <summary>{summary}</summary>
-      {seen && <div className="whole-piece-body">{children}</div>}
+      {/* Each has all of its own in it, so none of it goes to the fold of the page. */}
+      {seen && (
+        <div className="whole-piece-body">
+          <Slots.Provider value={undefined}>{children}</Slots.Provider>
+        </div>
+      )}
     </details>
   );
 }
 function Piece({ project, request: r, now }: { project: Project; request: Request; now: number }) {
   const answers = useAnswerDesk();
+  const slots = useSlots();
+  if (slots)
+    return (
+      <CheckShown
+        project={project}
+        request={r}
+        text={bodyText(project, r)}
+        who={sentBy(project, r) ?? "An agent"}
+        now={now}
+        said
+      />
+    );
   return (
     <>
       <Handed project={project} request={r} />

@@ -117,8 +117,8 @@ export const returnedWords = "Returned for corrections";
 
 /**
  * In an agent's review, by one it names or by any coordinator: a Review is open on it or,
- * without a check, its reviewer is an agent. Kept out of Needs you and its
- * counts, and never amber.
+ * without a check, its reviewer is an agent. Kept out of what
+ * the Inbox counts, and never amber.
  */
 export function inAgentReview(item: Item) {
   if (item.stage !== "Review") return false;

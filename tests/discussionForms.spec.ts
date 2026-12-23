@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
-import { goTo, openProject, projectLink, view } from "./fixtures/nav";
+import { openProject, projectLink, view } from "./fixtures/nav";
 
 /* Forms in Discussions while agents write and the owner looks around (PH-12 to PH-15), all made up. */
 const message = (page: Page, n: number) =>
@@ -67,7 +67,6 @@ async function live(page: Page) {
       action: { type: "reply", to: null, body, ...more },
     });
   await page.goto("/");
-  await goTo(page, "Inbox");
   await openProject(page, "Radio");
   await projectLink(page, "Discussions");
   await row(page, /Which airspeed/).click();

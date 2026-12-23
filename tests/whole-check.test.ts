@@ -17,7 +17,7 @@ import { type Check, checksOf } from "../packages/core/checks";
 import { contextPages } from "../packages/core/context";
 import { Drafts, goneWords, keptWords, splitWords } from "../packages/core/drafts";
 import { itemKeys } from "../packages/core/keys";
-import { landed, needsYou, projectLines, summary } from "../packages/core/now";
+import { landed, needsYou, projectLines } from "../packages/core/now";
 import { requirements } from "../packages/core/requirements";
 import { requirementSearch } from "../packages/core/shell";
 import {
@@ -728,12 +728,12 @@ test("a bug to close with the check is said when it comes, goes or can't be clos
   expect(said(readOf(p(), next))).toEqual([]);
   // One the owner holds keeps the Pass from going through, and is said before the press.
   b.act({ type: "hold", id: bug, reason: "Parts are late" });
-  expect(said()).toEqual([["PS-4 is on hold, so a Pass can't close it.", "pass"]]);
+  expect(said()).toEqual([["PS-4 is on hold, so approving can't close it.", "pass"]]);
   expect(refusal(() => b.act(wholePass(p(), check, {}))).reason).toBe("held");
   b.act({ type: "unhold", id: bug });
   // Moved under other work, it can't be closed with this one.
   b.move(bug, { parent: work[0] });
-  expect(said()).toEqual([["PS-4 was moved, so a Pass can't close it.", "pass"]]);
+  expect(said()).toEqual([["PS-4 was moved, so approving can't close it.", "pass"]]);
   b.move(bug, { parent: work[1] });
   // One the owner checks themselves comes with a check of its own, and that is asked as well.
   b.act({ type: "ownerCheck", id: bug, on: true });
@@ -771,7 +771,7 @@ test("a Pass of the whole leaves a bug as it is that was put away or parked (B64
     // On the page that was open it is said, and a Pass that names it closes nothing.
     expect(changesSince(p(), read)).toEqual([
       { text: "PS-4 no longer counts for PS-R1." },
-      { text: `PS-4 ${how}, so a Pass can't close it.`, stops: "pass" },
+      { text: `PS-4 ${how}, so approving can't close it.`, stops: "pass" },
     ]);
     expect(refusal(() => b.act(wholePass(p(), check, {})))).toEqual({
       reason: "invalid",
@@ -813,12 +813,12 @@ test("a bug the requirement doesn't wait for is said as well when it is opened a
   expect(wholePass(p(), only(b), {}).closes).toEqual([bug]);
   // One that a Pass leaves open stops nothing, unless it was read as fixed.
   b.act({ type: "hold", id: bug, reason: "Parts are late" });
-  expect(said(open)).toEqual([["PS-4 is on hold, so a Pass can't close it.", undefined]]);
+  expect(said(open)).toEqual([["PS-4 is on hold, so approving can't close it.", undefined]]);
   expect(said()).toEqual([["Coordinator reopened PS-4.", "pass"]]);
   expect(wholePass(p(), only(b), {}).closes).toBeUndefined();
   const held = readOf(p(), checkNow(p(), fixed));
   b.act({ type: "unhold", id: bug });
-  expect(said(held)).toEqual([["A Pass closes PS-4 as well now.", "pass"]]);
+  expect(said(held)).toEqual([["Approving closes PS-4 as well now.", "pass"]]);
   // Fixed again it is less to close, and the owner may open it again too.
   b.move(bug, { stage: "Done" });
   expect(said(open)).toEqual([["PS-4 is closed already.", undefined]]);
@@ -947,7 +947,7 @@ test("what a check shows differently is always said: a bug under another piece, 
   // Both pieces are in the check, and a Pass closes it only with the one that failed.
   b.move(bug, { parent: other }, asCoordinator);
   expect(changesSince(p(), read)).toEqual([
-    { text: "PS-4 was moved, so a Pass can't close it.", stops: "pass" },
+    { text: "PS-4 was moved, so approving can't close it.", stops: "pass" },
   ]);
   // One of two requirements loses its only piece. It has nothing to check, now or later.
   const c = shared();
@@ -1182,7 +1182,7 @@ test("one entry waits for every piece of a check, and one write settles them all
   const check = only(b);
   const d = desk(b);
   expect(d.give(check, wholePass(b.state.p, check, {}))).toBe("posted");
-  expect(d.words()).toEqual(["PS-R1 passed. Saving in 5 seconds."]);
+  expect(d.words()).toEqual(["PS-R1 approved. Saving in 5 seconds."]);
   // Any piece of it, and the requirement, is the same answer.
   for (const id of [...checks, tune]) expect(d.outbox.of(id)?.state).toBe("waiting");
   expect(d.give(check, wholePass(b.state.p, check, {}))).toBe("busy");
@@ -1254,7 +1254,7 @@ test("a lost reply, a stale copy and a closing window save a whole check once (B
   d.next.push("lost");
   const draft = { unmet: [`${tune}:2`], wrong: "Drifts" };
   d.give(check, wholeFail(b.state.p, check, draft));
-  expect(d.words()).toEqual(["PS-R1 failed. Saving in 5 seconds."]);
+  expect(d.words()).toEqual(["PS-R1 sent back. Saving in 5 seconds."]);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.sent).toHaveLength(1);
   expect(d.words()).toEqual([
@@ -1300,7 +1300,7 @@ test("text that moved while the answer waited is not answered, and the owner is 
     open: { request: checks[0], label: "Read it again" },
     retry: false,
   });
-  expect(answerAbout(entry as Entry, d.window.seen)).toEqual({ key: "PS-R1", said: "Pass" });
+  expect(answerAbout(entry as Entry, d.window.seen)).toEqual({ key: "PS-R1", said: "Approve" });
   // The refused answer still says what they had read, so the page can show both.
   expect(changesSince(b.state.p, (entry as Entry).action as never)).toMatchObject([
     { parts: [{ part: "Criterion 2", after: "Within 1 cent" }] },
@@ -1391,7 +1391,7 @@ test("a problem reported while a Pass waits is not closed unread (B60)", async (
   await out();
   expect([b.item(id).stage, d.words()]).toEqual([
     "Done",
-    ["PS-1 passed and closed. 1 follow-up added."],
+    ["PS-1 approved and closed. 1 follow-up added."],
   ]);
 });
 
@@ -2014,13 +2014,6 @@ test("a verified requirement lands once, with the pieces that one answer closed 
   ]);
   expect([week.total, week.work, week.verified]).toEqual([3, 3, 2]);
   expect(week.rows[0]?.requirement?.record.id).toBe(tune);
-  const say = { needs: 0, working: 0, lapsed: 0 };
-  expect(summary({ ...say, landed: 3, verified: 2 })).toBe(
-    "Nothing needs you, no agents are working, 2 requirements were verified and 3 pieces of work landed this week.",
-  );
-  expect(summary({ ...say, landed: 0, verified: 1 })).toBe(
-    "Nothing needs you, no agents are working and 1 requirement was verified this week.",
-  );
   // Reopened since, it isn't verified any more, and the work it closed stands for itself.
   b.move(work[1], { stage: "Doing" });
   expect(landed([b.state.p], now.getTime()).rows.map((r) => r.key)).toEqual([

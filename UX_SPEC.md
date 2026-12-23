@@ -5,7 +5,7 @@ How each screen behaves. The owner agreed the main ones on 20 December 2026 (B56
 | Read | For |
 |---|---|
 | [Everywhere](#everywhere) | The menu, the choice of projects, Back, focus, saving, the look, the palette |
-| [Inbox](#inbox), [Requests](#requests) | What needs the owner, and answering it: questions, plans, checks, spot checks |
+| [Inbox](#inbox) | What needs the owner, and answering it: questions, plans, checks, spot checks |
 | [Project page](#project-page) | Areas, requirements, In work, Up next, how much you check, release notes |
 | [Triage](#triage), [Report bug and Add idea](#report-bug-and-add-idea) | What comes in |
 | [Pictures](#pictures), [Pull requests](#pull-requests) | What stands beside a check |
@@ -50,7 +50,7 @@ How each screen behaves. The owner agreed the main ones on 20 December 2026 (B56
 **Look**
 
 - Amber marks only what waits on a person. Blocked work is red-brown, with the word. No color stands without text.
-- One main action in a row is solid green, or red-brown for Fail and send back. The rest are quiet and of the same height.
+- One main action in a row is solid green, or red-brown for Send back on a check. The rest are quiet and of the same height.
 - On a question or a check, an agent's text stands in a marked block or in quotation marks, never as Markdown, a link or a button, so it can't pass for Hub's words. Long text from an agent is cut at about 600 characters or 12 lines with Show all, and blank lines in a row count as one. Notes elsewhere show as inert Markdown (ADR 0040). Evidence and source text is always literal.
 - Names, titles and keys beside other text keep their own direction, so one that runs right to left can't turn the rest.
 - Use headings, a labeled search, pressed states, visible focus and native dialogs. A title is readable without artwork. Everything is one column at 360 pixels.
@@ -60,74 +60,62 @@ How each screen behaves. The owner agreed the main ones on 20 December 2026 (B56
 
 ## Inbox
 
-A line under the title sums up how many things need the owner, how many agents work, lapsed claims and what landed this week.
+One list of everything that waits for the owner in the chosen projects, and beside it what is open, with its answer. The count in the menu is this list with nothing filtered.
 
-**Needs you** is the list the menu counts, here for the chosen projects. It holds Decide, Verify, Approve and Triage across projects, with a filter and count for each kind. A row shows the kind, the title, key, project, one line of context, who raised it, how long ago, and how many pictures it has, in words. It opens its request.
+**The list**
 
-- Work an agent sends for checking waits on the owner, or on the person its reviewer names. Work an agent reviews isn't listed or counted. It reads "In review by" that agent in Moving and In work, or "Waiting for a coordinator" where any may check it, without amber.
-- Work that a question holds reads "Waiting on you · decision", in amber, everywhere it shows.
-- A plan is under Decide, and its row says Plan.
-- All the work a requirement was waiting for is one Verify row, named for the requirement. A piece with others still to come has its own row, with "Part of PS-R3, 1 of 3 pieces done".
-- A proposed requirement, or a change to one, is a Triage row with the agent's reason. It opens on the project page. A project with more than three entries for the owner in triage has one row.
-- A harness session that needs the owner is a row that opens Sessions.
-- One line between the filters and the list may speak of work that waits for a coordinator (see Requests).
+- A row has one word for its kind, the title, the project and how long it has waited. The words are Decide, Review, New, Approve, Session, Message and Handoff. A plan is under Review. A proposed requirement and a project due for a revisit are under Decide. What agents report or suggest, and a dropped note, are New.
+- What stops an agent comes first, under a heading of its own: held approvals by when they run out, then questions, plans, sessions and whatever planned work can't start without. The rest follows, the oldest first. The other order is newest first. Filters for the kind and the order stand at the top, and stay while Hub is open. A line under the list says how many a filter leaves out.
+- All the work a requirement was waiting for is one row, named for the requirement. A piece with others still to come has its own.
+- A project with more than three new entries has one row, which unfolds to them. Each opens by itself, and several can be ticked and answered together (see Triage).
+- **Worth a look** is folded at the end. It holds spot checks, work another agent reviews, and what waits for a coordinator, with the reason on the row when nobody has come for it. None of it is counted, amber or opened by itself.
 
-**Landed this week** lists the requirements verified in the last seven days, with how many pieces of work that answer closed, and other work closed in that time. The pieces of that same answer have no rows, but one the owner passed by itself earlier keeps its row.
+**The pane**
 
-- Work an agent closed without the owner's check comes first and says "not checked by you". When the agent said that a helper did the work, that follows as its word, here and wherever it says who closed something.
-- What Hub picked for a spot check comes before the rest, opens that check, and is counted in a line under the heading. It leaves that place once the owner has passed it, or all its requirements.
-- Eight rows show, then Show all.
+- Its head has the key, project, who asks and when, its place in the list, and Previous and Next. Then come the title and what the owner needs for the answer. The rest is folded under **More about this**. The answer is in a bar that stays, with a line that says whether an agent is stopped until then. Only that line is amber.
+- **An answer opens the next one** at once, and its row leaves the list. For five seconds Undo puts it back and opens it. An answer that isn't saved is in the list again, and the bar says why.
+- **What shows stays.** The first row shows until the owner picks one, and no agent's write puts another in its place or moves the focus. Something that ends while it is open says what happened, and leads to the new one when there is one. What the owner had written goes along to that when nobody answered the old one. Otherwise it stays there under "Your note", to read and copy.
+- **Keys.** j and k move, also with the focus in the pane. a goes to the answer and d opens the form of a no, so one key never answers. Enter goes to the pane, x ticks an entry, and e snoozes a revisit for seven days. They are named in the tooltip of Previous and Next.
+- Below 900 pixels the list and the pane take each other's place, and **Back to the list** or Escape returns to the row.
+- With nothing left it says so and leads to Agents. With nothing under the filters it says how many are left out and shows them.
+- An approval shows the whole held request as inert text, and the native confirmation follows. A session leads to Sessions, and a handoff to its item. A message is answered in the pane, and marked as seen where it asks nothing.
 
-**Agents** counts work by state (working, waiting on you, quiet, claim lapsed) and holds Pause all agents, a pressed toggle that is also in the palette and the control room. While it holds, Agents in the menu reads "Paused", without amber.
-
-**Moving** is a table of the owner's issues that agents hold: the work and what requirement it is for, project, agent and session, agent tasks done out of total, when it was last heard from, and its state in words.
-
-**Projects** is a table of open projects: name with key, category and status, requirements verified out of total or top-level work done, how many items need the owner, agents, and the next item or the revisit date. It has filters for Open and Completed, New project, and a way to Issues.
-
-## Requests
-
-A page with a list and a pane beside it, below it in one column. The tabs are Decide, Verify, Approve, Triage, Handoffs, Revisits and All. Agent reviews and Spot checks have no count and aren't in All. A Review tab shows only while an old review without a request waits (from before B60).
-
-- **Keys.** j and k move. On a question or a check, a goes to the answer and d opens Dismiss or Fail, so one key never answers. In Triage they go to Accept and Drop, and x ticks a row. Elsewhere a approves, with the native confirmation for an agent's request, and d opens a comment to deny it or send a review back. e snoozes a revisit for seven days. Enter goes to the pane, or opens the project or item. The line of keys is hidden on a phone.
-- **What shows stays.** The first row shows until the owner picks one, and no agent's write puts another in its place. A request that ends while it is open says what happened, and leads to the new one when there is one. What the owner had written goes along to that when nobody answered the old one. Otherwise it stays there under "Your note", to read and copy.
-- An approval shows the whole held request as inert text.
-
-**Decide.** Who asks, the question as the heading, the item, project and age, and whether the work is stopped until the owner answers. Then the reason, any pictures, and the options as cards with the case for and against and the effort. The one the agent suggests says so, and none is chosen. An option whose title draws nothing goes by its place. A line says what happens without an answer. Then an optional reason, or the answer itself where there are no options, **Answer**, which is off until there is one, and **Dismiss…** with an optional note. The owner can't ask back: they dismiss it with a note.
+**Decide.** Who asks, the question as the heading, the item, project and age, and whether the work is stopped until the owner answers. Then the reason, any pictures, and the options as cards with the case for and against and the effort. The one the agent suggests says so, and none is chosen. An option whose title draws nothing goes by its place. A line says what happens without an answer. Then an optional reason, or the answer itself where there are no options, **Answer**, which is off until there is one, and **Dismiss…** with an optional note. **Ask something first** sends a message to whoever asks. The row says so and stays until it is answered.
 
 **A plan** is what an agent sends before it starts on work in Hands-on.
 
-- What became of the last plans comes first, with the owner's own words when they said no. Then the plan in one line and in full, never cut, since a yes is for all of it. Then pictures, and the work as it reads now, with who wrote it, or that it has no description. Then what it is part of, what it is for, and what is under it that the yes covers. The agent's own steps aren't named, since they start with the work.
-- The answer stays at the bottom of the window: **Go ahead**, or **Not like this…**, which asks "What should be different?" and is off until something is written. There is no Dismiss, since a no says why. A line says that nobody starts until then, what else the yes covers, and what the work waits for even so. Where the owner checks less by now, it says that an agent may start without an answer.
+- The plan comes first, in one line and in full, never cut, since a yes is for all of it. When the owner answered one before, a switch marks what is new in this one, with what went struck through. What else the yes covers has a line of its own. Then pictures. Folded are what became of the last plans, with the owner's own words when they said no, the work as it reads now, with who wrote it, or that it has no description, and what it is part of and for. The agent's own steps aren't named, since they start with the work.
+- The answer is **Approve the plan**, or **Send back…**, which asks "What should be different?" and is off until something is written. There is no Dismiss, since a no says why. The fold says that nobody starts until then, and what the work waits for even so. Where the owner checks less by now, it says that an agent may start without an answer.
 - When a plan ends by itself, an answer given meanwhile isn't saved. The pane says who did what, with what the owner had written and **Open the new plan**. A note they had begun goes along to the next, marked as about the last one.
-- The item's panel says where its plan stands, for work that hasn't started in Hands-on, or that the plan above covers it. An answered plan stays under Requests, folded with the owner's note, since no document is written for it.
+- The item's panel says where its plan stands, for work that hasn't started in Hands-on, or that the plan above covers it. An answered plan stays there under Requests, folded with the owner's note, since no document is written for it.
 
-**Verify**
+**A check**
 
-- The item as the heading, who delivered it, and a sentence when the review or an agent task under the work reported a concern. Then what changed, how to test it, what the owner should see, and where to get it, as text with Copy and never a link. Then pictures, and pull requests. Evidence, checks run, what is left, the version and the reviewer's note are folded.
-- Bugs from the last failed check are listed: the fixed ones as Fixed, the open ones ticked to close with it. One a Pass can't close says why and has no box.
-- The answer is **Pass**, **Pass with follow-ups…**, one per line, or **Fail…**, which needs what went wrong and names the bug it files from the first line until the owner names it. A follow-up that is too long for a title is said and not cut.
-- A piece names what it is part of, with **Check it whole** once that can be done. When it is the last piece of a user requirement, passing it alone says that the requirement still needs a check, and leads there.
+- The item as the heading, and what changed. Then a sentence when the review or an agent task under the work reported a concern, and when a test failed. Then pictures, where to get it, as text with Copy and never a link, the steps to try, which the owner can tick for themselves, and what they should see. Then pull requests. Evidence, checks run, what is left, the version and the reviewer's note are folded.
+- Bugs from the last failed check are listed: the fixed ones as Fixed, the open ones ticked to close with it. One that approving can't close says why and has no box.
+- The answer is **Approve**, **Approve with follow-ups…**, one per line, or **Send back…**, which needs what went wrong and names the bug it files from the first line until the owner names it. A follow-up that is too long for a title is said and not cut.
+- A piece names what it is part of in the fold, and has a line in view with **Check it whole** once that can be done. When it is the last piece of a user requirement, approving it alone says that the requirement still needs a check, and leads there.
 
 **A check of a whole requirement** is one pane and one answer for all the work the requirement was waiting for.
 
-- The requirement is the heading, with its text. Each criterion has a **Not met** box, none ticked, and under it what each agent says of it, with evidence. That is their word, so it has no color, icon or tick. What isn't met or wasn't tested is in heavier type, and a line above Pass repeats it. When the owner changed the text after work was sent, a line says so, and a report on the old words says that it is.
-- The pieces follow, each with who sent it and what any check has. One stands open, several are folded, and a folded one reads nothing. Work done before is under Done earlier, and says where an agent closed it first. When an agent proposes a change to the requirement, a line leads to it.
-- The answer stays at the bottom while the rest scrolls, except in a very low window. It never covers the field the owner is in, takes at most half of the window, and leaves an owner who has scrolled up to read where they are.
-- **Pass** closes every piece and verifies the requirement in one write. A ticked box or **Fail…** opens the form for a fail: a note, needed only where no criterion says what is wrong, the bug's title, and with several pieces what goes back, where the piece whose evidence covers the criterion is already ticked. A sentence says what will happen, including another requirement's bug that this closes, and what stays unchecked.
-- **What the owner reads never changes under them.** When the text, the pieces, the linked work or a bug changes, a line beside the answer says what happened and who did it, and stops the answers it affects. A wording the owner only corrected, and a proposed change, stop nothing. Three lines show, then a count. **Show what changed** brings in the new state, before and now. A problem an agent reports while the check is open, or in the five seconds after Pass, stops Pass in the same way, on a single piece too.
+- The requirement is the heading, with its text. Each criterion has a **Not met** box, none ticked, and under it what each agent says of it, with evidence. That is their word, so it has no color, icon or tick. What isn't met or wasn't tested is in heavier type, and a line above Approve repeats it. When the owner changed the text after work was sent, a line says so, and a report on the old words says that it is.
+- The pieces follow, each with who sent it and what any check has. One stands open, several are folded, and a folded one reads nothing. Work done before is folded under Done earlier, and what an agent closed without the owner has a line in view. When an agent proposes a change to the requirement, a line leads to it.
+- The answer takes at most half of the window, also where the check stands on the project page. It never covers the field the owner is in, and leaves an owner who has scrolled up to read where they are.
+- **Approve** closes every piece and verifies the requirement in one write. A ticked box or **Send back…** opens the form: a note, needed only where no criterion says what is wrong, the bug's title, and with several pieces what goes back, where the piece whose evidence covers the criterion is already ticked. A sentence says what will happen, including another requirement's bug that this closes, and what stays unchecked.
+- **What the owner reads never changes under them.** When the text, the pieces, the linked work or a bug changes, a line beside the answer says what happened and who did it, and stops the answers it affects. A wording the owner only corrected, and a proposed change, stop nothing. Three lines show, then a count. **Show what changed** brings in the new state, before and now. A problem an agent reports while the check is open, or in the five seconds after Approve, stops Approve in the same way, on a single piece too.
 - What the owner wrote always stays. A tick stays while its criterion reads the same and the work wasn't sent again, and otherwise the top says that it is cleared. When a check splits, each part keeps its ticks, and the text goes with one of them, which the other says.
-- **Check only PS-2** leads to one piece. While an answer on a piece is being saved, Pass on the whole waits.
+- **Check only PS-2** leads to one piece. While an answer on a piece is being saved, Approve on the whole waits.
 - Work for several requirements that share it is one check with a section for each, up to four requirements and ten pieces. Past that, a line says what is left out and where to check it.
 
-**A spot check** is the check of one piece an agent closed and Hub picked. It asks for nothing, so it is in no count and has no amber. Its tab shows only while it has something, or while the owner is on it. The pane says that it stays closed if they leave it, with the coordinator's note and what was said of the criteria. A Pass leaves the work closed, and a Fail sends it back and files a bug. When an agent reopens the work first, what the owner wrote is in the next check. It leaves the list after 14 days, or once every requirement the work is for was passed. The item's panel has Pass and Fail for it however late.
+**A spot check** is the check of one piece an agent closed and Hub picked. It asks for nothing, so it is under Worth a look. The pane says that it stays closed if they leave it, with the coordinator's note and what was said of the criteria. **Approve** leaves the work closed, and **Send back…** returns it and files a bug. When an agent reopens the work first, what the owner wrote is in the next check. It leaves the list after 14 days, though not while the owner has it open, or once every requirement the work is for was passed. The item's panel has the same two for it however late.
 
-**Work that waits for a coordinator** is finished work in a Delegated project that any agent with full access may check. It is under Agent reviews, with no amber and no count.
+**Work that waits for a coordinator** is finished work in a Delegated project that any agent with full access may check. It is under Worth a look.
 
 - Its pane says that there is nothing for the owner to do, and that they can answer at any time. **Accept as Done** and **Return for corrections…** are both ordinary buttons. Returning asks what has to change and files no bug. Open bugs under the work are listed as "Stays open". It has Undo like any answer. The item's panel has the same two in place of its own.
 - When it may be the last piece of a user requirement, a line says that the requirement still needs the owner's check, and the bar leads there, or to the open work an agent added.
 - On hold no agent can check it, so the row and the pane give the hold as the reason, or name the question that holds it.
 - What the owner hasn't answered stays with them, however often it is sent again. Once they took the work back, or answered in another window, the next one can go to a coordinator, and the old pane leads to the new check with what they wrote. Follow-ups have no place there, and stay to be copied.
-- **One line** on the Inbox, and under the brief for that project, says when the work may need the owner after all: it waited more than a day, no agent that could check it is connected, it is the owner's to check by now, or it is on hold. It is the owner's when they marked it or check more there, when it may be the last piece of a user requirement, when an agent reported a problem, when it was left to them before, or when a person is named. **Look at it** opens the oldest, which gives the reason.
+- **A note** on its row, and one line under the brief of its project, say when the work may need the owner after all: it waited more than a day, no agent that could check it is connected, it is the owner's to check by now, or it is on hold. It is the owner's when they marked it or check more there, when it may be the last piece of a user requirement, when an agent reported a problem, when it was left to them before, or when a person is named. On the project page **Look at it** opens the oldest, which gives the reason.
 - When a coordinator leaves such work to the owner, it is an ordinary check with the coordinator's note on top. The check says so when no other agent has looked at it.
 
 ## Project page
@@ -145,14 +133,14 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 **The requirements map** has a row for each area.
 
 - A row has a chip for each requirement with something left to do: those that wait on the owner first, then those not checked. A chip has the key, title and state in words, amber only when it waits. A proposed one has a dashed border. Finished ones and those set aside are behind one button, and open issues without a requirement behind another.
-- The line beside the heading counts verified, waiting on you, not checked and in work. What waits is what the strip lists: a proposal, a proposed change, a check, or anything else their work asks. A user requirement whose work was finished without a check reads Not checked. It isn't amber and isn't in Needs you.
+- The line beside the heading counts verified, waiting on you, not checked and in work. What waits is what the strip lists: a proposal, a proposed change, a check, or anything else their work asks. A user requirement whose work was finished without a check reads Not checked. It isn't amber and isn't in the Inbox.
 - **The panel** shows where the chosen one stands, its area and kind, when it was checked, its text, each criterion marked Met or Not met, and its work with stages. Work opens in the same place, with a way back. It has only the buttons that fit:
 
 | State | Buttons |
 |---|---|
 | Proposed | Accept, Edit, Drop |
 | Accepted | Edit, Defer, Drop. With no work linked, **I've checked it** first. With its work in a check, **Check it** |
-| Its work was finished without a check | **I've checked it**, which lists the criteria with Pass and Fail. The check stays open whatever agents do meanwhile |
+| Its work was finished without a check | **I've checked it**, which lists the criteria with **Approve** and **Not met…**, which files a bug and sends nothing back. The check stays open whatever agents do meanwhile |
 | Verified | Edit, Drop |
 | Deferred | Bring back, Edit, Drop |
 | Dropped | Bring back |
@@ -168,7 +156,7 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 **How much you check.** The button reads "Your checks: Checkpoints", or says how many areas differ. An area with a setting of its own says so under its name. The same three levels are in Settings for every project without its own setting, which lists those that have one.
 
 - The dialog offers Same as my other projects, with what that is now, Hands-on, Checkpoints and Delegated, each with what it means, and what no agent can finish or decide at any level. Areas are folded until one has its own setting. An epic that is no longer an area can only lose its setting.
-- Lines appear only when they matter: that no agent with full access is connected while Delegated is chosen, how much agents closed in the last 30 days without the owner's check and what became of what they looked at, that Hub also picks spot checks outside the Delegated part, and what the choice means for the work that waits now. That last one counts what Needs you lists, never what is on hold, and says when a user requirement keeps one back. It also says what a choice does to plans, to started work and to what waits for a coordinator.
+- Lines appear only when they matter: that no agent with full access is connected while Delegated is chosen, how much agents closed in the last 30 days without the owner's check and what became of what they looked at, that Hub also picks spot checks outside the Delegated part, and what the choice means for the work that waits now. That last one counts what the Inbox lists, never what is on hold, and says when a user requirement keeps one back. It also says what a choice does to plans, to started work and to what waits for a coordinator.
 - Nothing is saved until Save, and Escape doesn't close it over unsaved choices. The project and areas are saved one after another, in an order that never leaves work checked less than both before and after. When one fails, it says what was saved, what wasn't and what is uncertain, and Save sends only the rest. When a level changes elsewhere meanwhile, it says which, and Save waits until the owner goes on.
 - In Settings, a default that changed in another window shows first, and Save again overwrites it. When other definitions changed too, nothing is overwritten. Closing Settings, or a tool opened from it, asks first while a choice isn't saved.
 
@@ -182,18 +170,17 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 
 ## Triage
 
-A tab on Requests, and a part of the project page. SECURITY says who may answer what.
+What is New in the Inbox, and a part of the project page. SECURITY says who may answer what.
 
-- **A row** says what it is, its title, who reported it and how long it has waited. The owner's own come before those of agents, and ideas last. What waits for a coordinator comes after all of these, says that the owner can answer at any time, and is neither counted nor amber.
-- **The pane** has the text, what an agent would do, with **Do that**, "This looks like" with other work about the same thing, an optional note, and Accept, Merge…, Park and Drop. **Make it a requirement…** opens the form filled from it. When agents leave an entry to the owner, it says why.
+- **On the project page** a row says what it is, its title, who reported it and how long it has waited. The owner's own come before those of agents, and ideas last. What waits for a coordinator comes after all of these, and is neither counted nor amber. Three show, then "See all 23", which opens the Inbox on that project.
+- **The pane** has the text, what an agent would do, with **Do that**, "This looks like" with other work about the same thing, **Add a reason**, which opens a field, and Accept, Merge…, Keep and Drop. **Keep** puts it under Ideas. **Make it a requirement…** opens the form filled from it. When agents leave an entry to the owner, it says why.
 - **An answer goes only for what the pane showed.** If that has changed, nothing is saved, the old text stays, and a line offers **Read it again**. A row on the project page answers nothing then until it was opened. A reason counts only for the text it was typed for, and the pane says when that has changed. If it changes while the requirement form is open, the new text stands above the fields until the owner goes on.
 - **After an answer** one line says where it went, with **Undo**. Undo and Put back leave a newer answer as it is. On the project page the focus goes to the title of a row and never to an answer, so a second Enter accepts nothing.
-- **What the owner would strand or lose is told, and never refused.** Work under the entry, work that depends on it and another report under it are named above the buttons, with a way on. An entry that holds something of the owner's says "Also covers PS-41, which you reported" wherever it can be parked or dropped. The panels of the work below and of the work that waits say why it can't go on.
-- The project page shows three, then "See all 23", which opens the tab for that project.
+- **What the owner would strand or lose is told, and never refused.** Work under the entry, work that depends on it and another report under it are named above the buttons, with a way on. An entry that holds something of the owner's says "Also covers PS-41, which you reported" wherever it can be kept as an idea or dropped. The panels of the work below and of the work that waits say why it can't go on.
 
-**Several at once.** With more than one report on the tab, each row has a box, and a bar has **Select all**, **Do what's advised**, **Park** and **Drop**, each with its number. There is no Accept, since each has to be read for that. Answers go one after another, so each can be put back by itself. A tick is for the text and advice as they were: when either changes, the box empties and the row says so. One that is refused doesn't stop the rest. The line at the end names three of those at most, and **Undo all** takes back what was saved, but for what has a newer answer. All of it goes on while the owner is elsewhere.
+**Several at once.** In a project's unfolded row each entry has a box, and a bar has **Select all**, **Do what's advised**, **Keep** and **Drop**, each with its number. There is no Accept, since each has to be read for that. Answers go one after another, so each can be put back by itself. A tick is for the text and advice as they were: when either changes, the box empties and the row says so. One that is refused doesn't stop the rest. The line at the end names three of those at most, and **Undo all** takes back what was saved, but for what has a newer answer. All of it goes on while the owner is elsewhere.
 
-**Decided by agents this week** is a closed fold under the list and on the project page, with the title, who reported it, what was decided and why, and **Put back in triage**, or **Restore** for accepted work an agent put away. Where something can't go back, or no agent can work on it yet, the row says why. It is neither counted nor amber. Ten show, then the rest.
+**Decided by agents this week** is a closed fold on Agents and on the project page, with the title, who reported it, what was decided and why, and **Put back in triage**, or **Restore** for accepted work an agent put away. Where something can't go back, or no agent can work on it yet, the row says why. It is neither counted nor amber. Ten show, then the rest.
 
 **What was merged into some work** stands wherever that work is read or checked, never folded away with a piece: its title in quotation marks, who reported it, its text and the owner's pictures. The owner's own come first and always stand open. With more than three, those of agents fold.
 
@@ -213,16 +200,16 @@ Two buttons at the top of the project page, both in the palette, and Bug and Ide
 
 - They stand in a box headed "Pictures from Builder" on a question, a check and an agent's review. A picture can be made to look like Hub, so none shows outside something of Hub's that names the agent, and its labels stand in quotation marks.
 - Each before is beside its after. Pictures without a side stand beside each other, or one above the other without room. Every frame has one height, so nothing moves as they arrive. One more than twice as tall as wide shows its top, marked so. Four show, then **Show 4 more**.
-- Nothing is read until a request has been open for 120 milliseconds, or for what isn't shown yet. A picture that can't show says why in its frame, with **Try again** where that helps. One whose file has changed says so. Pass, Fail and Answer never wait for one. A quiet line says when Hub deletes them.
+- Nothing is read until a request has been open for 120 milliseconds, or for what isn't shown yet. A picture that can't show says why in its frame, with **Try again** where that helps. One whose file has changed says so. Approve, Send back and Answer never wait for one. A quiet line says when Hub deletes them, on the Inbox under **More about this**.
 - **Opened large,** all of it shows, never larger than it is. A long page takes the width of the window and scrolls, and **Full width** switches for every picture. **Previous**, **Next** and the arrow keys go round. A before and its after share one scale, edge and scroll, so flipping moves only what changed. It stays open until the owner closes it, whatever happens to the page behind it. An answer that still waits has its line at the top, with Undo.
 - **Keep** is only there. It says first that the picture goes into the project and every backup and can't be removed later. The result shows under the small picture, or in the bar once that is gone. One over 4 MB is too big to keep.
-- Escape returns the focus to the small picture, or to the next request when this one was answered. In an item's panel, **Pictures (2)** is folded and reads nothing until it is opened, so a picture can still be kept after the answer.
+- Escape returns the focus to the small picture. An answer undone from there is in the list again, and what is open stays. In an item's panel, **Pictures (2)** is folded and reads nothing until it is opened, so a picture can still be kept after the answer.
 - **The owner's own pictures** use the same box, under "Your pictures", with the bug they came with and wherever it was merged into something.
 
 ## Pull requests
 
 - On a check, in the item's panel and in the project page's panel, each takes two short lines. The first has the state and the checks. Only checks that didn't pass stand out, with up to two names, and it says when the work has changed since it was sent. The second has the title in quotation marks, the author, how long ago Hub checked, **Refresh**, **Copy address** and **More**, which has the rest. The address is text, never a link, and each of GitHub's names stands in a box of one line. Up to three show.
-- What was last read shows at once. Hub asks GitHub once the owner has opened it and stayed 400 milliseconds. A check that an agent's write put on screen waits until the owner picks it or presses Refresh. Nothing shows on the Inbox, and there are no badges or timers.
+- What was last read shows at once. Hub asks GitHub once the owner has opened it and stayed 400 milliseconds. A check that an agent's write put on screen, or that is open as Hub starts, waits until the owner picks it or presses Refresh. No row of the Inbox shows any of it, and there are no badges or timers.
 - One line above them says what is wrong: GitHub couldn't be reached, its limit and when to try again, or a key that ends soon, has ended or was refused, with a button to Details. The last result stays with its age. "No pull request linked." never shows while Hub couldn't look. Where GitHub isn't set up, one quiet button leads there. An issue shows nothing until it has one.
 - **In Details,** under Git and GitHub, reading them is turned on and off for the linked repository. **Use a private repository…** asks for its name, then for a key: six steps, an address to copy that opens GitHub's form filled in, and **Save key from clipboard**. It shows one next step at a time. Your GitHub keys lists each account with Replace and Remove. While a file can't be deleted, a line says that the key is no longer used and that Hub keeps trying.
 
@@ -230,7 +217,7 @@ Two buttons at the top of the project page, both in the palette, and Bug and Ide
 
 - **All work** has Board, Roadmap, Table and Hierarchy, with one selection across them. Items have keys such as PS-12, and search takes a full key, also under an earlier prefix. What waits in triage or was merged, dropped or parked says so, stands below the rest of its column and isn't in the count. Rows can be grouped by holder: people, agents, harness sessions and unassigned. **Issues** in the menu lists the same work of all projects, or of the chosen ones, with filters, and uses the same editor and panel. A note typed in the panel, or a choice in it, stays when the owner looks elsewhere.
 - **The panel** has stage and lane selectors that work by keyboard, dependency links, assignment, claim controls, activity and a copy of the branch name, which starts with the key. It shows a linked harness session read-only, with why it is linked and where to answer it. **Make it an idea** is there for planned work nobody has started.
-- **Its requests** come with the open ones first, then the latest five settled in words. While a check is open, Pass and Fail take the place of Return for corrections and Accept as Done. A question that holds the work has Answer and Lift hold. It lists the discussions that link the item.
+- **Its requests** come with the open ones first, then the latest five settled in words. While a check is open, Approve and Send back take the place of Return for corrections and Accept as Done. A question that holds the work has Answer and Lift hold. It lists the discussions that link the item.
 - **"I'll check this myself"** is a box there and on the form for a new item, never on an agent's task. One line below says who may close the item as things stand, with the reason when only the owner may, such as a hold or the last piece of a requirement. For a bug a failed check filed, it says that it closes once an agent says it is fixed.
 - **Reload work** recovers the current worker after a conflict.
 - **New project** accepts a title alone. Saving clears filters and puts it first. History shows the latest revision first.
@@ -255,7 +242,7 @@ Two buttons at the top of the project page, both in the palette, and Bug and Ide
 
 ## Ideas and workflows
 
-- **Ideas,** under More, is one list of every idea, newest first: those with no project and those of each project (B65). It can show one project, says how many wait in Triage and leads there, and keeps what became a project, went into one or was dropped behind one fold.
+- **Ideas,** under More, is one list of every idea, newest first: those with no project and those of each project (B65). It can show one project, says how many wait in the Inbox and leads there, and keeps what became a project, went into one or was dropped behind one fold.
 - A project's idea opens in its panel. One with no project is a conversation beside the list, with **Make it a project**, which first shows what the project starts with, **Put it in a project…**, which first says that agents there can read every message, and **Drop**. A dropped one has **Put back**. None of them goes while an unsent message is in the box. New idea opens the form above.
 - **Workflows** shows immutable versions of written skills and workflows, with the pinned skill version, human gates and expected evidence of each step. Project workflow opens the original version.
 
@@ -270,6 +257,7 @@ The full catalog. A grid and a table share the matching projects, the selection 
 - **The status board** has a column for every status. Dropping a card or using its menu saves that project, announces it, and offers a folder move when a destination matches. A conflict leaves the card where it was.
 - **Bulk change** (X or Shift-click to select) sets status or priority, or adds or removes a category or tag. It saves each project separately, names every one not saved, and never offers a folder move.
 - **Revisit queue** has every project with the reason for its place. Snoozing saves a new date.
+- **New matches** of watched folders stand above the projects, with **Review matches**.
 - **Draft a brief** starts with nothing selected, previews exactly the approved excerpts and shows simulated prices and a cited proposal. Rejecting changes nothing, and saving checks the revision it started from.
 
 ## Messages
@@ -278,10 +266,18 @@ The discussions of the chosen projects in one list, the one last written to firs
 
 ## Agents and sessions
 
-Agents opens on the control room. In the demo, which has no agents of its own, it shows Moving.
+Agents opens on what moves and what landed in the chosen projects. That is all the demo has, since it has no agents of its own.
+
+**Moving** is a table of the owner's issues that agents hold: the work and what requirement it is for, project, agent and session, agent tasks done out of total, when it was last heard from, and its state in words. Work an agent reviews reads "In review by" that agent, or "Waiting for a coordinator" where any may check it, without amber. Work that a question holds reads "Waiting on you · decision", in amber, everywhere it shows.
+
+**Landed this week** lists the requirements verified in the last seven days, with how many pieces of work that answer closed, and other work closed in that time. The pieces of that same answer have no rows, but one the owner passed by itself earlier keeps its row.
+
+- Work an agent closed without the owner's check comes first and says "not checked by you". When the agent said that a helper did the work, that follows as its word, here and wherever it says who closed something.
+- What Hub picked for a spot check comes before the rest, opens that check, and is counted in a line under the heading. It leaves that place once the owner has passed it, or all its requirements.
+- Eight rows show, then Show all.
 
 - **Access** has named CLI and MCP grants, remembered desktop apps with their setup (ADR 0038), scope, expiry, revoking one or all, running actions and 100 recent outcomes. Copying a grant needs a native confirmation.
-- **Control room** (ADR 0033) has Ready to dispatch beside a lane for each agent with running, queued, waiting and sent-back counts, Take over, and activity for one hour, eight hours or a week. With Show agent work off, work on tasks shows on the owner's work above, and Take over claims that.
+- **Control room** (ADR 0033) has Pause all agents, a pressed toggle that is also in the palette, and while it holds Agents in the menu reads "Paused", without amber. It has Ready to dispatch beside a lane for each agent with running, queued, waiting and sent-back counts, Take over, and activity for one hour, eight hours or a week. With Show agent work off, work on tasks shows on the owner's work above, and Take over claims that.
 - **Sources.** Harness sessions are off by default. It shows the port, the version of Agent Lookout and when it was read, or why nothing shows, a card for each remote machine, what each harness can report with the reason for each gap, link rule counts, and manual links with Remove.
 - **Sessions** lists Needs you by longest wait, then sessions quiet for ten minutes or more from sources that can't report waits, labelled so, then a table grouped by project, harness, machine or status. An unlinked one can be linked to a project and issue, or prefill a new project with its title only. A linked session shows on its item and under In work, amber only for a reported wait. Hub never answers a session.
 

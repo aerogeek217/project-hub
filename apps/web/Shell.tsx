@@ -11,7 +11,6 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
 import type { Item } from "../../packages/contracts/work";
-import type { NeedFilter } from "../../packages/core/now";
 import { agentMark, stageText } from "../../packages/core/project";
 import {
   noteSearch,
@@ -66,44 +65,30 @@ export type Page =
   | {
       kind: "agents";
       projectId?: string;
-      view?: "control" | "access" | "sessions" | "sources" | "running";
+      view?: "overview" | "control" | "access" | "sessions" | "sources" | "running";
     }
+  /** Everything that waits for the owner (W22). */
   | {
       kind: "inbox";
-      tab?:
-        | "decide"
-        | "verify"
-        | "approvals"
-        | "triage"
-        | "reviews"
-        | "handoffs"
-        | "revisits"
-        | "all"
-        | "agents"
-        | "spots";
-      /** A row to open selected and focused, as the Inbox opens a request (B58). */
+      /** The row to open, by its ID. */
       id?: string;
-      /** On Triage: the only project whose entries it lists, by its ID (B64). */
-      project?: string;
-      /** Set anew to open the same page on a row again, as the answer bar does (B60). */
+      /** Set anew to open a row on the page that is open already, as the answer bar does (B60). */
       again?: number;
+      /** Hub opened on it by itself. */
+      start?: true;
     }
   /** Every discussion, across projects (W21). */
-  | { kind: "messages" }
-  /** Inbox in the menu. */
-  | { kind: "now"; filter?: NeedFilter };
+  | { kind: "messages" };
 /** The pages the menu has an entry for (W21). */
-export type MenuPage = "now" | "agents" | "issues" | "portfolio" | "messages";
+export type MenuPage = "inbox" | "agents" | "issues" | "portfolio" | "messages";
 /** The menu entry a page stands under. */
 export function menuOf(page: Page): MenuPage {
   if (page.kind === "project" || (page.kind === "agents" && page.projectId)) return "portfolio";
-  return page.kind === "inbox" ? "now" : page.kind;
+  return page.kind;
 }
 /** Whether it is that entry's own page, and not one that belongs to it. */
 export const isMenuPage = (page: Page) =>
   page.kind === menuOf(page) && !(page.kind === "agents" && page.projectId);
-/** A section of the Inbox the palette can open. */
-export type NowSection = "needs";
 
 type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
@@ -118,7 +103,7 @@ export const startOf = (row: Element) =>
  * owner moves (W21).
  */
 export function useNavigation() {
-  const [page, setPage] = useState<Page>({ kind: "now" });
+  const [page, setPage] = useState<Page>({ kind: "inbox", start: true });
   const trail = useRef<Entry[]>([]);
   /** The page as Back should open it again, where that says more than `page`. */
   const kept = useRef<Page>(undefined);
@@ -128,8 +113,6 @@ export function useNavigation() {
   const still = useRef(false);
   /** How the owner left each page of the menu. */
   const left = useRef(new Map<MenuPage, Entry>());
-  /** The section that open() goes to. */
-  const section = useRef<NowSection | null>(null);
   const mounted = useRef(false);
   function replace(next: Page) {
     still.current = true;
@@ -137,7 +120,7 @@ export function useNavigation() {
     setPage(next);
   }
   /**
-   * For a page on which the owner chooses again and again, such as a row in Requests: what Back
+   * For a page on which the owner chooses again and again, such as a row in the Inbox: what Back
    * opens, whichever way they leave it. Nothing is drawn again for it.
    */
   function keep(here: Page) {
@@ -178,9 +161,9 @@ export function useNavigation() {
   }
   /**
    * Opens a page of the menu with a clear Back stack, as the owner left it, or at its top when
-   * it is the page they are on (W21). With a section it opens there.
+   * it is the page they are on (W21).
    */
-  function open(next: MenuPage | Page, to?: NowSection) {
+  function open(next: MenuPage | Page) {
     const kind = typeof next === "string" ? next : menuOf(next);
     const here = kept.current ?? page;
     for (const entry of [
@@ -189,19 +172,18 @@ export function useNavigation() {
     ])
       if (isMenuPage(entry.page)) left.current.set(menuOf(entry.page), entry);
     const at = isMenuPage(page) && page.kind === kind;
-    if (at && !to && (typeof next === "string" || same(next, page))) return top();
+    if (at && (typeof next === "string" || same(next, page))) return top();
     const had = left.current.get(kind);
     const entry = !at && had && (typeof next === "string" || same(had.page, next)) ? had : null;
     trail.current = [];
     kept.current = undefined;
-    restore.current = to ? null : entry;
-    section.current = to ?? null;
+    restore.current = entry;
     setDepth(0);
     setPage(typeof next === "string" ? (entry?.page ?? { kind: next }) : next);
   }
   // Before the page is drawn, so that nobody sees it jump. Hub itself opens at the top.
   useLayoutEffect(() => {
-    if (!still.current && !section.current) window.scrollTo(0, restore.current?.scroll ?? 0);
+    if (!still.current) window.scrollTo(0, restore.current?.scroll ?? 0);
   }, [page]);
   useEffect(() => {
     if (!mounted.current) {
@@ -214,16 +196,6 @@ export function useNavigation() {
     }
     const entry = restore.current;
     restore.current = null;
-    const to = section.current;
-    section.current = null;
-    if (to) {
-      const heading = document.querySelector<HTMLElement>(`[data-section="${to}"]`);
-      if (heading) {
-        heading.focus({ preventScroll: true });
-        heading.scrollIntoView({ block: "start" });
-        return;
-      }
-    }
     if (entry) {
       // Again, for a page that had to work out its rows first.
       window.scrollTo(0, entry.scroll);
@@ -236,7 +208,10 @@ export function useNavigation() {
       target?.focus({ preventScroll: true });
       if (target && document.activeElement === target) return;
       const place =
-        (target && startOf(target)) ?? document.querySelector<HTMLElement>("[data-page-focus]");
+        (target && startOf(target)) ??
+        // Back in the Inbox from a button beside the list, the row that is open is where they were.
+        (entry.opener && document.querySelector<HTMLElement>("[data-initial-focus]")) ??
+        document.querySelector<HTMLElement>("[data-page-focus]");
       place?.focus({ preventScroll: true });
       return;
     }

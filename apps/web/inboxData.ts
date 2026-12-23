@@ -1,0 +1,180 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import {
+  type ContextResult,
+  contextResult,
+  type DroppedNote,
+} from "../../packages/contracts/context";
+import type { DiscussionsWaiting } from "../../packages/contracts/discussions";
+import { harnessOn } from "../../packages/contracts/harness";
+import {
+  type InboxRequest,
+  type InboxResult,
+  inboxResult,
+  type PendingRequest,
+} from "../../packages/contracts/inbox";
+import type { ReviewSetting } from "../../packages/contracts/work";
+import { type OwnerRow, ownerRows } from "../../packages/core/attention";
+import { leftWaiting } from "../../packages/core/coordinatorPage";
+import { type SessionHold, sessionRows } from "../../packages/core/harness";
+import { moving, needsYou } from "../../packages/core/now";
+import { triageRows, waitedLong } from "../../packages/core/triagePage";
+import { localDay } from "../../packages/core/work";
+import { discussed, loadDiscussionsWaiting } from "./catalog";
+import type { HarnessView } from "./Harness";
+
+const pollMs = 2000;
+
+/**
+ * Agent requests held by the desktop (ADR 0032), polled while a window is open.
+ * The demo has no agents, so it has no approvals.
+ */
+export function useInbox() {
+  const [pending, setPending] = useState<PendingRequest[]>([]);
+  const [drops, setDrops] = useState<DroppedNote[]>([]);
+  const [error, setError] = useState(false);
+  const available = !!window.portfolio?.inbox;
+  const folder = !!window.portfolio?.context;
+  /** Notes dropped in the context folder's handoffs folders (ADR 0037, B43). */
+  async function note(
+    request: { type: "status" } | { type: "accept" | "dismiss"; id: string },
+  ): Promise<ContextResult | undefined> {
+    try {
+      const result = contextResult.parse(await window.portfolio?.context?.(request));
+      setDrops(result.state.drops);
+      return result;
+    } catch {
+      return undefined;
+    }
+  }
+  const noting = useRef(note);
+  noting.current = note;
+  useEffect(() => {
+    if (!folder) return;
+    void noting.current({ type: "status" });
+    const timer = setInterval(() => void noting.current({ type: "status" }), pollMs * 2);
+    return () => clearInterval(timer);
+  }, [folder]);
+  async function send(request: InboxRequest): Promise<InboxResult | undefined> {
+    try {
+      const result = inboxResult.parse(await window.portfolio?.inbox?.(request));
+      setPending(result.state.pending);
+      setError(false);
+      return result;
+    } catch {
+      setError(true);
+      return undefined;
+    }
+  }
+  const sending = useRef(send);
+  sending.current = send;
+  useEffect(() => {
+    if (!available) return;
+    void sending.current({ type: "list" });
+    const timer = setInterval(() => void sending.current({ type: "list" }), pollMs);
+    return () => clearInterval(timer);
+  }, [available]);
+  return { pending, drops, error, send, note, available };
+}
+
+export function useOwnerRows(projects: Project[] | undefined) {
+  const [day, setDay] = useState(() => localDay(new Date()));
+  useEffect(() => {
+    const timer = setInterval(() => setDay(localDay(new Date())), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  // Recomputed when the day changes, so a revisit due today appears.
+  return useMemo(() => ownerRows(projects ?? [], new Date()), [projects, day]);
+}
+
+const none: Project[] = [];
+/** What waits on the owner in discussions, read again when the catalog or an agent moves on (PH-15). */
+export function useDiscussionsWaiting(projects: Project[] | undefined, changes: number) {
+  const [waiting, setWaiting] = useState<DiscussionsWaiting>([]);
+  const turn = useRef(0);
+  useEffect(() => {
+    const read = async () => {
+      const mine = ++turn.current;
+      // What could not be read keeps what was shown.
+      const next = await loadDiscussionsWaiting().catch(() => undefined);
+      if (next && mine === turn.current) setWaiting(next);
+    };
+    void read();
+    window.addEventListener(discussed, read);
+    return () => window.removeEventListener(discussed, read);
+  }, [projects, changes]);
+  return waiting;
+}
+/**
+ * What needs the owner and what is moving, computed once for the menu, the Inbox, Agents and every
+ * project page, so they count the same (B58). Needs use the one rule: held requests and dropped
+ * notes where the desktop has them, harness sessions where a source is on, then the catalog's
+ * reviews, ideas, handoffs and revisits. They change only with those inputs. What is moving goes
+ * with the clock.
+ */
+export function useNowData({
+  projects,
+  inbox,
+  owner,
+  now,
+  harness,
+  holds,
+  discussions,
+  standard,
+  coordinator,
+}: {
+  projects: Project[] | undefined;
+  inbox: ReturnType<typeof useInbox>;
+  owner: OwnerRow[];
+  now: number;
+  harness: HarnessView;
+  /** Linked sessions by project, so a session that needs you marks its work. */
+  holds: Map<string, SessionHold[]>;
+  /** What waits on the owner in discussions (PH-15). */
+  discussions: DiscussionsWaiting;
+  /** How much the owner checks by default (B63). */
+  standard: ReviewSetting | undefined;
+  /** Whether an agent that could check finished work or triage is connected, once that is known (B63). */
+  coordinator: boolean | undefined;
+}) {
+  const list = projects ?? none;
+  const sessions = useMemo(
+    () =>
+      harnessOn(harness.state) ? sessionRows(harness.state, harness.links, harness.now) : undefined,
+    [harness.state, harness.links, harness.now],
+  );
+  // All of it, also what a coordinator decides on, which is in none of the needs (B64).
+  const triage = useMemo(
+    () => triageRows(list, { standard, coordinator }),
+    [list, standard, coordinator],
+  );
+  const needs = useMemo(
+    () =>
+      needsYou({
+        projects: list,
+        owner,
+        triage,
+        // Dropped notes come from the context folder, which works without the approvals bridge.
+        ...(inbox.available ? { pending: inbox.pending } : {}),
+        drops: inbox.drops,
+        ...(sessions ? { sessions } : {}),
+        discussions,
+      }),
+    [list, owner, triage, inbox.available, inbox.pending, inbox.drops, sessions, discussions],
+  );
+  // Apart from the needs, since it waits for a coordinator and nothing counts it (B63).
+  const left = useMemo(
+    () => leftWaiting(list, { standard, coordinator, now }),
+    [list, standard, coordinator, now],
+  );
+  const late = useMemo(() => waitedLong(triage, now), [triage, now]);
+  const moves = useMemo(() => moving(list, now, holds), [list, now, holds]);
+  return {
+    needs,
+    triage,
+    left,
+    late,
+    sessions,
+    moves,
+  };
+}
