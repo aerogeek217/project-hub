@@ -9,7 +9,7 @@ import { isPlan, planAsk } from "../packages/core/plans";
 import { openOn, type Request, requests, spotOn } from "../packages/core/requests";
 import { decides } from "../packages/core/triage";
 import { workspace } from "../packages/core/work";
-import { type As, bench, now, owner, refusal } from "./fixtures/requirements";
+import { type As, bench, now, owner, refusal, thereWhen } from "./fixtures/requirements";
 
 /*
  * Random writes by agents and the owner under every level, from fixed seeds, on
@@ -1325,12 +1325,7 @@ test.each(each)(
             triaged[triage.left ? "left" : "advised"]++;
             // Nobody puts an idea of their own to the owner, but one of a helper's by its name.
             const from = was.filed.get(id);
-            if (
-              triage.left &&
-              from?.idea &&
-              from.agent === by.agent &&
-              was.waitsFor(id) !== "owner"
-            ) {
+            if (triage.left && from?.idea && from.agent === by.agent) {
               expect(w.note, where).toBe("It says “Scout” reported it.\n\nLooked at it");
               triaged.passed++;
             }
@@ -1388,8 +1383,24 @@ test.each(each)(
             expect(item.lease, where).toBeNull();
           }
           for (const there of [true, false]) {
-            const got = decides(after, item, workspace(after).items, b.state.standard, there);
+            const got = decides(
+              after,
+              item,
+              workspace(after).items,
+              b.state.standard,
+              thereWhen(there),
+            );
             same(got, now.waitsFor(item.id, there), () => `${where}, ${item.id}`);
+          }
+          // Its author alone is nobody that could sort it, and another session of it is (B129).
+          const from = agents.find((one) => one.agent === now.filed.get(item.id)?.agent);
+          const name = from?.agent ?? "Builder";
+          const session = from?.client.split("/")[1] ?? "build";
+          for (const sessions of [[session], [session, "another"]]) {
+            const there = [{ name, sessions }];
+            const got = decides(after, item, workspace(after).items, b.state.standard, there);
+            const sorts = !from || sessions.length > 1;
+            same(got, now.waitsFor(item.id, sorts), () => `${where}, ${item.id} by ${sessions}`);
           }
         }
         if (by.agent) {

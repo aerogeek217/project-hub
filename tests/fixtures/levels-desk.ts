@@ -76,7 +76,7 @@ export class LevelsDesk extends WholeCheckDesk {
     const expires = Date.now() + 100 * 365 * 86_400_000;
     const scope = { projectId: this.p.id, write: true, expires };
     const builder = { id: "builder", name: "Builder", started: 0, scope };
-    const lead = { id: "coordinator", name: "Coordinator", started: 0 };
+    const lead = { id: "coordinator", name: "Coordinator", started: 0, heard: [] };
     return this.connected ? [builder, lead] : [builder];
   }
   /**

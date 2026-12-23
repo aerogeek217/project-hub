@@ -29,6 +29,7 @@ import {
   fold,
   goTo,
   issue,
+  issuesView,
   menu,
   more,
   moreButton,
@@ -694,16 +695,26 @@ test("independent conversation, editable promotion and linked project survive re
 }) => {
   await page.goto("/");
   const click = async (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await more(page, "Ideas");
-  await click("New idea");
+  const newIdea = async () => {
+    await topBar(page).getByRole("button", { name: "New issue" }).click();
+    await topBar(page).getByRole("button", { name: "Idea", exact: true }).click();
+  };
+  const picture = async () => {
+    await goTo(page, "Issues");
+    await issuesView(page, "Big picture");
+  };
+  await picture();
+  await newIdea();
   const form = page.getByRole("dialog", { name: "Add an idea" });
   await form.getByText("Category and opening question").click();
   await form.getByLabel("Start from").selectOption({ label: "Workshop" });
   await form.getByLabel("Opening question").fill("What space is available?");
   await form.getByLabel("What's the idea?").fill("Plant shelf\nFit the window");
   await form.getByRole("button", { name: "Add idea" }).click();
-  const dialog = page.getByRole("dialog", { name: "Planning" });
-  await expect(dialog).toContainText("What space is available?");
+  const panel = issue(page);
+  await click("Plant shelf");
+  await fold(page, "Conversation");
+  await expect(panel).toContainText("What space is available?");
   for (const [kind, text] of [
     ["Alternative", "Use pine"],
     ["Alternative", "Try bamboo"],
@@ -715,27 +726,28 @@ test("independent conversation, editable promotion and linked project survive re
     await page.getByLabel("Message", { exact: true }).fill(text);
     await page.getByLabel("Source or reference").fill("Field notes");
     await click("Send message");
-    await expect(dialog.getByText(text, { exact: true })).toBeVisible();
+    await expect(panel.getByText(text, { exact: true })).toBeVisible();
   }
   await click("Compare alternatives");
-  await expect(dialog.locator(".comparison")).toContainText("Try bamboo");
+  await expect(panel.locator(".comparison")).toContainText("Try bamboo");
   await page.reload();
-  await more(page, "Ideas");
-  await expect(dialog).toContainText("Check moisture");
-  await click("New idea");
+  await picture();
+  await click("Plant shelf");
+  await expect(panel.getByText("Check moisture", { exact: true })).toBeVisible();
+  await newIdea();
   await form.getByText("Category and opening question").click();
   await form.getByLabel("Start from").selectOption({ label: "Reuse · Plant shelf" });
   await expect(form.getByLabel("Opening question")).toHaveValue("What space is available?");
   await click("Cancel");
   const before = await page.evaluate(() => localStorage.getItem("hub.demo.v2"));
-  await click("Make it a project");
+  await click("Make it a project…");
   await expect(page.getByLabel("Prototype plan")).toHaveValue(/Measure span/);
-  await expect(dialog.getByRole("textbox", { name: "Requirements", exact: true })).toHaveValue(
+  await expect(panel.getByRole("textbox", { name: "Requirements", exact: true })).toHaveValue(
     /Hold three plants/,
   );
   await click("Cancel");
   expect(await page.evaluate(() => localStorage.getItem("hub.demo.v2"))).toBe(before);
-  await click("Make it a project");
+  await click("Make it a project…");
   await page.getByLabel("Project title").fill("Window garden");
   await click("Create project");
   const project = view(page);
@@ -746,21 +758,23 @@ test("independent conversation, editable promotion and linked project survive re
   await expect(project).toContainText("Check moisture");
   await projectLink(page, "Details and locations");
   await click("Source idea");
-  await expect(dialog).toContainText("Field notes");
-  await expect(dialog.getByText("Make it a project")).toHaveCount(0);
+  await expect(panel).toContainText("Field notes");
+  await expect(panel.getByRole("button", { name: /^Make it a project/ })).toHaveCount(0);
   await click("Open project");
-  await expect(dialog).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
   await projectLink(page, "Details and locations");
   await click("Project workflow");
-  await expect(dialog).toContainText("Approved acceptance criteria");
+  await expect(page.getByRole("dialog", { name: "Workflows" })).toContainText(
+    "Approved acceptance criteria",
+  );
   await page.reload();
   await goTo(page, "Projects");
   await expect(page.locator("main").getByText("Window garden")).toHaveCount(1);
-  await more(page, "Ideas");
+  await picture();
   // It isn't an idea any more, so it is with what became of the others (B65).
-  await dialog.getByText("What became of 1 more").click();
-  await dialog.getByRole("button", { name: /Plant shelf/ }).click();
-  await expect(dialog).toContainText("Fit the window");
+  await view(page).getByText("What became of 1 idea with no project").click();
+  await click("Plant shelf");
+  await expect(panel).toContainText("Fit the window");
 });
 
 test("written versions preserve pinned instructions, gates and evidence", async ({ page }) => {
@@ -1634,7 +1648,7 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await expect(view(page).locator(".project-summary b", { hasText: "escapement" })).toBeVisible();
 });
 
-test("the project page maps areas, next up and ideas, and closes back to Projects (B58)", async ({
+test("the project page maps areas and next up, leads to its ideas, and closes back to Projects (B58)", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1678,11 +1692,14 @@ test("the project page maps areas, next up and ideas, and closes back to Project
   await expect(d.getByRole("region", { name: "In work" })).toContainText("Cutoff knob");
   await expect(d.locator(".next-up")).toContainText("Resonance");
   await expect(d.locator(".next-up")).not.toContainText("Case sketch");
-  await expect(d.locator(".idea-chips")).toContainText("Case sketch");
   await expect(d.getByRole("link", { name: "All work (2 open)" })).toBeVisible();
   await page.setViewportSize({ width: 360, height: 740 });
   const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  // Its ideas are in the big picture (B132), and Back leads here again.
+  await press("See its ideas in the big picture");
+  await expect(d.locator(".idea-card")).toContainText("Case sketch");
+  await page.keyboard.press("Escape");
   // Escape in a field with the cursor in it leaves the page open.
   await d.getByLabel("Add to project").blur();
   await page.keyboard.press("Escape");
@@ -1738,14 +1755,14 @@ test("areas open beside the map, quick add survives a conflict and Plan opens it
   await openProject(other, "Pocket Synth");
   await other.getByLabel("Add to project").fill("From elsewhere");
   await other.getByLabel("Add to project").press("Enter");
-  await expect(other.locator(".idea-chips")).toContainText("From elsewhere");
+  await expect(view(other).getByText("Added From elsewhere to Ideas.")).toBeVisible();
   await other.close();
   await d.getByLabel("Add to project").fill("Write manual");
   await press("Add");
   await expect(d.getByRole("alert")).toContainText("The project changed");
   await expect(d.getByLabel("Add to project")).toHaveValue("Write manual");
   await press("Reload work");
-  await expect(d.locator(".idea-chips")).toContainText("From elsewhere");
+  await expect(d.getByRole("alert")).toBeHidden();
   await press("Add");
   await expect(d.locator(".next-up")).toContainText("Write manual");
   await projectLink(page, "Plan");
@@ -1753,6 +1770,7 @@ test("areas open beside the map, quick add survives a conflict and Plan opens it
   await expect(row.getByRole("cell").nth(0)).toContainText("Notch mode");
   await expect(row.getByRole("cell").nth(1)).toContainText("Wire jack");
   await expect(d.getByRole("row").filter({ hasText: "Other" })).toContainText("Write manual");
+  await expect(d.getByRole("row").filter({ hasText: "Other" })).toContainText("From elsewhere");
   await row.getByRole("button", { name: "Wire jack" }).click();
   await expect(d.getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
   await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Wire jack");
@@ -2007,7 +2025,6 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   await expect(rest).toHaveAttribute("aria-expanded", "true");
   // The demo has no agents to run work with, so More doesn't offer to say how.
   await expect(menu(page).getByRole("list").getByRole("button")).toHaveText([
-    "Ideas",
     "Workflows",
     "Revisit queue",
   ]);
@@ -3958,10 +3975,11 @@ test("the project page shows what needs you here, its areas, what is in work and
   await openProject(page, "Synth");
   await expect(work.getByRole("checkbox", { name: "Show agent work" })).toBeChecked();
 
-  // Up next, Triage and Ideas; then links to the rest of the project.
+  // Up next, Triage and the way to its ideas; then links to the rest of the project.
   await expect(d.getByRole("region", { name: "Up next" })).toContainText("Pick knobs");
   await expect(d.getByRole("region", { name: /Triage/ })).toContainText("Ladder variant");
-  await expect(d.getByRole("region", { name: "Ideas" })).toContainText("Case sketch");
+  const ideas = d.getByRole("button", { name: "See its ideas in the big picture" });
+  await expect(ideas).toBeVisible();
   const links = d.getByRole("navigation", { name: "More about this project" });
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
@@ -4009,8 +4027,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const side = await map.locator(".map-detail").boundingBox();
   expect(side?.x).toBe(rows?.x);
   const next = await d.getByRole("region", { name: "Up next" }).boundingBox();
-  const ideas = await d.getByRole("region", { name: "Ideas" }).boundingBox();
-  expect(ideas?.x).toBe(next?.x);
+  expect((await ideas.boundingBox())?.x).toBeLessThan((next?.x ?? 0) + 20);
   await page.screenshot({ path: "test-results/project-narrow.png", fullPage: true });
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();

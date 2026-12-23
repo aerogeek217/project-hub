@@ -8,7 +8,8 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Answer a question, check finished work, approve something | [When something needs you](#when-something-needs-you) |
 | Decide how much agents may finish without me | [How much you check](#how-much-you-check) |
 | See how a project stands, and add or order work | [A project's page](#a-projects-page) |
-| Report a bug, add an idea, sort what agents report | [Bugs and ideas](#bugs-and-ideas), [Triage](#triage), [Ideas and workflows](#ideas-and-workflows) |
+| See what my projects are heading for | [The big picture](#the-big-picture) |
+| Report a bug, add an idea, sort what agents report | [Bugs and ideas](#bugs-and-ideas), [Triage](#triage), [Ideas](#ideas) |
 | Write down what a project must do, or write release notes | [Requirements](#requirements) |
 | Edit, block, hold or reserve work | [Working on items](#working-on-items) |
 | Set time aside, or leave agents working for hours | [Work sessions](#work-sessions) |
@@ -26,7 +27,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 
 Hub opens on the **Inbox**, which lists what needs you.
 
-- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **More** has Ideas, Workflows and the Revisit queue.
+- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the big picture of every project and a list of all work. **More** has Workflows and the Revisit queue.
 - **The bar above every page** has the projects to show, the search and **New issue**.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
@@ -95,7 +96,7 @@ Everything about a project is on one page. At the top are the brief, the next ac
 - **Areas** shows each large piece of work (a top-level epic), how much of it is done and what is open. Items without one are under **Other**. Once you've written or accepted a [requirement](#requirements), your requirements take this place.
 - **In work** lists what is in progress, who has it, when an agent was last heard from and how many of its tasks are done.
 - **Up next** has the first five things to do. Drag a row or use its arrows to set the order. A link below leads to what is planned for later.
-- **Triage** and **Ideas** are described below.
+- **Triage** is described below. **See its ideas in the big picture** leads to [Issues](#the-big-picture).
 - **Links** lead to Docs, All work, Discussions, History, and Details and locations. **More** has Plan, which compares areas, Release notes, and Tools & runs.
 
 **To add something,** type in **Add to** beside the areas and choose **Idea** or **Planned**. It goes into the area you chose. If the project changed elsewhere, your text stays until you choose **Reload work** and add it again. Choose an area or a piece of work to see it in the panel. **Open** with its key shows all of it beside the page, where you can change it.
@@ -109,7 +110,7 @@ Everything about a project is on one page. At the top are the brief, the next ac
 Choose **Report bug** or **Add idea** at the top of a project's page, or in the search. The first line becomes the title, and the other fields are optional.
 
 - **A bug** goes to triage, where it gets its place. An agent does that while one with full access is connected, and otherwise you. In Hands-on it's always you. Tick **This is a priority** to skip that: then it stands first in Up next at once.
-- **An idea** is kept under Ideas. No agent works on it until you open it and choose **Accept**. If it belongs to no project, choose **No project yet**.
+- **An idea** is kept under Ideas, in [the big picture](#the-big-picture). No agent works on it until you plan it. If it belongs to no project, choose **No project yet**.
 - **Pictures.** Add up to four to a bug: paste them, drop them on the form or use **Choose a picture**. Hub takes PNG, JPEG and WebP and saves each anew, so the place and camera in a photo don't come along. What the picture shows does. It makes one smaller when it is too large. Agents on the project can open them. Hub deletes them seven days after the bug is fixed or dropped, unless you open one and choose **Keep**.
 
 You can close the form at any time. What you typed is there when you open it again, until you save it, choose **Cancel** or close Hub. If Hub couldn't confirm a save, press the button again: the same bug is never saved twice. Afterwards a line says where it went, with **Undo**. Once somebody has gone on with it, it stays, and the line says why.
@@ -118,7 +119,7 @@ You can close the form at any time. What you typed is there when you open it aga
 
 ## Triage
 
-What agents report or suggest waits in triage, and nobody works on it until it is accepted. A coordinator, an agent with full access, sorts it first, so that only what is worth your time reaches you, with the reason why. While none is connected, a report comes straight to you, and an idea waits. A line at the end of the Inbox says how many aren't sorted yet. Open it to answer any of them yourself.
+What agents report or suggest waits in triage, and nobody works on it until it is accepted. A coordinator, which is another agent or another session with full access, sorts it first, so that only what is worth your time reaches you, with the reason why. If Hub has heard from no other one for four hours, a report comes straight to you, and an idea waits. A line at the end of the Inbox says how many aren't sorted yet, and whether any has waited for more than a day. Open it to answer any of them yourself.
 
 What waits for you is in the Inbox, as **New**, and on the project's page. A project with more than three has one row, which unfolds, and each of them counts. Read one, then choose:
 
@@ -160,21 +161,41 @@ After you save, **Link work** finds work that's already there or adds something 
 - What you typed stays when you pick another day, until you choose **Replace my text with a new draft**.
 - Hub doesn't know when you released, so it starts 30 days back. For the day of a Git tag, use `git log -1 --format=%cs v0.19.0`. The day you pick counts too, so take the day after if you checked things that day that were already released.
 
-## Ideas and workflows
+## The big picture
 
-**More → Ideas** lists every idea, newest first, of all projects and of none. One in a project opens there.
+**Issues → Big picture** shows what your projects are heading for. Choose one at the top to see it alone, with the first line of its brief as its goal.
 
-Choose **New idea** to add one. With **No project yet** it is a conversation you can come back to. You can give it a category and an opening question, add alternatives and compare them side by side, and note what you found with its source. Hub asks fixed follow-up questions. It never opens links or uses AI for this.
+**Now, Next and Later** each have a card for every epic. It says how many of its issues are done, how many wait for you and who works on it. **+ 3 issues** opens them on the card. If you've written a [requirement](#requirements) for that epic, the card says how much of it is met. That changes only when you check it, also when every issue is done.
 
-An idea without a project can go three ways, and only you decide that:
+**To move an epic,** drag its card to another column, or use the menu on it. **Undo** puts it back.
 
-- **Make it a project** first shows the brief, requirements, plan, notes, milestone, issues and workflow it would start with. Change what you like, then choose **Create project**.
-- **Put it in a project…** makes it an idea in a project you have, with every message. Agents that work there can then read all of it.
-- **Drop** puts it away. Open it under **What became of … more** to choose **Put back**.
+**At the end** are folded lines, such as the issues that belong to no epic. Open one to see them.
 
-After the first two the conversation stays here to read. A project's Details has **Source idea** and **Project workflow**, which open the originals.
+With the keyboard, **j** and **k** go from card to card and **Enter** opens one.
 
-**Workflows** keeps written instructions for yourself or an agent. Describe each step, what it should give, and where a person has to approve. **New version** keeps the old ones, and **Use as template** starts another. Hub doesn't run them.
+## Ideas
+
+Your ideas are in the big picture, below the epics, those of every project and those of none. **Add an idea** needs one line. An idea that an agent had is there once another agent has passed it on, and says that it waits for you. A line above says how many more ideas agents had that nobody has put to you yet. Tick it to see those too.
+
+**An idea in a project** asks what should become of it. Open it and choose:
+
+- **An epic,** under Now, Next or Later, for a bigger goal with its own issues. You can also drag the idea to a column.
+- **An issue in an epic,** for one piece of work. Pick the epic, or drag the idea on its card.
+- **Keep it as an idea** or **Drop it.**
+
+It stays the same issue with the same key. **Undo** takes it back, and later **Put back as an idea** or **Put back in triage** in its panel does the same.
+
+**An idea without a project** is a conversation you can come back to, under **Conversation** when you open it. Add alternatives and compare them side by side, and note what you found with its source. When you add it with **New issue**, you can give it a category and an opening question. Hub asks fixed follow-up questions. It never opens links or uses AI for this. It can go three ways, and only you decide that:
+
+- **Make it a project…** first shows the brief, requirements, plan, notes, milestone, issues and workflow it would start with. Change what you like, then choose **Create project**.
+- **Put it there** makes it an idea in a project you have, with every message. Agents that work there can then read all of it.
+- **Drop it** puts it away. **Undo** takes that back, and later you find it at the end of the big picture under **What became of…**, with **Put back**.
+
+The first two can't be undone, and the conversation stays here to read. A project's Details has **Source idea** and **Project workflow**, which open the originals.
+
+## Workflows
+
+**More → Workflows** keeps written instructions for yourself or an agent. Describe each step, what it should give, and where a person has to approve. **New version** keeps the old ones, and **Use as template** starts another. Hub doesn't run them.
 
 ## Working on items
 
@@ -401,7 +422,7 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 - For a stage of your own, choose what it **Behaves like**. Inspection could behave like Review, for example.
 - When you type a category or tag, use the arrows and Enter to pick one or make a new one. The × removes it.
 
-**Issues** in the menu shows the work of every project, or of those you chose at the top. Filter it, or use **Awaiting review**. A piece of work has its project's priority unless you give it its own. **Reload work** gets changes from elsewhere.
+**Issues → List** shows the work of every project, or of those you chose at the top. Filter it, or use **Awaiting review**. A piece of work has its project's priority unless you give it its own. **Reload work** gets changes from elsewhere.
 
 ## Optional AI for housekeeping
 

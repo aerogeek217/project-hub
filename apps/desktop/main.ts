@@ -52,6 +52,7 @@ import { itemKeys, PrefixTaken } from "../../packages/core/keys";
 import { operate } from "../../packages/core/operations";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
+import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
@@ -120,6 +121,7 @@ app
     const path = join(app.getPath("userData"), "catalog.sqlite");
     // Known once the agents' channels are open, further down (B63).
     let coordinator = () => false;
+    let there: () => There = () => [];
     // Runs that are reported, and what the owner switched on for agents: never in the catalog (ADR 0065).
     const workflow = workflowStore({ profile: app.getPath("userData"), readOnly: smoke });
     const store = await openCatalog(
@@ -127,6 +129,7 @@ app
       process.platform,
       () => coordinator(),
       (projectId) => workflow.returnLimit(projectId),
+      () => there(),
     );
     if (!smoke) {
       store.ledger.recover();
@@ -833,6 +836,7 @@ app
       links.opens,
     );
     coordinator = () => agents.coordinator();
+    there = () => agents.there();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
     const remembered = rememberedApps(profile);
     if (!smoke)

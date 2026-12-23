@@ -82,7 +82,10 @@ export async function world(
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "Start");
 
-  const db = await openCatalog(":memory:");
+  /** The agents' channels, once they are open: what waits to be sorted depends on who is there. */
+  let channels: Sessions | undefined;
+  const there = () => channels?.there() ?? [];
+  const db = await openCatalog(":memory:", undefined, undefined, undefined, there);
   const work = (projectId: string, action: WorkInput, client = "owner", agent?: string) => {
     const requestId = crypto.randomUUID();
     const expectedRevision = db.get(projectId)?.revision ?? 0;
@@ -112,6 +115,7 @@ export async function world(
     undefined,
     reports,
   );
+  channels = sessions;
   const grants: Record<string, string> = {};
   const secrets: Record<string, string> = {};
   for (const name of ["Runner", "Checker", "Groomer"]) {

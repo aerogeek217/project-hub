@@ -7,9 +7,10 @@ How each screen behaves. The owner agreed the main ones on 20 December 2026 (B56
 | [Everywhere](#everywhere) | The menu, the choice of projects, Back, focus, saving, the look, the palette |
 | [Inbox](#inbox) | What needs the owner, and answering it: questions, plans, checks, spot checks |
 | [Project page](#project-page) | Areas, requirements, In work, Up next, how much you check, release notes |
+| [Issues](#issues) | The big picture of every project, and the list of all work |
 | [Triage](#triage), [Report bug and Add idea](#report-bug-and-add-idea) | What comes in |
 | [Pictures](#pictures), [Pull requests](#pull-requests) | What stands beside a check |
-| [Work](#work), [Docs](#docs), [Discussions](#discussions), [Ideas and workflows](#ideas-and-workflows) | The other pages of a project |
+| [Work](#work), [Docs](#docs), [Discussions](#discussions), [Workflows](#workflows) | The other pages of a project |
 | [Projects](#projects), [Messages](#messages), [Agents and sessions](#agents-and-sessions), [Settings and tools](#settings-and-tools) | The rest |
 
 ## Everywhere
@@ -19,19 +20,21 @@ How each screen behaves. The owner agreed the main ones on 20 December 2026 (B56
 **The frame** (W21, [ADR 0066](docs/adr/0066-five-pages.md)) is the same around every page: a menu on the left, a bar on top, and the page between them. Neither moves while the page scrolls.
 
 - **The menu** holds Inbox, Agents, Issues, Projects and Messages, then More and Settings. Inbox has a count of what needs the owner in every project, whatever is chosen, in amber. Agents says how many are stuck, or else how many work, "Paused" or "Unavailable", and Messages how many are new, without amber.
-- **More** holds what has no page of its own yet: Ideas, Workflows, the Revisit queue and Running work with agents.
+- **More** holds what has no page of its own yet: Workflows, the Revisit queue and Running work with agents.
 - **The choice of projects** is a list with a box for each, and several can be chosen. Each has a color made from its ID, always beside its name. The chosen ones stand beside the button and can be removed there. The Inbox, Agents, Issues, Projects and Messages then show only those, and a line above says what that leaves out, such as "5 more in other projects", with a button that shows all. It stays while Hub is open and is off at every launch. A project's own page is about that project whatever is chosen. Agent access, Session sources and Running work are settings, so it doesn't change them. Going to a row of another project adds that project to the choice.
 - **Search** opens the palette. **New issue** asks Task, Bug or Idea and opens its form, for the open project or the only one chosen. For a task or a bug it asks which project otherwise. A task is planned work, and its form opens in the issue panel.
 
 **The issue panel** (B127) shows one issue beside any page. Every way to open an issue leads there: the palette, the Inbox, Agents, Messages, the bar with answers, a project's page and a key in text.
 
-- **Its place.** 460 pixels at the right under the bar, with a scroll of its own. On Issues and All work it stands beside the list from 1200 pixels up, and elsewhere it lies over the page. Below 900 pixels it covers the page, which then takes no focus. The page stays as it is, with its scroll, its filters and what was chosen, and can be used. The row of the open issue is marked.
+- **Its place.** 460 pixels at the right under the bar, with a scroll of its own. On the list of Issues and on All work it stands beside the list from 1200 pixels up, and elsewhere it lies over the page. Below 900 pixels it covers the page, which then takes no focus, and on Issues **Back to the list** takes the place of Close. The page stays as it is, with its scroll, its filters and what was chosen, and can be used. The row of the open issue is marked.
 - **Its ways.** Another issue opened from inside the panel takes its place, with a Back arrow to the one before. Close, or Escape when nothing in it is typed and no menu is open, gives the page back with the focus on what opened it. Going to another page closes it, and Back brings it back with the page. What is typed in it stays when it closes, and when an agent writes meanwhile.
 - **From the top:** its type, key and project, then its title. "It waits for your answer", in amber, has **Open it**, which leads to its row in the Inbox. What can go wrong is one line each: on hold and why, blocked by what, a claim that ran out, returned for corrections. Then its description and pictures, and its status, priority, who has it, its epic and, when it is set, its due date, each changed in place.
 - **"I check this myself"** is a box below those, never on an agent's own step. The line under it says who may close the issue as things stand, with the reason when only the owner may. For a bug a failed check filed, it says that it closes once an agent says it is fixed.
 - **Then what belongs to it:** bugs, the issues in an epic or the parts of a piece of work, and agents' own steps, folded, such as "2 of 3 done".
 - **All else is in folds that start closed** and show only when they have something in them or offer something to do: Requests and checks, Merged into it, What it waits for, Sessions, Files and reservations, Pull requests, Discussions, Claim and hold, Activity, Details. Activity opens by itself while it holds an unsent note.
-- **An idea or a report** says who had it and when, what an agent advises, and what can become of it: an issue in an epic, planned work, kept as an idea, dropped, or a requirement. Its fields are under Details.
+- **A report** says who had it and when, what an agent advises, and what can become of it: an issue in an epic, planned work, kept as an idea, dropped, or a requirement. Its fields are under Details.
+- **An idea** says "From Builder, 30 min ago.", then who passed it on and why, which stays when somebody advises after that. **What should become of it?** has two boxes: an epic, under Now, Next or Later, and an issue in an epic the owner picks, with where that is planned and which requirement it counts toward. Below them are Keep it as an idea, while it waits, and Drop it. Each keeps the item with its key and its history, and is said in the bar with **Undo**. "It waits for your answer" isn't above an idea, since the answer is right there.
+- **An idea with no project** opens in the panel too, without a key. It can become a project of its own, which first shows what that starts with, or an idea in a project, which first says that agents there can read every message. Neither can be undone. Drop it can, and later **Put back** does the same. The conversation about it is a fold below, and a message that isn't sent stays there when the panel closes. Nothing ends the conversation while there is one.
 - **The form for a new task** starts in its title and asks only for that, its type, description, priority, epic when there are any, and "I check this myself". **Edit** opens the same form without what the panel itself changes. Every other field is under **More fields**, folded, and its line names what is set there, such as "More fields · due date, depends on 1". An error in one of those opens the fold and goes to the field. A subtask shows what it is part of right away, since it can't do without. After a conflict **Reload work** keeps what the owner changed in the form and takes up the rest as it is now.
 
 **A key in text,** such as PS-12, opens that issue in the panel. It works in descriptions, comments, notes, documents and messages, for each key the catalog has, also under an earlier prefix. Its title shows on hover. In code, in a link and in an address it stays text.
@@ -138,10 +141,10 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 - **Last work session** says when the latest session ended and counts its work by outcome. **Show closing handoff** opens it in place (ADR 0057). A project that never had a session shows only a way to start one.
 - **Requirements,** or **Areas** until the owner has written or accepted a requirement. An agent's proposal never makes that change.
 - **In work** lists the owner's issues in progress, with the requirement each is for, the agent or person, linked sessions, when it was last heard from, its agent tasks as a bar and a count such as "2 of 5 agent tasks done, 1 blocked", and a state. Work in an agent's review is a row too. Show agent work reveals the tasks.
-- **Up next, Triage and Ideas** side by side. Up next reorders by drag or with up and down buttons, and a link below says how many more are planned for later and opens All work by lane. An idea is a button that opens it in the issue panel, where it is planned. After the update that sorted Later, a line says so until the owner closes it. Triage is described below.
+- **Up next and Triage** side by side. Up next reorders by drag or with up and down buttons, and a link below says how many more are planned for later and opens All work by lane. Triage is described below. A link after both leads to [the big picture](#issues) with this project chosen, where its ideas are.
 - **Links** to Docs, All work, History, and Details and locations. More has Plan, which compares areas across Ideas, Planned, In work and Done, Release notes, and Tools & runs.
 
-**Areas** has each top-level epic with its done count and its open top-level work as chips, waiting work first, each with its stage in words. An area or a chip fills the panel beside it. The add box there parks an idea, or puts planned work in Next, under the chosen area or none. A conflict keeps the text until **Reload work**. A chip's panel lists the owner's own subtasks and the count of agent tasks.
+**Areas** has each top-level epic with its done count and its open top-level work as chips, waiting work first, each with its stage in words. An area or a chip fills the panel beside it. The add box there parks an idea, or puts planned work in Next, under the chosen area or none, and says below where it went. A conflict keeps the text until **Reload work**. A chip's panel lists the owner's own subtasks and the count of agent tasks.
 
 **The requirements map** has a row for each area.
 
@@ -181,6 +184,22 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 
 **History** says in words how much the owner set, and what a plan and its answer were.
 
+## Issues
+
+A head stays above both views, with what the open one says of itself. **List** is all work of the chosen projects, with filters. A look at the other view keeps what was open, typed and filtered in each.
+
+**Big picture** (B132) shows what each project is heading for. With one project chosen its goal stands above, which is the first line of its brief.
+
+- **Now, Next and Later** have a card for each epic in that lane, sorted by project. A lane of the owner's own shows as a column while an epic is in it. A card has the title, the key and with several projects the project, how many of its issues are done, how many wait for the owner, in amber, and who works on it. A sign opens its issues in place. An epic leaves once it is done, nothing in it is open and every requirement on it is met.
+- **A requirement stands on the card of its epic,** as "Requirement, 2 of 4 met", or "3 requirements, 1 met" when the epic has several. Only the owner's check meets one. One without an epic is in a folded line below, which leads to where it can get one. The whole rule is at the top of `packages/core/picture.ts`.
+- **A card moves** by drag, or with the menu on it, which keeps the focus. It is in its new column at once, the bar offers Undo, and it goes back if the move can't be saved.
+- **Ideas** stand below: the owner's, and those passed on to them, which say "Waits for you". Dragged to a column an idea becomes an epic there, and dragged on an epic an issue in it. It says so while it is held. On an epic of another project it changes nothing, and the bar says why.
+- **What agents had and nobody has put to the owner** is one line, "Show 3 from agents that a coordinator still sorts", or that nobody has sorted. Its box shows them with the rest.
+- **Add an idea** needs one line. With several projects in view a choice beside it says where it goes, "No project yet" first. After the update that sorted Later, a line says so until the owner closes it.
+- **At the end,** folded, are the epics that are done, the requirements with no epic, what became of ideas with no project, and last the issues that belong to no epic. Each shows only when it has something.
+- **Nothing moves while the owner is in it,** with the pointer, the focus or a card in hand. What an agent moves or takes away stays where it was and says so, and what is new comes last. It is sorted again once they leave.
+- **By key,** `j` and `k` go to the next and the one before of what shows, and Enter opens it. Below 680 pixels the columns stand one above the other.
+
 ## Triage
 
 What is New in the Inbox, and a part of the project page. SECURITY says who may answer what.
@@ -202,7 +221,7 @@ What is New in the Inbox, and a part of the project page. SECURITY says who may 
 Two buttons at the top of the project page, both in the palette, and Bug and Idea under New issue in the bar. An idea has its project as a field, with "No project yet" as one choice. Each opens a dialog with the cursor in its first field.
 
 - **A bug** asks what goes wrong, what should happen instead and how to see it happen. **An idea** asks what it is and for more about it. Only the first is required, and its first line becomes the title, cut at a word if it is too long, with all of it in the description. Text that is longer than Hub can keep says by how much, and is never cut.
-- **"This is a priority"** on a bug. The line under it says what will happen, which depends on the box, the level and who is connected. An idea says that it is kept under Ideas and nobody works on it until it is accepted. With no project, a fold has its category and opening question.
+- **"This is a priority"** on a bug. The line under it says what will happen, which depends on the box, the level and who is connected. An idea says that it is kept under Ideas, which is in the big picture, and nobody works on it until it is accepted. With no project, a fold has its category and opening question.
 - **Pictures,** on a bug only, are pasted, dropped on the form or chosen, up to four, each with a preview, its number and Remove. Any photo or screenshot goes in, up to 32 MB and 67 megapixels, and Hub says when it made one smaller. A file that can't be used is named, with the reason, and takes no place. Pasted text goes into the field, also when a picture came with it. The box says that agents on the project can open the pictures, and that they aren't in backups unless kept. The demo has no box.
 - **Saving** waits for a picture that is still being read. Nothing is sent by then, so the owner can remove it, close the form or go on typing. If they change something, it doesn't go out by itself. If a picture is no use, nothing is saved, and the form says so. When Hub can't save pictures, it offers **Report it without the pictures**. When a save nobody confirmed turns out to have worked, the next form is empty and says so.
 - **Nothing is lost.** Escape and Close keep what is there. Cancel clears it, and so does closing Hub. Each project has one form for a bug, and there is one for an idea, which keeps the words when the project changes.
@@ -228,7 +247,7 @@ Two buttons at the top of the project page, both in the palette, and Bug and Ide
 
 ## Work
 
-- **All work** has Board, Roadmap, Table and Hierarchy. A piece of work opens in [the issue panel](#everywhere), also for a new one. Items have keys such as PS-12, and search takes a full key, also under an earlier prefix. What waits in triage or was merged, dropped or parked says so, stands below the rest of its column and isn't in the count. Rows can be grouped by holder: people, agents, harness sessions and unassigned. **Issues** in the menu lists the same work of all projects, or of the chosen ones, with filters.
+- **All work** has Board, Roadmap, Table and Hierarchy. A piece of work opens in [the issue panel](#everywhere), also for a new one. Items have keys such as PS-12, and search takes a full key, also under an earlier prefix. What waits in triage or was merged, dropped or parked says so, stands below the rest of its column and isn't in the count. Rows can be grouped by holder: people, agents, harness sessions and unassigned.
 - **In the panel's folds.** Details has the lane, the milestone, who is named for it, a copy of the branch name, which starts with the key, and **Make it an idea** for planned work nobody has started. Sessions shows a linked harness session read-only, with why it is linked and where to answer it.
 - **Its requests** come with the open ones first, then the latest five settled in words. While a check is open, Approve and Send back take the place of Return for corrections and Accept as Done. A question that holds the work has Answer and Lift hold.
 - **Reload work** recovers the current worker after a conflict.
@@ -252,11 +271,9 @@ Two buttons at the top of the project page, both in the palette, and Bug and Ide
 - Every form for new text says who can read it. Those for an outcome, a link and a follow-up say what they don't change. A form that is open while others write names what came, and an outcome or a share is refused once if it would pass over that.
 - When a later read fails, the page keeps what it shows, says that it may be old and offers **Try again**.
 
-## Ideas and workflows
+## Workflows
 
-- **Ideas,** under More, is one list of every idea, newest first: those with no project and those of each project (B65). It can show one project, says how many wait in the Inbox and leads there, and keeps what became a project, went into one or was dropped behind one fold.
-- A project's idea opens in its panel. One with no project is a conversation beside the list, with **Make it a project**, which first shows what the project starts with, **Put it in a project…**, which first says that agents there can read every message, and **Drop**. A dropped one has **Put back**. None of them goes while an unsent message is in the box. New idea opens the form above.
-- **Workflows** shows immutable versions of written skills and workflows, with the pinned skill version, human gates and expected evidence of each step. Project workflow opens the original version.
+- **Workflows,** under More, shows immutable versions of written skills and workflows, with the pinned skill version, human gates and expected evidence of each step. Project workflow opens the original version.
 
 ## Projects
 

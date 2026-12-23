@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Access, AccessState } from "../../packages/contracts/clients";
 import type { HarnessSession } from "../../packages/contracts/harness";
@@ -12,6 +12,7 @@ import {
   reachesOn,
 } from "../../packages/core/connect";
 import type { SessionLink } from "../../packages/core/harness";
+import { type There, thereIn } from "../../packages/core/trail";
 import { SessionsView, SourcesView } from "./Harness";
 import { Help } from "./Help";
 import { RunningWork } from "./RunningWork";
@@ -49,6 +50,12 @@ export function useActivity(open: boolean) {
       clearInterval(timer);
     };
   }, [open]);
+  // Hub answers every few seconds, and most of the time the same are there.
+  const heard = at === null ? undefined : JSON.stringify(thereIn(state.grants));
+  const there = useMemo(
+    () => (heard === undefined ? undefined : (JSON.parse(heard) as There)),
+    [heard],
+  );
   return {
     state,
     error,
@@ -56,6 +63,8 @@ export function useActivity(open: boolean) {
     asked,
     // An empty list says nothing before Hub's first answer. In the demo there never is one (B63).
     coordinator: at === null ? undefined : state.grants.some((grant) => !grant.scope),
+    /** Who with full access Hub has heard from, for what waits to be sorted (B129). */
+    there,
     update: (next: AccessState) => {
       seq.current++;
       set(next);

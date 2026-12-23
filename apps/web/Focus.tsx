@@ -3,7 +3,6 @@ import {
   type Dispatch,
   type ReactNode,
   type SetStateAction,
-  useContext,
   useEffect,
   useId,
   useMemo,
@@ -11,7 +10,6 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
-import { display } from "../../packages/contracts/preferences";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import {
   type AddAs,
@@ -30,14 +28,12 @@ import {
   reviewText,
   waiting,
 } from "../../packages/core/focus";
-import { sortedWords } from "../../packages/core/ideaPage";
 import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { Avatar } from "./Avatar";
 import { load, submitWork } from "./catalog";
 import { HoldMark } from "./Hold";
 import { messages } from "./refusals";
-import { Config } from "./Settings";
 import { useFocus } from "./useFocus";
 
 // For Report.tsx, which still asks for it here.
@@ -211,77 +207,6 @@ export function NextUp({
         </button>
       )}
       {children}
-    </section>
-  );
-}
-
-const sortedKey = "hub.sorted.v1";
-/** Whether the owner closed what Hub says about sorting Later. Closed once, it is for every project. */
-function sortedTold() {
-  try {
-    return !!localStorage.getItem(sortedKey);
-  } catch {
-    return false;
-  }
-}
-function tellSorted() {
-  try {
-    localStorage.setItem(sortedKey, "told");
-  } catch {
-    // Storage blocked: it stays closed until the page is left.
-  }
-}
-/**
- * The project's ideas, which are parked, as chips (ADR 0027, B64, B65). Each opens its panel,
- * where the owner accepts it.
- */
-export function Ideas({
-  project,
-  data,
-  open,
-}: {
-  project: Project;
-  data: FocusData;
-  open: (item: string) => void;
-}) {
-  const { lanes } = useContext(Config);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const [told, setTold] = useState(sortedTold);
-  const sorted = told ? undefined : sortedWords(project, data.later, display(lanes, "Later"));
-  return (
-    <section aria-labelledby="project-ideas">
-      <h2 id="project-ideas" ref={heading} tabIndex={-1}>
-        Ideas
-      </h2>
-      {sorted && (
-        <p className="sorted-note">
-          {sorted}{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => {
-              tellSorted();
-              setTold(true);
-              heading.current?.focus();
-            }}
-          >
-            Got it
-          </button>
-        </p>
-      )}
-      {data.ideas.length ? (
-        <ul className="idea-chips">
-          {data.ideas.map((item) => (
-            <li key={item.id}>
-              <button type="button" data-nav={`idea:${item.id}`} onClick={() => open(item.id)}>
-                <bdi>{item.title}</bdi>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="quiet">No ideas yet.</p>
-      )}
     </section>
   );
 }
@@ -468,7 +393,10 @@ export function QuickAdd({
           value={title}
           maxLength={160}
           autoComplete="off"
-          onChange={(e) => set({ as, title: e.target.value })}
+          onChange={(e) => {
+            set({ as, title: e.target.value });
+            setDone("");
+          }}
         />
         <button type="submit" className="primary" disabled={busy || !title.trim()}>
           Add
@@ -509,7 +437,7 @@ export function QuickAdd({
           </button>
         </p>
       )}
-      <p className="sr-only" role="status">
+      <p className={done ? "quiet" : "sr-only"} role="status">
         {done}
       </p>
     </form>

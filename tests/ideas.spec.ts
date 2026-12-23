@@ -1,19 +1,19 @@
-import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { runnerImport } from "vite";
 import type { IdeaDesk } from "./fixtures/idea-desk";
-import { fold, issue, more, openProject, projectLink, ready, view } from "./fixtures/nav";
+import { desk, hears, open, openPicture } from "./fixtures/idea-page";
+import { choose, fold, issue, openProject, projectLink, topBar, view } from "./fixtures/nav";
 
-/* One kind of idea in the owner's window (H38, B65): the one list, what can become of a loose
-   idea, the form with its project, and what a project says of ideas and of what is planned for
-   later. A stubbed desktop answers by the store's rules. Everything in it is made up. */
-const at = new Date(2026, 11, 23, 12);
+/* One kind of idea in the owner's window (H38, B65): every idea in the big picture, what can become
+   of a loose one in the panel (B132), the form with its project, and what is planned for later. A
+   stubbed desktop answers by the store's rules. Everything in it is made up. */
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 const part = (page: Page, name: string | RegExp) => view(page).getByRole("region", { name });
 const button = (scope: Locator, name: string | RegExp) =>
   scope.getByRole("button", { name, exact: true });
-const ideas = (page: Page) => page.getByRole("dialog", { name: "Planning" });
-const rows = (page: Page) => ideas(page).getByRole("region", { name: "Ideas" });
+const ideas = (page: Page) => part(page, "Ideas");
+const listed = (page: Page) => ideas(page).locator(".idea-card");
+const row = (page: Page, title: string) => listed(page).filter({ hasText: title });
+const what = (page: Page) => issue(page).getByRole("region", { name: "What should become of it" });
 const form = (page: Page) => page.getByRole("dialog", { name: "Add an idea" });
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/ideas-${name}.png` });
@@ -35,54 +35,15 @@ async function narrow(page: Page, open: Locator, name: string) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-/** Vite loads the fixture: Playwright's own loader can't resolve the core modules it builds on. */
-async function desk() {
-  const { module } = await runnerImport<typeof import("./fixtures/idea-desk")>(
-    fileURLToPath(new URL("./fixtures/idea-desk.ts", import.meta.url)),
-    { configFile: false, logLevel: "error" },
-  );
-  return new module.IdeaDesk(at);
-}
-async function open(page: Page, d: IdeaDesk) {
-  await page.clock.install({ time: at });
-  await page.exposeFunction("hubProjects", () => d.projects());
-  await page.exposeFunction("hubWork", (cmd: unknown) => d.work(cmd));
-  await page.exposeFunction("hubSettings", (input?: unknown) => d.settings(input ?? undefined));
-  await page.exposeFunction("hubEntries", () => d.entries);
-  await page.exposeFunction("hubPlan", (cmd: Parameters<IdeaDesk["journal"]>[0]) => d.journal(cmd));
-  await page.addInitScript(() => {
-    const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
-    Object.assign(window, {
-      portfolio: {
-        holding: async () => {},
-        list: async () => ({ version: 2, projects: await hub.hubProjects?.() }),
-        work: (cmd: unknown) => hub.hubWork?.(cmd),
-        planning: () => hub.hubEntries?.(),
-        plan: (cmd: unknown) => hub.hubPlan?.(cmd),
-        preferences: (input?: unknown) => hub.hubSettings?.(input),
-        checkLocations: async () => ({}),
-        usage: async () => 0,
-        discover: async () => ({ kind: "watches", roots: [] }),
-        inbox: async () => ({ state: { pending: [] } }),
-        access: async () => ({ grants: [], events: [], changes: 0 }),
-      },
-    });
-  });
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
-  await ready(page);
-}
-async function openIdeas(page: Page) {
-  await more(page, "Ideas");
-  await expect(ideas(page)).toBeVisible();
-}
 const parked = (d: IdeaDesk, title: string) => {
   const id = d.idea(title, "", { agent: "" });
   d.decide(id, { outcome: "park" }, -10, "");
   return id;
 };
 
-test("one list has every idea, with its project or none yet (B65)", async ({ page }) => {
+test("every idea is in the big picture once, with its project or none yet (B65, B132)", async ({
+  page,
+}) => {
   const d = await desk();
   parked(d, "Tape echo");
   // Another agent put one to the owner, and nobody has the other (B129).
@@ -93,111 +54,126 @@ test("one list has every idea, with its project or none yet (B65)", async ({ pag
   const old = await d.loose("Old hook");
   await d.tell({ type: "drop", ideaId: old });
   await open(page, d);
-  await openIdeas(page);
-  const listed = rows(page).locator(":scope > .ticket");
-  await expect(listed).toHaveCount(3);
-  await expect(rows(page).getByRole("button", { name: /Desk lamp/ })).toContainText(
-    "No project yet · from Scout",
-  );
-  await expect(rows(page).getByRole("button", { name: /Tape echo/ })).toContainText("Synth · SY-1");
+  await openPicture(page);
+  await expect(listed(page)).toHaveCount(3);
+  // What nobody has put to the owner is said in one line, those with no project included.
+  await ideas(page).getByLabel("Show 2 from agents that nobody has sorted").check();
+  await expect(listed(page)).toHaveCount(5);
+  await expect(row(page, "Desk lamp")).toContainText("No project yet · from Scout");
+  await expect(row(page, "Tape echo")).toContainText("SY-1 · Synth");
+  await expect(row(page, "Second voice")).toContainText("Waits for you");
   await shot(page, "list");
-  await narrow(page, ideas(page), "list");
 
   // What was dropped is behind the fold, and can be put back.
-  await expect(rows(page).getByRole("button", { name: /Old hook/ })).toBeHidden();
-  await rows(page).getByText("What became of 1 more").click();
-  await rows(page)
-    .getByRole("button", { name: /Old hook/ })
-    .click();
-  await expect(ideas(page)).toContainText("You dropped this.");
-  await expect(ideas(page).getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
-  await button(ideas(page), "Put back").click();
-  await expect(ideas(page).getByRole("heading", { name: "Old hook" })).toBeFocused();
-  await expect(listed).toHaveCount(4);
-  await button(ideas(page), "Drop").click();
-  await expect(ideas(page)).toContainText("You dropped this.");
-  await expect(listed).toHaveCount(3);
+  const became = view(page).locator("details", { hasText: "What became of 1 idea" });
+  await expect(button(became, "Old hook")).toBeHidden();
+  await became.locator("summary").click();
+  await expect(became.getByRole("listitem")).toContainText("Dropped");
+  await button(became, "Old hook").click();
+  await expect(what(page)).toContainText("You dropped this.");
+  await fold(page, "Conversation");
+  await expect(issue(page).getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
+  await button(what(page), "Put back").click();
+  await expect(issue(page).getByRole("heading", { name: "Old hook" })).toBeFocused();
+  await expect(listed(page)).toHaveCount(6);
+  await button(what(page), "Drop it").click();
+  await expect(what(page)).toContainText("You dropped this.");
+  await expect(listed(page)).toHaveCount(5);
+  // From the bar it is taken back too.
+  await expect(bar(page)).toContainText("Dropped “Old hook”.");
+  await button(bar(page), "Undo").click();
+  await expect(bar(page)).toContainText("“Old hook” is an idea again.");
+  await expect(listed(page)).toHaveCount(6);
+  await expect(became).toHaveCount(0);
+  await page.keyboard.press("Escape");
 
-  const show = ideas(page).getByLabel("Show");
-  await show.selectOption("No project yet");
-  await expect(listed).toHaveCount(2);
-  await show.selectOption("Synth");
-  await expect(listed).toHaveCount(1);
-  await listed.click();
-  await expect(ideas(page)).toHaveCount(0);
+  // With a project chosen the others are left out, and it says so.
+  await choose(page, "Synth");
+  await expect(listed(page)).toHaveCount(3);
+  await expect(view(page).locator(".left-out")).toContainText("2 more without a project");
+  await button(ideas(page), "Tape echo").click();
   await expect(issue(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
-
-  await openIdeas(page);
-  await button(ideas(page), "1 idea waits in the Inbox").click();
-  await expect(ideas(page)).toHaveCount(0);
-  await expect(view(page)).toContainText("Second voice");
   expect(d.entries.filter((e) => "ideaId" in e.action && e.action.ideaId === lamp)).toEqual([]);
 });
 
-test("an idea goes into a project once the owner knows who can read it there (B65)", async ({
+test("an idea goes into a project once the owner knows who can read it there (B65, B132)", async ({
   page,
 }) => {
   const d = await desk();
   const lamp = await d.loose("Desk lamp", "Warm light");
   await open(page, d);
-  await openIdeas(page);
-  const message = ideas(page).getByRole("textbox", { name: "Message", exact: true });
+  await openPicture(page);
+  await button(ideas(page), "Desk lamp").click();
+  const panel = issue(page);
+  await fold(page, "Conversation");
+  const message = panel.getByRole("textbox", { name: "Message", exact: true });
   await message.fill("In brass");
   // A message that isn't sent yet would be lost.
-  await button(ideas(page), "Put it in a project…").click();
-  const line = ideas(page).getByRole("alert");
+  const project = what(page).getByLabel("Project");
+  await project.selectOption("Synth");
+  const put = button(what(page), "Put it there");
+  await put.click();
+  const line = panel.getByRole("alert");
   await expect(line).toHaveText("Send this message first, or clear it.");
   await expect(message).toBeFocused();
   // Both can be seen, with nothing over them, in a low window too.
   for (const height of [900, 560]) {
     await page.setViewportSize({ width: 1280, height });
-    await button(ideas(page), "Put it in a project…").click();
+    await put.click();
     for (const one of [line, message]) await expect.poll(() => one.evaluate(uncovered)).toBe(true);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await button(ideas(page), "Send message").click();
+  // It is still there after the panel was closed.
+  await message.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await button(ideas(page), "Desk lamp").click();
+  await expect(message).toHaveValue("In brass");
+  await button(panel, "Send message").click();
   await expect(message).toHaveValue("");
   await expect(message).toBeFocused();
 
   // A message that comes while the owner makes a project of it shows above what they changed.
   const more = { type: "turn", ideaId: lamp, kind: "Note", source: "" } as const;
-  await button(ideas(page), "Make it a project").click();
-  await ideas(page).getByLabel("Project title").fill("Bright lamp");
+  await button(what(page), "Make it a project…").click();
+  await panel.getByLabel("Project title").fill("Bright lamp");
   await d.tell({ ...more, text: "It flickers" }, "You");
-  await button(ideas(page), "Create project").click();
+  await button(panel, "Create project").click();
   await expect(line).toContainText("changed since you read it");
-  const news = ideas(page).getByRole("region", { name: "Written since you opened this" });
+  const news = panel.getByRole("region", { name: "Written since you opened this" });
   await expect(news).toContainText("You (agent)");
   await expect(news).toContainText("It flickers");
   await expect(news.getByRole("heading")).toBeFocused();
-  await expect(ideas(page).getByLabel("Project title")).toHaveValue("Bright lamp");
+  await expect(panel.getByLabel("Project title")).toHaveValue("Bright lamp");
+  // Another one shows there as soon as Hub has read it, and takes nothing away.
+  await d.tell({ ...more, text: "It hums too" }, "Scout");
+  await hears(page);
+  await expect(news).toContainText("It hums too");
+  await expect(panel.getByLabel("Project title")).toHaveValue("Bright lamp");
   await shot(page, "since");
-  await button(ideas(page), "Cancel").click();
+  await panel.getByLabel("Project title").press("Escape");
+  await expect(panel.getByLabel("Project title")).toHaveValue("Bright lamp");
+  await button(panel, "Cancel").click();
 
-  await button(ideas(page), "Put it in a project…").click();
-  const project = ideas(page).getByLabel("Project");
-  await expect(project).toBeFocused();
-  await project.selectOption("Synth");
-  await expect(ideas(page).getByRole("status")).toHaveText(
-    "Agents that work in Synth can then read all of this, every message included. It goes on as an idea there, and can't be taken out again.",
+  const status = what(page).getByRole("status");
+  await expect(status).toHaveText(
+    "Agents that work in that project can then read all of this, every message included. It can't be taken out again.",
   );
-  await shot(page, "put");
-  await button(ideas(page), "Cancel").click();
-  await expect(button(ideas(page), "Put it in a project…")).toBeFocused();
-  await button(ideas(page), "Put it in a project…").click();
   await project.selectOption("Synth");
+  await expect(status).toContainText("Agents that work in Synth can then read all of this");
+  await shot(page, "put");
   // An agent writes in it before the owner is done, and they read that first.
   await d.tell({ ...more, text: "It gets hot" }, "Scout");
-  await button(ideas(page), "Put it in the project").click();
-  await expect(ideas(page).getByRole("alert")).toContainText("changed since you read it");
-  await expect(ideas(page)).toContainText("It gets hot");
-  await button(ideas(page), "Put it in the project").click();
-  await expect(ideas(page)).toContainText("You put this in Synth. It goes on there as SY-1.");
+  await put.click();
+  await expect(line).toContainText("changed since you read it");
+  await expect(panel.getByText("It gets hot")).toBeVisible();
+  await put.click();
+  await expect(what(page)).toContainText("You put this in Synth. It goes on there as SY-1.");
   await expect(message).toHaveCount(0);
-  await button(ideas(page), "Open SY-1").click();
-  await expect(issue(page).getByRole("heading", { name: "Desk lamp" })).toBeFocused();
+  await expect(row(page, "Desk lamp")).toContainText("SY-1 · Synth");
+  await button(what(page), "Open SY-1").click();
+  await expect(panel.getByRole("heading", { name: "Desk lamp" })).toBeFocused();
   await fold(page, "Activity");
-  await expect(issue(page)).toContainText("In brass");
+  await expect(panel).toContainText("In brass");
 });
 
 test("the form adds an idea to a project or to none, and keeps the words when that changes (B65)", async ({
@@ -207,11 +183,11 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   await open(page, d);
   await openProject(page);
   await button(view(page), "Add idea").click();
-  const what = form(page).getByLabel("What's the idea?");
+  const said = form(page).getByLabel("What's the idea?");
   const project = form(page).getByLabel("Project");
-  await expect(what).toBeFocused();
+  await expect(said).toBeFocused();
   await expect(project.locator("option:checked")).toHaveText("Synth");
-  await what.fill("Desk lamp\nWarm light");
+  await said.fill("Desk lamp\nWarm light");
   await project.selectOption("No project yet");
   await expect(project).toHaveAccessibleDescription(
     "It's kept under Ideas. You can put it in a project later, or make it one.",
@@ -231,7 +207,7 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   // Closed and opened again, it is all still there.
   await page.keyboard.press("Escape");
   await button(view(page), "Add idea").click();
-  await expect(what).toHaveValue("Desk lamp\nWarm light");
+  await expect(said).toHaveValue("Desk lamp\nWarm light");
   await expect(project.locator("option:checked")).toHaveText("No project yet");
   await expect(form(page)).toContainText("This is what you had before, for no project yet.");
   await button(form(page), "Add idea").click();
@@ -247,25 +223,30 @@ test("the form adds an idea to a project or to none, and keeps the words when th
     },
   ]);
   await button(bar(page), "Open").click();
-  await expect(ideas(page).getByRole("heading", { name: "Desk lamp" })).toBeVisible();
+  await expect(issue(page).getByRole("heading", { name: "Desk lamp" })).toBeFocused();
 
-  // The same form opens from the window, which then shows what it saved.
-  await button(ideas(page), "New idea").click();
+  // Issues shows what the same form saves, for a project and for none.
+  await openPicture(page);
+  const add = async () => {
+    await topBar(page).getByRole("button", { name: "New issue" }).click();
+    await topBar(page).getByRole("button", { name: "Idea", exact: true }).click();
+  };
+  await add();
   await expect(project.locator("option:checked")).toHaveText("No project yet");
-  await what.fill("Tape echo");
+  await said.fill("Tape echo");
   await project.selectOption("Synth");
   await button(form(page), "Add idea").click();
-  await expect(rows(page).getByRole("button", { name: /Tape echo/ })).toContainText("Synth · SY-1");
-  await button(ideas(page), "New idea").click();
-  await what.fill("Plant shelf");
+  await expect(row(page, "Tape echo")).toContainText("SY-1 · Synth");
+  await add();
+  await said.fill("Plant shelf");
   await button(form(page), "Add idea").click();
-  await expect(ideas(page).getByRole("heading", { name: "Plant shelf" })).toBeVisible();
-  await button(ideas(page), "Close planning").click();
+  await expect(row(page, "Plant shelf")).toContainText("No project yet");
   await button(bar(page), "Undo").last().click();
   await expect(bar(page)).toContainText("Dropped “Plant shelf”.");
+  await expect(row(page, "Plant shelf")).toHaveCount(0);
 });
 
-test("a project shows what is planned for later, and says once what Hub sorted (B65)", async ({
+test("the project page has what is planned for later, and the big picture says once what Hub sorted (B65, B132)", async ({
   page,
 }) => {
   const d = await desk();
@@ -274,19 +255,23 @@ test("a project shows what is planned for later, and says once what Hub sorted (
   d.sort();
   await open(page, d);
   await openProject(page);
+  await expect(part(page, "Up next")).toContainText("Nothing is planned to come next.");
+  // The page of a project leads to its ideas, with that project chosen.
+  await button(view(page), "See its ideas in the big picture").click();
+  await expect(topBar(page).getByRole("list", { name: "Chosen projects" })).toHaveText("Synth");
   const note =
     "When it was updated, Hub kept 2 entries from Later as ideas. The other one in Later now counts as planned.";
-  await expect(part(page, "Ideas")).toContainText(note);
-  await expect(part(page, "Up next")).toContainText("Nothing is planned to come next.");
-  await part(page, "Ideas").scrollIntoViewIfNeeded();
+  await expect(ideas(page)).toContainText(note);
+  await expect(listed(page)).toHaveCount(2);
   await shot(page, "sorted");
-  await button(part(page, "Ideas"), "Got it").click();
-  await expect(part(page, "Ideas").getByRole("heading", { name: "Ideas" })).toBeFocused();
+  await button(ideas(page), "Got it").click();
+  await expect(ideas(page).getByRole("heading", { name: "Ideas" })).toBeFocused();
   await page.reload();
-  await openProject(page);
-  await expect(part(page, "Ideas")).toContainText("Tape echo");
-  await expect(part(page, "Ideas")).not.toContainText("When it was updated");
+  await openPicture(page);
+  await expect(ideas(page)).toContainText("Tape echo");
+  await expect(ideas(page)).not.toContainText("When it was updated");
 
+  await openProject(page);
   await button(part(page, "Up next"), "1 planned for later").click();
   await expect(button(view(page), "Roadmap")).toHaveAttribute("aria-pressed", "true");
   await view(page)
@@ -322,6 +307,7 @@ test("the owner makes an idea of planned work nobody has started (B65)", async (
   await expect(button(panel, "Make it an idea")).toHaveCount(0);
   expect(d.sent).toMatchObject([{ type: "triage", outcome: "park" }]);
   await view(page).getByRole("link", { name: "Overview", exact: true }).click();
-  await expect(part(page, "Ideas")).toContainText("Order the case");
   await expect(part(page, "Up next")).not.toContainText("Order the case");
+  await openPicture(page);
+  await expect(row(page, "Order the case")).toContainText("from you");
 });

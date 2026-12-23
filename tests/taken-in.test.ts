@@ -143,7 +143,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
   // Lists: what is next, what is offered to agents, and what an area shows.
   expect(among(ids, f.nextUp)).toEqual(planned);
   expect(among(ids, f.ideas)).toEqual(["parked"]);
-  const waits = triageRows([p], { standard: undefined, coordinator: undefined });
+  const waits = triageRows([p], { standard: undefined, there: undefined });
   expect(
     among(
       ids,

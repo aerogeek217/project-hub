@@ -587,7 +587,7 @@ test("an agent sends a plan, is told how it stands at every step, and starts onc
     expect(send(builder, "inspect", { id })).not.toHaveProperty("plan");
     // What needs no plan, or isn't theirs to plan, has none.
     const area = c.act(epic("Audio"));
-    const finding = c.act(issue("It hums", {}, { suggest: true }), asBuilder);
+    const finding = c.act(issue("It hums", {}, { suggest: true, origin: "idea" }), asBuilder);
     const request2 = c.act(
       { type: "review", id, note: "Ready" },
       { client: "s/scoped", agent: "Scoped" },

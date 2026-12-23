@@ -31,6 +31,7 @@ import { openCatalog } from "../packages/sqlite";
 import { png } from "./fixtures/pictures";
 import {
   type As,
+  another,
   asBuilder,
   asCoordinator,
   bench,
@@ -39,6 +40,7 @@ import {
   now,
   owner,
   refusal,
+  thereWhen,
 } from "./fixtures/requirements";
 
 /*
@@ -1148,7 +1150,7 @@ test("the feed says whom each report waits for, and what becomes of it", () => {
     report(b, "Click"),
   ] as [string, string, string];
   const events = (about: string, connected = true) =>
-    feedNow(b.state.p, undefined, connected)
+    feedNow(b.state.p, undefined, thereWhen(connected))
       .filter((e) => e.about === about)
       .map((e) => [e.type, e.kind, e.state, e.to]);
   // A coordinator's to decide it waits on nobody in particular, and without one on the owner.
@@ -1177,7 +1179,7 @@ test("the feed says whom each report waits for, and what becomes of it", () => {
     ["triage", "decision", "waiting", null],
   ]);
   // Who settled the wait is on it.
-  const [first] = feedNow(b.state.p, undefined, true).filter((e) => e.about === other);
+  const [first] = feedNow(b.state.p, undefined, another).filter((e) => e.about === other);
   expect(first?.settled).toMatchObject({ type: "triage", by: "Coordinator (agent, lead)" });
   // The owner starting it ends the wait as well.
   b.move(other, { stage: "Doing" });
@@ -1195,7 +1197,13 @@ test("the feed says whom each report waits for, and what becomes of it", () => {
 
 /** A catalog in memory with one Delegated project, and what the app and its agents do in it. */
 async function hub(connected = true) {
-  const store = await openCatalog(":memory:", undefined, () => connected);
+  const store = await openCatalog(
+    ":memory:",
+    undefined,
+    () => connected,
+    undefined,
+    () => thereWhen(connected) ?? [],
+  );
   const p = store.save({
     version: 2,
     requestId: crypto.randomUUID(),
@@ -1260,9 +1268,9 @@ test("the feed an agent reads goes by whether somebody with full access is there
       },
     ) as { events: { id: string; to: string | null }[] };
     expect(reply.events.map((e) => [e.id, e.to])).toEqual([[id, connected ? null : "owner"]]);
-    expect(decides(h.get(), h.item(id), workspace(h.get()).items, undefined, connected)).toBe(
-      connected ? "coordinator" : "owner",
-    );
+    expect(
+      decides(h.get(), h.item(id), workspace(h.get()).items, undefined, thereWhen(connected)),
+    ).toBe(connected ? "coordinator" : "owner");
     h.store.close();
   }
 });

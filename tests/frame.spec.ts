@@ -289,7 +289,7 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
   await moreButton(page).focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
-  await expect(menu(page).getByRole("button", { name: "Ideas" })).toBeFocused();
+  await expect(menu(page).getByRole("button", { name: "Workflows" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(moreButton(page)).toBeFocused();
   await expect(view(page)).toHaveAccessibleName("Macro Pad");

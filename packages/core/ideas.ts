@@ -224,7 +224,7 @@ export function ideaList(projects: readonly Project[], entries: PlanningEntry[])
     const { items } = workspace(project);
     for (const item of items.values()) {
       if (waitsInTriage(item) && originOf(item) === "idea") {
-        // Whose an idea is depends on neither the level nor who is connected.
+        // Whose an idea is depends on neither the level nor who is there.
         if (decides(project, item, items, undefined, undefined) === "owner") waiting++;
         else unsorted++;
       }

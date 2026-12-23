@@ -141,6 +141,10 @@ const feedReply = z.object({
   discussions: count,
   alerts: z.object({ kind: z.string().optional() }).array().default([]),
 });
+/** What of a row in the queue says whether whoever asks could sort it. */
+const toSort = z.object({
+  triage: z.object({ decides: z.string(), own: z.boolean() }).partial().nullish().catch(undefined),
+});
 const history = z.object({
   revision: z.number(),
   history: z.object({ revision: z.number(), id: z.string().optional() }).array(),
@@ -300,12 +304,19 @@ export function talk(hub: Hub) {
       }
       return reply.ok ? { paused: reply.paused === true } : undefined;
     },
-    /** Whether something in a project waits for the coordinator, and the project's revision. */
+    /**
+     * Whether something in a project waits for the coordinator, and the project's revision: what
+     * waits for it by name, and what it could sort of what others reported or suggested (B129).
+     */
     async waiting(who: Who, projectId: string) {
       const f = await read(feedReply, who, "feed", { projectId, waiting: true, mine: true });
       // That work can start is the runner's own business, and no reason for a coordinator.
       const alerts = f.alerts.filter((a) => a.kind !== "ready").length;
-      return { revision: f.revision, waits: f.events + f.discussions + alerts > 0 };
+      if (f.events + f.discussions + alerts > 0) return { revision: f.revision, waits: true };
+      const rows = z.object({ items: toSort.array() });
+      const { items } = await read(rows, who, "queue", { projectId });
+      const sorts = items.some(({ triage: t }) => t?.decides === "coordinator" && !t.own);
+      return { revision: f.revision, waits: sorts };
     },
     /** What was changed in a project after a revision, by item, and the revision now. */
     async changed(who: Who, projectId: string, since: number) {

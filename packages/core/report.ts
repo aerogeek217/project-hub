@@ -10,7 +10,7 @@ import { clip } from "./index";
 import { conversation, stillTo } from "./planning";
 import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
-import { byAgent, mergedInto, trailOf } from "./trail";
+import { byAgent, mergedInto, type There, trailOf } from "./trail";
 import { decides, stranded } from "./triage";
 import { nameOf, type Places, titleShown } from "./triagePage";
 import { workspace } from "./work";
@@ -148,21 +148,23 @@ const asked: Item = {
   origin: "report",
   suggestion: "open",
 };
-/** What becomes of it, for the line under the box: true for this project's level and who is connected. */
+/** Anyone at all: the owner's own bug has no author to tell them from. */
+const someone: There = [{ name: "", sessions: [] }];
+/** What becomes of it, for the line under the box: true for this project's level and who is there. */
 export function goesTo(
   p: Project | undefined,
   kind: ReportKind,
   first: boolean,
-  { standard, coordinator }: Places,
+  { standard, there }: Places,
 ) {
   if (!p) return "It's kept under Ideas. You can put it in a project later, or make it one.";
   if (kind === "idea") return "It's kept under Ideas. No agent works on it until you accept it.";
   if (first) return "It's accepted at once and stands first in Up next.";
   const { items } = workspace(p);
-  const who = (connected: boolean) => decides(p, asked, items, standard, connected);
-  // Until Hub has said who is connected, only what holds either way is said.
-  if (coordinator === undefined && who(true) !== who(false)) return "It goes to the Inbox.";
-  return who(!!coordinator) === "coordinator"
+  const who = (one: There) => decides(p, asked, items, standard, one);
+  // Until Hub has said who is there, only what holds either way is said.
+  if (there === undefined && who(someone) !== who([])) return "It goes to the Inbox.";
+  return who(there ?? []) === "coordinator"
     ? "It waits for an agent that finds the work it belongs to."
     : "You decide where it goes.";
 }

@@ -21,10 +21,6 @@
 .next-up small{color:#5b6965}
 .sorted-note{margin:0 0 10px;font-size:13px;line-height:1.5;color:#40534e}
 .make-idea{margin:10px 0 0}
-.idea-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
-.idea-chips li{max-width:100%}
-.idea-chips button{max-width:100%;min-height:32px;padding:4px 12px;border:1px dashed #a9b5b1;border-radius:16px;background:none;font-size:inherit;text-align:left;overflow-wrap:anywhere}
-.idea-chips button:hover{border-color:#82a59b}
 @media(max-width:650px){.project-bar{padding:6px 12px 0;gap:6px}.focus-main{padding:14px}}
 .quick-add{display:flex;flex-direction:column;gap:6px}
 .quick-add>label{font-size:12px;font-weight:620;color:#53635e}

@@ -273,7 +273,7 @@ test("an idea without a project keeps every word, with a category and a question
   const long = { ...text, more: "x".repeat(4001) };
   expect([tooLong("idea", long), tooLong("idea", long, true)]).toEqual([0, 1]);
   expect(
-    goesTo(undefined, "idea", false, { standard: { level: "checkpoints" }, coordinator: false }),
+    goesTo(undefined, "idea", false, { standard: { level: "checkpoints" }, there: [] }),
   ).toContain("Ideas");
 
   const j = new Journal();
@@ -377,16 +377,16 @@ test("a project that Hub sorted says so once, as Hub's doing (B65)", () => {
   add("Fold flat");
   add("Order the case", { priority: "High" });
   const later = (p: Project) => focus(p, () => 0, now).later;
-  expect(sortedWords(d.p, later(d.p))).toBeUndefined();
+  expect(sortedWords([d.p], later(d.p))).toBeUndefined();
   const sorted = sortLater(d.p, new Set(), now);
   expect(later(sorted)).toBe(1);
-  expect(sortedWords(sorted, later(sorted))).toBe(
+  expect(sortedWords([sorted], later(sorted))).toBe(
     "When it was updated, Hub kept 2 entries from Later as ideas. The other one in Later now counts as planned.",
   );
-  expect(sortedWords(sorted, 0)).toBe(
+  expect(sortedWords([sorted], 0)).toBe(
     "When it was updated, Hub kept 2 entries from Later as ideas.",
   );
-  expect(sortedWords(sorted, 5, "Some day")).toContain("The other 5 in Some day now count");
+  expect(sortedWords([sorted], 5, "Some day")).toContain("The other 5 in Some day now count");
   // The history of each says the same, and never the word for it inside.
   const entry = sorted.history.at(-1);
   expect(entry && [author(entry), triageEntryWords(entry, () => "")]).toEqual([

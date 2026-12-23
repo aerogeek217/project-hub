@@ -33,6 +33,7 @@ export function Promotion({
   }, [since.length]);
   return (
     <form
+      data-typed={JSON.stringify(draft) !== JSON.stringify(initial)}
       onSubmit={(e) => {
         e.preventDefault();
         promote(draft);

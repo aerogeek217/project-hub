@@ -100,6 +100,8 @@ export type Beside = {
   item?: string;
   /** The form for all of its fields. */
   editing?: true;
+  /** In place of both: an idea that belongs to no project, by its entry in the journal (B132). */
+  idea?: string;
 };
 export type Shown = Beside & {
   /** New each time the panel shows something, so that it takes the focus again. */
@@ -173,7 +175,7 @@ export function useNavigation() {
     const shown = { ...next, turn: ++turns.current };
     if (!top) from.current = openedBy(opener);
     const left = { ...top, left: openedBy(opener).nav } as Shown;
-    const again = top?.project === next.project && top.item === next.item;
+    const again = top?.project === next.project && top.item === next.item && top.idea === next.idea;
     setBeside(top ? [...beside.slice(0, -1), ...(again ? [] : [left]), shown] : [shown]);
   }
   /** The same step with something else on it, such as the form for `was`, if it still shows that. */

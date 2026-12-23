@@ -61,7 +61,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 
 | Action | What it takes |
 |---|---|
-| `create` | `fields`, optional `creator`, `cites` and `origin` (`report` or `idea`). `suggest: true` sends it to triage, and only then does an agent give `origin`. Owner: `suggest: "park"` keeps an idea, `first: true` puts a bug on top of Up next, `ownerCheck: true` marks it |
+| `create` | `fields`, optional `creator`, `cites` and `origin` (`report` or `idea`). `suggest: true` sends it to triage, and only then does an agent give `origin`. Without it, it's a report. Owner: `suggest: "park"` keeps an idea, `first: true` puts a bug on top of Up next, `ownerCheck: true` marks it |
 | `edit` | All `fields`. `resources` left out keeps the list |
 | `accept`, `dismiss` | Take work into the plan, or put it away. The owner's also answer something in triage, where an agent's are `forbidden` |
 | `triage` | `outcome`, with `into` for merge and `under` for accept. From an agent a `note`, and optional `doneBy` and `leave: true` (ADR 0063). Owner: with accept of an idea also `kind` (`Epic` or `Issue`) and `lane` |

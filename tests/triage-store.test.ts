@@ -45,10 +45,10 @@ test("an update backs up schema 34 for rollback, and converts nothing it had of 
   const dir = temp();
   const path = join(dir, "catalog.sqlite");
   const c = await catalog(path);
-  // One in each state there was, and one in Later.
+  // One in each state there was, and one in Later. As they were then, none says what it came as.
   const planned = c.act(issue("Trim the oscillator"));
   const [open, taken, put] = ["Hum at 50 Hz", "Loose knob", "Purple case"].map((title) =>
-    c.act(issue(title, {}, { suggest: true, creator: builder }), asBuilder),
+    c.act(issue(title, {}, { suggest: true, creator: builder })),
   ) as [string, string, string];
   c.act({ type: "accept", id: taken });
   c.act({ type: "dismiss", id: put });

@@ -49,6 +49,7 @@ import {
   nameOf,
   ownByMany,
   ownWords,
+  passedOn,
   putAwayHolds,
   type Running,
   readAgainWords,
@@ -212,6 +213,7 @@ type ReadEntry = {
   item: Item;
   also: AlsoRow[];
   advice: Advised | undefined;
+  passed: ReturnType<typeof passedOn>;
   text: string;
   withAdvice: string;
 };
@@ -219,6 +221,7 @@ const readNow = (p: Project, item: Item): ReadEntry => ({
   item,
   also: alsoReported(p, [item.id]),
   advice: advised(p, item),
+  passed: passedOn(p, item),
   text: readOfEntry(p, item.id),
   withAdvice: readOfEntry(p, item.id, true),
 });
@@ -259,7 +262,7 @@ export function EntryPane({
   /** Why the last answer wasn't saved. It stays beside the buttons until the owner does something. */
   const [refused, refuse] = useState<Extract<EntryAnswered, { ok: false }>>();
   const heading = useRef<HTMLHeadingElement>(null);
-  const { item, also, advice } = read;
+  const { item, also, advice, passed } = read;
   const { origin, mine, who } = row;
   const changed = readOfEntry(project, item.id, true) !== read.withAdvice;
   const near = alikeRows(project, item, new Date(now));
@@ -382,10 +385,20 @@ export function EntryPane({
           </p>
         )
       )}
-      {waits && (
-        <p className="req-spot">
-          <Named text={waits.words} name={waits.by} />
-        </p>
+      {/* Who put it to them and why stays in view, whatever anyone has said since (B129). */}
+      {passed ? (
+        <div className="entry-advice">
+          <p className="req-spot">
+            <Named text={passed.words} name={passed.by} />
+          </p>
+          {passed.note && <PlainText text={passed.note} />}
+        </div>
+      ) : (
+        waits && (
+          <p className="req-spot">
+            <Named text={waits.words} name={waits.by} />
+          </p>
+        )
       )}
       {advice && (
         <div className="entry-advice">

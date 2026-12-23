@@ -19,6 +19,8 @@ import {
   hubKept,
   mergedInto,
   originOf,
+  sameAgent,
+  type There,
   trailOf,
   waitsAbove,
   withOwner,
@@ -31,7 +33,6 @@ import {
   decides,
   ownerTriage,
   reportedByWords,
-  sameAgent,
   stranded,
   type TriageCall,
   triageWords,
@@ -96,10 +97,10 @@ export type GroupRow = {
   since: string;
   entries: EntryRow[];
 };
-/** What says whom an entry waits for. `coordinator` is undefined until Hub knows. */
+/** What says whom an entry waits for. `there` is who could sort it, undefined until Hub knows. */
 export type Places = {
   standard: ReviewSetting | undefined;
-  coordinator: boolean | undefined;
+  there: There | undefined;
 };
 
 /** The row an entry or a proposal has, wherever it shows. */
@@ -134,7 +135,7 @@ const others = (row: TriageRow) => Number(!waitsForOwner(row));
  * All that waits in triage: first what waits for the owner, then what isn't sorted yet.
  * The oldest first in each kind.
  */
-export function triageRows(projects: Project[], { standard, coordinator }: Places): TriageRow[] {
+export function triageRows(projects: Project[], { standard, there }: Places): TriageRow[] {
   const rows: TriageRow[] = [];
   for (const project of projects) {
     const { items } = workspace(project);
@@ -154,7 +155,7 @@ export function triageRows(projects: Project[], { standard, coordinator }: Place
       });
     }
     for (const entry of entries(project)) {
-      const waits = decides(project, entry.item, items, standard, coordinator) ?? "owner";
+      const waits = decides(project, entry.item, items, standard, there) ?? "owner";
       rows.push({ ...entry, project, waits });
     }
   }
@@ -175,9 +176,10 @@ export function entriesWords(rows: readonly EntryRow[]) {
 }
 /**
  * The one line for what nobody has put to the owner yet, such as "3 ideas nobody has sorted" or
- * "2 ideas and 1 report a coordinator sorts" (B129). Undefined when there is none.
+ * "2 reports a coordinator sorts, 1 for more than a day" (B129). `late` is what `waitedLong` gives
+ * of them. Undefined when there is none.
  */
-export function unsortedWords(rows: readonly TriageRow[]) {
+export function unsortedWords(rows: readonly TriageRow[], late: readonly EntryRow[] = []) {
   const words = (who: WaitsFor, does: string) => {
     const some = rows.filter(isEntry).filter((row) => row.waits === who);
     const ideas = some.filter((row) => row.origin === "idea").length;
@@ -185,7 +187,10 @@ export function unsortedWords(rows: readonly TriageRow[]) {
       [ideas, ideas === 1 ? "idea" : "ideas"],
       [some.length - ideas, some.length - ideas === 1 ? "report" : "reports"],
     ].flatMap(([n, what]) => (n ? [`${n} ${what}`] : []));
-    return parts.length ? [`${parts.join(" and ")} ${does}`] : [];
+    const long = some.filter((row) => late.some(({ id }) => id === row.id)).length;
+    const most = long < some.length ? `${long} ` : long > 1 ? "all " : "";
+    const waited = long ? `, ${most}for more than a day` : "";
+    return parts.length ? [`${parts.join(" and ")} ${does}${waited}`] : [];
   };
   const told = [
     ...words("coordinator", "a coordinator sorts"),
@@ -283,6 +288,8 @@ export function waitsWords(
 export type Advised = {
   by: string;
   words: string;
+  /** What it would do with an entry it left to the owner, for where that it did so is told already. */
+  would?: string;
   note?: string;
   /** What "Do that" sends. None when it said nothing it would do, or that can't be done any more. */
   call?: TriageCall;
@@ -313,12 +320,28 @@ export function advised(p: Project, item: Item): Advised | undefined {
   return {
     by,
     words,
+    ...(left && it ? { would: `It would ${it}.` } : {}),
     ...(note ? { note } : {}),
     ...(why ? { gone: why } : {}),
     ...(does
       ? { call: { outcome, ...(into ? { into: into.id } : {}), ...(under ? { under } : {}) } }
       : {}),
   };
+}
+
+/**
+ * Who put an entry to the owner and why, while newer advice is above that, so that the reason they
+ * have it for stays in view. Undefined when the newest advice says it, or when nobody did (B129).
+ */
+export function passedOn(
+  p: Project,
+  item: Item,
+): Pick<Advised, "by" | "words" | "note"> | undefined {
+  const passed = waitsInTriage(item) ? trailOf(p, item.id)?.passed : undefined;
+  if (!passed || adviceOn(p, item, workspace(p).items)?.revision === passed.revision)
+    return undefined;
+  const by = passed.by.agent ?? "An agent";
+  return { by, words: `${by} left this to you.`, ...(passed.why ? { note: passed.why } : {}) };
 }
 
 /** What looks like an entry, with whether it can be merged into that. */

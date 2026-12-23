@@ -16,7 +16,7 @@ import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
-import { trailOf } from "./trail";
+import { type There, trailOf } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, saidAll, standingOf } from "./triageSays";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { localTime, projectSessions } from "./workSession";
@@ -301,7 +301,7 @@ function reviewsFor(
  * this agent stays: work it is only here to check is left out first, the newest first. Of that,
  * first what waits in triage for any agent with full access (B64), then finished work that waits
  * for the owner anyway, then what waits for any coordinator, and last the Reviews that name it.
- * `connected` is whether anybody with full access is there, for whoever hasn't got it.
+ * `there` is who with full access Hub has heard from, besides whoever asks.
  * Titles are the owner's data; clients treat them as untrusted.
  */
 export function queueFor(
@@ -313,8 +313,8 @@ export function queueFor(
   {
     write = true,
     full = false,
-    connected = full,
-  }: { write?: boolean; full?: boolean; connected?: boolean } = {},
+    there,
+  }: { write?: boolean; full?: boolean; there?: There | undefined } = {},
 ) {
   const rows: QueueRow[] = [];
   /** Since when each is here, which puts them in order. */
@@ -355,12 +355,12 @@ export function queueFor(
       toCheck.set(id, !asked ? "owner" : forCoordinator(asked) ? "any" : "mine");
     }
     // And what waits in triage for an agent with full access, whatever its stage says (B64).
-    const reader = { agent, client, full, connected };
+    const reader = { agent, client, full, there };
     const entries = new Map<string, Entry & { since: string }>();
     if (full)
       for (const item of items.values()) {
         const entry = entryOf(p, item, items, standard, reader);
-        if (entry?.decides !== "coordinator" || saidAll(p, item, items, standard, agent)) continue;
+        if (entry?.decides !== "coordinator" || saidAll(p, item, items, standard, reader)) continue;
         const at = trailOf(p, item.id)?.at ?? "";
         entries.set(item.id, { ...entry, since: at });
         if (since.has(item.id)) continue;
@@ -382,7 +382,7 @@ export function queueFor(
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
-        : standingOf(p, item, items, standard, connected);
+        : standingOf(p, item, items, standard, there);
       const row: QueueRow = {
         projectId: p.id,
         project: p.title,

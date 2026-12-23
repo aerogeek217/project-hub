@@ -121,7 +121,7 @@ hub-runner --settings /Users/me/hub-runner/settings.json
 
 **It doesn't start** what is on hold, blocked, claimed, assigned to a person or another agent, or waiting for a plan that you haven't approved.
 
-**A coordinator,** if you have one, starts when fewer than `below` items are ready or something waits for it. That is at most every `everyMinutes`, and only if something has changed.
+**A coordinator,** if you have one, starts when fewer than `below` items are ready or something waits for it, such as a report or an idea it could sort. That is at most every `everyMinutes`, and only if something has changed.
 
 ## At a usage limit
 

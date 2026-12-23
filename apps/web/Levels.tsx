@@ -29,7 +29,7 @@ import {
 import { levelNames } from "../../packages/core/levels";
 import { firstClick } from "./press";
 import { useSend } from "./Requirements";
-import { Connected } from "./Waiting";
+import { Checked } from "./Waiting";
 
 /**
  * How much the owner checks (B63, ADR 0044): the button on a project's page with its
@@ -135,7 +135,7 @@ function LevelsDialog({
   const goOn = useRef<HTMLButtonElement>(null);
   const sends = useSend(project, update, levelRefusal);
   const [now] = useState(() => new Date());
-  const coordinator = useContext(Connected);
+  const coordinator = useContext(Checked);
   const stored = chosenIn(project);
   /** What the owner chose from, and what they have chosen on top of it. */
   const [base, setBase] = useState(stored);
@@ -344,7 +344,7 @@ export function LevelSettings({
   choose: (level: ReviewLevel) => void;
 }) {
   const own = ownSettings(projects);
-  const coordinator = useContext(Connected);
+  const coordinator = useContext(Checked);
   const leaves = useMemo(() => defaultLine(projects, had, level), [projects, had, level]);
   return (
     <div className="reading levels-body levels-settings">
