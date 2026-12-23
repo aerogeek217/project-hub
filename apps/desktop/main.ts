@@ -1905,7 +1905,7 @@ app
         }).on("error", reject);
       });
       const linkShown = await win.webContents.executeJavaScript(
-        `(async()=>{for(let i=0;i<100;i++){if([...document.querySelectorAll("main :is(h1,h2,h3)")].some(h=>h.textContent==="Smoke issue"))return true
+        `(async()=>{for(let i=0;i<100;i++){if([...document.querySelectorAll(".issue-panel h2")].some(h=>h.textContent==="Smoke issue"))return true
         await new Promise(resolve=>setTimeout(resolve,50))}return document.querySelector(".link-line")?.textContent??"no issue"})()`,
       );
       await linked.close();
