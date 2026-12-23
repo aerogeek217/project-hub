@@ -30,7 +30,7 @@ export type Advice = Omit<Answer, "outcome" | "doneBy"> & {
   outcome?: TriageOutcome;
   left?: true;
 };
-/** What the history says of an item that is or was in triage. */
+/** What the history says of an item that is or was in triage, or was parked. */
 export type Trail = {
   id: string;
   /** The agent that reported it. None when the owner did. */
@@ -49,6 +49,15 @@ export type Trail = {
   kept?: { why: "left" | "back"; by: Author; at: string };
   /** Whether anybody ever claimed it or took it out of To do. */
   begun: boolean;
+  /**
+   * Whether it was planned work when it was parked (B65). It isn't triage's to decide on then,
+   * so it never goes back there, also once it is planned again.
+   */
+  wasPlanned: boolean;
+  /** The answer that made an idea of it, for when that is dropped and put back (B65). */
+  parked?: Answer;
+  /** The lane the owner last gave it since it came here. An agent's choice of one isn't here. */
+  lane?: Item["lane"];
   /** Whether the owner has written anything on it since the answer. */
   touched: boolean;
   /** Who put it away once it was planned, while that stands. */
@@ -56,6 +65,8 @@ export type Trail = {
 };
 
 export const byAgent = ({ actor }: Author) => actor === "Agent";
+/** Whether Hub gave the answer that stands: it kept an idea as one when it was updated (B65). */
+export const hubKept = (answer: Pick<Answer, "by"> | undefined) => answer?.by.actor === "Migration";
 const authorOf = ({ actor, agent, session }: Project["history"][number]): Author => ({
   actor,
   ...(agent ? { agent } : {}),
@@ -73,6 +84,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
   const made = agentMade(p);
   const filed = new Map<string, Party>();
   const last = new Map<string, Item>();
+  const begun = new Set<string>();
   const out = new Map<string, Trail>();
   for (const entry of p.history) {
     const { work, revision, at } = entry;
@@ -86,8 +98,10 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
         agent: entry.agent ?? (item.creator?.kind === "Agent" ? item.creator.name : undefined),
         session: entry.session,
       });
+    if (item.stage !== "To do" || work.type === "claim") begun.add(item.id);
     const known = out.get(item.id);
-    // An idea of the owner's is parked from the start, and never waited.
+    // An idea of the owner's is parked from the start and never waited, and nor did planned
+    // work they make an idea of (B65).
     if (!known && !waitsInTriage(item) && item.suggestion !== "parked") continue;
     const by = authorOf(entry);
     const reporter = filed.get(item.id);
@@ -99,13 +113,15 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       advice: [],
       answeredByAgent: false,
       begun: false,
+      wasPlanned: false,
       touched: false,
     };
     out.set(item.id, trail);
-    if (item.stage !== "To do" || work.type === "claim") trail.begun = true;
+    trail.begun = begun.has(item.id);
     if (had && (had.title !== item.title || had.description !== item.description))
       trail.advice = [];
     const said = work.triage;
+    if (known && had && !said && !byAgent(by) && had.lane !== item.lane) trail.lane = item.lane;
     const more = {
       revision,
       at,
@@ -129,8 +145,11 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       }
       continue;
     }
-    // Planned work that is put away or brought back has had its answer.
-    const settled = had && !waitsInTriage(had) && trail.answer?.outcome === "accept";
+    // Planned work that is put away or brought back has had its answer. Parked it is an idea
+    // again, which is a new one (B65).
+    const parks = !!had && takenIn(had) && item.suggestion === "parked";
+    if (parks) trail.wasPlanned = true;
+    const settled = had && !waitsInTriage(had) && !parks && trail.answer?.outcome === "accept";
     if (settled || (had && had.suggestion === item.suggestion && !said)) {
       if (!byAgent(by)) trail.touched = true;
       if (settled && takenIn(item)) delete trail.away;
@@ -138,12 +157,15 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       continue;
     }
     if (had && waitsInTriage(had)) trail.from = { lane: had.lane, parent: had.parent };
-    trail.answer = {
+    const answer: Answer = {
       outcome: answerIn(work),
       ...more,
       ...(work.doneBy && said ? { doneBy: work.doneBy } : {}),
       ...(item.into ? { into: item.into } : {}),
     };
+    // Put back it is the idea it was, by whoever made it one.
+    trail.answer = said?.outcome === "back" ? (trail.parked ?? answer) : answer;
+    if (trail.answer.outcome === "park") trail.parked = trail.answer;
     trail.touched = false;
     if (byAgent(by)) trail.answeredByAgent = true;
   }

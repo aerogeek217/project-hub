@@ -14,7 +14,7 @@ const onProject = (page: Page, name: string | RegExp) => view(page).getByRole("r
 const button = (scope: Locator, name: string | RegExp) =>
   scope.getByRole("button", { name, exact: true });
 const form = (page: Page) =>
-  page.getByRole("dialog", { name: /^(Report a bug in|Add an idea to) / });
+  page.getByRole("dialog", { name: /^(Report a bug in .|Add an idea$)/ });
 const box = (page: Page, name: string) => form(page).getByRole("textbox", { name, exact: true });
 const what = (page: Page) => box(page, "What goes wrong?");
 const priority = (page: Page) => form(page).getByRole("checkbox", { name: "This is a priority" });
@@ -769,6 +769,38 @@ test("a picture that is still being read is waited for, and never left out unsai
   await expect(bar(page)).toContainText("Reported as SY-2.");
 });
 
+test("a bug the owner goes on with while a picture is read waits for another press (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  await start(page);
+  await what(page).fill("The lamp hums");
+  const one = await drawn(page, "one.png", "png");
+  await hub(page, "hold");
+  await choose(page, one);
+  await expect(added(page)).toHaveText(/Reading…/);
+  await save(page);
+  await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
+  const words =
+    "You changed something, so nothing is sent yet. Press Report bug when you're ready.";
+  await expect(form(page)).not.toContainText(words);
+  await what(page).fill("The lamp hums, and th");
+  await expect(form(page)).toContainText(words);
+  await expect(button(form(page), "Report bug")).toBeVisible();
+  await shots(page, "went-on");
+  await hub(page, "go");
+  await expect(added(page).getByRole("img")).toBeVisible();
+  await what(page).fill("The lamp hums, and then it stops");
+  await expect(form(page)).toContainText(words);
+  expect([d.sent.length, d.reports.length]).toEqual([0, 0]);
+  await save(page);
+  await expect(bar(page)).toContainText("Reported as SY-1.");
+  expect(d.reports.map(({ pictures }) => pictures.length)).toEqual([1]);
+  expect(created(d)).toEqual(["The lamp hums, and then it stops"]);
+});
+
 test("a picture that never finishes reading doesn't trap the owner (B64)", async ({ page }) => {
   const d = await desk();
   await open(page, d);
@@ -933,7 +965,8 @@ test("an idea is kept under Ideas, from the form and from the add box (B64)", as
   await open(page, d);
   await openProject(page);
   await start(page, "Add idea");
-  await expect(form(page)).toHaveAccessibleName("Add an idea to Synth");
+  await expect(form(page)).toHaveAccessibleName("Add an idea");
+  await expect(form(page).getByLabel("Project").locator("option:checked")).toHaveText("Synth");
   await expect(form(page)).toContainText(
     "It's kept under Ideas. No agent works on it until you accept it.",
   );
@@ -1002,7 +1035,8 @@ test("the palette reports for the open project, and asks for one when none is op
   await page.getByRole("banner").getByRole("link", { name: /^Now/ }).click();
   await openProject(page);
   await command("Add idea");
-  await expect(form(page)).toHaveAccessibleName("Add an idea to Synth");
+  await expect(form(page)).toHaveAccessibleName("Add an idea");
+  await expect(form(page).getByLabel("Project").locator("option:checked")).toHaveText("Synth");
 });
 
 test("the demo's form takes no pictures, and saves in the browser (B64)", async ({ page }) => {

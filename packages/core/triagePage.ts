@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import { evaluationLimits } from "../contracts/evaluation";
 import type { PictureProblem } from "../contracts/pictures";
 import type { Image } from "../contracts/requests";
-import type { Item, ReviewSetting, WorkEvent } from "../contracts/work";
+import type { Item, ReviewSetting } from "../contracts/work";
 import { alike } from "./alike";
 import { landed } from "./blockers";
 import { forNextUp, nextUpLimit } from "./focus";
@@ -12,10 +12,11 @@ import { listed, quoted } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import { agentTasks, perProject, takenIn, waitsInTriage } from "./tiers";
+import { agentTasks, perProject, sortedByHub, takenIn, waitsInTriage } from "./tiers";
 import {
   type Advice,
   byAgent,
+  hubKept,
   mergedInto,
   originOf,
   trailOf,
@@ -25,12 +26,14 @@ import {
 import {
   adviceOn,
   answered,
+  backAsIdea,
   decidedByAgents,
   decides,
   ownerTriage,
   reportedByWords,
   stranded,
   type TriageCall,
+  triageWords,
 } from "./triage";
 import { workspace } from "./work";
 
@@ -44,7 +47,7 @@ const day = 86_400_000;
 /** More entries than this from one project are one row in Needs you, and "See all" on its page. */
 export const entriesShown = 3;
 /** How much of a title stands in for a key, for something that has none. */
-const titleShown = 60;
+export const titleShown = 60;
 /** The longest title an item takes, where all of it is told. */
 const titleMost = 160;
 
@@ -624,26 +627,55 @@ export function readOfEntry(p: Project, id: string, advice = false) {
 }
 /** How far Hub is with the entries that are answered together. */
 export type Running = { done: number; of: number };
+/** Why the owner answers an entry as they do, and what they had read of it as they typed that. */
+export type Note = { text: string; read: string };
 /**
- * What the owner has typed and ticked in triage and not sent, by row. It outlives a look at
- * another page, and answers to many that go on meanwhile. In the window's memory only.
+ * What the owner has typed and ticked in triage and not sent, by row, and what is being saved. It
+ * outlives a look at another page, and answers to many that go on meanwhile. `line` says what
+ * the last answer did. In the window's memory only.
  */
-export class TriageDrafts {
-  readonly notes = new Map<string, string>();
-  private now: { ticks: Ticks; running?: Running } = { ticks: new Map() };
+export class TriageDrafts<Line = unknown> {
+  readonly notes = new Map<string, Note>();
+  /** The rows the owner answered, and hasn't put back, since they last left the page. */
+  readonly settled = new Set<string>();
+  private now: { ticks: Ticks; under: ReadonlySet<string>; running?: Running; line?: Line } = {
+    ticks: new Map(),
+    under: new Set(),
+  };
   private readonly pages = new Set<() => void>();
 
   readonly listen = (page: () => void) => {
     this.pages.add(page);
     return () => void this.pages.delete(page);
   };
+  /** Whether a page shows it, so that what goes wrong needn't be said elsewhere. */
+  get watched() {
+    return this.pages.size > 0;
+  }
   readonly state = () => this.now;
+  /** What the owner typed. A page hears of it once that isn't for an earlier text any more. */
+  note(row: string, note: Note | undefined) {
+    const had = this.notes.get(row);
+    if (note) this.notes.set(row, note);
+    else this.notes.delete(row);
+    if (had && had.read !== note?.read) this.set({ ...this.now });
+  }
   tick(rows: readonly EntryRow[], on: boolean) {
     this.set({ ...this.now, ticks: tickRows(this.now.ticks, rows, on) });
   }
+  /** Rows with an answer on its way, or not any more. */
+  onWay(rows: readonly string[], on: boolean) {
+    const under = new Set(this.now.under);
+    for (const row of rows) on ? under.add(row) : under.delete(row);
+    this.set({ ...this.now, under });
+  }
   run(running: Running | undefined) {
-    const { ticks } = this.now;
-    this.set(running ? { ticks, running } : { ticks });
+    const { running: _was, ...now } = this.now;
+    this.set(running ? { ...now, running } : now);
+  }
+  say(line: Line | undefined) {
+    const { line: _was, ...now } = this.now;
+    this.set(line === undefined ? now : { ...now, line });
   }
   /** Its answer is saved, so nothing that was typed or ticked for it is left to send. */
   done(row: string) {
@@ -658,10 +690,17 @@ export class TriageDrafts {
     for (const page of this.pages) page();
   }
 }
+/** Whether the last answer made it the idea it was, as for planned work that was one (B65). */
+function ideaAgain(p: Project, { id, suggestion }: Item) {
+  const answers = p.history.flatMap(({ work }) =>
+    work?.type === "triage" && work.item.id === id && !work.triage?.advice ? [work.triage] : [],
+  );
+  return suggestion === "parked" && answers.at(-1)?.outcome === "back";
+}
 /** Whether the owner's own answer like this stands already, as after a reply that got lost. */
 function stands(p: Project, id: string, { outcome, into, under }: TriageCall) {
   const item = workspace(p).items.get(id);
-  if (outcome === "back") return !!item && waitsInTriage(item);
+  if (outcome === "back") return !!item && (waitsInTriage(item) || ideaAgain(p, item));
   const answer = trailOf(p, id)?.answer;
   return (
     !!answer &&
@@ -692,6 +731,9 @@ export function tickOf(ticks: Ticks, row: EntryRow): "on" | "changed" | undefine
   if (read === undefined) return undefined;
   return read === readRow(row) ? "on" : "changed";
 }
+/** Whether the owner typed their reason for what the entry said before. */
+export const notedBefore = (note: Note | undefined, row: EntryRow) =>
+  !!note && note.read !== readRow(row);
 /** What saving a requirement that is made from an entry does to that, above its form. */
 export function entryBecomes(p: Project, id: string) {
   const item = workspace(p).items.get(id);
@@ -808,7 +850,10 @@ function inNextUp(p: Project, item: Item) {
 function answeredText(p: Project, id: string, { outcome, into, under }: TriageCall) {
   const name = nameOf(p, id);
   const item = workspace(p).items.get(id);
-  if (outcome === "back") return `${name} is back in triage.`;
+  if (outcome === "back")
+    return item?.suggestion === "parked"
+      ? `${name} is an idea again. You'll find it under Ideas.`
+      : `${name} is back in triage.`;
   if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
   if (outcome === "park") return `Parked ${name}. You'll find it under Ideas.`;
   if (outcome === "drop") return `Dropped ${name}. You'll find it in All work.`;
@@ -897,6 +942,7 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
   const answer = trailOf(p, id)?.answer;
   if (!answer) return undefined;
   const { outcome, into, under, note, at, doneBy } = answer;
+  if (hubKept(answer)) return { words: `${triageWords.sorted}.`, at, outcome };
   const by = byAgent(answer.by) ? (answer.by.agent ?? "An agent") : undefined;
   const who = by ?? "You";
   const withdrew =
@@ -928,6 +974,9 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
 const backWhy = (p: Project, item: Item, now: Date) =>
   ownerTriage(p, item, { outcome: "back" }, workspace(p).items, now)?.why;
 export const canGoBack = (p: Project, item: Item, now: Date) => !backWhy(p, item, now);
+/** What the button says that takes an answer back: some were ideas and not in triage (B65). */
+export const backWords = (p: Project, item: Item) =>
+  backAsIdea(p, item) ? "Put back as an idea" : "Put back in triage";
 
 /** What an agent decided in triage, for the owner to look over. */
 export type DecidedRow = {
@@ -1058,7 +1107,7 @@ const some = (list: readonly string[], more: string) =>
 /**
  * Sends one answer after another, so that each can be undone by itself. When one is refused it
  * goes on, and names that at the end. Each goes only for what the owner had read when they
- * ticked it, since the list shows no more than its first line.
+ * ticked it, since the list shows no more than its first line, and with what they typed for it.
  */
 export async function answerMany(
   sends: (p: Project) => Sends,
@@ -1066,6 +1115,7 @@ export async function answerMany(
   ticks: Ticks,
   what: Many,
   step: (row: EntryRow, sent: EntryAnswered) => void,
+  notes: ReadonlyMap<string, Note> = new Map(),
 ): Promise<{ text: string; saved: Saved[] }> {
   const picks = manyCalls(rows, what);
   const latest = new Map<string, Project>();
@@ -1078,7 +1128,9 @@ export async function answerMany(
     const { id } = row.item;
     const project = latest.get(row.project.id) ?? row.project;
     const still = (p: Project) => readOfEntry(p, id, true) === ticks.get(row.id);
-    const sent = await answerEntry(sends(project), project, id, call, still, rest);
+    const note = notes.get(row.id)?.text.trim();
+    const said = note ? { ...call, note } : call;
+    const sent = await answerEntry(sends(project), project, id, said, still, rest);
     latest.set(project.id, sent.project);
     if (sent.ok) {
       saved.push({ row, answer: sent.answer });
@@ -1107,11 +1159,17 @@ const did = {
   back: "Put back in triage",
 } as const;
 /** What a history entry about triage is called, with `name` for other work. Undefined for any other entry. */
-export function triageEntryWords(work: WorkEvent, name: (id: string) => string) {
-  if (work.type !== "triage" || !("item" in work) || !work.triage) return undefined;
+export function triageEntryWords(
+  entry: Pick<Project["history"][number], "actor" | "work">,
+  name: (id: string) => string,
+) {
+  const { work } = entry;
+  if (work?.type !== "triage" || !work.triage) return undefined;
+  if (sortedByHub(entry)) return "Kept as an idea at the update";
   const { outcome, into, under, advice, left } = work.triage;
   if (into?.type === "requirement") return "Made a requirement";
   const to = into ? ` into ${name(into.id)}` : under ? ` under ${name(under)}` : "";
+  if (outcome === "back" && work.item.suggestion === "parked") return "Put back as an idea";
   if (!advice) return outcome ? `${did[outcome]}${to}` : "Triage";
   const would = outcome && `would ${outcome} it${to}`;
   if (left) return `Left to you${would ? `, ${would}` : ""}`;

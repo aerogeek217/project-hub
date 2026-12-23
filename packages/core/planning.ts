@@ -1,17 +1,47 @@
-import { change, type Project } from "../contracts";
+import { change, type Project, project } from "../contracts";
 import {
+  type Action,
   type Command,
   type Instructions,
   type PlanningEntry,
   type Proposal,
   planningEntry,
   type Turn,
+  type Writer,
 } from "../contracts/planning";
-import { type WorkInput, workCommand } from "../contracts/work";
-import { applyChange, Conflict } from "./index";
+import {
+  commentMost,
+  descriptionMost,
+  type WorkInput,
+  workCommand,
+  workFields,
+} from "../contracts/work";
+import { applyChange, author, by, Conflict, details } from "./index";
 import { applyWork } from "./work";
 
 export class InvalidPlan extends Error {}
+const endings = { promote: "promoted", move: "moved", drop: "dropped" } as const;
+/** What became of an idea that belongs to no project, and the entry that did it (B65). */
+export type Ended = { how: (typeof endings)[keyof typeof endings]; entry: PlanningEntry };
+/** How an idea ended, or undefined while it is open. Only a drop is ever undone. */
+function endOf(entries: PlanningEntry[], id: string) {
+  let ended: Ended | undefined;
+  for (const entry of entries) {
+    const { action: a } = entry;
+    if (!("ideaId" in a) || a.ideaId !== id || a.type === "turn") continue;
+    if (a.type !== "back") ended = { how: endings[a.type], entry };
+    else if (ended?.how === "dropped") ended = undefined;
+  }
+  return ended;
+}
+/**
+ * What can still be done with an idea: once it became a project or was put in one nothing, and
+ * once it was dropped only putting it back.
+ */
+export function stillTo(ended: Ended | undefined): readonly Action["type"][] {
+  if (ended) return ended.how === "dropped" ? ["back"] : [];
+  return ["turn", "promote", "move", "drop"];
+}
 export function conversation(entries: PlanningEntry[], id: string) {
   const idea = entries.find((e) => e.requestId === id)?.action;
   if (idea?.type !== "idea") throw new InvalidPlan();
@@ -19,7 +49,7 @@ export function conversation(entries: PlanningEntry[], id: string) {
   for (const { action } of entries)
     if (action.type === "turn" && action.ideaId === id) turns.push(action);
   const promotion = entries.find((e) => e.action.type === "promote" && e.action.ideaId === id);
-  return { idea, turns, promotion };
+  return { idea, turns, promotion, ended: endOf(entries, id) };
 }
 export function definitions(entries: PlanningEntry[]) {
   return entries.flatMap(({ requestId, action, publication }) => {
@@ -36,6 +66,7 @@ export function definitions(entries: PlanningEntry[]) {
   });
 }
 export type Definition = ReturnType<typeof definitions>[number];
+const about = (turn: Turn) => `For “${turn.text.slice(0, 90)}” — `;
 function followUp(turn: Turn) {
   const question = {
     Note: "What would a small prototype help you learn?",
@@ -44,11 +75,28 @@ function followUp(turn: Turn) {
     Feasibility: "What measurable result would make this worth pursuing?",
     Requirement: "How will you verify this requirement?",
   }[turn.kind];
-  return `For “${turn.text.slice(0, 90)}” — ${question}`;
+  return `${about(turn)}${question}`;
+}
+/** Who wrote a message, for the line above it. An agent is said to be one, whatever it calls itself. */
+export const wroteWords = (by: PlanningEntry["by"]) =>
+  by && (by.actor === "Owner" ? "You" : author({ actor: by.actor, agent: by.agent }));
+/**
+ * What stands under a message, and whose it is (B65). Only what Hub asks is the Guide's: without
+ * the start of the message it repeats, since that could be an agent's words in Hub's voice. The
+ * question an idea was given is that of who wrote the idea.
+ */
+export function underMessage({ action: a, by, reply = "" }: PlanningEntry) {
+  if (a.type === "idea" && a.prompt)
+    return {
+      label: `Opening question${by?.actor === "Agent" ? ` from ${wroteWords(by)}` : ""}`,
+      text: a.prompt,
+    };
+  const again = a.type === "turn" ? about(a) : "";
+  return { label: "Guide", text: reply.startsWith(again) ? reply.slice(again.length) : reply };
 }
 export function preview(entries: PlanningEntry[], id: string): Proposal {
-  const { idea, turns, promotion } = conversation(entries, id);
-  if (promotion) throw new Conflict();
+  const { idea, turns, ended } = conversation(entries, id);
+  if (ended) throw new Conflict();
   function collect(kinds: Turn["kind"][], fallback: string) {
     const lines = turns.flatMap((t, i) =>
       kinds.includes(t.kind)
@@ -88,6 +136,71 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
         },
       ],
     },
+  };
+}
+/**
+ * What was written, with a mark before every line of it. Any control character but a tab counts
+ * as a line break, since something somewhere may show it as one. Nothing is taken away.
+ */
+const quote = (text: string) => `> ${text.replace(/\r\n|[\p{Zl}\p{Zp}]|(?!\t)\p{Cc}/gu, "$&> ")}`;
+/** Who wrote an entry, for the line above it. A name stands as code, so nothing in it is formatted. */
+function writer(by: PlanningEntry["by"]) {
+  if (!by) return ". Hub didn't record who wrote this.";
+  return by.actor === "Owner"
+    ? ", by the owner"
+    : `, by the agent \`${by.agent.replace(/`/g, "'")}\``;
+}
+/** The entries that are messages of an idea, the first one included, as they were written. */
+export const messagesIn = (entries: PlanningEntry[], id: string) =>
+  entries.filter(
+    ({ requestId, action: a }) => requestId === id || (a.type === "turn" && a.ideaId === id),
+  );
+/** Each message of an idea as the copy has it: Hub's line, then what was written in quotes. */
+function messages(entries: PlanningEntry[], id: string) {
+  return messagesIn(entries, id).map(({ action: a, at, by }, i) => {
+    if (a.type !== "idea" && a.type !== "turn") throw new InvalidPlan();
+    const [kind, label, more] =
+      a.type === "idea"
+        ? ["Idea", "The question it began with:", a.prompt]
+        : [a.kind, "Source:", a.source];
+    const time = `${at.slice(0, 16).replace("T", " ")} UTC`;
+    const line = `**${i + 1}. ${kind}, ${time}${writer(by)}**`;
+    return [line, quote(a.text), ...(more ? [label, quote(more)] : [])].join("\n\n");
+  });
+}
+/**
+ * An idea as it goes into a project: its title, a description, and as many comments as the rest
+ * needs. The owner puts it there, so the history has all of it as theirs. That is why the text
+ * itself says what isn't, in a line of Hub's own before everything else and one above each
+ * message. No message is ever cut or split: the longest fits in a comment with every line marked,
+ * and one that doesn't fit in the description is in the comments instead (SECURITY, "Ideas").
+ */
+export function copied(entries: PlanningEntry[], id: string) {
+  const { idea } = conversation(entries, id);
+  const from = "Hub copied this from an idea that was in no project";
+  const how = "Each message stands in a quote, below who wrote it.";
+  const [first = "", ...rest] = messages(entries, id);
+  const more = rest.length ? " The rest is in the comments." : "";
+  const whole = `${from}. ${how}${more}\n\n${first}`;
+  const fits = whole.length <= descriptionMost;
+  const left = fits ? rest : [first, ...rest];
+  const head = (part: number, of: number) =>
+    `${from}${of > 1 ? ` (part ${part} of ${of})` : ""}. ${how}`;
+  const most = commentMost - head(left.length, left.length).length;
+  const parts: string[] = [];
+  for (const message of left) {
+    const text = `\n\n${message}`;
+    const last = parts.length - 1;
+    const had = parts[last];
+    if (had !== undefined && had.length + text.length <= most) parts[last] = had + text;
+    else parts.push(text);
+  }
+  return {
+    title: idea.title,
+    description: fits
+      ? whole
+      : `${from}. Its first message is too long to stand here, so the whole conversation is in the comments.`,
+    comments: parts.map((text, i) => head(i + 1, parts.length) + text),
   };
 }
 type InitialDefaults = { defaultPriority: string; defaultStatus: string };
@@ -192,13 +305,18 @@ export function replayPlan(entries: PlanningEntry[], cmd: Command) {
   if (entries.length !== cmd.expected || entries.some((e) => e.requestId === cmd.requestId))
     throw new Conflict();
 }
+/**
+ * Any entry but a move, which `putIn` makes. Hashing takes a moment, so a catalog does this before
+ * it locks, and then sees that the journal is as it was.
+ */
 export async function preparePlan(
   entries: PlanningEntry[],
   cmd: Command,
   now: Date,
+  writer: Writer,
   prefs?: InitialDefaults,
 ) {
-  const entry: PlanningEntry = { ...cmd, at: now.toISOString() };
+  const entry: PlanningEntry = { ...cmd, at: now.toISOString(), by: writer };
   const { action: a, requestId: id } = cmd;
   let versions: Project[] = [];
   if (a.type === "idea") {
@@ -207,18 +325,63 @@ export async function preparePlan(
   } else if (a.type === "publish") {
     entry.publication = await publish(entries, id, a.kind, a.content, a.previous);
   } else {
-    const { idea, promotion } = conversation(entries, a.ideaId);
-    if (promotion) throw new Conflict();
+    const { idea, ended } = conversation(entries, a.ideaId);
+    if (!stillTo(ended).includes(a.type)) throw new Conflict();
     if (a.type === "turn") {
       if (a.kind === "Research" && !a.source) throw new InvalidPlan();
       entry.reply = followUp(a);
-    } else {
+    } else if (a.type === "promote") {
       entry.projectId = crypto.randomUUID();
       const built = projectVersions(a.draft, idea.category, entry.projectId, now, prefs);
       versions = built.versions;
       entry.children = built.children;
       entry.publication = await publish(entries, id, "Workflow", a.draft.workflow);
-    }
+    } else if (a.type === "move") throw new InvalidPlan();
   }
   return { entry: planningEntry.parse(entry), versions };
+}
+export type Move = Command & { action: Extract<Action, { type: "move" }> };
+export const isMove = (cmd: Command): cmd is Move => cmd.action.type === "move";
+/**
+ * An idea put in a project the owner has (B65): the project with a parked idea and the whole
+ * conversation in it, and the entry that ends the free one. `p` is the project as it is when
+ * both are written, so read it under the same lock. Nothing here goes by a revision the owner saw:
+ * all it does is add an item. The project's history has it as theirs, since only they move one.
+ */
+export function putIn(entries: PlanningEntry[], cmd: Move, p: Project | undefined, now: Date) {
+  const { ideaId } = cmd.action;
+  const { ended } = conversation(entries, ideaId);
+  if (!p || !stillTo(ended).includes("move")) throw new Conflict();
+  const { title, description, comments } = copied(entries, ideaId);
+  const fields = workFields.parse({ kind: "Issue", title, description });
+  const create = workCommand.parse({
+    requestId: crypto.randomUUID(),
+    projectId: p.id,
+    expectedRevision: p.revision,
+    action: { type: "create", fields, suggest: "park", origin: "idea" },
+  });
+  const made = applyWork(p, create, "desktop-owner", now);
+  const first = made.history.at(-1)?.work;
+  if (first?.type !== "create") throw Error("Missing item");
+  const { item } = first;
+  // Each is what a comment of the owner's writes. All at once, because a write of its own for
+  // each would read the whole project as often as the conversation is long.
+  const facts = details(made);
+  const at = now.toISOString();
+  const said = comments.map((note, i) => {
+    const revision = made.revision + 1 + i;
+    const work = { type: "comment", item: { ...item, revision }, note };
+    return { ...by(), at, before: facts, after: facts, work, revision };
+  });
+  const entry = { ...cmd, at, by: by(), into: { projectId: p.id, item: item.id } };
+  return {
+    entry: planningEntry.parse(entry),
+    /** What the item was made of, for the definitions to look at as for any other. */
+    fields,
+    project: project.parse({
+      ...made,
+      revision: made.revision + said.length,
+      history: [...made.history, ...said],
+    }),
+  };
 }

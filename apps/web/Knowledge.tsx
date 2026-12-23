@@ -56,8 +56,7 @@ export function summary(e: Entry) {
 export function entryLine(e: Entry, items: ReadonlyMap<string, Item>) {
   const { work } = e;
   if (work?.type === "level") return entryWords(work, items);
-  const triage =
-    work && triageEntryWords(work, (id) => quoted(items.get(id)?.title ?? "other work"));
+  const triage = triageEntryWords(e, (id) => quoted(items.get(id)?.title ?? "other work"));
   if (!triage || !work || !("item" in work)) return summary(e);
   const helped = work.doneBy
     ? ` · ${e.agent ?? "The agent"} says ${quoted(work.doneBy, helperLimit)} reported it`

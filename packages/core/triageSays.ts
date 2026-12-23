@@ -57,7 +57,7 @@ export const triageSays = {
     "You reported this, and it waits for the owner, so don't start on it. If it isn't needed any more, take it back with triage and drop, and say why in note.",
   withdrawAgents:
     "You reported this, and it waits for another agent with full access, so don't start on it. If it isn't needed any more, take it back with triage and drop, and say why in note.",
-  parked: "This is parked for later, so nobody works on it now.",
+  parked: "This is parked as an idea, so nobody works on it.",
   dropped: "This was dropped from triage, so nobody works on it.",
   /** After the words for an entry under something nobody works on, where this agent decides. */
   first: (key: string) =>

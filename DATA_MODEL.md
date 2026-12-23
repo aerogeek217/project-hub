@@ -1,164 +1,141 @@
 # Data model
 
-## Implemented schema v35
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 36. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
-Schema 35 changes no tables. It makes room for triage (B64). `create` writes `origin` and `images`, `create` with `suggest: "park"` a parked idea of the owner's, and `triage` the rest. An item's `suggestion` can also be `parked`, an idea kept for later. `into` on an item names the item it was merged into, or the requirement it became. Such an item is also `dismissed`. `origin` says whether it came in as a `report` or an `idea`. Items from before have none, and nothing fills it in. An agent's item has one only when it was sent to triage. A bug the owner needs first (`create` with `first`) is planned and has `report`.
-
-A `triage` entry in the history holds what was decided on a report or an idea. In `triage` it has the `outcome` (accept, merge, park, drop or back), `into`, and `under`, the item it was placed under. With `advice` it only says what an agent would do, and its item is as it was. `left`, only with `advice`, says that the agent left it to the owner, and only then may the outcome be missing. A requirement made `from` an entry writes a `triage` entry ahead of its own, with the outcome `accept` and the requirement as `into`, and a bug sent with `first` writes an `order` entry ahead of its own. Each of the two has its own revision. A `triage` entry without `advice` may carry `doneBy`, the helper that an agent says reported it. A `create` entry may carry up to four `images`, the owner's pictures of a bug, in the order they were added. They have the shape of the images on a request, without a side or a label. Hub names the files and puts them in `_hub`, so a backup holds only their names and digests. When the owner keeps one, `request` in the `keep` entry is the bug's own ID, which no request can have. Who an entry waits for is worked out from the level and never stored.
-
-Nothing is converted: open, accepted and dismissed items stay what they were. Backups need no new check. Upgrade backs up schemas 1–34 first. To roll back: a v34 build refuses a v35 catalog, since it can't read a parked item or a `triage` entry, so restore the pre-upgrade backup with the old build. What was written since the backup is lost. See [ADR 0063](docs/adr/0063-triage.md).
-
-## Schema v34
-
-Schema 34 changes no tables. It stores how much the owner checks (B63). A `level` entry in the project's history sets it for the project, or for one area when it names a `capability`, a top-level epic. `level` is hands-on, checkpoints or delegated, or null to follow the level above again, and the newest entry counts. The default for every project without its own is `review` in the definitions record, and absent means Checkpoints. Which level a piece of work has is worked out from the nearest epic above it and never stored.
-
-An agent's close may raise a Verify with `spot`: a spot check, on work that is Done and waits on nobody. Only Hub sets the marker. The close entry holds it, so replay, backup and restore keep what was drawn. When it leaves the owner's list is worked out from its time, and what is still owed to the owner from the entries after it. Neither is stored.
-
-A Decide may carry `plan`: how an agent means to do some work, which the owner approves before anyone starts in Hands-on. It has Hub's own two options, and its answer no Decision document. Whether an approval still holds is worked out from the entries since the plan was sent, and never stored. That includes which prerequisites the work had when the owner answered. A plan that has nothing left to approve ends with `superseded` (an agent changed or moved the work, or took away a prerequisite that wasn't Done), `moved` (it was started) or `closed` (it was finished or put away).
-
-A Review may be for any coordinator: `for` is then `{ kind: "Coordinator" }` with no name, and the item's `check` a review with an empty `for`. A close may carry `doneBy`, the helper an agent says did the work. It is stored only with `unchecked`, as that agent's word. Which agents were connected isn't stored, only what came of it: who the check waited for. A level names no agent who checks.
-
-Nothing is converted. Backups need no new check. The export has the entries and the default in its JSON files, and projects.md names the levels a project has. Upgrade backs up schemas 1–33 first. To roll back: a v33 build refuses a v34 catalog, since it would skip a Hands-on level it found, so restore the pre-upgrade backup with the old build. Levels are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
-
-## Schema v33
-
-Schema 33 adds no table (PH-14, ADR 0060). A discussion has two more entries: `share`, with `guest` (`project` and `name`, or null for everyone there) and `from`, a message ID or null, and `unshare`, with the ID of the entry it ends. `by.project`, and `project` on `link` and `followUp`, name the project it was written from when that is another one. The row keeps the discussion's own `projectId`, also for a guest's entry, while a follow-up's item goes into the guest project's history. The index `discussion_share` finds what is shared with a project. In `discussion_receipt` and `discussion_watch` a guest's `reader` is `agent:`, the project's ID, `/` and the name, beside the discussion's own `projectId`. A backup is taken first. To roll back, restore it with the matching build.
-
-Schema 32 adds two tables (PH-15, ADR 0059). `discussion_receipt(projectId, entry, reader, discussionId, revision, at)` keeps when Hub first gave a message or an outcome to a reader, and how far the discussion was then. `discussion_watch(projectId, discussionId, reader, how, revision, at)` keeps who follows or mutes a discussion and from where. `reader` is `owner`, or `agent/` and a name in lower case. What an agent has dealt with goes into `alert_acknowledgement`, with the discussion as `item`. Nothing is converted, and what was written before counts as not yet given out. An export has both tables in discussions.json. A backup is taken first. To roll back, restore it with the matching build.
-
-Schema 31 adds a column, `place`, to `discussion` and a unique index on it (PH-13, ADR 0058). It numbers entries in the order they were stored, over the whole catalog, and stored entries get the order of their rows. It is how an agent reads what is new, and it is never shown. Nothing else is converted. A backup is taken first. To roll back, restore it with the matching build: discussions written since are lost with it.
-
-Schema 30 adds one table, `alert_acknowledgement(requestId, projectId, item, event, agent, client, at)`, for the alerts an agent has dealt with (PH-8, ADR 0056). `item` is the item, or the work session for a `deadline` alert, and `event` is the alert's name, such as `late@2026-12-21T14:20:00.000Z` or `ready@41`. `requestId` is the primary key, and `projectId` with `item`, `event` and `agent` is unique, so the first record stands. The alerts themselves are not stored: they are worked out from history and the clock at each read. A record does not move the project's revision. A request ID used for one is refused for any other write, and the other way round. The table is in backups, and in the export under `alerts` in `acknowledgements.json`. An older build refuses the catalog. Schemas 1 to 29 are backed up first and nothing is converted.
-
-Schema 29 changes no tables. An item can hold an `assignment` (PH-3, ADR 0054): `id`, `session` (the work session), `objective`, `verification`, `minutes` allowed, `checkpoint` and `reassess` in minutes or null, `followUp` (an item ID or null), `assigned` (when it was last made) and `started` (when its time began, or null). The work event `assign` writes it, with `assigned: {from, to}`, the minutes allowed before and after, and the first claim sets `started`. The cutoff, what is overdue, how a claim ended and who has held the item are worked out from the session and the history and are not stored. An older build refuses the catalog. Schemas 1 to 28 are backed up first and nothing is converted. Whether an item's time lets work go on (PH-4, ADR 0055) is worked out at each write and not stored. A `progress`, `review`, `release` or `handoff` entry can now follow a claim that had run out. It holds no lease.
-
-## Schema v28
-
-Schema 28 adds one table, `acknowledgement(requestId, projectId, event, agent, client, at)`, for the events of a project's feed that an agent has dealt with (PH-7, ADR 0053). `requestId` is the primary key, and `projectId` with `event` and `agent` is unique, so an agent has one record for each event and the first one stands. `event` is the revision of a history entry. `agent` is the name the owner gave the agent, and `client` is the grant and session that wrote the row, which no reply shows. The feed is not stored: it is worked out from history. An acknowledgement does not move the project's revision or change its record. A request ID used for one is refused for any other write, and the other way round. The table is in backups and in the export, as `acknowledgements.json`. Schemas 1 to 27 are backed up first and nothing is converted.
-
-## Schema v27
-
-Schema 27 adds one table, `discussion(requestId, discussionId, projectId, revision, record, command)`, for a project's discussions. It has one row for each entry, and rows are only added. `requestId` is the primary key, and `discussionId` with `revision` is unique. `record` is the entry: `id`, `revision`, `at`, `by` (the owner, or an agent's `name`, `grant` and `session`) and one of `start`, `reply`, `acknowledge`, `resolve`, `reopen`, `link` or `followUp` with its fields. `command` is the client and its request, which a retry is compared with. What a discussion shows, such as whether it is open and which outcome stands, is worked out from its entries and is not stored. An entry does not move the project's revision. A follow-up is the exception that also writes work: its item goes into project history as a `create` with the same request ID, in the same transaction. An item holds no link to a discussion; the link is in the discussion. A request ID is used once across discussions and history. Existing projects have no discussions, and nothing is converted. Backups include the table, and a restore checks it. The export writes `discussions.json` and adds each discussion to `projects.md`. Upgrade backs up schemas 1–26 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0052](docs/adr/0052-discussions.md).
-
-## Schema v26
-
-Schema 26 changes no tables. It adds one work event, `session`, for a project's work sessions. The entry holds `act` (`start`, `pause`, `resume`, `extend` or `finish`), an optional `note` and the whole `session` as it then stands: `id`, `revision`, one to ten `objectives`, an optional `coordinator`, `timeZone`, `start` and `end` as UTC instants, `original` (the first deadline and whether it came from `minutes` or `until`), `state` (`running`, `paused` or `finished`) and `finished`. A session belongs to a project and is not an item. It is not the `session` field of schema 18, which names the agent session that wrote an entry. Passing the deadline writes nothing: whether a session is over is worked out from `end`. Existing projects have none, and nothing is converted. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–25 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0051](docs/adr/0051-work-sessions.md).
-
-## Schema v25
-
-Schema 25 changes no tables. It adds two work events. `retest` holds the item with one retest changed and a `retest` record: the prerequisite and its candidate before and after, either of which may be null. `writes` holds the item with its resources set or removed. Neither changes any other field. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–24 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0050](docs/adr/0050-single-field-work-actions.md).
-
-## Schema v24
-
-Schema 24 changes no tables. It stores requirements and the links from work to them (B62). A `requirement` entry in the project's history holds the whole record: its ID, which is the request ID of the write that made it, a title, an optional statement, up to 20 numbered criteria, both with at most one blank line in a row, whether it is `for` the user or technical, a `capability` (a top-level epic, or null), the `state` the owner gave it (proposed, accepted, deferred or dropped), an optional own ID in `ref`, and what it was made `from`. A change an agent proposes waits in `pending`, which holds only the parts that differ, why, by whom and at which revision. Of the criteria it holds the ones rewritten, by number, the new ones, without a number until the owner accepts them, and in `removes` the numbers taken out. `act` says what the entry did: write, propose, settle, verify or fail. `same` marks an owner's change that touched only the wording. `verify` and `fail` are the owner's check, whose `check` holds the requests on the requirement's own work that the same write settled and, for a failure, the numbers in `unmet`. A passed check never has `unmet`, and a failed one has it unless the requirement has no criteria. One write of `verify` can add several entries: new items, bugs closed, work accepted or sent back, and then one for each requirement.
-
-A review's request may carry `criteria` in its `verify`, up to 80, each a requirement, a criterion's number, `met` (yes, no or untested) and optional evidence of up to 500 characters. It is the agent's report, and no status is read from it.
-
-An item may carry `cites`, up to 16 requirement IDs. A new item event, `cite`, changes them and nothing else. Its `confirms` names links an agent had put in play that the owner added too, which makes them the owner's. An edit keeps them. An item's `ref`, its ID in the owner's documents, is reserved for B69, and nothing writes it. A `level` entry was reserved here for B63, which gave it its present shape in schema 25.
-
-A requirement's number is its position among the project's first requirement entries, as for items, and its key puts an R before it: PS-R3. Status, which work counts, who last put a link in play, a failed check and work that is all done with nobody having checked it are read from history and never stored.
-
-Nothing is converted, and documents of kind Requirement stay as they are. Backups need no new check, since a requirement names no file. The export lists each requirement in words with its record. Upgrade backs up schemas 1–23 first. To roll back: a v23 build refuses a v24 catalog, so restore the pre-upgrade backup with the old build. Requirements and links made after the upgrade are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
-
-## Schema v23
-
-Schema 23 changes no tables. It stores typed requests (B60): a Decide, a Verify or a Review. A request lives in the project's history on the item it is about. An item event's `raise` opens one, and a later event's `resolve` settles it with an outcome: answered, dismissed, passed, failed, approved, changes, or ended with a reason. Two item events are new: `ask`, which raises a Decide or an extra Review, and `answer`, which settles a Decide or approves a Review. Neither moves the stage. A third, `keep`, records a picture the owner kept (B61): the request that named it, its folder and name, the SHA-256 of its bytes and its type. It leaves the item as it is, and is written only together with the picture's file. An item may carry `check` (the Verify or Reviews open while it is in Review), `heldFor` (the Decide whose question holds it), `found` (the Verify that filed it as a bug) and `ownerCheck` (the owner checks it themselves). An entry may carry `concerns` from its review and `unchecked` when an agent closed the owner's work. Everything else about a request is read from history; nothing else is stored.
-
-One write may now add several history entries, each with the next revision and the same author. Answering a Decide writes the Decision document and then the answer. A Fail with a bug writes the bug and then the return. A Pass writes its follow-ups, then its bug closes, then the close. All of them commit together or not at all. The request ID and its command are stored on the last entry, so a retry of the same request gets the whole write back. Items a write creates this way are checked against the definitions like any other new item.
-
-Backups check two image references the way they check covers: an entry's `work.kept.artifact`, which `keep` writes, and a resolution's `artifacts`, which is still reserved. A request's `images` (B61) each hold a folder, a file name and the SHA-256 of the bytes Hub read when the agent named it, with a side and a label when it gave them. Schema 23 had room for both from the start, so B61 has no schema step. The pictures themselves are files in the Hub-owned `_hub` folder, outside the catalog. Hub deletes one 7 days after the last request that names it is settled, or 30 days after it last changed when nothing names it. The owner's pictures of a bug (schema 35) go 7 days after the work on it has ended. Keep stores its bytes as a managed artifact. The export lists each request in plain words: its kind, the item, who raised it, the names of its pictures, and whether it is open or how it was settled. It names each picture the owner kept, and doesn't hold it.
-
-Nothing is converted. Work already in Review stays a plain review with no request, and holds and returns read as before. Upgrade backs up schemas 1–22 first. To roll back: a v22 build refuses a v23 catalog, so restore the pre-upgrade backup with the old build. Requests raised after the upgrade are lost, along with everything else written since the backup. See [ADR 0044](docs/adr/0044-owner-workflow.md).
-
-## Schema v22
-
-Schema 22 changes no tables. A work item gains an optional `candidate`: what its last review delivered, one line of up to 200 characters. Only a `review` sets it. A review that names none removes it, and so does an edit that moves the item into Review from another stage. Each review's history entry holds the item as it then was, so earlier candidates stay readable. Whether a retest needs a fresh check is derived by comparing its `retests` entry with the prerequisite's `candidate`; nothing is stored for it. The version bump makes older binaries refuse the new field instead of rejecting it mid-read. Upgrade backs up schemas 1–21 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0049](docs/adr/0049-retest-candidates.md).
-
-## Schema v21
-
-Schema 21 changes no tables. It adds two work events. `return` moves an item from Review to Doing, clears its lease and carries the reason as its note. `close` moves an item from Review to Done and clears its lease; its note is optional. Neither changes any other field. A `claim` or `release` entry may now carry a note. Whether a returned review is still waiting is read from history: the newest `return` of an item with no `claim` after it, while the item is in Doing. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–20 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0048](docs/adr/0048-one-write-transitions.md).
-
-## Schema v20
-
-Schema 20 changes no tables. A work item may carry `resources`, a list of up to 32 entries that each name something the work writes: a path or a name, one line of 1–200 characters, stored with single `/` separators and without `*`, `?` or a `..` segment. An empty list is read-only work, and no list means the scope is unknown. An edit that leaves `resources` out keeps the list, and `null` clears it. An item holds its resources while its stage is Doing or Review. An item may carry `unreserved: true`, which the `unreserve` work event sets to release that reservation by hand; the next claim, a start, or a move to To do or Done removes it. A `scope` work event records whether work in the project must declare its resources before it starts, and the newest one wins. Items from before declare nothing and hold nothing. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–19 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0047](docs/adr/0047-resource-reservations.md).
-
-## Schema v19
-
-Schema 19 changes no tables. A work item may carry `retests`, a list of up to 64 entries that each name one of the item's dependencies and a `candidate`, one line of 1–200 characters. An item may carry `hold`, a reason of 1–500 characters, which only the `hold` and `unhold` work events set and remove. An edit replaces an item's fields and never its hold. A dependency is met when its item is Done. One named in `retests` is also met in Review unless it is on hold. Existing dependencies are not rewritten: they wait for Done from this version on, and reads flag work that started earlier. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–18 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0046](docs/adr/0046-dependency-readiness.md).
-
-## Schema v18
-
-Schema 18 changes no tables. An agent's work entry may carry `session`, the session part of the claim holder that wrote it (1–64 letters, digits, `.`, `_`, `:` or `-`). Only `Agent` entries carry one, and only when the agent's client named a session. A one-shot call speaks for its grant and records none. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–17 first. To downgrade, restore the pre-upgrade snapshot with the matching binary; writes made since the upgrade are lost. See [ADR 0043](docs/adr/0043-session-claims.md).
-
-B59 changes no schema. Whether an item is the owner's work or an agent's task is derived from history, never stored: only a subtask an agent created, under an issue or subtask, that is not a suggestion. An agent created it when Hub recorded its create entry as an agent's, or, for items filed before schema 17, when the item names an agent as its creator. Tier does not pass down: work the owner adds under an agent task stays the owner's. An agent's task is an ordinary create event, closing one is the existing review event with the item Done, and a finding an agent files with `issue` is an open suggestion as in schema 16. A B58 binary reads every B59 write. See [ADR 0044](docs/adr/0044-owner-workflow.md).
-
-## Schema v17
-
-Schema 17 changes no tables. A history entry's `actor` may be `Agent`, with an `agent` name of 1–80 characters taken from the grant or session that made it. The name is present exactly when the actor is `Agent`. The version bump makes older binaries refuse this history instead of rejecting it mid-read. Upgrade backs up schemas 1–16 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. See [ADR 0041](docs/adr/0041-agent-attribution-and-compact-replies.md).
-
-## Schema v16
-
-Schema 16 changes no tables. Work items gain optional `creator` (the agent that created them) and `suggestion` (open, accepted or dismissed), and history gains accept, dismiss and order events. An order event holds the Next up item IDs the owner arranged. The version bump makes older binaries refuse this history instead of misreading it. Upgrade backs up schemas 1–15 first. To downgrade, restore the pre-upgrade snapshot with the matching binary. Changes after the snapshot stay only in the retained profile. See [ADR 0027](docs/adr/0027-focus-view.md).
-
-## Schema v15
-
-Schema 15 adds `project_key(key, projectId, current)` with the upper-case prefix as primary key and at most one current row per project. Retired prefixes stay as rows with current 0, so earlier keys keep resolving and no other project can take them. Upgrade backs up schemas 1–14, then assigns prefixes to existing projects in creation order from their titles' initials. Project fields gain an optional `key`. A change records it in history like other fields, and a save that omits it keeps the current prefix. Item numbers are not stored: an item's number is its position among the project's item create events. Exports add keys.json with current and retired prefixes. See [ADR 0029](docs/adr/0029-issue-keys.md).
-
-Schema 14 converts project status mappings to completion flags and keeps retired names for history. Upgrade backs up schemas 1–13. See [ADR 0021](docs/adr/0021-flexible-definitions.md).
-
-Schema 13 adds the single revisioned definitions row described in [ADR 0018](docs/adr/0018-definitions.md). Exports include definitions.json to interpret stable IDs. Project status accepts Completed and configured IDs.
-
-Schema 11 added graphs and evaluations. Schema 12 adds role grants, review decisions, action counts and links to issues. Earlier operations have no teams. See [ADR 0015](docs/adr/0015-team.md).
-
-Operations stores one versioned record per project, with immutable tool definitions, validation results, pinned runs and checkpointed evidence. See [ADR 0013](docs/adr/0013-operations.md). The registry and evidence export separately in operations.json.
-
-## Schema v9
-
-Version 9 adds the optional github field to the history event. Absence leaves the current link unchanged. An object is a timestamped public repository snapshot and null removes the current link. Existing records need no rewrite. Discovery candidates are ephemeral. Confirmed imports use ordinary creation and location events. See [ADR 0012](docs/adr/0012-discovery.md).
-
-The source of truth is packages/sqlite/index.ts. Desktop owns catalog.sqlite in the Electron profile. Smoke and default service use memory. A schema 1 open takes an online snapshot, rebuilds in a transaction, maps single categories into memberships, records a Migration event and verifies integrity. A v2 open backs up then adds nullable cover in a transaction. Opening v3 takes a snapshot before adding the location table. Existing projects start with no links. Invalid legacy values abort and preserve the original. Unknown versions fail closed.
-
-| Table | Invariants |
+| Read | For |
 |---|---|
-| project | Stable integer key for FTS, opaque unique id, positive revision, title, status, brief, priority, nextAction, resumeConditions, nullable ISO calendar revisitDate and optional cover SHA-256 |
-| label and membership | Unique kind/name pairs joined to project by ID with display position. Categories and tags use distinct kinds. No folder required. |
-| project_location | Up to 64 ordered folder or Git references per project with UUID, path, platform, root device, directory device and file ID. Availability is transient. Each change records a before/after location delta in history in the same transaction. |
-| history | Project ID and revision identify a change. JSON record holds time, actor, previous and new fields. Unique request ID and canonical command support retries. Migration has neither. |
-| planning | Position, unique request UUID and validated JSON record. Unique promotedIdea and projectId on promotion. Project ID references the new catalog project. Upgrade v7 after a migration snapshot. See ADR 0011. |
-| inference_usage | UUID, UTC day, task, model, reserved maximum, actual integer simulated cents and status. No prompt or response. Upgrade v6 after a migration snapshot. |
-| project_search | External-content FTS5 title and brief index, maintained on insert/update/delete. UI currently filters the snapshot. |
+| [Tables](#tables) | What each table holds |
+| [Project history](#project-history) | Items, entries, requests, requirements, levels, triage |
+| [What is worked out and never stored](#what-is-worked-out-and-never-stored) | Where not to look for a column |
+| [Schema steps](#schema-steps), [Upgrading and going back](#upgrading-and-going-back) | Which version added what |
+| [Backups and exports](#backups-and-exports), [Files beside the catalog](#files-beside-the-catalog) | The rest of the profile |
 
-Schema 5 guards the expanded history record format. Snapshot v4 before upgrading. Replay launch additions and removals in revision order to derive current definitions. Additions include the linked location UUID, origin, source text digest, version and validated definitions. Run records contain the name and exit result. No approvals are persisted. Markdown includes active definitions and JSON includes historical events.
+## Tables
 
-Current and historical covers are immutable managed artifacts. Snapshot and restore verify that referenced hashes are present. Removing a cover only clears the current reference. Backup format 1 uses catalog.sqlite, artifacts named by lowercase SHA-256 and manifest.json with schema version, database digest and ordered blob keys. A separate digest is unnecessary for filenames that equal the hash of the content. See ADRs 0003 and 0004 and README for recovery.
-
-## Work and knowledge
-
-Schema 6 adds typed work records to project history after snapshotting v5. The creation request UUID identifies a work item or document. Project-local parent and dependency graphs must each be acyclic. Milestones are typed items. Stage and Now/Next/Later lane are independent. Optional dates are local calendar days. Assignee, worker and reviewer each store a human or agent label. Live leases carry an owner client and UTC expiry. See ADR 0008 for claim semantics.
-
-Each document revision cites a prior revision of the same project. Item activity retains comments, progress, handoffs, reviews and UTF-8 text evidence. JSON exports include all revisions. Markdown includes current entities and notes. Snooze updates the project revisit date with history.
-
-## Target relationships, unimplemented
-
-Use opaque immutable IDs, integer revisions, UTC instants and separate local calendar dates for revisit. Preserve original zones where scheduling depends on wall time. Enable foreign key enforcement per connection. Avoid silent cascading loss.
-
-| Aggregate | Children and constraints |
+| Table | What it holds |
 |---|---|
-| Automation | Tool, skill and pipeline versions keyed by ID and version with immutable digest. Run pins version and input hashes. Attempts record grants, actor, validation, metrics and artifacts. |
-| Artifact | Managed relative key derived from SHA-256, size, MIME and provenance. References are counted across versions and backups before garbage collection. Never use an imported path as an output destination. |
+| project | An integer key for search and an opaque unique ID, a positive revision, title, status, brief, priority, nextAction, resumeConditions, revisitDate (a calendar day or null) and the SHA-256 of an optional cover |
+| label, membership | Unique kind and name, joined to a project with a display position. Categories and tags are two kinds |
+| project_key | Upper-case `key` as primary key, `projectId`, and `current`, at most one for a project. An old prefix stays with current 0, so earlier keys still work and no other project can take them |
+| project_location | Up to 64 ordered folders or Git roots for a project: UUID, path, platform, device IDs and file ID. Whether one can be reached isn't stored |
+| history | One row for each project revision: a JSON record with time, actor, what was there before and what is new. A unique request ID and its command make a retry safe. A migration has neither. Work, documents and requirements are read back from these in order |
+| planning | The planning journal: position, unique request ID and a record. `promotedIdea` is the idea a promotion or a move ended, and `projectId` the new project of a promotion. Both are unique (ADR 0011, 0064) |
+| definitions | One row with a revision: statuses, priorities, stages, kinds and the default review level (ADR 0018, 0021) |
+| operations | One versioned record for each project: immutable tool definitions, validation results, pinned runs, evidence, evaluations, team roles, grants and budgets (ADR 0013, 0015) |
+| inference_usage | UUID, UTC day, task, model, reserved maximum, simulated cents used and status. No prompt or response |
+| discussion | One row for each entry of a discussion, only added: `requestId` (primary key), `discussionId` with `revision` (unique), `projectId`, `record`, `command`, and `place`, its order over the whole catalog, which is never shown (ADR 0052, 0058). The index `discussion_share` finds what is shared with a project |
+| discussion_receipt, discussion_watch | When Hub first gave an entry to a reader, and who follows or mutes a discussion. `reader` is `owner`, `agent/` and a name in lower case, or for a guest `agent:`, its project's ID, `/` and the name (ADR 0059, 0060) |
+| acknowledgement | The feed events an agent has dealt with: `requestId`, `projectId`, `event` (a history revision), `agent`, `client`, `at`. One for each event and agent, and the first stands (ADR 0053) |
+| alert_acknowledgement | The same for alerts and discussion rows, by `item` and the name of the `event`, such as `ready@41`. `item` is the item, the work session or the discussion (ADR 0056) |
+| project_search | A full-text index of title and brief, kept in step on every write |
 
-## Recovery design
+A request ID is used once across history, discussions and acknowledgements. An acknowledgement or a discussion entry doesn't move the project's revision.
 
-Create consistent SQLite snapshots using the backup API, collect referenced immutable blobs and write a versioned checksum manifest last. Keep originals outside the archive unless separately requested. Stage restore in a new directory, reject traversal, links, excessive sizes and missing hashes. Run integrity and reference checks, migrate the copy, then switch with rollback retained. Report missing external paths for manual relinking. Human-readable Markdown complements lossless versioned JSON and managed blobs. Neither export includes secrets or executable grants.
+## Project history
 
-## Project destinations
+**Every entry** has the next revision and an `actor`. One of an agent has the actor `Agent`, the `agent` name of its grant, and the `session` its client named, if any (ADR 0041, 0043). One write can add several entries, all or none, with the request ID and command on the last. An answer writes the Decision document first, a Fail its bug, a Pass its follow-ups and bug closes, and a check of a requirement one entry for each requirement at the end.
 
-Harness sessions (ADR 0028) change no schema. The desktop profile stores harness-v1.json with the enabled flag and port and harness-links-v1.json with manual links from an Agent Lookout session ID to a project ID and optional item ID. Links are pruned when Agent Lookout answers without the session. The session snapshot stays in memory and never enters the catalog, backups, exports or logs. Delete either file to reset it.
+**A project's fields, launches and links.** Launch entries hold the location's ID, origin, a digest of the source, version and definitions, and runs hold the name and exit result. No approval is stored. A location change holds before and after. `github` holds a snapshot of a public repository, or null when the link was removed (ADR 0012).
 
-Pull requests (ADR 0044, B67) change no schema. The desktop profile stores pulls-v1.json, readable only by the owner, with version 1, `private` (the repositories GitHub said are private, while a project links them, up to 200) and one entry per project the owner allowed: the repository, `link` and `linkedAt` (the project revision that linked it, and when), when it was allowed, `key` when the yes was to read it with a key, and `saved`, what was last read. `saved` names its repository again and holds when the list was read, up to 50 pull requests, linked numbers GitHub does not have, and the last problem. A pull request holds its number, title, author, branch, state, whether it is from a fork, latest commit, closing time, the IDs of the items it names, when it was read, and its check counts with up to five names of checks that did not pass. Counts read with a key also hold `actions`, how many workflow runs and commit statuses they come from. The file is at most 1 MiB; past that, the results read longest ago are dropped and permissions stay. A file that does not read in full allows nothing. While the file can't be replaced, what was read stays in memory until Hub closes, and the next use writes it; a permission is never only in memory. It never enters the catalog, backups, exports, the context folder or logs. Delete it to end every permission. Older builds ignore it.
+**An item** has the ID of the request that created it. Parents and dependencies each form no circle. Stage and lane are independent, dates are local calendar days, and assignee, worker and reviewer are a kind and a name. A live `lease` has its owner and a UTC end. Beside its plain fields:
 
-A GitHub key for private repositories (B67) is one file in the profile per account, github-ACCOUNT.sealed.json, readable only by the owner: version 1, the account in small letters, the key sealed by the operating system for this user, when it was saved, and when known its end date and when GitHub last refused it. The key itself is nowhere in plain text. The file never enters the catalog, backups, exports, the context folder or logs, and does not open on another computer or for another user. Delete it to forget the key.
+| Field | Meaning |
+|---|---|
+| `retests` | Up to 64 of its dependencies, each with a `candidate` (ADR 0046) |
+| `candidate` | What its last review delivered, one line of up to 200 characters. A review that names none clears it, and so does an edit into Review (ADR 0049) |
+| `hold`, `heldFor` | The reason, which only `hold` and `unhold` change, and the question it belongs to |
+| `resources`, `unreserved` | Up to 32 paths or names it writes. An empty list means none, and no list unknown. An edit that leaves it out keeps it, and `null` clears it. `unreserved` says that it was released by hand, until the next claim, start or move to To do or Done (ADR 0047) |
+| `creator`, `suggestion`, `into`, `origin` | The agent that created it. `open`, `accepted`, `dismissed` or `parked`. What it was merged into or which requirement it became, and then it is `dismissed` too. `report` or `idea`, which older items don't have (ADR 0027, 0063) |
+| `check`, `found`, `ownerCheck` | The open Verify or Reviews, the Verify that filed it as a bug, and the owner's mark |
+| `cites` | Up to 16 requirement IDs. An edit keeps them |
+| `assignment` | `id`, `session`, `objective`, `verification`, `minutes`, `checkpoint` and `reassess` in minutes or null, `followUp`, `assigned` and `started`, which the first claim sets (ADR 0054) |
+| `ref` | Its ID in the owner's documents. Reserved for B69, and nothing writes it |
 
-Portfolio saved views (ADR 0031) change no schema. The renderer keeps up to 50 under the browser storage key hub.views.v1, each with a name, a built-in view, a search and status, category, tag and priority filters by definition ID. They never enter the catalog, backups, exports or logs, and a stored list that fails validation reads as empty. Clear the app's browser storage to reset them. Card density (Small, Medium or Large) is kept the same way under hub.density.v1.
+**Entries that say more than their name**
 
-Schema 14 is unchanged. The desktop profile stores destinations-v1.json with picked parent identities, display names and status IDs. Missing status IDs stop suggesting a destination. Free space is queried on demand. A pending-move-v1.json notice records a unique ID and both paths. A successful move reuses a relink transaction with a stable location ID and a new project revision. Restores and downgrades do not undo external file moves.
+| Entry | What it holds |
+|---|---|
+| `create` | Up to four `images`, the owner's pictures of a bug |
+| `order` | The item IDs of Up next as the owner arranged them |
+| `scope` | Whether work has to say what it writes. The newest counts |
+| `return`, `close` | Review to Doing with the reason, and Review to Done. Both end the lease. A close by an agent has `unchecked`, and can have `doneBy`, as that agent's word (ADR 0048, 0044) |
+| `retest`, `writes`, `cite` | One changed field with before and after. `cite` has `confirms` for an agent's link that the owner added too |
+| `assign` | `assigned`, the minutes before and after |
+| `progress`, `review`, `release`, `handoff` | Can follow a claim that had run out, and then hold no lease (ADR 0055) |
+| `triage` | `outcome`, `into`, `under`, and `advice` when it only says what an agent would do. `left` goes with advice, and only then may the outcome be missing. An actor of `Migration` with `park` is Hub sorting Later (ADR 0063, 0064) |
+| `level` | hands-on, checkpoints, delegated or null, for the project or for the epic in `capability`. The newest counts |
+| `session` | A work session as it then stands: `act`, `note`, and `session` with `id`, `revision`, one to ten `objectives`, `coordinator`, `timeZone`, `start`, `end`, `original`, `state` and `finished`. It isn't the agent session above (ADR 0051) |
+| `keep` | A picture the owner kept: the request or bug that named it, folder, name, SHA-256 and type. It is written only together with the file |
+| `snooze`, `document` | The revisit date. A document revision, which cites an earlier revision of the project |
+
+**A request** (B60) lives on its item. An entry's `raise` opens a Decide, a Verify or a Review, and a later entry's `resolve` settles it: answered, dismissed, passed, failed, approved, changes, or ended with a reason.
+
+- `images` have a folder, a file name and the SHA-256 of what Hub read, with a side and a label. `concerns` come from the review. `criteria` in a review's `verify` are an agent's report on up to 80 criteria, and no status is read from them.
+- A Decide with `plan` is a plan. It has Hub's two options and its answer no document. It ends as `superseded`, `moved` or `closed` when nothing is left to approve.
+- A Verify with `spot` is a spot check. Only Hub sets that, and the close entry holds it, so a restore keeps what was drawn.
+- A Review for any coordinator has `for: { kind: "Coordinator" }` without a name.
+
+**A requirement** (B62) is a `requirement` entry with the whole record: the ID of the request that made it, title, statement, up to 20 numbered criteria, `for`, `capability`, the owner's `state` (proposed, accepted, deferred or dropped), an own ID in `ref`, and what it was made `from`. `act` is write, propose, settle, verify or fail, and `same` marks a change of wording only. A proposed change waits in `pending` with only the parts that differ, why, by whom and at which revision. Its new criteria have no number yet, and `removes` has those taken out. `verify` and `fail` have a `check` with the requests they settled and the numbers `unmet`.
+
+**A discussion entry** has `id`, `revision`, `at`, `by` (the owner, or an agent's name, grant and session) and one of `start`, `reply`, `acknowledge`, `resolve`, `reopen`, `link`, `followUp`, `share` or `unshare`. A follow-up also writes its item into the project's history in the same transaction. The link is only in the discussion. `by.project` names a writer's project when it is another one, and a guest's entry keeps the discussion's own `projectId`, while its follow-up goes into the guest's history.
+
+**A planning entry** is an `idea`, `turn`, `promote`, `publish`, `move`, `drop` or `back`. New ones have `by`, the owner or an agent with name and session. Older ones have none, and nothing fills it in. A `move` has `into`, the project and the parked item the idea became, whose description and comments hold the whole conversation. All of that is one transaction (ADR 0064).
+
+## What is worked out and never stored
+
+- **Numbers.** An item's number is its place among the project's create entries, and a requirement's its place among the first requirement entries, with an R in its key.
+- **Whose work it is.** An agent's task is a subtask an agent created that isn't a suggestion. For items from before schema 17 the item names its creator (ADR 0044).
+- **Levels and who checks.** The level of a piece of work comes from the nearest epic above. Whom a check or an entry in triage waits for, and which agents were connected, isn't stored beyond the check that was opened.
+- **Requirements.** Status, which work counts, who last put a link in play, and work that is all done without a check.
+- **Checks.** Whether a plan's yes still holds, when a spot check leaves the list, whether a returned review still waits, and whether a retest needs a fresh check.
+- **Time.** Whether a work session is over, an item's cutoff, what is overdue, how a claim ended, who held an item, the feed, alerts and the closing handoff.
+- **Discussions.** Whether one is open, and which outcome stands.
+
+## Schema steps
+
+| Schema | What it added |
+|---|---|
+| 2 to 4 | Categories and tags, covers, locations |
+| 5 to 7 | Launch entries, work records and documents, inference usage, the planning journal |
+| 9 | `github` in history |
+| 10 to 12 | Operations, graphs and evaluations, teams |
+| 13, 14 | Definitions, completion flags in place of status mappings |
+| 15 | project_key. Prefixes for existing projects from their titles' initials |
+| 16, 17, 18 | `creator`, `suggestion` and `order`. The actor `Agent`. `session` |
+| 19 to 22 | `retests` and `hold`, `resources` and `scope`, `return` and `close`, `candidate` |
+| 23, 24, 25 | Requests, requirements, `retest` and `writes` |
+| 26, 27 | Work sessions, discussion |
+| 28, 29, 30 | acknowledgement, `assignment`, alert_acknowledgement |
+| 31, 32, 33 | `place`, discussion_receipt and discussion_watch, `share` and `unshare` |
+| 34, 35 | `level`, plans, spot checks and `doneBy`. `triage`, `parked`, `into`, `origin` and the owner's pictures |
+| 36 | `move`, `drop`, `back` and `by` in the journal. Later is sorted once |
+
+Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, and 36 adds a `triage` entry for each plain idea in Later. Those entries aren't in the feed and don't count as activity. B59 and B61 needed no step.
+
+## Upgrading and going back
+
+- Hub takes a snapshot before every upgrade. The upgrade is one transaction. If anything fails, the original is as it was.
+- A step without a new table still has a number, so that an older build refuses the catalog instead of failing on it later. Every build refuses a newer or unknown version and leaves it alone.
+- **To go back,** restore the snapshot from before the upgrade with the build that matches it. What was written since is lost. A folder that was moved on disk doesn't move back.
+- A backup from an older schema is upgraded when it is restored and opened.
+
+## Backups and exports
+
+- **A backup** (format 1) is catalog.sqlite, the managed files named by their SHA-256, and a manifest with the schema version, the database's digest and the ordered list of files. The manifest is written last (ADR 0003, 0004).
+- Covers and kept pictures are managed files, for old revisions too. Snapshot and restore check that each one that is named is there. Removing a cover only clears the reference.
+- **A restore** goes into a new directory, refuses links, paths that lead out, sizes that are too large and missing files, checks the database, and upgrades the copy. The old one is kept. Folders that aren't there are reported, to be linked again. README has the steps.
+- **An export** has everything as JSON, with all revisions: projects, planning.json, definitions.json, keys.json, operations.json, discussions.json and acknowledgements.json, which has the alerts too. projects.md has the current state in words, with levels, requests, requirements and discussions. Pictures are named and not included.
+- Neither has originals from linked folders, pictures in `_hub`, passwords, keys or grants.
+
+## Files beside the catalog
+
+None of these is in the catalog, backups, exports, the context folder or logs. Deleting one resets it.
+
+| File | What it holds |
+|---|---|
+| harness-v1.json, harness-links-v1.json | Whether harness sessions are on and the port. Manual links from a session to a project and item, removed once the session is gone (ADR 0028) |
+| pulls-v1.json | Readable only by the owner, up to 1 MiB. For each project the owner allowed: the repository, `link` and `linkedAt`, when it was allowed, `key` when the yes was for reading with a key, and `saved`, what was last read: up to 50 pull requests, linked numbers GitHub doesn't have, and the last problem. `private` lists up to 200 repositories GitHub called private. Past the size the oldest results go first, and permissions stay. A file that can't be read in full allows nothing (B67) |
+| github-ACCOUNT.sealed.json | One for each account, readable only by the owner: the key sealed by the operating system, when it was saved, its end and when it was last refused. It opens for no other user or computer (B67) |
+| destinations-v1.json, pending-move-v1.json | Destinations with their folder's identity, names and status IDs. The notice of a move that isn't finished, with both paths |
+| `_hub` | Pictures of agents and of the owner's bugs. Hub deletes them after 7 or 30 days (SECURITY, Evaluation images) |
+| Browser storage | `hub.views.v1`, up to 50 saved views, and `hub.density.v1`, the size of cards. A list that isn't valid reads as empty (ADR 0031) |

@@ -8,6 +8,7 @@ import { holdText } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
+import { lastTouched } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { blockedBy, localDay, workspace } from "../../packages/core/work";
 import { load, openedAt, submitWork } from "./catalog";
@@ -88,7 +89,7 @@ export function Issues({
           kind: i.kindId ?? i.kind,
           blocked: !!blockedBy(i, items).length,
           hold: holdText(i),
-          updated: p.history[i.revision - 1]?.at ?? "",
+          updated: lastTouched(p, i) ?? "",
         }));
       }),
     [projects],

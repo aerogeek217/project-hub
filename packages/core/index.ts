@@ -90,7 +90,8 @@ export function by(agent?: string, session?: string) {
  * its name, so an entry that recorded a session shows its first characters (B55).
  */
 export function author(entry: { actor: string; agent?: string; session?: string }) {
-  if (!entry.agent) return entry.actor;
+  // What Hub writes itself when it is updated is stored as a migration's (B65).
+  if (!entry.agent) return entry.actor === "Migration" ? "Hub" : entry.actor;
   return entry.session
     ? `${entry.agent} (agent, ${entry.session.slice(0, 8)})`
     : `${entry.agent} (agent)`;

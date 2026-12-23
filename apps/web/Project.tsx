@@ -91,6 +91,7 @@ import {
   type Navigation,
   type Page,
   type ProjectView,
+  startOf,
 } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
 import { TriageSection } from "./Triage";
@@ -215,6 +216,7 @@ export function ProjectPage({
         project={project}
         initial="Work"
         selected={page.item}
+        lanes={page.lanes}
         agentWork={agentWork}
         showAgentWork={showAgentWork}
         openDiscussion={(discussion) =>
@@ -460,7 +462,7 @@ function Overview({
     const row = document.querySelector<HTMLElement>(
       `[data-nav="${CSS.escape(spot.proposal(id))}"]`,
     );
-    const place = row?.querySelector<HTMLElement>("[data-triage]") ?? row?.querySelector("button");
+    const place = row && startOf(row);
     place?.focus();
     return !!place;
   }
@@ -493,7 +495,13 @@ function Overview({
   }
 
   const next = (
-    <NextUp key="next" data={data} keys={keys} work={work}>
+    <NextUp
+      key="next"
+      data={data}
+      keys={keys}
+      work={work}
+      openLater={() => nav.go({ kind: "project", id: project.id, view: "work", lanes: true })}
+    >
       <Groomed project={project} work={work} />
     </NextUp>
   );
@@ -758,7 +766,7 @@ function Overview({
           )}
         />
         {proposals.length > 0 && next}
-        <Ideas key="ideas" data={data} open={openItem} />
+        <Ideas key="ideas" project={project} data={data} open={openItem} />
       </div>
       {links}
     </div>

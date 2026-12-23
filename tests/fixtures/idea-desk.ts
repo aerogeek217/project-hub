@@ -1,0 +1,58 @@
+import type {
+  Action,
+  PlanningEntry,
+  PlanningResult,
+  Writer,
+} from "../../packages/contracts/planning";
+import { Conflict } from "../../packages/core";
+import { sortLater } from "../../packages/core/ideas";
+import { isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
+import { FormDesk } from "./form-desk";
+
+type Write = { requestId: string; expected: number; action: Action };
+/** The same desk with a journal of ideas that belong to no project (B65), by the store's rules. */
+export class IdeaDesk extends FormDesk {
+  entries: PlanningEntry[] = [];
+  private minute = 0;
+  constructor(private readonly day: Date) {
+    super(day);
+  }
+  /** A minute after the last entry, so the list has an order. */
+  private now() {
+    return new Date(this.day.getTime() + (this.minute++ - 600) * 60_000);
+  }
+  /** What the window's channel for the journal answers. */
+  async journal(cmd: Write, by: Writer = { actor: "Owner" }): Promise<PlanningResult> {
+    try {
+      const had = replayPlan(this.entries, cmd);
+      if (had) return { ok: true, entry: had };
+      let entry: PlanningEntry;
+      if (isMove(cmd)) {
+        const there = this.projects().find((p) => p.id === cmd.action.projectId);
+        const moved = putIn(this.entries, cmd, there, this.now());
+        entry = moved.entry;
+        if (moved.project.id === this.p.id) this.p = moved.project;
+        else this.other.p = moved.project;
+      } else entry = (await preparePlan(this.entries, cmd, this.now(), by)).entry;
+      this.entries = [...this.entries, entry];
+      return { ok: true, entry };
+    } catch (error) {
+      return { ok: false, reason: error instanceof Conflict ? "conflict" : "invalid" };
+    }
+  }
+  /** Somebody writes to the journal: the owner, or an agent by name. Gives the ID of the entry. */
+  async tell(action: Action, agent?: string) {
+    const requestId = crypto.randomUUID() as string;
+    const by: Writer = agent ? { actor: "Agent", agent } : { actor: "Owner" };
+    const sent = await this.journal({ requestId, expected: this.entries.length, action }, by);
+    if (!sent.ok) throw Error(sent.reason);
+    return requestId;
+  }
+  loose(title: string, text = title, agent?: string) {
+    return this.tell({ type: "idea", title, category: "General", prompt: "", text }, agent);
+  }
+  /** Hub is updated, and sorts what stands in Later. */
+  sort() {
+    this.p = sortLater(this.p, new Set(), this.day);
+  }
+}

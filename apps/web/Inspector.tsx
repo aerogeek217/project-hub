@@ -13,7 +13,7 @@ import { agentMark, servedBy } from "../../packages/core/project";
 import { doneByWords } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { takenIn, waitsInTriage } from "../../packages/core/tiers";
-import { reportedByWords } from "../../packages/core/triage";
+import { ownerTriage, reportedByWords } from "../../packages/core/triage";
 import { alsoReported, nameOf, triageEntryWords, triageRows } from "../../packages/core/triagePage";
 import {
   blockedBy,
@@ -151,7 +151,7 @@ export function Inspector({
           {copied}
         </span>
       </div>
-      <h2 ref={heading} tabIndex={-1}>
+      <h2 ref={heading} data-initial-focus tabIndex={-1}>
         {item.title}
       </h2>
       {takenIn(item) && (mark || item.creator) && (
@@ -224,6 +224,20 @@ export function Inspector({
           </select>
         </label>
       </div>
+      {takenIn(item) && !ownerTriage(project, item, { outcome: "park" }, items, new Date(now)) && (
+        <p className="make-idea">
+          <button
+            type="button"
+            className="text-link"
+            onClick={async () => {
+              if (await send({ type: "triage", id, outcome: "park" })) heading.current?.focus();
+            }}
+          >
+            Make it an idea
+          </button>{" "}
+          <small>Nobody works on it then until you accept it.</small>
+        </p>
+      )}
       <dl>
         <dt>Priority</dt>
         <dd>
@@ -498,7 +512,8 @@ export function Inspector({
             work.item.id === id && (
               <article key={revision}>
                 <small>
-                  v{revision} · <Said text={triageEntryWords(work, named) ?? entryWords(work)} />
+                  v{revision} ·{" "}
+                  <Said text={triageEntryWords({ actor, work }, named) ?? entryWords(work)} />
                   {work.unchecked && ", not checked by you"} · {author({ actor, agent, session })}
                   {work.doneBy && (
                     <Said

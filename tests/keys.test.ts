@@ -11,6 +11,7 @@ import {
   branchName,
   itemKeys,
   itemNumbers,
+  namesIn,
   PrefixTaken,
   parseKey,
   suggestPrefix,
@@ -165,7 +166,7 @@ test("schema 15 snapshots first, assigns prefixes in creation order and restores
       upgraded.close();
     }
     const check = new DatabaseSync(path);
-    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(35);
+    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(36);
     check.close();
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
@@ -241,7 +242,7 @@ test("a catalog from before project_key gets its keys, from every older schema (
         upgraded.close();
       }
       const check = new DatabaseSync(path);
-      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(35);
+      expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(36);
       check.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -291,6 +292,69 @@ test("CLI and MCP keys resolve only inside the grant and look like unknown items
     });
     expect(db.get(b.id)?.revision).toBe(b.revision);
   });
+});
+
+test("a text names every key and ID that stands in it, however it is written (B65)", () => {
+  const id = "3f2b8c1e-9d4a-4b6f-8e21-5a7c9d0e1f23";
+  const found = (text: string) =>
+    [...namesIn(text)].map((n) => (typeof n === "string" ? n : `${n.prefix}-${n.number}`));
+  expect(found("When PS-2 is done, do ps-13 (not XPS-4) before the show.")).toEqual([
+    ...["PS-2", "PS-13", "XPS-4"],
+  ]);
+  expect(found("branch:ps-12-filter-sweep, PS-7-after.png, PS-1/PS-3")).toEqual([
+    ...["PS-12", "PS-7", "PS-1", "PS-3"],
+  ]);
+  expect(found("PS\u20112 and PS\u20103")).toEqual(["PS-2", "PS-3"]);
+  expect(found(`See ${id}, or [this](hub:${id})`)).toEqual([id, id]);
+  expect(found(`See ${id.toUpperCase()}`)).toEqual([id]);
+  // A list and a range name all that is in them, also with one prefix for all.
+  for (const list of [
+    "PS-2, 3 and 4",
+    "PS-2/3/4",
+    "PS-2, 3, or 4",
+    "PS-2 to 4",
+    "PS-2\u20134",
+    "ps-2-4",
+    "ps-2..4",
+  ])
+    expect(found(`Do ${list} first.`), list).toEqual(["PS-2", "PS-3", "PS-4"]);
+  expect(found("PS-2 to PS-4, PS-7, 8 and PS-10")).toEqual([
+    ...["PS-2", "PS-3", "PS-4", "PS-7", "PS-8", "PS-10"],
+  ]);
+  expect(found("PS-2, 3.5 mm, and PS-3 for 4 hours")).toEqual(["PS-2", "PS-3"]);
+  expect(found("PS-2 \u2013 PS-4.")).toEqual(["PS-2", "PS-3", "PS-4"]);
+  // A dash that goes on with a sentence, a branch or a file name makes no range.
+  for (const one of [
+    "PS-2 - 40 tests pass",
+    "PS-2 \u2014 40 tests pass",
+    "branch ps-2-40-steps",
+    "PS-2-2026-12-23.png",
+    "PS-2-4.png",
+    "PS-2-4_after",
+  ])
+    expect(found(one), one).toEqual(["PS-2"]);
+  expect(found("PS-1 to 999999")).toEqual(["PS-1", "PS-999999"]);
+  // Not what only looks like one.
+  expect(found("PS-02 PS-2a PS-0 P-2 PS 2 PS-1234567 TOOLONG-2 2026-12-23")).toEqual([]);
+  // The time it takes grows with the text and no faster, whatever that is.
+  const time = (text: string) => {
+    const from = performance.now();
+    found(text);
+    return performance.now() - from;
+  };
+  for (const part of [
+    "a",
+    "ab-",
+    "PS-1",
+    "0f3a9b1c-",
+    "- ",
+    "PS-1, ",
+    "PS-1, 2, ",
+    ", 2",
+    "PS-1-2",
+    "-2",
+  ])
+    expect(time(part.repeat(400_000 / part.length))).toBeLessThan(1000);
 });
 
 test("search finds a project by a full key, current or retired", () => {

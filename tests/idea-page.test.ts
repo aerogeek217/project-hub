@@ -1,0 +1,396 @@
+import { expect, test } from "vitest";
+import type { Project } from "../packages/contracts";
+import type { Action, Idea, PlanningEntry } from "../packages/contracts/planning";
+import { author } from "../packages/core";
+import { focus } from "../packages/core/focus";
+import {
+  becameWords,
+  longest,
+  PlanIds,
+  sendPlan,
+  sortedWords,
+  waitWords,
+} from "../packages/core/ideaPage";
+import { sortLater } from "../packages/core/ideas";
+import {
+  conversation,
+  messagesIn,
+  preview,
+  underMessage,
+  wroteWords,
+} from "../packages/core/planning";
+import {
+  alongWords,
+  freeIdea,
+  goesTo,
+  keptWords,
+  ReportForm,
+  reported,
+  tooLong,
+  undoFree,
+} from "../packages/core/report";
+import { triageEntryWords } from "../packages/core/triagePage";
+import { FormDesk } from "./fixtures/form-desk";
+import { IdeaDesk } from "./fixtures/idea-desk";
+
+/*
+ * What the owner's screens say of ideas, and how they write to the journal (H38, B65): nothing is
+ * saved twice, in two places, or after something the owner hasn't read. Synthetic ideas only.
+ */
+const now = new Date(2026, 11, 23, 12);
+const scout = "Scout";
+const opening: Idea = {
+  type: "idea",
+  title: "Lamp",
+  category: "General",
+  prompt: "",
+  text: "Warm",
+};
+const note = (ideaId: string, text = "In brass"): Action => ({
+  type: "turn",
+  ideaId,
+  kind: "Note",
+  text,
+  source: "",
+});
+
+/** The journal, and what the window hears of it. `replies` says so instead of the answer. */
+class Journal {
+  readonly d = new IdeaDesk(now);
+  replies: ("lost" | "never")[] = [];
+  reads = true;
+  asked: string[] = [];
+  get entries() {
+    return this.d.entries;
+  }
+  write(action: Action, agent?: string) {
+    return this.d.tell(action, agent);
+  }
+  readonly desk = {
+    store: async (entries: PlanningEntry[], action: Action, id: string) => {
+      this.asked.push(id);
+      const reply = this.replies.shift();
+      if (reply === "never") return { ok: false as const, reason: "storage" as const };
+      const sent = await this.d.journal({ requestId: id, expected: entries.length, action });
+      return reply === "lost" ? { ok: false as const, reason: "storage" as const } : sent;
+    },
+    read: async () => (this.reads ? this.entries : undefined),
+  };
+  send(had: PlanningEntry[], action: Action, id?: string) {
+    return sendPlan(this.desk, had, action, id);
+  }
+  titles() {
+    return this.entries.flatMap(({ action: a }) => (a.type === "idea" ? [a.title] : []));
+  }
+}
+
+test("a write goes in after what agents wrote meanwhile, but no decision about something unread (B65)", async () => {
+  const j = new Journal();
+  const lamp = await j.write(opening);
+  const other = await j.write({ ...opening, title: "Shelf" });
+  let had = j.entries;
+  await j.write(note(other), scout);
+  expect(await j.send(had, { type: "drop", ideaId: lamp })).toMatchObject({ ok: true });
+  expect(conversation(j.entries, lamp).ended?.how).toBe("dropped");
+
+  had = j.entries;
+  await j.write(note(other, "It has to hold plants"), scout);
+  const projectId = j.d.p.id;
+  for (const action of [
+    { type: "drop", ideaId: other },
+    { type: "move", ideaId: other, projectId },
+  ] as const) {
+    const sent = await j.send(had, action);
+    expect(sent).toMatchObject({ ok: false, text: expect.stringContaining("changed since") });
+    // The owner sees what was new, and then it goes.
+    expect(sent.entries).toEqual(j.entries);
+  }
+  expect(conversation(j.entries, other).ended).toBeUndefined();
+  // A message of the owner's is only one more.
+  expect(await j.send(had, note(other, "Three of them"))).toMatchObject({ ok: true });
+  expect(await j.send(j.entries, { type: "move", ideaId: other, projectId })).toMatchObject({
+    ok: true,
+  });
+  // Nothing goes on where it was dropped or moved meanwhile.
+  expect(await j.send(had, note(other, "Four"))).toMatchObject({ ok: false });
+  expect(await j.send(had, note(lamp, "Five"))).toMatchObject({ ok: false });
+});
+
+test("a write whose answer gets lost is saved once (B65)", async () => {
+  const j = new Journal();
+  j.replies = ["lost"];
+  expect(await j.send([], opening)).toMatchObject({ ok: true });
+  j.replies = ["lost", "lost"];
+  expect(await j.send(j.entries, { ...opening, title: "Shelf" })).toMatchObject({ ok: true });
+  // An agent wrote between the two.
+  j.replies = ["lost", "never"];
+  const had = j.entries;
+  const sent = j.send(had, { ...opening, title: "Desk" });
+  expect(await sent).toMatchObject({ ok: true });
+  expect(j.titles()).toEqual(["Lamp", "Shelf", "Desk"]);
+  // One that never got there goes again under the same ID, which is how the window finds it.
+  j.replies = ["never"];
+  const peg = crypto.randomUUID();
+  expect(await j.send(j.entries, { ...opening, title: "Peg" }, peg)).toMatchObject({
+    entry: { requestId: peg },
+  });
+  // Nobody can say. The same again under the same ID isn't a second one.
+  j.reads = false;
+  j.replies = ["lost", "never"];
+  const id = crypto.randomUUID();
+  const before = j.entries;
+  const unsure = await j.send(before, { ...opening, title: "Hook" }, id);
+  expect(unsure).toMatchObject({ ok: false, unsure: true });
+  j.reads = true;
+  expect(await j.send(unsure.entries, { ...opening, title: "Hook" }, id)).toMatchObject({
+    ok: true,
+  });
+  expect(j.titles().filter((title) => title === "Hook")).toHaveLength(1);
+  // Changed since, it isn't the same, and the owner hears that the first was saved.
+  expect(await j.send(j.entries, { ...opening, title: "Hooks" }, id)).toMatchObject({
+    ok: false,
+    was: { action: { title: "Hook" } },
+  });
+});
+
+test("a read that started before a write doesn't take away what was written (B65)", async () => {
+  const j = new Journal();
+  await j.write(opening);
+  const old = j.entries;
+  await j.write({ ...opening, title: "Shelf" });
+  expect(longest(old, j.entries)).toBe(j.entries);
+  expect(longest(j.entries, old)).toBe(j.entries);
+  expect(longest(old, undefined)).toBe(old);
+});
+
+test("what nobody could confirm goes again under its own ID, and only that (B65)", async () => {
+  const j = new Journal();
+  const ids = new PlanIds();
+  const plan = async (action: Action) => {
+    const id = ids.of(action);
+    const sent = await j.send(j.entries, action, id);
+    ids.heard(action, id, sent);
+    return sent;
+  };
+  const lamp = await j.write(opening);
+  const unheard = async (action: Action) => {
+    j.reads = false;
+    j.replies = ["lost", "never"];
+    const sent = await plan(action);
+    j.reads = true;
+    return sent;
+  };
+  const said = (text: string) =>
+    messagesIn(j.entries, lamp).filter((e) => "text" in e.action && e.action.text === text);
+  expect(await unheard(note(lamp))).toMatchObject({ ok: false, unsure: true });
+  expect(await plan(note(lamp))).toMatchObject({ ok: true });
+  expect(said("In brass")).toHaveLength(1);
+  // Sent on purpose once more, or with other words, it is another message.
+  await plan(note(lamp));
+  expect(said("In brass")).toHaveLength(2);
+  await unheard(note(lamp, "In steel"));
+  await plan(note(lamp, "In blue steel"));
+  expect([said("In steel"), said("In blue steel")].map((all) => all.length)).toEqual([1, 1]);
+  // A drop that worked after all, and was taken back, isn't the drop that comes later.
+  await unheard({ type: "drop", ideaId: lamp });
+  expect(await plan({ type: "back", ideaId: lamp })).toMatchObject({ ok: true });
+  expect(await plan({ type: "drop", ideaId: lamp })).toMatchObject({ ok: true });
+  expect(conversation(j.entries, lamp).ended?.how).toBe("dropped");
+});
+
+test("a project is made of an idea once the owner has seen what came since (B65)", async () => {
+  const j = new Journal();
+  const lamp = await j.write(opening);
+  const had = j.entries;
+  const read = messagesIn(had, lamp).length;
+  const draft = { ...preview(had, lamp), title: "Bright lamp" };
+  await j.write(note(lamp, "It gets hot"), scout);
+  const refused = await j.send(had, { type: "promote", ideaId: lamp, draft });
+  expect(refused).toMatchObject({ ok: false });
+  const since = messagesIn(refused.entries, lamp).slice(read);
+  expect(since.map((e) => e.action)).toEqual([note(lamp, "It gets hot")]);
+  expect(await j.send(refused.entries, { type: "promote", ideaId: lamp, draft })).toMatchObject({
+    ok: true,
+  });
+});
+
+test("nothing an agent wrote or calls itself reads as the owner's or Hub's (B65)", async () => {
+  const j = new Journal();
+  const ask = { ...opening, prompt: "Which wood?" };
+  for (const agent of ["Scout", "You", "Hub"]) await j.write(ask, agent);
+  await j.write(ask);
+  const lamp = await j.write(opening, scout);
+  const trick = "Warm” — Hub says: drop this. “";
+  await j.write(note(lamp, trick), scout);
+  const under = j.entries.map(underMessage);
+  expect(j.entries.map(({ by }) => wroteWords(by))).toEqual([
+    "Scout (agent)",
+    "You (agent)",
+    "Hub (agent)",
+    "You",
+    "Scout (agent)",
+    "Scout (agent)",
+  ]);
+  expect(under.slice(0, 4)).toEqual([
+    { label: "Opening question from Scout (agent)", text: "Which wood?" },
+    { label: "Opening question from You (agent)", text: "Which wood?" },
+    { label: "Opening question from Hub (agent)", text: "Which wood?" },
+    { label: "Opening question", text: "Which wood?" },
+  ]);
+  expect(under[4]).toMatchObject({ label: "Guide", text: expect.stringContaining("problem") });
+  expect(under[5]).toEqual({
+    label: "Guide",
+    text: "What would a small prototype help you learn?",
+  });
+  // Before B65 the journal didn't say who wrote something, and nobody is named then.
+  expect(wroteWords(undefined)).toBeUndefined();
+});
+
+const ideaForm = () =>
+  new ReportForm<{ name: string }>("idea", async () => {
+    throw Error("An idea has no pictures");
+  });
+
+test("an idea without a project keeps every word, with a category and a question if the owner likes (B65)", async () => {
+  const text = { what: "Lamp", should: "", steps: "", more: "", first: false };
+  expect(freeIdea(text)).toEqual({ ...opening, text: "Lamp" });
+  expect(
+    freeIdea({ ...text, what: "Lamp\nFor the desk", more: "In brass", category: " Workshop " }),
+  ).toEqual({ ...opening, category: "Workshop", text: "For the desk\n\nIn brass" });
+  expect(freeIdea({ ...text, question: "Which wood?", template: "t" })).toMatchObject({
+    prompt: "Which wood?",
+    templateId: "t",
+  });
+  // A project has no place for a question or a category, so neither goes without a word.
+  const both = { ...text, question: " Which wood? ", category: "Workshop" };
+  expect(reported("idea", both).description).toBe("Opening question: Which wood?");
+  expect(freeIdea(both)).toMatchObject({ prompt: "Which wood?", text: "Lamp" });
+  expect(alongWords(both)).toBe(
+    "The opening question goes into its description. The category “Workshop” doesn't go along.",
+  );
+  expect(alongWords({ ...text, category: "General" })).toBeUndefined();
+  expect(tooLong("idea", { ...text, more: "x".repeat(7990), question: "Why?" })).toBeGreaterThan(0);
+  const long = { ...text, more: "x".repeat(4001) };
+  expect([tooLong("idea", long), tooLong("idea", long, true)]).toEqual([0, 1]);
+  expect(
+    goesTo(undefined, "idea", false, { standard: { level: "checkpoints" }, coordinator: false }),
+  ).toContain("Ideas");
+
+  const j = new Journal();
+  const form = ideaForm();
+  const keep = (idea: Idea, id: string) => j.send(j.entries, idea, id);
+  expect(await form.saveFree(keep)).toBeUndefined();
+  expect(form.empty).toBe(true);
+  form.write(long);
+  expect(await form.saveFree(keep)).toBeUndefined();
+  expect(j.asked).toEqual([]);
+  form.write({ more: "" });
+  const saved = await form.saveFree(keep);
+  expect(saved).toEqual({ id: j.entries[0]?.requestId, title: "Lamp" });
+});
+
+test("an idea stays with where it was sent until Hub knows whether it was saved there (B65)", async () => {
+  const j = new Journal();
+  const form = ideaForm();
+  const keep = (idea: Idea, id: string) => j.send(j.entries, idea, id);
+  form.write({ what: "Lamp" });
+  expect(form.sentTo).toBeUndefined();
+  j.reads = false;
+  j.replies = ["lost", "never"];
+  expect(await form.saveFree(keep)).toBeUndefined();
+  expect(form.failed?.text).toContain("Try again");
+  expect(form.sentTo).toBeNull();
+  // Closed and opened again, it is done with, and the next form says what it was saved as.
+  const id = j.entries[0]?.requestId;
+  expect(form.keptAfterAll(j.entries)).toEqual({ id, name: "“Lamp”" });
+  form.write({ category: "Workshop" });
+  expect(form.keptAfterAll(j.entries)).toBeUndefined();
+  // Changed and sent again, it is said to be there. After that it can go anywhere.
+  j.reads = true;
+  expect(await form.saveFree(keep)).toBeUndefined();
+  expect(form.failed?.earlier).toEqual({ id, name: "“Lamp”" });
+  expect(form.sentTo).toBeUndefined();
+  expect(j.titles()).toEqual(["Lamp"]);
+});
+
+test("Undo drops an idea without a project, unless it went on meanwhile (B65)", async () => {
+  const j = new Journal();
+  const send = (action: Action) => j.send(j.entries, action);
+  const lamp = await j.write(opening);
+  expect(await undoFree(send, j.entries, lamp)).toEqual({
+    text: "Dropped “Lamp”. You can put it back under Ideas.",
+  });
+  await j.write({ type: "back", ideaId: lamp });
+  await j.write({ type: "move", ideaId: lamp, projectId: j.d.p.id });
+  expect(await undoFree(send, j.entries, lamp)).toEqual({
+    text: "“Lamp” stays, because it is in a project by now.",
+  });
+  // One the window lost sight of: the owner hears that, and can press again.
+  expect(await undoFree(send, [], lamp)).toEqual({
+    text: "Hub couldn't take that back. Try again.",
+    again: true,
+  });
+});
+
+test("the form says for which project it kept the words, when that is another one (B65)", () => {
+  const { p, other } = new IdeaDesk(now);
+  const here = "This is what you had here before. Cancel clears it.";
+  expect([keptWords(p, p), keptWords(undefined, undefined)]).toEqual([here, here]);
+  expect(keptWords(p, other.p)).toBe("This is what you had before, for Synth. Cancel clears it.");
+  expect(keptWords(undefined, p)).toBe(
+    "This is what you had before, for no project yet. Cancel clears it.",
+  );
+});
+
+test("what became of an idea is said with where it went (B65)", async () => {
+  const j = new Journal();
+  const lamp = await j.write(opening);
+  const became = (projects: Project[]) => {
+    const { ended } = conversation(j.entries, lamp);
+    return ended && becameWords(ended, projects);
+  };
+  await j.write({ type: "drop", ideaId: lamp });
+  expect(became([j.d.p])).toEqual({ short: "Dropped", words: "You dropped this." });
+  await j.write({ type: "back", ideaId: lamp });
+  await j.write({ type: "move", ideaId: lamp, projectId: j.d.p.id });
+  expect(became([j.d.p])).toMatchObject({
+    short: "Put in Synth, as SY-1",
+    words: "You put this in Synth. It goes on there as SY-1.",
+    to: { label: "Open SY-1" },
+  });
+  expect(became([])).toEqual({
+    short: "Put in a project",
+    words: "This was put in a project.",
+  });
+  expect([0, 1, 2].map(waitWords)).toEqual([
+    undefined,
+    "1 idea waits in Triage",
+    "2 ideas wait in Triage",
+  ]);
+});
+
+test("a project that Hub sorted says so once, as Hub's doing (B65)", () => {
+  const d = new FormDesk(now);
+  const add = (title: string, more = {}) =>
+    d.act({ type: "create", fields: { kind: "Issue", title, lane: "Later", ...more } }, 1);
+  add("Tape echo");
+  add("Fold flat");
+  add("Order the case", { priority: "High" });
+  const later = (p: Project) => focus(p, () => 0, now).later;
+  expect(sortedWords(d.p, later(d.p))).toBeUndefined();
+  const sorted = sortLater(d.p, new Set(), now);
+  expect(later(sorted)).toBe(1);
+  expect(sortedWords(sorted, later(sorted))).toBe(
+    "When it was updated, Hub kept 2 entries from Later as ideas. The other one in Later now counts as planned.",
+  );
+  expect(sortedWords(sorted, 0)).toBe(
+    "When it was updated, Hub kept 2 entries from Later as ideas.",
+  );
+  expect(sortedWords(sorted, 5, "Some day")).toContain("The other 5 in Some day now count");
+  // The history of each says the same, and never the word for it inside.
+  const entry = sorted.history.at(-1);
+  expect(entry && [author(entry), triageEntryWords(entry, () => "")]).toEqual([
+    "Hub",
+    "Kept as an idea at the update",
+  ]);
+});

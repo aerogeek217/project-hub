@@ -75,6 +75,7 @@ export function Workspace({
   update,
   initial,
   selected: initialSelection,
+  lanes,
   agentWork = false,
   showAgentWork,
   openDiscussion,
@@ -86,6 +87,8 @@ export function Workspace({
   initial: "Work" | "Knowledge";
   /** Item to select on open, from the project page or Plan; on Docs, a note (B66). */
   selected?: string;
+  /** Opens by lane, not by stage. */
+  lanes?: boolean | undefined;
   /** Show agent work: agent tasks are listed only with it on, and open by key either way (B59). */
   agentWork?: boolean;
   showAgentWork?: (shown: boolean) => void;
@@ -96,7 +99,7 @@ export function Workspace({
 }) {
   const prefs = useContext(Config);
   const page = initial;
-  const [view, setView] = useState("Board");
+  const [view, setView] = useState(lanes ? "Roadmap" : "Board");
   const [selected, select] = useState(initialSelection);
   const [mode, setMode] = useState<"create" | "edit">();
   const [reload, setReload] = useState(0);

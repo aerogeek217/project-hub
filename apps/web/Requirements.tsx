@@ -72,6 +72,7 @@ import { Avatar, firstClick } from "./Focus";
 import { ago } from "./Now";
 import { Also, OwnText, onlySpace, PlainText, saving } from "./Requests";
 import { Parts, Said } from "./Said";
+import { startOf } from "./Shell";
 import type { After } from "./Triage";
 import { WholeCheck } from "./WholeCheck";
 import { messages } from "./Workspace";
@@ -197,9 +198,7 @@ export function useFocusKept(box: RefObject<HTMLElement | null>, to: () => HTMLE
     const rows = rowsIn(box);
     const next = last.row?.isConnected ? last.row : (rows[last.place] ?? rows.at(-1));
     // A row that is read before it is answered has a heading to start from.
-    const place = last.row
-      ? (next?.querySelector<HTMLElement>("[data-triage]") ?? next?.querySelector("button"))
-      : null;
+    const place = last.row && next && startOf(next);
     (place ?? to())?.focus();
   });
 }

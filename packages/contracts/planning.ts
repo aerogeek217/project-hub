@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { session } from "./clients";
+import { agentName } from "./index";
 import { lanes } from "./work";
 
 const id = z.uuid();
@@ -60,27 +62,56 @@ export const proposal = z.strictObject({
   workflow: instructions,
 });
 const promote = z.strictObject({ type: z.literal("promote"), ideaId: id, draft: proposal });
+const projectId = z.string().min(1);
+/**
+ * What else can become of an idea that belongs to no project (B65, ADR 0064): the owner puts it
+ * in a project they have, drops it, or puts a dropped one back. Only the owner sends any of them.
+ */
+const move = z.strictObject({ type: z.literal("move"), ideaId: id, projectId });
+const drop = z.strictObject({ type: z.literal("drop"), ideaId: id });
+const back = z.strictObject({ type: z.literal("back"), ideaId: id });
 export const planningCommand = z.strictObject({
   requestId: id,
   expected: z.number().int().nonnegative(),
-  action: z.discriminatedUnion("type", [idea, turn, publish, promote]),
+  action: z.discriminatedUnion("type", [idea, turn, publish, promote, move, drop, back]),
 });
-export const planningEntry = planningCommand.extend({
-  at: z.iso.datetime(),
-  reply: z.string().max(1500).optional(),
-  projectId: id.optional(),
-  children: id.array().optional(),
-  publication: z
-    .strictObject({
-      schemaVersion: z.literal(1),
-      owner: z.literal("Owner"),
-      series: id,
-      version: z.string().regex(/^[1-9]\d*\.0\.0$/),
-      digest: z.string().regex(/^[a-f0-9]{64}$/),
-    })
-    .optional(),
-});
+/** Who wrote an entry. One from before schema 36 has none, and then nobody guesses (B65). */
+const by = z.discriminatedUnion("actor", [
+  z.strictObject({ actor: z.literal("Owner") }),
+  z.strictObject({
+    actor: z.literal("Agent"),
+    agent: agentName,
+    session: session.optional(),
+  }),
+]);
+export const planningEntry = planningCommand
+  .extend({
+    at: z.iso.datetime(),
+    by: by.optional(),
+    /**
+     * Where a `move` put the idea, and the item it is there. Not in `projectId`, which is the
+     * project a promotion made and names one entry only.
+     */
+    into: z.strictObject({ projectId, item: id }).optional(),
+    reply: z.string().max(1500).optional(),
+    projectId: id.optional(),
+    children: id.array().optional(),
+    publication: z
+      .strictObject({
+        schemaVersion: z.literal(1),
+        owner: z.literal("Owner"),
+        series: id,
+        version: z.string().regex(/^[1-9]\d*\.0\.0$/),
+        digest: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .optional(),
+  })
+  .refine((e) => (e.action.type === "move") === (e.into !== undefined), {
+    message: "Only a move says where the idea went",
+    path: ["into"],
+  });
 export type PlanningEntry = z.infer<typeof planningEntry>;
+export type Writer = z.infer<typeof by>;
 export type Command = z.infer<typeof planningCommand>;
 export type Action = Command["action"];
 export type Instructions = z.infer<typeof instructions>;

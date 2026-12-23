@@ -5,7 +5,7 @@ import { waitsForWorker } from "./assignments";
 import { author } from "./index";
 import { isPlan } from "./plans";
 import { isSpot, type Request, requests } from "./requests";
-import { agentTasks, perProject, setAside } from "./tiers";
+import { agentTasks, perProject, setAside, sortedByHub } from "./tiers";
 import { decides } from "./triage";
 import { workspace } from "./work";
 
@@ -224,6 +224,9 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
     }
     if (!work || !("item" in work)) continue;
     const { id } = work.item;
+    // Nobody did anything, and with fifty ideas it would be fifty lines about nothing (B65). What
+    // follows goes by the stage it was in before, and that is the same.
+    if (sortedByHub(entry)) continue;
     const open = (waiting.get(id) ?? []).filter((e) => {
       if (!ends(e, work, asked)) return true;
       e.state = "settled";

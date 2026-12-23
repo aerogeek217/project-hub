@@ -24,8 +24,24 @@ export const markdownLimits = {
 /** Tokens to show, then the rest of the text, as written, when the budget ran out. */
 export type Formatted = { tokens: Token[]; rest?: string } | { failed: true };
 
-/** A table past the caps: no header or rows, so it is shown as written. */
+/**
+ * A table past the caps has no header or rows, so it is shown as written. So is a line in a
+ * quote that says where a link leads, such as `[1]: address`. Markdown lets it count for the
+ * whole text, so one person's words would show inside what another wrote (B65).
+ */
 class Bounded extends Tokenizer {
+  private quotes = 0;
+  override blockquote(src: string) {
+    this.quotes++;
+    try {
+      return super.blockquote(src);
+    } finally {
+      this.quotes--;
+    }
+  }
+  override def(src: string) {
+    return this.quotes ? undefined : super.def(src);
+  }
   override table(src: string): Tokens.Table | undefined {
     const cap = this.rules.block.table.exec(src);
     const delimiter = cap?.[2];

@@ -419,16 +419,14 @@ test("up to four pictures stand in the order they were added, and the rest are t
 
 test("a picture that is still being read goes with the bug, as the form is by then (B64)", async () => {
   const { form, add, read, save, sent } = page();
-  form.write({ what: "Hum" });
-  add(1, 2);
+  form.write({ what: "Hum", steps: "Switch it on" });
+  add(1, 2, 3);
   await read(1);
   const saving = save();
   await settle();
   expect(form.busy).toBe("pictures");
   expect(sent()).toHaveLength(0);
-  // Nothing went out yet, so the owner can go on. A second press is the same save.
-  form.write({ steps: "Switch it on" });
-  add(3);
+  // Nothing went out yet, so one can still be left out. A second press is the same save.
   form.remove(form.pictures[0]?.n ?? 0);
   expect(await save()).toBeUndefined();
   await read(3);
@@ -437,7 +435,41 @@ test("a picture that is still being read goes with the bug, as the form is by th
   expect(sent()).toMatchObject([
     { description: "How to see it happen\nSwitch it on", pictures: [anew(2).bytes, anew(3).bytes] },
   ]);
-  expect(form.busy).toBeUndefined();
+  expect([form.busy, form.paused]).toEqual([undefined, false]);
+});
+
+test("a bug the owner goes on with while a picture is read doesn't go by itself (B64)", async () => {
+  const ways: [string, (at: ReturnType<typeof page>) => void][] = [
+    ["words", ({ form }) => form.write({ what: "Hum, and then it st" })],
+    ["priority", ({ form }) => form.write({ first: true })],
+    ["a picture", ({ add }) => add(2)],
+  ];
+  for (const [how, change] of ways) {
+    const at = page();
+    const { form, add, read, save, sent } = at;
+    form.write({ what: "Hum" });
+    add(1);
+    const first = save();
+    await settle();
+    expect([form.busy, form.paused], how).toEqual(["pictures", false]);
+    change(at);
+    expect([form.busy, form.paused], how).toEqual([undefined, true]);
+    expect(await first, how).toBeUndefined();
+    await read(1);
+    if (how === "a picture") await read(2);
+    // More of the same changes nothing: it waits for the owner.
+    form.write({ steps: "Switch it on" });
+    await settle();
+    expect([form.busy, form.paused, form.failed, sent().length], how).toEqual([
+      undefined,
+      true,
+      undefined,
+      0,
+    ]);
+    expect(await save(), how).toBeDefined();
+    expect(form.paused, how).toBe(false);
+    expect(sent(), how).toHaveLength(1);
+  }
 
   // Words that went meanwhile are missed as they are at first.
   const other = page();
@@ -447,7 +479,22 @@ test("a picture that is still being read goes with the bug, as the form is by th
   other.form.write({ what: "" });
   await other.read(1);
   expect(await empty).toBeUndefined();
+  expect(await other.save()).toBeUndefined();
   expect([other.form.empty, other.sent().length]).toEqual([true, 0]);
+
+  // Closing the form is no news when it opens again, whether it still waited or not.
+  const { form, add, save, sent } = page();
+  form.write({ what: "Hum" });
+  add(1);
+  void save();
+  await settle();
+  form.write({ what: "Hum, and" });
+  form.stop();
+  expect([form.busy, form.paused]).toEqual([undefined, false]);
+  void save();
+  await settle();
+  form.stop();
+  expect([form.busy, form.paused, sent().length]).toEqual([undefined, false, 0]);
 });
 
 test("a picture that never finishes reading holds up no other, and never the owner (B64)", async () => {
@@ -723,7 +770,7 @@ test("what was changed after a lost answer never gets lost, nor made twice unask
   const [first] = sent();
   expect(form.failed).toEqual({
     text: "Hub saved this before, as SY-1. What you changed since isn't in it. If you press Report bug now, that adds a second one.",
-    earlier: { id: first?.id, name: "SY-1" },
+    earlier: { id: first?.id, name: "SY-1", project: d.p.id },
   });
   expect(count(d, "Hum")).toBe(1);
   // The owner was told, so now it is a bug of its own.
@@ -756,7 +803,7 @@ test("a form that was saved after all is done with, and one that was changed isn
   replies.push("lost", "no answer");
   await save();
   // The next form says what it was saved as, or it would look lost.
-  expect(form.savedAfterAll(d.p)).toEqual({ id: sent()[0]?.id, name: "SY-1" });
+  expect(form.savedAfterAll(d.p)).toEqual({ id: sent()[0]?.id, name: "SY-1", project: d.p.id });
   form.write({ first: true });
   expect(form.savedAfterAll(d.p)).toBeUndefined();
 });

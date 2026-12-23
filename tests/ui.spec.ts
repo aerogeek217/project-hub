@@ -653,12 +653,13 @@ test("independent conversation, editable promotion and linked project survive re
   const click = async (name: string) => page.getByRole("button", { name, exact: true }).click();
   await more(page, "Ideas");
   await click("New idea");
-  await page.getByLabel("Starting template").selectOption({ label: "Workshop" });
-  await page.getByLabel("Category prompt").fill("What space is available?");
-  await page.getByLabel("Idea title").fill("Plant shelf");
-  await page.getByLabel("Opening message").fill("Fit the window");
-  await click("Start conversation");
-  const dialog = page.getByRole("dialog");
+  const form = page.getByRole("dialog", { name: "Add an idea" });
+  await form.getByText("Category and opening question").click();
+  await form.getByLabel("Start from").selectOption({ label: "Workshop" });
+  await form.getByLabel("Opening question").fill("What space is available?");
+  await form.getByLabel("What's the idea?").fill("Plant shelf\nFit the window");
+  await form.getByRole("button", { name: "Add idea" }).click();
+  const dialog = page.getByRole("dialog", { name: "Planning" });
   await expect(dialog).toContainText("What space is available?");
   for (const [kind, text] of [
     ["Alternative", "Use pine"],
@@ -679,20 +680,21 @@ test("independent conversation, editable promotion and linked project survive re
   await more(page, "Ideas");
   await expect(dialog).toContainText("Check moisture");
   await click("New idea");
-  await dialog.getByLabel("Starting template").selectOption({ label: "Reuse · Plant shelf" });
-  await expect(dialog.getByLabel("Category prompt")).toHaveValue("What space is available?");
+  await form.getByText("Category and opening question").click();
+  await form.getByLabel("Start from").selectOption({ label: "Reuse · Plant shelf" });
+  await expect(form.getByLabel("Opening question")).toHaveValue("What space is available?");
   await click("Cancel");
   const before = await page.evaluate(() => localStorage.getItem("hub.demo.v2"));
-  await click("Preview promotion");
+  await click("Make it a project");
   await expect(page.getByLabel("Prototype plan")).toHaveValue(/Measure span/);
   await expect(dialog.getByRole("textbox", { name: "Requirements", exact: true })).toHaveValue(
     /Hold three plants/,
   );
-  await click("Cancel preview");
+  await click("Cancel");
   expect(await page.evaluate(() => localStorage.getItem("hub.demo.v2"))).toBe(before);
-  await click("Preview promotion");
+  await click("Make it a project");
   await page.getByLabel("Project title").fill("Window garden");
-  await click("Promote once");
+  await click("Create project");
   const project = view(page);
   await expect(project).toHaveAccessibleName("Window garden");
   await projectLink(page, "All work");
@@ -702,7 +704,7 @@ test("independent conversation, editable promotion and linked project survive re
   await projectLink(page, "Details and locations");
   await click("Source idea");
   await expect(dialog).toContainText("Field notes");
-  await expect(dialog.getByText("Preview promotion")).toHaveCount(0);
+  await expect(dialog.getByText("Make it a project")).toHaveCount(0);
   await click("Open project");
   await expect(dialog).toHaveCount(0);
   await projectLink(page, "Details and locations");
@@ -711,6 +713,9 @@ test("independent conversation, editable promotion and linked project survive re
   await page.reload();
   await expect(page.locator("main").getByText("Window garden")).toHaveCount(1);
   await more(page, "Ideas");
+  // It isn't an idea any more, so it is with what became of the others (B65).
+  await dialog.getByText("What became of 1 more").click();
+  await dialog.getByRole("button", { name: /Plant shelf/ }).click();
   await expect(dialog).toContainText("Fit the window");
 });
 
@@ -1602,11 +1607,9 @@ test("the project page maps areas, next up and ideas, and closes back to Now (B5
   await add("Cutoff knob", "Filter");
   await press("Claim");
   await add("Resonance", "Filter");
-  await press("New item");
-  await d.getByLabel("Item title").fill("Case sketch");
-  await press("Save item");
-  await d.getByLabel("Move to lane").selectOption("Later");
   await projectLink(page, "Overview");
+  await d.getByLabel("Add to project").fill("Case sketch");
+  await d.getByLabel("Add to project").press("Enter");
   const filter = d.locator(".map-row").filter({ hasText: "Filter" });
   await expect(filter.locator(".chip")).toHaveText([
     /PS-2.*Cutoff knob.*In work/,
@@ -1620,10 +1623,12 @@ test("the project page maps areas, next up and ideas, and closes back to Now (B5
   await expect(d.locator(".next-up")).toContainText("Resonance");
   await expect(d.locator(".next-up")).not.toContainText("Case sketch");
   await expect(d.locator(".idea-chips")).toContainText("Case sketch");
-  await expect(d.getByRole("link", { name: "All work (3 open)" })).toBeVisible();
+  await expect(d.getByRole("link", { name: "All work (2 open)" })).toBeVisible();
   await page.setViewportSize({ width: 360, height: 740 });
   const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  // Escape in a field with the cursor in it leaves the page open.
+  await d.getByLabel("Add to project").blur();
   await page.keyboard.press("Escape");
   await expect(d).toHaveAccessibleName("Now");
   await expect(card).toBeFocused();
@@ -4021,7 +4026,7 @@ function projectSynth(at: Date) {
   const wire = item("Wire jack", { parent: sound.id, dependencies: [tune.id] });
   const knobs = item("Pick knobs");
   const paint = item("Paint case", { stage: "Doing", worker: { kind: "Human", name: "Sam" } });
-  const sketch = item("Case sketch", { lane: "Later" });
+  const sketch = item("Case sketch", { lane: "Later", suggestion: "parked" });
   const old = item("Old knob", { parent: sound.id, stage: "Done" });
   let synth = make("Synth");
   for (const i of [sound, filter, tune, log, wire, knobs, paint, sketch, old])
@@ -4139,7 +4144,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(detail).toBeVisible();
   // Open in All work, then Back returns to the chosen chip's detail.
   await detail.getByRole("button", { name: "Open in All work" }).click();
-  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4181,7 +4186,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const links = d.getByRole("navigation", { name: "More about this project" });
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
-    "All work (7 open)",
+    "All work (6 open)",
     "Discussions",
     "History",
     "Details and locations",
@@ -4272,7 +4277,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
 
   // All work on the project: the issue carries the roll-up and its owner subtask shows; the task does not.
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4373,7 +4378,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   expect(await d.getByRole("region", { name: "Up next" }).textContent()).toBe(upNext);
   expect(await map.locator(".section-head").textContent()).toBe(areas);
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );

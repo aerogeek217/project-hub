@@ -15,7 +15,7 @@ import { holdWords, onHold, reviewText, waiting } from "./focus";
 import { planWaits } from "./levels";
 import type { PlanState } from "./plans";
 import { openOn } from "./requests";
-import { agentTasks } from "./tiers";
+import { agentTasks, setAside } from "./tiers";
 import { blockedBy, gateOf, reservedBy, sharing, workspace } from "./work";
 import { openSession, projectSessions, sessionClock } from "./workSession";
 
@@ -98,7 +98,7 @@ function members(p: Project, session: WorkSession, now: Date) {
   return [...items.values()].filter(
     (i) =>
       !tasks.has(i.id) &&
-      i.suggestion !== "dismissed" &&
+      !setAside(i) &&
       (i.assignment?.session === session.id ||
         ids.has(i.id) ||
         (!!i.lease && Date.parse(i.lease.until) > now.getTime())),

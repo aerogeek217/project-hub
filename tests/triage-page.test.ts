@@ -12,7 +12,8 @@ import {
 } from "../packages/core/requirementForms";
 import { draftFromNote, formWrite } from "../packages/core/requirementPage";
 import { Sends } from "../packages/core/sends";
-import type { TriageCall } from "../packages/core/triage";
+import { trailOf } from "../packages/core/trail";
+import { type TriageCall, triageWords } from "../packages/core/triage";
 import {
   advised,
   alikeRows,
@@ -37,6 +38,7 @@ import {
   manyCalls,
   mergeFinds,
   nameOf,
+  notedBefore,
   ownByMany,
   ownWords,
   type Places,
@@ -804,6 +806,25 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
   expect(d.sent[8]).toEqual({ type: "triage", id, outcome: "drop", note: "Not ours" });
 });
 
+test("work that was made an idea goes back to the ideas, and the page says so (B65)", async () => {
+  const d = new TriageDesk(at);
+  const id = d.issue("Quiet it");
+  // While it is an idea there is nothing to put back, and nothing says that there was.
+  owner(d, id, { outcome: "park" });
+  expect(await page(d, id)({ outcome: "back" })).toMatchObject({
+    ok: false,
+    text: triageWords.wasPlanned,
+  });
+  owner(d, id, { outcome: "drop" });
+  expect(canGoBack(d.p, d.item(id), at)).toBe(true);
+  // The reply gets lost, but it is saved, and the page finds that out.
+  d.lost = 2;
+  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas.`;
+  expect(await page(d, id)({ outcome: "back" })).toMatchObject({ ok: true, text });
+  expect(d.item(id).suggestion).toBe("parked");
+  expect(canGoBack(d.p, d.item(id), at)).toBe(false);
+});
+
 test("Do that writes what the agent said as the owner's own answer, once", async () => {
   const d = new TriageDesk(at);
   const [id, power] = [d.bug("Hum"), d.issue("Quiet it")];
@@ -1176,14 +1197,61 @@ test("a tick is for what the owner had read then, the advice on it included", as
   expect(tickOf(tickRows(again, [entry(d, hum)], false), entry(d, hum))).toBeUndefined();
 });
 
+test("a reason goes with the answer to its own entry, also with several at once", async () => {
+  const d = new TriageDesk(at);
+  const [hum, pop, hiss] = [
+    d.bug("Hum", "At 50 Hz"),
+    d.bug("Pop"),
+    d.bug("Hiss", "", { agent: "Scout" }),
+  ];
+  const ticks = ticked(entriesOf(d));
+  const kept = new TriageDrafts();
+  const row = (id: string) => triageId(d.p, id);
+  const typed = (id: string, text: string) =>
+    kept.note(row(id), { text, read: readOfEntry(d.p, id, true) });
+  typed(hum, "  Not ours\n");
+  typed(pop, "Heard it too");
+  typed(hiss, "   ");
+  // One changed since, so its answer is refused, and the reason stays with it.
+  d.retell(pop, "With a flash");
+  const { sends } = writer(d);
+  const { text } = await answerMany(
+    () => sends,
+    entriesOf(d),
+    ticks,
+    "drop",
+    (one, sent) => {
+      if (sent.ok) kept.done(one.id);
+    },
+    kept.notes,
+  );
+  expect(text).toBe(`2 of 3 dropped. ${nameOf(d.p, pop)} wasn't: It has changed. Read it again.`);
+  expect([hum, pop, hiss].map((id) => trailOf(d.p, id)?.answer?.note)).toEqual([
+    "Not ours",
+    undefined,
+    undefined,
+  ]);
+  expect([...kept.notes.keys()]).toEqual([row(pop)]);
+  // What it was typed for isn't what the entry says now. Typed again it is, and a page hears so.
+  let told = 0;
+  kept.listen(() => told++);
+  const before = () => notedBefore(kept.notes.get(row(pop)), entry(d, pop));
+  expect(before()).toBe(true);
+  typed(pop, "Heard it twice");
+  typed(pop, "Heard it three times");
+  expect([before(), told]).toEqual([false, 1]);
+  kept.note(row(pop), undefined);
+  expect([before(), kept.notes.size]).toEqual([false, 0]);
+});
+
 test("notes and ticks outlive the page they were made on, and go with a saved answer", () => {
   const d = new TriageDesk(at);
   const [hum, pop] = [entry(d, d.bug("Hum")), entry(d, d.bug("Pop"))];
   const kept = new TriageDrafts();
   let told = 0;
   const leave = kept.listen(() => told++);
-  kept.notes.set(hum.id, "Not ours");
-  kept.notes.set(pop.id, "Later");
+  kept.note(hum.id, { text: "Not ours", read: "" });
+  kept.note(pop.id, { text: "Later", read: "" });
   kept.tick([hum, pop], true);
   kept.run({ done: 0, of: 2 });
   kept.tick([pop], false);
@@ -1192,14 +1260,28 @@ test("notes and ticks outlive the page they were made on, and go with a saved an
     [hum.id],
     { done: 0, of: 2 },
   ]);
+  kept.onWay([hum.id, pop.id], true);
+  expect([told, kept.watched]).toEqual([4, true]);
   leave();
   // Nobody watches now, as on another page, and all of it goes on.
-  kept.run(undefined);
+  expect(kept.watched).toBe(false);
   kept.done(hum.id);
-  expect(told).toBe(3);
+  kept.onWay([hum.id], false);
+  kept.run({ done: 1, of: 2 });
+  kept.say("1 of 2 dropped.");
+  expect(told).toBe(4);
   // What was typed for another stays.
-  expect([...kept.notes]).toEqual([[pop.id, "Later"]]);
-  expect(kept.state()).toEqual({ ticks: new Map() });
+  expect([...kept.notes.keys()]).toEqual([pop.id]);
+  expect(kept.state()).toEqual({
+    ticks: new Map(),
+    under: new Set([pop.id]),
+    running: { done: 1, of: 2 },
+    line: "1 of 2 dropped.",
+  });
+  kept.run(undefined);
+  expect(kept.state().line).toBe("1 of 2 dropped.");
+  kept.say(undefined);
+  expect(kept.state()).toEqual({ ticks: new Map(), under: new Set([pop.id]) });
 });
 
 test("taking an answer back takes back that one, and no newer one", async () => {
@@ -1425,8 +1507,8 @@ test("lists and activity say triage in words, never as Hub stores it", () => {
   const name = (one: string) => nameOf(d.p, one);
   const away = () => awayWords(d.item(id));
   const last = () => {
-    const work = d.p.history.at(-1)?.work;
-    return work?.type === "triage" ? triageEntryWords(work, name) : undefined;
+    const entry = d.p.history.at(-1);
+    return entry && triageEntryWords(entry, name);
   };
   expect(away()).toBe("In triage");
   expect(awayWords(d.item(power))).toBeUndefined();

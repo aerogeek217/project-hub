@@ -283,7 +283,7 @@ test("schema 16 snapshots a v15 catalog first and the v15 backup restores", asyn
     old.close();
     (await openCatalog(path)).close();
     const check = new DatabaseSync(path);
-    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(35);
+    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(36);
     check.close();
     const [backup] = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     const restored = join(dir, "restored");

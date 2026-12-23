@@ -392,16 +392,17 @@ describe("the map", () => {
     b.act(issue("Only for a dropped one", { parent: sound }, { cites: [gone] }));
     const plain = b.act(issue("Serves none", { parent: sound }));
     b.act({ type: "create", fields: { ...sub, title: "Part", parent: plain } } as WorkInput);
-    b.act(issue("An idea", { parent: sound, lane: "Later" }));
+    b.act(issue("Planned for later", { parent: sound, lane: "Later" }));
+    b.act(issue("An idea", { parent: sound }, { suggest: "park" }));
     b.act(issue("Finished", { parent: sound, stage: "Done" }));
     b.set(gone, "dropped");
     const row = () => rows(b).find((r) => r.id === sound);
-    expect(row()?.loose).toBe(2);
+    expect(row()?.loose).toBe(3);
     // A row can have only such work, and opens the area as it is today.
     expect(row()).toMatchObject({ open: [], folded: [] });
     expect(row()?.area?.epic?.id).toBe(sound);
     b.act({ type: "cite", id: linked, remove: [id] });
-    expect(row()?.loose).toBe(3);
+    expect(row()?.loose).toBe(4);
   });
 
   test("a capability that moved under another belongs to that one's row", () => {

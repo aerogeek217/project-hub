@@ -257,6 +257,8 @@ test("an answer goes only for what the owner read (B64)", async ({ page }) => {
     await expect(after(page)).toContainText(changed);
     await expect(refused(page)).toContainText(changed);
     await expect(pane(page)).not.toContainText("gets hot");
+    // Once is enough: what the top of the pane said gives way to it.
+    await expect(pane(page)).not.toContainText("since you opened it");
   }
   await shot(page, "refused");
   await expect(why(page)).toHaveValue("Not ours");
@@ -277,8 +279,14 @@ test("an answer goes only for what the owner read (B64)", async ({ page }) => {
     await expect(pane(page)).not.toContainText("the case smokes");
   }
   expect(d.item(hum).suggestion).toBe("open");
-  await button(pane(page), "Show it as it is now").click();
+  await button(pane(page), "Read it again").click();
   await expect(pane(page)).toContainText("the case smokes");
+  // Seen before they answer, it can be read at once.
+  await meanwhile(page, () => d.retell(hum, "It hums, and the case glows.", 3));
+  await expect(pane(page)).toContainText("This has changed since you opened it.");
+  await button(pane(page), "Show it as it is now").click();
+  await expect(pane(page)).toContainText("the case glows");
+  await expect(pane(page)).not.toContainText("This has changed");
   await button(pane(page), "Accept").click();
   await expect(after(page)).toContainText("Accepted. SY-1 is in Up next.");
   expect(d.item(hum)).toMatchObject({ suggestion: "accepted" });
@@ -334,6 +342,8 @@ test("a project's row that had changed is read again before it is answered (B64)
   await button(list, "Hum at 50 Hz").click();
   await expect(pane(page)).toContainText("The case smokes.");
   await page.getByRole("button", { name: "Back", exact: true }).click();
+  // Back on what they opened it with.
+  await expect(button(list, "Hum at 50 Hz")).toBeFocused();
   await expect(list).not.toContainText("It has changed.");
   await button(list, "Accept Hum at 50 Hz").click();
   await expect(onProject(page).getByRole("status")).toHaveText("Accepted. SY-1 is in Up next.");
@@ -635,6 +645,8 @@ test("an answer that fails says so, and says it elsewhere once the owner has lef
   await expect(bar(page)).toContainText("SY-1");
   await button(bar(page), "Open").click();
   await expect(title(page)).toHaveText(/Hum at 50 Hz/);
+  // The bar has said it, so the page doesn't as well.
+  await expect(after(page).getByRole("status")).toHaveText("");
   await button(pane(page), "Drop").click();
   await expect(after(page)).toContainText("Dropped SY-1.");
 });
@@ -882,6 +894,197 @@ test("what the owner typed and ticked, and where they were, is there when they c
   await button(after(page), "Undo").click();
   await expect(title(page)).toHaveText(/Hiss at night/);
   await expect(why(page)).toHaveValue("");
+});
+
+test("a reason goes with its own report when several are answered at once (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const [hum, hiss, pop] = ["Hum", "Hiss", "Pop"].map((name, n) =>
+    d.bug(`${name} at night`, "Every night.", { minutes: -90 + n }),
+  ) as [string, string, string];
+  await open(page, d);
+  await openTriage(page);
+  await rows(page).nth(1).click();
+  await why(page).fill("Not ours");
+  await rows(page).nth(2).click();
+  await why(page).fill("Twice this week");
+  await many(page).getByRole("checkbox", { name: "Select all" }).check();
+  // One says something else by then, which the page hasn't seen.
+  d.retell(pop, "Every night.\n\nThe case smokes.");
+  await button(many(page), "Drop (3)").click();
+  await expect(after(page).getByRole("status")).toHaveText(
+    "2 of 3 dropped. SY-3 wasn't: It has changed. Read it again.",
+  );
+  expect(d.sent).toContainEqual({ type: "triage", id: hum, outcome: "drop" });
+  expect(d.sent).toContainEqual({ type: "triage", id: hiss, outcome: "drop", note: "Not ours" });
+  expect(d.item(pop).suggestion).toBe("open");
+  // The one that was refused keeps its reason, which is for what it said before.
+  await expect(title(page)).toHaveText(/Pop at night/);
+  await expect(why(page)).toHaveValue("Twice this week");
+  // Taken back they start afresh, as one taken back by itself does.
+  await button(after(page), "Undo all 2").click();
+  await expect(after(page).getByRole("status")).toHaveText("2 of 2 are back in triage.");
+  await rows(page).nth(1).click();
+  await expect(title(page)).toHaveText(/Hiss at night/);
+  await expect(why(page)).toHaveValue("");
+});
+
+test("a report that changed since its reason was typed says so when the owner is back (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const [hum] = ["Hum", "Hiss"].map((name, n) =>
+    d.bug(`${name} at night`, "Every night.", { minutes: -90 + n }),
+  ) as [string, string];
+  await open(page, d);
+  await openTriage(page);
+  const again = "It has changed. Read it again.";
+  const stale = "This has changed since you typed your reason. Check that it still fits.";
+  await expect(title(page)).toHaveText(/Hum at night/);
+  await why(page).fill("Not ours");
+  await rows(page).nth(1).click();
+  await expect(title(page)).toHaveText(/Hiss at night/);
+  await rows(page).first().click();
+  await expect(why(page)).toHaveValue("Not ours");
+  await expect(pane(page)).not.toContainText("This has changed");
+  await rows(page).nth(1).click();
+  await expect(title(page)).toHaveText(/Hiss at night/);
+  await meanwhile(page, () => d.retell(hum, "Every night.\n\nThe case smokes."));
+  await expect(rows(page).filter({ hasText: again })).toHaveText([/Hum at night/]);
+  await rows(page).first().click();
+  await expect(pane(page)).toContainText("The case smokes.");
+  await expect(pane(page)).toContainText(stale);
+  await expect(why(page)).toHaveValue("Not ours");
+  await shot(page, "reason-before");
+  // From another page it is the same. Once they type on, the reason is for what it says now.
+  await button(pane(page), "Open SY-1").click();
+  await expect(inbox(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(pane(page)).toContainText(stale);
+  await why(page).fill("Not ours, but hot");
+  await expect(pane(page)).toContainText("The case smokes.");
+  await expect(pane(page)).not.toContainText(stale);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).filter({ hasText: again })).toHaveCount(0);
+  await button(pane(page), "Drop").click();
+  await expect(after(page)).toContainText("Dropped SY-1.");
+  expect(d.sent).toEqual([{ type: "triage", id: hum, outcome: "drop", note: "Not ours, but hot" }]);
+});
+
+test("what came of several is there after a look at another page, with Undo all (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const ids = ["Hum", "Hiss", "Pop"].map((name, n) =>
+    d.bug(`${name} at night`, "Every night.", { minutes: -90 + n }),
+  ) as [string, string, string];
+  const stands = () => ids.map((id) => d.item(id).suggestion);
+  const all = () => many(page).getByRole("checkbox", { name: "Select all" }).check();
+  const back = () => page.getByRole("button", { name: "Back", exact: true }).click();
+  await open(page, d);
+  await openTriage(page);
+  /** Drops all three, and leaves while the first is on its way. */
+  const leave = async () => {
+    await all();
+    const go = slowly(d);
+    await button(many(page), "Drop (3)").click();
+    await expect(many(page)).toContainText("Saving 1 of 3…");
+    await button(pane(page), "Open SY-1").click();
+    await expect(inbox(page)).toHaveCount(0);
+    return go;
+  };
+  // Back before it is done, the page goes on where it was.
+  let go = await leave();
+  d.retell(ids[2], "Every night.\n\nThe case smokes.");
+  await back();
+  await expect(many(page)).toContainText("Saving 1 of 3…");
+  await expect(rows(page)).toHaveCount(3);
+  await expect(button(many(page), "Drop (3)")).toBeDisabled();
+  go();
+  await expect(after(page).getByRole("status")).toHaveText(
+    "2 of 3 dropped. SY-3 wasn't: It has changed. Read it again.",
+  );
+  await expect(rows(page)).toHaveText([/Pop at night/]);
+  await expect(title(page)).toHaveText(/Pop at night/);
+  // They are here to read it, so no bar says it as well.
+  await expect(bar(page)).toHaveCount(0);
+  await button(after(page), "Undo all 2").click();
+  await expect(after(page).getByRole("status")).toHaveText("2 of 2 are back in triage.");
+  expect(stands()).toEqual(["open", "open", "open"]);
+
+  // Back after it is done, the line still waits for them, until they have seen it.
+  go = await leave();
+  go();
+  await expect.poll(stands).toEqual(["dismissed", "dismissed", "dismissed"]);
+  await back();
+  await expect(after(page).getByRole("status")).toHaveText("3 of 3 dropped.");
+  await expect(inbox(page)).toContainText("Nothing in triage.");
+  await button(after(page), "Undo all 3").click();
+  await expect(after(page).getByRole("status")).toHaveText("3 of 3 are back in triage.");
+  await expect(rows(page)).toHaveCount(3);
+  await button(pane(page), "Open SY-1").click();
+  await back();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(after(page).getByRole("status")).toHaveText("");
+});
+
+test("an earlier answer can be taken back while several are being saved (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const [hum, ...rest] = ["Hum", "Hiss", "Pop"].map((name, n) =>
+    d.bug(`${name} at night`, "Every night.", { minutes: -90 + n }),
+  ) as [string, string, string];
+  await open(page, d);
+  await openTriage(page);
+  await expect(title(page)).toHaveText(/Hum at night/);
+  await button(pane(page), "Drop").click();
+  await expect(after(page)).toContainText("Dropped SY-1.");
+  await many(page).getByRole("checkbox", { name: "Select all" }).check();
+  let go = slowly(d);
+  await button(many(page), "Park (2)").click();
+  await expect(many(page)).toContainText("Saving 1 of 2…");
+  await button(after(page), "Undo").click();
+  go();
+  // Each says what it did, and what can be taken back of the two still can.
+  await expect(after(page).getByRole("status")).toHaveText(
+    "SY-1 is back in triage. 2 of 2 parked.",
+  );
+  await expect(rows(page)).toHaveText([/Hum at night/]);
+  expect(d.item(hum).suggestion).toBe("open");
+  expect(rest.map((id) => d.item(id).suggestion)).toEqual(["parked", "parked"]);
+  await button(after(page), "Undo all 2").click();
+  await expect(after(page).getByRole("status")).toHaveText("2 of 2 are back in triage.");
+  await expect(rows(page)).toHaveCount(3);
+
+  // The same when the others are done before it.
+  await rows(page).first().click();
+  await expect(title(page)).toHaveText(/Hum at night/);
+  await button(pane(page), "Drop").click();
+  await expect(after(page).getByRole("status")).toHaveText(/^Dropped SY-1\./);
+  await many(page).getByRole("checkbox", { name: "Select all" }).check();
+  go = slowly(d);
+  await button(many(page), "Park (2)").click();
+  await expect(many(page)).toContainText("Saving 1 of 2…");
+  go();
+  go = slowly(d);
+  await expect(many(page)).toContainText("Saving 2 of 2…");
+  await button(after(page), "Undo").click();
+  go();
+  await expect(after(page).getByRole("status")).toHaveText(
+    "2 of 2 parked. SY-1 is back in triage.",
+  );
+  // While those go back, no Undo is there that would do nothing.
+  go = slowly(d);
+  await button(after(page), "Undo all 2").click();
+  await expect(after(page).getByRole("status")).toHaveText(
+    "2 of 2 parked. SY-1 is back in triage.",
+  );
+  await expect(after(page).getByRole("button")).toHaveCount(0);
+  go();
+  await expect(after(page).getByRole("status")).toHaveText("2 of 2 are back in triage.");
+  await expect(rows(page)).toHaveCount(3);
 });
 
 test("a bug of the owner's that is in an agent's report is never put away unseen (B64)", async ({

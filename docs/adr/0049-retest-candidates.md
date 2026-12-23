@@ -1,6 +1,6 @@
 # 0049 · A retest is tied to the candidate that was delivered
 
-Accepted. Implemented in B74. Covers W01. Amends [ADR 0046](0046-dependency-readiness.md). Follows the [coordination requirements of 21 December 2026](../coordination-requirements-2026-12-21.md), agreed with the AircraftMX coordinator on AI-14.
+Accepted. Implemented in B74. Covers W01. Amends [ADR 0046](0046-dependency-readiness.md). Agreed with the coordinator of [AircraftMX](../aircraftmx-coordination.md) on 21 December 2026.
 
 **Problem.** ADR 0046 lets a retest start while its prerequisite is in Review, and the retest names the candidate it checks. Nothing recorded what the prerequisite's review delivered. A retest could start on, or pass on, a commit that was not the one in review. When the prerequisite was corrected and delivered again, its retests still looked finished.
 

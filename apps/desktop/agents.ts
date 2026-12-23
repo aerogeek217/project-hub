@@ -28,7 +28,7 @@ import {
 import { type Preferences, preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
-import { type Catalog, Conflict, list } from "../../packages/core";
+import { type Catalog, Conflict, holderSession, list } from "../../packages/core";
 import {
   claimLost,
   dispatch,
@@ -149,11 +149,12 @@ type Plans = {
     input: unknown,
     agent: string | undefined,
     authorize: () => void,
+    session: string | undefined,
   ) => Promise<PlanningEntry>;
 };
 /**
- * What came of a write to the ideas and plans, by whoever calls. An agent that may not
- * make a project of an idea is told why, as for any refused write (B63).
+ * What came of a write to the ideas and plans, by whoever calls. An agent that
+ * decides what becomes of an idea is told why it can't, as for any refused write (B63, B65).
  */
 export async function planReply(
   caller: Caller,
@@ -162,8 +163,10 @@ export async function planReply(
 ): Promise<PlanningResult> {
   const parsed = planningCommand.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
+  // The session comes from the connection, as for any write, and never from what was sent (B65).
+  const session = caller.holder && holderSession(caller.holder);
   try {
-    const entry = await store.plan(parsed.data, agentName(caller), caller.authorize);
+    const entry = await store.plan(parsed.data, agentName(caller), caller.authorize, session);
     return { ok: true, entry };
   } catch (e) {
     if (e instanceof WorkError && e.reason === "forbidden" && e.why)

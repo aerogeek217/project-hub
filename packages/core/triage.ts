@@ -9,6 +9,7 @@ import {
   type Advice,
   type Answer,
   byAgent,
+  hubKept,
   mergedInto,
   originOf,
   outOfPlan,
@@ -102,6 +103,14 @@ export const triageWords = {
   waiting: "This is in triage already.",
   planned: "This is planned work, so there is nothing to decide in triage.",
   putAway: "This was planned work when it was put away, so it doesn't go back to triage.",
+  wasPlanned: "This was planned work when it was parked, so it doesn't go back to triage.",
+  sorted: "Hub kept this as an idea when it was updated",
+  gone: "This was planned work when it was put away, so there is nothing to decide in triage.",
+  parkGone: "This was put away, so it can't be an idea. Bring it back first, then park it.",
+  parkHolds: "This holds other work and is none itself, so it can't be an idea.",
+  parkStep: "This is an agent's own step, so it can't be an idea.",
+  parkStarted: "Somebody has started this, so it can't be an idea.",
+  parkUnder: "Somebody has started work under this, so it can't be an idea.",
   started: "Somebody has started this, so it can't go back to triage.",
   instead:
     "Use triage for this, and say why in note: accept, merge, park or drop. Drop also takes back what you reported.",
@@ -129,6 +138,7 @@ export const triageWords = {
   text: "Only the agent that reported this changes its text while it waits. Add what you know with comment.",
   textAway:
     "This was put away from triage, so its text stays as it was. Add what you know with comment.",
+  textParked: "This is parked, so its text stays as it is. Add what you know with comment.",
   textTheirs: "The owner has this now, so its text stays as it is. Add what you know with comment.",
   claimed: "An agent is still working on this. Try again once it is done or its claim ends.",
 } as const;
@@ -161,7 +171,8 @@ export function untakenWords(p: Project, { item, at, added }: Untaken) {
     return item.id === at.id
       ? levelWords.ownersAway
       : `The owner put ${keyOf(p, at.id)} above this away, so leave it.`;
-  const how = waits ? "is still in triage" : "was put away from triage";
+  const parked = at.suggestion === "parked";
+  const how = waits ? "is still in triage" : parked ? "is parked" : "was put away from triage";
   const then = waits ? " yet. Wait until it's accepted." : ".";
   return `${what} ${how}, so ${added ? "no work goes under it" : "nobody works on it"}${then}`;
 }
@@ -214,7 +225,7 @@ const hereWrong = (p: Project, item: Item, { outcome, under }: TriageCall, items
     ? placeWrong(p, items.get(item.parent), items)
     : undefined;
 /** Whether an item is somewhere under another. */
-function within(item: Item, above: string, items: Items) {
+export function within(item: Item, above: string, items: Items) {
   const seen = new Set<string>();
   let at: Item | undefined = item;
   while (at?.parent && !seen.has(at.id)) {
@@ -240,11 +251,16 @@ export const did = {
   park: "parked",
   drop: "dropped",
 } as const;
+/** Whether an item was put away as planned work, so not from triage. */
+const goneFromPlan = (p: Project, item: Item) => !takenIn(item) && !outOfPlan(p, item);
 /** Why there is nothing to decide on an item that doesn't wait in triage. */
 export function answeredWords(p: Project, item: Item) {
+  // What triage made of it once isn't how it stands now.
+  if (goneFromPlan(p, item)) return triageWords.gone;
   const { answer } = trailOf(p, item.id) ?? {};
   if (!answer) return triageWords.planned;
   const { by, outcome, into } = answer;
+  if (hubKept(answer)) return `${triageWords.sorted}, so there is nothing left to decide.`;
   const where = outcome === "merge" && into ? ` into ${keyOf(p, into.id)}` : "";
   return `${by.agent ?? "The owner"} has already ${did[outcome]} this${where}, so there is nothing left to decide.`;
 }
@@ -381,23 +397,49 @@ function ownersAnswer(
   const left = stranded(item, items, into);
   return left.length ? strandedWords(p, left) : undefined;
 }
+/**
+ * Whether putting an item back makes it the idea it was, and not something that waits in triage:
+ * planned work that was made an idea, also by Hub, and that the owner dropped or merged (B65).
+ */
+export function backAsIdea(p: Project, item: Item) {
+  const trail = trailOf(p, item.id);
+  const gone = item.suggestion === "dismissed" && trail?.answer?.outcome !== "accept";
+  return !!trail?.wasPlanned && !!trail.parked && gone;
+}
 /** Why an item can't go back to triage, whoever asks, or undefined. */
 function backWrong(p: Project, item: Item, items: Items) {
   const trail = trailOf(p, item.id);
   if (!trail) return triageWords.never;
   if (waitsInTriage(item)) return triageWords.waiting;
+  if (backAsIdea(p, item)) return undefined;
+  if (hubKept(trail.answer)) return `${triageWords.sorted}, so it doesn't go back to triage.`;
+  if (trail.wasPlanned) return triageWords.wasPlanned;
   const was = trail.from.parent && items.get(trail.from.parent);
   if (was && within(was, item.id, items))
     return `This was under ${keyOf(p, was.id)}, and that is under this now. Move ${keyOf(p, was.id)} first.`;
   if (trail.answer?.outcome !== "accept") return undefined;
   if (item.into?.type !== "requirement" && !takenIn(item)) return triageWords.putAway;
-  const begun = [...items.values()].some((i) => i.stage !== "To do" && within(i, item.id, items));
-  return trail.begun || begun ? triageWords.started : undefined;
+  return trail.begun || begunUnder(item, items) ? triageWords.started : undefined;
+}
+/** Whether anything under an item has left To do. */
+const begunUnder = ({ id }: Item, items: Items) =>
+  [...items.values()].some((i) => i.stage !== "To do" && within(i, id, items));
+/**
+ * Why the owner can't make an idea of planned work, or undefined (B65). It is for work of theirs
+ * that nobody has started, so that nothing is left half done where nobody works on it.
+ */
+function parkWrong(p: Project, item: Item, items: Items) {
+  if (!takenIn(item)) return triageWords.parkGone;
+  if (item.kind !== "Issue" && item.kind !== "Subtask") return triageWords.parkHolds;
+  if (agentTasks(p).has(item.id)) return triageWords.parkStep;
+  if (item.stage !== "To do") return triageWords.parkStarted;
+  return begunUnder(item, items) ? triageWords.parkUnder : undefined;
 }
 /**
  * Why the owner can't answer an entry like this, or undefined. They can at any stage, and also
  * for one that was parked or put away from triage. Only a live claim stops them. What an answer
- * would leave waiting is for the window to say (`stranded`), and never stops them.
+ * would leave waiting is for the window to say (`stranded`), and never stops them. Of planned
+ * work they can only make an idea again, with park.
  */
 export function ownerTriage(
   p: Project,
@@ -414,28 +456,39 @@ export function ownerTriage(
       ? backWrong(p, item, items)
       : outOfPlan(p, item)
         ? (targetWrong(p, item, call, items) ?? hereWrong(p, item, call, items))
-        : answeredWords(p, item));
+        : call.outcome === "park"
+          ? parkWrong(p, item, items)
+          : answeredWords(p, item));
   if (wrong) return no(wrong);
   const claimed = item.lease && Date.parse(item.lease.until) > now.getTime();
   return claimed ? { reason: "claimed", why: triageWords.claimed } : undefined;
 }
 
-/** An item as an answer leaves it. Only for a call that `agentTriage` settles or `ownerTriage` allows. */
+/**
+ * An item as an answer leaves it. Only for a call that `agentTriage` settles or `ownerTriage`
+ * allows, and for what Hub parks itself when it is updated.
+ */
 export function answered(p: Project, item: Item, { outcome, into, under }: TriageCall): Item {
   const { into: _was, ...rest } = item;
-  if (outcome === "accept")
+  if (outcome === "accept") {
+    // What only Hub took for an idea is planned again as it was, which is for later, unless the
+    // owner chose another lane since. An agent can change that too, but not decide it (B65).
+    const trail = trailOf(p, item.id);
+    const lane = hubKept(trail?.answer) ? (trail?.lane ?? "Later") : "Next";
     return {
       ...rest,
       suggestion: "accepted",
-      ...(item.stage === "To do" ? { lane: "Next" } : {}),
+      ...(item.stage === "To do" ? { lane } : {}),
       ...(under === undefined ? {} : { parent: under }),
     };
+  }
   // Nobody works on what is put away or waits. What was finished stays that.
   const still: Item = { ...rest, lease: null };
   if (item.stage === "Doing" || item.stage === "Review") {
     still.stage = "To do";
     delete still.stageId;
   }
+  if (outcome === "back" && backAsIdea(p, item)) return { ...still, suggestion: "parked" };
   if (outcome === "back") return { ...still, ...trailOf(p, item.id)?.from, suggestion: "open" };
   if (outcome === "park") return { ...still, suggestion: "parked", lane: "Later" };
   return {
@@ -460,6 +513,7 @@ export function recorded(
 /** Why an agent can't change the text of an item, or undefined for planned work, which has rules of its own. */
 export function textWrong(p: Project, item: Item, who: Who) {
   if (!outOfPlan(p, item)) return undefined;
+  if (item.suggestion === "parked") return triageWords.textParked;
   if (!waitsInTriage(item)) return triageWords.textAway;
   if (withOwner(p, item)) return triageWords.textTheirs;
   return reportedBy(p, item, who) ? undefined : triageWords.text;

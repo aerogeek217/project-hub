@@ -41,18 +41,19 @@ const picture = (n: number) => ({
   digest: `${n}`.repeat(64),
 });
 
-test("schema 35 backs up schema 34 for rollback, and converts nothing", async () => {
+test("an update backs up schema 34 for rollback, and converts nothing it had of triage", async () => {
   const dir = temp();
   const path = join(dir, "catalog.sqlite");
   const c = await catalog(path);
-  // One in each state there was, and an idea kept the way it was before triage.
+  // One in each state there was, and one in Later.
   const planned = c.act(issue("Trim the oscillator"));
   const [open, taken, put] = ["Hum at 50 Hz", "Loose knob", "Purple case"].map((title) =>
     c.act(issue(title, {}, { suggest: true, creator: builder }), asBuilder),
   ) as [string, string, string];
   c.act({ type: "accept", id: taken });
   c.act({ type: "dismiss", id: put });
-  const later = c.act(issue("A second voice", { lane: "Later" }));
+  // Planned for later, which the sorting for schema 36 leaves alone (B65).
+  const later = c.act(issue("A second voice", { lane: "Later", priority: "Low" }));
   const original = c.get();
   c.store.close();
   try {
@@ -83,7 +84,7 @@ test("schema 35 backs up schema 34 for rollback, and converts nothing", async ()
     // Only the number moved.
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(version(after)).toBe(35);
+      expect(version(after)).toBe(36);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -260,7 +261,7 @@ test("a backup and a restore keep a parked item, a merged one, advice and the ow
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
     // The files are in `_hub`, so the backup has the names of the pictures and not the pictures.
-    expect(manifest).toMatchObject({ schema: 35, artifacts: [] });
+    expect(manifest).toMatchObject({ schema: 36, artifacts: [] });
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
     const again = await openCatalog(join(restored, "catalog.sqlite"));

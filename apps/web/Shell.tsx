@@ -31,6 +31,8 @@ export type Page =
       view?: ProjectView;
       /** The chosen work: a chip on the overview, or the item All work selects. */
       item?: string;
+      /** All work opens by lane, where what is planned for later has its own (B65). */
+      lanes?: true;
       /** The chosen area on the overview. */
       area?: string;
       /** The chosen requirement on the overview (B62). With an `item` as well, that work shows and closes back to it. */
@@ -85,6 +87,9 @@ export type NowSection = "needs" | "projects" | "moving";
 type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
 
+/** Where the focus goes in a row that can't take it: what it is read from, else its first button. */
+export const startOf = (row: Element) =>
+  row.querySelector<HTMLElement>("[data-triage]") ?? row.querySelector("button");
 /**
  * In-memory Back stack. No URL routes, so the desktop navigation lock is unchanged.
  * Going back restores the scroll position and focuses the control that opened the page.
@@ -182,9 +187,11 @@ export function useNavigation() {
           : entry.nav
             ? document.querySelector<HTMLElement>(`[data-nav="${CSS.escape(entry.nav)}"]`)
             : null;
-      (target ?? document.querySelector<HTMLElement>("[data-page-focus]"))?.focus({
-        preventScroll: true,
-      });
+      target?.focus({ preventScroll: true });
+      if (target && document.activeElement === target) return;
+      const place =
+        (target && startOf(target)) ?? document.querySelector<HTMLElement>("[data-page-focus]");
+      place?.focus({ preventScroll: true });
       return;
     }
     window.scrollTo(0, 0);

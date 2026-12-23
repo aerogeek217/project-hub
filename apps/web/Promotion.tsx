@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Proposal } from "../../packages/contracts/planning";
 import { lanes } from "../../packages/contracts/work";
 import type { Definition } from "../../packages/core/planning";
@@ -8,18 +8,29 @@ export function Promotion({
   initial,
   all,
   category,
+  since,
   cancel,
   promote,
 }: {
   initial: Proposal;
   all: Definition[];
   category: string;
+  /** The messages that were written in the conversation since the owner opened this. */
+  since: ReactNode[];
   cancel: () => void;
   promote: (draft: Proposal) => void;
 }) {
   const [draft, set] = useState(initial);
   const update = (patch: Partial<Proposal>) => set({ ...draft, ...patch });
   const [template, setTemplate] = useState("");
+  const titled = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  // They are why it wasn't saved, and the button is far below them.
+  const news = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (since.length) news.current?.focus();
+  }, [since.length]);
   return (
     <form
       onSubmit={(e) => {
@@ -27,11 +38,22 @@ export function Promotion({
         promote(draft);
       }}
     >
-      <h2>Promotion preview</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        Make it a project
+      </h2>
       <p>
-        Review the proposed project in {category}. Only the first 4,000 characters of each extracted
-        section are included. The full conversation will stay linked.
+        This is what the project in {category} starts with. Change what you like. Each part has at
+        most 4,000 characters of the conversation, which stays linked in full.
       </p>
+      {since.length > 0 && (
+        <section className="idea-news" aria-labelledby={titled}>
+          <h3 id={titled} ref={news} tabIndex={-1}>
+            Written since you opened this
+          </h3>
+          {since}
+          <p>None of this is in the text below. Add what you need, then choose Create project.</p>
+        </section>
+      )}
       <label>
         Project title
         <input
@@ -155,15 +177,15 @@ export function Promotion({
         change={(workflow) => update({ workflow })}
       />
       <p>
-        Promoting closes the conversation for editing. The project and its records can be edited
-        afterward.
+        You can change all of this in the project afterwards. The conversation can only be read
+        then.
       </p>
       <footer>
         <button type="button" onClick={cancel}>
-          Cancel preview
+          Cancel
         </button>
         <button type="submit" className="primary">
-          Promote once
+          Create project
         </button>
       </footer>
     </form>

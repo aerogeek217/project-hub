@@ -221,10 +221,11 @@ test("no agent begins or adds anything on what nobody accepted, by any way", () 
     ] as const) {
       triage(b, id, call, owner);
       expect(b.item(id).suggestion).toBe(word);
+      const how = word === "parked" ? "is parked" : "was put away from triage";
       expect(tries(b, id)).toEqual(
         refused(
-          "This was put away from triage, so nobody works on it.",
-          `${key} above this was put away from triage, so no work goes under it.`,
+          `This ${how}, so nobody works on it.`,
+          `${key} above this ${how}, so no work goes under it.`,
         ),
       );
       triage(b, id, { outcome: "back" }, owner);
@@ -362,7 +363,7 @@ test("nor does an agent take planned work out from under any of these, to begin 
           expect(refusal(() => b.move(work, fields, as)).why, where).toMatch(
             how === "dismiss"
               ? /^The owner put PS-2 above this away, so leave it\.$/
-              : /^PS-2 above this (is still in triage|was put away from triage), so nobody works/,
+              : /^PS-2 above this (is still in triage|is parked|was put away from triage), so nobody works/,
           );
       expect(b.state.p).toBe(before);
       // Under it things can still move, and there nobody begins them.
@@ -1058,6 +1059,10 @@ test("only who reported something rewrites it, and only while it waits", () => {
   );
   b.move(id, { title: "The hum" });
   triage(b, id, { outcome: "park" }, owner);
+  expect(refusal(() => b.move(id, { title: "Hum" }, asBuilder))).toEqual(
+    no(triageWords.textParked),
+  );
+  triage(b, id, { outcome: "drop" }, owner);
   expect(refusal(() => b.move(id, { title: "Hum" }, asBuilder))).toEqual(no(triageWords.textAway));
   // Planned, it is as any other work.
   b.act({ type: "accept", id });

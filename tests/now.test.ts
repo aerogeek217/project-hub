@@ -431,7 +431,7 @@ test("project lines give progress, needs, agents and the next item or revisit (B
     [
       "Active synth",
       false,
-      "1/4",
+      "1/5",
       1,
       { kind: "item", text: "Wire jack", key: "AC-1", itemId: next },
     ],
@@ -476,7 +476,9 @@ test("project page: areas show open top-level work as chips, waiting first, with
   const review = b.add({ title: "Filter sweep", parent: sound });
   const named = b.add({ title: "Wire jack", parent: sound });
   const blocked = b.add({ title: "Case", parent: sound, dependencies: [todo] });
-  b.add({ title: "Old idea", parent: sound, lane: "Later" });
+  b.add({ title: "Spare jack", parent: sound, lane: "Later" });
+  const fields = { kind: "Issue" as const, title: "Old idea", parent: sound };
+  b.run({ type: "create", fields, suggest: "park" });
   b.add({ title: "Shipped", parent: sound, stage: "Done" });
   const loose = b.add({ title: "Write docs" });
   b.edit(doing, { stage: "Doing" });
@@ -496,6 +498,8 @@ test("project page: areas show open top-level work as chips, waiting first, with
         ["Tune resonance", "inWork"],
         ["Case", "blocked"],
         ["Pick knobs", "todo"],
+        // Later is planned as well (B65).
+        ["Spare jack", "todo"],
       ],
       1,
     ],
@@ -504,6 +508,8 @@ test("project page: areas show open top-level work as chips, waiting first, with
   // Tasks stay under their issue; ideas stay in Ideas, and Other shows only with work in it.
   expect(rows[0]?.chips.some((c) => c.item.id === task)).toBe(false);
   b.edit(loose, { lane: "Later" });
+  expect(areaRows(focus(b.p, rank, at(0)).areas, workspace(b.p).items)).toHaveLength(2);
+  b.run({ type: "triage", id: loose, outcome: "park" });
   expect(areaRows(focus(b.p, rank, at(0)).areas, workspace(b.p).items)).toHaveLength(1);
   expect(stageText(b.item(review), items)).toBe("Waiting on you");
   expect(stageText(b.item(named), items)).toBe("Waiting on Alex");

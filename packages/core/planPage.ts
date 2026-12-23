@@ -70,13 +70,14 @@ function stillBars(p: Project, r: Request): string[] {
   ];
 }
 
-/** Each write to some work, with the work before it and after it. */
-function* writesTo(p: Project, id: string) {
-  let was: Item | undefined;
+/** Each write to some work, or to any without an ID, with the work before it and after it. */
+function* writesTo(p: Project, id?: string) {
+  const last = new Map<string, Item>();
   for (const { revision, actor, agent, work: w } of p.history) {
-    if (!w || !("item" in w) || w.item.id !== id) continue;
-    yield { revision, by: { actor, ...(agent ? { agent } : {}) } as Author, was, is: w.item };
-    was = w.item;
+    if (!w || !("item" in w) || (id && w.item.id !== id)) continue;
+    const by = { actor, ...(agent ? { agent } : {}) } as Author;
+    yield { revision, by, was: last.get(w.item.id), is: w.item };
+    last.set(w.item.id, w.item);
   }
 }
 const reworded = (was: Item | undefined, is: Item) =>
@@ -88,6 +89,7 @@ const reworded = (was: Item | undefined, is: Item) =>
 function deed(was: Item | undefined, is: Item, key: string) {
   if (aside(is) && !aside(was)) {
     if (waitsInTriage(is)) return `put ${key} back in triage`;
+    if (is.suggestion === "parked") return `parked ${key}`;
     return setAside(is) ? `put ${key} away` : `finished ${key}`;
   }
   if (reworded(was, is)) return `changed ${key}`;
@@ -118,7 +120,16 @@ function whyEnded(p: Project, r: Request) {
   const key = nameOf(p, r.on);
   const by = s?.by.actor === "Agent" ? (s.by.agent ?? "An agent") : "You";
   if (s?.why === "moved") return `${by} started ${key}`;
+  const did = ({ was, is }: { was: Item | undefined; is: Item }) =>
+    changed(was, is) || aside(was) !== aside(is);
   const write = [...writesTo(p, r.on)].find((one) => one.revision === s?.revision);
+  // It ended with something that was done to the work it is in, whose own entry comes after the
+  // one that only ends this (B65).
+  const above =
+    s?.why === "closed" && write && !did(write)
+      ? [...writesTo(p)].find((one) => one.revision > s.revision && did(one))
+      : undefined;
+  if (above) return `${by} ${deed(above.was, above.is, nameOf(p, above.is.id))}`;
   return `${by} ${write ? deed(write.was, write.is, key) : `changed ${key}`}`;
 }
 

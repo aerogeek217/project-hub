@@ -791,9 +791,12 @@ test("the owner answers from any stage, but not over a live claim", () => {
   d.tell(parked, { outcome: "park" });
   expect(wrong(parked, { outcome: "accept" })).toBeUndefined();
   d.tell(parked, { outcome: "accept" }, owner);
-  expect(wrong(parked, { outcome: "park" })).toBe(
-    "The owner has already accepted this, so there is nothing left to decide.",
-  );
+  // Of planned work they only make an idea again. Whether they can is in ideas.test.ts (B65).
+  expect(wrong(parked, { outcome: "park" })).toBeUndefined();
+  for (const call of [{ outcome: "drop" }, { outcome: "merge", into: other }] as const)
+    expect(wrong(parked, call)).toBe(
+      "The owner has already accepted this, so there is nothing left to decide.",
+    );
   // The words for agents aren't for them.
   expect(wrong(other, { outcome: "accept", doneBy: "Scout" })).toBe(triageWords.mine);
   expect(wrong(other, { leave: true })).toBe(triageWords.mine);
@@ -914,7 +917,8 @@ test("only the one that reported it changes its text, and only while it waits", 
   ] as const) {
     const away = d.bug("Hiss");
     d.tell(away, call);
-    expect(text(away)).toBe(triageWords.textAway);
+    const parked = call.outcome === "park";
+    expect(text(away)).toBe(triageWords[parked ? "textParked" : "textAway"]);
   }
   d.tell(id, { outcome: "accept" });
   expect([text(id, asCoordinator), text(target)]).toEqual([undefined, undefined]);

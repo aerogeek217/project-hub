@@ -201,3 +201,5 @@ span.md{white-space:normal}
 /* B66 review: what is too large or slow to format is shown as written */
 .md .md-note{margin:8px 0 4px;color:#63716d;font-size:12.5px}
 .md pre.md-plain{font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:none}
+/* In a conversation Hub copied, a wrapped row would have no quote mark and could pass for Hub's own line (B65). */
+.inspector .md pre.md-plain{white-space:pre;overflow-x:auto}

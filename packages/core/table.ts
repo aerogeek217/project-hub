@@ -4,7 +4,7 @@ import type { Item } from "../contracts/work";
 import { awaitingDecision, focus, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
-import { agentTasks, ownerOf, takenIn } from "./tiers";
+import { agentTasks, lastTouched, ownerOf, takenIn } from "./tiers";
 import { blockedBy, localDay, revisit, workspace } from "./work";
 
 /** Why a project needs the owner, in the order the table names them (ADR 0031). */
@@ -75,7 +75,7 @@ function project(p: Project, rank: (priority: string) => number): Static {
       .map((i) => ({ key: keys.get(i.id) ?? i.id.slice(0, 8), title: i.title })),
     waiting: open.filter(waiting).length,
     agents: open.filter((i) => held.has(i.id)).length,
-    touched: p.history.at(-1)?.at ?? null,
+    touched: lastTouched(p) ?? null,
     decision,
   };
   cache.set(p, value);
