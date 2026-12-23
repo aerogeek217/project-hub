@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { FormDesk } from "./fixtures/form-desk";
-import { goTo, openProject, projectLink, ready, view } from "./fixtures/nav";
+import { goTo, issue, openProject, projectLink, ready, view } from "./fixtures/nav";
 import { chunk } from "./fixtures/pictures";
 
 /* The form where the owner reports a bug or adds an idea (H37, B64). A stubbed desktop answers by
@@ -426,11 +426,12 @@ test("the owner reports a bug on the project's page, and can take it back (B64)"
   await expect(bar(page)).toContainText("Dropped SY-2. You'll find it in All work.");
   await expect(button(bar(page), "Undo")).toHaveCount(0);
   await button(bar(page), "Open SY-2").click();
-  await expect(view(page)).toContainText("The lamp hums");
+  await expect(issue(page).getByRole("heading", { name: "The lamp hums" })).toBeFocused();
   await button(bar(page), "Close this message").click();
   await expect(bar(page)).toHaveCount(0);
   // The next bug starts empty.
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(issue(page)).toHaveCount(0);
   await start(page);
   await expect(what(page)).toHaveValue("");
 });

@@ -68,7 +68,7 @@ You'll also find work handed to a person, notes that agents dropped, questions i
 
 **What doesn't wait for you.** An agent can ask another agent to check its work. That reads **In review by** that agent and isn't counted. The **Agent reviews** tab in Requests shows how long each has waited, and you can answer there yourself.
 
-**To check something yourself,** tick **I'll check this myself** when you add it, or in its panel. Then no agent can close it.
+**To check something yourself,** tick **I check this myself** when you add it, or in its panel. Then no agent can close it.
 
 ## How much you check
 
@@ -84,7 +84,7 @@ The button **Your checks** at the top of a project says how much you check there
 - **A line at the top of Needs you** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
 - **What a coordinator closed** comes first under **Landed this week**, as "not checked by you". When it says that a helper did the work, Hub shows that as its word.
 
-**Always yours, at every level:** agents' questions, work they report a problem with, the last piece of a user requirement, changes to your requirements, actions that need your approval, and what you marked **I'll check this myself**.
+**Always yours, at every level:** agents' questions, work they report a problem with, the last piece of a user requirement, changes to your requirements, actions that need your approval, and what you marked **I check this myself**.
 
 ## A project's page
 
@@ -96,7 +96,7 @@ Everything about a project is on one page. At the top are the brief, the next ac
 - **Triage** and **Ideas** are described below.
 - **Links** lead to Docs, All work, Discussions, History, and Details and locations. **More** has Plan, which compares areas, Release notes, and Tools & runs.
 
-**To add something,** type in **Add to** beside the areas and choose **Idea** or **Planned**. It goes into the area you chose. If the project changed elsewhere, your text stays until you choose **Reload work** and add it again. Choose an area or a piece of work to see it in the panel. **Open in All work** lets you edit it.
+**To add something,** type in **Add to** beside the areas and choose **Idea** or **Planned**. It goes into the area you chose. If the project changed elsewhere, your text stays until you choose **Reload work** and add it again. Choose an area or a piece of work to see it in the panel. **Open** with its key shows all of it beside the page, where you can change it.
 
 **Agents' own tasks are hidden.** Agents split work into small steps, and Hub shows you only a count, such as "2 of 5 agent tasks done, 1 blocked". Tick **Show agent work** to see them. It counts for the whole app, and is off again when Hub starts.
 
@@ -174,20 +174,26 @@ After the first two the conversation stays here to read. A project's Details has
 
 ## Working on items
 
+**An issue opens beside whatever page you are on.** Choose it in a list, find it with Ctrl+K, or choose its key, such as PS-12, wherever somebody wrote it. The page stays as it is. An issue you open from there takes its place, and the arrow at the top goes back. Close it with the × or with Escape. What you typed stays there.
+
+- **Status, priority, who has it and its epic** change right there. **Edit** has everything else.
+- **What can go wrong** stands at the top, such as a hold, or what has to be done first. **It waits for your answer** leads to its place in the Inbox.
+- **The rest is folded:** requests and checks, files, pull requests, claims, activity and details.
+
 Open **All work** on a project's page. **Board** groups by stage, **Roadmap** by Now, Next and Later, and **Table** and **Hierarchy** show the same work. What isn't planned says **Parked**, **Merged** or **Dropped**.
 
-- **New item** adds an epic, milestone, issue or subtask. A subtask needs a parent.
-- **Edit item** sets who it is for, who does it and who checks it. These are labels and start no agent.
-- **Move to stage** moves it on or back. **Pass** and **Fail…** are in the panel while a check is open. Other work in Review has **Return for corrections**, which needs a note, and **Accept as Done**.
-- **Claim** takes it for yourself for 30 minutes. **Progress** or **Review** with a note renews that. **Hand off** names who goes on, and **Release** lets it go.
-- **Keys** such as PS-12 never change. You can set the project's **Key prefix** in its editor, and earlier ones keep working. **Copy branch name** gives a name such as `ps-12-filter-sweep`.
+- **New item** adds an epic, milestone, issue or subtask, and so does **New issue** at the top with **Task**. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More fields**, which says what is set there.
+- **Edit** sets who it is for, who does it and who checks it, under **More fields**. These are labels and start no agent.
+- **Status** moves it on or back. **Pass** and **Fail…** are under **Requests and checks** while a check is open. Other work in Review has **Return for corrections**, which needs a note, and **Accept as Done**, both under **Activity**.
+- **Claim,** under **Claim and hold**, takes it for yourself for 30 minutes. **Progress** or **Review** with a note renews that. **Hand off** names who goes on, and **Release** lets it go.
+- **Keys** such as PS-12 never change. You can set the project's **Key prefix** in its editor, and earlier ones keep working. **Copy branch name**, under **Details**, gives a name such as `ps-12-filter-sweep`.
 - **Comments and text files** of up to 32 KiB stay with the item. Keep your own copy of a file.
 
-**One thing after another.** Under **Depends on**, say what has to be Done first. Work that already started keeps going, but nobody can claim it again until then. The exception is a retest, which can start while the other item is in Review, on exactly the version that was delivered. If another version is delivered later, the retest asks for a fresh check: choose **Edit item**, enter what was delivered under **Retest candidate**, and move it back to To do if it was finished. When you put your own work in Review, enter its version above the **Review** button.
+**One thing after another.** Under **More fields**, **Depends on** says what has to be Done first. Work that already started keeps going, but nobody can claim it again until then. The exception is a retest, which can start while the other item is in Review, on exactly the version that was delivered. If another version is delivered later, the retest asks for a fresh check: choose **Edit**, enter what was delivered as **Retest candidate** under **More fields**, and move it back to To do if it was finished. When you put your own work in Review, enter its version above the **Review** button.
 
-**To stop work from starting,** enter a reason beside **Hold** and choose **Hold**. Agents see the reason, and can't start it or anything under it until you choose **Lift hold**. An agent that is already working on it can finish and deliver, but it can't be marked Done. A question from an agent can hold work too. Lifting that hold leaves the question open.
+**To stop work from starting,** open **Claim and hold**, enter a reason and choose **Hold**. Agents see the reason, and can't start it or anything under it until you choose **Lift hold**. An agent that is already working on it can finish and deliver, but it can't be marked Done. A question from an agent can hold work too. Lifting that hold leaves the question open.
 
-**To keep two items from changing the same files,** choose **Edit item** and list paths or names under **Writes**, one per line, such as `src/core` or `branch:ps-12`. Tick **Writes nothing** for work that changes nothing.
+**To keep two items from changing the same files,** choose **Edit**, open **More fields** and list paths or names under **Writes**, one per line, such as `src/core` or `branch:ps-12`. Tick **Writes nothing** for work that changes nothing.
 
 - From Doing until Done an item keeps what it writes, and another one that writes the same shows **Reserved by** and can't start.
 - When the work is merged or given up, mark it Done, move it back to To do, or choose **Release reservation**. While somebody has a claim on it, release that first.
@@ -386,7 +392,7 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 - For a stage of your own, choose what it **Behaves like**. Inspection could behave like Review, for example.
 - When you type a category or tag, use the arrows and Enter to pick one or make a new one. The × removes it.
 
-**All work across projects,** under Projects on Now or in the search, shows the work of every project. Filter it, or use **Awaiting review**. A piece of work has its project's priority unless you give it its own. **Reload work** gets changes from elsewhere and drops what you haven't saved.
+**Issues** in the menu shows the work of every project, or of those you chose at the top. Filter it, or use **Awaiting review**. A piece of work has its project's priority unless you give it its own. **Reload work** gets changes from elsewhere.
 
 ## Optional AI for housekeeping
 

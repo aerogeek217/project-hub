@@ -48,6 +48,8 @@ import { demo, discuss, load } from "./catalog";
 import { copyText } from "./copy";
 import { isKept, type Refused, refusals, text, useKept, WriteForm } from "./DiscussionForm";
 import { ShareForm, Sharing } from "./DiscussionSharing";
+import { Fold } from "./Fold";
+import { KeyText } from "./KeyText";
 import { Config, Mark, Options } from "./Settings";
 import type { Navigation } from "./Shell";
 
@@ -255,7 +257,10 @@ function NewDiscussion({
 
 type Open = (discussion: string, message?: string) => void;
 type Who = (v: Discussion["by"]) => string;
-/** A message as written. A link to another message in this project opens it; nothing else is live. */
+/**
+ * A message as written. A link to another message in this project opens it, and so does the key of
+ * an issue (B127). Nothing else is live.
+ */
 function Body({ text, all, open }: { text: string; all: Discussion[]; open: Open }) {
   const parts: ReactNode[] = [];
   let from = 0;
@@ -264,7 +269,7 @@ function Body({ text, all, open }: { text: string; all: Discussion[]; open: Open
     const m = d?.messages.find((x) => x.id === link.message);
     if (!d || !m) continue;
     parts.push(
-      text.slice(from, link.at),
+      <KeyText key={`before:${link.at}`} text={text.slice(from, link.at)} />,
       <button key={link.at} type="button" className="text-link" onClick={() => open(d.id, m.id)}>
         #{m.number} in {d.subject}
       </button>,
@@ -274,7 +279,7 @@ function Body({ text, all, open }: { text: string; all: Discussion[]; open: Open
   return (
     <p className="discussion-text">
       {parts}
-      {text.slice(from)}
+      <KeyText text={text.slice(from)} />
     </p>
   );
 }
@@ -739,12 +744,12 @@ function Thread({
           }}
         >
           <label>
-            Item title
+            Title
             <input name="title" required maxLength={160} defaultValue={d.subject} />
           </label>
           <div className="pair">
             <label>
-              Item kind
+              Type
               <select name="kind" defaultValue="Issue">
                 <Options rows={prefs.kinds.filter((k) => k.semantic !== "Subtask")} />
               </select>
@@ -962,6 +967,7 @@ export function DiscussionsPage({
   discussion,
   message,
   nav,
+  openItem,
   update,
   access,
 }: {
@@ -972,6 +978,7 @@ export function DiscussionsPage({
   discussion?: string;
   message?: string;
   nav: Navigation;
+  openItem: (item: string) => void;
   update: (p: Project) => void;
   /** Open grants, and a count that rises with each write by an agent. */
   access?: AccessState;
@@ -1183,7 +1190,7 @@ export function DiscussionsPage({
               setPicked((n) => n + 1);
               nav.go({ ...page, discussion: id, message });
             }}
-            openItem={(item) => nav.go({ kind: "project", id: project.id, view: "work", item })}
+            openItem={openItem}
           />
         ) : (
           discussion && <p className="blank">This discussion is not in the project.</p>
@@ -1209,9 +1216,8 @@ export function ItemDiscussions({
   const about = linkedTo(all ?? [], item);
   if (!about.length) return null;
   return (
-    <section aria-label="Discussions of this item">
-      <h3>Discussions</h3>
-      <ul className="discussion-items">
+    <Fold name="Discussions" note={`${about.length}`}>
+      <ul className="discussion-items" aria-label="Discussions of this item">
         {about.map((d) => (
           <li key={d.id}>
             <button
@@ -1231,6 +1237,6 @@ export function ItemDiscussions({
           </li>
         ))}
       </ul>
-    </section>
+    </Fold>
   );
 }

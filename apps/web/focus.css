@@ -109,7 +109,6 @@ button.item-row:hover{background:#f1f5f3}
 .rows-choice{display:flex;align-items:center;gap:6px;font-size:13px}
 .work .row label.rows-choice{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;margin:0 0 0 auto}
 .work .row label.rows-choice select{width:auto;min-width:0}
-.inspector .inspector-sessions{padding:0;margin:8px 0;border:0}
 /* Agents page: Sessions and Sources (ADR 0030) */
 .agent-panel.page.sessions,.agent-panel.page.sources{max-width:none}
 .agent-head{flex-wrap:wrap}

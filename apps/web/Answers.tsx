@@ -279,11 +279,13 @@ export function AnswerLine() {
 
 /** The request the owner is on, else the page's heading: where focus goes when its place is gone. */
 export function focusPlace() {
-  const place =
-    document.querySelector<HTMLElement>('.inbox-row[aria-current="true"]') ??
-    document.querySelector<HTMLElement>(".inbox-detail h2, .inspector h2") ??
-    document.querySelector<HTMLElement>("[data-page-focus]");
-  place?.focus({ preventScroll: true });
+  const places = [
+    '.inbox-row[aria-current="true"]',
+    ".inbox-detail h2, .issue-panel h2",
+    "[data-page-focus]",
+  ].map((place) => document.querySelector<HTMLElement>(place));
+  // The page takes no focus while the issue panel covers it.
+  places.find((place) => place && !place.closest("[inert]"))?.focus({ preventScroll: true });
 }
 
 /**

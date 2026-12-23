@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { IdeaDesk } from "./fixtures/idea-desk";
-import { more, openProject, projectLink, ready, view } from "./fixtures/nav";
+import { fold, issue, more, openProject, projectLink, ready, view } from "./fixtures/nav";
 
 /* One kind of idea in the owner's window (H38, B65): the one list, what can become of a loose
    idea, the form with its project, and what a project says of ideas and of what is planned for
@@ -123,7 +123,7 @@ test("one list has every idea, with its project or none yet (B65)", async ({ pag
   await expect(listed).toHaveCount(1);
   await listed.click();
   await expect(ideas(page)).toHaveCount(0);
-  await expect(view(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
+  await expect(issue(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
 
   await openIdeas(page);
   await button(ideas(page), "1 idea waits in Triage").click();
@@ -193,8 +193,9 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await expect(ideas(page)).toContainText("You put this in Synth. It goes on there as SY-1.");
   await expect(message).toHaveCount(0);
   await button(ideas(page), "Open SY-1").click();
-  await expect(view(page).getByRole("heading", { name: "Desk lamp" })).toBeFocused();
-  await expect(view(page)).toContainText("In brass");
+  await expect(issue(page).getByRole("heading", { name: "Desk lamp" })).toBeFocused();
+  await fold(page, "Activity");
+  await expect(issue(page)).toContainText("In brass");
 });
 
 test("the form adds an idea to a project or to none, and keeps the words when that changes (B65)", async ({
@@ -289,7 +290,8 @@ test("a project shows what is planned for later, and says once what Hub sorted (
   await view(page)
     .getByRole("button", { name: /Tape echo/ })
     .click();
-  const panel = view(page).locator(".inspector");
+  const panel = issue(page);
+  await fold(page, "Activity");
   await expect(panel).toContainText("Kept as an idea at the update");
   await expect(panel).toContainText("Hub");
   await expect(panel).not.toContainText("Migration");
@@ -303,12 +305,15 @@ test("the owner makes an idea of planned work nobody has started (B65)", async (
   await open(page, d);
   await openProject(page);
   await projectLink(page, "All work");
-  const panel = view(page).locator(".inspector");
+  const panel = issue(page);
   const ticket = (name: RegExp) => view(page).locator(".ticket").filter({ hasText: name });
   await ticket(/Wire the jack/).click();
   await expect(panel.getByRole("heading", { name: "Wire the jack" })).toBeVisible();
+  await fold(page, "Details");
   await expect(button(panel, "Make it an idea")).toHaveCount(0);
   await ticket(/Order the case/).click();
+  await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();
+  await fold(page, "Details");
   await shot(page, "make");
   await button(panel, "Make it an idea").click();
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();

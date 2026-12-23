@@ -10,7 +10,8 @@ export const messages = {
   held: "This item is on hold. Lift the hold before starting it or marking it Done.",
   reserved:
     "Another item in Doing or Review writes the same files. Finish that item or release its reservation first.",
-  unscoped: "This project needs to know what the work writes. Edit the item and fill in Writes.",
+  unscoped:
+    "This project needs to know what the work writes. Choose Edit and fill in Writes under More fields.",
   mismatch: "The retest names another candidate now. Reload current work before changing it.",
   started: "This check has started. Record a new retest for another candidate.",
   open: "A work session is already open in this project. Finish it before starting another.",

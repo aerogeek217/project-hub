@@ -1,11 +1,13 @@
 import type { Token, Tokens } from "marked";
 import { Component, type ReactNode, useMemo } from "react";
+import { KeyText } from "./KeyText";
 import { type Formatted, formatInline, formatMarkdown, tooWide } from "./markdownLex";
 
 // Text written by the owner, agents and dropped notes is Markdown. It is shown
 // as inert React elements: raw HTML stays visible as text, links never navigate
-// and images never load (ADR 0040). marked only tokenizes; nothing here uses
-// innerHTML. Formatting is bounded (markdownLex.ts): wide tables, deep nesting
+// and images never load (ADR 0040). An issue key that the catalog has opens that
+// issue, in text only and never in code or a link (B127). marked only tokenizes;
+// nothing here uses innerHTML. Formatting is bounded (markdownLex.ts): wide tables, deep nesting
 // and the part of a long text past the token budget are shown as written.
 
 const named: Record<string, string> = {
@@ -46,31 +48,33 @@ export function decode(text: string): string {
   });
 }
 
-function inline(tokens: Token[] | undefined, key = ""): ReactNode[] {
-  return (tokens ?? []).map((t, i) => inlineToken(t, `${key}${i}`));
+/** `live` is off where a key must stay text: in a link, and in a line that can stand in a button. */
+function inline(tokens: Token[] | undefined, key = "", live = true): ReactNode[] {
+  return (tokens ?? []).map((t, i) => inlineToken(t, `${key}${i}`, live));
 }
 
-function inlineToken(token: Token, key: string): ReactNode {
+function inlineToken(token: Token, key: string, live: boolean): ReactNode {
   switch (token.type) {
     case "text": {
       const t = token as Tokens.Text;
-      return t.tokens?.length ? <span key={key}>{inline(t.tokens, key)}</span> : decode(t.text);
+      if (t.tokens?.length) return <span key={key}>{inline(t.tokens, key, live)}</span>;
+      return live ? <KeyText key={key} text={decode(t.text)} /> : decode(t.text);
     }
     case "escape":
       return (token as Tokens.Escape).text;
     case "strong":
-      return <b key={key}>{inline((token as Tokens.Strong).tokens, key)}</b>;
+      return <b key={key}>{inline((token as Tokens.Strong).tokens, key, live)}</b>;
     case "em":
-      return <em key={key}>{inline((token as Tokens.Em).tokens, key)}</em>;
+      return <em key={key}>{inline((token as Tokens.Em).tokens, key, live)}</em>;
     case "del":
-      return <del key={key}>{inline((token as Tokens.Del).tokens, key)}</del>;
+      return <del key={key}>{inline((token as Tokens.Del).tokens, key, live)}</del>;
     case "codespan":
       return <code key={key}>{(token as Tokens.Codespan).text}</code>;
     case "br":
       return <br key={key} />;
     case "link": {
       const t = token as Tokens.Link;
-      const label = inline(t.tokens, key);
+      const label = inline(t.tokens, key, false);
       const plain = t.text.trim() === t.href.trim();
       return (
         <span key={key} className="md-link" title={t.href}>
@@ -131,7 +135,9 @@ function blockToken(token: Token, key: string): ReactNode {
       return <p key={key}>{inline((token as Tokens.Paragraph).tokens, key)}</p>;
     case "text": {
       const t = token as Tokens.Text;
-      return <p key={key}>{t.tokens ? inline(t.tokens, key) : decode(t.text)}</p>;
+      return (
+        <p key={key}>{t.tokens ? inline(t.tokens, key) : <KeyText text={decode(t.text)} />}</p>
+      );
     }
     case "code":
       return (
@@ -166,9 +172,11 @@ function blockToken(token: Token, key: string): ReactNode {
             // Tight lists hold bare text; keep it on the bullet's line.
             child.type === "text" && !item.loose ? (
               <span key={`${key}${i}.${j}`}>
-                {(child as Tokens.Text).tokens
-                  ? inline((child as Tokens.Text).tokens, `${key}${i}.${j}`)
-                  : decode((child as Tokens.Text).text)}
+                {(child as Tokens.Text).tokens ? (
+                  inline((child as Tokens.Text).tokens, `${key}${i}.${j}`)
+                ) : (
+                  <KeyText text={decode((child as Tokens.Text).text)} />
+                )}
               </span>
             ) : (
               blockToken(child, `${key}${i}.${j}.`)
@@ -338,7 +346,7 @@ export function Markdown({
     const f = cachedFormat(text, oneLine);
     if (!oneLine) return blocks(f, text);
     if ("failed" in f) return text;
-    return [...inline(f.tokens), f.rest ?? ""];
+    return [...inline(f.tokens, "", false), f.rest ?? ""];
   }, [text, oneLine]);
   return oneLine ? (
     <span className={classes}>{content}</span>

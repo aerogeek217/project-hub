@@ -214,7 +214,6 @@ form.req-plan{display:flex;flex-direction:column;gap:12px}
 .item-request>div{display:grid;gap:3px;min-width:0}
 .item-request .soft{flex:none}
 .item-request .req-kind,.item-requests .req-kind{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
-.inspector form.req-form{padding:0}
 .decision-hold{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb}
 .decision-hold p{margin:0}
 .decision-hold .actions{margin:0}
@@ -270,7 +269,6 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .req-section.req-also{gap:6px;padding:0}
 .req-section.req-also>h3{font-size:13.5px;font-weight:600;line-height:1.5;letter-spacing:0;text-transform:none;color:#22332f;overflow-wrap:anywhere}
 .req-section.req-also>.pictures{margin-top:4px}
-.inspector .req-also{margin-bottom:16px}
 /* Several at once: a box beside each row, and what to do with those above the list. */
 .many{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0;min-height:36px;margin:10px 18px 0;padding:0;border:0;font-size:13px}
 .many label{display:inline-flex;align-items:center;gap:8px;width:auto;margin:0;padding:0;border:0;background:none;font-size:13px;font-weight:600;color:#40534e}

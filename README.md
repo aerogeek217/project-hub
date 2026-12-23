@@ -49,7 +49,7 @@ Hub opens on **Now**, which shows what needs you, what agents are doing and what
 
 ![A project page: what needs you here, its areas, work in progress, Up next, Triage and Ideas](docs/screenshots/project.png)
 
-Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Pass it, or fail it and Hub sends the work back with a bug. You have five seconds to undo either. Mark an item **I'll check this myself** and no agent can close it.
+Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Pass it, or fail it and Hub sends the work back with a bug. You have five seconds to undo either. Mark an item **I check this myself** and no agent can close it.
 
 Choose **how much you check**, for all projects, one project or one of its areas. In **Hands-on** agents send you a plan before they start, and you check everything. **Checkpoints** is what you get if you change nothing: finished work comes to you. In **Delegated** a coordinating agent checks what the others finish, and Hub picks some of it for you to look at. See [how much you check](GUIDE.md#how-much-you-check).
 
