@@ -19,9 +19,9 @@ import { workCommand } from "../contracts/work";
 import { applyChange, by, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
 import { applyDiscussion } from "../core/discussions";
-import { sortLater } from "../core/ideas";
+import { sortLater, texts } from "../core/ideas";
 import { keptOf, picturesOn } from "../core/images";
-import { PrefixTaken, suggestPrefix } from "../core/keys";
+import { itemNumbers, namesIn, PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
 import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
@@ -285,23 +285,55 @@ function unpack(row: Record<string, unknown>) {
 /**
  * Schema 36: what never was anything but an idea in Later is parked, and the rest of Later counts
  * as planned from now on (B65, ADR 0064). Called once, in the transaction that sets the number,
- * after every table is as this build has it. An item that any discussion names is no plain idea,
- * and one that is shared can name another project's.
+ * after every table is as this build has it. What `sortLater` can't see in a project's history is
+ * looked up here: what is said of an item elsewhere, and which entries an agent wrote.
  */
 function sortIdeas(db: DatabaseSync) {
-  const linked = new Set(
+  const linked = new Set<string>();
+  const add = (sql: string) => {
+    for (const { item } of db.prepare(sql).iterate()) if (item) linked.add(String(item));
+  };
+  // A discussion that is shared can link another project's item.
+  add("SELECT json_extract(record,'$.item') item FROM discussion");
+  // Up to schema 16 an agent's entry has the owner as its author. The command that is stored
+  // beside it starts with the grant it came with, and the owner's own with "desktop-owner".
+  add(`SELECT json_extract(record,'$.work.item.id') item FROM history
+ WHERE command LIKE '["%' AND command NOT LIKE '["desktop-owner",%' AND json_extract(record,'$.actor')='Owner'`);
+  const homes = new Map(
     db
-      .prepare(
-        "SELECT DISTINCT json_extract(record,'$.item') item FROM discussion WHERE json_extract(record,'$.item') IS NOT NULL",
-      )
+      .prepare("SELECT key,projectId FROM project_key")
       .all()
-      .map((row) => String(row.item)),
+      .map((row) => [String(row.key), String(row.projectId)]),
   );
+  /** The numbers of the items that are named by key from outside their project, by project. */
+  const keyed = new Map<string, Set<number>>();
+  const read = (sql: string) => {
+    for (const { record, home } of db.prepare(sql).iterate()) {
+      const { before: _before, ...entry } = JSON.parse(String(record));
+      for (const text of texts(entry))
+        for (const name of namesIn(text)) {
+          if (typeof name === "string") {
+            // An ID that is a value by itself is Hub's own, such as an entry's.
+            if (text.length > name.length && name !== entry.work?.item?.id) linked.add(name);
+            continue;
+          }
+          const at = homes.get(name.prefix);
+          // `sortLater` reads the project's own history, and knows whose text it is.
+          if (at === undefined || at === home) continue;
+          keyed.set(at, (keyed.get(at) ?? new Set()).add(name.number));
+        }
+    }
+  };
+  read("SELECT record,projectId home FROM history");
+  for (const table of ["discussion", "planning", "operations"])
+    read(`SELECT record,NULL home FROM ${table}`);
   const now = new Date();
-  const read = db.prepare(`${query} WHERE p.key=?`);
+  const one = db.prepare(`${query} WHERE p.key=?`);
   // One at a time, so that no more than one project's history is in memory.
   for (const { key } of db.prepare("SELECT key FROM project ORDER BY key").all()) {
-    const p = project.parse(unpack(read.get(Number(key)) ?? {}));
+    const p = project.parse(unpack(one.get(Number(key)) ?? {}));
+    const named = keyed.get(p.id);
+    if (named) for (const [id, n] of itemNumbers(p)) if (named.has(n)) linked.add(id);
     const sorted = sortLater(p, linked, now);
     if (sorted !== p) persist(db, sorted, null, null, p.revision);
   }

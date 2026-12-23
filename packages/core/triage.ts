@@ -397,11 +397,21 @@ function ownersAnswer(
   const left = stranded(item, items, into);
   return left.length ? strandedWords(p, left) : undefined;
 }
+/**
+ * Whether putting an item back makes it the idea it was, and not something that waits in triage:
+ * planned work that was made an idea, also by Hub, and that the owner dropped or merged (B65).
+ */
+export function backAsIdea(p: Project, item: Item) {
+  const trail = trailOf(p, item.id);
+  const gone = item.suggestion === "dismissed" && trail?.answer?.outcome !== "accept";
+  return !!trail?.wasPlanned && !!trail.parked && gone;
+}
 /** Why an item can't go back to triage, whoever asks, or undefined. */
 function backWrong(p: Project, item: Item, items: Items) {
   const trail = trailOf(p, item.id);
   if (!trail) return triageWords.never;
   if (waitsInTriage(item)) return triageWords.waiting;
+  if (backAsIdea(p, item)) return undefined;
   if (hubKept(trail.answer)) return `${triageWords.sorted}, so it doesn't go back to triage.`;
   if (trail.wasPlanned) return triageWords.wasPlanned;
   const was = trail.from.parent && items.get(trail.from.parent);
@@ -461,12 +471,14 @@ export function ownerTriage(
 export function answered(p: Project, item: Item, { outcome, into, under }: TriageCall): Item {
   const { into: _was, ...rest } = item;
   if (outcome === "accept") {
-    // What only Hub took for an idea is planned again as it was, which is for later (B65).
-    const stays = item.stage !== "To do" || hubKept(trailOf(p, item.id)?.answer);
+    // What only Hub took for an idea is planned again as it was, which is for later, unless the
+    // owner chose another lane since. An agent can change that too, but not decide it (B65).
+    const trail = trailOf(p, item.id);
+    const lane = hubKept(trail?.answer) ? (trail?.lane ?? "Later") : "Next";
     return {
       ...rest,
       suggestion: "accepted",
-      ...(stays ? {} : { lane: "Next" }),
+      ...(item.stage === "To do" ? { lane } : {}),
       ...(under === undefined ? {} : { parent: under }),
     };
   }
@@ -476,6 +488,7 @@ export function answered(p: Project, item: Item, { outcome, into, under }: Triag
     still.stage = "To do";
     delete still.stageId;
   }
+  if (outcome === "back" && backAsIdea(p, item)) return { ...still, suggestion: "parked" };
   if (outcome === "back") return { ...still, ...trailOf(p, item.id)?.from, suggestion: "open" };
   if (outcome === "park") return { ...still, suggestion: "parked", lane: "Later" };
   return {

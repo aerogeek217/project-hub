@@ -29,6 +29,7 @@ import {
   awayWords,
   backEntry,
   backLeaves,
+  backWords,
   canGoBack,
   changedWords,
   type DecidedRow,
@@ -593,7 +594,7 @@ export function SettledPane({
                   className="soft"
                   onClick={firstClick(() => back(trailOf(project, item.id)?.answer?.revision))}
                 >
-                  Put back in triage
+                  {backWords(project, item)}
                 </button>
               </div>
             </>
@@ -1101,7 +1102,7 @@ export function EntryStanding({
       </p>
     );
   const back = canGoBack(project, item, new Date()) && [
-    press("Put back in triage", triage({ outcome: "back" })),
+    press(backWords(project, item), triage({ outcome: "back" })),
   ];
   if (row) {
     const advice = advised(project, item);

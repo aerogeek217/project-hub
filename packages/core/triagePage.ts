@@ -26,6 +26,7 @@ import {
 import {
   adviceOn,
   answered,
+  backAsIdea,
   decidedByAgents,
   decides,
   ownerTriage,
@@ -689,10 +690,17 @@ export class TriageDrafts<Line = unknown> {
     for (const page of this.pages) page();
   }
 }
+/** Whether the last answer made it the idea it was, as for planned work that was one (B65). */
+function ideaAgain(p: Project, { id, suggestion }: Item) {
+  const answers = p.history.flatMap(({ work }) =>
+    work?.type === "triage" && work.item.id === id && !work.triage?.advice ? [work.triage] : [],
+  );
+  return suggestion === "parked" && answers.at(-1)?.outcome === "back";
+}
 /** Whether the owner's own answer like this stands already, as after a reply that got lost. */
 function stands(p: Project, id: string, { outcome, into, under }: TriageCall) {
   const item = workspace(p).items.get(id);
-  if (outcome === "back") return !!item && waitsInTriage(item);
+  if (outcome === "back") return !!item && (waitsInTriage(item) || ideaAgain(p, item));
   const answer = trailOf(p, id)?.answer;
   return (
     !!answer &&
@@ -842,7 +850,10 @@ function inNextUp(p: Project, item: Item) {
 function answeredText(p: Project, id: string, { outcome, into, under }: TriageCall) {
   const name = nameOf(p, id);
   const item = workspace(p).items.get(id);
-  if (outcome === "back") return `${name} is back in triage.`;
+  if (outcome === "back")
+    return item?.suggestion === "parked"
+      ? `${name} is an idea again. You'll find it under Ideas.`
+      : `${name} is back in triage.`;
   if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
   if (outcome === "park") return `Parked ${name}. You'll find it under Ideas.`;
   if (outcome === "drop") return `Dropped ${name}. You'll find it in All work.`;
@@ -963,6 +974,9 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
 const backWhy = (p: Project, item: Item, now: Date) =>
   ownerTriage(p, item, { outcome: "back" }, workspace(p).items, now)?.why;
 export const canGoBack = (p: Project, item: Item, now: Date) => !backWhy(p, item, now);
+/** What the button says that takes an answer back: some were ideas and not in triage (B65). */
+export const backWords = (p: Project, item: Item) =>
+  backAsIdea(p, item) ? "Put back as an idea" : "Put back in triage";
 
 /** What an agent decided in triage, for the owner to look over. */
 export type DecidedRow = {
@@ -1155,6 +1169,7 @@ export function triageEntryWords(
   const { outcome, into, under, advice, left } = work.triage;
   if (into?.type === "requirement") return "Made a requirement";
   const to = into ? ` into ${name(into.id)}` : under ? ` under ${name(under)}` : "";
+  if (outcome === "back" && work.item.suggestion === "parked") return "Put back as an idea";
   if (!advice) return outcome ? `${did[outcome]}${to}` : "Triage";
   const would = outcome && `would ${outcome} it${to}`;
   if (left) return `Left to you${would ? `, ${would}` : ""}`;

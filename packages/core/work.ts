@@ -111,7 +111,16 @@ import {
   tierMove,
   waitsInTriage,
 } from "./tiers";
-import { mergedInto, outOfPlan, ownersAway, ownersIn, trailOf, untaken, waitsAbove } from "./trail";
+import {
+  hubKept,
+  mergedInto,
+  outOfPlan,
+  ownersAway,
+  ownersIn,
+  trailOf,
+  untaken,
+  waitsAbove,
+} from "./trail";
 import {
   agentTriage,
   answered,
@@ -1954,8 +1963,10 @@ function update(
       if (takenIn(current)) throw new WorkError("invalid");
       if (!owner && outOfPlan(p, current)) {
         // Planned work the owner made an idea of never goes back to triage (B65).
-        const theirs = trailOf(p, current.id)?.wasPlanned;
-        throw refused("forbidden", theirs ? triageWords.ownersAway : triageWords.back);
+        const trail = trailOf(p, current.id);
+        const words = trail?.wasPlanned ? triageWords.ownersAway : triageWords.back;
+        const hub = `${triageWords.sorted}, so only the owner accepts it.`;
+        throw refused("forbidden", hubKept(trail?.answer) ? hub : words);
       }
       // Accept what is in triage or parked into Next, or restore what was put away where it was.
       if (outOfPlan(p, current)) {

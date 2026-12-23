@@ -11,6 +11,7 @@ import {
   branchName,
   itemKeys,
   itemNumbers,
+  namesIn,
   PrefixTaken,
   parseKey,
   suggestPrefix,
@@ -291,6 +292,30 @@ test("CLI and MCP keys resolve only inside the grant and look like unknown items
     });
     expect(db.get(b.id)?.revision).toBe(b.revision);
   });
+});
+
+test("a text names every key and ID that stands in it, however it is written (B65)", () => {
+  const id = "3f2b8c1e-9d4a-4b6f-8e21-5a7c9d0e1f23";
+  const found = (text: string) =>
+    [...namesIn(text)].map((n) => (typeof n === "string" ? n : `${n.prefix}-${n.number}`));
+  expect(found("When PS-2 is done, do ps-13 (not XPS-4) before the show.")).toEqual([
+    ...["PS-2", "PS-13", "XPS-4"],
+  ]);
+  expect(found("branch:ps-12-filter-sweep, PS-7-after.png, PS-1/PS-3")).toEqual([
+    ...["PS-12", "PS-7", "PS-1", "PS-3"],
+  ]);
+  expect(found("PS\u20112 and PS\u20103")).toEqual(["PS-2", "PS-3"]);
+  expect(found(`See ${id}, or [this](hub:${id})`)).toEqual([id, id]);
+  // Not what only looks like one.
+  expect(found("PS-02 PS-2a PS-0 P-2 PS 2 PS-1234567 TOOLONG-2 2026-12-23")).toEqual([]);
+  // The time it takes grows with the text and no faster, whatever that is.
+  const time = (text: string) => {
+    const from = performance.now();
+    found(text);
+    return performance.now() - from;
+  };
+  for (const part of ["a", "ab-", "PS-1", "0f3a9b1c-", "- "])
+    expect(time(part.repeat(400_000 / part.length))).toBeLessThan(1000);
 });
 
 test("search finds a project by a full key, current or retired", () => {

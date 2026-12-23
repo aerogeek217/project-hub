@@ -22,7 +22,8 @@ Accepted for B65. Built, with its steps in [the plan](../b65-plan-2026-12-22.md)
 - **An area must be as bare as the idea in it.** An epic with a date, a requirement or a comment is a plan, and so is what is in it. An area can be in any lane and hold other work, and an agent may have made it, since none of that says anything about the idea.
 - **The stage of an area doesn't count when the owner set it.** At first an area had to be in To do, like the idea. But the window offers Idea and Planned for whatever the owner adds to an area, also one that is under way or done, so its stage says nothing about a loose idea in it. An agent that changed the stage took up the area as a whole, and that still counts. So do a claim, a check and a review on the area, which are more than a stage.
 - **A plan for a part ends with the work it is in.** Once the owner has parked or put away the work above, a yes to that plan would start nothing. The part gets an entry of its own that ends the plan, ahead of the entry of the write, because everything that waits on a part goes by its own entries. Other questions stay, since an answer to them is still worth something.
-- **What Hub sorted goes back to Later.** Anything else that is accepted goes to Next. But nobody parked these, so **Accept** only takes back what Hub did, and leaves the lane as it was.
+- **What Hub sorted goes back to Later.** Anything else that is accepted goes to Next. But nobody parked these, so **Accept** only takes back what Hub did. A lane the owner chose since then stands, and one that an agent chose doesn't.
+- **An idea made of planned work goes back to being that idea** when the owner dropped it and puts it back. It never goes to triage, and Hub's own answer stands again where Hub had sorted it.
 - **The sorting isn't news.** It writes an entry for each idea, and with fifty of them every agent would get fifty lines about nothing. So the feed and the changes an agent reads leave them out. Nor do they count as something that happened: a project nobody has touched for a month is still in Revisit after the update. The history on the project page has them all, as Hub's.
 
 **What is stored.** Schema 36, with no new table or column. The number changes because an older build can't read such a journal, and because Later is sorted once.
@@ -43,13 +44,15 @@ Accepted for B65. Built, with its steps in [the plan](../b65-plan-2026-12-22.md)
 - nothing was ever on it but a title, a description, a kind of the owner's own, and who made it. So no priority, no stage of the owner's own such as "Ready", no milestone, date, person, prerequisite, reserved file, hold, assignment, link to a requirement or owner's mark;
 - it never was in the order the owner gave to what comes next;
 - nothing ever was under it, waited for it, retested it or was merged into it;
-- nothing else in the project's history names it, such as the check that asked for it, an agent's assignment that has it as what comes next, or a requirement made from it. No discussion names it either, also not one of another project;
+- nothing else in the project's history names it, such as the check that asked for it, an agent's assignment that has it as what comes next, or a requirement made from it. No discussion does either, also not one of another project;
+- no text names it by its ID or its key, also not by a key it had before. That goes for every text in this project and in others, in discussions, in the journal and in what a run of a workflow has. Only its own words may;
 - each epic it was ever in is still there and always was an epic. The same holds for that epic as for the issue: nothing but its words was ever on it, and nothing waited for it. Only its lane and its stage don't matter, the owner's own stages included, as long as no agent ever changed the stage. It also never had a review setting, or a requirement of its own or one that was proposed for it. That goes for the epics above it too.
 
 **Limits.**
 
 - History can't tell an idea in Later from a plan when nothing but its words was ever written, so the sorting is still a guess. **Accept** makes planned work of what was taken for an idea, in Later as it was. For what was taken for a plan, the item's panel has **Make it an idea**.
-- Entries from before schema 17 don't say when an agent wrote them. They count as the owner's, except for making an item, which the item itself says. That goes for the stage of an area too.
+- Up to schema 16 an agent's entry has the owner as its author. The command stored beside it starts with the grant it came with, so Hub goes by that. It keeps an area planned for any change an agent made to it back then, and not only for its stage.
+- A text that names an entry by its title only, or inside a range such as "PS-2 to PS-6", isn't noticed.
 - The window shows a text as it is stored when it can't format it. In the item's panel a long line doesn't wrap then, since its later rows would have no quote mark.
 - With two computers there are two lists of free ideas, since the journal belongs to no project and doesn't leave the computer.
 - An agent with full access can still make a project of its own and write an idea's text in it. The history has its name on it.

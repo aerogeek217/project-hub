@@ -13,7 +13,7 @@ import {
 import { draftFromNote, formWrite } from "../packages/core/requirementPage";
 import { Sends } from "../packages/core/sends";
 import { trailOf } from "../packages/core/trail";
-import type { TriageCall } from "../packages/core/triage";
+import { type TriageCall, triageWords } from "../packages/core/triage";
 import {
   advised,
   alikeRows,
@@ -804,6 +804,25 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
   );
   expect(d.sent).toHaveLength(10);
   expect(d.sent[8]).toEqual({ type: "triage", id, outcome: "drop", note: "Not ours" });
+});
+
+test("work that was made an idea goes back to the ideas, and the page says so (B65)", async () => {
+  const d = new TriageDesk(at);
+  const id = d.issue("Quiet it");
+  // While it is an idea there is nothing to put back, and nothing says that there was.
+  owner(d, id, { outcome: "park" });
+  expect(await page(d, id)({ outcome: "back" })).toMatchObject({
+    ok: false,
+    text: triageWords.wasPlanned,
+  });
+  owner(d, id, { outcome: "drop" });
+  expect(canGoBack(d.p, d.item(id), at)).toBe(true);
+  // The reply gets lost, but it is saved, and the page finds that out.
+  d.lost = 2;
+  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas.`;
+  expect(await page(d, id)({ outcome: "back" })).toMatchObject({ ok: true, text });
+  expect(d.item(id).suggestion).toBe("parked");
+  expect(canGoBack(d.p, d.item(id), at)).toBe(false);
 });
 
 test("Do that writes what the agent said as the owner's own answer, once", async () => {

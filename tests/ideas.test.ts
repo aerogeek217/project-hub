@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { decode, Markdown } from "../apps/web/Markdown";
+import type { Project } from "../packages/contracts";
 import { type PlanningEntry, planningEntry } from "../packages/contracts/planning";
 import {
   commentMost,
@@ -11,7 +12,7 @@ import {
   type ReviewLevel,
   type WorkInput,
 } from "../packages/contracts/work";
-import { Conflict } from "../packages/core";
+import { Conflict, details } from "../packages/core";
 import { foundBugs } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
@@ -19,6 +20,7 @@ import { controlRoom } from "../packages/core/control";
 import { feedNow } from "../packages/core/feed";
 import { agentGuide } from "../packages/core/guide";
 import { ideaList, plainLater } from "../packages/core/ideas";
+import { itemKeys } from "../packages/core/keys";
 import { levelWords } from "../packages/core/levels";
 import { needsYou } from "../packages/core/now";
 import { conversation, copied, preview, stillTo } from "../packages/core/planning";
@@ -38,11 +40,13 @@ import {
 } from "../packages/core/triage";
 import {
   awayWords,
+  backWords,
   canGoBack,
   decidedRows,
   decidedWords,
   heldWords,
   stuckWords,
+  triageEntryWords,
 } from "../packages/core/triagePage";
 import { triageSays } from "../packages/core/triageSays";
 import { workspace } from "../packages/core/work";
@@ -566,6 +570,16 @@ const question = {
   options: [{ title: "Saw" }, { title: "Square" }],
   fallback: "Saw",
 };
+/** The key of the entry in Later, as people and agents write it. */
+const keyed = (l: Later) => itemKeys(l.state.p).get(l.id) as string;
+/** What the project says of itself, as the owner's form saves it. */
+const facts = (l: Later, fields: object) => {
+  const { p } = l.state;
+  const revision = p.revision + 1;
+  const after = { ...details(p), ...fields };
+  const entry = { actor: "Owner", at: now.toISOString(), before: details(p), after, revision };
+  l.state.p = { ...p, ...fields, revision, history: [...p.history, entry] } as typeof p;
+};
 const planned: Record<string, (l: Later) => void> = {
   "it is in another lane": (l) => l.move(l.id, { lane: "Next" }),
   // Also when only its place changed. Hub parks it for good, and the owner had planned it once:
@@ -577,6 +591,46 @@ const planned: Record<string, (l: Later) => void> = {
   "an agent moved it to Later": (l) => {
     l.move(l.id, { lane: "Now" });
     l.move(l.id, { lane: "Later" }, asBuilder);
+  },
+  "a comment on other work names its key": (l) => {
+    const id = l.act(issue("Quiet the case"));
+    l.act({ type: "comment", id, note: `When this is done, do ${keyed(l)} before the show.` });
+  },
+  "an agent's note does": (l) => {
+    const id = l.act(issue("Quiet the case"));
+    l.act({ type: "comment", id, note: `Left the case for ${keyed(l)}.` }, asBuilder);
+  },
+  "other work is described with it": (l) =>
+    l.act(issue("Quiet the case", { description: `Needs ${keyed(l)} first` })),
+  "another idea is": (l) =>
+    l.act(issue("A third voice", { lane: "Later", description: `After ${keyed(l)}` })),
+  "the title of other work named it once": (l) => {
+    const id = l.act(issue(`Get ready for ${keyed(l)}`));
+    l.move(id, { title: "Quiet the case" });
+  },
+  "other work writes in its branch": (l) =>
+    l.act(issue("Quiet the case", { resources: [`branch:${keyed(l).toLowerCase()}-voice`] })),
+  "a decision names its key": (l) => {
+    const fields = { kind: "Decision", title: "Order", body: `First ${keyed(l)}`, source: 1 };
+    l.act({ type: "document", fields } as WorkInput);
+  },
+  "a requirement does": (l) => l.need("Two voices", { statement: `See ${keyed(l)}` }),
+  "the owner's next action does": (l) => facts(l, { nextAction: `Do ${keyed(l)}` }),
+  "the brief did": (l) => {
+    facts(l, { brief: `${keyed(l)} is next` });
+    facts(l, { brief: "" });
+  },
+  "something names it by the key it had before": (l) => {
+    const was = keyed(l);
+    facts(l, { key: "QS" });
+    expect(keyed(l)).not.toBe(was);
+    l.act(issue("Quiet the case", { description: `Needs ${was} first` }));
+  },
+  "a text has its ID": (l) => l.act(issue("Quiet the case", { description: `Needs ${l.id}.` })),
+  "a text names its area by key": (l) => {
+    const area = l.area();
+    const key = itemKeys(l.state.p).get(area);
+    l.act(issue("Quiet the case", { description: `Everything in ${key} after this` }));
   },
   "it is in the order the owner gave": (l) => l.act({ type: "order", ids: [l.id] }),
   "it was": (l) => {
@@ -795,6 +849,14 @@ for (const [why, change] of Object.entries(planned))
     expect(l.plain()).not.toContain(l.id);
   });
 
+test("its own key in its own words makes nothing planned, and nor does a key that is another's", () => {
+  const l = later();
+  l.move(l.id, { title: `${keyed(l)}: a second voice`, description: `${l.id}, or ps-1-voice` });
+  l.act(issue("Quiet the case", { description: "PS-10, XPS-1, PS-1b and QS-1. A PS 1." }));
+  facts(l, { brief: "One more PS-0" });
+  expect(l.plain()).toEqual([l.id]);
+});
+
 test("what the owner adds when they accept work in Later comes after it, and is no idea", () => {
   const l = later();
   const id = l.act(issue("Tune it", { lane: "Later" }));
@@ -954,8 +1016,17 @@ test("the owner makes an idea of planned work at every level, and only they plan
       b.act({ type: "triage", id, outcome: "drop" });
       expect(decidedWords(b.state.p, id)?.words, what).toBe("You dropped this.");
       expect(awayWords(item())).toBe("Dropped");
+      // Put back it is the idea it was, and still nothing for triage. No agent can do that.
+      expect(canGoBack(b.state.p, item(), now), what).toBe(true);
+      expect(backWords(b.state.p, item())).toBe("Put back as an idea");
+      const call = { type: "triage", id, outcome: "back", note: "Needed" } as const;
+      expect(refusal(() => b.act(call, asCoordinator)).reason, what).toBe("forbidden");
+      b.act({ type: "triage", id, outcome: "back" });
+      expect(item(), what).toMatchObject({ suggestion: "parked", lane: "Later", stage: "To do" });
+      expect(trailOf(b.state.p, id)?.answer, what).toEqual(trailOf(p, id)?.answer);
       expect(back().why, what).toBe(triageWords.wasPlanned);
-      park(b, id);
+      const last = b.state.p.history.at(-1) as Project["history"][number];
+      expect(triageEntryWords(last, String)).toBe("Put back as an idea");
       b.act({ type: "accept", id });
       expect(item(), what).toMatchObject({ suggestion: "accepted", lane: "Next" });
       expect(outOfPlan(b.state.p, item())).toBe(false);

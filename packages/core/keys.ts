@@ -67,6 +67,19 @@ export function parseKey(value: string) {
   return { prefix: match[1].toUpperCase(), number: Number(match[2]) };
 }
 
+/**
+ * What a text names: every item key and every ID in it, also as part of a branch such as
+ * ps-12-filter or of a picture's name, and with the other hyphens that some editors write. No
+ * part of the pattern can grow, so this takes as long as the text is long.
+ */
+const named =
+  /(?<![a-z0-9])(?:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})|([a-z][a-z0-9]{1,5})[-\u2010\u2011]([1-9][0-9]{0,5}))(?![a-z0-9])/gi;
+export function* namesIn(text: string): Generator<string | { prefix: string; number: number }> {
+  for (const [, id, prefix, number] of text.matchAll(named))
+    if (id) yield id;
+    else if (prefix) yield { prefix: prefix.toUpperCase(), number: Number(number) };
+}
+
 /** The project prefix in an item's key, or in a requirement's, such as PS-R3 (B62). */
 export function prefixIn(value: string) {
   const match = /^([A-Za-z][A-Za-z0-9]{1,5})-R?[1-9][0-9]{0,5}$/i.exec(value.trim());

@@ -5,11 +5,13 @@ import { afterEach, expect, test, vi } from "vitest";
 import { planReply } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
 import type { Voice } from "../packages/contracts/discussions";
-import type { WorkInput } from "../packages/contracts/work";
-import { author } from "../packages/core";
+import type { Item, WorkInput } from "../packages/contracts/work";
+import { author, details } from "../packages/core";
 import { dispatch, historySince } from "../packages/core/clients";
+import { fieldsOf } from "../packages/core/control";
 import { feedEvents } from "../packages/core/feed";
 import { ideaList, plainLater } from "../packages/core/ideas";
+import { itemKeys } from "../packages/core/keys";
 import { needsYou } from "../packages/core/now";
 import { conversation, copied, definitions, preview } from "../packages/core/planning";
 import { portfolioRow } from "../packages/core/table";
@@ -618,6 +620,103 @@ test("what a discussion names stays planned, also from another project", async (
   }
 });
 
+test("what is named by its key stays planned, wherever in the catalog that is written", async () => {
+  // Alone each, from outside the project of the idea it names, or in what isn't history.
+  const says: Record<string, (c: Named, key: string) => unknown> = {
+    "another project": ({ write, lamp }, key) =>
+      write(lamp, issue("Print the case", { description: `Do ${key} first` })),
+    "another project's comment": ({ write, lamp }, key) => {
+      const id = write(lamp, issue("Print the case"));
+      write(lamp, { type: "comment", id, note: `As in ${key.toLowerCase()}` });
+    },
+    "a discussion": ({ store, lamp }, key) => {
+      const start = { type: "start", kind: "question", subject: "What is next?", to: null };
+      const action = { ...start, body: `Is ${key} next?`, audience: "project" };
+      const cmd = { requestId: uuid(), projectId: lamp, discussion: null, action };
+      store.discuss(cmd, "desktop-owner", { kind: "Owner" });
+    },
+    "a free idea": ({ plan }, key) => plan({ ...opening, text: `More of ${key}` }),
+    "what somebody adds to one": async ({ plan }, key) =>
+      plan(turn(await plan(opening), `First ${key}`), "Builder"),
+    "nothing at all": () => {},
+  };
+  for (const [where, say] of Object.entries(says))
+    for (const renamed of [false, true]) {
+      const path = join(folder(), "catalog.sqlite");
+      const { id, lamp, ideas } = await filled(path);
+      const store = await openCatalog(path);
+      const write = (projectId: string, action: WorkInput) => {
+        const requestId = uuid();
+        const expectedRevision = store.get(projectId)?.revision;
+        store.work({ projectId, requestId, expectedRevision, action }, "desktop-owner");
+        return requestId;
+      };
+      const [first, second] = ideas[id] as [string, string];
+      const key = itemKeys(store.get(id) as Project).get(first) as string;
+      await say({ store, plan: writer(store), write, lamp }, key);
+      // The owner gave the project another key since. The old one still means it.
+      if (renamed) {
+        const p = store.get(id) as Project;
+        const fields = { ...details(p), key: "QS" };
+        const change = { version: 2, requestId: uuid(), id, expectedRevision: p.revision, fields };
+        store.save(change);
+      }
+      store.close();
+      older(path, 35);
+      const upgraded = await openCatalog(path);
+      const parked = all(upgraded).flatMap((p) =>
+        [...workspace(p).items.values()].filter((i) => i.suggestion === "parked").map((i) => i.id),
+      );
+      upgraded.close();
+      const others = [second, ...(ideas[lamp] as string[])];
+      const left = where === "nothing at all" ? [first, ...others] : others;
+      expect(parked.sort(), `${where}, ${renamed}`).toEqual(left.sort());
+    }
+});
+type Named = {
+  store: Store;
+  plan: ReturnType<typeof writer>;
+  write: (projectId: string, action: WorkInput) => string;
+  lamp: string;
+};
+
+test("up to schema 16 the grant beside an entry says that an agent wrote it", async () => {
+  const path = join(folder(), "catalog.sqlite");
+  const { id, ideas, projects } = await filled(path);
+  const store = await openCatalog(path);
+  // As those builds did: what an agent writes has the owner as its author, and the grant beside it.
+  const write = (action: WorkInput, client = "desktop-owner") => {
+    const requestId = uuid();
+    const expectedRevision = store.get(id)?.revision;
+    store.work({ projectId: id, requestId, expectedRevision, action }, client);
+    return requestId;
+  };
+  const edit = (one: string, fields: object) => {
+    const item = workspace(store.get(id) as Project).items.get(one);
+    if (!item) throw Error("No item");
+    return { type: "edit", id: one, fields: { ...fieldsOf(item), ...fields } } as WorkInput;
+  };
+  write(later("Order the panels"), "grant-1");
+  const reworded = write(later("A battery"));
+  write(edit(reworded, { description: "Two cells, by May" }), "grant-1");
+  const started = write(epic("Case"));
+  write(later("A lid", { parent: started }));
+  write(edit(started, { stage: "Doing" }), "grant-1");
+  const own = write(later("A strap"));
+  write(edit(own, { description: "Leather" }));
+  const p = store.get(id) as Project;
+  expect(new Set(p.history.slice(-8).map((e) => e.actor))).toEqual(new Set(["Owner"]));
+  store.close();
+  older(path, 16);
+  const upgraded = await openCatalog(path);
+  const parked = all(upgraded).flatMap((q) =>
+    [...workspace(q).items.values()].filter((i) => i.suggestion === "parked").map((i) => i.id),
+  );
+  upgraded.close();
+  expect(projects).toHaveLength(3);
+  expect(parked.sort()).toEqual([...Object.values(ideas).flat(), own].sort());
+});
+
 /** A catalog that this build has updated, and one of the ideas Hub sorted in it. */
 async function updated() {
   const path = join(folder(), "catalog.sqlite");
@@ -722,6 +821,49 @@ test("Accept puts what Hub sorted back in Later, and anything else in Next", asy
     expect(decidedWords(u.get(), first)?.words).toBe("You parked this.");
     u.act({ type: "accept", id: first });
     expect(lane(first)).toEqual(["accepted", "Next", "To do"]);
+  } finally {
+    u.store.close();
+  }
+});
+
+test("only the owner says in which lane what Hub sorted is planned", async () => {
+  const u = await updated();
+  try {
+    const [first, second] = u.ideas;
+    u.act({ type: "level", level: "delegated" });
+    const edit = (id: string, fields: object) =>
+      ({ type: "edit", id, fields: { ...fieldsOf(u.item(id) as Item), ...fields } }) as WorkInput;
+    // An agent can move an idea to another lane. That doesn't put it in Up next.
+    u.act(edit(first, { lane: "Now" }), "Coordinator");
+    expect(u.item(first)?.lane).toBe("Now");
+    expect(refusal(() => u.act({ type: "accept", id: first }, "Coordinator"))).toEqual({
+      reason: "forbidden",
+      why: "Hub kept this as an idea when it was updated, so only the owner accepts it.",
+    });
+    u.act({ type: "accept", id: first });
+    expect(u.item(first)).toMatchObject({ suggestion: "accepted", lane: "Later" });
+    // What the owner chose since then stands, also after an agent's.
+    u.act(edit(second, { lane: "Next" }));
+    u.act(edit(second, { lane: "Now" }), "Coordinator");
+    u.act({ type: "accept", id: second });
+    expect(u.item(second)).toMatchObject({ suggestion: "accepted", lane: "Next" });
+  } finally {
+    u.store.close();
+  }
+});
+
+test("what Hub sorted and the owner dropped is that idea again once it is put back", async () => {
+  const u = await updated();
+  try {
+    const [first] = u.ideas;
+    const was = [u.item(first), decidedWords(u.get(), first)];
+    u.act({ type: "triage", id: first, outcome: "drop" });
+    const back = { type: "triage", id: first, outcome: "back" } as const;
+    u.act(back);
+    const { revision: _r, ...now } = u.item(first) as Item;
+    expect(was).toEqual([expect.objectContaining(now), decidedWords(u.get(), first)]);
+    u.act({ type: "accept", id: first });
+    expect(u.item(first)).toMatchObject({ suggestion: "accepted", lane: "Later" });
   } finally {
     u.store.close();
   }

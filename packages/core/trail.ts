@@ -54,6 +54,10 @@ export type Trail = {
    * so it never goes back there, also once it is planned again.
    */
   wasPlanned: boolean;
+  /** The answer that made an idea of it, for when that is dropped and put back (B65). */
+  parked?: Answer;
+  /** The lane the owner last gave it since it came here. An agent's choice of one isn't here. */
+  lane?: Item["lane"];
   /** Whether the owner has written anything on it since the answer. */
   touched: boolean;
   /** Who put it away once it was planned, while that stands. */
@@ -117,6 +121,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
     if (had && (had.title !== item.title || had.description !== item.description))
       trail.advice = [];
     const said = work.triage;
+    if (known && had && !said && !byAgent(by) && had.lane !== item.lane) trail.lane = item.lane;
     const more = {
       revision,
       at,
@@ -152,12 +157,15 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       continue;
     }
     if (had && waitsInTriage(had)) trail.from = { lane: had.lane, parent: had.parent };
-    trail.answer = {
+    const answer: Answer = {
       outcome: answerIn(work),
       ...more,
       ...(work.doneBy && said ? { doneBy: work.doneBy } : {}),
       ...(item.into ? { into: item.into } : {}),
     };
+    // Put back it is the idea it was, by whoever made it one.
+    trail.answer = said?.outcome === "back" ? (trail.parked ?? answer) : answer;
+    if (trail.answer.outcome === "park") trail.parked = trail.answer;
     trail.touched = false;
     if (byAgent(by)) trail.answeredByAgent = true;
   }

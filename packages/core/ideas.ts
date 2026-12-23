@@ -2,7 +2,7 @@ import { type Project, project } from "../contracts";
 import type { PlanningEntry } from "../contracts/planning";
 import type { Item, WorkEvent } from "../contracts/work";
 import { details } from "./index";
-import { itemKeys } from "./keys";
+import { itemKeys, itemNumbers, namesIn, prefixesOf } from "./keys";
 import { conversation, type Ended } from "./planning";
 import type { Author } from "./requests";
 import { facts } from "./rollup";
@@ -42,7 +42,7 @@ const bare = ({ type, item }: Extract<WorkEvent, { item: Item }>) =>
       harmless.has(key) || (key === "stageId" && item.kind === "Epic") || empty(key, value),
   );
 /** Every text in something, at any depth, and so every ID. */
-function* texts(value: unknown): Generator<string> {
+export function* texts(value: unknown): Generator<string> {
   if (typeof value === "string") yield value;
   else if (value && typeof value === "object")
     for (const one of Object.values(value)) yield* texts(one);
@@ -61,7 +61,7 @@ function named(work: WorkEvent) {
  * owner's own, with the item in Later and nothing on it. What was planned once, also by an
  * approved plan or an answered question, isn't an idea because that is over (SECURITY, "Ideas").
  *
- * `linked` has the items that a discussion names, which the project's history doesn't say.
+ * `linked` has the items that something else names, such as a discussion or another project.
  */
 export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
   const { items } = workspace(p);
@@ -74,11 +74,29 @@ export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
   /** Where each has ever been, and the stage its last entry left it in. */
   const places = new Map<string, Set<string>>();
   const stages = new Map<string, string>();
-  for (const { work: w, actor } of p.history) {
+  const prefixes = new Set(prefixesOf(p));
+  const numbers = new Map([...itemNumbers(p)].map(([id, n]) => [n, id]));
+  /** What a text names, by ID or by key, is work. Its own text naming itself says nothing. */
+  const read = (text: string, own?: string) => {
+    for (const name of namesIn(text)) {
+      const key = typeof name === "string" ? undefined : name;
+      const id = key ? prefixes.has(key.prefix) && numbers.get(key.number) : name;
+      if (typeof id === "string" && id !== own && items.has(id)) planned.add(id);
+    }
+  };
+  /** What the project says of itself is in every entry again, so each text of that is read once. */
+  const told = new Set<string>();
+  for (const { work: w, actor, at: _at, before: _before, ...facts } of p.history) {
+    for (const text of texts(facts))
+      if (!told.has(text)) {
+        told.add(text);
+        read(text);
+      }
     if (!w) continue;
     // Whatever names it needs it for something: the owner's order, work that waits for it or went
-    // into it, the check that asked for it, a requirement made from it, an area's level or areas.
-    for (const id of named(w)) if (items.has(id)) planned.add(id);
+    // into it, the check that asked for it, a requirement made from it, an area's level or areas,
+    // or somebody who writes that it comes next.
+    for (const text of named(w)) read(text, "item" in w ? w.item.id : undefined);
     if (!("item" in w)) continue;
     const { id, kind, lane, parent, origin } = w.item;
     if (parent) {
