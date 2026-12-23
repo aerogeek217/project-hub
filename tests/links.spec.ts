@@ -2,7 +2,16 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import { openHub } from "./fixtures/hub-page";
-import { goTo, openProject, projectLink, ready, settingsButton, view } from "./fixtures/nav";
+import {
+  goTo,
+  issue,
+  newTask,
+  openProject,
+  projectLink,
+  ready,
+  settingsButton,
+  view,
+} from "./fixtures/nav";
 
 /* Links from a chat (B128, W24): what the page does with a key, the switch, and what Chromium sends. */
 
@@ -15,13 +24,15 @@ const link = (page: Page, key: unknown) =>
 const line = (page: Page) => page.locator(".link-line");
 const said = (page: Page) => line(page).getByRole("status");
 const item = (page: Page, title: string) =>
-  view(page).getByRole("heading", { name: title, exact: true });
+  issue(page).getByRole("heading", { name: title, exact: true });
 const issues = (hub: Awaited<ReturnType<typeof openHub>>) => {
   hub.issue("Tune the filter");
   hub.issue("Draw the panel");
 };
 
-test("a link opens its issue, and Back returns to the page before (W24)", async ({ page }) => {
+test("a link opens its issue beside the page, and closing it gives the page back (W24)", async ({
+  page,
+}) => {
   const hub = await openHub(page, { before: issues });
   await ready(page);
   await goTo(page, "Issues");
@@ -35,7 +46,9 @@ test("a link opens its issue, and Back returns to the page before (W24)", async 
   await link(page, "RA-3");
   await expect(item(page, "Solder the board")).toBeVisible();
   await expect(line(page)).toHaveCount(0);
-  for (let i = 0; i < 3; i++) await view(page).getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("heading", { name: "Issues", level: 1 })).toBeVisible();
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  await expect(issue(page)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Issues", level: 1 })).toBeVisible();
 });
 
@@ -53,7 +66,6 @@ test("a link that comes before the catalog is read opens once it is, and only th
   await link(page, "RA-1");
   await link(page, "RA-2");
   await expect(item(page, "Draw the panel")).toBeVisible();
-  await view(page).getByRole("button", { name: "Back" }).click();
   await ready(page);
 });
 
@@ -112,7 +124,7 @@ test("a link waits for a dialog, says so there, and opens when it closes (W24)",
   await expect(item(page, "Draw the panel")).toBeVisible();
 });
 
-test("a link never takes what the owner is typing (W24)", async ({ page }) => {
+test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await openHub(page, { before: issues });
   await ready(page);
   await openProject(page, "Radio");
@@ -120,31 +132,40 @@ test("a link never takes what the owner is typing (W24)", async ({ page }) => {
   await view(page).getByRole("button", { name: "New discussion" }).click();
   const subject = view(page).getByRole("textbox", { name: "Subject" });
   await subject.fill("Which capacitor?");
-  // Also once the focus is elsewhere.
-  await view(page).getByRole("heading", { level: 1 }).focus();
+  // It opens beside what is typed on the page.
   await link(page, "RA-2");
-  await expect(said(page)).toHaveText("RA-2 opens when you're done on this page.");
-  await page.waitForTimeout(700);
-  await expect(subject).toHaveValue("Which capacitor?");
-  // Once it is gone, nothing is in the way.
-  await subject.fill("");
   await expect(item(page, "Draw the panel")).toBeVisible();
+  await expect(subject).toHaveValue("Which capacitor?");
   await expect(line(page)).toHaveCount(0);
 
-  // A form that is open for editing counts as well, and the owner can go anyway.
-  await view(page).getByRole("button", { name: "Edit item" }).click();
+  // In the panel it would take the place of what is typed there.
+  await issue(page).getByRole("button", { name: "Edit", exact: true }).click();
+  const title = issue(page).getByLabel("Title", { exact: true });
+  await title.fill("Draw the front panel");
+  const waits = "RA-1 opens when you've saved or closed what you're writing.";
   await link(page, "RA-1");
-  await line(page).getByRole("button", { name: "Open it anyway" }).click();
+  await expect(said(page)).toHaveText(waits);
+  await page.waitForTimeout(700);
+  await expect(title).toHaveValue("Draw the front panel");
+  await issue(page).getByRole("button", { name: "Save item" }).click();
   await expect(item(page, "Tune the filter")).toBeVisible();
   await expect(line(page)).toHaveCount(0);
+  // Saved, and the page still has what was typed there.
+  await issue(page).getByRole("button", { name: "Back to the issue before" }).click();
+  await expect(item(page, "Draw the front panel")).toBeVisible();
+  await expect(subject).toHaveValue("Which capacitor?");
 
-  // What is typed in a search stays with its page, so it holds nothing up.
-  await goTo(page, "Issues");
-  await view(page).getByRole("searchbox", { name: "Search issues" }).fill("panel");
+  // A new task counts as well, and the owner can let the link go.
+  await newTask(page);
+  await issue(page).getByLabel("Title", { exact: true }).fill("Order the case");
   await link(page, "RA-1");
-  await expect(item(page, "Tune the filter")).toBeVisible();
-  await goTo(page, "Issues");
-  await expect(view(page).getByRole("searchbox", { name: "Search issues" })).toHaveValue("panel");
+  await expect(said(page)).toHaveText(waits);
+  await line(page).getByRole("button", { name: "Close this message" }).click();
+  await expect(line(page)).toHaveCount(0);
+  await issue(page).getByRole("button", { name: "Save item" }).click();
+  await expect(item(page, "Order the case")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(item(page, "Order the case")).toBeVisible();
 });
 
 test("Settings has one switch for links, and says when another program has the address (W24)", async ({

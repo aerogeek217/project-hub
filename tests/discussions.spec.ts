@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openProject, projectLinks, view } from "./fixtures/nav";
+import { fold, issue, openProject, projectLink, projectLinks, view } from "./fixtures/nav";
 
 /* Discussions in a project (PH-12), in the browser demo with synthetic data. */
 const visit = (page: Page, name: string) => projectLinks(page).getByRole("link", { name }).click();
@@ -136,8 +136,8 @@ test("a follow-up is made once and leads back to its discussion (PH-12)", async 
   const t = thread(page, subject);
   await t.getByRole("button", { name: "Create a follow-up" }).click();
   const form = t.getByRole("form", { name: "Create a follow-up" });
-  await expect(form.getByLabel("Item title")).toHaveValue(subject);
-  await form.getByLabel("Item title").fill("Publish airspeed");
+  await expect(form.getByLabel("Title", { exact: true })).toHaveValue(subject);
+  await form.getByLabel("Title", { exact: true }).fill("Publish airspeed");
   const create = form.getByRole("button", { name: "Create item" });
   await create.dblclick();
   const work = t.getByRole("region", { name: "Linked work" });
@@ -157,14 +157,24 @@ test("a follow-up is made once and leads back to its discussion (PH-12)", async 
   await expect(work.getByRole("listitem")).toHaveCount(2);
   expect(JSON.stringify((await stored(page)).projects)).toBe(before);
 
-  // To the item, back to the discussion it came from, and Back again.
+  // To the item, which lies over the discussion it came from and leads back to it.
   await work.getByRole("button", { name: /Publish airspeed/ }).click();
-  const from = view(page).getByRole("region", { name: "Discussions of this item" });
+  await fold(page, "Discussions");
+  const from = issue(page).getByRole("list", { name: "Discussions of this item" });
   await expect(from).toContainText("This item was created from it · Open");
   await from.getByRole("button", { name: subject }).click();
+  await expect(issue(page)).toHaveCount(0);
+  await expect(thread(page, subject)).toBeVisible();
+  // From another page it leads there too, and Back returns to the item as it was.
+  await projectLink(page, "All work");
+  await view(page).locator(".ticket", { hasText: "Publish airspeed" }).click();
+  await fold(page, "Discussions");
+  await from.getByRole("button", { name: subject }).click();
+  await expect(issue(page)).toHaveCount(0);
   await expect(thread(page, subject)).toBeVisible();
   await view(page).getByRole("button", { name: "Back", exact: true }).click();
   await expect(from).toBeVisible();
+  await expect(issue(page).getByRole("heading", { level: 2 })).toBeFocused();
 });
 
 test("a save that could not be confirmed is sent again without a second copy (PH-12)", async ({

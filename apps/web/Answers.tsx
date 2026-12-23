@@ -56,8 +56,9 @@ type Notice = {
   about: string;
   text: string;
   projectId: string;
-  item: string;
-  /** Whether that is an entry in triage, which opens there (B64). */
+  /** What opens from there, if anything does. */
+  item?: string;
+  /** Whether the item is an entry in triage, which opens there (B64). */
   entry?: true;
 };
 /**
@@ -108,7 +109,9 @@ export type AnswersApi = {
   draft: (p: Project, check: Check, now?: { request: string; draft: Draft }) => Draft;
   /** The same without taking anything over. */
   peek: (request: string) => Draft | undefined;
-  keep: (request: string, draft: Draft) => void;
+  keep: (request: string, draft: Draft, from?: (draft: Draft) => void) => void;
+  /** Hears what is typed for the same request in another pane. */
+  follow: (request: string, hear: (draft: Draft) => void) => () => void;
   /** What the owner typed and ticked in triage, and what the last answer there did (B64). */
   triage: TriageDrafts<After>;
   open: (projectId: string, target: Target) => void;
@@ -224,8 +227,9 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       drop: (request) => outbox.drop(request),
       draft: (p, check, now) => drafts.of(p, check, now),
       peek: (request) => drafts.peek(request),
-      keep: (request, draft) => {
-        drafts.keep(request, draft);
+      follow: (request, hear) => drafts.follow(request, hear),
+      keep: (request, draft, from) => {
+        drafts.keep(request, draft, from);
         // What was refused is no longer what the pane shows.
         outbox.edited(request);
       },
@@ -279,11 +283,13 @@ export function AnswerLine() {
 
 /** The request the owner is on, else the page's heading: where focus goes when its place is gone. */
 export function focusPlace() {
-  const place =
-    document.querySelector<HTMLElement>('.inbox-row[aria-current="true"]') ??
-    document.querySelector<HTMLElement>(".inbox-detail h2, .inspector h2") ??
-    document.querySelector<HTMLElement>("[data-page-focus]");
-  place?.focus({ preventScroll: true });
+  const places = [
+    '.inbox-row[aria-current="true"]',
+    ".inbox-detail h2, .issue-panel h2",
+    "[data-page-focus]",
+  ].map((place) => document.querySelector<HTMLElement>(place));
+  // The page takes no focus while the issue panel covers it.
+  places.find((place) => place && !place.closest("[inert]"))?.focus({ preventScroll: true });
 }
 
 /**
@@ -431,17 +437,19 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
                 </b>{" "}
                 <Said text={text} />
               </span>
-              <button
-                type="button"
-                onClick={() =>
-                  answers.open(projectId, {
-                    ...(entry ? { entry: item } : { item }),
-                    label: "Open",
-                  })
-                }
-              >
-                Open
-              </button>
+              {item && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    answers.open(projectId, {
+                      ...(entry ? { entry: item } : { item }),
+                      label: "Open",
+                    })
+                  }
+                >
+                  Open
+                </button>
+              )}
               <button
                 type="button"
                 className="answer-close"

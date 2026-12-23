@@ -1,44 +1,13 @@
-/* Owner inbox (ADR 0032, B34). */
-.inbox-head{gap:14px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid #eef1ee}
-.inbox-head nav{flex-wrap:wrap}
-.inbox-head nav button{padding:6px 12px;font-size:13px}
-.inbox-sessions{margin:10px 18px 0;font-size:13.5px;background:#fdf1df;color:#7a4600;border-radius:8px;padding:8px 12px}
-.inbox-keys{margin:10px 18px 0;font-size:12px;color:#63716d}
-.inbox-keys kbd{font:600 11px 'Inter Variable',sans-serif;border:1px solid #d9e0dc;border-radius:4px;padding:0 4px;background:#fbfcfb}
+/* What asks the owner something, on the Inbox and on the work itself: its text, its answer and the bar with
+   Undo. The page itself is in inboxPage.css. */
 .inbox-message{display:block;margin:4px 18px 0;min-height:18px;color:#155747}
-.inbox .empty{padding:40px 18px}
-.inbox-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,380px);gap:16px;padding:10px 18px 18px;align-items:start}
-.inbox-list{list-style:none;margin:0;padding:0;border:1px solid #e4e9e5;border-radius:10px;overflow:hidden}
-.inbox-list li+li{border-top:1px solid #eef1ee}
-.inbox-row{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:10px;align-items:start;width:100%;text-align:left;background:white;border:0;border-radius:0;padding:10px 12px;cursor:pointer;color:inherit;font:inherit}
-.inbox-row:hover{background:#fafcfb}
-.inbox-row[aria-current=true]{background:#eef5f1;box-shadow:inset 3px 0 0 #174e43}
-.inbox-kind{font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;color:#5c6d67;padding-top:2px}
-.inbox-row[data-kind=approval] .inbox-kind{color:#7a4600}
-.inbox-main{min-width:0}
-.inbox-main strong{font-size:14px;letter-spacing:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.inbox-main small{display:block;font-size:12px}
-.inbox-line{display:block;font-size:12.5px;color:#40534e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.inbox-age{font-size:12px;color:#7d8b86;white-space:nowrap}
-.inbox-detail{position:sticky;top:calc(var(--top) + 12px);border:1px solid #e4e9e5;border-radius:10px;padding:14px 16px;font-size:13.5px;overflow-wrap:anywhere}
-.inbox-detail h2{font-size:16px;margin:0 0 8px}
-.inbox-detail h3{font-size:11.5px;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67;margin:14px 0 4px}
 .inbox-detail dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
 .inbox-detail dt{color:#63716d}
 .inbox-detail dd{margin:0}
 .inbox-detail .key{font-size:11px;font-weight:650;color:#155747;border:1px solid #cfe0d8;border-radius:4px;padding:0 4px}
-.inbox-request{white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Consolas,monospace;background:#f6f8f6;border-radius:8px;padding:8px 10px;margin:0;max-height:240px;overflow:auto}
 .inbox-detail .hint{font-size:12.5px;color:#63716d}
 .inbox-detail .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.inbox-deny{margin-top:12px}
-.inbox-deny label{display:block;font-size:13px}
-.inbox-deny textarea{display:block;width:100%;min-height:70px;margin-top:4px}
-@media(max-width:1100px){.inbox-body{grid-template-columns:1fr}.inbox-detail{position:static}}
-@media(max-width:650px){.inbox-row{grid-template-columns:minmax(0,1fr) auto}.inbox-kind{grid-column:1/-1;padding:0}.inbox-button span{display:inline}}
-.inbox-deny .danger{background:#9a3d12;color:white;border-color:#9a3d12}
 /* Requests (B60): questions and checks. An agent's text sits in .req-said, never in Hub's own style. */
-.inbox-body[data-request]{grid-template-columns:minmax(0,4fr) minmax(0,5fr)}
-.inbox-body[data-request] .inbox-detail{position:static;padding:18px 20px;font-size:14px}
 .req{display:grid;gap:12px;min-width:0}
 .req>*{margin:0;min-width:0}
 .req :is(p,h2,h3){margin:0}
@@ -53,28 +22,15 @@
 :is(.req,.item-requests) .req-news p{margin:0;font-size:13.5px;font-weight:600;color:#22332f}
 .req-form [aria-disabled=true]{opacity:.55;cursor:default}
 .req-section{display:grid;gap:4px}
-.req .req-section h3,.req .req-default b{font-size:12.5px;font-weight:650;letter-spacing:0;text-transform:none;color:#40534e}
+.req .req-section h3{font-size:12.5px;font-weight:650;letter-spacing:0;text-transform:none;color:#40534e}
 .req-said{display:block;min-width:0}
 .req-text{display:block;border-left:2px solid #dde6e1;padding-left:10px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;color:#22332f}
-.req-case .req-text{border-left:0;padding-left:0}
 .req-said .text-link{padding:2px 0;font-size:12.5px}
 .req-saving{font-weight:600;color:#155747}
 form.req-form{padding:0;gap:12px}
 .req-form fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
 .req-form legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:650;color:#40534e}
-.req-form .req-option{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;align-items:start;width:auto;padding:11px 13px;background:white;border:1px solid #d3dcd7;border-radius:10px;font-size:13.5px;font-weight:400;cursor:pointer}
-.req-form .req-option:hover{border-color:#82a59b}
-.req-form .req-option:has(input:checked){border-color:#155747;background:#eef5f1;box-shadow:inset 0 0 0 1px #155747}
-.req-form .req-option:has(input:focus-visible){outline:3px solid #329681;outline-offset:1px}
 .req-form :is(input[type=radio],input[type=checkbox]){width:auto;margin:3px 0 0;padding:0;border:0;accent-color:#155747}
-.req-form .req-option input:focus{outline:none}
-.req-option-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:3px}
-.req-option-title{font-size:15px;font-weight:650;color:#17221f;overflow-wrap:anywhere}
-.req-case{grid-column:2;display:grid;gap:4px;font-size:13px}
-.req-pick{font-style:normal;font-size:12px;font-weight:600;color:#155747;background:#e2efe9;border-radius:5px;padding:1px 7px}
-.req-side{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;align-items:baseline}
-.req-side b{font-size:12px;font-weight:600;color:#63716d}
-.req-default{display:grid;gap:2px;font-size:13px}
 .req-form .req-field{display:grid;gap:5px;font-size:13px;font-weight:600;color:#324942}
 .req-form .req-field textarea{min-height:64px}
 .req-form .actions,.req>.actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
@@ -92,9 +48,7 @@ form.req-form{padding:0;gap:12px}
 .req-more{border-top:1px solid #eef1ee;padding-top:10px}
 .req-more .req-section{margin-top:10px}
 .req-open{justify-self:start;padding:2px 0;font-size:13px}
-@media(max-width:1100px){.inbox-body[data-request]{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:650px){.inbox-keys{display:none}.inbox-body{padding:10px 12px 14px}.inbox-body[data-request] .inbox-detail{padding:14px}.req h2{font-size:19px}.req-side{grid-template-columns:minmax(0,1fr);gap:0}}
-.inbox-part,.now-part{display:block;font-size:12.5px;color:#53635e;overflow-wrap:anywhere}
+@media(max-width:650px){.req h2{font-size:19px}}
 .req .req-spot,.item-requests .req-spot,.req .req-part-of,.item-requests .req-part-of{margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
 .req-part-of .text-link{display:inline;padding:0;font-size:13.5px}
 /* A check of whole requirements (B62). A column, so that the answer can stay in sight at the bottom. */
@@ -177,9 +131,12 @@ html:has(.answer) .whole-answer{bottom:calc(var(--answers,92px) + 20px)}
 .whole-news summary{font-size:13px}
 .whole-news .actions>button{min-height:34px}
 .whole-answer [aria-disabled=true]{opacity:.55;cursor:default}
+/* A form can open with one under the pointer. It hears no press, so the second half of a double-click
+   on it would take the focus from the field, and nothing could stop that. */
+:is(.whole-answer,.ip-foot) button:disabled{pointer-events:none}
 .whole-open{display:flex;flex-wrap:wrap;gap:4px 16px}
 /* A short window, or a page zoomed far in, has no room to spare for it. */
-@media(max-height:480px){:is(.whole,.req-plan) .whole-answer{position:static;max-height:none}}
+@media(max-height:480px){.whole .whole-answer{position:static;max-height:none}}
 /* --whole-answer is its height, from WholeCheck: what has focus never hides behind it. Its own controls
    stand in that room, so they count as standing above it, or focus on one would move the page. */
 @media not all and (max-height:480px){
@@ -190,17 +147,7 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 .whole-answer :is(button,summary,textarea){scroll-margin:calc(var(--whole-answer,110px) + 1px) 0 calc(-1px - var(--whole-answer,110px))}
 }
 @media(max-width:650px){.whole-criterion{grid-template-columns:minmax(0,1fr)}.whole-answer .actions{gap:6px}.whole-answer .actions>button{padding:0 11px}}
-/* A plan (B63): a column as well, for the same answer at the bottom. The note to a no is written in it, with the plan above. */
-form.req-plan{display:flex;flex-direction:column;gap:12px}
-.req .req-plan-work{font-size:14.5px;font-weight:600;color:#40534e;overflow-wrap:anywhere}
-.req-plan-before{display:grid;gap:4px;background:#f3f5f3;border-radius:8px;padding:8px 12px;font-size:13.5px}
-.req-plan-before p{font-weight:600}
-.req .req-plan-brief{font-size:15px;font-weight:600}
 .req-own .req-text{border-left:0;padding-left:0}
-.req-plan .whole-answer{max-height:none}
-.req-plan .whole-answer textarea{max-height:24vh}
-.req-plan .whole-answer .actions>button{padding-block:5px}
-.req-plan .req-open{align-self:flex-start}
 .item-requests .req-fold{margin:0;min-width:0}
 .req-fold summary{font-size:13px}
 .req-fold[open]{display:grid;gap:8px}
@@ -214,7 +161,6 @@ form.req-plan{display:flex;flex-direction:column;gap:12px}
 .item-request>div{display:grid;gap:3px;min-width:0}
 .item-request .soft{flex:none}
 .item-request .req-kind,.item-requests .req-kind{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
-.inspector form.req-form{padding:0}
 .decision-hold{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb}
 .decision-hold p{margin:0}
 .decision-hold .actions{margin:0}
@@ -254,8 +200,7 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .project-triage .triage-after{margin:0}
 .project-triage .triage-after:has(small:not(:empty)){margin-bottom:10px}
 .project-triage .inbox-message{min-height:0}
-.inbox-only{margin:6px 18px 0;font-size:13px;color:#40534e}
-.inbox-only .text-link,.req-spot .text-link,.triage-after p .text-link{display:inline;padding:0;font-size:inherit}
+.req-spot .text-link,.triage-after p .text-link{display:inline;padding:0;font-size:inherit}
 .entry-advice{display:grid;gap:10px;padding:12px 14px;border:1px solid #dce5e0;border-radius:10px;background:#fbfcfb}
 .entry-advice .actions{margin:0}
 .entry-near{list-style:none;margin:0;padding:0;display:grid;gap:10px}
@@ -265,12 +210,11 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .entry .req-form{display:grid;gap:12px}
 .entry .req-form>*{margin:0}
 .entry .entry-refused{font-weight:600}
-.entry-becomes{justify-self:start;padding:2px 0;font-size:13px}
+.entry-becomes,.entry-reason{justify-self:start;padding:2px 0;font-size:13px}
 /* What was merged into some work, where that is read or checked. Its first line is a sentence. */
 .req-section.req-also{gap:6px;padding:0}
 .req-section.req-also>h3{font-size:13.5px;font-weight:600;line-height:1.5;letter-spacing:0;text-transform:none;color:#22332f;overflow-wrap:anywhere}
 .req-section.req-also>.pictures{margin-top:4px}
-.inspector .req-also{margin-bottom:16px}
 /* Several at once: a box beside each row, and what to do with those above the list. */
 .many{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0;min-height:36px;margin:10px 18px 0;padding:0;border:0;font-size:13px}
 .many label{display:inline-flex;align-items:center;gap:8px;width:auto;margin:0;padding:0;border:0;background:none;font-size:13px;font-weight:600;color:#40534e}
@@ -280,11 +224,9 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .many [aria-disabled=true]{opacity:.55;cursor:default}
 .many .hint{flex-basis:100%;display:grid;gap:4px;font-size:13px;color:#22332f}
 .many .hint p{margin:0;white-space:normal}
-.inbox-list li[data-tick]{display:grid;grid-template-columns:auto minmax(0,1fr);background:white}
 .inbox-tick{display:grid;align-content:start;width:auto;margin:0;padding:12px 2px 12px 12px;border:0;background:none;cursor:pointer}
 /* What agents decided, in a fold under the list. It is quiet: nothing in it waits for the owner. */
 .decided{margin:0;min-width:0;font-size:13px}
-.inbox>.decided{margin:0 18px 18px}
 .decided summary{padding:6px 0;font-size:13px;font-weight:600;color:#40534e}
 .decided ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:12px}
 .decided li{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;justify-items:start;padding-top:12px;border-top:1px solid #eef1ee;overflow-wrap:anywhere}
@@ -293,8 +235,7 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .decided .text-link{padding:2px 0;font-size:13px}
 .decided .entry-title{padding:0;text-align:left;font-size:13.5px;font-weight:600}
 .project-triage .decided{margin-top:10px}
-@media(min-width:1101px){.inbox-body:has(>.decided){grid-template-rows:auto 1fr}.inbox-body>.decided{grid-column:1;grid-row:2}.inbox-body:has(>.decided)>.inbox-detail{grid-column:2;grid-row:1/span 2}}
-@media(max-width:650px){.triage-after,.inbox-only,.many{margin-inline:12px}.inbox>.decided{margin-inline:12px}.req-form .entry-answers,.many .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.many .actions{flex-basis:100%}}
+@media(max-width:650px){.triage-after,.many{margin-inline:12px}.req-form .entry-answers,.many .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.many .actions{flex-basis:100%}}
 /* A link from a chat that waits, or that names nothing (B128). In a dialog it is at the top, away from what saves or closes it. */
 .link-line{display:flex;align-items:center;gap:6px 12px;padding:9px 14px;border-radius:11px;background:#17332d;color:white;font-size:14px;line-height:1.4}
 body>.link-line{position:fixed;left:calc(50% + var(--menu)/2);bottom:calc(var(--answers,0px) + 22px);transform:translateX(-50%);z-index:31;width:min(560px,calc(100vw - var(--menu) - 24px));box-shadow:0 8px 26px #10252140}

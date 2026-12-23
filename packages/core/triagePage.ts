@@ -46,7 +46,7 @@ import { workspace } from "./work";
  */
 
 const day = 86_400_000;
-/** More entries than this from one project are one row in Needs you, and "See all" on its page. */
+/** More entries than this from one project are one row in the Inbox, and "See all" on its page. */
 export const entriesShown = 3;
 /** How much of a title stands in for a key, for something that has none. */
 export const titleShown = 60;
@@ -131,7 +131,7 @@ const place = (row: TriageRow) =>
   row.kind === "proposal" ? 0 : row.origin === "idea" ? 3 : row.mine ? 1 : 2;
 const others = (row: TriageRow) => Number(!waitsForOwner(row));
 /**
- * What the Triage tab lists: first what waits for the owner, then what isn't sorted yet.
+ * All that waits in triage: first what waits for the owner, then what isn't sorted yet.
  * The oldest first in each kind.
  */
 export function triageRows(projects: Project[], { standard, coordinator }: Places): TriageRow[] {
@@ -194,7 +194,7 @@ export function unsortedWords(rows: readonly TriageRow[]) {
   return told.length ? told.join(", and ") : undefined;
 }
 /**
- * What waits for the owner, as Needs you has it: the entries of a project that has more than
+ * What waits for the owner, as the Inbox has it: the entries of a project that has more than
  * three are one row, so that whoever reports much doesn't bury the rest. Proposals stay apart.
  */
 export function gathered(rows: readonly TriageRow[]): (TriageRow | GroupRow)[] {
@@ -888,7 +888,7 @@ function answeredText(p: Project, id: string, { outcome, into, under, kind }: Tr
       ? `${name} is an idea again. You'll find it under Ideas.`
       : `${name} is back in triage.`;
   if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
-  if (outcome === "park") return `Parked ${name}. You'll find it under Ideas.`;
+  if (outcome === "park") return `Kept ${name} for later. You'll find it under Ideas.`;
   if (outcome === "drop") return `Dropped ${name}. You'll find it in All work.`;
   if (kind === "Epic")
     return `Accepted. ${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
@@ -1207,7 +1207,7 @@ export function manyCalls(
 }
 export const manyWords = {
   advised: { button: "Do what's advised", done: "done as advised" },
-  park: { button: "Park", done: "parked" },
+  park: { button: "Keep for later", done: "kept for later" },
   drop: { button: "Drop", done: "dropped" },
 } as const satisfies Record<Many, { button: string; done: string }>;
 /** How many of the entries that weren't answered are named with why, and how much else is said of the rest. */

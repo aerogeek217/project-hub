@@ -392,7 +392,7 @@ test("passing the last piece by itself says the same, and leads there too (B63)"
   expect(b.request(request).kind).toBe("verify");
   finish();
   const saved = await bar(b).give(request, passAction(b.request(request), [], []));
-  expect(saved.after).toBe("PS-1 passed and closed. PS-R1 still needs your check.");
+  expect(saved.after).toBe("PS-1 approved and closed. PS-R1 still needs your check.");
   expect(saved.open).toEqual({ requirement: need, label: "Check it" });
   expect(b.view(need)).toMatchObject({ status: "delivered", unchecked: true });
   // One of several says nothing of it.
@@ -400,7 +400,7 @@ test("passing the last piece by itself says the same, and leads there too (B63)"
   more.b.state.coordinator = false;
   const one = more.b.deliver(more.first);
   const part = await bar(more.b).give(one, passAction(more.b.request(one), [], []));
-  expect(part.after).toBe("PS-1 passed and closed.");
+  expect(part.after).toBe("PS-1 approved and closed.");
   expect(part).not.toHaveProperty("open");
 });
 

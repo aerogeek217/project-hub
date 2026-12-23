@@ -18,7 +18,7 @@ import { workspace } from "./work";
 /*
  * The form where the owner reports a bug or adds an idea (H37, B64): what is made of the words,
  * where it goes, and what is kept until it is saved. The window decodes the pictures and draws
- * the form. Who decides on a bug is asked of triage.ts, as the Triage tab does.
+ * the form. Who decides on a bug is asked of triage.ts, as the Inbox does.
  */
 
 export type ReportKind = "bug" | "idea";
@@ -161,7 +161,7 @@ export function goesTo(
   const { items } = workspace(p);
   const who = (connected: boolean) => decides(p, asked, items, standard, connected);
   // Until Hub has said who is connected, only what holds either way is said.
-  if (coordinator === undefined && who(true) !== who(false)) return "It goes to Triage.";
+  if (coordinator === undefined && who(true) !== who(false)) return "It goes to the Inbox.";
   return who(!!coordinator) === "coordinator"
     ? "It waits for an agent that finds the work it belongs to."
     : "You decide where it goes.";

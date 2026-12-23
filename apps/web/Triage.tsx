@@ -39,7 +39,6 @@ import {
   type EntryRow,
   entriesShown,
   fromWords,
-  type GroupRow,
   heldWords,
   type LinkLeft,
   type Many,
@@ -50,7 +49,6 @@ import {
   nameOf,
   ownByMany,
   ownWords,
-  type ProposalRow,
   putAwayHolds,
   type Running,
   readAgainWords,
@@ -65,10 +63,12 @@ import {
   waitsWords,
 } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
+import { InBar, More } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
+import { AlsoShown } from "./CheckShown";
 import { BugPictures } from "./Pictures";
 import { firstClick } from "./press";
-import { Also, Meta, Open, OwnText, onePress, PlainText, Section, saving } from "./Requests";
+import { OwnText, onePress, PlainText, Section, saving, useOpened } from "./Requests";
 import { spot, useFocusKept, useHere } from "./Requirements";
 import { Named, Parts, Said } from "./Said";
 import { age, ago } from "./time";
@@ -77,7 +77,7 @@ import type { Send } from "./WorkForm";
 
 /**
  * Where the owner says what becomes of what is reported (H37, B64): the pane of an entry on the
- * Triage tab, its short list on the project's page and its line in the item's panel. What can
+ * the Inbox, its short list on the project's page and its line in the item's panel. What can
  * be answered and how it is said is in core. What an agent wrote is plain text in a marked block.
  */
 
@@ -194,7 +194,7 @@ export async function takeBack(
 }
 /** What the bar says of an answer that failed once the owner was somewhere else. */
 export const unsaved = (p: Project, item: string, text: string) => ({
-  about: nameOf(p, item),
+  about: [itemKeys(p).get(item), workspace(p).items.get(item)?.title].filter(Boolean).join(" · "),
   text,
   projectId: p.id,
   item,
@@ -232,7 +232,6 @@ export function EntryPane({
   keep,
   under,
   answer,
-  open,
 }: {
   project: Project;
   row: EntryRow;
@@ -243,7 +242,6 @@ export function EntryPane({
   /** An answer to it is on its way. */
   under: boolean;
   answer: (call: TriageCall, still: (p: Project) => boolean) => Promise<EntryAnswered | undefined>;
-  open: (item: string) => void;
 }) {
   const answers = useAnswerDesk();
   const id = useId();
@@ -255,6 +253,9 @@ export function EntryPane({
     keep(next);
   };
   const [merging, setMerging] = useState(false);
+  /** A reason is rarely wanted, so its field opens on demand, or with what they typed before. */
+  const [saying, say] = useState(!!note);
+  const { field, opener } = useOpened(saying);
   /** Why the last answer wasn't saved. It stays beside the buttons until the owner does something. */
   const [refused, refuse] = useState<Extract<EntryAnswered, { ok: false }>>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -282,19 +283,89 @@ export function EntryPane({
     heading.current?.focus();
   }
   const { call } = advice ?? {};
+  const requirement = (
+    <button
+      type="button"
+      className="text-link entry-becomes"
+      onClick={firstClick(() =>
+        answers.open(project.id, { requirementFrom: item.id, label: "Open" }),
+      )}
+    >
+      Make it a requirement…
+    </button>
+  );
+  /** The answers, with why one would be stopped. */
+  const rest = (
+    <>
+      {[...(own ? [own] : []), ...stuck].map((words) => (
+        <p className="hint" key={words}>
+          <Said text={words} />
+        </p>
+      ))}
+      {refused && (
+        <p className="req-spot entry-refused">
+          <Said text={refused.changed ? changedWords : refused.text} />
+          {refused.changed && (
+            <>
+              {" "}
+              <button type="button" className="text-link" onClick={look}>
+                Read it again
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      <div className="actions entry-answers">
+        <button
+          type="button"
+          className={call ? "soft" : "primary"}
+          data-answer
+          onClick={firstClick(() => void give({ outcome: "accept" }))}
+        >
+          Accept
+        </button>
+        <button
+          type="button"
+          className="soft"
+          aria-expanded={merging}
+          onClick={onePress(() => setMerging(!merging))}
+        >
+          Merge…
+        </button>
+        <button
+          type="button"
+          className="soft"
+          onClick={firstClick(() => void give({ outcome: "park" }))}
+        >
+          Keep for later
+        </button>
+        <button
+          type="button"
+          className="soft"
+          data-refuse="focus"
+          onClick={firstClick(() => void give({ outcome: "drop" }))}
+        >
+          Drop
+        </button>
+      </div>
+      {merging && (
+        <MergeBox
+          project={project}
+          item={item}
+          now={now}
+          merge={(into) => void give({ outcome: "merge", into })}
+          close={() => setMerging(false)}
+        />
+      )}
+      <More>{requirement}</More>
+    </>
+  );
   return (
     <div className="req entry">
-      <p className="req-kind">{origin === "idea" ? "Idea" : "Report"}</p>
       <h2 tabIndex={-1} ref={heading}>
-        {row.key && <span className="key">{row.key}</span>} <bdi>{item.title}</bdi>
+        {origin === "idea" && "Idea: "}
+        <bdi>{item.title}</bdi>
       </h2>
-      <Meta
-        parts={[
-          <Named key="from" text={fromWords(row)} name={mine ? undefined : who} />,
-          project.title,
-          ago(age(Date.parse(row.since), now)),
-        ]}
-      />
       {/* Once an answer was refused for it, that is said beside the buttons instead. */}
       {refused?.changed ? null : changed ? (
         <p className="req-spot">
@@ -339,20 +410,24 @@ export function EntryPane({
       {item.description &&
         (mine ? <OwnText text={item.description} /> : <PlainText text={item.description} />)}
       <BugPictures project={project} item={item.id} />
-      {servedBy(project, item).map((view) => (
-        <p className="work-serves" key={view.record.id}>
-          For{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => answers.open(project.id, { requirement: view.record.id, label: "Open" })}
-          >
-            <span className="key">{requirementKey(project, view)}</span>{" "}
-            <bdi>{view.record.title}</bdi>
-          </button>
-        </p>
-      ))}
-      <Also project={project} rows={also} />
+      <More>
+        {servedBy(project, item).map((view) => (
+          <p className="work-serves" key={view.record.id}>
+            For{" "}
+            <button
+              type="button"
+              className="text-link"
+              onClick={() =>
+                answers.open(project.id, { requirement: view.record.id, label: "Open" })
+              }
+            >
+              <span className="key">{requirementKey(project, view)}</span>{" "}
+              <bdi>{view.record.title}</bdi>
+            </button>
+          </p>
+        ))}
+      </More>
+      <AlsoShown project={project} rows={also} />
       {near.length > 0 && (
         <Section title="This looks like">
           <ul className="entry-near" aria-label="This looks like">
@@ -362,7 +437,6 @@ export function EntryPane({
                   {one.key && <span className="key">{one.key}</span>} <bdi>{one.title}</bdi>
                   <small>{alikeWords[one.state]}</small>
                 </span>
-                {one.why && <PlainText text={one.why} />}
                 {one.merges && !under && (
                   <button
                     type="button"
@@ -377,13 +451,32 @@ export function EntryPane({
           </ul>
         </Section>
       )}
-      {under ? (
-        saving
-      ) : (
+      <More>
+        {near.map(
+          (one) =>
+            one.why && (
+              <Section key={one.id} title={<Said text={`About ${nameOf(project, one.id)}`} />}>
+                <PlainText text={one.why} />
+              </Section>
+            ),
+        )}
+      </More>
+      {!under && !saying && (
+        <button
+          type="button"
+          className="text-link entry-reason"
+          ref={opener}
+          onClick={onePress(() => say(true))}
+        >
+          Add a reason
+        </button>
+      )}
+      {!under && saying && (
         <div className="req-form">
           <label className="req-field">
             Why? (optional)
             <textarea
+              ref={field}
               value={typed?.text ?? ""}
               maxLength={4000}
               aria-describedby={mine ? undefined : `${id}-why`}
@@ -395,78 +488,9 @@ export function EntryPane({
               <Named text={`${who ?? "Whoever reported it"} will read this.`} name={who} />
             </p>
           )}
-          {[...(own ? [own] : []), ...stuck].map((words) => (
-            <p className="hint" key={words}>
-              <Said text={words} />
-            </p>
-          ))}
-          {refused && (
-            <p className="req-spot entry-refused">
-              <Said text={refused.changed ? changedWords : refused.text} />
-              {refused.changed && (
-                <>
-                  {" "}
-                  <button type="button" className="text-link" onClick={look}>
-                    Read it again
-                  </button>
-                </>
-              )}
-            </p>
-          )}
-          <div className="actions entry-answers">
-            <button
-              type="button"
-              className={call ? "soft" : "primary"}
-              data-answer
-              onClick={firstClick(() => void give({ outcome: "accept" }))}
-            >
-              Accept
-            </button>
-            <button
-              type="button"
-              className="soft"
-              aria-expanded={merging}
-              onClick={onePress(() => setMerging(!merging))}
-            >
-              Merge…
-            </button>
-            <button
-              type="button"
-              className="soft"
-              onClick={firstClick(() => void give({ outcome: "park" }))}
-            >
-              Park
-            </button>
-            <button
-              type="button"
-              className="soft"
-              data-refuse="focus"
-              onClick={firstClick(() => void give({ outcome: "drop" }))}
-            >
-              Drop
-            </button>
-          </div>
-          {merging && (
-            <MergeBox
-              project={project}
-              item={item}
-              now={now}
-              merge={(into) => void give({ outcome: "merge", into })}
-              close={() => setMerging(false)}
-            />
-          )}
-          <button
-            type="button"
-            className="text-link entry-becomes"
-            onClick={firstClick(() =>
-              answers.open(project.id, { requirementFrom: item.id, label: "Open" }),
-            )}
-          >
-            Make it a requirement…
-          </button>
         </div>
       )}
-      <Open label={<Said text={nameOf(project, item.id)} />} open={() => open(item.id)} />
+      <InBar>{under ? saving : <div className="req-form">{rest}</div>}</InBar>
     </div>
   );
 }
@@ -554,7 +578,6 @@ export function SettledPane({
   item,
   under,
   back,
-  open,
 }: {
   project: Project;
   item: Item;
@@ -562,10 +585,8 @@ export function SettledPane({
   under: boolean;
   /** Takes back the answer that shows. */
   back: (answer: number | undefined) => void;
-  open: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const key = itemKeys(project).get(item.id);
   const leaves = under ? undefined : backLeaves(project, item);
   useEffect(() => {
     if (!document.activeElement || document.activeElement === document.body)
@@ -573,9 +594,8 @@ export function SettledPane({
   }, []);
   return (
     <div className="req">
-      <p className="req-kind">Triage</p>
       <h2 tabIndex={-1} ref={heading}>
-        {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
+        <bdi>{item.title}</bdi>
       </h2>
       {under ? (
         saving
@@ -600,7 +620,6 @@ export function SettledPane({
               </div>
             </>
           )}
-          <Open label={<Said text={nameOf(project, item.id)} />} open={open} />
         </>
       )}
     </div>
@@ -719,7 +738,7 @@ export function ManyBar({
   running,
   answer,
 }: {
-  /** The reports and ideas on the tab. */
+  /** The reports and ideas of one project. */
   rows: EntryRow[];
   ticked: EntryRow[];
   tickAll: (on: boolean) => void;
@@ -787,58 +806,9 @@ export function ManyBar({
   );
 }
 
-/** A proposed requirement. It is read whole and answered on the project's page, as ever. */
-export function ProposalPane({
-  row,
-  now,
-  open,
-}: {
-  row: ProposalRow;
-  now: number;
-  open: () => void;
-}) {
-  const { view, project, who } = row;
-  return (
-    <div className="req">
-      <p className="req-kind">{view.record.pending ? "Change to a requirement" : "Requirement"}</p>
-      <h2 tabIndex={-1}>
-        {row.key && <span className="key">{row.key}</span>} <bdi>{row.title}</bdi>
-      </h2>
-      <Meta
-        parts={[
-          <Named key="from" text={`Proposed by ${who}`} name={who} />,
-          project.title,
-          ago(age(Date.parse(row.since), now)),
-        ]}
-      />
-      {row.why && <PlainText text={row.why} />}
-      <div className="actions">
-        <button type="button" className="primary" data-answer data-refuse="focus" onClick={open}>
-          Read and answer it
-        </button>
-      </div>
-    </div>
-  );
-}
-/** Many entries of one project, which have the tab to themselves. */
-export function GroupPane({ row, open }: { row: GroupRow; open: () => void }) {
-  return (
-    <div className="req">
-      <p className="req-kind">Triage</p>
-      <h2 tabIndex={-1}>{row.title}</h2>
-      <Meta parts={[row.project.title]} />
-      <div className="actions">
-        <button type="button" className="primary" data-answer data-refuse="focus" onClick={open}>
-          Look at them
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /**
  * Triage on the project's page: the requirements agents propose, which are read whole here
- * (B62), and the first few reports and ideas. All of those are on the Triage tab.
+ * (B62), and the first few reports and ideas. All of those are in the Inbox.
  */
 export function TriageSection({
   project,
@@ -1065,20 +1035,17 @@ function Entry({
 }
 
 /**
- * Where an item stands with triage, in its panel: it waits there, somebody decided on it, or it
- * was planned work and was put away. Nothing for any other item.
+ * What was decided about an item in triage, in its panel, or that it was planned work and was put
+ * away. Nothing for any other item, and what waits or is an idea has IdeaView.
  */
 export function EntryStanding({
   project,
   item,
-  row,
   send,
   select,
 }: {
   project: Project;
   item: Item;
-  /** Its row, while it waits. */
-  row: EntryRow | undefined;
   send: Send;
   select: (id: string) => void;
 }) {
@@ -1103,36 +1070,6 @@ export function EntryStanding({
   const back = canGoBack(project, item, new Date()) && [
     press(backWords(project, item), triage({ outcome: "back" })),
   ];
-  if (row) {
-    const advice = advised(project, item);
-    const waits = waitsWords(project, row);
-    return (
-      <div className="suggestion-row">
-        <p>
-          <Named text={`${fromWords(row)}. `} name={row.mine ? undefined : row.who} />
-          {waits ? <Named text={waits.words} name={waits.by} /> : "It waits for you in triage."}
-        </p>
-        {advice && (
-          <p>
-            <Named text={advice.words} name={advice.by} />
-          </p>
-        )}
-        {advice?.note && <PlainText text={advice.note} />}
-        {line(ownWords(project, item))}
-        {stuckWords(project, item).map(line)}
-        <div className="actions">
-          {advice?.call && press("Do that", triage(advice.call))}
-          {press("Accept", triage({ outcome: "accept" }))}
-          {press("Drop", triage({ outcome: "drop" }))}
-          {press(
-            "Open in Triage",
-            () => answers.open(project.id, { entry: item.id, label: "Open" }),
-            false,
-          )}
-        </div>
-      </div>
-    );
-  }
   if (outOfPlan(project, item)) {
     const { items } = workspace(project);
     const into = landed(item.id, items);
@@ -1140,19 +1077,9 @@ export function EntryStanding({
     return (
       <div className="suggestion-row">
         <Decision project={project} item={item} />
-        {item.suggestion === "parked" && line(ownWords(project, item))}
-        {item.suggestion === "parked" && stuckWords(project, item).map(line)}
         {back && line(backLeaves(project, item))}
         <div className="actions">
-          {item.suggestion === "parked" && press("Accept", triage({ outcome: "accept" }))}
           {back}
-          {item.suggestion === "parked" && press("Drop", triage({ outcome: "drop" }))}
-          {item.suggestion === "parked" &&
-            press(
-              "Make it a requirement…",
-              () => answers.open(project.id, { requirementFrom: item.id, label: "Open" }),
-              false,
-            )}
           {into !== item.id && (
             <button type="button" className="text-link" onClick={firstClick(() => select(into))}>
               <Said text={`Open ${nameOf(project, into)}`} />

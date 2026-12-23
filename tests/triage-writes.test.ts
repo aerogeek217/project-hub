@@ -1134,7 +1134,7 @@ test("a plan and a go-ahead end when the work goes back to triage", () => {
     );
     if (answered)
       expect(planSettled(b.state.p, b.request(plan))).toBe(
-        "You said go ahead, but you've put PS-1 back in triage since.",
+        "You approved this plan, but you've put PS-1 back in triage since.",
       );
   }
 });

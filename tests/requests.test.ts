@@ -2980,7 +2980,7 @@ test("a request and its entries read in the owner's words (B60)", () => {
   act({ type: "return", id, request: failed, note: "Empty" });
   const replaced = deliver(id);
   act({ type: "claim", id, worker: builder }, asBuilder);
-  expect(words(failed)).toBe("you failed it");
+  expect(words(failed)).toBe("you sent it back");
   expect(words(replaced)).toBe("the work left Review");
   const one = act({ type: "review", id, note: "Ready" }, asBuilder);
   const two = act({ type: "review", id, note: "Ready, really", release: true }, asBuilder);
@@ -2989,7 +2989,7 @@ test("a request and its entries read in the owner's words (B60)", () => {
   expect(words(two)).toBe("the work was sent back");
   const three = deliver(id);
   act({ type: "close", id, request: three });
-  expect(words(three)).toBe("you passed it");
+  expect(words(three)).toBe("you approved it");
 
   const reviewed = act(
     issue("Provider list", { reviewer: { kind: "Agent", name: "Coordinator" } }),

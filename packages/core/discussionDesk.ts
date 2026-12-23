@@ -113,7 +113,7 @@ export function waitingForOwner(
 ): DiscussionsWaiting {
   return [...projects]
     .flatMap((projectId) => {
-      // One that is shared is on Now once, in its own project.
+      // One that is shared is in the Inbox once, in its own project.
       const threads = readable({ discussions: store.discussions }, projectId, null);
       const kept = keptFor(store, projectId, threads);
       if (!kept) return [];

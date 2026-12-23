@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
-import { projectLink, view } from "./fixtures/nav";
+import { bar, pane, row, rows, title, waits } from "./fixtures/inbox";
+import { openProject, projectLink, view } from "./fixtures/nav";
 
 /* What waits on the owner in discussions (PH-15), with a synthetic catalog behind the bridge. */
 const start = {
@@ -13,7 +14,6 @@ const start = {
 };
 const open = (page: Page, size?: { width: number; height: number }) =>
   openHub(page, size ? { size } : {});
-const needs = (page: Page) => view(page).getByRole("list", { name: "Needs you" });
 const message = (page: Page, n: number) =>
   view(page).getByRole("article", { name: `Message ${n}`, exact: true });
 
@@ -21,28 +21,25 @@ test("a decision put to the owner is on the Inbox, opens at its message and goes
   page,
 }) => {
   const hub = await open(page);
-  await expect(view(page).getByRole("region", { name: "Needs you" })).toContainText(
-    "Nothing is waiting on you.",
-  );
+  await expect(waits(page)).toHaveText("Empty");
+  await expect(view(page)).toContainText("You have answered everything");
   // It comes while the page is open. What agents ask each other does not.
   const { discussion } = hub.agent("App", "discuss", { action: start });
   hub.agent("App", "discuss", {
     action: { ...start, subject: "Not yours", to: { kind: "Agent", name: "Systems" } },
   });
-  const row = needs(page).getByRole("button");
-  await expect(row).toHaveCount(1, { timeout: 15_000 });
-  await expect(row).toContainText("Discussion");
-  await expect(row).toContainText("Which bus?");
-  await expect(row).toContainText("CAN or ARINC?");
-  await expect(view(page).getByRole("button", { name: "Discussion 1" })).toBeVisible();
-  await page.screenshot({ path: "test-results/discussion-now.png" });
-  await row.click();
+  const waiting = row(page, "Which bus?");
+  await expect(waiting).toHaveAttribute("data-word", "Message", { timeout: 15_000 });
+  await expect(rows(page)).toHaveCount(1);
+  await expect(title(page)).toHaveText("Which bus?");
+  await expect(pane(page)).toContainText("CAN or ARINC?");
+  await bar(page).getByRole("button", { name: "Open the discussion" }).click();
 
   await expect(message(page, 1)).toBeFocused();
-  await expect(message(page, 1)).toContainText("New");
+  // Read on the Inbox is seen, so it is no longer new. It still waits.
+  await expect(message(page, 1)).not.toContainText("New");
   const list = view(page).getByRole("list", { name: "Discussions" });
   const entry = list.getByRole("button", { name: /Which bus/ });
-  // Opened is seen, so it is no longer new. It still waits.
   await expect(entry).toContainText("Waits on you");
   await expect(entry).not.toContainText("new");
   await expect(list.getByRole("button", { name: /Not yours/ })).toContainText("1 new");
@@ -59,9 +56,7 @@ test("a decision put to the owner is on the Inbox, opens at its message and goes
   await expect(thread).toContainText("Resolved");
   await expect(view(page)).toContainText("No discussions match.");
   await page.getByRole("button", { name: "Back" }).first().click();
-  await expect(view(page).getByRole("region", { name: "Needs you" })).toContainText(
-    "Nothing is waiting on you.",
-  );
+  await expect(waits(page)).toHaveText("Empty");
   // And the one who asked has the outcome.
   const feed = hub.agent("App", "feed", { mine: true }) as unknown as {
     discussions: { kind: string; discussion: string }[];
@@ -79,11 +74,7 @@ test("a thread shows how far a message got, and the owner follows or mutes it (P
   });
   // Only so that Hub knows the name.
   hub.agent("Nav", "discuss", { action: { ...start, kind: "update", subject: "Hi", to: null } });
-  await view(page)
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name: "Radio" })
-    .first()
-    .click();
+  await openProject(page, "Radio");
   await projectLink(page, "Discussions");
   const list = view(page).getByRole("list", { name: "Discussions" });
   await list.getByRole("button", { name: /Bus moved/ }).click();

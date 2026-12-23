@@ -1557,7 +1557,7 @@ function update(
       return [{ type: a.type, item: free, note: a.note }];
     }
     case "ownerCheck": {
-      // "I'll check this myself": only the owner marks the owner's work (B60).
+      // "I check this myself": only the owner marks the owner's work (B60).
       if (!owner) throw new WorkError("forbidden");
       if (own || !!current.ownerCheck === a.on) throw new WorkError("invalid");
       const { ownerCheck: _cleared, ...rest } = item;

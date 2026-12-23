@@ -140,10 +140,6 @@ export function useSessionViews(projectId: string): SessionView[] {
   );
 }
 
-export function needsYouCount(view: HarnessView, sessions = view.state?.sessions ?? []) {
-  return harnessOn(view.state) ? sessions.filter((s) => s.status === "needs-you").length : 0;
-}
-
 const describe: Record<HarnessState["state"], (port: number) => string> = {
   off: () => "Off. Hub reads nothing until you turn it on.",
   starting: (port) => `Checking port ${port}…`,

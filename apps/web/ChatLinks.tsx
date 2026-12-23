@@ -4,36 +4,36 @@ import { createPortal } from "react-dom";
 import { linkEvent } from "../../packages/contracts/links";
 import { parseKey } from "../../packages/core/keys";
 import { demo } from "./catalog";
+import { writesInPanel } from "./IssuePanel";
 
 /**
  * Links from a chat (B128, W24). Main passes on the key of the issue that a link names, and it
- * opens here. What the owner is typing comes first: then the link waits, and says so.
+ * opens here, beside the page. What the owner is writing where it would open comes first: then the
+ * link waits, and says so.
  */
 
+/** When the owner last typed in a field anywhere in Hub, which a link would take the focus from. */
+let typed = Number.NEGATIVE_INFINITY;
+/** How long they have to pause. Whoever chooses a link in another program has stopped for longer. */
+const pause = 2000;
 /** The last one that came and hasn't opened. It is here before the page is, and outlives it. */
 let waiting: string | undefined;
 let heard = () => {};
+const typing = "textarea,input:not([type=checkbox],[type=radio])";
 
-const fields =
-  "textarea,input:not([type]),input:is([type=text],[type=number],[type=date],[type=time])";
-type Field = HTMLInputElement | HTMLTextAreaElement;
-/** Where the owner has typed. A search isn't among them, since each page keeps its own. */
-const typedIn = new Set<Field>();
-/** Whether something they typed on a page is still there. */
-function typing() {
-  for (const field of typedIn) if (!field.isConnected || !field.value.trim()) typedIn.delete(field);
-  return typedIn.size > 0;
-}
 if (!demo) {
+  window.addEventListener(
+    "input",
+    ({ target }) => {
+      if (target instanceof Element && target.matches(typing)) typed = performance.now();
+    },
+    true,
+  );
   window.addEventListener(linkEvent, (event) => {
     const key = event instanceof CustomEvent ? event.detail : undefined;
     if (typeof key !== "string" || !parseKey(key)) return;
     waiting = key;
     heard();
-  });
-  document.addEventListener("input", ({ target }) => {
-    if (target instanceof Element && target.matches(fields) && !target.closest("dialog"))
-      typedIn.add(target as Field);
   });
 }
 
@@ -41,28 +41,30 @@ type Line = {
   text: string;
   /** The dialog it stands in, since that covers the page. */
   dialog?: Element;
-  anyway?: () => void;
 };
 
 /**
- * Calls `openKey` with the key a link names, once nothing is open or typed that this would take
+ * Calls `openKey` with the key a link names, once nothing is open or written that this would take
  * away. Gives back the line that says why it waits, or that nothing has the key.
  */
 export function useChatLinks({
   ready,
   held,
+  known,
   openKey,
 }: {
   /** The catalog has been read. */
   ready: boolean;
-  /** A form is open on the page. */
+  /** Something on the page holds what it was read from. */
   held: boolean;
+  /** Whether the catalog as it was read has the key. If not, it has to be read again. */
+  known: (key: string) => boolean;
   /** False when nothing has the key. */
   openKey: (key: string) => Promise<boolean>;
 }): ReactNode {
   const [line, say] = useState<Line>();
-  const now = useRef({ held, openKey });
-  now.current = { held, openKey };
+  const now = useRef({ held, known, openKey });
+  now.current = { held, known, openKey };
   useEffect(() => {
     if (!ready || demo) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -81,16 +83,16 @@ export function useChatLinks({
       const key = waiting;
       if (!key) return;
       const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
-      if (!dialog && !now.current.held && !typing()) return void open(key);
+      const writing = writesInPanel() || (now.current.held && !now.current.known(key));
+      const types = performance.now() - typed < pause;
+      if (!dialog && !writing && !types) return void open(key);
       const text = dialog
         ? `${key} opens when you close this.`
-        : `${key} opens when you're done on this page.`;
+        : writing
+          ? `${key} opens when you've saved or closed what you're writing.`
+          : `${key} opens when you stop typing.`;
       say((had) =>
-        had?.text === text && had.dialog === dialog
-          ? had
-          : dialog
-            ? { text, dialog }
-            : { text, anyway: () => void open(key) },
+        had?.text === text && had.dialog === dialog ? had : { text, ...(dialog ? { dialog } : {}) },
       );
       timer = setTimeout(look, 300);
     }
@@ -115,7 +117,7 @@ export function useChatLinks({
   );
 }
 
-function LinkLine({ text, anyway, close }: Line & { close: () => void }) {
+function LinkLine({ text, close }: Line & { close: () => void }) {
   const [said, say] = useState("");
   // A screen reader says what comes into a place that is there already.
   useEffect(() => {
@@ -125,11 +127,6 @@ function LinkLine({ text, anyway, close }: Line & { close: () => void }) {
   return (
     <div className="link-line">
       <span role="status">{said}</span>
-      {anyway && (
-        <button type="button" onClick={anyway}>
-          Open it anyway
-        </button>
-      )}
       <button type="button" aria-label="Close this message" onClick={close}>
         <X size={15} />
       </button>

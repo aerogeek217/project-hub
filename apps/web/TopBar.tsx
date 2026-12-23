@@ -6,7 +6,9 @@ import type { ReportKind } from "../../packages/core/report";
 import { usePopup } from "./usePopup";
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-const kinds: { kind: ReportKind; label: string }[] = [
+export type IssueKind = "task" | ReportKind;
+const kinds: { kind: IssueKind; label: string }[] = [
+  { kind: "task", label: "Task" },
   { kind: "bug", label: "Bug" },
   { kind: "idea", label: "Idea" },
 ];
@@ -24,16 +26,16 @@ export function TopBar({
   choice,
   choose,
   search,
-  report,
-  reports,
+  create,
+  creates,
 }: {
   projects: Project[];
   choice: Choice;
   choose: (choice: Choice) => void;
   search: () => void;
-  report: (kind: ReportKind) => void;
-  /** The kinds that have somewhere to go: a bug needs a project. */
-  reports: readonly ReportKind[];
+  create: (kind: IssueKind) => void;
+  /** The kinds that have somewhere to go: all but an idea need a project. */
+  creates: readonly IssueKind[];
 }) {
   return (
     <header className="topbar">
@@ -50,7 +52,7 @@ export function TopBar({
         <span>Find an issue, such as PH-48</span>
         <kbd>{mac ? "⌘K" : "Ctrl K"}</kbd>
       </button>
-      <NewIssue report={report} reports={reports} />
+      <NewIssue create={create} creates={creates} />
     </header>
   );
 }
@@ -143,11 +145,11 @@ function ProjectChoice({
 }
 
 function NewIssue({
-  report,
-  reports,
+  create,
+  creates,
 }: {
-  report: (kind: ReportKind) => void;
-  reports: readonly ReportKind[];
+  create: (kind: IssueKind) => void;
+  creates: readonly IssueKind[];
 }) {
   const { open, setOpen, box, toggle, pick } = usePopup();
   const id = useId();
@@ -159,17 +161,21 @@ function NewIssue({
         className="topbar-main"
         aria-expanded={open}
         aria-controls={id}
-        disabled={!reports.length}
+        disabled={!creates.length}
         onClick={() => setOpen(!open)}
       >
         New issue
       </button>
       <ul id={id} className="popup" hidden={!open}>
         {kinds
-          .filter(({ kind }) => reports.includes(kind))
+          .filter(({ kind }) => creates.includes(kind))
           .map(({ kind, label }) => (
             <li key={kind}>
-              <button type="button" aria-haspopup="dialog" onClick={() => pick(() => report(kind))}>
+              <button
+                type="button"
+                aria-haspopup={kind === "task" ? undefined : "dialog"}
+                onClick={() => pick(() => create(kind))}
+              >
                 {label}
               </button>
             </li>

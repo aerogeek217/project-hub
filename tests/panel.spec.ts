@@ -1,0 +1,698 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { openHub } from "./fixtures/hub-page";
+import {
+  both,
+  command,
+  entry,
+  expectNeedYou,
+  fold,
+  goTo,
+  issue,
+  moreButton,
+  moreFields,
+  newTask,
+  openProject,
+  projectLink,
+  ready,
+  status,
+  topBar,
+  view,
+} from "./fixtures/nav";
+
+/* The issue panel beside every page, and issue keys in text (B127, W21). Synthetic data only. */
+const heading = (page: Page) => issue(page).getByRole("heading", { level: 2 });
+const close = (page: Page) => issue(page).getByRole("button", { name: "Close", exact: true });
+const back = (page: Page) =>
+  issue(page).getByRole("button", { name: "Back to the issue before", exact: true });
+const button = (scope: Locator, name: string | RegExp) =>
+  scope.getByRole("button", { name, exact: true });
+const field = (page: Page, name: string) => issue(page).getByLabel(name, { exact: true });
+/** A list to choose from, by the name before it. */
+const pick = (page: Page, name: string) => issue(page).getByRole("combobox", { name, exact: true });
+const scrolled = (page: Page) => page.evaluate(() => window.scrollY);
+const box = async (one: Locator) => {
+  const found = await one.boundingBox();
+  if (!found) throw Error("Not on the page");
+  return found;
+};
+/** Nothing is cut off or scrolls sideways, on the page or in the panel. */
+const fits = async (page: Page, width: number) => {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  expect(await issue(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+};
+async function find(page: Page, key: string) {
+  await page.keyboard.press("Control+k");
+  await page.getByRole("dialog").getByRole("combobox").fill(key);
+  await page.keyboard.press("Enter");
+}
+const demo = async (page: Page, width = 1280, height = 900) => {
+  await page.setViewportSize({ width, height });
+  await page.goto("/");
+  await ready(page);
+};
+
+test("an issue opens beside every page, and closing it gives the page back (B127)", async ({
+  page,
+}) => {
+  await demo(page, 1280, 500);
+  const opens: [string, () => Promise<unknown>, () => Locator, string][] = [
+    [
+      "Inbox",
+      () => goTo(page, "Inbox"),
+      () => button(view(page).getByRole("complementary", { name: "Details" }), "MP-1"),
+      "Map the rotary encoder",
+    ],
+    [
+      "Agents",
+      () => goTo(page, "Agents"),
+      () => view(page).getByRole("region", { name: "Moving" }).getByRole("button").first(),
+      "Map the rotary encoder",
+    ],
+    [
+      "Issues",
+      () => goTo(page, "Issues"),
+      () => button(view(page).locator("tbody"), "Label the function row"),
+      "Label the function row",
+    ],
+    [
+      "Macro Pad",
+      async () => {
+        await openProject(page, "Macro Pad");
+      },
+      () => button(view(page), "MP-1 Map the rotary encoder"),
+      "Map the rotary encoder",
+    ],
+    [
+      "Macro Pad",
+      () => projectLink(page, "All work"),
+      () => view(page).locator(".ticket", { hasText: "Label the function row" }),
+      "Label the function row",
+    ],
+  ];
+  for (const [name, go, opener, title] of opens) {
+    await go();
+    await opener().scrollIntoViewIfNeeded();
+    const at = await scrolled(page);
+    await opener().click();
+    await expect(heading(page)).toHaveText(title);
+    await expect(heading(page)).toBeFocused();
+    await expect(view(page)).toHaveAccessibleName(name);
+    expect(await scrolled(page)).toBe(at);
+    // The page keeps the only first heading, and the panel is a landmark with a name.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(page.getByRole("complementary", { name: "Issue", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(issue(page)).toHaveCount(0);
+    await expect(opener()).toBeFocused();
+    expect(await scrolled(page)).toBe(at);
+  }
+  // From the palette it is what had the focus before it.
+  await goTo(page, "Projects");
+  await entry(page, "Agents").focus();
+  await find(page, "mp-2");
+  await expect(heading(page)).toHaveText("Label the function row");
+  await close(page).click();
+  await expect(issue(page)).toHaveCount(0);
+  await expect(entry(page, "Agents")).toBeFocused();
+});
+
+test("the panel stands beside a list and over other pages, and the page stays in use (B127)", async ({
+  page,
+}) => {
+  await demo(page, 1440);
+  await goTo(page, "Issues");
+  const search = view(page).getByRole("searchbox", { name: "Search issues" });
+  await search.fill("the");
+  const row = (name: string) => view(page).locator("tbody tr", { hasText: name });
+  await button(row("Map the rotary encoder"), "Map the rotary encoder").click();
+  const [list, panel, bar] = [
+    await box(view(page)),
+    await box(issue(page)),
+    await box(topBar(page)),
+  ];
+  expect(panel.width).toBe(460);
+  expect(panel.x + panel.width).toBe(1440);
+  expect(panel.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+  expect(list.x + list.width).toBeLessThanOrEqual(panel.x);
+  const marked = view(page).locator("tbody [aria-current=true]");
+  await expect(marked).toHaveText("Map the rotary encoder");
+  // Another row takes its place. It isn't one step on from the first.
+  await button(row("Label the function row"), "Label the function row").click();
+  await expect(heading(page)).toHaveText("Label the function row");
+  await expect(back(page)).toHaveCount(0);
+  await expect(marked).toHaveText("Label the function row");
+  await search.fill("rotary");
+  await expect(row("Label the function row")).toHaveCount(0);
+  await expect(heading(page)).toHaveText("Label the function row");
+  // Escape in the page's own field is about that field.
+  await search.press("Escape");
+  await expect(issue(page)).toBeVisible();
+  // Another page closes it, and has no Back that would open it again.
+  await goTo(page, "Inbox");
+  await expect(issue(page)).toHaveCount(0);
+
+  // Over a page it leaves the page as wide as it was.
+  const before = await box(view(page));
+  await find(page, "mp-1");
+  await expect(heading(page)).toHaveText("Map the rotary encoder");
+  expect(await box(view(page))).toEqual(before);
+  await expect(issue(page)).not.toHaveCSS("box-shadow", "none");
+  // Its project is a page of its own, and Back brings the panel along.
+  await button(issue(page), "Open Macro Pad").click();
+  await expect(issue(page)).toHaveCount(0);
+  await expect(view(page)).toHaveAccessibleName("Macro Pad");
+  await view(page).getByRole("button", { name: "Back", exact: true }).click();
+  await expect(view(page)).toHaveAccessibleName("Inbox");
+  await expect(heading(page)).toHaveText("Map the rotary encoder");
+  await expect(button(issue(page), "Open Macro Pad")).toBeFocused();
+});
+
+test("an issue opened from inside the panel takes its place, with a way back (B127)", async ({
+  page,
+}) => {
+  await demo(page);
+  await openProject(page, "Pocket Synth");
+  await projectLink(page, "All work");
+  const add = async (title: string, more?: () => Promise<unknown>) => {
+    await button(view(page), "New item").click();
+    await field(page, "Title").fill(title);
+    await more?.();
+    await button(issue(page), "Save item").click();
+    await expect(heading(page)).toHaveText(title);
+    await expect(heading(page)).toBeFocused();
+  };
+  await add("Filter", () => pick(page, "Type").selectOption("Epic"));
+  await add("Cutoff knob", () => pick(page, "Epic").selectOption({ label: "Filter" }));
+  await expect(back(page)).toHaveCount(0);
+  await button(issue(page), "Open PS-1").click();
+  await expect(heading(page)).toHaveText("Filter");
+  await expect(heading(page)).toBeFocused();
+  const issues = issue(page).getByRole("region", { name: "Issues · 1" });
+  await button(issues, "PS-2 Cutoff knob").click();
+  await expect(heading(page)).toHaveText("Cutoff knob");
+  await expect(view(page).locator(".ticket[aria-current=true]")).toHaveText(/Cutoff knob/);
+  // Each step back lands on what led on from there.
+  await back(page).click();
+  await expect(button(issues, "PS-2 Cutoff knob")).toBeFocused();
+  await back(page).click();
+  await expect(button(issue(page), "Open PS-1")).toBeFocused();
+  await expect(back(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(issue(page)).toHaveCount(0);
+  await expect(button(view(page), "New item")).toBeFocused();
+});
+
+test("status, priority, who has it and its epic change in place (B127)", async ({ page }) => {
+  await demo(page);
+  await openProject(page, "Pocket Synth");
+  await newTask(page);
+  await field(page, "Title").fill("Filter");
+  await pick(page, "Type").selectOption("Epic");
+  await button(issue(page), "Save item").click();
+  await expect(heading(page)).toHaveText("Filter");
+  await newTask(page);
+  await field(page, "Title").fill("Cutoff knob");
+  await moreFields(page);
+  await field(page, "Due date").fill("2027-02-03");
+  await button(issue(page), "Save item").click();
+  await expect(heading(page)).toHaveText("Cutoff knob");
+
+  await status(page).focus();
+  await status(page).selectOption("Doing");
+  await expect(status(page)).toHaveValue("Doing");
+  await expect(status(page)).toBeFocused();
+  await field(page, "Priority").selectOption({ label: "High" });
+  await field(page, "Epic").selectOption({ label: "Filter" });
+  await expect(button(issue(page), "Open PS-1")).toBeVisible();
+  const who = field(page, "Who");
+  await expect(who.locator("option:checked")).toHaveText("Nobody");
+  await who.selectOption({ label: "Someone else…" });
+  await field(page, "Their name").fill("Sam");
+  await button(issue(page), "Give it to them").click();
+  await expect(who.locator("option:checked")).toHaveText("Sam");
+  await who.selectOption({ label: "You" });
+  await expect(who.locator("option:checked")).toHaveText("You");
+  // A date is typed in parts, so it is saved on the way out of it.
+  await field(page, "Due").fill("2027-03-04");
+  await field(page, "Due").press("Enter");
+  const mark = issue(page).getByRole("checkbox", { name: "I check this myself" });
+  await mark.click();
+  await expect(mark).toBeChecked();
+  await expect(issue(page)).toContainText("No agent can close it without you.");
+
+  await page.reload();
+  await ready(page);
+  await find(page, "ps-2");
+  await expect(status(page)).toHaveValue("Doing");
+  await expect(field(page, "Priority").locator("option:checked")).toHaveText("High");
+  await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
+  await expect(who.locator("option:checked")).toHaveText("You");
+  await expect(field(page, "Due")).toHaveValue("2027-03-04");
+  await expect(mark).toBeChecked();
+  // A claim is somebody's for a time, so the choice gives way to what can be done about it.
+  await fold(page, "Claim and hold");
+  await button(issue(page), "Claim").click();
+  await expect(who).toHaveCount(0);
+  await button(issue(page), "Hand off or release").click();
+  await expect(issue(page).locator("details.fold > summary", { hasText: "Claim" })).toBeFocused();
+  await button(issue(page), "Release").click();
+  await expect(who).toBeVisible();
+});
+
+test("what waits for the owner says so in the panel and leads to its row (B127)", async ({
+  page,
+}) => {
+  await demo(page);
+  await goTo(page, "Issues");
+  await find(page, "mp-1");
+  await expect(issue(page)).toContainText("It waits for your answer");
+  // Why nobody goes on is in view as well, with nothing unfolded.
+  await expect(issue(page).locator("details[open]")).toHaveCount(0);
+  await expect(issue(page)).toContainText(
+    "On hold until you answer “What should the encoder control first?”",
+  );
+  await button(issue(page), "Open it").click();
+  await expect(issue(page)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Inbox", exact: true })).toContainText(
+    "What should the encoder control first?",
+  );
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(button(issue(page), "Open it")).toBeFocused();
+});
+
+test("what is typed in the panel stays when it closes and when an agent writes (B127)", async ({
+  page,
+}) => {
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      id = hub.issue("Filter sweep");
+      hub.issue("Case");
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  const open = (name: string) => button(view(page).locator("tbody"), name).click();
+  await open("Filter sweep");
+  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Activity note" });
+  await note.fill("Try 5 ms");
+  // Escape would throw nothing away, but it isn't meant here either.
+  await note.press("Escape");
+  await expect(note).toBeFocused();
+  hub.report("Softer attack");
+  await page.waitForTimeout(6_000);
+  await expect(note).toHaveValue("Try 5 ms");
+  // Closed, nothing holds the page back any more, and the note is there the next time.
+  await close(page).click();
+  await expectNeedYou(page, 1);
+  await open("Case");
+  await fold(page, "Activity");
+  await expect(note).toHaveValue("");
+  await open("Filter sweep");
+  await expect(note).toHaveValue("Try 5 ms");
+  await button(issue(page), "Comment").click();
+  await expect(note).toHaveValue("");
+  await expect(issue(page).getByRole("article").first()).toContainText("Try 5 ms");
+
+  // The form keeps what was changed in it, also through a save that is refused.
+  await button(issue(page), "Edit").click();
+  await expect(heading(page)).toHaveText("Edit");
+  await field(page, "Title").fill("Filter sweep, slower");
+  hub.report("Warmer reverb");
+  const revision = hub.list().projects[0]?.revision;
+  hub.work({
+    projectId: hub.id,
+    requestId: crypto.randomUUID(),
+    expectedRevision: revision,
+    action: { type: "ownerCheck", id, on: true },
+  });
+  await button(issue(page), "Save item").click();
+  await expect(issue(page).getByRole("alert")).toContainText("The project changed.");
+  await button(issue(page), "Reload work").click();
+  await expect(issue(page).getByRole("alert")).toHaveCount(0);
+  await expect(field(page, "Title")).toHaveValue("Filter sweep, slower");
+  await button(issue(page), "Save item").click();
+  await expect(heading(page)).toHaveText("Filter sweep, slower");
+  // The other change is still there.
+  await expect(issue(page).getByRole("checkbox", { name: "I check this myself" })).toBeChecked();
+
+  // A new task waits in the same way, until Cancel drops it.
+  await newTask(page);
+  await field(page, "Title").fill("Wire the jack");
+  await close(page).click();
+  await newTask(page);
+  await expect(field(page, "Title")).toHaveValue("Wire the jack");
+  await button(issue(page), "Cancel").click();
+  await expect(issue(page)).toHaveCount(0);
+  await newTask(page);
+  await expect(field(page, "Title")).toHaveValue("");
+  hub.close();
+});
+
+test("a key in text opens its issue, and nothing else in the text does anything (B127)", async ({
+  page,
+}) => {
+  const hostile = [
+    "RA-1 and ra-2, but not RA-99, XRA-1, src/RA-1.md or https://evil.test/RA-1.",
+    "<img src=x onerror=alert(1)> <a href='javascript:alert(1)'>RA-3</a>",
+    "[RA-2](https://evil.test) `RA-1` ![RA-1](https://evil.test/x.png)",
+    "",
+    "    RA-1 in code",
+  ].join("\n");
+  const plain = hostile.split("\n")[0];
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.issue("Filter sweep", hub.id, { description: hostile });
+      hub.issue("Case", hub.id, { description: "Holds RA-1." });
+      const says = { type: "start", kind: "update", to: null, audience: "project" };
+      hub.agent("App", "discuss", { action: { ...says, subject: "Which case?", body: hostile } });
+    },
+  });
+  const asked: string[] = [];
+  page.on("request", (r) => asked.push(r.url()));
+  page.on("dialog", (d) => {
+    asked.push(d.message());
+    void d.dismiss();
+  });
+  await ready(page);
+  const revision = hub.list().projects[0]?.revision;
+  /** The keys that open something in a text, and that nothing else there can be used. */
+  const keys = async (text: Locator, found: string[]) => {
+    await expect(text.locator("button")).toHaveText(found);
+    await expect(text.locator("a, img, iframe, script, [onerror]")).toHaveCount(0);
+  };
+
+  // In Markdown only text is looked through. A tag stays text, so the key in it is one.
+  await find(page, "ra-1");
+  const text = issue(page).locator(".panel-text");
+  await keys(text, ["RA-1", "ra-2"]);
+  await expect(text).toContainText("<img src=x onerror=alert(1)>");
+  await expect(text).toContainText("RA-99, XRA-1, src/RA-1.md");
+  await expect(text.locator("code").first()).toHaveText("RA-1");
+  const second = text.getByRole("button", { name: "ra-2" });
+  await expect(second).toHaveAttribute("title", "Case");
+  await second.click();
+  await expect(heading(page)).toHaveText("Case");
+  await expect(heading(page)).toBeFocused();
+  await back(page).click();
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Escape");
+
+  // The same in Messages, where the row itself still opens the discussion.
+  await goTo(page, "Messages");
+  const row = view(page).getByRole("list", { name: "Messages" }).getByRole("listitem");
+  await expect(row).toContainText("RA-1 and ra-2, but not RA-99");
+  await row.getByRole("button", { name: "ra-2", exact: true }).click();
+  await expect(heading(page)).toHaveText("Case");
+  await expect(view(page)).toHaveAccessibleName("Messages");
+  await page.keyboard.press("Escape");
+  await expect(row.getByRole("button", { name: "ra-2", exact: true })).toBeFocused();
+  await row.getByRole("button", { name: "Which case?" }).click();
+  // And in the discussion.
+  const message = view(page).getByRole("article").first();
+  await expect(message).toContainText(plain ?? "");
+  await expect(message.locator("a, img, iframe, script")).toHaveCount(0);
+  await message.getByRole("button", { name: "RA-1", exact: true }).first().click();
+  await expect(heading(page)).toHaveText("Filter sweep");
+  await expect(view(page)).toHaveAccessibleName("Radio");
+
+  // It opened no address, asked nothing and wrote nothing.
+  expect(asked.filter((url) => !url.startsWith("http://127.0.0.1"))).toEqual([]);
+  expect(hub.list().projects[0]?.revision).toBe(revision);
+  hub.close();
+});
+
+test("at 360 pixels the panel covers the page, which takes no focus (B127)", async ({ page }) => {
+  await demo(page, 360, 740);
+  await goTo(page, "Agents");
+  const opener = view(page).getByRole("region", { name: "Moving" }).getByRole("button").first();
+  await opener.click();
+  await expect(heading(page)).toHaveText("Map the rotary encoder");
+  const panel = await box(issue(page));
+  expect([panel.x, panel.width]).toEqual([0, 360]);
+  await fits(page, 360);
+  for (const name of ["Requests and checks", "Claim and hold", "Activity", "Details"] as const)
+    await fold(page, name);
+  await fits(page, 360);
+  await page.screenshot({ path: "test-results/panel-narrow.png" });
+  // Tab goes through the panel and the frame, never to what is covered.
+  await heading(page).focus();
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest("main"))).toBe(false);
+  }
+  await close(page).scrollIntoViewIfNeeded();
+  await expect(close(page)).toBeInViewport({ ratio: 1 });
+  await close(page).click();
+  await expect(opener).toBeFocused();
+  // The form for a new one has the same room.
+  await openProject(page, "Macro Pad");
+  await newTask(page);
+  await fits(page, 360);
+  // Wide again, the page is back in use beside it.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator("main")).not.toHaveAttribute("inert");
+});
+
+test("the panel works from the keyboard, and Escape closes one thing at a time (B127)", async ({
+  page,
+}) => {
+  await demo(page);
+  await goTo(page, "Issues");
+  const opener = button(view(page).locator("tbody"), "Map the rotary encoder");
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  await expect(heading(page)).toBeFocused();
+  // From the heading the first thing is what waits for the owner, and all of it shows the focus.
+  const seen: (string | null | undefined)[] = [];
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    seen.push(
+      await page.evaluate(() => {
+        const at = document.activeElement as HTMLElement;
+        if (getComputedStyle(at).outlineStyle !== "solid") return `no outline: ${at.outerHTML}`;
+        return at instanceof HTMLSelectElement ? at.labels?.[0]?.textContent : at.textContent;
+      }),
+    );
+  }
+  expect(seen).toEqual([
+    "Open it",
+    "Status",
+    "Priority",
+    "Who",
+    "",
+    expect.stringContaining("Requests and checks"),
+  ]);
+  await page.keyboard.press("Enter");
+  await expect(issue(page).locator("details[open] > summary")).toBeFocused();
+
+  // A menu of the frame hears Escape first, and the page beneath hears it last.
+  await moreButton(page).click();
+  await page.keyboard.press("Escape");
+  await expect(moreButton(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(issue(page)).toBeVisible();
+  await command(page, "Issues");
+  await expect(issue(page)).toHaveCount(0);
+  await opener.click();
+  await heading(page).focus();
+  await page.keyboard.press("Escape");
+  await expect(issue(page)).toHaveCount(0);
+  await expect(view(page)).toHaveAccessibleName("Issues");
+  await expect(opener).toBeFocused();
+});
+
+test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.issue("Filter", hub.id, { kind: "Epic" });
+      hub.idea("Softer attack");
+      hub.idea("Warmer reverb");
+    },
+  });
+  await ready(page);
+  await find(page, "ra-2");
+  const idea = issue(page).getByRole("region", { name: "What should become of it" });
+  await expect(idea).toContainText(/Idea from App, (just now|\d+ (s|sec|min)).*/);
+  await expect(issue(page)).toContainText("It waits for your answer");
+  await idea.getByLabel("An issue in an epic").selectOption({ label: "RA-1 · Filter" });
+  await button(idea, "Add it").click();
+  await expect(idea).toHaveCount(0);
+  await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
+  await page.keyboard.press("Escape");
+  await find(page, "ra-3");
+  await button(idea, "Keep it for later").click();
+  await expect(idea).toContainText("You parked this.");
+  await expect(issue(page)).not.toContainText("It waits for your answer");
+  await expect(button(idea, "Plan it")).toBeVisible();
+  await expectNeedYou(page, 0);
+  await expect(both(page).getByRole("alert")).toHaveCount(0);
+  hub.close();
+});
+
+test("a new task asks little, and the rest is folded and says what is set in it (B127)", async ({
+  page,
+}) => {
+  await demo(page);
+  await openProject(page, "Macro Pad");
+  await newTask(page);
+  const form = issue(page).locator("form");
+  const seen = form.locator("label:visible");
+  await expect(seen).toHaveText([
+    /^Title/,
+    /^Type/,
+    /^Description/,
+    /^Priority/,
+    "I check this myself",
+  ]);
+  const title = field(page, "Title");
+  expect((await box(title)).width).toBeGreaterThan(400);
+  const more = form.locator("details.fold");
+  await expect(more).not.toHaveAttribute("open");
+  await expect(more.locator("summary")).toHaveText("More fields");
+  await title.fill("Playback");
+  await pick(page, "Type").selectOption("Epic");
+  await button(issue(page), "Save item").click();
+  await expect(heading(page)).toHaveText("Playback");
+
+  // Edit leaves out what the panel itself changes, and a save keeps that as it is.
+  await status(page).selectOption("Doing");
+  await expect(status(page)).toHaveValue("Doing");
+  const priority = pick(page, "Priority").locator("option:checked");
+  await pick(page, "Priority").selectOption({ label: "High" });
+  await expect(priority).toHaveText("High");
+  await button(issue(page), "Edit").click();
+  await expect(title).toBeFocused();
+  await expect(seen).toHaveText([/^Title/, /^Description/]);
+  await title.fill("Playback controls");
+  await button(issue(page), "Save item").click();
+  await expect(heading(page)).toHaveText("Playback controls");
+  await expect(status(page)).toHaveValue("Doing");
+  await expect(priority).toHaveText("High");
+
+  // With an epic there is one to choose. What is set in the fold stands on its line.
+  await newTask(page);
+  await expect(pick(page, "Epic")).toBeVisible();
+  await pick(page, "Epic").selectOption({ label: "Playback controls" });
+  await title.fill("Jump ten seconds");
+  await moreFields(page);
+  await field(page, "Due date").fill("2027-02-03");
+  await issue(page)
+    .getByRole("group", { name: "Depends on" })
+    .getByRole("checkbox", { name: "Map the rotary encoder" })
+    .check();
+  await field(page, "Writes").fill("src/knob\nsrc/jump");
+  await pick(page, "Reviewer kind").selectOption("Agent");
+  await field(page, "Reviewer name").fill("Checker");
+  await field(page, "Assignee name").fill("Sam");
+  const line = "More fields · due date, depends on 1, writes 2, assignee, reviewer";
+  await expect(more.locator("summary")).toHaveText(line);
+  // A fold that was closed again keeps it, and so does closing the panel.
+  await more.locator("summary").click();
+  await close(page).click();
+  await newTask(page);
+  await expect(more).not.toHaveAttribute("open");
+  await expect(more.locator("summary")).toHaveText(line);
+  await button(issue(page), "Save item").click();
+  await expect(heading(page)).toHaveText("Jump ten seconds");
+  await expect(field(page, "Due")).toHaveValue("2027-02-03");
+  await expect(pick(page, "Epic").locator("option:checked")).toHaveText("Playback controls");
+
+  // Nor does a save lose anything that stayed folded.
+  await button(issue(page), "Edit").click();
+  await expect(more.locator("summary")).toHaveText(line);
+  await title.fill("Jump by ten seconds");
+  await button(issue(page), "Save item").click();
+  await expect(heading(page)).toHaveText("Jump by ten seconds");
+  await expect(pick(page, "Epic").locator("option:checked")).toHaveText("Playback controls");
+  await expect(field(page, "Due")).toHaveValue("2027-02-03");
+  await button(issue(page), "Edit").click();
+  await moreFields(page);
+  await expect(issue(page).getByRole("textbox", { name: "Writes", exact: true })).toHaveValue(
+    "src/knob\nsrc/jump",
+  );
+  await expect(pick(page, "Reviewer kind")).toHaveValue("Agent");
+  await expect(field(page, "Reviewer name")).toHaveValue("Checker");
+  await expect(field(page, "Assignee name")).toHaveValue("Sam");
+  // Its epic isn't in this form, so a choice taken back there leaves it alone.
+  await pick(page, "Part of").selectOption({ label: "Label the function row" });
+  await expect(more.locator("summary")).toContainText("part of MP-2");
+  await pick(page, "Part of").selectOption({ label: "No other work" });
+  await button(issue(page), "Save item").click();
+  await expect(heading(page)).toHaveText("Jump by ten seconds");
+  await expect(pick(page, "Epic").locator("option:checked")).toHaveText("Playback controls");
+});
+
+test("an error in a folded field opens the fold and goes to the field (B127)", async ({ page }) => {
+  await demo(page);
+  await openProject(page, "Macro Pad");
+  await newTask(page);
+  await field(page, "Title").fill("Jump ten seconds");
+  const more = await moreFields(page);
+  const save = button(issue(page), "Save item");
+  // Hub's own check of what was typed.
+  await field(page, "Writes").fill("src/*");
+  await more.locator("summary").click();
+  await save.click();
+  await expect(issue(page).getByRole("alert")).toContainText("Check Writes");
+  await expect(more).toHaveAttribute("open");
+  await expect(field(page, "Writes")).toBeFocused();
+  await field(page, "Writes").fill("");
+  // The browser's: a start date without its year.
+  const start = field(page, "Start date");
+  await start.focus();
+  await page.keyboard.type("02");
+  await more.locator("summary").click();
+  await save.click();
+  await expect(more).toHaveAttribute("open");
+  await expect(start).toBeFocused();
+  await start.fill("2027-02-03");
+  // And what Hub refuses, here work that starts while something it needs isn't done.
+  await moreFields(page);
+  await status(page).selectOption("Doing");
+  const needs = issue(page).getByRole("group", { name: "Depends on" });
+  await needs.getByRole("checkbox", { name: "Label the function row" }).check();
+  await more.locator("summary").click();
+  await save.click();
+  await expect(issue(page).getByRole("alert")).toContainText("Resolve dependencies");
+  await expect(more).toHaveAttribute("open");
+  await expect(needs.getByRole("checkbox").first()).toBeFocused();
+  await needs.getByRole("checkbox").nth(1).uncheck();
+  await field(page, "Due date").fill("2027-01-31");
+  await more.locator("summary").click();
+  await save.click();
+  await expect(issue(page).getByRole("alert")).toContainText("Check the fields, dates");
+  await expect(field(page, "Due date")).toBeFocused();
+  await field(page, "Due date").fill("");
+  // A subtask can't do without the work it is part of, so that moves up beside its type.
+  await status(page).selectOption({ label: "To do" });
+  await more.locator("summary").click();
+  await pick(page, "Type").selectOption("Subtask");
+  await save.click();
+  await expect(pick(page, "Part of")).toBeFocused();
+});
+
+test("the folds of an issue stand close together, and an empty one is left out (B127)", async ({
+  page,
+}) => {
+  await demo(page);
+  await openProject(page, "Pocket Synth");
+  await newTask(page);
+  await field(page, "Title").fill("Wire the jack");
+  await button(issue(page), "Save item").click();
+  await expect(heading(page)).toHaveText("Wire the jack");
+  const lines = issue(page).locator("details.fold > summary");
+  await expect(lines).toHaveText(["Claim and hold", "Activity", "Details"]);
+  const tops: number[] = [];
+  for (const line of await lines.all()) {
+    const at = await box(line);
+    expect(at.height).toBeGreaterThanOrEqual(24);
+    tops.push(at.y);
+  }
+  for (const [i, top] of tops.slice(1).entries()) {
+    expect(top - (tops[i] ?? 0)).toBeGreaterThanOrEqual(30);
+    expect(top - (tops[i] ?? 0)).toBeLessThanOrEqual(36);
+  }
+  await expect(issue(page).locator("details[open]")).toHaveCount(0);
+});

@@ -16,7 +16,7 @@ import type { LeftWaiting, LeftWhy } from "./coordinatorPage";
 import { forNextUp } from "./focus";
 import type { SessionRow } from "./harness";
 import { planWaits } from "./levels";
-import { type NeedKind, type NeedsInput, sessionWork } from "./now";
+import { amount, type NeedKind, type NeedsInput, sessionWork } from "./now";
 import { isPlan } from "./plans";
 import { facts } from "./rollup";
 import { waitsAbove } from "./trail";
@@ -35,8 +35,8 @@ import { blockedBy, reservedBy, sharing } from "./work";
 
 /**
  * The Inbox (B126, W22, ADR 0066): everything that waits for the owner in one list, whatever kind
- * it is, and apart from that what they may want to look at. Pure read projections over what Now
- * and Requests read. Nothing here writes.
+ * it is, and apart from that what they may want to look at. Pure read projections. Nothing here
+ * writes.
  */
 
 /** What a row opens, with what that pane needs. `pane` is the kind of thing it is. */
@@ -86,7 +86,7 @@ const wordOf = {
 } as const satisfies Record<InboxKind, InboxWord>;
 
 export type InboxRow = {
-  /** The same as on Now and Requests, and the same for as long as it waits. */
+  /** The same wherever Hub links to it, and the same for as long as it waits. */
   id: string;
   opens: Opens;
   word: InboxWord;
@@ -100,7 +100,7 @@ export type InboxRow = {
   who: string | null;
   /** When it started waiting, in milliseconds, where that is known. */
   since: number | null;
-  /** Work or an agent can't go on until the owner answers, as far as Hub can tell. */
+  /** Work or an agent can't go on until somebody answers, as far as Hub can tell. */
   stops: boolean;
   /** When an approval runs out by itself. */
   expires?: number;
@@ -110,6 +110,8 @@ export type InboxRow = {
   unsorted?: true;
   /** The agent that passed a report or an idea on to the owner, and why. */
   passed?: Passed;
+  /** How many things it gathers, when it is one row for several. */
+  many?: number;
 };
 
 export type InboxInput = NeedsInput & {
@@ -143,22 +145,31 @@ export const unsorted = (row: TriageRow) => !waitsForOwner(row);
 
 /**
  * What planned work in Now or Next can't start without: what it comes after, whatever holds the
- * files it writes, and an entry in triage that it is under. Work on hold stands still because of
- * that, and a question that holds it has a row of its own.
+ * files it writes, an entry in triage that it is under, and what each of those needs in turn,
+ * wherever it is planned. Work on hold stands still because of that, and a question that holds it
+ * has a row of its own.
  */
 function neededFirst(p: Project, now: number): ReadonlySet<string> {
   const { items } = facts(p);
   const share = sharing(p, now);
   const needed = new Set<string>();
-  for (const item of items.values()) {
-    if (!forNextUp(item) || item.hold) continue;
+  const next = [...items.values()].filter(forNextUp);
+  const add = (id: string) => {
+    const item = items.get(id);
+    if (needed.has(id)) return;
+    needed.add(id);
+    if (item) next.push(item);
+  };
+  for (const item of next) {
+    if (item.hold) continue;
     const above = waitsAbove(p, item, items);
     if (above) {
-      needed.add(above.id);
+      add(above.id);
       continue;
     }
-    for (const id of blockedBy(item, items)) needed.add(landed(id, items));
-    for (const { id } of reservedBy(item, items, share)) needed.add(id);
+    for (const id of blockedBy(item, items)) add(landed(id, items));
+    // Only work that hasn't begun still waits for files.
+    if (item.stage === "To do") for (const { id } of reservedBy(item, items, share)) add(id);
   }
   return needed;
 }
@@ -223,7 +234,10 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp }: Read): InboxRow {
     case "group": {
       const ids = r.entries.map(({ item }) => item.id);
       const stops = holdsUp(r.project, ids);
-      return row({ pane: r.kind, row: r }, { ...common, title: r.title, who: null, stops });
+      return row(
+        { pane: r.kind, row: r },
+        { ...common, title: r.title, who: null, stops, many: ids.length },
+      );
     }
     // Agents may wait for one, but nothing in Hub says so, and no work is refused for it.
     case "proposal": {
@@ -235,7 +249,7 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp }: Read): InboxRow {
 }
 const of = ({ owner }: Read, kind: OwnerRow["kind"]) => owner.filter((r) => r.kind === kind);
 
-/** Where the rows of each kind that Needs you counts come from, and why each stops an agent or not. */
+/** Where the rows of each kind that is counted come from, and why each stops an agent or not. */
 const waits = {
   // The agent's call stays open until the owner answers, and is refused once its time is over.
   approve: ({ pending, byId }) =>
@@ -352,8 +366,8 @@ const waits = {
 
 /** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
 const looks = {
-  // Requests has these under Agent reviews. Those nobody came for have one line on Now as well.
-  agents: ({ projects, left }) => {
+  // Those nobody has come for say so, and have one line on their project's page as well.
+  agents: ({ projects, left, holdsUp }) => {
     const whys = new Map(left.map(({ request, why }) => [request.id, why]));
     return agentReviews(projects).map((r) => {
       const why = whys.get(r.request?.id ?? "");
@@ -368,7 +382,7 @@ const looks = {
           ...(r.key ? { key: r.key } : {}),
           who: r.requester,
           since: time(r.since),
-          stops: false,
+          stops: holdsUp(r.project, [r.item.id]),
         },
       );
     });
@@ -419,16 +433,18 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     },
   };
   const counted = Object.values(waits).flatMap((rows) => rows(read));
-  const ids = new Set(counted.map(({ id }) => id));
   // An agent can review work that was handed to a person since. It has one row, which counts.
+  const handed = new Set(
+    counted.flatMap((r) => (r.opens.pane === "handoff" ? [`${r.projectId} ${r.itemId}`] : [])),
+  );
   const rest = Object.values(looks)
     .flatMap((rows) => rows(read))
-    .filter(({ id }) => !ids.has(id));
-  return [...counted, ...rest.map((r) => ({ ...r, stops: false, look: true as const }))];
+    .filter((r) => r.opens.pane !== "agents" || !handed.has(`${r.projectId} ${r.itemId}`));
+  return [...counted, ...rest.map((r) => ({ ...r, look: true as const }))];
 }
 
 /** How much waits for the owner with nothing filtered: the number in the menu. */
-export const inboxCount = (rows: readonly InboxRow[]) => rows.filter((r) => !r.look).length;
+export const inboxCount = (rows: readonly InboxRow[]) => amount(rows.filter((r) => !r.look));
 
 export type InboxOrder = "stops" | "newest";
 export type InboxGroup = {
@@ -449,10 +465,10 @@ export const groupWords = {
 export type InboxView = {
   /** Those with rows, in the order they show. */
   groups: InboxGroup[];
-  /** How many of these rows wait for the owner. What is only worth a look isn't in it. */
+  /** How many things in these rows wait for the owner. What is only worth a look isn't in it. */
   count: number;
   /**
-   * How many rows that wait for the owner are left out: by the choice of projects, and of those
+   * How many things that wait for the owner are left out: by the choice of projects, and of those
    * it keeps by the kind. With `count` they are all there are.
    */
   outside: { projects: number; kind: number };
@@ -477,6 +493,11 @@ const oldest = (a: InboxRow, b: InboxRow) =>
 const newest = (a: InboxRow, b: InboxRow) =>
   compare(b.since ?? -unknown, a.since ?? -unknown) || tie(a, b);
 
+/** The parts of the list that the owner goes through one by one. The last two are folded. */
+export type InboxPart = "waits" | "look" | "unsorted";
+export const partOf = ({ id }: Pick<InboxGroup, "id">): InboxPart =>
+  id === "look" || id === "unsorted" ? id : "waits";
+
 /** The list as the owner has it: some projects or all, one kind or every kind, in one of two orders. */
 export function inboxView(
   rows: readonly InboxRow[],
@@ -491,7 +512,7 @@ export function inboxView(
     .sort(order === "stops" ? oldest : newest);
   const waiting = shown.filter((r) => !r.look);
   const group = (id: InboxGroup["id"], list: InboxRow[]): InboxGroup[] =>
-    list.length ? [{ id, rows: list, count: list.length }] : [];
+    list.length ? [{ id, rows: list, count: amount(list) }] : [];
   const later = group(
     "unsorted",
     shown.filter((r) => r.unsorted),
@@ -512,10 +533,10 @@ export function inboxView(
       ),
       ...later,
     ],
-    count: waiting.length,
+    count: amount(waiting),
     outside: {
       projects: inboxCount(rows) - inboxCount(inside),
-      kind: inboxCount(inside) - waiting.length,
+      kind: inboxCount(inside) - amount(waiting),
     },
   };
 }
@@ -535,11 +556,10 @@ function standsFor({ id, opens }: InboxRow): string[] {
  * a look, or isn't sorted yet, never comes up by itself after something that waited.
  */
 export function after(was: InboxView, id: string, is: InboxView = was): InboxRow | undefined {
-  const apart = (g: InboxGroup) => (g.id === "look" || g.id === "unsorted" ? g.id : "waits");
   const at = was.groups.find((g) => g.rows.some((r) => r.id === id));
-  const part = at ? apart(at) : "waits";
+  const part = at ? partOf(at) : "waits";
   const list = ({ groups }: InboxView) =>
-    groups.filter((g) => apart(g) === part).flatMap(({ rows }) => rows);
+    groups.filter((g) => partOf(g) === part).flatMap(({ rows }) => rows);
   const [before, now] = [list(was), list(is).filter((r) => r.id !== id)];
   const place = before.findIndex((r) => r.id === id);
   const found = new Map(now.flatMap((r) => standsFor(r).map((one) => [one, r] as const)));

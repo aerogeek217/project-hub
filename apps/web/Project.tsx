@@ -10,7 +10,7 @@ import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { awaitingDecision, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { areaLine } from "../../packages/core/levelPage";
-import { type NeedRow, needWords } from "../../packages/core/now";
+import { amount, type NeedRow, needWords } from "../../packages/core/now";
 import { isPlan } from "../../packages/core/plans";
 import {
   type AreaRow,
@@ -127,6 +127,7 @@ export function ProjectPage({
   openLeft,
   openTriage,
   openNeeds,
+  openItem,
   projects,
   sync,
   agentWork,
@@ -143,7 +144,7 @@ export function ProjectPage({
   page: ProjectPageState;
   nav: Navigation;
   path: Crumb[];
-  /** Needs you across projects, as the menu and the Inbox count them; the strip shows this project's. */
+  /** What needs the owner in every project, as the menu and the Inbox count it. The strip shows this project's. */
   needs: NeedRow[];
   /** What waits in triage, for whoever it is, across projects (B64). */
   triage: TriageRow[];
@@ -155,10 +156,12 @@ export function ProjectPage({
   now: number;
   openNeed: (row: NeedRow) => void;
   openLeft: (first: LeftWaiting) => void;
-  /** Opens the Triage tab on this project's entries, or on one of them. */
+  /** Opens the Inbox on this project's entries, or on one of them. */
   openTriage: (row?: EntryRow) => void;
   /** Opens the Inbox, for what the strip has no room for. */
   openNeeds: () => void;
+  /** Opens work in the panel beside the page (B127). */
+  openItem: (item: string) => void;
   /** All of them, for a discussion shared between two (PH-14). */
   projects: readonly Project[];
   /** When Hub last answered this window, in the app (PH-5). */
@@ -202,8 +205,6 @@ export function ProjectPage({
     else if (!view) nav.go({ kind: "project", id: project.id, view: next });
     else nav.replace({ kind: "project", id: project.id, view: next });
   }
-  const openItem = (item: string) =>
-    nav.go({ kind: "project", id: project.id, view: "work", item });
   // Returning to the overview in place removes the link that had focus: the heading takes it.
   const last = useRef(view);
   useEffect(() => {
@@ -216,16 +217,15 @@ export function ProjectPage({
   if (view === "work")
     sub = (
       <Workspace
-        key={`work:${page.item ?? ""}`}
+        key="work"
         project={project}
         initial="Work"
-        selected={page.item}
         lanes={page.lanes}
         agentWork={agentWork}
         showAgentWork={showAgentWork}
-        openDiscussion={(discussion) =>
-          nav.go({ kind: "project", id: project.id, view: "discussions", discussion })
-        }
+        beside={nav.beside.at(-1)}
+        openItem={openItem}
+        create={() => nav.show({ project: project.id })}
         update={update}
       />
     );
@@ -238,6 +238,7 @@ export function ProjectPage({
         discussion={page.discussion}
         message={page.message}
         nav={nav}
+        openItem={openItem}
         update={update}
         access={access}
       />
@@ -377,7 +378,7 @@ function Overview({
   const { items } = useMemo(() => workspace(project), [project]);
   const keys = useMemo(() => itemKeys(project), [project]);
   const work = useAct(project, update);
-  // The same rows and count as Needs you in the Inbox, for this project alone.
+  // The same rows and count as in the Inbox, for this project alone.
   const here = useMemo(() => needs.filter((r) => r.projectId === project.id), [needs, project]);
   const progress = useMemo(
     () => inWork(project, data.areas, now, data.sessions),
@@ -534,14 +535,14 @@ function Overview({
         keys={keys}
         now={now}
         sync={sync}
-        waits={here.length}
+        waits={amount(here)}
         openItem={openItem}
         update={update}
       />
       {here.length > 0 && (
         <section className="project-needs" data-tone="wait" aria-labelledby="project-needs">
           <h2 id="project-needs">
-            {here.length} {here.length === 1 ? "needs" : "need"} you here
+            {amount(here)} {amount(here) === 1 ? "needs" : "need"} you here
           </h2>
           <ul>
             {here.slice(0, needsShown).map((row) => (
@@ -565,7 +566,7 @@ function Overview({
           </ul>
           {here.length > needsShown && (
             <button type="button" className="text-link" onClick={openNeeds}>
-              {here.length - needsShown} more in Needs you
+              {amount(here.slice(needsShown))} more in the Inbox
             </button>
           )}
         </section>
@@ -863,7 +864,7 @@ function AreaLine({
  * The chosen chip: its stage, the owner's hold, description, tasks and
  * blockers, with a way into All work. Its tasks are the owner's own subtasks,
  * then its agent tasks with Show agent work on; the roll-up of its agent tasks
- * shows either way (B59). The hold is set and lifted here as in the inspector (B70).
+ * shows either way (B59). The hold is set and lifted here as in the issue panel (B70).
  */
 function WorkDetail({
   project,
@@ -1074,7 +1075,7 @@ function WorkDetail({
         data-nav={`open-work:${item.id}`}
         onClick={() => open(item.id)}
       >
-        Open in All work
+        Open {keys.get(item.id) ?? "it"}
       </button>
     </section>
   );

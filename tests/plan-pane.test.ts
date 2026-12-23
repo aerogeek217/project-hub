@@ -6,7 +6,7 @@ import { ownerRows } from "../packages/core/attention";
 import { entryWords, settledWords, wholeText } from "../packages/core/checks";
 import { Drafts, keptWords } from "../packages/core/drafts";
 import { waitingLine } from "../packages/core/levelPage";
-import { inFilter, needsYou, needWords } from "../packages/core/now";
+import { needsYou, needWords } from "../packages/core/now";
 import {
   nextPlan,
   planCovers,
@@ -100,18 +100,20 @@ test("a plan's pane says who wants to start on what, and what a go-ahead also co
     plan: why,
     wrote: { said: "PS-1, as you wrote it", own: true },
     under: `Under it: PS-2 ${apart("Cut it")}.`,
-    until: "Nobody starts on it until you answer. Your go-ahead also covers PS-2 under it.",
-    afterNo: "Nobody starts on PS-1 until you've said go ahead to a new plan.",
+    also: "Approving it also lets Builder start on PS-2.",
+    until: "Nobody starts on it until you answer.",
+    afterNo: "Nobody starts on PS-1 until you've approved a new plan.",
   });
   // What an agent changes since isn't covered, so it isn't said to be. What they add is.
   b.move(early, { title: "Cut it short" }, asBuilder);
-  expect(pane(request)).not.toHaveProperty("under");
-  expect(pane(request).until).toBe("Nobody starts on it until you answer.");
+  for (const part of ["under", "also"]) expect(pane(request)).not.toHaveProperty(part);
   const more = ["Sand it", "Paint it"].map((title) => part(title));
   expect(planCovers(b.state.p, read(request)).map((i) => i.id)).toEqual(more);
-  expect(pane(request).until).toMatch(/ covers the 2 pieces of work under it\.$/);
+  expect(pane(request).also).toBe("Approving it also lets Builder start on PS-7 and PS-8.");
   for (const title of ["Pack it", "Ship it", "Sell it", "Bill it"]) part(title);
-  expect(pane(request).until).toMatch(/ covers the 6 pieces of work under it\.$/);
+  expect(pane(request).also).toBe(
+    "Approving it also lets Builder start on 6 pieces of work under it.",
+  );
   expect(pane(request).under).toBe(
     `Under it: PS-7 ${apart("Sand it")}, PS-8 ${apart("Paint it")}, PS-9 ${apart("Pack it")}, PS-10 ${apart("Ship it")}, PS-11 ${apart("Sell it")} and 1 more.`,
   );
@@ -267,20 +269,20 @@ test("a plan says what became of the ones before it (B63)", () => {
   no(first);
   const second = send();
   expect(pane(second).before).toEqual([
-    { said: "You turned down the last plan and wrote:", note: "Keep the 741" },
+    { said: "You sent back the last plan and wrote:", note: "Keep the 741" },
   ]);
   // One they never answered comes between, and what they wanted different still counts.
   b.move(id, { description: "It drifts a lot." }, asCoordinator);
   const third = send();
   expect(pane(third).before).toEqual([
-    { said: "You turned down an earlier plan and wrote:", note: "Keep the 741" },
+    { said: "You sent back an earlier plan and wrote:", note: "Keep the 741" },
     { said: "Coordinator changed PS-1 after the last plan, so this one takes its place." },
   ]);
   go(third);
   b.move(id, { title: "Trim it" }, asBuilder);
   const fourth = send();
   expect(pane(fourth).before).toEqual([
-    { said: "You said go ahead to the last plan, but Builder has changed PS-1 since." },
+    { said: "You approved the last plan, but Builder has changed PS-1 since." },
   ]);
   // One that ended because they started the work themselves is nothing to say.
   const other = planning();
@@ -294,8 +296,8 @@ test("a settled plan says what became of it, on the work and in the activity (B6
   type Play = (x: ReturnType<typeof planning>, request: string) => unknown;
   const go: Play = (x, request) => x.go(request);
   const cases: [Play, string, string | undefined, waits?: true][] = [
-    [go, "You said go ahead.", "Go ahead"],
-    [(x, request) => x.no(request), "You turned this plan down.", "Not like this"],
+    [go, "You approved this plan.", "Plan approved"],
+    [(x, request) => x.no(request), "You sent this plan back.", "Plan sent back"],
     [
       ({ say }, request) => say(request, { outcome: "dismissed" }),
       "You dismissed this plan.",
@@ -328,7 +330,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         x.b.move(x.id, { title: "Cut it" }, asCoordinator);
         x.send();
       },
-      "You said go ahead, but Coordinator has changed PS-1 since.",
+      "You approved this plan, but Coordinator has changed PS-1 since.",
       "Plan",
     ],
     [
@@ -337,7 +339,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         x.b.move(x.id, { stage: "Done" });
         x.b.move(x.id, { stage: "To do" });
       },
-      "You said go ahead, but you've finished PS-1 since.",
+      "You approved this plan, but you've finished PS-1 since.",
       undefined,
     ],
     // What is done to work that is finished says nothing new of that.
@@ -348,7 +350,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         x.b.move(x.id, { priority: "High" });
         x.b.move(x.id, { stage: "To do" });
       },
-      "You said go ahead, but you've finished PS-1 since.",
+      "You approved this plan, but you've finished PS-1 since.",
       undefined,
     ],
     [
@@ -358,7 +360,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         x.b.move(x.id, { title: "Cut it" }, asCoordinator);
         x.b.move(x.id, { stage: "To do" });
       },
-      "You said go ahead, but Coordinator has changed PS-1 since.",
+      "You approved this plan, but Coordinator has changed PS-1 since.",
       undefined,
     ],
     // What the work was waiting for is part of what they read, if an agent takes that away.
@@ -373,7 +375,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         go(x, request);
         x.b.move(x.id, { dependencies: [] }, asCoordinator);
       },
-      "You said go ahead, but Coordinator has changed what PS-1 waits for since.",
+      "You approved this plan, but Coordinator has changed what PS-1 waits for since.",
       undefined,
       true,
     ],
@@ -387,7 +389,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         x.b.move(x.id, { dependencies }, asCoordinator);
         x.b.move(x.id, { dependencies: [] });
       },
-      "You said go ahead.",
+      "You approved this plan.",
       undefined,
       true,
     ],
@@ -397,7 +399,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         go(x, request);
         x.b.move(x.id, { title: "Cut it" });
       },
-      "You said go ahead.",
+      "You approved this plan.",
       undefined,
     ],
     [
@@ -407,7 +409,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         x.claim();
         x.b.move(x.id, { description: "By 2 mm" }, asBuilder);
       },
-      "You said go ahead.",
+      "You approved this plan.",
       undefined,
     ],
   ];
@@ -463,11 +465,11 @@ test("an answer to any other question keeps its name in the activity (B63)", () 
   const plan = send();
   expect(last()).toBe("Plan");
   say(plan, { choice: planChoice.go });
-  expect(last()).toBe("Go ahead");
+  expect(last()).toBe("Plan approved");
   expect(read(plan).resolution?.decision).toBeUndefined();
 });
 
-test("a plan is under Decide, and its row says what it is (B63)", () => {
+test("the row of a plan says what it is (B63)", () => {
   const { b, send } = planning();
   send();
   const [row, ...more] = needsYou({ projects: [b.state.p], now: now.getTime() });
@@ -475,7 +477,6 @@ test("a plan is under Decide, and its row says what it is (B63)", () => {
   expect(row).toMatchObject({ kind: "plan", title: question });
   expect(more).toEqual([]);
   expect(needWords[row.kind]).toBe("Plan");
-  expect([inFilter(row, "decide"), inFilter(row, "verify")]).toEqual([true, false]);
 });
 
 test("one that ended says why the answer came too late, and where the new plan is (B63)", () => {
@@ -535,7 +536,7 @@ test("the work says where its plan stands, as a claim would find it (B63)", () =
   const says = (on: string, text: string, to?: object) => {
     expect(line(on)).toEqual({ text, ...(to ? { to } : {}) });
     // It says that they may start where a claim goes through, and nowhere else.
-    expect(starts(on)).toBe(text.startsWith("You said go ahead"));
+    expect(starts(on)).toBe(text.startsWith("You approved the plan"));
   };
   const unless = "before it starts on this, unless you move it to Doing yourself.";
   says(id, `An agent has to send you a plan ${unless}`);
@@ -548,19 +549,19 @@ test("the work says where its plan stands, as a claim would find it (B63)", () =
   });
   no(first);
   const above = { label: "Open PS-1", item: id };
-  says(id, `You turned down the last plan. An agent has to send a new one ${unless}`);
+  says(id, `You sent back the last plan. An agent has to send a new one ${unless}`);
   says(
     sub,
-    `You turned down the last plan for PS-1. An agent has to send a new one ${unless}`,
+    `You sent back the last plan for PS-1. An agent has to send a new one ${unless}`,
     above,
   );
   go(send());
-  says(id, "You said go ahead, so agents don't have to ask again.");
-  says(sub, "You said go ahead with PS-1, and that covers this.", above);
+  says(id, "You approved the plan, so agents don't have to ask again.");
+  says(sub, "You approved the plan for PS-1, and that covers this.", above);
   b.move(sub, { title: "Cut it short" }, asCoordinator);
   says(
     sub,
-    `Your go-ahead for PS-1 doesn't cover this. An agent has to send you a plan ${unless}`,
+    `The plan you approved for PS-1 doesn't cover this. An agent has to send you a plan ${unless}`,
     above,
   );
   b.move(id, { title: "Trim it" }, asCoordinator);

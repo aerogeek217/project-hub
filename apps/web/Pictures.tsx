@@ -39,8 +39,10 @@ import {
 import { itemKeys } from "../../packages/core/keys";
 import { isSpot, quoted, type Request } from "../../packages/core/requests";
 import { bugPictures } from "../../packages/core/triagePage";
+import { More, useSlots } from "./AnswerForm";
 import { AnswerLine, focusPlace, useAnswerDesk } from "./Answers";
 import { askPicture } from "./catalog";
+import { Section } from "./Requests";
 import { Said } from "./Said";
 
 /**
@@ -472,6 +474,12 @@ export function BugPictures({ project, item }: { project: Project; item: string 
   };
   return <PictureBox key={item} project={project} source={source} />;
 }
+/** What of each pair shows on the Inbox (B126). */
+const sides = [
+  { id: "both", label: "Side by side" },
+  { id: "before", label: "Only before" },
+  { id: "after", label: "Only after" },
+] as const;
 /** Pictures in a box that says whose they are. Draws nothing when there are none. */
 function PictureBox({ project, source }: { project: Project; source: Source }) {
   const id = useId();
@@ -483,6 +491,12 @@ function PictureBox({ project, source }: { project: Project; source: Source }) {
   const first = firstGroups(groups);
   const some = pictureOrder(first).length;
   const hidden = all ? 0 : images.length - some;
+  const [side, setSide] = useState<(typeof sides)[number]["id"]>("both");
+  const inbox = !!useSlots();
+  const paired = inbox && groups.some((g) => g.before !== undefined && g.after !== undefined);
+  const going = goes && !images.every((image) => keptOf(project, source.id, image)) && (
+    <p className="picture-note">{goes}</p>
+  );
   useEffect(() => (images.length ? watch(source.id) : undefined), [source.id]);
   // The button that showed the rest is gone, so the focus goes on to the first of them.
   useEffect(() => {
@@ -500,31 +514,47 @@ function PictureBox({ project, source }: { project: Project; source: Source }) {
           </>
         )}
       </h3>
-      {pictureRows(all ? groups : first).map(({ label, images: here }) => (
-        <div className="picture-group" key={here[0]} data-one={here.length === 1 || undefined}>
-          {label && (
-            <p className="picture-label">
-              <Said text={quoted(label)} />
-            </p>
-          )}
-          <div className="picture-row">
-            {here.map((image) => {
-              const named = images[image];
-              return (
-                named && (
-                  <Small
-                    key={image}
-                    project={project}
-                    source={source}
-                    image={image}
-                    named={named}
-                  />
-                )
-              );
-            })}
+      {paired && (
+        <fieldset className="picture-sides">
+          <legend className="sr-only">What to show</legend>
+          {sides.map(({ id, label }) => (
+            <button key={id} type="button" aria-pressed={side === id} onClick={() => setSide(id)}>
+              {label}
+            </button>
+          ))}
+        </fieldset>
+      )}
+      {pictureRows(all ? groups : first).map(({ label, images: row }) => {
+        // One without its other half always shows, and so does one that is no half.
+        const half = row.filter((image) => images[image]?.side === side);
+        const here = half.length ? half : row;
+        return (
+          <div className="picture-group" key={row[0]} data-one={here.length === 1 || undefined}>
+            {label && (
+              <p className="picture-label">
+                <Said text={quoted(label)} />
+              </p>
+            )}
+            <div className="picture-row">
+              {here.map((image) => {
+                const named = images[image];
+                return (
+                  named && (
+                    // Read again when it has more room, or it would show no larger.
+                    <Small
+                      key={`${image}/${here.length}`}
+                      project={project}
+                      source={source}
+                      image={image}
+                      named={named}
+                    />
+                  )
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
       {hidden > 0 && (
         <button
           type="button"
@@ -535,9 +565,14 @@ function PictureBox({ project, source }: { project: Project; source: Source }) {
           Show {hidden} more
         </button>
       )}
-      {goes && !images.every((image) => keptOf(project, source.id, image)) && (
-        <p className="picture-note">{goes}</p>
-      )}
+      {going &&
+        (inbox ? (
+          <More>
+            <Section title="Pictures">{going}</Section>
+          </More>
+        ) : (
+          going
+        ))}
     </section>
   );
 }

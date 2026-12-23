@@ -1,14 +1,13 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
-import { goTo, openProject, projectLink, view } from "./fixtures/nav";
+import { openProject, projectLink, view } from "./fixtures/nav";
 
 /* One discussion shared with another project (PH-14), all of it made up. */
 const message = (page: Page, n: number) =>
   view(page).getByRole("article", { name: `Message ${n}`, exact: true });
 const list = (page: Page) => view(page).getByRole("list", { name: "Discussions" });
 async function visit(page: Page, project: string) {
-  await goTo(page, "Inbox");
   await openProject(page, project);
   await projectLink(page, "Discussions");
 }

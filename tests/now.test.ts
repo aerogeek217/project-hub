@@ -20,13 +20,10 @@ import type { SessionRow } from "../packages/core/harness";
 import {
   agentCounts,
   agentsWorking,
-  inFilter,
   landed,
   moving,
-  needFilterCounts,
   needsYou,
   projectLines,
-  summary,
   workState,
 } from "../packages/core/now";
 import { areaRows, chipState, inWork, madeBy, stageText } from "../packages/core/project";
@@ -208,45 +205,6 @@ test("needs you lists every kind in its order, oldest first, and widens Review t
   expect(plain.map((r) => r.kind)).toEqual(["verify", "verify", "triage", "handoff", "revisit"]);
   // Rows the request page already has are used as they are.
   expect(needsYou({ projects, now: ms(0), owner: ownerRows([lamp.p], at(0)) })).toHaveLength(3);
-});
-
-test("filters count each kind, and Approve and Session need the desktop (B58)", () => {
-  const synth = new Build("Synth");
-  synth.add({ title: "Check", stage: "Review" });
-  const projects = [synth.p];
-  const rows = needsYou({
-    projects,
-    now: ms(0),
-    pending: [pending("Allow?", -1, synth.p.id)],
-    drops: [note(synth.p.id, -3)],
-    sessions: [session("asking", "needs-you", -4)],
-  });
-  const all = needFilterCounts(rows, { approvals: true, sessions: true });
-  expect(all.map((f) => [f.label, f.count])).toEqual([
-    ["All", 4],
-    ["Decide", 0],
-    ["Verify", 0],
-    ["Approve", 1],
-    ["Review", 1],
-    ["Triage", 1],
-    ["Handoff", 0],
-    ["Revisit", 0],
-    ["Session", 1],
-  ]);
-  const demo = needFilterCounts(needsYou({ projects, now: ms(0) }), {
-    approvals: false,
-    sessions: false,
-  });
-  expect(demo.map((f) => [f.label, f.count])).toEqual([
-    ["All", 1],
-    ["Decide", 0],
-    ["Verify", 0],
-    ["Review", 1],
-    ["Triage", 0],
-    ["Handoff", 0],
-    ["Revisit", 0],
-  ]);
-  expect(rows.filter((r) => inFilter(r, "triage")).map((r) => r.kind)).toEqual(["note"]);
 });
 
 test("work states: waiting, working until 10 quiet minutes, lapsed and a person's (B58)", () => {
@@ -454,18 +412,6 @@ test("project lines give progress, needs, agents and the next item or revisit (B
     review: 0,
     held: 0,
   });
-});
-
-test("the summary is one plain sentence (B58)", () => {
-  expect(summary({ needs: 3, working: 2, lapsed: 0, landed: 4 })).toBe(
-    "3 things need you, 2 agents are working and 4 pieces of work landed this week.",
-  );
-  expect(summary({ needs: 1, working: 1, lapsed: 1, landed: 1 })).toBe(
-    "1 thing needs you, 1 agent is working, 1 claim has lapsed and 1 piece of work landed this week.",
-  );
-  expect(summary({ needs: 0, working: 0, lapsed: 2, landed: 0 })).toBe(
-    "Nothing needs you, no agents are working, 2 claims have lapsed and nothing landed this week.",
-  );
 });
 
 test("project page: areas show open top-level work as chips, waiting first, with done counts (B58)", () => {
@@ -915,9 +861,6 @@ test("held work reads On hold, never waiting or moving, and a returned review is
     ["Wire jack", "Builder", "returned"],
   ]);
   expect(agentCounts(rows)).toMatchObject({ working: 0, waiting: 0, lapsed: 0, held: 2 });
-  expect(summary({ needs: 0, working: 0, lapsed: agentCounts(rows).lapsed, landed: 0 })).toBe(
-    "Nothing needs you, no agents are working and nothing landed this week.",
-  );
 
   // In work and the chips say the same, none of it amber.
   const data = focus(b.p, rank, at(0));
@@ -1009,27 +952,14 @@ test("Decide and Verify rows replace Review for new work, and Review shows only 
   );
   expect(rows.map((r) => r.itemId)).toEqual([jack, knobs, sweep, paint]);
   expect(rows[2]?.since).toBe(ms(-39));
-  const labels = () =>
-    needFilterCounts(needsYou({ projects: [b.p], now: ms(0) }), {
-      approvals: false,
-      sessions: false,
-    }).map((f) => `${f.label} ${f.count}`);
-  expect(labels()).toEqual([
-    "All 4",
-    "Decide 2",
-    "Verify 1",
-    "Review 1",
-    "Triage 0",
-    "Handoff 0",
-    "Revisit 0",
-  ]);
+  const kinds = () => needsYou({ projects: [b.p], now: ms(0) }).map((r) => r.kind);
+  expect(kinds()).toEqual(["decide", "decide", "verify", "review"]);
   // Lifting the hold leaves the question open: it no longer blocks, so the older one leads.
   b.run({ type: "unhold", id: jack }, { min: -5 });
   expect(said([b.p]).slice(0, 2)).toEqual([
     ["decide", "Which knobs?", "About Pick knobs", "Builder"],
     ["decide", "Mono or stereo?", "About Wire jack", "Builder"],
   ]);
-  // With the last older review settled, Review goes; Decide and Verify stay at zero.
   b.run({ type: "close", id: paint }, { min: -4 });
   b.run({ type: "close", id: sweep, request: verify }, { min: -3 });
   for (const [id, request] of [
@@ -1037,7 +967,7 @@ test("Decide and Verify rows replace Review for new work, and Review shows only 
     [knobs, early],
   ] as const)
     b.run({ type: "answer", id, request, outcome: "dismissed" }, { min: -2 });
-  expect(labels()).toEqual(["All 0", "Decide 0", "Verify 0", "Triage 0", "Handoff 0", "Revisit 0"]);
+  expect(kinds()).toEqual([]);
 });
 
 test("marking a handed-off item, or asking about it, keeps its handoff row (B60)", () => {
@@ -1475,7 +1405,4 @@ test("what waits in a discussion has a filter of its own while there is any (PH-
     },
     { title: "Later", project: null },
   ]);
-  const bridge = { approvals: true, sessions: true };
-  expect(needFilterCounts(rows, bridge).find((f) => f.id === "discuss")?.count).toBe(2);
-  expect(needFilterCounts([], bridge).some((f) => f.id === "discuss")).toBe(false);
 });

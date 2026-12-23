@@ -3,7 +3,6 @@ import {
   type MouseEvent,
   type ReactNode,
   type RefObject,
-  useContext,
   useEffect,
   useId,
   useRef,
@@ -15,11 +14,9 @@ import type { Item } from "../../packages/contracts/work";
 import {
   acceptAction,
   answerAbout,
-  answerAction,
   bugTitle,
   cleaned,
   type Draft,
-  dismissAction,
   failAction,
   followUpLines,
   nextLabel,
@@ -30,7 +27,6 @@ import {
   wentWords,
 } from "../../packages/core/answers";
 import {
-  type AgentReviewRow,
   bugsLeft,
   type Check,
   type CheckText,
@@ -41,17 +37,15 @@ import {
   cutText,
   type FoundBugs,
   foundBugs,
-  helperLine,
   reportedSince,
   sentBy,
   settledWords,
   wholeText,
 } from "../../packages/core/checks";
-import { handedWords, type LeftWhy } from "../../packages/core/coordinatorPage";
+import { handedWords } from "../../packages/core/coordinatorPage";
 import { keptWords } from "../../packages/core/drafts";
-import { coordinatorWait, decisionWords, holdWords } from "../../packages/core/focus";
+import { decisionWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
-import { heldLine, waitWords } from "../../packages/core/levelPage";
 import { isPlan } from "../../packages/core/plans";
 import {
   doneByWords,
@@ -59,7 +53,6 @@ import {
   heldQuestion,
   isSpot,
   openOn,
-  optionTitle,
   quoted,
   type Request,
   requests,
@@ -70,19 +63,17 @@ import {
   type Criterion,
   endedCheck,
   lastPieceWords,
-  mergedFor,
   partsOf,
   reportedIn,
   shares,
 } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
+import { AnswerForm, InBar, More, useSlots } from "./AnswerForm";
 import { aboutOf, useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
-import { BugPictures, FoldedPictures, Pictures } from "./Pictures";
-import { Pulls } from "./Pulls";
+import { KeyText } from "./KeyText";
+import { BugPictures, FoldedPictures } from "./Pictures";
 import { Named, Parts, Said } from "./Said";
-import { SentBack } from "./SentBack";
-import { Config } from "./Settings";
 import { age, ago } from "./time";
 
 /**
@@ -95,8 +86,6 @@ import { age, ago } from "./time";
 
 /** How much of an agent's text shows before Show all: characters and lines. */
 const shown = [600, 12] as const;
-/** The same for an option's case, which has to be read beside the others. */
-const caseShown = [220, 5] as const;
 
 /** An agent's text as it was written: no Markdown, links or images. */
 export function PlainText({
@@ -110,7 +99,9 @@ export function PlainText({
   const cut = cutText(text, ...max);
   return (
     <span className="req-said">
-      <span className="req-text">{all ? text : (cut ?? text)}</span>
+      <span className="req-text">
+        <KeyText text={all ? text : (cut ?? text)} />
+      </span>
       {cut !== undefined && (
         <button
           type="button"
@@ -141,7 +132,9 @@ export function OwnText({ text }: { text: string }) {
 export function PlanText({ text }: { text: string }) {
   return (
     <span className="req-said">
-      <span className="req-text">{wholeText(text)}</span>
+      <span className="req-text">
+        <KeyText text={wholeText(text)} />
+      </span>
     </span>
   );
 }
@@ -175,15 +168,19 @@ export const alone = (r: Request): Check => ({ requests: [r], requirements: [], 
 export function useDraft(p: Project, check: Check) {
   const answers = useAnswerDesk();
   const [draft, set] = useState<Draft>(() => answers.draft(p, check));
+  const about = aboutOf(check).request;
+  const { follow } = answers;
+  // The Inbox and the issue's panel can both have it open. They show the same text.
+  useEffect(() => follow(about, set), [follow, about]);
   return [
     draft,
     (patch: Partial<Draft>) => {
       const next = { ...draft, ...patch };
       set(next);
-      answers.keep(aboutOf(check).request, next);
+      answers.keep(about, next, set);
     },
     (next: Check, kept = false) => {
-      const now = kept ? undefined : { request: aboutOf(check).request, draft };
+      const now = kept ? undefined : { request: about, draft };
       const taken = answers.draft(p, next, now);
       set(taken);
       return taken;
@@ -247,13 +244,20 @@ export const onePress = (act: () => void) => (e: MouseEvent) => {
   act();
 };
 export const saving = <p className="req-saving">Your answer is being saved.</p>;
+/** Whether the owner is in the other of the two places that can show one request. */
+function typesBeside(to: HTMLElement | null) {
+  const places = ".inbox-detail, .issue-panel";
+  const [mine, on] = [to, document.activeElement].map((one) => one?.closest(places));
+  return !!mine && !!on && mine !== on;
+}
 /** Focus follows a form: its first field as it opens, and the button that opened it on Cancel. */
 export function useOpened(open: boolean) {
   const field = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const before = useRef(open);
   useEffect(() => {
-    if (open !== before.current) (open ? field : opener).current?.focus();
+    const to = (open ? field : opener).current;
+    if (open !== before.current && !typesBeside(to)) to?.focus();
     before.current = open;
   }, [open]);
   return { field, opener };
@@ -266,167 +270,8 @@ export function Meta({ parts }: { parts: ReactNode[] }) {
     </p>
   );
 }
-export type PaneProps = {
-  project: Project;
-  request: Request;
-  item: Item;
-  /** How long it has waited, such as "10 min". */
-  when: string;
-  now: number;
-  open: () => void;
-};
 
-/** A question: what is asked, the choices, what happens otherwise, and the answer. */
-export function DecidePane({ project, request: r, item, when, open }: PaneProps) {
-  const id = useId();
-  const [draft, update] = useDraft(project, alone(r));
-  const { under, give, alert } = useGive(project, alone(r));
-  const dismissing = draft.form === "dismiss";
-  const dismissal = useOpened(dismissing);
-  const d = r.raise.decide;
-  if (!d) return null;
-  const who = r.by.agent ?? "An agent";
-  const key = itemKeys(project).get(item.id) ?? "";
-  const why = cleaned(draft.why ?? "");
-  const ready = d.options.length ? draft.choice !== undefined : !!why;
-  return (
-    <div className="req">
-      <p className="req-kind">
-        <bdi>{who}</bdi> asks
-      </p>
-      <h2 tabIndex={-1}>{d.question}</h2>
-      <Meta
-        parts={[
-          <>
-            {key} <bdi>{item.title}</bdi>
-          </>,
-          project.title,
-          ago(when),
-        ]}
-      />
-      {item.heldFor === r.id && (
-        <p className="req-stopped">{key || "This work"} is stopped until you answer.</p>
-      )}
-      {d.why && (
-        <Section title={`${who}'s reason`}>
-          <PlainText text={d.why} />
-        </Section>
-      )}
-      <Pictures project={project} request={r} />
-      {under ? (
-        saving
-      ) : (
-        <form
-          className="req-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (dismissing) give(dismissAction(r, draft.dismissal));
-            else if (ready) give(answerAction(r, draft, crypto.randomUUID()));
-          }}
-        >
-          {d.options.length > 0 && (
-            <fieldset className="req-options">
-              <legend>Your choice</legend>
-              {d.options.map((o, i) => (
-                <label key={o.title + String(i)} className="req-option">
-                  <input
-                    type="radio"
-                    name={`${id}-choice`}
-                    data-answer={i === (draft.choice ?? 0) || undefined}
-                    checked={draft.choice === i}
-                    onChange={() => update({ choice: i })}
-                    aria-labelledby={`${id}-${i}`}
-                    aria-describedby={`${id}-${i}-pick ${id}-${i}-case`}
-                  />
-                  <span className="req-option-head">
-                    <bdi className="req-option-title" id={`${id}-${i}`}>
-                      {optionTitle(d.options, i)}
-                    </bdi>
-                    {d.recommend === i && (
-                      <em className="req-pick" id={`${id}-${i}-pick`}>
-                        <bdi>{who}</bdi> suggests this
-                      </em>
-                    )}
-                  </span>
-                  <span className="req-case" id={`${id}-${i}-case`}>
-                    {(["for", "against", "effort"] as const).map(
-                      (side) =>
-                        o[side] && (
-                          <span key={side} className="req-side">
-                            <b>{{ for: "For", against: "Against", effort: "Effort" }[side]}</b>
-                            <PlainText text={o[side]} max={caseShown} />
-                          </span>
-                        ),
-                    )}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-          <div className="req-default">
-            <b>If you don't answer</b>
-            <PlainText text={d.fallback} />
-          </div>
-          {dismissing ? (
-            <>
-              <label className="req-field">
-                <span>
-                  Note for <bdi>{who}</bdi> (optional)
-                </span>
-                <textarea
-                  ref={dismissal.field}
-                  maxLength={textLimits.note}
-                  value={draft.dismissal ?? ""}
-                  onChange={(e) => update({ dismissal: e.target.value })}
-                />
-              </label>
-              <div className="actions">
-                <button type="submit" className="primary" onClick={once}>
-                  Dismiss question
-                </button>
-                <button type="button" onClick={onePress(() => update({ form: undefined }))}>
-                  Cancel
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <label className="req-field">
-                {d.options.length ? "Why (optional)" : "Your answer"}
-                <textarea
-                  data-answer={!d.options.length || undefined}
-                  maxLength={textLimits.note}
-                  value={draft.why ?? ""}
-                  onChange={(e) => update({ why: e.target.value })}
-                />
-              </label>
-              <div className="actions">
-                <button type="submit" className="primary" disabled={!ready} onClick={once}>
-                  Answer
-                </button>
-                <button
-                  type="button"
-                  className="soft"
-                  data-refuse
-                  ref={dismissal.opener}
-                  onClick={onePress(() => update({ form: "dismiss" }))}
-                >
-                  Dismiss…
-                </button>
-              </div>
-              {d.options.length > 0 && (
-                <p className="hint">None of these? Dismiss it with a note.</p>
-              )}
-            </>
-          )}
-          {alert}
-        </form>
-      )}
-      <Open label={key || item.title} open={open} />
-    </div>
-  );
-}
-
+type Asked = { project: Project; request: Request; item: Item };
 export function Open({ label, open }: { label: ReactNode; open: () => void }) {
   return (
     <button type="button" className="text-link req-open" onClick={open}>
@@ -505,7 +350,7 @@ export function Reports({ criterion, keyed }: { criterion: Criterion; keyed: boo
 }
 
 /** What the worker says of each criterion its work is for, in a spot check. In a whole one they are the check itself. */
-function Reported({
+export function Reported({
   project,
   request: r,
   who,
@@ -631,10 +476,13 @@ export function PartOfLines({
   main?: boolean;
 }) {
   const answers = useAnswerDesk();
+  const slots = useSlots();
   const whole = wholeWith(project, check);
   const [first] = whole?.requests ?? [];
-  const lines = partsOf(project, check).map(({ id, key, title, text }) => {
-    const ready = first && whole?.requirements.some((view) => view.record.id === id);
+  const canWhole = (id: string) =>
+    !!first && !!whole?.requirements.some((view) => view.record.id === id);
+  const line = ({ id, key, title, text }: ReturnType<typeof partsOf>[number]) => {
+    const ready = first && canWhole(id);
     const label = ready ? wholeLabel : `Open ${key}`;
     return (
       <p className="req-part-of" key={id} title={title}>
@@ -656,10 +504,19 @@ export function PartOfLines({
         )}
       </p>
     );
-  });
+  };
+  const lines = partsOf(project, check);
   return (
     <>
-      {lines}
+      {/* On the Inbox it is only worth a line once there is something to do about it. */}
+      {slots ? (
+        <>
+          {lines.filter(({ id }) => canWhole(id)).map(line)}
+          <More>{lines.filter(({ id }) => !canWhole(id)).map(line)}</More>
+        </>
+      ) : (
+        lines.map(line)
+      )}
       {main && first && (
         <div className="actions">
           <button
@@ -677,7 +534,7 @@ export function PartOfLines({
 }
 
 type News = { said: string | undefined; look: () => void };
-/** What agents have reported since, beside the answer it stops: the work can't be passed or accepted. */
+/** What agents have reported since, beside the answer it stops: the work can't be approved or accepted. */
 function NewsLine({ news, id, what }: { news: News | undefined; id: string; what: string }) {
   return (
     <>
@@ -702,7 +559,7 @@ function NewsLine({ news, id, what }: { news: News | undefined; id: string; what
  * is: a new problem is said beside the answer and stops a Pass until they ask to see it, as on a
  * check of whole requirements. One that came first when an answer wasn't saved is marked as well.
  */
-function useConcerns(project: Project, r: Request) {
+export function useConcerns(project: Project, r: Request) {
   const answers = useAnswerDesk();
   const live = { said: concernSentence(project, r), all: concernsIn(project, [r]) };
   const [read, setRead] = useState(live);
@@ -767,52 +624,6 @@ export function Handed({ project, request: r }: { project: Project; request: Req
         </Section>
       )}
     </>
-  );
-}
-
-/**
- * Work to check: what an agent delivered, how to try it, and Pass or Fail. A spot check is the
- * same for work an agent closed, and says first that it can be left (B63).
- */
-export function VerifyPane({ project, request: r, item, when, now, open }: PaneProps) {
-  const who = sentBy(project, r) ?? "An agent";
-  const text = bodyText(project, r);
-  const key = itemKeys(project).get(item.id);
-  const { concerns, news } = useConcerns(project, r);
-  return (
-    <div className="req">
-      <p className="req-kind">{text.closed ? "Spot check" : "Check this work"}</p>
-      <h2 tabIndex={-1}>
-        {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
-      </h2>
-      <Meta parts={[who, project.title, ago(when)]} />
-      {text.closed && (
-        <p className="req-spot">
-          <bdi>{r.by.agent ?? "An agent"}</bdi> closed this without your check.{" "}
-          {text.closed.doneBy && <Said text={`${helperLine(text.closed.doneBy)} `} />}Hub picked it
-          for you to look at. If you leave it, it stays closed.
-        </p>
-      )}
-      <Handed project={project} request={r} />
-      <SentBack project={project} item={item} />
-      {text.closed?.note && (
-        <Section title={`${text.closed.by}'s note`}>
-          <PlainText text={text.closed.note} />
-        </Section>
-      )}
-      <PartOfLines project={project} check={alone(r)} />
-      {concerns}
-      {text.closed && <Reported project={project} request={r} who={who} />}
-      <CheckBody
-        text={text}
-        who={who}
-        pictures={<Pictures project={project} request={r} />}
-        pulls={<Pulls project={project} items={[item.id]} check now={now} />}
-      />
-      <Also project={project} rows={mergedFor(project, item.id, foundBugs(project, r))} />
-      <VerifyAnswer project={project} request={r} item={item} news={news} />
-      <Open label={key ?? item.title} open={open} />
-    </div>
   );
 }
 
@@ -886,7 +697,7 @@ export function Bugs({
       {bugs.fixed.map((b) => line(b, "Fixed"))}
       {!failing && (
         <>
-          {needed.map((b) => line(b, "Closes with a Pass"))}
+          {needed.map((b) => line(b, "Closes when you approve"))}
           {bugs.open.map((b) => (
             <label key={b.id}>
               <input
@@ -910,7 +721,7 @@ export function Bugs({
           {bugs.more > 0 && (
             <p>
               {bugs.more} more {bugs.more === 1 ? "stays" : "stay"} open.
-              {bugs.open.length > 0 && ` One Pass closes up to ${requestLimits.closes}.`}
+              {bugs.open.length > 0 && ` One approval closes up to ${requestLimits.closes}.`}
             </p>
           )}
         </>
@@ -919,17 +730,17 @@ export function Bugs({
   );
 }
 
-/** Pass, Pass with follow-ups or Fail, with the bugs earlier checks found. */
+/** Approve, also with follow-ups, or Send back, with the bugs earlier checks found. */
 export function VerifyAnswer({
   project,
   request: r,
   item,
   news,
   aside = false,
-}: Pick<PaneProps, "project" | "request" | "item"> & {
+}: Asked & {
   /** What an agent reported since they read it, which they have to see before a Pass. */
   news: News | undefined;
-  /** Another button is the main one here, so Pass is an ordinary one. */
+  /** Another button is the main one here, so Approve is an ordinary one. */
   aside?: boolean;
 }) {
   const id = useId();
@@ -953,7 +764,7 @@ export function VerifyAnswer({
       Cancel
     </button>
   );
-  if (under) return saving;
+  if (under) return <InBar>{saving}</InBar>;
   const pass = (followUps: string[]) =>
     give(
       passAction(
@@ -963,25 +774,23 @@ export function VerifyAnswer({
       ),
     );
   return (
-    <form
-      className="req-form"
-      onSubmit={(e) => {
-        e.preventDefault();
+    <AnswerForm
+      above={<Bugs project={project} bugs={bugs} draft={draft} update={update} failing={failing} />}
+      submit={() => {
         if (failing) {
           const note = cleaned(draft.wrong ?? "");
           if (note) give(failAction(r, note, { id: crypto.randomUUID(), title: bugTitle(bug) }));
         } else if (!item.hold && !news && !(adding && unfit)) pass(adding ? titles : []);
       }}
     >
-      <Bugs project={project} bugs={bugs} draft={draft} update={update} failing={failing} />
       {item.hold && (
         <p className="req-stopped">
           {item.heldFor
-            ? `${key} waits for your decision, so it can't be passed yet. Answer the question first.`
-            : `${key} is on hold, so it can't be passed. Lift the hold first.`}
+            ? `${key} waits for your decision, so it can't be approved yet. Answer the question first.`
+            : `${key} is on hold, so it can't be approved. Lift the hold first.`}
         </p>
       )}
-      <NewsLine news={news} id={id} what="passed" />
+      <NewsLine news={news} id={id} what="approved" />
       {failing ? (
         <>
           <label className="req-field">
@@ -1019,7 +828,7 @@ export function VerifyAnswer({
               disabled={!cleaned(draft.wrong ?? "")}
               onClick={once}
             >
-              Fail and send back
+              Send back
             </button>
             {cancel}
           </div>
@@ -1035,7 +844,7 @@ export function VerifyAnswer({
               {...wait}
               onClick={once}
             >
-              Pass and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
+              Approve and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
             </button>
             {cancel}
           </div>
@@ -1050,7 +859,7 @@ export function VerifyAnswer({
             {...wait}
             onClick={once}
           >
-            Pass
+            Approve
           </button>
           <button
             type="button"
@@ -1062,7 +871,7 @@ export function VerifyAnswer({
               if (!news) update({ form: "followUps" });
             })}
           >
-            Pass with follow-ups…
+            Approve with follow-ups…
           </button>
           <button
             type="button"
@@ -1071,12 +880,12 @@ export function VerifyAnswer({
             ref={wrong.opener}
             onClick={onePress(() => update({ form: "fail" }))}
           >
-            Fail…
+            Send back…
           </button>
         </div>
       )}
       {alert}
-    </form>
+    </AnswerForm>
   );
 }
 
@@ -1084,12 +893,12 @@ export function VerifyAnswer({
  * The owner settles work that waits for a coordinator (B63): accepted as Done, or back with what
  * has to change. Nobody asks them to, so neither is the main button.
  */
-function WaitAnswer({
+export function WaitAnswer({
   project,
   request: r,
   item,
   news,
-}: Pick<PaneProps, "project" | "request" | "item"> & {
+}: Asked & {
   /** What an agent reported since they read it, which they have to see before they accept it. */
   news: News | undefined;
 }) {
@@ -1103,24 +912,24 @@ function WaitAnswer({
   const note = cleaned(draft.wrong ?? "");
   // On hold it can't be accepted, so what that would leave waits as well.
   const last = item.hold ? undefined : lastPieceWords(project, item.id);
-  if (under) return saving;
+  if (under) return <InBar>{saving}</InBar>;
   return (
-    <form
-      className="req-form"
-      onSubmit={(e) => {
-        e.preventDefault();
+    <AnswerForm
+      above={
+        <Bugs
+          project={project}
+          bugs={bugsLeft(project, r)}
+          draft={draft}
+          update={update}
+          failing={back}
+        />
+      }
+      submit={() => {
         if (back) {
           if (note) give(returnAction(r, note));
         } else if (!item.hold && !news) give(acceptAction(r));
       }}
     >
-      <Bugs
-        project={project}
-        bugs={bugsLeft(project, r)}
-        draft={draft}
-        update={update}
-        failing={back}
-      />
       {item.hold && (
         <p className="req-stopped">
           {item.heldFor
@@ -1192,105 +1001,9 @@ function WaitAnswer({
         </div>
       )}
       {alert}
-    </form>
+    </AnswerForm>
   );
 }
-/** Work that waits for a coordinator: what was sent, why it shows, and a way to settle it right here (B63). */
-function WaitPane({
-  project,
-  request: r,
-  item,
-  why,
-  when,
-  now,
-  open,
-}: PaneProps & { why: LeftWhy | undefined }) {
-  const { review } = useContext(Config);
-  const { concerns, news } = useConcerns(project, r);
-  const who = sentBy(project, r);
-  const key = itemKeys(project).get(item.id);
-  return (
-    <div className="req">
-      <p className="req-kind">{coordinatorWait}</p>
-      <h2 tabIndex={-1}>
-        {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
-      </h2>
-      <Meta parts={[who, project.title, waited(when)]} />
-      {item.hold && (
-        <p className="req-stopped">
-          {item.heldFor ? (
-            <Said text={heldLine(project, item) ?? ""} />
-          ) : (
-            <>
-              {holdWords}: <bdi>{item.hold}</bdi>
-            </>
-          )}
-        </p>
-      )}
-      <p className="req-stopped">{waitWords(project, item, review, why)}</p>
-      <p className="req-spot">
-        You can {item.hold ? "" : "accept it or "}return it yourself at any time.
-      </p>
-      <PartOfLines project={project} check={alone(r)} />
-      {concerns}
-      <CheckBody
-        text={checkText(project, r)}
-        who={who ?? "the agent"}
-        pictures={<Pictures project={project} request={r} />}
-        pulls={<Pulls project={project} items={[item.id]} check now={now} />}
-      />
-      <Also project={project} rows={mergedFor(project, item.id, bugsLeft(project, r))} />
-      <WaitAnswer project={project} request={r} item={item} news={news} />
-      <Open label={key ?? item.title} open={open} />
-    </div>
-  );
-}
-const waited = (when: string) => when && `Waiting ${when === "just now" ? "since just now" : when}`;
-
-/** Work an agent is reviewing: the same text, with nothing to answer unless it waits for any that comes. */
-export function AgentReviewPane({
-  row,
-  why,
-  when,
-  now,
-  open,
-}: {
-  row: AgentReviewRow;
-  /** Why the owner may want to look, on work no coordinator has come for (B63). */
-  why?: LeftWhy | undefined;
-  when: string;
-  now: number;
-  open: () => void;
-}) {
-  const { project, item, key, request, reviewer, requester } = row;
-  if (request && forCoordinator(request))
-    return <WaitPane {...{ project, request, item, why, when, now, open }} />;
-  return (
-    <div className="req">
-      <p className="req-kind">
-        In review by <bdi>{reviewer}</bdi>
-      </p>
-      <h2 tabIndex={-1}>
-        {key && <span className="key">{key}</span>} <bdi>{item.title}</bdi>
-      </h2>
-      <Meta parts={[requester, project.title, waited(when)]} />
-      <p className="req-stopped">{reviewer} is reviewing this. Nothing for you to do.</p>
-      {request && (
-        <CheckBody
-          text={checkText(project, request)}
-          who={requester ?? "the agent"}
-          pictures={<Pictures project={project} request={request} />}
-          pulls={<Pulls project={project} items={[item.id]} check now={now} />}
-        />
-      )}
-      <p className="hint">
-        If {reviewer} never gets to it, open it and accept or return it yourself.
-      </p>
-      <Open label={key ?? item.title} open={open} />
-    </div>
-  );
-}
-
 /**
  * The request the owner had open, when it ended or left the list while they
  * were on it. Saying so beats putting another request under their hands.
@@ -1300,20 +1013,17 @@ export function EndedPane({
   request: r,
   check,
   now,
-  open,
 }: {
   project: Project;
   request: Request;
   /** The check of whole requirements it was in, as the owner had it open (B62). */
   check?: Check | undefined;
   now: number;
-  open: () => void;
 }) {
   const answers = useAnswerDesk();
   const item = workspace(project).items.get(r.on);
   const whole = check?.requirements.length ? check : undefined;
   const [view] = whole?.requirements ?? [];
-  const key = view ? requirementKey(project, view) : itemKeys(project).get(r.on);
   const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r, false, now);
   const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
   const kept = keptWords(draft ?? {});
@@ -1332,14 +1042,8 @@ export function EndedPane({
   }, [under]);
   return (
     <div className="req">
-      <p className="req-kind">{kindName(r)}</p>
       <h2 tabIndex={-1} ref={heading}>
-        {r.raise.decide?.question ?? (
-          <>
-            {key && <span className="key">{key}</span>}{" "}
-            <bdi>{view?.record.title ?? item?.title}</bdi>
-          </>
-        )}
+        <bdi>{r.raise.decide?.question ?? view?.record.title ?? item?.title}</bdi>
       </h2>
       {under ? (
         saving
@@ -1365,7 +1069,6 @@ export function EndedPane({
           <CopyText text={kept} label="your note" />
         </Section>
       )}
-      <Open label={key ?? item?.title ?? "the work"} open={open} />
     </div>
   );
 }
@@ -1431,7 +1134,7 @@ export function DecisionHold({
 }
 
 /** As on its own page: why it came to the owner, before the buttons that settle it. */
-function ItemCheck({ project, request: r, item }: Pick<PaneProps, "project" | "request" | "item">) {
+function ItemCheck({ project, request: r, item }: Asked) {
   const { concerns, news } = useConcerns(project, r);
   const spot = isSpot(r);
   if (forCoordinator(r))

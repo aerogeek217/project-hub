@@ -73,6 +73,9 @@ export async function hub() {
     grants: ["Systems"],
     changes: () => changes,
     agent,
+    /** An idea an agent brings. Nobody has sorted it while no agent with full access is there. */
+    idea: (title: string, projectId = id) =>
+      agent("App", "idea", { title, expectedRevision: store.get(projectId)?.revision }, projectId),
     /** A problem an agent reports. It waits for the owner while no agent with full access is there. */
     report(title: string, projectId = id) {
       const says = { title, scope: "Heard on the bench", acceptance: "Gone", dependencies: [] };

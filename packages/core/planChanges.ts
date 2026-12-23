@@ -1,7 +1,10 @@
 import type { Project } from "../contracts";
+import type { Item } from "../contracts/work";
 import { wholeText } from "./checks";
-import { isPlan } from "./plans";
-import { type Request, requests } from "./requests";
+import { fullName, nameOf, planCovers, reworded, writesTo } from "./planPage";
+import { aside, isPlan } from "./plans";
+import { listed, type Request, requests } from "./requests";
+import { workspace } from "./work";
 
 /**
  * What is different in a plan that comes again after the owner answered an earlier one (B126,
@@ -21,6 +24,11 @@ export type PlanChanges = LineChanges & {
   earlier: Request;
   /** The one-line brief as it was, when it reads otherwise now. That is a change too. */
   brief?: string;
+  /**
+   * What else is different in what a go-ahead is for, in Hub's words: the work itself and the
+   * pictures. The same plan for other work is another plan.
+   */
+  around: string[];
 };
 
 /**
@@ -116,6 +124,36 @@ function answeredBefore(p: Project, r: Request) {
   }
   return last;
 }
+/** What was done to the work of a plan, and to the pictures that come with it, since that answer. */
+function changedAround(p: Project, earlier: Request, r: Request): string[] {
+  const { items } = workspace(p);
+  const item = items.get(r.on);
+  const at = earlier.resolution?.revision;
+  if (!item || at === undefined) return [];
+  const then = new Map<string, Item>();
+  for (const { revision, is } of writesTo(p)) if (revision <= at) then.set(is.id, is);
+  const covers = planCovers(p, r);
+  const isNew = (one: Item) => {
+    const was = then.get(one.id);
+    return !was || aside(was) || was.parent !== one.parent;
+  };
+  const fresh = covers.filter(isNew);
+  const worded = [item, ...covers.filter((one) => !isNew(one))].filter((one) =>
+    reworded(then.get(one.id), one),
+  );
+  const drawn = ({ raise }: Request) => JSON.stringify(raise.images ?? []);
+  return [
+    ...(worded.length
+      ? [
+          `${listed(worded.map(({ id }) => nameOf(p, id)))} ${worded.length > 1 ? "read" : "reads"} differently since your last answer.`,
+        ]
+      : []),
+    ...(fresh.length
+      ? [`New under it since your last answer: ${listed(fresh.map((one) => fullName(p, one)))}.`]
+      : []),
+    ...(drawn(earlier) !== drawn(r) ? ["The pictures aren't those of the last plan."] : []),
+  ];
+}
 /** What a plan changes since the owner last answered one for this work, or undefined when they never did. */
 export function planChanges(p: Project, r: Request): PlanChanges | undefined {
   const earlier = isPlan(r) ? answeredBefore(p, r) : undefined;
@@ -128,5 +166,6 @@ export function planChanges(p: Project, r: Request): PlanChanges | undefined {
     lines,
     changes: changes + Number(brief !== undefined),
     ...(brief !== undefined ? { brief } : {}),
+    around: changedAround(p, earlier, r),
   };
 }

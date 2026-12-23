@@ -14,7 +14,7 @@
 .section-head h2{margin:0!important}
 .section-head small{font-size:12.5px}
 
-/* What needs you here: links into the requests Needs you opens. */
+/* What needs you here: links to their rows in the Inbox. */
 .project-overview .project-needs{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;background:#fdf1df;border-radius:10px;padding:10px 14px;margin:0 0 14px}
 .project-needs h2{margin:0!important;font-size:14px}
 .project-needs ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px}

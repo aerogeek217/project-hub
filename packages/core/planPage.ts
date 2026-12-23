@@ -14,13 +14,13 @@ import { blockedBy, workspace } from "./work";
  */
 
 /** An item inside a sentence: its key, or its title in quotation marks. */
-function nameOf(p: Project, id: string) {
+export function nameOf(p: Project, id: string) {
   const title = workspace(p).items.get(id)?.title;
   const key = p.key && itemKeys(p).get(id);
   return key || (title === undefined ? "This item" : quoted(title, 60));
 }
 /** The same where there is room for both. */
-function fullName(p: Project, { id, title }: Item) {
+export function fullName(p: Project, { id, title }: Item) {
   const key = p.key && itemKeys(p).get(id);
   return `${key ? `${key} ` : ""}${quoted(title, 60)}`;
 }
@@ -71,7 +71,7 @@ function stillBars(p: Project, r: Request): string[] {
 }
 
 /** Each write to some work, or to any without an ID, with the work before it and after it. */
-function* writesTo(p: Project, id?: string) {
+export function* writesTo(p: Project, id?: string) {
   const last = new Map<string, Item>();
   for (const { revision, actor, agent, work: w } of p.history) {
     if (!w || !("item" in w) || (id && w.item.id !== id)) continue;
@@ -80,7 +80,7 @@ function* writesTo(p: Project, id?: string) {
     last.set(w.item.id, w.item);
   }
 }
-const reworded = (was: Item | undefined, is: Item) =>
+export const reworded = (was: Item | undefined, is: Item) =>
   was?.title !== is.title || was.description !== is.description;
 /**
  * What a write that leaves a plan or a go-ahead behind did, after who did it: "changed SY-12".
@@ -149,7 +149,9 @@ export type PlanPane = {
   wrote?: { said: string; own: boolean };
   /** What else a go-ahead lets agents start, by name, when there is anything. */
   under?: string;
-  /** What holds until the owner answers and what a go-ahead does, and what holds after a no. */
+  /** What else a go-ahead lets the agent start on. */
+  also?: string;
+  /** What holds until the owner answers, and what holds after a no. */
   until: string;
   afterNo: string;
 };
@@ -182,6 +184,11 @@ export function planPane(
             ...covers.slice(0, namedMost).map((one) => fullName(p, one)),
             ...(more > 0 ? [`${more} more`] : []),
           ])}.`,
+          also: `Approving it also lets ${sender(r)} start on ${
+            more > 0
+              ? `${covers.length} pieces of work under it`
+              : listed(covers.map((one) => nameOf(p, one.id)))
+          }.`,
         }
       : {}),
     until: [
@@ -189,19 +196,10 @@ export function planPane(
       asks
         ? planAsk("", "").fallback
         : "You check less here now, so an agent may start without your answer.",
-      ...(covers.length
-        ? [
-            `Your go-ahead also covers ${
-              covers.length > 1
-                ? `the ${covers.length} pieces of work`
-                : nameOf(p, covers[0]?.id ?? "")
-            } under it.`,
-          ]
-        : []),
       ...(bars.length ? [`Even then ${work} waits until ${listed(bars)}.`] : []),
     ].join(" "),
     afterNo: asks
-      ? `Nobody starts on ${work} until you've said go ahead to a new plan.`
+      ? `Nobody starts on ${work} until you've approved a new plan.`
       : "You check less here now, so an agent may start all the same.",
   };
 }
@@ -220,12 +218,12 @@ function plansBefore(p: Project, r: Request): PlanPane["before"] {
   if (answered?.resolution?.choice === planChoice.no) {
     const { note } = answered.resolution;
     out.push({
-      said: `You turned down ${which} plan${note ? " and wrote:" : "."}`,
+      said: `You sent back ${which} plan${note ? " and wrote:" : "."}`,
       ...(note ? { note } : {}),
     });
   } else if (answered) {
     const since = endedSince(p, answered);
-    if (since) out.push({ said: `You said go ahead to ${which} plan, but ${since} since.` });
+    if (since) out.push({ said: `You approved ${which} plan, but ${since} since.` });
   }
   if (last && last !== answered)
     out.push({ said: `${whyEnded(p, last)} after the last plan, so this one takes its place.` });
@@ -265,8 +263,8 @@ function wroteWords(p: Project, item: Item): PlanPane["wrote"] {
 /** What the owner said about a plan, while it can still be undone. */
 export const planSaid = (p: Project, r: Request, choice: number | undefined) =>
   choice === planChoice.go
-    ? `You said go ahead with ${nameOf(p, r.on)}.`
-    : `You turned down the plan for ${nameOf(p, r.on)}.`;
+    ? `You approved the plan for ${nameOf(p, r.on)}.`
+    : `You sent back the plan for ${nameOf(p, r.on)}.`;
 /** The line in the bar once an answer to a plan is saved. It holds at every level. */
 export function planSaved(p: Project, r: Request, choice: number | undefined) {
   const agent = sender(r);
@@ -284,9 +282,9 @@ export function planSettled(p: Project, r: Request): string | undefined {
     return s.why === "superseded"
       ? `${whyEnded(p, r)} after this plan was sent, so it no longer counts.`
       : `${whyEnded(p, r)}, so this plan needs no answer.`;
-  if (s.choice === planChoice.no) return "You turned this plan down.";
+  if (s.choice === planChoice.no) return "You sent this plan back.";
   const since = workspace(p).items.get(r.on)?.stage === "To do" && endedSince(p, r);
-  return since ? `You said go ahead, but ${since} since.` : "You said go ahead.";
+  return since ? `You approved this plan, but ${since} since.` : "You approved this plan.";
 }
 /** Why an answer to a plan came too late, to say with what became of the answer. */
 export function planLate(p: Project, r: Request) {
@@ -307,7 +305,7 @@ export function planEntry(work: WorkEvent) {
   if (work.type === "ask") return work.raise?.decide?.plan ? "Plan" : undefined;
   const [said] = work.type === "answer" ? (work.resolve ?? []) : [];
   if (said?.outcome !== "answered" || said.decision || said.choice === undefined) return undefined;
-  return planAsk("", "").options[said.choice]?.title;
+  return ["Plan approved", "Plan sent back"][said.choice];
 }
 
 export type StartLine = {
@@ -343,19 +341,19 @@ export function startLine(
     case "approved":
       return {
         text: above
-          ? `You said go ahead with ${above}, and that covers this.`
-          : "You said go ahead, so agents don't have to ask again.",
+          ? `You approved the plan for ${above}, and that covers this.`
+          : "You approved the plan, so agents don't have to ask again.",
         ...to,
       };
     case "turned-down":
       return {
-        text: `You turned down the last plan${above ? ` for ${above}` : ""}. An agent has to send a new one before it starts on this, ${unless}.`,
+        text: `You sent back the last plan${above ? ` for ${above}` : ""}. An agent has to send a new one before it starts on this, ${unless}.`,
         ...to,
       };
     case "needed":
       return {
         text: `${
-          above ? `Your go-ahead for ${above} doesn't cover this. ` : ""
+          above ? `The plan you approved for ${above} doesn't cover this. ` : ""
         }An agent has to send you a ${now.lapsed && !above ? "new " : ""}plan before it starts on this, ${unless}.`,
         ...to,
       };

@@ -44,7 +44,7 @@ import { blockedBy, workspace } from "./work";
  * is an agent's, plain and inert: show it as text, never as Markdown or a link.
  */
 
-/** A request's row ID on Now and on the Requests page. */
+/** A request's row ID in the Inbox. */
 export const requestRowId = (p: Project, id: string) => `${p.id}:${id}`;
 
 /** How many pictures came with several requests together, such as "2 pictures". */
@@ -556,9 +556,9 @@ export function settledWords(r: Request, p?: Project): string {
     case "dismissed":
       return "you dismissed it";
     case "passed":
-      return "you passed it";
+      return "you approved it";
     case "failed":
-      return "you failed it";
+      return "you sent it back";
     case "approved":
       // The owner accepts what waits for a coordinator, in the button's own word (B63).
       if (forCoordinator(r) && !s.by.agent) return `accepted by ${by}`;

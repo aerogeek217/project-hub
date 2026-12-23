@@ -168,7 +168,7 @@ export function RunningWork({
             you.
           </li>
           <li>
-            <b>Everything waits for you.</b> Look at Needs you, and at step 4.
+            <b>Everything waits for you.</b> Look at the Inbox, and at step 4.
           </li>
           <li>
             <b>An agent went quiet.</b> Its claim ends by itself after 30 minutes, and the item can
