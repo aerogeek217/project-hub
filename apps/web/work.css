@@ -120,6 +120,8 @@ header .soft{display:flex;align-items:center;gap:6px}
 @media(max-width:700px){.studio.settings footer{bottom:-16px;margin-bottom:-16px;padding-bottom:16px}}
 .settings-open{display:grid;gap:9px;min-width:0;margin:6px 0 0;padding:0;border:0}
 .settings-open legend{padding:0 0 8px;font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
+/* What was chosen stays in sight when the list beside it is longer than the window. */
+@media(min-width:701px){.settings .plan-split>:last-child{position:sticky;top:86px}}
 .settings-backup .actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 @media(max-width:650px){.definition small{width:50px;font-size:11px}.definition{gap:3px}.definition button{padding:2px}.studio .definition-add{flex-wrap:wrap}}
 .issues input[type=search]{flex:1;min-width:160px}

@@ -290,6 +290,8 @@ A harness is the program an agent runs in, such as Claude Code or Codex.
 
 **Answer Claude Code's permission requests from Hub.** In Sources, tick **Answer Claude Code permission requests from the inbox** and run the two commands it shows once in a terminal. While Hub is open, each request then also waits in **Needs you**, where you can **Allow** or **Deny** it. The first answer counts, here or in Claude Code, and after nine minutes Hub lets it go. To stop, untick the box and run the uninstall commands. Install it again if you move Hub to another folder.
 
+**Open an issue from a chat.** When an agent names an issue in a chat on this computer, it writes the key as a link. Click it: your browser shows a short page, and Hub comes to the front with the issue. You can close the page. It works while Hub is open. If you're writing something in Hub, the issue waits until you're done. Turn it off under **Settings → Links from chats**.
+
 **Keep a folder that others can read.** Under **Settings → Context folder**, choose a folder and tick **Keep a context folder**. Hub writes a README, `NOW.md` and a page for each project there as plain text. Use it for agents that can't connect. Untick a project to leave it out. If you edit a page, Hub stops updating it until you delete it. Turning the folder off leaves its files.
 
 **Take back notes from agents.** An agent can leave a Markdown note in that folder, under `projects/<KEY>/handoffs/`. It waits in **Needs you** and under Triage in Requests. **Accept** adds it to the item it names, or makes a new one. **Dismiss** records nothing. Settings lists the notes Hub wouldn't take, such as those over 64 KiB.

@@ -47,6 +47,7 @@ import {
 } from "../../packages/core/clients";
 import { closedSays } from "../../packages/core/coordinators";
 import { fold } from "../../packages/core/discussions";
+import { guideWithoutLinks } from "../../packages/core/guide";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
 import { InvalidPlan } from "../../packages/core/planning";
@@ -325,6 +326,8 @@ export class Sessions {
     private pictures?: PictureSource,
     /** Keeps the runs that are reported (B116). Without one, a report is refused. */
     private workflow?: Pick<WorkflowStore, "report" | "runs" | "settings">,
+    /** Whether a link in a chat opens here now (B128). Agents hear it with `standard`. */
+    private links?: () => boolean,
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -485,6 +488,8 @@ export class Sessions {
           const reply = dispatch(this.db, grant, issued, found, reach);
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changes++;
+          if (operation === "standard" && reply.ok && this.links?.() === false)
+            return { ...reply, standard: guideWithoutLinks };
           // Whoever takes the next item has to know that none may be taken now (B114).
           return operation === "next" && reply.ok ? { ...reply, paused: this.paused } : reply;
         };

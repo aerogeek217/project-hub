@@ -18,6 +18,7 @@ Read this first part, then the sections your change concerns:
 | [Discovery and repositories](#discovery-and-repositories), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, GitHub, AI providers and keys |
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Reading and answering Claude Code and Codex, and the context folder |
+| [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
 | [Project moves](#user-approved-project-moves) | Moving folders between disks |
 
 | Attack | What holds today | Before going further |
@@ -746,6 +747,24 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 **Markdown** in briefs, descriptions, notes and documents renders as React elements only (ADR 0040). Raw HTML stays text, links show their target and never open, and images never load. No HTML is built or inserted.
 
 **Agent Lookout** (ADR 0028) is off by default. When it is on, main sends a GET without a body or cookies to 127.0.0.1 on the chosen port every five seconds while a window is open. It waits at most two seconds and reads at most 1 MiB. It keeps only checked fields, in memory. Agent Lookout has no authentication, so a program that takes its port can show misleading sessions, but Hub sends it nothing. Hub never matches sessions to grants, and never starts, stops or answers one. Links made by hand stay on the device and grant nothing.
+
+## Links from a chat
+
+An agent names an issue in a chat as `http://localhost:47800/PH-48`, and a click on that opens it in Hub (B128, [ADR 0066](docs/adr/0066-five-pages.md)).
+
+- **What listens.** While Hub runs, main has a small web server on port 47800 of 127.0.0.1, and of ::1 where there is one. Other computers can't reach those. Only the installed app with the owner's own profile does this, never a preview, development or test copy. It closes when Hub quits, and when the owner turns it off in Settings. That switch is a file on this device, off if it can't be read, and no agent can change it. If another program has the port, Hub goes on without links and Settings says so.
+- **What it answers.** Only `GET` with one key as the whole path, a Host that is `localhost`, `127.0.0.1` or `[::1]` with the port, and the headers of a link that was opened outside any web page: `Sec-Fetch-Site: none`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`. The page is the same for every key, whether or not anything has it. It has no script, loads nothing and can't be framed. Everything else is refused and opens nothing, also an address that a browser loads ahead of time. Hub keeps and logs nothing of a request, and never reads its cookies.
+- **What it can do.** Bring Hub to the front with that issue, at most once a second. The page gets the key and nothing else. It never answers, approves, changes or starts anything, and it waits while a dialog is open or something is being typed.
+- **Web pages** open nothing. The browser itself sends those headers and no page can change them, in Chrome, in Firefox since 92 and in Safari since 18. Safari before 18 can say `none` for a web page that hides its address, so Hub refuses it and says why. A page can't read the reply either. A website's own name that leads to this computer fails on Host.
+
+**What stays possible, and is accepted:**
+
+- Any program and any user of this computer can send the same request, and so can whoever has a tunnel to it. They can bring Hub to the front with an issue, once a second, also while the owner types in another program. They learn that Hub is running, and nothing of what is in it.
+- A link in another program can lead to a website that sends the browser on to Hub. Browsers count that as opened by the owner, so it does what a direct link does. A tab that is loaded again opens its issue again.
+- While Hub isn't running, or links are off, another program can take the port and show a page of its own for a link. Hub's page never asks for anything, so don't enter anything on one that does.
+- A program can keep the connections busy, at most eight for five seconds each. Then links don't open, and the rest of Hub doesn't notice.
+
+Turning links off ends all but the third.
 
 ## Optional collection utilities
 
