@@ -56,6 +56,18 @@ export function imageOf(named: NamedImage, folder: string, digest: string): Imag
  * saves each one anew as one of those, and small enough to keep (B64).
  */
 export const reportLimits = { ...evaluationLimits, bytes: evaluationLimits.keepBytes };
+/**
+ * What the window takes from the owner before that. It makes any picture smaller that has to be,
+ * so these only guard its memory: a pixel takes 4 bytes once decoded, so this many take 256 MiB,
+ * and what phones call 64 megapixels is just below that. A longer side can't be drawn for certain.
+ */
+export const givenLimits = {
+  bytes: 32 * 1024 * 1024,
+  side: evaluationLimits.side,
+  pixels: 2 ** 26,
+  // Many phones add a film or a second picture, and some screenshot tools leave an old one behind.
+  after: true,
+} as const;
 const reportEndings = { png: "png", jpeg: "jpg" } as const;
 export type ReportType = keyof typeof reportEndings;
 /** The name of the owner's picture at place `at` of a bug, such as `PS-report-1a2b3c4d-1.png` (B64). */

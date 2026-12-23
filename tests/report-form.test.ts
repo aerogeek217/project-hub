@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
-import { reviewLevels, type WorkInput } from "../packages/contracts/work";
+import { reviewLevels } from "../packages/contracts/work";
 import { bucket, focus, quickAdd } from "../packages/core/focus";
 import {
   type Anew,
   bugAction,
+  type FormPicture,
   goesTo,
   NotTaken,
   type NotTakenWhy,
@@ -13,10 +14,14 @@ import {
   type ReportText,
   reported,
   savedAs,
+  smallerWords,
   takesFiles,
   titleOf,
+  toFit,
+  toldWith,
   tooLong,
   undoReport,
+  within,
 } from "../packages/core/report";
 import { Sends } from "../packages/core/sends";
 import { nameOf, triageRows } from "../packages/core/triagePage";
@@ -48,18 +53,19 @@ const anew = (n: number): Anew => ({
 });
 
 /**
- * The page's side of the form. A file here is a number: the picture it holds. The test says when
+ * The page's side of the form. A file here is named for the picture it holds. The test says when
  * each is read, or why it can't be used.
  */
 function page(kind: "bug" | "idea" = "bug", d = new FormDesk(at)) {
   const reading = new Map<number, (why?: NotTakenWhy) => void>();
-  const form = new ReportForm<number>(
+  const form = new ReportForm<{ name: string; n: number }>(
     kind,
-    (n) =>
+    ({ n }) =>
       new Promise((done, fail) => {
         reading.set(n, (why) => (why ? fail(new NotTaken(why)) : done(anew(n))));
       }),
   );
+  const add = (...pictures: number[]) => form.add(pictures.map((n) => ({ name: `${n}.png`, n })));
   const read = async (n: number, why?: NotTakenWhy) => {
     await settle();
     const done = reading.get(n);
@@ -85,10 +91,10 @@ function page(kind: "bug" | "idea" = "bug", d = new FormDesk(at)) {
   /** One with pictures in it that have all been read. */
   async function filled(what: string, ...pictures: number[]) {
     form.write({ what });
-    form.add(pictures);
+    add(...pictures);
     for (const n of pictures) await read(n);
   }
-  return { d, form, read, sends, stored, sent, replies, save, filled };
+  return { d, form, add, read, sends, stored, sent, replies, save, filled };
 }
 
 test("the first line is the title, and nothing the owner typed is lost (B64)", () => {
@@ -208,51 +214,131 @@ test("a priority is planned at once and first in Up next, and an idea is parked 
   expect(triageRows([bug.d.p], places)).toEqual([]);
 });
 
-test("Undo drops what was just saved, and says so when somebody was quicker (B64)", async () => {
+/** The desk with something the owner saved, which the page then knows of. */
+function reporter() {
   const { d, sends } = page();
-  const add = (action: WorkInput) => {
-    const id = d.act(action, 1);
+  const add = (title: string, first = false) => {
+    const id = d.act(bugAction({ title, description: "", ...(first ? { first } : {}) }), 1);
     sends.see(d.p);
     return id;
   };
-  const stands = (id: string) => d.item(id).suggestion;
-  const bug = add(bugAction({ title: "Hum", description: "" }));
+  const undo = async (id: string) => {
+    sends.see(d.p);
+    return undoReport(sends, id);
+  };
+  return { d, sends, add, undo };
+}
+
+test("Undo drops what was just saved, and can be pressed again when nobody answered (B64)", async () => {
+  const { d, sends, add, undo } = reporter();
+  const bug = add("Hum");
   expect(savedAs(d.p, bug, "bug")).toBe("Reported as SY-1.");
-  const urgent = add(bugAction({ title: "Smoke", description: "", first: true }));
-  const idea = add(quickAdd("Dark colours", "idea", null));
+  const urgent = add("Smoke", true);
+  const idea = d.act(quickAdd("Dark colours", "idea", null), 1);
   for (const [id, name] of [
     [bug, "SY-1"],
     [urgent, "SY-2"],
     [idea, "SY-3"],
   ] as const) {
-    expect(await undoReport(sends, id)).toBe(`Dropped ${name}. You'll find it in All work.`);
-    expect(stands(id)).toBe("dismissed");
-    const { revision } = d.p;
-    expect(await undoReport(sends, id)).toBe(`${name} is dropped already.`);
-    expect(d.p.revision).toBe(revision);
+    const dropped = { text: `Dropped ${name}. You'll find it in All work.` };
+    expect(await undo(id)).toEqual(dropped);
+    expect(d.item(id).suggestion).toBe("dismissed");
+    // Dropped already, which is all the owner wanted.
+    const writes = d.sent.length;
+    expect(await undo(id)).toEqual(dropped);
+    expect(d.sent).toHaveLength(writes);
   }
 
-  // A coordinator found the work it belongs to in the meantime.
-  const work = d.issue("Quiet the supply");
-  const merged = add(bugAction({ title: "Buzz", description: "" }));
-  d.connect();
-  d.decide(merged, { outcome: "merge", into: work, note: "The same" }, 2);
-  sends.see(d.p);
-  expect(await undoReport(sends, merged)).toBe(
-    "SY-5 went into SY-4 meanwhile. Open it to undo that.",
-  );
-  // Somebody works on it. Dropping it would take that away unasked.
-  const begun = add(bugAction({ title: "Spark", description: "", first: true }));
-  d.claim(begun, 3);
-  sends.see(d.p);
-  expect(await undoReport(sends, begun)).toBe(
-    "Work on SY-6 has started, so it stays. Open it to see who has it.",
-  );
-  expect(stands(begun)).toBeUndefined();
-  // Nobody answers.
-  const quiet = add(bugAction({ title: "Click", description: "" }));
+  const quiet = add("Click");
   d.down = 9;
-  expect(await undoReport(sends, quiet)).toBe("SY-7 wasn't dropped. storage");
+  const unsure = "Hub couldn't confirm that SY-4 was dropped. Try again.";
+  expect(await undo(quiet)).toEqual({ text: unsure, again: true });
+  d.down = 0;
+  // Saved, though nobody says so: what is there now does.
+  d.lost = 2;
+  expect((await undo(quiet)).text).toBe("Dropped SY-4. You'll find it in All work.");
+  // A refusal that says why is no answer that got lost.
+  const other = add("Buzz");
+  const { desk } = sends as unknown as { desk: { submit: () => Promise<unknown> } };
+  desk.submit = async () => ({ ok: false, reason: "limited", why: "The project is full." });
+  expect(await undo(other)).toEqual({
+    text: "SY-5 wasn't dropped. The project is full.",
+    again: true,
+  });
+});
+
+test("Undo keeps what somebody else has gone on with, and says why (B64)", async () => {
+  const kept = async (
+    said: string,
+    meanwhile: (d: FormDesk, id: string) => void,
+    first = false,
+  ) => {
+    const { d, add, undo } = reporter();
+    d.delegate();
+    d.connect();
+    const id = add("Hum", first);
+    meanwhile(d, id);
+    const { revision } = d.p;
+    expect(await undo(id)).toEqual({ text: said });
+    expect(d.p.revision, said).toBe(revision);
+  };
+  const accept = (d: FormDesk, id: string) => d.decide(id, { outcome: "accept", note: "Real" }, 2);
+  await kept("SY-1 stays, because Coordinator accepted it meanwhile.", accept);
+  await kept("SY-1 stays, because you accepted it meanwhile.", (d, id) => {
+    d.act({ type: "accept", id }, 2);
+  });
+  await kept("SY-1 went into SY-2 meanwhile. Open it to undo that.", (d, id) => {
+    const work = d.issue("Quiet the supply");
+    d.decide(id, { outcome: "merge", into: work, note: "The same" }, 2);
+  });
+  // A priority is planned from the start, so nobody decides on it, and work can hang on it at once.
+  const hangs = (said: string, meanwhile: (d: FormDesk, id: string) => void) =>
+    kept(`SY-1 stays, because ${said}.`, meanwhile, true);
+  await hangs("SY-2 was merged into it", (d, id) => {
+    d.decide(d.bug("Buzz"), { outcome: "merge", into: id, note: "The same" }, 2);
+  });
+  await hangs("SY-2 is under it", (d, id) => {
+    d.issue("Swap the coil", { parent: id, kind: "Subtask" });
+  });
+  await hangs("SY-2, SY-3, SY-4 and 1 more wait for it", (d, id) => {
+    for (const title of ["Scale", "Label", "Case", "Box"]) d.issue(title, { dependencies: [id] });
+  });
+  await hangs("work on it has started", (d, id) => d.claim(id, 3));
+  await hangs("it's done by now", (d, id) => d.change(id, { stage: "Done" }, 3));
+
+  // What was put away is nothing it would take along.
+  const { d, add, undo } = reporter();
+  const id = add("Hum", true);
+  const under = d.issue("Swap the coil", { parent: id, kind: "Subtask" });
+  d.act({ type: "dismiss", id: under }, 2);
+  expect((await undo(id)).text).toContain("Dropped SY-1.");
+
+  // Somebody is quicker while Undo is on its way: it is asked again of what is there now.
+  const late = reporter();
+  const last = late.add("Hum");
+  late.d.delegate(1);
+  late.d.connect();
+  accept(late.d, last);
+  expect((await undoReport(late.sends, last)).text).toContain("Coordinator accepted it");
+  expect(late.d.item(last).suggestion).toBe("accepted");
+});
+
+test("a late word on one Undo never takes the place of the next bug's line (B64)", () => {
+  type Line = { id: string; text: string; busy?: true };
+  const says = (...lines: Line[]) =>
+    lines.reduce<readonly Line[]>((all, line) => toldWith(all, line), []).map(({ text }) => text);
+  const first = { id: "a", text: "Reported A" };
+  const second = { id: "b", text: "Reported B" };
+  const taking = { id: "a", text: "Taking back A", busy: true as const };
+  const dropped = { id: "a", text: "Dropped A" };
+  expect(says(first, second)).toEqual(["Reported B"]);
+  expect(says(first, taking)).toEqual(["Taking back A"]);
+  expect(says(first, taking, second)).toEqual(["Taking back A", "Reported B"]);
+  expect(says(first, taking, second, dropped)).toEqual(["Dropped A", "Reported B"]);
+  // Once all is said, the next one clears the bar.
+  expect(says(first, taking, second, dropped, { id: "c", text: "Reported C" })).toEqual([
+    "Reported C",
+  ]);
 });
 
 test("text that is pasted stays text, and a copied file is a picture (B64)", () => {
@@ -265,50 +351,65 @@ test("text that is pasted stays text, and a copied file is a picture (B64)", () 
   expect(takesFiles("shot 1.png", ["shot 1.png"])).toBe(true);
   expect(takesFiles("/home/alex/a.png\r\n/home/alex/b.png\n", ["a.png", "b.png"])).toBe(true);
   expect(takesFiles("shot 1.png\nIt hums", ["shot 1.png"])).toBe(false);
+  expect(takesFiles("C:\\Users\\Alex\\shot 1.png", ["shot 1.png"])).toBe(true);
+  expect(takesFiles("file:///home/alex/shot%201.png", ["shot 1.png"])).toBe(true);
+  // A % that is only part of a name, and a name that is only part of what is said.
+  expect(takesFiles("/home/alex/50%.png", ["50%.png"])).toBe(true);
+  expect(takesFiles("It hums in shot 1.png", ["shot 1.png"])).toBe(false);
 });
 
 test("up to four pictures stand in the order they were added, and the rest are told (B64)", async () => {
-  const { form, read } = page();
+  const { form, add, read } = page();
   let told = 0;
   const stop = form.subscribe(() => {
     told++;
   });
-  form.add([1, 2, 3]);
-  expect(form.pictures.map(({ anew }) => anew)).toEqual([undefined, undefined, undefined]);
+  const widths = () => form.pictures.map(({ anew }) => anew?.width);
+  add(1, 2, 3);
+  expect(widths()).toEqual([undefined, undefined, undefined]);
   await read(1);
   await read(2, "not-image");
   await read(3);
-  expect(form.pictures.map(({ anew }) => anew?.width)).toEqual([801, 803]);
+  expect(widths()).toEqual([801, 803]);
   expect(form.said).toBe("Picture 2 added, 803 × 600 pixels.");
-  const most = 16 * 1024 * 1024;
-  expect(notTakenWords(form.left, most)).toBe(
-    "A picture wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move.",
+  expect(notTakenWords(form.left)).toBe(
+    "“2.png” wasn't added. Hub takes PNG, JPEG and WebP pictures that don't move.",
   );
-  form.add([4, 5, 6, 7]);
-  // Why an earlier one wasn't added is no news any more.
-  expect(notTakenWords(form.left, most)).toBe(
-    "2 pictures weren't added. A bug can have up to 4 pictures.",
-  );
+  add(4, 5, 6, 7);
+  // Why an earlier one wasn't added is no news any more. The last two wait for what is being read.
+  expect([widths().length, form.left]).toEqual([4, []]);
   await read(4);
   await read(5, "too-large");
-  expect(form.left).toEqual(["many", "many", "too-large"]);
-  expect(notTakenWords(form.left, most)).toContain(
-    "A picture wasn't added. Hub takes pictures up to 16 MB, 24 megapixels and 32,768 pixels a side.",
+  // So one that is no picture takes no place from one that is.
+  await read(6);
+  expect(widths()).toEqual([801, 803, 804, 806]);
+  expect(notTakenWords(form.left)).toBe(
+    "“5.png” wasn't added. Hub takes pictures up to 32 MB, 67 megapixels and 32,768 pixels a side. “7.png” wasn't added. A bug can have up to 4 pictures.",
   );
+  form.remove(form.pictures[3]?.n ?? 0);
   // One that is removed while it is read never comes back, and its place is free at once.
-  form.add([8]);
-  await settle();
-  const [, , , last] = form.pictures;
-  form.remove(last?.n ?? 0);
-  expect(form.said).toBe("Picture 4 removed.");
-  form.add([9]);
+  add(8, 9);
+  form.remove(form.pictures[3]?.n ?? 0);
+  expect([form.said, form.pictures.length]).toEqual(["Picture 4 removed.", 4]);
   await read(8, "broken");
   // It is gone, so nothing more is said of it.
   expect([form.said, form.left]).toEqual(["Picture 4 removed.", []]);
   await read(9);
-  expect(form.pictures.map(({ anew }) => anew?.width)).toEqual([801, 803, 804, 809]);
+  expect(widths()).toEqual([801, 803, 804, 809]);
   form.remove(form.pictures[0]?.n ?? 0);
-  expect(form.pictures.map(({ anew }) => anew?.width)).toEqual([803, 804, 809]);
+  expect(widths()).toEqual([803, 804, 809]);
+  form.remove(form.pictures[0]?.n ?? 0);
+  add(17, 18);
+  await read(17, "unread");
+  // What is said while the owner still adds more stays until they can have seen it.
+  add(10, 11, 12);
+  await read(18);
+  await read(10);
+  expect(notTakenWords(form.left)).toBe(
+    "“17.png” wasn't added. Hub couldn't read the file. Try it again. “11.png” and “12.png” weren't added. A bug can have up to 4 pictures.",
+  );
+  add(...[13, 14, 15, 16]);
+  expect(notTakenWords(form.left)).toBe("4 files weren't added. A bug can have up to 4 pictures.");
   expect(told).toBeGreaterThan(8);
   stop();
   const heard = told;
@@ -316,37 +417,190 @@ test("up to four pictures stand in the order they were added, and the rest are t
   expect(told).toBe(heard);
 });
 
-test("a picture that is still being read goes with the bug (B64)", async () => {
-  const { form, read, save, sent } = page();
+test("a picture that is still being read goes with the bug, as the form is by then (B64)", async () => {
+  const { form, add, read, save, sent } = page();
   form.write({ what: "Hum" });
-  form.add([1, 2]);
+  add(1, 2);
   await read(1);
   const saving = save();
   await settle();
   expect(form.busy).toBe("pictures");
   expect(sent()).toHaveLength(0);
-  // Meanwhile nothing in the form changes, and a second press is the same save.
-  form.add([3]);
+  // Nothing went out yet, so the owner can go on. A second press is the same save.
+  form.write({ steps: "Switch it on" });
+  add(3);
   form.remove(form.pictures[0]?.n ?? 0);
-  expect(form.pictures).toHaveLength(2);
-  expect(notTakenWords(form.left, 1)).toBe("A picture wasn't added. The bug was just being saved.");
   expect(await save()).toBeUndefined();
+  await read(3);
   await read(2);
   expect(await saving).toMatchObject({ project: { title: "Synth" } });
-  expect(sent().map(({ pictures }) => pictures)).toEqual([[anew(1).bytes, anew(2).bytes]]);
+  expect(sent()).toMatchObject([
+    { description: "How to see it happen\nSwitch it on", pictures: [anew(2).bytes, anew(3).bytes] },
+  ]);
   expect(form.busy).toBeUndefined();
+
+  // Words that went meanwhile are missed as they are at first.
+  const other = page();
+  other.form.write({ what: "Hum" });
+  other.add(1);
+  const empty = other.save();
+  other.form.write({ what: "" });
+  await other.read(1);
+  expect(await empty).toBeUndefined();
+  expect([other.form.empty, other.sent().length]).toEqual([true, 0]);
+});
+
+test("a picture that never finishes reading holds up no other, and never the owner (B64)", async () => {
+  const { form, add, read, replies, save, sent } = page();
+  form.write({ what: "Hum" });
+  add(1, 2, 3);
+  // The first one hangs. Those after it are read all the same.
+  await read(2);
+  await read(3);
+  expect(form.pictures.map(({ anew }) => anew?.width)).toEqual([undefined, 802, 803]);
+  const first = save();
+  await settle();
+  expect(form.busy).toBe("pictures");
+  // The owner closes the form: nothing is sent, and all of it stays.
+  form.stop();
+  expect(form.busy).toBeUndefined();
+  // Pressed again, however soon, it waits again, until the one that hangs is removed.
+  const second = save();
+  expect(await first).toBeUndefined();
+  await settle();
+  expect([form.failed, form.pictures.length, sent().length]).toEqual([undefined, 3, 0]);
+  expect(form.busy).toBe("pictures");
+  form.remove(form.pictures[0]?.n ?? 0);
+  expect(await second).toBeDefined();
+  expect(sent().map(({ pictures }) => pictures)).toEqual([[anew(2).bytes, anew(3).bytes]]);
+
+  // One that was removed before is waited for no more either.
+  const again = page();
+  again.form.write({ what: "Buzz" });
+  again.add(1, 2);
+  await again.read(2);
+  again.form.remove(again.form.pictures[0]?.n ?? 0);
+  expect(await again.save()).toBeDefined();
+
+  // Once it is on its way it can't be stopped, and nothing in it changes.
+  const late = page();
+  await late.filled("Click", 1);
+  let answer: (() => void) | undefined;
+  const desk = {
+    report: () =>
+      new Promise<never>((_, fail) => {
+        answer = () => fail(Error("The answer is lost"));
+      }),
+    sends: late.sends,
+    read: async () => late.d.p,
+  };
+  const going = late.form.save(late.d.p, desk);
+  await settle();
+  late.form.stop();
+  late.form.remove(late.form.pictures[0]?.n ?? 0);
+  late.add(2);
+  expect([late.form.busy, late.form.pictures.length]).toEqual(["answer", 1]);
+  expect(notTakenWords(late.form.left)).toBe("“2.png” wasn't added. The bug was just being saved.");
+  answer?.();
+  await settle();
+  answer?.();
+  expect(await going).toBeUndefined();
+  expect(late.form.failed?.text).toContain("couldn't confirm");
+  expect(replies).toEqual([]);
+});
+
+test("a file that is no picture takes no place from one that is, also while it saves (B64)", async () => {
+  const { form, add, read, save, sent } = page();
+  form.write({ what: "Hum" });
+  add(1, 2, 3, 4, 5);
+  const saving = save();
+  await read(2, "not-image");
+  // The owner has to know of it before the bug goes out without it.
+  expect(await saving).toBeUndefined();
+  for (const n of [1, 3, 4, 5]) await read(n);
+  expect(form.pictures.map(({ anew }) => anew?.width)).toEqual([801, 803, 804, 805]);
+  expect(form.left).toEqual([{ why: "not-image", name: "2.png" }]);
+  expect(await save()).toBeDefined();
+  expect(sent().map(({ pictures }) => pictures.length)).toEqual([4]);
+});
+
+test("a picture that fits stays as it is, and a larger one is made smaller until it does (B64)", async () => {
+  const limits = { bytes: 1000, pixels: 10_000, side: 200 };
+  /** A picture whose file has this many bytes a pixel, as a PNG and as a JPEG at its best. */
+  const fitted = async (width: number, height: number, asPng: number, asJpeg: number) => {
+    const tried: string[] = [];
+    const made = await toFit(
+      { width, height },
+      async (size, type, quality = 1) => {
+        tried.push(`${size.width}×${size.height} ${type}${type === "jpeg" ? ` ${quality}` : ""}`);
+        const each = type === "png" ? asPng : asJpeg * quality;
+        return { size: Math.ceil(size.width * size.height * each) };
+      },
+      limits,
+    );
+    return { tried, made };
+  };
+  expect(await fitted(100, 90, 0.1, 9)).toEqual({
+    tried: ["100×90 png"],
+    made: { file: { size: 900 }, size: { width: 100, height: 90 }, smaller: false },
+  });
+  const { tried, made } = await fitted(100, 100, 9, 0.12);
+  expect(tried).toEqual(["100×100 png", "100×100 jpeg 0.9", "100×100 jpeg 0.7"]);
+  expect(made?.smaller).toBe(false);
+  // Over main's pixels or side it is never tried at its own size, and goes as a PNG when that fits.
+  expect((await fitted(300, 100, 0.05, 9)).tried).toEqual(["173×57 png"]);
+  expect((await fitted(2000, 2, 0.05, 9)).made).toMatchObject({
+    size: { width: 200, height: 1 },
+    smaller: true,
+  });
+  // Whatever it is, it goes in: few tries, each a real step, and nothing smaller than it has to be.
+  for (const each of [0.15, 0.2, 1, 9]) {
+    const { tried, made } = await fitted(120, 90, 9, each);
+    expect(made?.smaller, `${each}`).toBe(true);
+    expect(made?.file.size).toBeLessThanOrEqual(limits.bytes);
+    expect(made?.file.size).toBeGreaterThan(limits.bytes / 2);
+    expect(tried.length).toBeLessThan(6);
+  }
+  // One that can't be made at all is no endless try.
+  expect(await toFit({ width: 9, height: 9 }, async () => undefined, limits)).toBeUndefined();
+  // What main takes is what it is measured by.
+  const phone = await toFit({ width: 5712, height: 4284 }, async () => ({ size: 1 }));
+  const { width = 0, height = 0 } = phone?.size ?? {};
+  expect(width * height).toBeLessThanOrEqual(24_000_000);
+  expect(width * height).toBeGreaterThan(23_900_000);
+  expect(width / height).toBeCloseTo(4 / 3, 3);
+  expect(within({ width: 640, height: 400 }, 320)).toEqual({ width: 320, height: 200 });
+  expect(within({ width: 64, height: 40 }, 320)).toEqual({ width: 64, height: 40 });
+});
+
+test("the form says which pictures were made smaller (B64)", async () => {
+  const pictures = (...smaller: boolean[]): FormPicture[] =>
+    smaller.map((is, n) => ({ n, anew: { ...anew(n), ...(is ? { smaller: true } : {}) } }));
+  expect(smallerWords([...pictures(false), { n: 5 }])).toBe("");
+  expect(smallerWords(pictures(false, true))).toBe(
+    "Picture 2 was too large, so Hub made it smaller.",
+  );
+  expect(smallerWords(pictures(true, false, true))).toBe(
+    "Pictures 1 and 3 were too large, so Hub made them smaller.",
+  );
+  const form = new ReportForm<{ name: string }>("bug", async () => ({ ...anew(1), smaller: true }));
+  form.add([{ name: "photo.jpg" }]);
+  await settle();
+  expect(form.said).toBe(
+    "Picture 1 added, 801 × 600 pixels. It was too large, so Hub made it smaller.",
+  );
 });
 
 test("nothing is sent when that picture can't be used, until the owner presses again (B64)", async () => {
-  const { form, read, save, sent } = page();
+  const { form, add, read, save, sent } = page();
   form.write({ what: "Hum" });
-  form.add([1, 2]);
+  add(1, 2);
   await read(1);
   const saving = save();
   await read(2, "broken");
   expect(await saving).toBeUndefined();
   expect(sent()).toHaveLength(0);
-  expect(form.left).toEqual(["broken"]);
+  expect(form.left).toEqual([{ why: "broken", name: "2.png" }]);
   expect(form.failed?.text).toBe(
     "Nothing is saved yet, because a picture couldn't be added. Press Report bug again to go on without it.",
   );
@@ -355,9 +609,12 @@ test("nothing is sent when that picture can't be used, until the owner presses a
 });
 
 test("nothing is sent without words, or with more than Hub can keep (B64)", async () => {
-  const { d, form, save } = page();
+  const { d, form, add, read, save } = page();
   form.write({ what: " \n ", should: "Silence" });
+  // It is said at once, whatever is still being read.
+  add(1);
   expect(await save()).toBeUndefined();
+  await read(1, "broken");
   expect(form.empty).toBe(true);
   form.write({ what: "Hum" });
   expect(form.empty).toBe(false);
@@ -488,19 +745,20 @@ test("what was changed after a lost answer never gets lost, nor made twice unask
 });
 
 test("a form that was saved after all is done with, and one that was changed isn't (B64)", async () => {
-  const { d, form, stored, replies, save, filled } = page();
+  const { d, form, stored, replies, save, sent, filled } = page();
   await filled("Hum", 1);
-  expect(form.savedAfterAll(d.p)).toBe(false);
+  expect(form.savedAfterAll(d.p)).toBeUndefined();
   stored.reads = false;
   replies.push("no answer", "no answer");
   await save();
   // It never got there.
-  expect(form.savedAfterAll(d.p)).toBe(false);
+  expect(form.savedAfterAll(d.p)).toBeUndefined();
   replies.push("lost", "no answer");
   await save();
-  expect(form.savedAfterAll(d.p)).toBe(true);
+  // The next form says what it was saved as, or it would look lost.
+  expect(form.savedAfterAll(d.p)).toEqual({ id: sent()[0]?.id, name: "SY-1" });
   form.write({ first: true });
-  expect(form.savedAfterAll(d.p)).toBe(false);
+  expect(form.savedAfterAll(d.p)).toBeUndefined();
 });
 
 test("without Hub's picture folder the owner can still report the bug, and keeps the pictures until then (B64)", async () => {

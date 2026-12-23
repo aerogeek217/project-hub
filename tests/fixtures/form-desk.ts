@@ -20,6 +20,8 @@ export class FormDesk extends TriageDesk {
   readonly reports: ReportRequest[] = [];
   /** What the next ones hear in place of an answer of its own. One whose answer is "lost" was saved. */
   readonly replies: (ReportProblem | "no answer" | "lost")[] = [];
+  /** Holds the answer to the next ones, which are saved all the same. */
+  slowPictures?: Promise<void>;
   private readonly saved = new Map<string, { said: string; project: Project }>();
 
   /** What the window's picture channel answers. */

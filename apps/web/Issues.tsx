@@ -8,6 +8,7 @@ import { holdText } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
+import { awayWords } from "../../packages/core/triagePage";
 import { blockedBy, localDay, workspace } from "../../packages/core/work";
 import { load, openedAt, submitWork } from "./catalog";
 import { HoldMark } from "./Hold";
@@ -379,6 +380,7 @@ export function Issues({
                             <HoldMark hold={r.hold} title={i.hold} />
                             {r.blocked && " · Blocked"}
                             {(r.agent ?? r.rollup) && ` · ${r.agent ?? r.rollup}`}
+                            {awayWords(i) && ` · ${awayWords(i)}`}
                           </small>
                         </td>
                         <td>

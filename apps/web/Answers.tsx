@@ -22,6 +22,7 @@ import {
 } from "../../packages/core/answers";
 import type { Check } from "../../packages/core/checks";
 import { Drafts } from "../../packages/core/drafts";
+import { type ToldLine, toldWith } from "../../packages/core/report";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
 import { Said } from "./Said";
@@ -51,7 +52,12 @@ type Notice = {
  * What the bar says of something else that was saved, a bug the owner reported or an idea they
  * added (B64). It stays until the next one, or until they close it, so Undo is there all the time.
  */
-export type Told = { text: string; projectId: string; open?: Target; undo?: () => void };
+export type Told = ToldLine & {
+  text: string;
+  projectId: string;
+  open?: Target;
+  undo?: () => void;
+};
 /** What an answer or a draft is for: a request, or the first requirement of a check with all else in it (B62). */
 export type About = { request: string; with?: readonly string[] };
 export const aboutOf = (check: Check): About =>
@@ -64,8 +70,12 @@ export type AnswersApi = {
   /** Says in the bar what went wrong somewhere the owner no longer is (B61). */
   tell: (notice: Omit<Notice, "id">) => void;
   hush: (id: string) => void;
-  told: Told | undefined;
-  say: (told: Told | undefined) => void;
+  told: readonly Told[];
+  /** Says something new, or what came of something the bar has a line about. */
+  say: (told: Told) => void;
+  unsay: (id: string) => void;
+  /** Holds the window while something else is saved, as for an answer. It gives whether that went well. */
+  waitFor: (save: Promise<boolean>) => void;
   /** The answer to a request, if there is one. */
   of: (request: string) => Entry | undefined;
   /** Whether this window answered a request, so its row may simply go. */
@@ -147,14 +157,14 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   }, []);
   const list = useSyncExternalStore(subscribe, () => outbox.list());
   const [notices, setNotices] = useState<readonly Notice[]>([]);
-  const [told, say] = useState<Told>();
+  const [told, setTold] = useState<readonly Told[]>([]);
   useEffect(() => {
-    // Closing the desktop window: main holds it while an answer waits, and asks here.
+    // Closing the desktop window: main holds it while something is being saved, and asks here.
     function close() {
       if (outbox.busy) outbox.leaving("close");
       else window.close();
     }
-    // So the page unloading with an answer waiting is a reload, on the desktop.
+    // So the page unloading while that goes on is a reload, on the desktop.
     function before(e: BeforeUnloadEvent) {
       // The demo writes to the browser's storage, which is done before the page goes.
       if (demo) {
@@ -186,7 +196,9 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
       hush: (id) => setNotices((all) => all.filter((one) => one.id !== id)),
       told,
-      say,
+      say: (line) => setTold((all) => toldWith(all, line)),
+      unsay: (id) => setTold((all) => all.filter((one) => one.id !== id)),
+      waitFor: (save) => outbox.waitFor(save),
       of: (request) => outbox.of(request),
       savedHere: (request) => outbox.savedHere(request),
       wholeHere: (all) => outbox.wholeHere(all),
@@ -382,12 +394,12 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       </div>
     );
   };
-  const { notices, hush, told, say } = answers;
+  const { notices, hush, told, unsay } = answers;
   const refused = list.filter((e) => e.state === "refused");
   const rest = list.filter((e) => e.state !== "refused");
   // Empty, it is no place on the page, only a region that waits for something to say.
   const place =
-    list.length || notices.length || told
+    list.length || notices.length || told.length
       ? { "aria-label": "Your answers" }
       : { role: "presentation" };
   return (
@@ -432,45 +444,45 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       {/* Always there, so a screen reader says the first line put in it, and each change after. */}
       <div role="status">
         {rest.map(line)}
-        {told && (
-          <div className="answer" data-state="saved" key="told">
+        {told.map(({ id: about, busy, text, projectId, open, undo: back }) => (
+          <div className="answer" data-state="saved" key={about}>
             <span>
-              <Said text={told.text} />
+              <Said text={text} />
             </span>
-            {told.open && (
-              <button
-                type="button"
-                onClick={() => told.open && answers.open(told.projectId, told.open)}
-              >
-                <Said text={told.open.label} />
+            {open && (
+              <button type="button" onClick={() => answers.open(projectId, open)}>
+                <Said text={open.label} />
               </button>
             )}
-            {told.undo && (
+            {back && (
               <button
                 type="button"
                 className="answer-undo"
                 onClick={(event) => {
                   if (again(event)) return;
-                  told.undo?.();
+                  back();
                   focusPlace();
                 }}
               >
                 Undo
               </button>
             )}
-            <button
-              type="button"
-              className="answer-close"
-              aria-label="Close this message"
-              onClick={() => {
-                say(undefined);
-                focusPlace();
-              }}
-            >
-              <X size={15} />
-            </button>
+            {/* Not while there is more to come, which would have nowhere to stand. */}
+            {!busy && (
+              <button
+                type="button"
+                className="answer-close"
+                aria-label="Close this message"
+                onClick={() => {
+                  unsay(about);
+                  focusPlace();
+                }}
+              >
+                <X size={15} />
+              </button>
+            )}
           </div>
-        )}
+        ))}
       </div>
     </aside>
   );
