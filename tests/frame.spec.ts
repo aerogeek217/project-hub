@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { agents } from "./fixtures/agents";
 import { openHub } from "./fixtures/hub-page";
 import { rows as listed, title as opened, waits } from "./fixtures/inbox";
 import {
@@ -67,10 +68,10 @@ test("the menu and the top bar stay beside every page, which has one heading and
     await expect(menu(page)).toBeInViewport({ ratio: 0.99 });
     await expect(topBar(page)).toBeInViewport({ ratio: 1 });
   }
-  // The demo has no agents: Agents is what moves, and Messages says there are none.
+  // The demo's one agent is a sample, with what it works on, and Messages says there are none.
   await expect(view(page)).toContainText("There are no messages in this demo.");
   await goTo(page, "Agents");
-  await expect(view(page).getByRole("region", { name: "Moving" })).toContainText("MP-1");
+  await expect(agents(page)).toHaveText(["Overview", /MP-1/]);
 });
 
 test("a page opens at its top, and comes back as the owner left it (W21)", async ({ page }) => {
@@ -155,7 +156,7 @@ test("one project or several can be chosen, and each page says what it leaves ou
   // The menu counts everything that needs the owner, whatever is chosen.
   await expectNeedYou(page, 2);
   await goTo(page, "Agents");
-  await expect(leftOut(page)).toContainText("2 more in other projects");
+  await expect(leftOut(page)).toContainText("1 more in another project, which waits for you");
   await goTo(page, "Issues");
   await expect(leftOut(page)).toContainText("2 more in other projects");
   await expect(view(page).locator("tbody tr")).toHaveCount(0);

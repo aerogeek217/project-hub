@@ -4,12 +4,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { project } from "../packages/contracts";
 import type { Item, WorkInput } from "../packages/contracts/work";
 import { details } from "../packages/core";
+import { comesNext } from "../packages/core/agentsPage";
 import { alertsOf } from "../packages/core/alerts";
 import { assignmentWords } from "../packages/core/assignments";
 import { dispatch, type Owner } from "../packages/core/clients";
 import { closingHandoff } from "../packages/core/closing";
 import { contextPages } from "../packages/core/context";
-import { controlRoom, queueFor, readyToDispatch } from "../packages/core/control";
+import { queueFor, readyToDispatch } from "../packages/core/control";
 import { bucket, focus } from "../packages/core/focus";
 import { areaChoices, itemLine } from "../packages/core/levelPage";
 import { checkComes, levelSays, levelWords, planOn } from "../packages/core/levels";
@@ -28,6 +29,7 @@ import { takenIn, waitsInTriage } from "../packages/core/tiers";
 import { triageRows } from "../packages/core/triagePage";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { crewRow } from "./fixtures/crew";
 import { asBuilder, asCoordinator, bench, issue, now, refusal } from "./fixtures/requirements";
 
 /*
@@ -247,7 +249,7 @@ test("no agent is offered work nobody has taken in, or puts a task under it (B64
   sort(b, ids);
   const ask = await agent(b);
   // What is assigned to an agent stays in its queue unless it was put away, and that says how it
-  // stands. Its lane counts what it still has to do, so nothing that is parked (B65).
+  // stands. On Agents only what was taken in comes next for it (B65, B131).
   const rows = queueFor([b.state.p], "Builder", asBuilder.client, undefined, now.getTime());
   expect(
     among(
@@ -261,9 +263,13 @@ test("no agent is offered work nobody has taken in, or puts a task under it (B64
       ask("queue").items.map((r: Item) => r.id),
     ),
   ).toEqual(inSight);
-  expect(controlRoom([b.state.p], new Map(), 0, now.getTime())).toMatchObject([
-    { name: "Builder", queued: 3 },
-  ]);
+  const row = crewRow([b.state.p], "Builder", now.getTime());
+  expect(
+    among(
+      ids,
+      (row ? comesNext(row) : []).map(({ item }) => item),
+    ),
+  ).toEqual(planned);
   expect(readyToDispatch([b.state.p], rank, now.getTime())).toEqual([]);
   // The list is of the whole project.
   expect(

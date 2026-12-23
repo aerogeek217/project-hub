@@ -127,15 +127,6 @@ export async function command(page: Page, name: string) {
   await palette.getByRole("combobox").fill(name);
   await palette.getByRole("option", { name: new RegExp(`^${name}`) }).click();
 }
-/** Opens the control room, where the desktop's agents are. */
-export async function controlRoom(page: Page) {
-  await goTo(page, "Agents");
-  await page
-    .getByRole("navigation", { name: "Agent views" })
-    .getByRole("button", { name: "Control room" })
-    .click();
-  await expect(page.getByRole("region", { name: "Agent lanes" })).toBeVisible();
-}
 /** Opens one of the pages about agents from Settings. */
 export async function agentsPage(
   page: Page,

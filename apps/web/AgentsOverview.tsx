@@ -1,89 +1,457 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { Pause, Play } from "lucide-react";
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { Item } from "../../packages/contracts/work";
 import {
-  type LandedRow,
-  landed,
-  landedShown,
-  type MovingRow,
-  stateWords,
-} from "../../packages/core/now";
-import { servedBy } from "../../packages/core/project";
-import { checkedWords, uncheckedWords } from "../../packages/core/requests";
-import { requirementKey } from "../../packages/core/requirements";
-import { rollupWords } from "../../packages/core/rollup";
+  type AgentRow,
+  type AgentWork,
+  closedUnchecked,
+  finishedToday,
+  nextUp,
+} from "../../packages/core/agentsPage";
+import { canTake, readyToDispatch } from "../../packages/core/control";
+import { itemKeys } from "../../packages/core/keys";
+import { uncheckedWords } from "../../packages/core/requests";
+import { sessionBoard } from "../../packages/core/sessionBoard";
 import { type DecidedRow, triageId } from "../../packages/core/triagePage";
+import { key, type PaneProps, Part, Rows, WorkLink } from "./AgentPane";
 import { useAnswerDesk } from "./Answers";
+import { Fold, FoldsOf } from "./Fold";
+import { setPaused } from "./pause";
 import { useHere, useSendAny } from "./Requirements";
+import { limitWords, Runs, runsSince } from "./Runs";
 import { Parts } from "./Said";
+import { useSession } from "./Session";
+import { clock, dayOf, ExtendForm, FinishForm } from "./SessionBoard";
+import { Config } from "./Settings";
 import { touchedLabel } from "./Table";
-import { AfterLine, DecidedFold, takeBack, unsaved } from "./Triage";
-import { agoFrom } from "./time";
+import { DecidedFold, takeBack, unsaved } from "./Triage";
 
 /**
- * The first view of Agents: what is moving, what landed and what agents decided, across the
- * chosen projects (B58, B64). It moved here from the first screen and waits for B131.
+ * All agents at a glance (B131, H27): the open work session, what comes next and what they
+ * finished today. What is only looked up now and then is a line that opens in place.
  */
-export type OverviewProps = {
-  projects: Project[];
-  moves: MovingRow[];
-  /** The clock the pages share. */
-  now: number;
-  update: (p: Project) => void;
-  open: (p: Project, item: string) => void;
-  openRequirement: (p: Project, requirement: string) => void;
-  openRequest: (p: Project, request: string) => void;
-};
-export function AgentsOverview({
-  projects,
-  moves,
-  now,
-  update,
-  open,
-  openRequirement,
-  openRequest,
-}: OverviewProps) {
-  // All of it: the panel shows the first few, and the rest on request.
-  const done = useMemo(() => landed(projects, now, Number.POSITIVE_INFINITY), [projects, now]);
+export function Overview({
+  rows,
+  ...props
+}: PaneProps & {
+  /** The agents of the list, in its order. */
+  rows: readonly AgentRow[];
+}) {
+  const { access, crew, chosen, now, say, open, openRequest, openSettings } = props;
+  const next = nextUp(rows);
+  const finished = finishedToday(rows);
+  const mine = (crew.runs ?? []).filter((run) => chosen.some((p) => p.id === run.projectId));
+  const since = now - dayMs;
+  const { going, ended } = runsSince(mine, since);
+  const closed = useMemo(() => closedUnchecked(chosen, now), [chosen, now]);
+  const picked = closed.filter((row) => row.spot).length;
+  const index = useMemo(() => {
+    const at = new Map<string, { project: Project; key?: string }>();
+    for (const project of chosen)
+      for (const [id, key] of itemKeys(project)) at.set(id, { project, key });
+    return at;
+  }, [chosen]);
   return (
     <>
-      <Moving rows={moves} now={now} open={open} />
-      <Landed
-        rows={done.rows}
-        now={now}
-        open={open}
-        openRequirement={openRequirement}
-        openRequest={openRequest}
-      />
-      <Decided projects={projects} now={now} update={update} open={open} />
+      <header className="agents-head">
+        <div>
+          <h2 tabIndex={-1}>Overview</h2>
+          {!access && (
+            <p>The agent here is a sample. Your own agents connect to the desktop app.</p>
+          )}
+          {access?.state.paused && (
+            <p>Agents are paused. They can still read, but what they write or ask waits for you.</p>
+          )}
+        </div>
+        {access && (access.state.grants.length > 0 || rows.length > 0 || access.state.paused) && (
+          <div className="actions">
+            <PauseAll {...access} say={say} />
+          </div>
+        )}
+      </header>
+      {chosen.map((project) => (
+        <OpenSession key={project.id} project={project} {...props} />
+      ))}
+      <div className="agents-two">
+        <ComesNext {...props} rows={next} none={!rows.length} />
+        {finished.length > 0 && (
+          <Part title="Finished today">
+            <Work name="finished" rows={finished} open={open} />
+          </Part>
+        )}
+      </div>
+      <FoldsOf.Provider value="agents">
+        <div className="folds agents-folds">
+          <Decided {...props} />
+          {closed.length > 0 && (
+            <Fold
+              name="Closed without your check"
+              note={[`${closed.length}`, picked && `${picked} picked for you to look at`]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              <Rows name="closed" rows={closed}>
+                {(row) =>
+                  row.item && (
+                    <li key={row.item.id} className="agents-sorted">
+                      <WorkLink
+                        work={{
+                          project: row.project,
+                          item: row.item,
+                          ...(row.key ? { key: row.key } : {}),
+                        }}
+                        at="agents-closed"
+                        // One that is picked has its check in the Inbox (B63).
+                        open={(p, item) => (row.spot ? openRequest(p, row.spot) : open(p, item))}
+                      />
+                      <p>
+                        <Parts
+                          parts={[
+                            chosen.length > 1 && row.project.title,
+                            uncheckedWords(row.unchecked ?? row.by, row.doneBy),
+                            touchedLabel(row.at, new Date(now)),
+                            row.spot && "Picked for you to look at",
+                          ]}
+                        />
+                      </p>
+                    </li>
+                  )
+                }
+              </Rows>
+            </Fold>
+          )}
+          {going.length + ended.length > 0 && (
+            <Fold
+              name="Runs"
+              note={[
+                going.length ? `${going.length} going` : `${ended.length} since yesterday`,
+                limitWords(mine, now),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              <Runs
+                {...{ runs: mine, index, since, now }}
+                open={(p, item) => item && open(p, item)}
+              />
+            </Fold>
+          )}
+        </div>
+      </FoldsOf.Provider>
+      {access && (
+        <nav className="agents-settings" aria-label="Settings for agents">
+          {(
+            [
+              ["access", "Agent access"],
+              ["sessions", "Agent sessions"],
+              ["sources", "Session sources"],
+            ] as const
+          ).map(([view, words]) => (
+            <button
+              key={view}
+              type="button"
+              className="text-link"
+              data-nav={`agents-settings:${view}`}
+              onClick={() => openSettings(view)}
+            >
+              {words}
+            </button>
+          ))}
+        </nav>
+      )}
     </>
   );
 }
+const dayMs = 86_400_000;
 
-/** Agents in the demo, which has none of its own: the work its sample agent holds. */
-export function AgentsDemo({ crumbs, ...rest }: OverviewProps & { crumbs: ReactNode }) {
+/** Work with the agent that has it. */
+function Work({
+  name,
+  rows,
+  open,
+}: {
+  name: string;
+  rows: readonly AgentWork[];
+  open: PaneProps["open"];
+}) {
   return (
-    <section className="page overview" aria-label="Agents">
-      <div className="overview-head">
-        {crumbs}
-        <p>The agent here is a sample. Your own agents connect to the desktop app.</p>
+    <Rows name={name} rows={rows}>
+      {(work) => (
+        <li key={work.item.id}>
+          <WorkLink work={work} at={`agents-${name}`} open={open} />
+          <span className="agents-by">
+            <bdi>{work.agent}</bdi>
+          </span>
+        </li>
+      )}
+    </Rows>
+  );
+}
+
+/** Stops every write of every agent until the owner lets them go on (ADR 0033). */
+function PauseAll({
+  state,
+  update,
+  say,
+}: NonNullable<PaneProps["access"]> & Pick<PaneProps, "say">) {
+  const [busy, setBusy] = useState(false);
+  const paused = !!state.paused;
+  async function toggle() {
+    setBusy(true);
+    const ok = await setPaused(!paused, update).catch(() => false);
+    setBusy(false);
+    if (!ok) say("Couldn't change the pause. Try again.");
+    else if (paused) say("Agents resumed.");
+    else say("Agents paused.");
+  }
+  return (
+    <button
+      type="button"
+      className="soft"
+      aria-pressed={paused}
+      disabled={busy}
+      onClick={() => void toggle()}
+    >
+      {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+      {paused ? "Resume agents" : "Pause all agents"}
+    </button>
+  );
+}
+
+/** The work session that is open in a project, with how far it is and what the owner can change (PH-5). */
+function OpenSession({
+  project,
+  projects,
+  now: tick,
+  update,
+  say,
+}: PaneProps & { project: Project }) {
+  const { review } = useContext(Config);
+  const panel = useRef<HTMLElement>(null);
+  const id = useId();
+  // The page's clock, or the moment the session was changed once that is later.
+  const [changed, setChanged] = useState(0);
+  const now = Math.max(tick, changed);
+  const board = useMemo(() => sessionBoard(project, new Date(now), review), [project, now, review]);
+  const { form, busy, control, close, change } = useSession({
+    project,
+    update: (p) => {
+      update(p);
+      setChanged(Date.now());
+    },
+    panel,
+    open: board?.session.id,
+    say,
+  });
+  if (!board) return null;
+  const { session, phase, rows, counts } = board;
+  const zone = session.timeZone;
+  const time = (at: string) => clock(at, zone, dayOf(now, zone));
+  const button = (which: Parameters<typeof control>[0], words: string) => (
+    <button
+      type="button"
+      className="soft"
+      data-control={which}
+      aria-expanded={which === "extend" || which === "finish" ? form === which : undefined}
+      disabled={busy}
+      onClick={() => void control(which)}
+    >
+      {words}
+      <span className="sr-only"> the work session</span>
+    </button>
+  );
+  return (
+    <section ref={panel} className="agents-session" aria-labelledby={id}>
+      <div className="agents-session-line">
+        <div>
+          <p id={id} data-session tabIndex={-1}>
+            <b>
+              Work session until {time(session.end)}
+              {phase === "paused" && ", paused"}
+            </b>{" "}
+            ·{" "}
+            {projects.length > 1 && (
+              <>
+                <bdi>{project.title}</bdi> ·{" "}
+              </>
+            )}
+            {rows.length
+              ? `${counts.done} of ${rows.length} ${rows.length === 1 ? "issue" : "issues"} done`
+              : "no issues in it yet"}
+          </p>
+          {rows.length > 0 && (
+            <div className="agents-bar" aria-hidden="true">
+              <span style={{ width: `${(100 * counts.done) / rows.length}%` }} />
+            </div>
+          )}
+        </div>
+        <div className="actions">
+          {button("extend", "Extend")}
+          {phase === "paused" ? button("resume", "Resume") : button("pause", "Pause")}
+          {button("finish", "Finish")}
+        </div>
       </div>
-      <AgentsOverview {...rest} />
+      {form === "extend" && (
+        <ExtendForm session={session} now={now} time={time} cancel={close} change={change} />
+      )}
+      {form === "finish" && (
+        <FinishForm
+          {...{ project, board, now, time, change }}
+          keyOf={(one) => itemKeys(project).get(one) ?? "an item that is gone"}
+          cancel={close}
+        />
+      )}
     </section>
   );
 }
 
-/** What agents decided on reports and ideas this week, with the way to take each back (B64). */
-function Decided({
-  projects,
-  now,
-  update,
+/** What agents take up next, and the way to give one more. */
+function ComesNext({
+  rows,
+  none,
+  ...props
+}: PaneProps & {
+  rows: readonly AgentWork[];
+  /** Nobody is in the list. */
+  none: boolean;
+}) {
+  const { access, chosen, rank, now, open, openSettings } = props;
+  const [giving, give] = useState(false);
+  const ready = useMemo(
+    () => (access ? readyToDispatch(chosen, rank, now) : []),
+    [access, chosen, rank, now],
+  );
+  const connected = !access || access.state.grants.length > 0;
+  let why: ReactNode = "Nothing yet. Agents take the top of the backlog.";
+  if (none && !connected)
+    why = (
+      <>
+        No agent is connected yet.{" "}
+        <button
+          type="button"
+          className="text-link"
+          data-nav="agents:connect"
+          onClick={() => openSettings("access")}
+        >
+          Connect one
+        </button>
+      </>
+    );
+  return (
+    <Part
+      title="Comes next"
+      beside={
+        connected &&
+        ready.length > 0 && (
+          <button
+            type="button"
+            className="text-link"
+            aria-expanded={giving}
+            data-give
+            onClick={() => give(!giving)}
+          >
+            Give out work…
+          </button>
+        )
+      }
+    >
+      {giving && connected && ready.length > 0 && <GiveOut {...props} ready={ready} />}
+      {rows.length > 0 ? (
+        <Work name="next" rows={rows} open={open} />
+      ) : (
+        <p className="agents-none">{why}</p>
+      )}
+    </Part>
+  );
+}
+
+/** What could start now, with the agent it goes to (ADR 0033). An agent takes it up by itself. */
+function GiveOut({
+  access,
+  ready,
   open,
-}: Pick<OverviewProps, "projects" | "now" | "update" | "open">) {
+  openSettings,
+  work: { busy, give },
+}: PaneProps & { ready: ReturnType<typeof readyToDispatch> }) {
+  const [picked, pick] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const grants = access?.state.grants ?? [];
+  const takers = grants.filter((g) => ready.some(({ project }) => canTake(g, project.id)));
+  const agent = takers.find((g) => g.name === picked) ?? takers[0];
+  // The row that was given out goes with its button, so the focus goes on to the next one.
+  const at = useRef(-1);
+  useEffect(() => {
+    if (at.current < 0 || busy) return;
+    const buttons = box.current?.querySelectorAll<HTMLElement>("li .soft") ?? [];
+    const place = buttons[Math.min(at.current, buttons.length - 1)];
+    at.current = -1;
+    if (!document.activeElement || document.activeElement === document.body) place?.focus();
+  });
+  if (!agent)
+    return (
+      <div className="agents-give">
+        <p>
+          None of your agents can take work. Give one the right to change issues first.{" "}
+          <button type="button" className="text-link" onClick={() => openSettings("access")}>
+            Agent access
+          </button>
+        </p>
+      </div>
+    );
+  return (
+    <div className="agents-give" ref={box}>
+      <label>
+        Give to
+        <select value={agent.name} onChange={(e) => pick(e.target.value)}>
+          {takers.map((g) => (
+            <option key={g.id}>{g.name}</option>
+          ))}
+        </select>
+      </label>
+      <Rows name="ready" rows={ready}>
+        {(row) => {
+          const { project, item } = row;
+          return (
+            <li key={item.id}>
+              <WorkLink
+                work={{ project, item, ...(row.key ? { key: row.key } : {}) }}
+                at="agents-ready"
+                open={open}
+              />
+              {canTake(agent, project.id) ? (
+                <button
+                  type="button"
+                  className="soft"
+                  disabled={busy}
+                  onClick={(e) => {
+                    const all = [...(box.current?.querySelectorAll("li .soft") ?? [])];
+                    at.current = all.indexOf(e.currentTarget);
+                    void give(project, item, agent.name);
+                  }}
+                >
+                  Give<span className="sr-only"> {key(project, item)}</span>
+                </button>
+              ) : (
+                <span className="agents-by">
+                  Not for <bdi>{agent.name}</bdi>
+                </span>
+              )}
+            </li>
+          );
+        }}
+      </Rows>
+      <p className="agents-none">
+        An agent takes it up when it next asks Hub for work. Hub doesn't start agents.
+      </p>
+    </div>
+  );
+}
+
+/** What agents decided on reports and ideas this week, with the way to take each back (B64). */
+function Decided({ chosen, projects, now, update, open, say }: PaneProps) {
   const answers = useAnswerDesk();
   const { triage: desk } = answers;
   const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
-  const [said, say] = useState("");
   const onPage = useHere();
   const sends = useSendAny(projects, update);
   const shown = useState(false);
@@ -102,175 +470,13 @@ function Decided({
     if (!sent.ok && !onPage.current) answers.tell(unsaved(sent.project, item.id, sent.text));
   }
   return (
-    <div className="overview-decided">
-      <AfterLine after={said ? { text: said } : undefined} undo={undefined} link={() => {}} />
-      <DecidedFold
-        projects={projects}
-        now={now}
-        shown={shown}
-        under={(row) => under.has(triageId(row.project, row.item.id))}
-        undo={(row) => void undo(row)}
-        open={(row) => open(row.project, row.item.id)}
-      />
-    </div>
-  );
-}
-
-/**
- * What was finished this week. Work an agent closed before the owner checked it
- * comes first and says so, once; its item keeps the record (B60). A requirement
- * the owner checked has one row, for the work that answer closed as well (B62). A
- * close Hub picked for the owner to look at says that too, and opens its check (B63).
- */
-function Landed({
-  rows,
-  now,
-  open,
-  openRequirement,
-  openRequest,
-}: {
-  rows: LandedRow[];
-  now: number;
-  open: (p: Project, item: string) => void;
-  openRequirement: (p: Project, requirement: string) => void;
-  openRequest: (p: Project, request: string) => void;
-}) {
-  const [all, setAll] = useState(false);
-  const picked = rows.filter((r) => r.spot).length;
-  const closed = (r: LandedRow) =>
-    r.unchecked
-      ? uncheckedWords(r.unchecked, r.doneBy)
-      : r.checked
-        ? checkedWords(r.checked, r.doneBy)
-        : `${r.requirement ? "Verified" : "Closed"} by ${r.by}`;
-  return (
-    <section className="landed" aria-labelledby="landed">
-      <h2 id="landed">Landed this week</h2>
-      {picked > 0 && <p className="landed-picked">{picked} picked for you to look at.</p>}
-      {rows.length ? (
-        <ul>
-          {(all ? rows : rows.slice(0, landedShown)).map((r) => {
-            const { requirement, item, pieces = 0 } = r;
-            const id = requirement?.record.id ?? item?.id ?? "";
-            const when = touchedLabel(r.at, new Date(now));
-            return (
-              <li key={`${r.project.id}:${id}`}>
-                <button
-                  type="button"
-                  className="text-link"
-                  data-nav={`landed:${id}`}
-                  onClick={() => {
-                    if (r.spot) openRequest(r.project, r.spot);
-                    else if (item) open(r.project, id);
-                    else openRequirement(r.project, id);
-                  }}
-                >
-                  {r.key && <span className="key">{r.key}</span>} <bdi>{r.title}</bdi>
-                </button>
-                <small>
-                  <Parts
-                    parts={
-                      r.spot
-                        ? [r.project.title, when, `${closed(r)}. Picked for you to look at.`]
-                        : r.since
-                          ? [r.project.title, when, r.since]
-                          : [
-                              r.project.title,
-                              closed(r),
-                              pieces > 0 &&
-                                `${pieces} ${pieces === 1 ? "piece" : "pieces"} of work`,
-                              when,
-                            ]
-                    }
-                  />
-                </small>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="quiet">Nothing was finished in the last seven days.</p>
-      )}
-      {rows.length > landedShown && (
-        <button type="button" className="text-link" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${rows.length}`}
-        </button>
-      )}
-    </section>
-  );
-}
-
-/** The requirements work is for, by their keys (B62). */
-function Serves({ project, item }: { project: Project; item: Item }) {
-  const keys = servedBy(project, item).map((view) => requirementKey(project, view));
-  return keys.length ? <small>For {keys.join(", ")}</small> : null;
-}
-
-function Moving({
-  rows,
-  now,
-  open,
-}: {
-  rows: MovingRow[];
-  now: number;
-  open: (p: Project, item: string) => void;
-}) {
-  return (
-    <section className="moving" aria-labelledby="moving">
-      <h2 id="moving">Moving</h2>
-      {rows.length ? (
-        <div className="moving-table">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Work</th>
-                <th scope="col">Project</th>
-                <th scope="col">Agent</th>
-                <th scope="col">Tasks</th>
-                <th scope="col">Last heard</th>
-                <th scope="col">State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.project.id}:${r.item.id}`}>
-                  <td data-label="Work">
-                    <button
-                      type="button"
-                      className="text-link"
-                      data-nav={`moving:${r.item.id}`}
-                      onClick={() => open(r.project, r.item.id)}
-                    >
-                      {r.key && <span className="key">{r.key}</span>} {r.item.title}
-                    </button>
-                    <Serves project={r.project} item={r.item} />
-                  </td>
-                  <td data-label="Project">{r.project.title}</td>
-                  <td data-label="Agent">
-                    {r.agent ?? "Unknown"}
-                    {r.session && <small> · session {r.session.slice(0, 8)}</small>}
-                  </td>
-                  <td data-label="Tasks">{rollupWords(r.tasks) ?? "No agent tasks"}</td>
-                  <td data-label="Last heard">
-                    {r.heard ? agoFrom(Date.parse(r.heard), now) : "—"}
-                  </td>
-                  <td data-label="State">
-                    <span
-                      className="moving-state"
-                      data-state={r.state}
-                      data-tone={r.state === "waiting" ? "wait" : undefined}
-                    >
-                      {r.text ?? stateWords[r.state]}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="quiet">No agent is holding any work right now.</p>
-      )}
-    </section>
+    <DecidedFold
+      projects={chosen}
+      now={now}
+      shown={shown}
+      under={(row) => under.has(triageId(row.project, row.item.id))}
+      undo={(row) => void undo(row)}
+      open={(row) => open(row.project, row.item.id)}
+    />
   );
 }

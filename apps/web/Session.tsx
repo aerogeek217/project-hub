@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import type { SessionInput } from "../../packages/contracts/workSession";
@@ -68,8 +68,6 @@ export function SessionPanel({
   const panel = useRef<HTMLElement>(null);
   // Still open when the owner comes back from an item in it.
   const [shown, setShown] = useKept(`${project.id}:handoff`, false);
-  const [form, setForm] = useState<Control | null>(null);
-  const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState({ text: "", alert: false });
   // The page's clock, or the deadline itself once the countdown reaches it.
   const [now, setNow] = useState(tick);
@@ -80,69 +78,16 @@ export function SessionPanel({
     const last = endedSessions(project, at)[0];
     return last ? closingHandoff(project, last.id, at) : null;
   }, [project, now]);
-  /** Focus stays in the panel when a form closes: on its button, or on the heading if that is gone. */
-  const [back, setBack] = useState<Control | null>(null);
-  useEffect(() => {
-    if (!back) return;
-    const { current } = panel;
-    (
-      current?.querySelector<HTMLElement>(`[data-control=${back}]`) ??
-      current?.querySelector<HTMLElement>("#project-session")
-    )?.focus();
-    setBack(null);
-  }, [back]);
-  const close = () => {
-    setBack(form);
-    setForm(null);
-  };
-  /**
-   * Agents write while a session runs, so the project has often changed since it
-   * was read. The rules check the session itself, which is what the owner saw: the
-   * same change is sent again on the project as it is now.
-   */
-  async function change(action: SessionInput, requestId: string): Promise<Refused | undefined> {
-    setBusy(true);
-    try {
-      let p = project;
-      for (let tries = 0; ; tries++) {
-        const result = await submitWork(p, { type: "session", action }, requestId);
-        if (result.ok) {
-          update(result.project);
-          setNow(Date.now());
-          setSaid({ text: done[action.type], alert: false });
-          // A pause leaves the form that is open beside it.
-          if (form === action.type) close();
-          return undefined;
-        }
-        const fresh = (await load()).find((row) => row.id === project.id);
-        if (fresh && result.reason === "conflict" && tries < 2) {
-          p = fresh;
-          continue;
-        }
-        // Whatever stands now is shown beside the refusal.
-        if (fresh) update(fresh);
-        const { reason } = result;
-        return { reason, why: result.why ?? refusals[reason] ?? refusals.storage };
-      }
-    } catch {
-      return { reason: "storage", why: refusals.storage };
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function control(which: Control) {
-    setSaid({ text: "", alert: false });
-    if (which !== "pause" && which !== "resume") {
-      if (form === which) close();
-      else setForm(which);
-      return;
-    }
-    if (!board) return;
-    const refused = await change({ type: which, id: board.session.id }, crypto.randomUUID());
-    if (refused) setSaid({ text: refused.why, alert: true });
-    // The button that was pressed is replaced by the other one, unless it was refused.
-    setBack(refused ? which : which === "pause" ? "resume" : "pause");
-  }
+  const { form, busy, control, close, change } = useSession({
+    project,
+    update: (p) => {
+      update(p);
+      setNow(Date.now());
+    },
+    panel,
+    open: board?.session.id,
+    say: (text, alert = false) => setSaid({ text, alert }),
+  });
   const start = (
     <button
       type="button"
@@ -224,6 +169,89 @@ export function SessionPanel({
       </div>
     </section>
   );
+}
+/** The owner's changes to a project's work session, wherever it shows (PH-5). */
+export function useSession({
+  project,
+  update,
+  panel,
+  open,
+  say,
+}: {
+  project: Project;
+  update: (p: Project) => void;
+  /** What the forms open in. */
+  panel: RefObject<HTMLElement | null>;
+  /** The session that is open. */
+  open: string | undefined;
+  /** Says what came of a change. An alert says that nothing did. */
+  say: (text: string, alert?: boolean) => void;
+}) {
+  const [form, setForm] = useState<Control | null>(null);
+  const [busy, setBusy] = useState(false);
+  /** Focus stays in the panel when a form closes: on its button, or on the heading if that is gone. */
+  const [back, setBack] = useState<Control | null>(null);
+  useEffect(() => {
+    if (!back) return;
+    const { current } = panel;
+    (
+      current?.querySelector<HTMLElement>(`[data-control=${back}]`) ??
+      current?.querySelector<HTMLElement>("#project-session,[data-session]")
+    )?.focus();
+    setBack(null);
+  }, [back]);
+  const close = () => {
+    setBack(form);
+    setForm(null);
+  };
+  /**
+   * Agents write while a session runs, so the project has often changed since it
+   * was read. The rules check the session itself, which is what the owner saw: the
+   * same change is sent again on the project as it is now.
+   */
+  async function change(action: SessionInput, requestId: string): Promise<Refused | undefined> {
+    setBusy(true);
+    try {
+      let p = project;
+      for (let tries = 0; ; tries++) {
+        const result = await submitWork(p, { type: "session", action }, requestId);
+        if (result.ok) {
+          update(result.project);
+          say(done[action.type]);
+          // A pause leaves the form that is open beside it.
+          if (form === action.type) close();
+          return undefined;
+        }
+        const fresh = (await load()).find((row) => row.id === project.id);
+        if (fresh && result.reason === "conflict" && tries < 2) {
+          p = fresh;
+          continue;
+        }
+        // Whatever stands now is shown beside the refusal.
+        if (fresh) update(fresh);
+        const { reason } = result;
+        return { reason, why: result.why ?? refusals[reason] ?? refusals.storage };
+      }
+    } catch {
+      return { reason: "storage", why: refusals.storage };
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function control(which: Control) {
+    say("");
+    if (which !== "pause" && which !== "resume") {
+      if (form === which) close();
+      else setForm(which);
+      return;
+    }
+    if (!open) return;
+    const refused = await change({ type: which, id: open }, crypto.randomUUID());
+    if (refused) say(refused.why, true);
+    // The button that was pressed is replaced by the other one, unless it was refused.
+    setBack(refused ? which : which === "pause" ? "resume" : "pause");
+  }
+  return { form, busy, control, close, change };
 }
 const done: Record<Control, string> = {
   start: "The work session has started.",

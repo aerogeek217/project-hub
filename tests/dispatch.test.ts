@@ -2,21 +2,23 @@ import { expect, test } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
 import type { WorkInput } from "../packages/contracts/work";
+import { agentsView, comesNext, reportsOn } from "../packages/core/agentsPage";
 import {
   canTake,
   changesRequested,
-  controlRoom,
   dispatchAction,
   fieldsOf,
   queueFor,
   readyToDispatch,
   refusalText,
 } from "../packages/core/control";
+import type { SessionRow } from "../packages/core/harness";
 import { itemKeys } from "../packages/core/keys";
 import { portfolioRow } from "../packages/core/table";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
+import { crewRow, titles } from "./fixtures/crew";
 
 /* Synthetic projects and agents only; nothing here starts a process (B35). */
 const rank = (p: string) => ({ High: 0, Normal: 1, Low: 2 })[p] ?? 1;
@@ -36,6 +38,7 @@ async function fixture(coordinator?: () => boolean) {
     action: WorkInput,
     client = "owner",
     requestId = crypto.randomUUID(),
+    name?: string,
   ) => {
     const started = Date.now();
     const result = db.work(
@@ -46,6 +49,7 @@ async function fixture(coordinator?: () => boolean) {
         action,
       },
       client,
+      name,
     );
     while (Date.now() === started) {}
     return result;
@@ -148,9 +152,9 @@ test("work waiting for a decision is never offered as next or for take over (B60
     const second = add(p, "Write the docs");
     const write = ask(first, "Which provider first?");
     // While the agent works on it, the owner's Take over is refused, and says what to do.
-    const lane = () =>
-      controlRoom([fresh(p)], new Map(), 0, Date.now()).find((l) => l.name === "Builder");
-    expect(lane()?.running.map((i) => [i.id, !!i.hold])).toEqual([[first, true]]);
+    const row = crewRow([fresh(p)], "Builder", Date.now());
+    expect(row?.works.map(({ item }) => [item.id, !!item.hold])).toEqual([[first, true]]);
+    expect(row?.state).toBe("waits");
     write({ type: "release", id: first }, crypto.randomUUID());
     expect(() => act(p, { type: "claim", id: first, worker: owner })).toThrow("held");
     expect(refusalText(fresh(p), first, "held")).toBe(
@@ -316,7 +320,7 @@ test("pausing ends held requests as paused and leaves leases running (B35)", asy
   expect(sessions.status().paused).toBe(false);
 });
 
-test("the control room builds one lane per agent from work events and sessions (B35)", async () => {
+test("Agents has one row per agent, from work events and sessions (B35, B131)", async () => {
   const { db, make, act, add, item, fresh } = await fixture();
   try {
     const p = make("Fixture");
@@ -327,48 +331,49 @@ test("the control room builds one lane per agent from work events and sessions (
     act(p, dispatchAction(item(p, queued), "Builder"));
     act(p, dispatchAction(item(p, sent), "Reviewer"));
     const worker = { kind: "Agent" as const, name: "Builder" };
-    act(p, { type: "claim", id: running, worker }, "b1");
-    act(p, { type: "progress", id: running, note: "Halfway" }, "b1");
+    const as = (name: string, action: WorkInput) =>
+      act(p, action, `${name}/one`, crypto.randomUUID(), name);
+    as("Builder", { type: "claim", id: running, worker });
+    as("Builder", { type: "progress", id: running, note: "Halfway" });
     const reviewer = { kind: "Agent" as const, name: "Reviewer" };
-    act(p, { type: "claim", id: sent, worker: reviewer }, "r1");
+    as("Reviewer", { type: "claim", id: sent, worker: reviewer });
     const owner = { kind: "Human" as const, name: "Owner" };
-    act(
-      p,
-      { type: "edit", id: sent, fields: { ...fieldsOf(item(p, sent)), reviewer: owner } },
-      "r1",
-    );
-    act(p, { type: "review", id: sent, note: "Done" }, "r1");
+    const fields = { ...fieldsOf(item(p, sent)), reviewer: owner };
+    as("Reviewer", { type: "edit", id: sent, fields });
+    as("Reviewer", { type: "review", id: sent, note: "Done" });
     act(p, { type: "comment", id: sent, note: `${changesRequested} add a test` });
     const now = Date.now();
-    const holds = new Map([
-      [p.id, [{ id: "s1", name: "Builder", needsYou: true, text: "Waiting", itemId: running }]],
+    const session = {
+      session: { id: "s1", name: "Builder", status: "needs-you", statusSince: now - 1000 },
+      link: { projectId: p.id, itemId: running, by: "manual" },
+      presence: { text: "Needs you", needsYou: true },
+      ...{ harness: "Claude Code", quietMs: null },
+    } as unknown as SessionRow;
+    const input = { projects: [fresh(p)], told: [], now: now + 1000, today: now - 3_600_000 };
+    const { all } = agentsView(input, [session], new Set());
+    // Its session is no row of its own, and what that asks makes the agent wait.
+    expect(all.map((r) => [r.name, r.state])).toEqual([
+      ["Builder", "waits"],
+      ["Reviewer", "working"],
     ]);
-    const lanes = controlRoom([fresh(p)], holds, now - 3_600_000, now + 1000);
-    const builder = lanes.find((l) => l.name === "Builder");
-    const rev = lanes.find((l) => l.name === "Reviewer");
-    expect(builder).toMatchObject({ queued: 1, waiting: 0, failed: 0 });
-    expect(builder?.running.map((i) => i.title)).toEqual(["Running"]);
-    expect(builder?.events.map((e) => e.type)).toEqual([
-      "dispatch",
-      "dispatch",
-      "claim",
-      "progress",
+    const [builder, rev] = all;
+    expect(titles(builder?.works)).toEqual(["Running"]);
+    expect(builder?.agent && titles(comesNext(builder.agent))).toEqual(["Queued"]);
+    const reports = (id: string, name: string) =>
+      reportsOn(fresh(p), item(p, id), { name }).map((r) => r.text);
+    expect(reports(running, "Builder")).toEqual(["Halfway", "Took it", "You gave it to Builder"]);
+    expect(rev?.agent && titles(comesNext(rev.agent))).toEqual([]);
+    expect(reports(sent, "Reviewer")).toEqual([
+      "You asked for changes: add a test",
+      "Sent it to you to check: Done",
+      "Took it",
+      "You gave it to Reviewer",
     ]);
-    expect(builder?.sessions).toHaveLength(1);
-    expect(rev).toMatchObject({ failed: 1, waiting: 1 });
-    expect(rev?.events.map((e) => e.type)).toEqual(["dispatch", "claim", "review", "changes"]);
-    expect(rev?.events.at(-1)?.note).toBe("add a test");
-    // A review that names no person still waits on you (B58).
-    const plain = add(p, "Plain review");
-    act(p, { type: "claim", id: plain, worker }, "b2");
-    act(p, { type: "review", id: plain, note: "Ready" }, "b2");
-    const widened = controlRoom([fresh(p)], new Map(), now - 3_600_000, Date.now() + 1000);
-    expect(widened.find((l) => l.name === "Builder")?.waiting).toBe(1);
-    expect(item(p, plain).reviewer).toBeNull();
-    // Older events fall outside the window; current state still shows.
-    const later = controlRoom([fresh(p)], new Map(), now + 3_600_000, now + 7_200_000);
-    expect(later.find((l) => l.name === "Builder")?.events).toEqual([]);
-    expect(later.find((l) => l.name === "Builder")?.queued).toBe(1);
+    // Long after, what it has to do is still there, and what it let go of says so.
+    const later = crewRow([fresh(p)], "Builder", now + 7_200_000);
+    expect(titles(later?.lapsed)).toEqual(["Running"]);
+    expect(later?.state).toBe("silent");
+    expect(later && titles(comesNext(later))).toEqual(["Queued"]);
   } finally {
     db.close();
   }

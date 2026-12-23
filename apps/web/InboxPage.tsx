@@ -2,13 +2,11 @@ import { ArrowDown, ArrowLeft, ArrowUp, CircleCheck } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import type { Project } from "../../packages/contracts";
 import type { ContextResult } from "../../packages/contracts/context";
@@ -94,6 +92,7 @@ import {
 } from "./Triage";
 import { age, ago } from "./time";
 import { useInSight } from "./useInSight";
+import { useNarrow } from "./useNarrow";
 import { useNow } from "./useNow";
 import { WholeCheck } from "./WholeCheck";
 
@@ -134,19 +133,6 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
   /** Changes when something opens a row on the page that is open already. */
   again?: number | undefined;
 };
-
-const oneColumn = "(max-width: 899px)";
-/** Whether the list and what is open stand in one place, one at a time. */
-function useNarrow() {
-  return useSyncExternalStore(
-    useCallback((tell) => {
-      const query = window.matchMedia(oneColumn);
-      query.addEventListener("change", tell);
-      return () => query.removeEventListener("change", tell);
-    }, []),
-    () => window.matchMedia(oneColumn).matches,
-  );
-}
 
 const said = {
   approved: "Approved. The agent's request goes ahead.",

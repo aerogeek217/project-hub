@@ -2,8 +2,19 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
+import { lineOf, openAgent, overview } from "./fixtures/agents";
 import { bar as foot, moreAbout, openRow, pane, row, rows, title, waits } from "./fixtures/inbox";
-import { expectNeedYou, fold, goTo, issue, moreFields, newTask, ready, view } from "./fixtures/nav";
+import {
+  expectNeedYou,
+  fold,
+  goTo,
+  issue,
+  moreFields,
+  newTask,
+  openProject,
+  ready,
+  view,
+} from "./fixtures/nav";
 import type { WholeCheckDesk } from "./fixtures/whole-check-desk";
 
 /* Checking a whole requirement, and requirements on the Inbox and elsewhere (B62). A stubbed desktop
@@ -180,10 +191,11 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
 
   // The desktop wrote it a minute later than it is here, so let that pass.
   await page.clock.runFor(90_000);
-  await goTo(page, "Agents");
-  await expect(region(page, "Landed this week").getByRole("listitem")).toHaveText([
-    /SY-R1 Stay in tune for an hour.*Synth · Verified by you · 3 pieces of work · Today/s,
-  ]);
+  await openProject(page);
+  await expect(region(page, "Requirements")).toContainText("1 of 1 verified");
+  // They checked all of it, so Agents has nothing to look at.
+  await overview(page);
+  await expect(lineOf(page, "Closed without your check")).toHaveCount(0);
 });
 
 test("one piece stands open, and Pass is in reach without scrolling (B62)", async ({ page }) => {
@@ -1428,11 +1440,11 @@ test("the Inbox shows checks and proposals, and Agents what came of them (B62)",
   await expect(pane(page)).toContainText("**Two** people asked for it.");
   await expect(button(pane(page), "Accept")).toBeVisible();
 
+  await openProject(page);
+  await button(region(page, "Requirements"), "Show 1 finished or set aside").click();
+  await expect(region(page, "Requirements")).toContainText(/SY-R2.*Quiet when idle.*Verified/s);
   await goTo(page, "Agents");
-  await expect(region(page, "Landed this week").getByRole("listitem").first()).toHaveText(
-    /SY-R2 Quiet when idle.*Verified by you/s,
-  );
-  await expect(region(page, "Moving").locator("tbody tr").first()).toContainText("For SY-R");
+  await openAgent(page, "Builder");
   expect(await strays(view(page))).toEqual([]);
   await shot(page, "agents");
   await page.setViewportSize({ width: 360, height: 740 });

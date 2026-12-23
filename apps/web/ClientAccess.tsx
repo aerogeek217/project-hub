@@ -65,38 +65,33 @@ export function useActivity(open: boolean) {
 }
 type ActivityState = ReturnType<typeof useActivity>;
 const time = (t: number) => new Date(t).toLocaleTimeString();
-export const agentViews = [
-  { id: "overview", label: "Overview" },
-  { id: "control", label: "Control room" },
-  { id: "access", label: "Access" },
-  { id: "sessions", label: "Sessions" },
-  { id: "sources", label: "Sources" },
-  { id: "running", label: "Running work" },
-] as const;
-export type AgentView = (typeof agentViews)[number]["id"];
+/** What is set up for agents, each a page of its own (B131), by its name. */
+export const agentViews = {
+  access: "Agent access",
+  sessions: "Agent sessions",
+  sources: "Session sources",
+  running: "Running work with agents",
+} as const;
+export type AgentView = keyof typeof agentViews;
 export function ClientAccess({
   projects,
   project,
   activity,
   crumbs,
   view,
-  choose: chooseView,
+  go,
   openLinked,
   createProject,
-  overview,
-  control,
 }: {
   projects: Project[];
   project?: Project;
   activity: ActivityState;
   crumbs: ReactNode;
   view: AgentView;
-  choose: (view: AgentView) => void;
+  /** Another of these pages, which one of them can lead to. */
+  go: (view: AgentView) => void;
   openLinked: (link: SessionLink) => void;
   createProject: (session: HarnessSession) => void;
-  /** What is moving and what landed, and the control room (ADR 0033), composed by the shell. */
-  overview: ReactNode;
-  control: ReactNode;
 }) {
   const { grants, events, script, runtime } = activity.state;
   const [name, rename] = useState("");
@@ -138,42 +133,19 @@ export function ClientAccess({
   const duplicate = grants.some((g) => g.name.toLowerCase() === name.trim().toLowerCase());
   const titles = new Map(projects.map((p) => [p.id, p.title]));
   return (
-    <section className={`page agent-panel ${view}`} aria-label="Agent access and activity">
-      <div className="row agent-head">
-        {crumbs}
-        <nav aria-label="Agent views">
-          {agentViews.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              aria-pressed={view === v.id}
-              onClick={() => chooseView(v.id)}
-            >
-              {v.label}
-            </button>
-          ))}
-        </nav>
-      </div>
-      {view === "overview" ? (
-        overview
-      ) : view === "control" ? (
-        control
-      ) : view === "sessions" ? (
+    <section className={`page agent-panel ${view}`} aria-label={agentViews[view]}>
+      <div className="row agent-head">{crumbs}</div>
+      {view === "sessions" ? (
         <section>
           <SessionsView
             projects={projects}
-            openSources={() => chooseView("sources")}
+            openSources={() => go("sources")}
             openLinked={openLinked}
             createProject={createProject}
           />
         </section>
       ) : view === "running" ? (
-        <RunningWork
-          projects={projects}
-          state={activity.state}
-          update={activity.update}
-          go={chooseView}
-        />
+        <RunningWork projects={projects} state={activity.state} update={activity.update} go={go} />
       ) : view === "sources" ? (
         <section>
           <SourcesView projects={projects} />

@@ -1,0 +1,101 @@
+/* Agents (B131, H27): the list and the pane of the Inbox, with what agents have in them. Amber only on
+   [data-tone=wait], for what waits for the owner. */
+.agents .agents-dot{flex:none;width:10px;height:10px;margin-top:5px;border-radius:50%;background:#9aa8a1}
+[data-state=waits]>.agents-dot{background:#e09a1a}
+[data-state=silent]>.agents-dot{border:2.5px solid #55625c;background:none}
+[data-state=working]>.agents-dot{background:#2b5fa8}
+.agents-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-width:0;font-size:13px;color:#55625c}
+.agents-name b{font-size:14px;color:#16211d}
+.agents-name small{font-size:12px;color:#55625c}
+.agents [data-tone=wait]{font-weight:600;color:#8a4b00}
+.agents .agents-what{font-size:14px;line-height:20px;color:#16211d}
+.agents-what>span:last-child:not(:only-child,.project-dot){flex:none;font-size:12px;color:#55625c}
+
+/* What is open. */
+.agents .agents-body{gap:26px;max-width:860px;padding:24px 32px 32px}
+.agents .agents-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:0;border:0;background:none}
+.agents-head>div:first-child{display:grid;flex:1 1 220px;gap:4px;min-width:0}
+.agents .inbox-detail .actions{display:flex;flex-wrap:wrap;gap:12px;margin:0;padding:0}
+.agents .agents-head .actions>.primary{min-height:40px;padding:0 18px;border-radius:8px;background:#1b6b55;font-size:14px;font-weight:600;color:white}
+.agents .agents-head .actions>.primary:hover{background:#14513f}
+.agents .soft[aria-pressed=true]{border-color:#1b6b55;background:#e3eee8;color:#14513f}
+.agents-part{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-height:24px;margin-bottom:6px}
+.agents .inbox-detail .agents-part h3{font-size:16px;font-weight:700}
+.agents .agents-part .agent-switch{width:auto;min-height:28px;padding:0;border:0;background:none;font-size:13px;font-weight:400;color:#55625c}
+.agents-two{display:flex;flex-wrap:wrap;gap:26px 40px;align-items:flex-start}
+.agents-two>section{flex:1 1 320px}
+
+/* Some work in a row, with who has it. */
+.agents-rows>li{display:flex;align-items:center;gap:12px;min-height:44px;border-bottom:1px solid #eaeeeb}
+.agents .agents-rows .soft{min-height:32px;padding:0 12px;font-size:13px}
+.agents .agents-work{flex:1;min-width:0;padding:8px 0;border-radius:4px;background:none;text-align:left;font-size:14px;font-weight:400;line-height:20px;color:#16211d;overflow-wrap:anywhere}
+.agents-key{margin-right:6px;font-weight:600;color:#14513f;text-decoration:underline;text-decoration-color:#8fb5a6;text-underline-offset:3px}
+.agents-work:hover .agents-key{text-decoration-color:currentcolor}
+.agents-by{flex:none;max-width:45%;font-size:13px;color:#55625c;overflow-wrap:anywhere}
+.agents .agents-all{padding:10px 0 0;font-size:13px}
+.agents-none{font-size:14px;color:#55625c}
+.agents .agents-rows>.agents-sorted{display:block;padding-bottom:10px}
+.agents-sorted p{font-size:13px;color:#55625c;overflow-wrap:anywhere}
+.agents-sorted p b{color:#16211d}
+
+/* The open work session. */
+.agents section.agents-session{display:grid;gap:14px;padding:16px 18px;border-radius:10px;background:#eaf3ee}
+.agents-session-line{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.agents-session-line>div:first-child{display:grid;flex:1 1 280px;gap:8px;min-width:0}
+.agents-session p[tabindex]{outline:none}
+.agents-bar{height:8px;overflow:hidden;border-radius:4px;background:#cbddd4}
+.agents-bar span{display:block;height:100%;background:#1b6b55}
+.agents .agents-session .actions{gap:8px}
+.agents-session .discussion-form{display:grid;gap:12px;max-width:560px;margin:0;padding:14px;border:1px solid #cbddd4;border-radius:10px;background:white}
+.agents-session .discussion-form>*,.agents-session .discussion-form label{min-width:0;margin:0}
+.agents-session .discussion-form :is(textarea,input,select){box-sizing:border-box;width:100%}
+.agents-session .discussion-form footer{display:flex;justify-content:flex-end;gap:8px}
+.agents-session .handoff-rows{display:grid;gap:8px}
+
+/* Work to give out, opened in its place. */
+.agents-give{display:grid;gap:8px;margin-bottom:14px;padding:14px 16px;border-radius:10px;background:#f1f5f2}
+.agents .agents-give label{display:flex;align-items:center;gap:10px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600;color:#16211d}
+.agents .agents-give select{width:auto;min-width:0;max-width:240px;min-height:36px;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px}
+.agents-give .agents-rows>li{border-color:#dde5e0}
+
+/* One agent. */
+.agents .agents-facts{display:flex;flex-wrap:wrap;gap:14px 40px;padding:14px 18px;border-radius:10px;background:#f1f5f2}
+.agents-facts>div{display:grid;gap:2px;min-width:0}
+.agents-facts dt{font-size:13px;color:#55625c}
+.agents-facts dd{font-weight:600;overflow-wrap:anywhere}
+.agents-facts .project-dot{margin-right:4px}
+.agents .agents-facts .text-link{text-decoration:underline;text-decoration-color:#8fb5a6;text-underline-offset:3px}
+.agents article.agents-on{display:grid;gap:8px;margin:0;padding:0;border:0;border-radius:0;background:none}
+.agents article.agents-on+.agents-on{margin-top:18px}
+.agents .inbox-detail .agents-on h4{font-size:16px;font-weight:400;color:#16211d}
+.agents .agents-on .agents-work{padding:2px 0;font-size:16px;line-height:24px}
+.agents-lapsed{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.agents-lapsed .soft{min-height:34px}
+.agents-log{display:grid;gap:12px;margin-top:4px}
+.agents-log li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px}
+.agents-log time{white-space:nowrap;color:#55625c}
+.agents-log p{white-space:pre-wrap;overflow-wrap:anywhere}
+.agents-tasks li{display:flex;gap:6px;padding:7px 0;border-bottom:1px solid #eaeeeb;font-size:13px;overflow-wrap:anywhere}
+.agents-tasks .agents-by{margin-left:auto}
+
+/* What is only looked up now and then. */
+.agents-folds:empty{display:none}
+.agents-folds>details{margin:0;padding:0;border-bottom:1px solid #dde3de}
+.agents-folds>details>summary{padding:11px 2px;font-size:14px;font-weight:600;color:#16211d;cursor:pointer}
+.agents-folds>details[open]{padding-bottom:12px}
+.agents-folds>details>summary:hover{color:#14513f}
+.agents-folds .fold>summary span{font-weight:400;color:#55625c}
+.agents-folds .fold-body{padding:0 2px;font-size:14px}
+.agents-folds li:last-child{border-bottom:0}
+.agents-settings{display:flex;flex-wrap:wrap;gap:6px 20px}
+.agents .agents-settings .text-link{padding:4px 0;font-size:13px;font-weight:500;color:#55625c}
+.agents .agents-settings .text-link:hover{color:#14513f}
+
+@media(max-width:1100px){.agents .agents-body{gap:22px;padding:20px 22px 28px}}
+@media(max-width:899px){
+.agents .agents-body{gap:20px;padding:12px 14px 24px}
+.agents-head .actions{flex:1 0 100%}
+.agents-session-line>div:first-child{flex-basis:100%}
+.agents .agents-rows .soft{min-height:36px}
+.agents-log li{grid-template-columns:60px minmax(0,1fr)}
+}

@@ -130,7 +130,7 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B128 · built | Links from chat, after B127 | W24, S02. While Hub runs it answers `http://localhost:47800/PH-48` on this computer only, and opens that issue. A switch in Settings. The guide for agents says how to write such a link. |
 | B129 · built | Ideas sorted first, after B126 | W23, I01, H40. Amends ADR 0064. An agent's idea waits for a coordinator. The owner can turn an idea into an epic. Tools 24. |
 | B130 · built | Who is who, after B129 | W24, H27. An agent says its model once in a session, and the runner fills it in. Hub works out who coordinates whom. |
-| B131 · proposed | The Agents page, after B130 | W24, H27, W19. Who is stuck, what each works on, what comes next and what is finished, with a page for each agent. Replaces the control room and Moving. |
+| B131 · built | The Agents page, after B130 | W24, H27, W19. Who is stuck, what each works on, what comes next and what is finished, with a page for each agent. Replaces the control room and Moving. |
 | B132 · proposed | The big picture, after B127 and B129 | W21, W23, H40. Epics in Now, Next and Later with their criteria and issues, ideas below. Decide there what becomes of an idea. |
 | B133 · proposed | List, board and backlog, after B127 | W21, H33. Filters, drag and order over one or several projects, with agents' own issues behind a switch. |
 | B134 · proposed | Projects, after B125 | W21, H23. Cards with the current epic and what waits. Details one click away. |

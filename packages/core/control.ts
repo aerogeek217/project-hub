@@ -8,8 +8,6 @@ import {
 } from "../contracts/work";
 import { alike } from "./alike";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
-import { awaitingDecision, waiting } from "./focus";
-import type { SessionHold } from "./harness";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
 import { levelFor, levelOf, partDelegated, planOn } from "./levels";
@@ -17,7 +15,7 @@ import { barsOn, byPriority, plannedWork } from "./next";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
-import { agentTasks, ownerOf, setAside } from "./tiers";
+import { agentTasks, ownerOf } from "./tiers";
 import { trailOf } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, saidAll, standingOf } from "./triageSays";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
@@ -450,169 +448,4 @@ export function queueFor(
     const like = alike(p, row.id).map(({ id, key }) => key ?? id);
     return like.length ? { ...row, triage: { ...triage, alike: like } } : row;
   });
-}
-
-export const windows = [
-  { id: "hour", label: "Last hour", ms: 3_600_000 },
-  { id: "day", label: "Last 8 hours", ms: 8 * 3_600_000 },
-  { id: "week", label: "Last week", ms: 7 * 86_400_000 },
-] as const;
-export type LaneEvent = {
-  at: string;
-  type: "dispatch" | "claim" | "progress" | "review" | "handoff" | "release" | "changes";
-  project: Project;
-  item: Item;
-  key?: string;
-  note?: string;
-};
-export type Lane = {
-  name: string;
-  events: LaneEvent[];
-  /** Items the agent holds under a live lease. */
-  running: Item[];
-  /** Items it was working on whose lease ended; the owner can take them over. */
-  stalled: Item[];
-  /**
-   * Reviews sent back to it for corrections that nobody has claimed since: in
-   * Doing with no live claim, but waiting for the agent, not stalled (B73).
-   */
-  returned: Item[];
-  /** Assigned To do items nobody has claimed. */
-  queued: number;
-  /** Work it sent that waits on a person to check, and its open questions for you (B60). */
-  waiting: number;
-  /** Open items sent back with changes requested. */
-  failed: number;
-  sessions: SessionHold[];
-};
-
-/**
- * One lane per agent name from catalog work events and linked harness
- * sessions (ADR 0033). Read-only: derives everything and writes nothing.
- * Lanes with something running or waiting come first. Unless `agentWork`
- * shows agent tasks, an agent's work on its tasks rolls up to the owner's
- * work they count under, once per lane, and their events are left out (B59).
- */
-export function controlRoom(
-  projects: Project[],
-  holds: Map<string, SessionHold[]>,
-  since: number,
-  now = Date.now(),
-  o: { agentWork?: boolean } = {},
-): Lane[] {
-  const lanes = new Map<string, Lane>();
-  const lane = (name: string) => {
-    let found = lanes.get(name);
-    if (!found) {
-      found = {
-        name,
-        events: [],
-        running: [],
-        stalled: [],
-        returned: [],
-        queued: 0,
-        waiting: 0,
-        failed: 0,
-        sessions: [],
-      };
-      lanes.set(name, found);
-    }
-    return found;
-  };
-  for (const p of projects) {
-    const keys = itemKeys(p);
-    const hidden = o.agentWork ? new Set<string>() : agentTasks(p);
-    const workers = new Map<string, string | null>();
-    const assignees = new Map<string, string | null>();
-    const sentBack = new Set<string>();
-    for (const h of p.history) {
-      const w = h.work;
-      if (!w || !("item" in w)) continue;
-      const id = w.item.id;
-      const before = workers.get(id) ?? null;
-      const agent = w.item.worker?.kind === "Agent" ? w.item.worker.name : null;
-      workers.set(id, agent);
-      const assigned = agentAssigned(w.item) ? (w.item.assignee?.name ?? null) : null;
-      const wasAssigned = assignees.get(id) ?? null;
-      assignees.set(id, assigned);
-      if (w.type === "review") sentBack.delete(id);
-      // Sent back for corrections: a `return`, or the owner's comment from before B73.
-      const back =
-        w.type === "return" ||
-        (w.type === "comment" && typeof w.note === "string" && w.note.startsWith(changesRequested));
-      if (back) sentBack.add(id);
-      const at = Date.parse(h.at);
-      if (at < since || hidden.has(id)) continue;
-      const base = { at: h.at, project: p, item: w.item, key: keys.get(id) };
-      const note = "note" in w && typeof w.note === "string" ? w.note : undefined;
-      if (assigned && assigned !== wasAssigned)
-        lane(assigned).events.push({ ...base, type: "dispatch" });
-      if (back && agent)
-        lane(agent).events.push({
-          ...base,
-          type: "changes",
-          note: note?.startsWith(changesRequested)
-            ? note.slice(changesRequested.length).trim()
-            : note,
-        });
-      if (w.type === "handoff" && before)
-        lane(before).events.push({ ...base, type: "handoff", note });
-      else if (
-        agent &&
-        (w.type === "claim" || w.type === "progress" || w.type === "review" || w.type === "release")
-      )
-        lane(agent).events.push({ ...base, type: w.type, note });
-    }
-    const { items } = workspace(p);
-    const back = returned(p);
-    for (const item of items.values()) {
-      if (item.stage === "Done" || setAside(item)) continue;
-      const name = item.worker?.kind === "Agent" ? item.worker.name : null;
-      // Work on a hidden agent task shows on the owner's work above it, and waits on nobody.
-      const task = hidden.has(item.id);
-      const shown = task ? ownerOf(item, items, hidden) : item;
-      const add = (list: Item[]) => list.some((i) => i.id === shown.id) || list.push(shown);
-      if (name && live(item, now)) add(lane(name).running);
-      else if (name && item.stage === "Doing")
-        add(back.has(item.id) ? lane(name).returned : lane(name).stalled);
-      if (task) continue;
-      // Work a question holds is counted once, by its question below.
-      if (name && waiting(item) && !awaitingDecision(item)) lane(name).waiting++;
-      if (name && sentBack.has(item.id)) lane(name).failed++;
-      if (item.assignee?.kind === "Agent" && item.stage === "To do" && !live(item, now))
-        lane(item.assignee.name).queued++;
-    }
-    for (const r of requests(p).values())
-      if (r.kind === "decide" && !r.resolution && r.by.agent) lane(r.by.agent).waiting++;
-  }
-  for (const list of holds.values())
-    for (const hold of list) {
-      const found = lane(hold.name.slice(0, 80));
-      if (!found.sessions.some((s) => s.id === hold.id)) found.sessions.push(hold);
-    }
-  const busy = (l: Lane) =>
-    l.running.length + l.waiting + l.sessions.filter((s) => s.needsYou).length;
-  const latest = (l: Lane) => l.events.at(-1)?.at ?? "";
-  for (const l of lanes.values()) {
-    l.events.sort((a, b) => a.at.localeCompare(b.at));
-    // Owner work an agent still runs a task under is running, not stalled or returned.
-    l.stalled = l.stalled.filter((i) => !l.running.some((r) => r.id === i.id));
-    l.returned = l.returned.filter((i) => !l.running.some((r) => r.id === i.id));
-    l.stalled = l.stalled.filter((i) => !l.returned.some((r) => r.id === i.id));
-  }
-  return [...lanes.values()]
-    .filter(
-      (l) =>
-        l.events.length ||
-        busy(l) ||
-        l.queued ||
-        l.failed ||
-        l.stalled.length ||
-        l.returned.length ||
-        l.sessions.length,
-    )
-    .sort(
-      (a, b) =>
-        busy(b) - busy(a) || latest(b).localeCompare(latest(a)) || a.name.localeCompare(b.name),
-    );
 }

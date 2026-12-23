@@ -29,10 +29,23 @@ const clock = (at: number, now: number) => {
       });
 };
 
-/**
- * Agent runs as whatever starts them reports them (B116, ADR 0065): those that go on, and those
- * that ended in the window shown. Without any, there is nothing here.
- */
+/** Those that go on, and those that ended or were last heard from since then. */
+export function runsSince(runs: readonly Run[], since: number) {
+  const going = runs.filter((r) => r.ended === undefined);
+  const ended = runs.filter((r) => r.ended !== undefined && r.ended >= since);
+  return { going, ended };
+}
+/** Which services wait for their usage limit, and until when. Empty when none does. */
+export const limitWords = (runs: readonly Run[], now: number) =>
+  [...new Set(runs.map((r) => r.service))]
+    .flatMap((service) => {
+      const until = limitedUntil(runs, service, now);
+      return until
+        ? [`${serviceName(service)} waits for its usage limit until ${clock(until, now)}.`]
+        : [];
+    })
+    .join(" ");
+/** Agent runs as whatever starts them reports them (B116, ADR 0065), those that go on first. */
 export function Runs({
   runs,
   index,
@@ -48,22 +61,12 @@ export function Runs({
   open: (p: Project, item?: string) => void;
 }) {
   const [all, setAll] = useState(false);
-  const inWindow = runs.filter((r) => (r.ended ?? r.seen) >= since || r.ended === undefined);
-  if (!inWindow.length) return null;
-  const going = inWindow.filter((r) => r.ended === undefined);
-  const rows = [...going, ...inWindow.filter((r) => r.ended !== undefined)];
+  const { going, ended } = runsSince(runs, since);
+  const rows = [...going, ...ended];
   const shown = all ? rows : rows.slice(0, Math.max(shownAtFirst, going.length));
-  const waits = [...new Set(runs.map((r) => r.service))].flatMap((service) => {
-    const until = limitedUntil(runs, service, now);
-    return until
-      ? [`${serviceName(service)} waits for its usage limit until ${clock(until, now)}.`]
-      : [];
-  });
   return (
-    <section aria-label="Agent runs" className="runs">
-      <h3>Runs</h3>
-      {waits.length > 0 && <p className="runs-limit">{waits.join(" ")}</p>}
-      <ul>
+    <div className="runs">
+      <ul aria-label="Agent runs">
         {shown.map((r) => {
           const at = r.item ? index.get(r.item) : undefined;
           const item = at && r.item ? workspace(at.project).items.get(r.item) : undefined;
@@ -99,6 +102,6 @@ export function Runs({
           Show all {rows.length}
         </button>
       )}
-    </section>
+    </div>
   );
 }

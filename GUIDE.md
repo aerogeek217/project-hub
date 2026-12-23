@@ -13,7 +13,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Edit, block, hold or reserve work | [Working on items](#working-on-items) |
 | Set time aside, or leave agents working for hours | [Work sessions](#work-sessions) |
 | Talk with agents, read or write notes | [Discussions](#discussions), [Docs and notes](#docs-and-notes) |
-| Connect an agent, or see what agents are doing | [Connecting an agent](#connecting-an-agent), [The control room](#the-control-room), [Working with a harness](#working-with-a-harness) |
+| Connect an agent, or see what agents are doing | [Connecting an agent](#connecting-an-agent), [What your agents are doing](#what-your-agents-are-doing), [Working with a harness](#working-with-a-harness) |
 | Let agents take one item after another | [Running work with agents](#running-work-with-agents) |
 | See all projects, change covers, find paused ones | [All your projects](#all-your-projects) |
 | Link, move or discover folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Discover](#discover-projects), [GitHub](#git-and-github) |
@@ -26,7 +26,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 
 Hub opens on the **Inbox**, which lists what needs you.
 
-- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, More and Settings. **Agents** shows what they are doing and what landed this week. **More** has Ideas, Workflows and the Revisit queue.
+- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **More** has Ideas, Workflows and the Revisit queue.
 - **The bar above every page** has the projects to show, the search and **New issue**.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
@@ -37,7 +37,7 @@ Hub opens on the **Inbox**, which lists what needs you.
 - From three letters it also finds docs in linked folders, but only of projects whose **Docs** you opened since Hub started, and of the open one.
 - It never deletes, moves or launches anything, and never gives anyone access.
 
-**Keys.** In the Inbox, **j** and **k** move, **a** goes to the answer, **d** opens the form to dismiss, send back or deny, **Enter** goes to what is open to read it, **x** ticks a report, and **e** puts a revisit off for seven days. No single key answers anything for you.
+**Keys.** In the Inbox and on **Agents**, **j** and **k** move, and **Enter** goes to what is open to read it. In the Inbox, **a** goes to the answer, **d** opens the form to dismiss, send back or deny, **x** ticks a report, and **e** puts a revisit off for seven days. No single key answers anything for you.
 
 ## When something needs you
 
@@ -84,7 +84,7 @@ The button **Your checks** at the top of a project says how much you check there
 
 - **If no such agent is connected,** finished work comes to you. An app with remembered access counts as connected while Hub is open, even if it isn't running.
 - **A line on its row, and on the project's page,** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
-- **What a coordinator closed** comes first under **Landed this week**, as "not checked by you". When it says that a helper did the work, Hub shows that as its word.
+- **What a coordinator closed** is in the Overview of **Agents** under **Closed without your check**, with what Hub picked for you first. When it says that a helper did the work, Hub shows that as its word.
 
 **Always yours, at every level:** agents' questions, work they report a problem with, the last piece of a user requirement, changes to your requirements, actions that need your approval, and what you marked **I check this myself**.
 
@@ -265,22 +265,25 @@ Choose **Docs** on a project's page.
 - After you update Hub, restart the agents that were connected, since they keep the tools they started with.
 - **Agent issue standard** in a project's Details shows the rules agents get.
 
-### The control room
+### What your agents are doing
 
-Choose **More → Control room** to give out work and see what each agent does.
+**Agents** lists them, those that are stuck first. Each row says what an agent works on, which model it is and who coordinates it. Choose one to see its last reports, what comes next and what it finished today. Order the list **By coordinator** to see each team together.
 
-- **Ready to dispatch** lists work that can start now. Pick an agent and choose **Dispatch**. The agent finds it in its queue. Hub never starts an agent.
-- **Each agent has a lane** with what it is working on, what waits, what waits for you, and what it did lately.
-- **Take over** claims an item for you once the agent's claim has ended, or one you sent back. If the item is on hold or another one holds its files, Hub names that.
-- **Pause all agents** stops every agent from changing anything until you choose **Resume agents** or close Hub. They can still read. It is also in the search.
+- **Waits for you** means that it asked you something. **Answer now** opens the question in the Inbox.
+- **No sign of life** means that its claim ran out or its program went quiet. Look whether it still runs. **Take over** makes the work yours. If the item is on hold or another one holds its files, Hub names that.
+- **Overview** has the open work session, what comes next and what was finished today for all of them. **Closed without your check** lists what agents closed themselves.
+- **Give out work…** lists what can start now. Pick an agent and choose **Give**. The agent finds it when it next asks for work. Hub never starts an agent.
+- **Pause all agents** stops every agent from changing anything until you choose **Resume agents** or close Hub. They can still read. It is also in the search. You can't pause just one: stop it in its own program.
+
+A program's session that Hub can't match to an agent has a row of its own. You answer it in its own window.
 
 ## Running work with agents
 
 You can let agents work through your list one item after another, with one checking what another did. It's optional, and Hub works the same without it. **More → Running work with agents** says how, step by step, with texts and commands to copy. It shows beside each step what Hub can see, such as whether a coordinator is connected. Hub never starts an agent itself.
 
 - **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move items in Up next, and set a lane, a priority, a due date, what an item belongs to and what it waits for. Each change has a reason. One line under **Up next** on the project's page, such as **Coordinator changed 4 items today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
-- **Names.** Give a worker, a reviewer and a coordinator a name each under **Agents → Access**. Under **Set up**, choose whether the name is for the whole app, one folder or one run.
-- **Runs.** When a program that starts agents reports to Hub, the control room shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **No sign of life**.
+- **Names.** Give a worker, a reviewer and a coordinator a name each under **Settings → Agent access**. Under **Set up**, choose whether the name is for the whole app, one folder or one run.
+- **Runs.** When a program that starts agents reports to Hub, **Runs** in the Overview of **Agents** shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **No sign of life**.
 - **A limit on returns.** Agents can send the same work back and forth for a long time. On that page you can choose, for a project, that it comes to you after a number of returns. The check then says how often it was sent back, and why. It's off until you choose it.
 - **Keep Hub open when I close its window.** Agents lose their connection when Hub closes. With this on, Hub stays in the menu bar, or in the notification area on Windows. Choose **Open** there to get the window back, and **Quit** to end Hub. It's off until you choose it.
 - **The runner** is a program that comes with Hub. You start it in a terminal, and it starts one fresh session of Claude Code or Codex for each item. See [the runner](docs/runner.md).

@@ -442,7 +442,7 @@ export function moving(
   );
 }
 
-/** Moving rows by state, for the Agents panel. */
+/** How many of those rows are in each state, for the cards and the table of projects. */
 export function agentCounts(rows: MovingRow[]): Record<AgentState, number> {
   const counts = {
     working: 0,
@@ -458,18 +458,15 @@ export function agentCounts(rows: MovingRow[]): Record<AgentState, number> {
 }
 
 /**
- * Agents at work: distinct names across Working rows, working harness sessions
- * and running agent requests. Hub cannot tell a session from the grant it uses,
- * so one agent seen both ways may count twice.
+ * Agents at work: distinct names across those that hold work, sessions of programs
+ * and running agent requests.
  */
 export function agentsWorking(
-  rows: MovingRow[],
-  sessions: SessionRow[] = [],
-  activity: Pick<Activity, "name" | "status">[] = [],
+  rows: readonly { name: string; state: string }[],
+  activity: readonly Pick<Activity, "name" | "status">[] = [],
 ) {
   const names = new Set<string>();
-  for (const r of rows) if (r.state === "working" && r.agent) names.add(r.agent);
-  for (const s of sessions) if (s.session.status === "working") names.add(s.session.name);
+  for (const r of rows) if (r.state === "working") names.add(r.name);
   for (const a of activity) if (a.status === "Running") names.add(a.name);
   return names.size;
 }

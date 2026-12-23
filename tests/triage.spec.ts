@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
+import { overview } from "./fixtures/agents";
 import { moreAbout, notSorted, openRow, pane, row, rows, title, waits } from "./fixtures/inbox";
 import {
   expectNeedYou,
@@ -1178,7 +1179,7 @@ for (const width of [1280, 360])
     await open(page, d, width);
     // It is no news that needs them.
     await expectNeedYou(page, 0);
-    await goTo(page, "Agents");
+    await overview(page);
     const fold = decided(page);
     await expect(fold.locator("summary")).toHaveText("Decided by agents this week (3)");
     await expect(button(fold, "Put back in triage: Hum at 50 Hz")).toBeHidden();

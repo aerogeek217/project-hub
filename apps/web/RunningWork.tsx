@@ -71,8 +71,7 @@ export function RunningWork({
     </button>
   );
   return (
-    <section className="running-work" aria-labelledby="running-work">
-      <h2 id="running-work">Running work with agents</h2>
+    <section className="running-work" aria-label="How to run work with agents">
       <p>
         This is how to let agents work through your list one item after another, with one checking
         what another did. <b>It's optional.</b> Hub works the same without it, and nothing here
@@ -145,7 +144,7 @@ export function RunningWork({
         <ul>
           <li>
             <b>To stop it,</b> press Ctrl-C once. It stops its sessions and lets go of their items.
-            <b> Pause all agents</b> in the control room keeps it from starting anything.
+            <b> Pause all agents</b> on Agents keeps it from starting anything.
           </li>
           <li>
             <b>At a usage limit</b> the agents on that service wait until it lifts. Those on the
@@ -172,7 +171,7 @@ export function RunningWork({
           </li>
           <li>
             <b>An agent went quiet.</b> Its claim ends by itself after 30 minutes, and the item can
-            be taken again. The control room shows it.
+            be taken again. Agents shows it as stuck.
           </li>
           <li>
             <b>Heavy jobs get in each other's way,</b> such as two full test runs at once. Put this

@@ -62,7 +62,7 @@ None of these hosts has been tested itself, only the protocol. For hosts that us
 
 The Claude and Codex desktop apps start MCP servers from their own config and can't take a grant from a terminal. Remembered access (ADR 0038) needs no Node and no pasted token.
 
-1. In Hub open **Agents → Access**, name the app, for example `Claude`, choose **Full access, remembered · for desktop apps** and **Review access**, then confirm.
+1. In Hub open **Settings → Agent access**, name the app, for example `Claude`, choose **Full access, remembered · for desktop apps** and **Review access**, then confirm.
 2. Open **Set up Claude** under the app, choose the app and **Copy setup**. The setup holds paths only, never the grant.
    - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
    - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.

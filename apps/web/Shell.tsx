@@ -64,8 +64,12 @@ export type Page =
   | { kind: "issues" }
   | {
       kind: "agents";
+      /** The row to open, by its ID. */
+      id?: string | undefined;
+      /** What is set up for them, each a page of its own that belongs to it. */
+      view?: "access" | "sessions" | "sources" | "running";
+      /** The project whose access it is. */
       projectId?: string;
-      view?: "overview" | "control" | "access" | "sessions" | "sources" | "running";
     }
   /** Everything that waits for the owner (W22). */
   | {
@@ -88,7 +92,7 @@ export function menuOf(page: Page): MenuPage {
 }
 /** Whether it is that entry's own page, and not one that belongs to it. */
 export const isMenuPage = (page: Page) =>
-  page.kind === menuOf(page) && !(page.kind === "agents" && page.projectId);
+  page.kind === menuOf(page) && !(page.kind === "agents" && page.view);
 
 /** What the panel beside the page shows: an issue, or without `item` the form for a new one (B127). */
 export type Beside = {

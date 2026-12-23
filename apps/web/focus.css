@@ -112,9 +112,6 @@ button.item-row:hover{background:#f1f5f3}
 /* Agents page: Sessions and Sources (ADR 0030) */
 .agent-panel.page.sessions,.agent-panel.page.sources{max-width:none}
 .agent-head{flex-wrap:wrap}
-.agent-head nav{display:flex;flex-wrap:wrap;gap:2px}
-.agent-head nav button{overflow-wrap:normal;white-space:nowrap;border-radius:0;padding:8px 10px;border-bottom:2px solid transparent;font-size:14px;background:none}
-.agent-head nav [aria-pressed=true]{color:#17221f;border-bottom-color:#155747}
 .agent-panel .sessions-view,.agent-panel .sources-view,.sessions-view section{padding:0}
 .sessions-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,330px);gap:22px;align-items:start}
 .sessions-view>p,.sessions-view>button{grid-column:1/-1}

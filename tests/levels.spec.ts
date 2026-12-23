@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import { part as agentsPart, lineOf, overview, unchecked } from "./fixtures/agents";
 import {
   folded,
   waits as head,
@@ -630,11 +631,8 @@ test("the demo sets how much you check, for a project and by default (B63)", asy
 
 /* Spot checks: closes in a Delegated project that Hub picked for the owner to look at. */
 
-/** What was finished lately, on the page of the agents. */
-const landed = (page: Page) => page.getByRole("region", { name: "Landed this week" });
-async function openLanded(page: Page, name: RegExp) {
-  await goTo(page, "Agents");
-  await button(landed(page), name).click();
+async function openClosed(page: Page, name: RegExp) {
+  await button(await unchecked(page), name).click();
 }
 const inbox = (page: Page) => page.getByRole("region", { name: "Inbox", exact: true });
 /** What asks for nothing, folded under all that waits. */
@@ -667,7 +665,7 @@ async function onItem(page: Page, name: RegExp) {
   return issue(page).getByRole("region", { name: "Requests on this item" });
 }
 
-test("a spot check is passed from Landed (B63)", async ({ page }) => {
+test("a spot check is passed from Agents (B63, B131)", async ({ page }) => {
   const d = await desk();
   d.delegate();
   const trim = d.closed("Trim the oscillator", -120, sent);
@@ -676,11 +674,13 @@ test("a spot check is passed from Landed (B63)", async ({ page }) => {
   await open(page, d);
   // It asks for nothing, so it is counted nowhere.
   await expectNeedYou(page, 0);
-  await goTo(page, "Agents");
-  await expect(landed(page)).toContainText("2 picked for you to look at.");
-  const row = landed(page).getByRole("listitem");
+  const closed = await unchecked(page);
+  await expect(closed.locator("summary")).toHaveText(
+    "Closed without your check · 3 · 2 picked for you to look at",
+  );
+  const row = closed.getByRole("listitem");
   await expect(row).toHaveCount(3);
-  const picked = "Closed by Coordinator, not checked by you. Picked for you to look at.";
+  const picked = "Closed by Coordinator, not checked by you · Today · Picked for you to look at";
   await expect(row.nth(0)).toContainText("Tune the filter");
   await expect(row.nth(0)).toContainText(picked);
   await expect(row.nth(1)).toContainText("Trim the oscillator");
@@ -688,10 +688,10 @@ test("a spot check is passed from Landed (B63)", async ({ page }) => {
   // The last to land comes after them, since nobody picked it.
   await expect(row.nth(2)).toContainText("Closed by Coordinator, not checked by you");
   await expect(row.nth(2)).not.toContainText("Picked");
-  await expect(amber(landed(page))).toHaveCount(0);
-  await shot(page, "spot-landed");
+  await expect(amber(closed)).toHaveCount(0);
+  await shot(page, "spot-closed");
 
-  await button(landed(page), /Trim the oscillator$/).click();
+  await button(closed, /Trim the oscillator$/).click();
   await expect(looks(page)).toHaveAttribute("open", "");
   await expect(head(page)).toHaveText("Empty");
   await expect(rows(page)).toHaveCount(2);
@@ -718,11 +718,12 @@ test("a spot check is passed from Landed (B63)", async ({ page }) => {
   await expect(bar(page)).toContainText("SY-1 approved. It stays closed.");
   expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
   await expect(title(page)).toHaveText(/Tune the filter$/);
-  await goTo(page, "Agents");
-  await expect(landed(page)).toContainText("1 picked for you to look at.");
-  await expect(row.filter({ hasText: "Trim the oscillator" })).toContainText(
-    "Closed by Coordinator, checked by you",
+  // What they checked is no more among what they didn't.
+  await unchecked(page);
+  await expect(closed.locator("summary")).toHaveText(
+    "Closed without your check · 2 · 1 picked for you to look at",
   );
+  await expect(row.filter({ hasText: "Trim the oscillator" })).toHaveCount(0);
 });
 
 test("a spot check is failed with a bug, and none is lost when an agent is faster (B63)", async ({
@@ -733,7 +734,7 @@ test("a spot check is failed with a bug, and none is lost when an agent is faste
   const trim = d.closed("Trim the oscillator", -120, sent);
   const filter = d.closed("Tune the filter", -90);
   await open(page, d);
-  await openLanded(page, /Trim the oscillator$/);
+  await openClosed(page, /Trim the oscillator$/);
   await expect(rows(page).first()).toBeFocused();
   await page.keyboard.press("d");
   const wrong = pane(page).getByLabel("What went wrong");
@@ -790,7 +791,7 @@ test("a spot check of one piece leads to the check of its whole requirement, and
   d.send(log, "Third", -30);
   await open(page, d);
   await expectNeedYou(page, 1);
-  await openLanded(page, /Trim the oscillator$/);
+  await openClosed(page, /Trim the oscillator$/);
   await expect(pane(page)).toContainText("Part of SY-R1, 2 of 2 pieces done.");
   await button(pane(page), "Check it whole").click();
   await expect(row(page, "Stay in tune")).toHaveAttribute("aria-current", "true");
@@ -818,8 +819,8 @@ test("a spot check that is left alone goes by itself, and can still be answered 
   d.closed("Trim the oscillator", -120, sent);
   await open(page, d, 1280, 14);
   await expect(looks(page)).toHaveCount(0);
-  await goTo(page, "Agents");
-  await expect(landed(page)).toContainText("Nothing was finished in the last seven days.");
+  await overview(page);
+  await expect(lineOf(page, "Closed without your check")).toHaveCount(0);
   await goTo(page, "Inbox");
   const item = await onItem(page, /Trim the oscillator$/);
   await expect(item).toContainText("Spot check");
@@ -881,7 +882,7 @@ test("a spot check that ended first shows all the owner wrote, wherever they com
   d.delegate();
   const trim = d.closed("Trim the oscillator", -120, sent);
   await open(page, d);
-  await openLanded(page, /Trim the oscillator$/);
+  await openClosed(page, /Trim the oscillator$/);
   await button(pane(page), "Send back…").click();
   await pane(page).getByLabel("What went wrong").fill("It drifts when warm");
   await pane(page).getByLabel("Bug title").fill("Drift");
@@ -921,9 +922,9 @@ test("work the owner passed with its whole requirement isn't put before them aga
   const trim = d.closed("Trim the oscillator", -120, sent, [need]);
   d.send(log, "Third", -30);
   await open(page, d);
-  await goTo(page, "Agents");
-  await expect(landed(page)).toContainText("1 picked for you to look at.");
-  await button(landed(page), /Trim the oscillator$/).click();
+  const closed = await unchecked(page);
+  await expect(closed.locator("summary")).toContainText("1 picked for you to look at");
+  await button(closed, /Trim the oscillator$/).click();
   await button(pane(page), "Check it whole").click();
   await expect(title(page)).toHaveText("Stay in tune");
   await button(pane(page), "Approve").click();
@@ -931,14 +932,11 @@ test("work the owner passed with its whole requirement isn't put before them aga
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("SY-R1 is verified. SY-1 is closed.");
   await expect(looks(page)).toHaveCount(0);
-  await goTo(page, "Agents");
-  const row = landed(page).getByRole("listitem").filter({ hasText: "Trim the oscillator" });
-  await expect(row).toContainText("Closed by Coordinator. You checked SY-R1 since.");
-  await expect(row).not.toContainText("not checked by you");
-  await expect(landed(page)).not.toContainText("picked for you to look at");
+  await overview(page);
+  await expect(closed).toHaveCount(0);
   await shot(page, "spot-since");
-  // It leads to the work, where they can say something of it still.
-  await button(landed(page), /Trim the oscillator$/).click();
+  // On the work itself they can say something of it still.
+  await button(agentsPart(page, "Finished today"), /Trim the oscillator$/).click();
   await fold(page, "Requests and checks");
   const item = issue(page).getByRole("region", { name: "Requests on this item" });
   await expect(item).toContainText("Spot check");
@@ -969,7 +967,7 @@ test("the pictures of a spot check say what became of them (B63)", async ({ page
   const picture = { folder: "SY", name: "SY-1-after.png", digest: "1".padStart(64, "0") };
   d.closed("Trim the oscillator", -120, sent, [], true, [{ ...picture, side: "after" }]);
   await open(page, d);
-  await openLanded(page, /Trim the oscillator$/);
+  await openClosed(page, /Trim the oscillator$/);
   // Its work is closed, so nobody is asked to send it again.
   const pictures = pane(page).getByRole("region", { name: "Pictures from Builder" });
   await expect(pictures).toContainText("This picture is gone.");
@@ -1005,8 +1003,7 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   d.closed("Trim the oscillator", -120, { ...sent, criteria }, [need]);
   d.closed("Tune the filter", -90);
   await open(page, d, 360);
-  await goTo(page, "Agents");
-  await button(landed(page), /Trim the oscillator$/).focus();
+  await button(await unchecked(page), /Trim the oscillator$/).focus();
   await page.keyboard.press("Enter");
   await expect(title(page)).toBeFocused();
   await expect(pane(page)).toContainText(says);
@@ -1488,8 +1485,7 @@ test("finished work waits for a coordinator without asking for the owner (B63)",
     const close = { type: "close", id, request: own, note: "Tried it", doneBy: "code-review" };
     d.act(close as Parameters<typeof d.act>[0], -10, "Coordinator");
   });
-  await goTo(page, "Agents");
-  await expect(landed(page).getByRole("listitem")).toContainText(
+  await expect((await unchecked(page)).getByRole("listitem")).toContainText(
     "Closed by Coordinator, not checked by you. It says “code-review” did the work",
   );
 });
@@ -1695,12 +1691,9 @@ test("the owner takes it themselves (B63)", async ({ page }) => {
   await expect(pane(page).getByLabel("What went wrong")).toHaveValue("The label is crooked");
   await expectNeedYou(page, 1);
   await shot(page, "coordinator-handed");
-  await goTo(page, "Agents");
+  await overview(page);
   // What they accepted is their own word: nobody asks for a second look.
-  const row = landed(page).getByRole("listitem");
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText("Trim the oscillator");
-  await expect(row).toContainText("Closed by you");
+  await expect(lineOf(page, "Closed without your check")).toHaveCount(0);
 });
 
 test("an open bug and a problem reported since are read before the owner accepts (B63)", async ({
@@ -1909,11 +1902,10 @@ test("long titles and names fit at 360 pixels, while it waits and once it is clo
     d.act(close as Parameters<typeof d.act>[0], later + 3, "Coordinator");
   });
   await page.clock.fastForward("05:00");
-  await goTo(page, "Agents");
-  const row = landed(page).getByRole("listitem");
+  const row = (await unchecked(page)).getByRole("listitem");
   await expect(row).toContainText(`It says “${helper}” did the work`);
   await fits(page, 360);
-  await shot(page, "coordinator-long-landed");
+  await shot(page, "coordinator-long-closed");
   await button(row, new RegExp(long)).click();
   await fold(page, "Activity");
   const history = issue(page).getByRole("article").filter({ hasText: helper });
@@ -1966,7 +1958,7 @@ test("a spot check and a check of the whole say what a coordinator said of the w
   leave(0, -60, "I can't hear");
   leave(1, -40, "No log came");
   await open(page, d);
-  await openLanded(page, /Label the jack$/);
+  await openClosed(page, /Label the jack$/);
   await expect(pane(page)).toContainText(
     "Coordinator closed this without your check. It says “code-review” did the work. Hub picked it for you to look at.",
   );

@@ -387,7 +387,7 @@ const looks = {
       );
     });
   },
-  // Spot checks have a tab and a line under Landed, and leave after two weeks.
+  // Spot checks have a tab and a line on Agents, and leave after two weeks.
   spot: ({ projects, now, open }) =>
     spotChecks(projects, now, open).map((r) =>
       row(

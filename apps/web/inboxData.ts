@@ -16,8 +16,8 @@ import {
 import type { ReviewSetting } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { leftWaiting } from "../../packages/core/coordinatorPage";
-import { type SessionHold, sessionRows } from "../../packages/core/harness";
-import { moving, needsYou } from "../../packages/core/now";
+import { sessionRows } from "../../packages/core/harness";
+import { needsYou } from "../../packages/core/now";
 import { triageRows, waitedLong } from "../../packages/core/triagePage";
 import { localDay } from "../../packages/core/work";
 import { discussed, loadDiscussionsWaiting } from "./catalog";
@@ -106,11 +106,10 @@ export function useDiscussionsWaiting(projects: Project[] | undefined, changes: 
   return waiting;
 }
 /**
- * What needs the owner and what is moving, computed once for the menu, the Inbox, Agents and every
- * project page, so they count the same (B58). Needs use the one rule: held requests and dropped
- * notes where the desktop has them, harness sessions where a source is on, then the catalog's
- * reviews, ideas, handoffs and revisits. They change only with those inputs. What is moving goes
- * with the clock.
+ * What needs the owner, computed once for the menu, the Inbox and every project page, so they count
+ * the same (B58). Needs use the one rule: held requests and dropped notes where the desktop has
+ * them, harness sessions where a source is on, then the catalog's reviews, ideas, handoffs and
+ * revisits. They change only with those inputs.
  */
 export function useNowData({
   projects,
@@ -118,7 +117,6 @@ export function useNowData({
   owner,
   now,
   harness,
-  holds,
   discussions,
   standard,
   coordinator,
@@ -128,8 +126,6 @@ export function useNowData({
   owner: OwnerRow[];
   now: number;
   harness: HarnessView;
-  /** Linked sessions by project, so a session that needs you marks its work. */
-  holds: Map<string, SessionHold[]>;
   /** What waits on the owner in discussions (PH-15). */
   discussions: DiscussionsWaiting;
   /** How much the owner checks by default (B63). */
@@ -168,13 +164,11 @@ export function useNowData({
     [list, standard, coordinator, now],
   );
   const late = useMemo(() => waitedLong(triage, now), [triage, now]);
-  const moves = useMemo(() => moving(list, now, holds), [list, now, holds]);
   return {
     needs,
     triage,
     left,
     late,
     sessions,
-    moves,
   };
 }

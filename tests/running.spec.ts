@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
+import { lineOf, overview } from "./fixtures/agents";
 import { moreAbout, openRow } from "./fixtures/inbox";
 import type { LevelsDesk } from "./fixtures/levels-desk";
 import { command, issue, more, openProject, ready, view } from "./fixtures/nav";
@@ -86,7 +87,7 @@ const app = (name: string) => ({
   grantFile: `${folder}/${name.toLowerCase()}-1a2b3c4d.grant`,
 });
 
-test("without agents nothing of this shows on a project, in the control room or in a check (B115, B116, B117)", async ({
+test("without agents nothing of this shows on a project, on Agents or in a check (B115, B116, B117)", async ({
   page,
 }) => {
   const d = await desk();
@@ -96,9 +97,9 @@ test("without agents nothing of this shows on a project, in the control room or 
   await openProject(page);
   await expect(view(page).getByRole("heading", { name: "Up next" })).toBeVisible();
   await expect(view(page).locator(".groomed")).toHaveCount(0);
-  await command(page, "Control room");
-  await expect(page.getByRole("region", { name: "Agent lanes" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Agent runs" })).toHaveCount(0);
+  await overview(page);
+  await expect(view(page)).toContainText("No agent is connected yet.");
+  await expect(lineOf(page, "Runs")).toHaveCount(0);
   expect(await asked(page)).toEqual([]);
 });
 
@@ -131,7 +132,7 @@ test("the owner reads what a coordinator changed, and puts one back (B115)", asy
   await expect(next).toContainText("Coordinator changed 2 items today");
 });
 
-test("the control room shows runs, one gone quiet and a usage limit (B116)", async ({ page }) => {
+test("Agents shows runs, one gone quiet and a usage limit (B116)", async ({ page }) => {
   const d = await desk();
   const id = d.issue("Trim the oscillator");
   const minutes = (n: number) => at.getTime() + n * 60_000;
@@ -155,8 +156,12 @@ test("the control room shows runs, one gone quiet and a usage limit (B116)", asy
     run({ service: "codex", state: "limited", until, ended: minutes(-5) }),
   ];
   await open(page, d, { runs, grants: [app("Runner")] });
-  await command(page, "Control room");
-  const list = page.getByRole("region", { name: "Agent runs" });
+  await overview(page);
+  const list = lineOf(page, "Runs");
+  await expect(list.locator("summary")).toHaveText(
+    /^Runs · 2 going · Codex waits for its usage limit until/,
+  );
+  await list.locator("summary").click();
   await expect(list.getByRole("listitem")).toHaveText([
     /Worker · Claude.*Trim the oscillator.*Running · started 12 min ago/,
     /Reviewer · Claude.*No sign of life · started 60 min ago|Reviewer · Claude.*No sign of life · started 1 h ago/,

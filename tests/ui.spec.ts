@@ -1,5 +1,14 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
+  agent,
+  agents,
+  part as agentsPart,
+  groups,
+  openAgent,
+  title as opened,
+  pane as openedPane,
+} from "./fixtures/agents";
+import {
   bar,
   kinds as inboxKind,
   moreAbout,
@@ -15,7 +24,6 @@ import {
   agentsPage,
   both,
   command,
-  controlRoom,
   entry,
   expectNeedYou,
   fold,
@@ -2114,7 +2122,7 @@ test("Agents shows live session requests and supports individual and total revoc
   }, defaults());
   await page.goto("/");
   await agentsPage(page, "Agent access");
-  const d = page.getByRole("region", { name: "Agent access and activity" });
+  const d = page.getByRole("region", { name: "Agent access", exact: true });
   async function add(name: string) {
     await d.getByLabel("Agent name").fill(name);
     await d.getByRole("button", { name: "Review access" }).click();
@@ -2334,12 +2342,8 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   );
   await page.goto("/");
   await agentsPage(page, "Agent sessions");
-  const d = page.getByRole("region", { name: "Agent access and activity" });
-  const tab = (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await expect(d.getByRole("button", { name: "Sessions", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  const d = view(page);
+  await expect(d).toHaveAccessibleName("Agent sessions");
   // B40: a one-time notice names the folders before Hub reads this computer.
   const notice = d.getByRole("region", { name: "Read sessions on this computer" });
   await expect(notice).toContainText("/home/owner/.claude");
@@ -2386,7 +2390,8 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await page.screenshot({ path: "test-results/sources.png" });
 
   // B31 Sessions: Needs you, then quiet sources labelled as unable to report waits, then the table.
-  await tab("Sessions");
+  await d.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(d).toHaveAccessibleName("Agent sessions");
   const board = d.getByRole("region", { name: "Sessions" });
   const waits = board.getByRole("region", { name: /Needs you/ });
   await expect(waits).toContainText("Sweep agent");
@@ -2437,10 +2442,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await details.getByRole("button", { name: "Open project" }).click();
   await expect(view(page)).toHaveAccessibleName("Tuner idea");
   await view(page).locator(".crumbs").getByRole("button", { name: "Back" }).click();
-  await expect(d.getByRole("button", { name: "Sessions", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(d).toHaveAccessibleName("Agent sessions");
   // Back on the Inbox, the session that needs you is a row, counted in the menu, that leads to Sessions.
   await page.keyboard.press("Escape");
   await openRow(page, "Sweep agent");
@@ -2452,13 +2454,11 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await page.keyboard.press("Escape");
   await expect(title(page)).toHaveText("Sweep agent");
   await expect(row(page, "Sweep agent")).toBeFocused();
-  // Moving takes the session's wait: the work it holds waits on you, in amber.
+  // No agent's name covers it, so Agents lists the session itself. It waits for you, in amber.
   await goTo(page, "Agents");
-  const moved = page
-    .getByRole("region", { name: "Moving" })
-    .locator("tbody tr", { hasText: "Filter sweep" });
-  await expect(moved).toContainText("Sweep agent");
-  await expect(moved.locator("[data-tone=wait]")).toHaveText("Needs you · permission");
+  const session = agent(page, "Sweep agent");
+  await expect(session).toContainText("PS-2 Filter sweep");
+  await expect(session.locator("[data-tone=wait]")).toHaveText("Waits for you");
 
   await openProject(page, "Pocket Synth");
   const p = page.getByRole("region", { name: "Pocket Synth" });
@@ -3223,258 +3223,6 @@ test("the Inbox gathers held agent requests, reviews, handoffs and revisits, dec
   await expect(title(page)).toHaveText("Wire switch");
 });
 
-test("control room dispatches ready work, shows agent lanes, takes over and pauses agents (B35)", async ({
-  page,
-}) => {
-  const { defaults } = await import("../packages/contracts/preferences");
-  const at = new Date(2026, 2, 14, 12);
-  const iso = (minutes: number) => new Date(at.getTime() + minutes * 60_000).toISOString();
-  const item = (title: string, over: Record<string, unknown> = {}) => ({
-    kind: "Issue",
-    title,
-    description: "Keep this text",
-    parent: null,
-    milestone: null,
-    dependencies: [] as string[],
-    lane: "Now",
-    stage: "To do",
-    start: null,
-    due: null,
-    assignee: null,
-    worker: null,
-    reviewer: null,
-    id: crypto.randomUUID(),
-    revision: 1,
-    lease: null,
-    ...over,
-  });
-  const fields = { title: "Synth", status: "Active", key: "SY" };
-  type Entry = { revision: number; at: string; work?: Record<string, unknown> };
-  const history: Entry[] = [{ revision: 1, at: iso(-600) }];
-  const push = (work: Record<string, unknown>, minutes: number) => {
-    const revision = history.length + 1;
-    const w = { ...work, item: { ...(work.item as object), revision } };
-    history.push({ revision, at: iso(minutes), work: w });
-  };
-  const builder = { kind: "Agent", name: "Builder" };
-  const filter = item("Filter sweep");
-  const tune = item("Tune", { lane: "Next" });
-  const blocked = item("Blocked", { dependencies: [filter.id] });
-  const running = item("Running", { assignee: builder });
-  const stalled = item("Stalled", { assignee: builder });
-  for (const i of [filter, tune, blocked, running, stalled])
-    push({ type: "create", item: i }, -300);
-  push({ type: "edit", item: running }, -200);
-  push(
-    {
-      type: "claim",
-      item: {
-        ...running,
-        stage: "Doing",
-        worker: builder,
-        lease: { client: "b", until: iso(-150) },
-      },
-    },
-    -180,
-  );
-  push(
-    {
-      type: "claim",
-      item: {
-        ...stalled,
-        stage: "Doing",
-        worker: builder,
-        lease: { client: "b", until: iso(-60) },
-      },
-    },
-    -90,
-  );
-  push(
-    {
-      type: "progress",
-      item: { ...running, stage: "Doing", worker: builder, lease: { client: "b", until: iso(25) } },
-      note: "Halfway through the sweep",
-    },
-    -5,
-  );
-  const project = {
-    ...fields,
-    id: crypto.randomUUID(),
-    revision: history.length,
-    locations: [],
-    history: history.map((h) => ({
-      ...h,
-      actor: "Owner",
-      before: null as typeof fields | null,
-      after: fields,
-    })),
-  };
-  await page.clock.install({ time: at });
-  await page.addInitScript(
-    ({ projects, prefs, fields, now }) => {
-      const calls: unknown[] = [];
-      let paused = false;
-      const grants = [
-        { id: "g1", name: "Builder", started: now },
-        {
-          id: "g2",
-          name: "Reader",
-          started: now,
-          scope: { projectId: projects[0]?.id, write: false, expires: now + 3_600_000 },
-        },
-      ];
-      const state = () => ({ grants, events: [], changes: 0, paused });
-      Object.assign(window, {
-        calls,
-        portfolio: {
-          list: async () => ({ version: 2, projects }),
-          planning: async () => [],
-          preferences: async () => prefs,
-          checkLocations: async () => ({}),
-          usage: async () => 0,
-          discover: async () => ({ kind: "watches", roots: [] }),
-          inbox: async () => ({ state: { pending: [] } }),
-          access: async (req: { type: string; paused?: boolean }) => {
-            if (req.type !== "status") calls.push(req);
-            if (req.type === "pause") paused = !!req.paused;
-            return state();
-          },
-          work: async (cmd: {
-            projectId: string;
-            action: { type: string; id: string; fields?: object; worker?: object };
-          }) => {
-            calls.push(cmd.action);
-            const p = projects[0] as (typeof projects)[number];
-            const items = new Map<string, Record<string, unknown>>();
-            for (const h of p.history) {
-              const w = (h as { work?: { item: Record<string, unknown> } }).work;
-              if (w) items.set(w.item.id as string, w.item);
-            }
-            const current = items.get(cmd.action.id) as Record<string, unknown>;
-            const lease = current.lease as { until: string } | null;
-            const live = !!lease && Date.parse(lease.until) > Date.now();
-            if (cmd.action.type === "claim" && live) return { ok: false, reason: "claimed" };
-            const revision = p.revision + 1;
-            const next =
-              cmd.action.type === "edit"
-                ? { ...cmd.action.fields, id: current.id, lease: current.lease, revision }
-                : {
-                    ...current,
-                    revision,
-                    stage: "Doing",
-                    worker: cmd.action.worker,
-                    lease: {
-                      client: "owner",
-                      until: new Date(Date.now() + 1_800_000).toISOString(),
-                    },
-                  };
-            const work = { type: cmd.action.type, item: next };
-            const updated = {
-              ...p,
-              revision,
-              history: [
-                ...p.history,
-                {
-                  revision,
-                  at: new Date().toISOString(),
-                  actor: "Owner",
-                  before: fields,
-                  after: fields,
-                  work,
-                },
-              ],
-            };
-            projects.splice(0, 1, updated);
-            return { ok: true, project: updated };
-          },
-        },
-      });
-    },
-    { projects: [project], prefs: defaults(), fields, now: at.getTime() },
-  );
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
-  const calls = () => page.evaluate(() => (window as unknown as { calls: unknown[] }).calls);
-  // The menu counts agents at work; Agents opens on the control room (W21).
-  const note = entry(page, "Agents");
-  await expect(note).toHaveAccessibleName("Agents, 1 working");
-  await controlRoom(page);
-  await expect(
-    page
-      .getByRole("navigation", { name: "Agent views" })
-      .getByRole("button", { name: "Control room" }),
-  ).toHaveAttribute("aria-pressed", "true");
-  const room = page.getByRole("region", { name: "Control room" });
-  const ready = room.getByRole("region", { name: "Ready to dispatch" });
-  const status = room.getByRole("status");
-  // Unblocked To do work in Next up order; blocked and assigned items are not offered.
-  await expect(ready.locator(".ready-open")).toHaveText([/SY-1.*Filter sweep/s, /SY-2.*Tune/s]);
-  // A read-only grant is never offered; the full session is.
-  const agentFor = ready.getByLabel("Agent for SY-1");
-  await expect(agentFor.locator("option")).toHaveText(["Builder"]);
-  const lane = room.getByRole("region", { name: "Agent Builder" });
-  await expect(lane).toContainText("1 running · 0 queued");
-  await expect(
-    lane.getByRole("list", { name: "Builder recent activity" }).locator("li"),
-  ).toHaveCount(5);
-  await room.screenshot({ path: "test-results/control-room.png" });
-
-  await ready.getByRole("button", { name: "Dispatch", exact: true }).first().click();
-  await expect(status).toHaveText("Dispatched SY-1 to Builder. It appears in that agent's queue.");
-  await expect(ready.locator(".ready-open")).toHaveText([/SY-2.*Tune/s]);
-  await expect(lane).toContainText("1 running · 1 queued");
-  const dispatched = (await calls()).at(-1) as { type: string; fields: Record<string, unknown> };
-  expect(dispatched).toMatchObject({
-    type: "edit",
-    id: filter.id,
-    fields: { title: "Filter sweep", description: "Keep this text", assignee: builder },
-  });
-  expect(dispatched.fields).not.toHaveProperty("lease");
-
-  // The time window narrows the activity shown; counts stay current.
-  await room.getByRole("button", { name: "Last hour" }).click();
-  await expect(
-    lane.getByRole("list", { name: "Builder recent activity" }).locator("li"),
-  ).toHaveText([/Dispatched.*Filter sweep/s, /Progress.*Running.*Halfway through the sweep/s]);
-
-  // Take over: a live lease is reported with its end, an ended lease is claimed for the owner.
-  await lane.getByRole("button", { name: "Take over SY-4" }).click();
-  await expect(status).toHaveText(/^Builder holds SY-4 until \d/);
-  await lane.getByRole("button", { name: "Take over SY-5" }).click();
-  await expect(status).toHaveText("You hold SY-5 now. Builder can no longer change it.");
-  expect((await calls()).at(-1)).toEqual({
-    type: "claim",
-    id: stalled.id,
-    worker: { kind: "Human", name: "Owner" },
-  });
-
-  // Pause all agents, with the menu showing it in plain colours: nothing waits on the owner.
-  await room.getByRole("button", { name: "Pause all agents" }).click();
-  await expect(status).toHaveText(
-    "Agents paused. They can still read; writes and requests wait for you.",
-  );
-  await expect(room.getByRole("button", { name: "Resume agents" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(note).toHaveAccessibleName("Agents, paused");
-  const paused = note.locator(".menu-note:visible");
-  await expect(paused).toHaveText("Paused");
-  await expect(paused).not.toHaveCSS("color", "rgb(43, 27, 0)");
-  await expect(paused).not.toHaveCSS("background-color", "rgb(242, 181, 68)");
-  await expect(note.locator("[data-tone=wait]")).toHaveCount(0);
-  await room.getByRole("button", { name: "Resume agents" }).click();
-  await expect(status).toHaveText("Agents resumed.");
-  await expect(note).toHaveAccessibleName("Agents, 1 working");
-  expect((await calls()).filter((c) => (c as { type: string }).type === "pause")).toEqual([
-    { type: "pause", paused: true },
-    { type: "pause", paused: false },
-  ]);
-  // The page's first view shows what they are working on.
-  await view(page).getByRole("button", { name: "Overview" }).click();
-  await expect(view(page).getByRole("region", { name: "Moving" })).toContainText("Builder");
-});
-
 test("the context folder is off by default, warns about synced folders and lists files left alone (B42)", async ({
   page,
 }) => {
@@ -3699,7 +3447,7 @@ test("a remembered desktop app shows its setup, which holds no secret, and revok
   }, defaults());
   await page.goto("/");
   await agentsPage(page, "Agent access");
-  const d = page.getByRole("region", { name: "Agent access and activity" });
+  const d = page.getByRole("region", { name: "Agent access", exact: true });
   await d.getByLabel("Agent name").fill("Claude");
   await d.getByRole("combobox", { name: "Access" }).selectOption("remember");
   await expect(d).toContainText("No Node install or pasted token is needed.");
@@ -3825,7 +3573,7 @@ async function stubDesktop(page: Page, at: Date, projects: Raw[], pending: unkno
   );
 }
 
-test("the Inbox shows what needs you, and Agents what is moving and what landed (B58, W22)", async ({
+test("the Inbox shows what needs you, and Agents who works on what and who is stuck (B58, B131, W22)", async ({
   page,
 }) => {
   const at = new Date(2026, 2, 14, 12);
@@ -3883,9 +3631,7 @@ test("the Inbox shows what needs you, and Agents what is moving and what landed 
     -120,
     { agent: "Planner" },
   );
-  synth = add(synth, { type: "edit", item: { ...topology, stage: "Done" } }, -600, {
-    agent: "Builder",
-  });
+  synth = add(synth, { type: "edit", item: { ...topology, stage: "Done" } }, -600, asBuilder);
   // Lamp: paused with a revisit due today, and work an agent handed to a person.
   const bulbs = item("Order bulbs");
   let lamp = make("Lamp", { status: "Paused", revisitDate: "2026-03-14" });
@@ -3926,13 +3672,14 @@ test("the Inbox shows what needs you, and Agents what is moving and what landed 
   await stubDesktop(page, at, [synth, lamp], pending);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  // Hub opens on the Inbox. The menu counts the same needs and agents, amber only on the needs.
+  // Hub opens on the Inbox. The menu counts the same needs and says who is stuck, amber only on
+  // the needs.
   const now = view(page);
   await expect(waits(page)).toHaveText("5 wait for you");
   const home = entry(page, "Inbox");
   await expect(home).toHaveAccessibleName(needYou(5));
   await expect(home.locator("[data-tone=wait]:visible")).toHaveText("5");
-  await expect(entry(page, "Agents")).toHaveAccessibleName("Agents, 1 working");
+  await expect(entry(page, "Agents")).toHaveAccessibleName("Agents, 2 stuck");
 
   // Every kind in one list, with a filter that names the kinds there are.
   await expect(inboxKind(page).locator("option")).toHaveText([
@@ -3969,34 +3716,39 @@ test("the Inbox shows what needs you, and Agents what is moving and what landed 
   await inboxKind(page).selectOption("Every kind");
   await expect(rows(page)).toHaveCount(5);
 
-  // Agents starts with what they hold and what landed, in words.
+  // Agents says who works on what and who is stuck, in words. Builder waits for the approval.
   await goTo(page, "Agents");
-  const landed = view(page).getByRole("region", { name: "Landed this week" });
-  await expect(landed).toContainText("SY-5 Pick topology");
-  await expect(landed).toContainText("Synth · Closed by Builder (agent) · Today");
-  const moving = view(page).getByRole("region", { name: "Moving" });
-  await expect(moving.locator("tbody tr")).toHaveText([
-    /SY-1 Filter sweep.*Synth.*Builder · session s1.*No agent tasks.*10 min ago.*Waiting on you/s,
-    /SY-2 Tune resonance.*Synth.*Builder · session s1.*0 of 1 agent tasks done.*3 min ago.*Working/s,
-    /SY-4 Wire jack.*Synth.*Planner.*No agent tasks.*2 h ago.*Claim lapsed/s,
+  await expect(groups(page)).toHaveText(["Stuck · 2"]);
+  await expect(agents(page)).toHaveText([
+    "Overview",
+    /Builder Waits for you SY-1 Filter sweep\s*\+1 .*3 min/s,
+    /Planner No sign of life SY-4 Wire jack .*1 h/s,
   ]);
   const amber = "rgb(122, 70, 0)";
-  await expect(moving.getByText("Waiting on you")).toHaveCSS("color", amber);
-  await expect(moving.getByText("Claim lapsed")).not.toHaveCSS("color", amber);
-  const strays = (root: Locator) =>
-    root.evaluate((el) =>
-      [...el.querySelectorAll("*")]
-        .filter((e) => {
-          const s = getComputedStyle(e);
-          const tinted = [s.color, s.backgroundColor].some(
-            (c) =>
-              c === "rgb(122, 70, 0)" || c === "rgb(253, 241, 223)" || c === "rgb(242, 181, 68)",
-          );
-          return tinted && !e.closest("[data-tone=wait]");
-        })
-        .map((e) => e.outerHTML.slice(0, 80)),
+  const onAgents = "rgb(138, 75, 0)";
+  await expect(agents(page).getByText("Waits for you")).toHaveCSS("color", onAgents);
+  await expect(agents(page).getByText("No sign of life")).not.toHaveCSS("color", onAgents);
+  // Each piece of its work says how it stands: one with you to check, one with a task under it.
+  await openAgent(page, "Builder");
+  const works = agentsPart(page, "Works on").getByRole("article");
+  await expect(works).toHaveText([
+    /SY-1 Filter sweep.*Waiting on you.*10 min.*Sent it.*Ready: resonance fixed/s,
+    /SY-2 Tune resonance.*0 of 1 agent tasks done/s,
+  ]);
+  await expect(works.getByText("Waiting on you")).toHaveCSS("color", onAgents);
+  const strays = (root: Locator, ...more: string[]) =>
+    root.evaluate(
+      (el, tints) =>
+        [...el.querySelectorAll("*")]
+          .filter((e) => {
+            const s = getComputedStyle(e);
+            const tinted = [s.color, s.backgroundColor].some((c) => tints.includes(c));
+            return tinted && !e.closest("[data-tone=wait]");
+          })
+          .map((e) => e.outerHTML.slice(0, 80)),
+      ["rgb(122, 70, 0)", "rgb(253, 241, 223)", "rgb(242, 181, 68)", ...more],
     );
-  expect(await strays(view(page))).toEqual([]);
+  expect(await strays(view(page), onAgents)).toEqual([]);
 
   // Projects counts the same, on its cards and in its table (B88).
   await goTo(page, "Projects");
@@ -4019,15 +3771,18 @@ test("the Inbox shows what needs you, and Agents what is moving and what landed 
   for (const root of [now, menu(page), topBar(page)]) expect(await strays(root)).toEqual([]);
   await expect(menu(page).locator("[data-tone=wait]:visible").first()).toBeVisible();
 
-  // One column at 360 pixels, with the tables stacked.
+  // One column at 360 pixels, where an agent takes the place of the list.
   await page.setViewportSize({ width: 360, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.screenshot({ path: "test-results/now-narrow.png", fullPage: true });
   await goTo(page, "Agents");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
-  expect((await moving.boundingBox())?.x).toBe((await landed.boundingBox())?.x);
-  await expect(moving.locator("thead")).toBeHidden();
-  await expect(moving.locator("tbody td").first()).toHaveCSS("display", "block");
+  await openedPane(page).getByRole("button", { name: "Back to the list" }).click();
+  await expect(openedPane(page)).toHaveCount(0);
+  await openAgent(page, "Planner");
+  await expect(agents(page)).toHaveCount(0);
+  await expect(agentsPart(page, "Was working on")).toContainText("Its claim ran out 1 h ago.");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.screenshot({ path: "test-results/agents-narrow.png", fullPage: true });
 });
 
@@ -4275,11 +4030,14 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   const synthCard = projects(page).locator(".card", { hasText: "Synth" }).locator(".card-meta");
   await goTo(page, "Projects");
   const before = await synthCard.textContent();
-  // Agents never lists agent tasks: Moving counts them on the owner's issue.
+  // An agent's task is no work of its own on Agents: the owner's issue counts it.
   await goTo(page, "Agents");
-  await expect(
-    page.getByRole("region", { name: "Moving" }).locator("tbody tr", { hasText: "Tune resonance" }),
-  ).toContainText("0 of 1 agent tasks done");
+  await openAgent(page, "Builder");
+  const works = agentsPart(page, "Works on");
+  await expect(works.getByRole("article")).toHaveText([
+    /SY-2 Filter sweep/,
+    /SY-3 Tune resonance.*0 of 1 agent tasks done/s,
+  ]);
 
   // Off at launch. The project page lists the owner's work, with Builder's task as a count.
   await openProject(page, "Synth");
@@ -4334,34 +4092,20 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   await expect(rows.filter({ hasText: "SY-3 ·" })).toContainText("0 of 1 agent tasks done");
   await expect(rows.filter({ hasText: "Measure" })).toHaveCount(0);
 
-  // The control room shows Builder's task on the issue, and Take over says it claims the issue.
-  await controlRoom(page);
-  const room = page.getByRole("region", { name: "Control room" });
-  const ready = await room.getByRole("region", { name: "Ready to dispatch" }).textContent();
-  const lane = room.getByRole("region", { name: "Agent Builder" });
-  await expect(lane.locator(".lane-item")).toHaveText([
-    /SY-2 Filter sweep.*Leased until/s,
-    /SY-3 Tune resonance.*0 of 1 agent tasks done.*Working on an agent task under it/s,
-  ]);
-  await expect(
-    lane.getByRole("button", { name: "Take over SY-3, not the agent tasks under it" }),
-  ).toBeVisible();
-  await expect(lane.getByRole("list", { name: "Builder recent activity" })).not.toContainText(
-    "Measure",
-  );
+  // On Builder's page the task stays under the issue.
+  await goTo(page, "Agents");
+  await openAgent(page, "Builder");
+  await expect(works).not.toContainText("Measure");
+  const listed = await agents(page).allTextContents();
 
-  // On: the task shows itself, and Take over acts on it.
-  const toggle = room.getByRole("checkbox", { name: "Show agent work" });
+  // On: the task shows itself there, with who does it. The list stays as it was.
+  const toggle = works.getByRole("checkbox", { name: "Show agent work" });
   await toggle.check();
-  await expect(lane.locator(".lane-item")).toHaveText([
-    /SY-2 Filter sweep.*Leased until/s,
-    /SY-10 Measure.*Agent task · Builder.*Leased until/s,
-  ]);
-  await expect(lane.getByRole("button", { name: "Take over SY-10", exact: true })).toBeVisible();
-  await expect(lane.getByRole("list", { name: "Builder recent activity" })).toContainText(
-    /Claimed.*SY-10.*Measure.*Agent task · Builder/s,
-  );
-  expect(await room.getByRole("region", { name: "Ready to dispatch" }).textContent()).toBe(ready);
+  await expect(
+    works.getByRole("list", { name: "Agent tasks of SY-3" }).getByRole("listitem"),
+  ).toHaveText([/SY-10 Measure.*Builder/s]);
+  await expect(works.getByRole("article")).toHaveCount(2);
+  expect(await agents(page).allTextContents()).toEqual(listed);
 
   // The palette turns it off and on again.
   await page.keyboard.press("Control+k");
@@ -4372,7 +4116,8 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   ]);
   await input.press("Enter");
   await expect(toggle).not.toBeChecked();
-  await expect(lane).toContainText("SY-3 Tune resonance");
+  await expect(works).toContainText("SY-3 Tune resonance");
+  await expect(works).not.toContainText("Measure");
   await page.keyboard.press("Control+k");
   await input.fill("agent work");
   await expect(palette.getByRole("option")).toHaveText([
@@ -4479,7 +4224,10 @@ test("an agent task in review waits on nobody, and a long roll-up wraps at 360 p
       stage: n <= 2 ? "Done" : n === 6 ? "Review" : "To do",
       dependencies: n >= 3 && n <= 5 ? [knobs] : [],
     });
-    synth = add(synth, { type: "create", item: task }, -40 + n, { agent: "Builder" });
+    synth = add(synth, { type: "create", item: task }, -40 + n, {
+      agent: "Builder",
+      session: "s1",
+    });
   }
   await stubDesktop(page, at, [synth, make("Lamp")], pending);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -4506,20 +4254,19 @@ test("an agent task in review waits on nobody, and a long roll-up wraps at 360 p
   await expect(detail.locator("ul [data-tone=wait]")).toHaveCount(0);
   await work.getByRole("checkbox", { name: "Show agent work" }).uncheck();
 
-  // The control room at 360 pixels: the roll-up on Builder's row wraps inside the page.
-  await controlRoom(page);
-  const room = page.getByRole("region", { name: "Control room" });
-  const lane = room.getByRole("region", { name: "Agent Builder" });
+  // Builder's page at 360 pixels: the roll-up under the issue wraps inside the page.
+  await goTo(page, "Agents");
   await page.setViewportSize({ width: 360, height: 740 });
-  const tier = lane.locator(".lane-tier");
-  await expect(tier).toHaveText("2 of 12 agent tasks done, 3 blocked");
+  await openAgent(page, "Builder");
+  const tier = agentsPart(page, "Works on").getByText("2 of 12 agent tasks done, 3 blocked");
+  await expect(tier).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   const box = await tier.boundingBox();
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
-  await page.screenshot({ path: "test-results/control-narrow.png", fullPage: true });
+  await page.screenshot({ path: "test-results/agent-narrow.png", fullPage: true });
 });
 
-test("an agent's review isn't counted for the owner and shows quietly in Moving and In work (B58)", async ({
+test("an agent's review isn't counted for the owner and shows quietly on Agents and in In work (B58)", async ({
   page,
 }) => {
   const at = new Date(2026, 2, 14, 12);
@@ -4573,18 +4320,19 @@ test("an agent's review isn't counted for the owner and shows quietly in Moving 
   await expect((await worthALook(page)).getByRole("button")).toHaveText([
     /Review.*Pick knobs.*Synth/s,
   ]);
-  const now = view(page);
   await goTo(page, "Agents");
+  await openAgent(page, "Builder");
 
-  // Moving lists the owner's work under review in plain words, never amber.
-  const moving = now.getByRole("region", { name: "Moving" });
-  await expect(moving.locator("tbody tr")).toHaveText([
-    /SY-2 Filter sweep.*Builder.*Waiting on you/s,
-    /SY-3 Tune resonance.*Builder.*0 of 2 agent tasks done.*Working/s,
-    /SY-6 Pick knobs.*Builder · session s1.*No agent tasks.*20 min ago.*In review by Coordinator/s,
+  // Builder's page has the owner's work under review in plain words, never amber.
+  const works = agentsPart(page, "Works on");
+  await expect(works.getByRole("article")).toHaveText([
+    /SY-2 Filter sweep.*Waiting on you/s,
+    /SY-6 Pick knobs.*In review by Coordinator.*20 min.*Ready for Coordinator/s,
+    /SY-3 Tune resonance.*0 of 2 agent tasks done/s,
   ]);
-  const amber = "rgb(122, 70, 0)";
-  const review = moving.getByText("In review by Coordinator");
+  const amber = "rgb(138, 75, 0)";
+  await expect(works.getByText("Waiting on you")).toHaveCSS("color", amber);
+  const review = works.getByText("In review by Coordinator");
   await expect(review).not.toHaveAttribute("data-tone", "wait");
   await expect(review).not.toHaveCSS("color", amber);
 
@@ -4628,8 +4376,9 @@ test("an agent's review isn't counted for the owner and shows quietly in Moving 
 
   // A long review line wraps on Agents at 360 pixels.
   await work.getByRole("checkbox", { name: "Show agent work" }).uncheck();
-  await goTo(page, "Agents");
   await page.setViewportSize({ width: 360, height: 740 });
-  await expect(moving.getByText("In review by Coordinator")).toBeVisible();
+  await goTo(page, "Agents");
+  await expect(opened(page)).toHaveText("Builder");
+  await expect(works.getByText("In review by Coordinator")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });

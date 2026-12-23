@@ -3,10 +3,12 @@ import { type Project, project } from "../packages/contracts";
 import type { DroppedNote } from "../packages/contracts/context";
 import type { PendingRequest } from "../packages/contracts/inbox";
 import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
+import { agentsView } from "../packages/core/agentsPage";
 import { ownerRows } from "../packages/core/attention";
 import { agentReviews, checkText, sentBy } from "../packages/core/checks";
 import { contextPages } from "../packages/core/context";
-import { controlRoom, fieldsOf } from "../packages/core/control";
+import { fieldsOf } from "../packages/core/control";
+import { crew } from "../packages/core/crew";
 import {
   awaitingDecision,
   focus,
@@ -31,6 +33,7 @@ import { requests } from "../packages/core/requests";
 import { facts, isTop, shownUnder, tasksOf } from "../packages/core/rollup";
 import { portfolioRow } from "../packages/core/table";
 import { applyWork, workspace } from "../packages/core/work";
+import { crewRow } from "./fixtures/crew";
 import { noDefault } from "./fixtures/levels";
 
 /* Synthetic projects, requests and sessions only (B58). */
@@ -290,20 +293,25 @@ test("moving rolls agent tasks up into top-level work, waiting first, with agent
   expect(agentCounts(later).lapsed).toBe(2);
 });
 
-test("agents working counts distinct names across rows, sessions and running requests (B58)", () => {
+test("agents working counts distinct names across agents, sessions and running requests (B58)", () => {
   const b = new Build("Synth");
   const id = b.add({ title: "Filter" });
   b.run({ type: "claim", id, worker: agent("Builder") }, { client: "g1", by: "Builder" });
-  const rows = moving([b.p], ms(1));
-  expect(agentsWorking(rows)).toBe(1);
+  const input = { projects: [b.p], told: [], now: ms(1), today: ms(-60) };
+  const working = (names: Parameters<typeof session>[]) =>
+    agentsView(
+      input,
+      names.map((one) => session(...one)),
+      new Set(),
+    ).all;
+  expect(agentsWorking(working([]))).toBe(1);
   expect(
     agentsWorking(
-      rows,
-      [
-        session("Builder", "working", -1),
-        session("Helper", "working", -1),
-        session("Idle", "idle", -1),
-      ],
+      working([
+        ["Builder", "working", -1],
+        ["Helper", "working", -1],
+        ["Idle", "idle", -1],
+      ]),
       [
         { name: "Builder", status: "Running" },
         { name: "Tester", status: "Running" },
@@ -546,7 +554,7 @@ test("live agent work shows when its issue is closed or its parents loop (B58)",
   expect(rows.map((r) => [r.key, r.item.title, r.agent, r.state, r.tasks.total])).toEqual([
     ["SY-3", "Measure", "Builder", "working", 0],
   ]);
-  expect(agentsWorking(rows)).toBe(1);
+  expect(crewRow([b.p], "Builder", ms(2))?.state).toBe("working");
   const data = focus(b.p, rank, at(2));
   expect(inWork(b.p, data.areas, ms(2)).map((r) => [r.item.title, r.text])).toEqual([
     ["Measure", "Working"],
@@ -564,7 +572,7 @@ test("live agent work shows when its issue is closed or its parents loop (B58)",
   expect(shownUnder(b.item(issue), facts(b.p).items).id).toBe(issue);
 });
 
-test("a chip says what In work and Moving say of the same work (B58)", () => {
+test("a chip says what In work says of the same work, as the rows of agents have it (B58)", () => {
   const b = new Build("Synth");
   const sound = b.add({ kind: "Epic", title: "Sound" });
   const tune = b.add({ title: "Tune resonance", parent: sound });
@@ -611,7 +619,7 @@ test("a chip says what In work and Moving say of the same work (B58)", () => {
   // Without In work a chip falls back to its own stage.
   expect(chipState(b.item(tune), items)).toBe("todo");
   expect(chipState(b.item(idle), items, { wait: false, text: "Working" })).toBe("inWork");
-  // Moving on Now takes the session's wait too, so Now and the project page agree.
+  // The rows of agents take the session's wait too, so all of them agree.
   const now = moving([b.p], ms(1), new Map([[b.p.id, holds]]));
   expect(now.map((r) => [r.item.title, r.agent, r.state, r.text])).toEqual([
     ["Filter sweep", "Sweep agent", "waiting", "Needs you · permission"],
@@ -625,7 +633,7 @@ test("a chip says what In work and Moving say of the same work (B58)", () => {
   ]);
 });
 
-test("an agent's review stays out of Needs you and shows quietly in Moving and In work (B58)", () => {
+test("an agent's review stays out of Needs you and shows quietly in In work (B58)", () => {
   const b = new Build("Synth");
   const builder = { client: "g1/s1", by: "Builder" };
   const sound = b.add({ kind: "Epic", title: "Sound" });
@@ -664,7 +672,7 @@ test("an agent's review stays out of Needs you and shows quietly in Moving and I
   expect(lines[0]?.needs).toBe(2);
   expect(portfolioRow(b.p, { now: at(0), rank })).toMatchObject({ waiting: 2 });
 
-  // Moving: the agent's reviews are rows in words, never waiting, and never lapse.
+  // The agent's reviews are rows in words, never waiting, and never lapse.
   expect(rows.map((r) => [r.item.title, r.agent, r.state, r.text])).toEqual([
     ["Pick knobs", "Builder", "waiting", "Waiting on Alex"],
     ["Wire jack", "Builder", "waiting", "Waiting on you"],
@@ -709,9 +717,10 @@ test("an agent's review stays out of Needs you and shows quietly in Moving and I
   expect(stageText(b.item(sweep), items)).toBe("In review by Coordinator");
   expect(data.waiting).toBe(2);
 
-  // The control room's Waiting on you and the context folder's NOW.md leave it out too.
-  const lane = controlRoom(projects, new Map(), 0, ms(0)).find((l) => l.name === "Builder");
-  expect(lane?.waiting).toBe(2);
+  // On Agents nobody waits for the owner: Builder sent the work, and goes on.
+  const crewed = crew({ projects, told: [], now: ms(0), today: ms(-600) });
+  expect(crewed.map((row) => [row.name, row.state])).toEqual([["Builder", "working"]]);
+  // The context folder's NOW.md leaves it out too.
   const page = contextPages(projects, { now: at(0) }).get("NOW.md") ?? "";
   const waits = page.split("## Waiting on the owner")[1]?.split("\n## ")[0] ?? "";
   expect(waits).toContain("Wire jack");
@@ -777,7 +786,7 @@ test("facts survive a reload of the same project and are rebuilt when its histor
   expect(facts(fork)).not.toBe(next);
 });
 
-test("the area tile, control room and Projects table read returned and held work as Moving does (B70, B73)", () => {
+test("the area tile, Agents and the Projects table read returned and held work alike (B70, B73)", () => {
   const b = new Build("Synth");
   const builder = { client: "g1/s1", by: "Builder" };
   const sound = b.add({ kind: "Epic", title: "Sound" });
@@ -803,12 +812,12 @@ test("the area tile, control room and Projects table read returned and held work
   expect(areas.find((a) => a.title === "Kit")?.current).toMatchObject({ item: { id: tune } });
   expect(areas.find((a) => a.title === "Kit")?.current).not.toHaveProperty("returned");
 
-  // The control room lists it as returned, not as a lease that ended; held work stays
-  // where its claim puts it, for the lane to read On hold.
-  const [lane] = controlRoom([b.p], new Map(), ms(-60), ms(0));
-  expect(lane?.returned.map((i) => i.id)).toEqual([jack]);
-  expect(lane?.stalled).toEqual([]);
-  expect(lane?.running.map((i) => i.id)).toEqual([tune]);
+  // On Agents it comes next, and is no claim that ran out. Held work stays where its claim
+  // puts it, and reads On hold there.
+  const row = crewRow([b.p], "Builder", ms(0));
+  expect(row?.next?.item.id).toBe(jack);
+  expect(row?.lapsed).toEqual([]);
+  expect(row?.works.map(({ item }) => item.id)).toEqual([tune]);
 
   // The Projects table skips held work for the next thing to do, as dispatch does...
   const line = () =>
@@ -852,7 +861,7 @@ test("held work reads On hold, never waiting or moving, and a returned review is
   expect(ownerRows(projects, at(0))).toEqual([]);
   expect(portfolioRow(b.p, { now: at(0), rank })).toMatchObject({ waiting: 0 });
 
-  // Moving: the held work reads On hold though Builder works on it, and the returned
+  // The held work reads On hold though Builder works on it, and the returned
   // review waits for a claim rather than reading as a lapsed one.
   const rows = moving(projects, ms(0));
   expect(rows.map((r) => [r.item.title, r.agent, r.state])).toEqual([
@@ -1040,8 +1049,8 @@ test("a Verify waits on you even when the item names an agent reviewer (B60)", (
   expect(inWork(b.p, data.areas, ms(0)).map((r) => [r.text, r.wait])).toEqual([
     ["Waiting on you", true],
   ]);
-  const lane = controlRoom([b.p], new Map(), 0, ms(0)).find((l) => l.name === "Builder");
-  expect(lane?.waiting).toBe(1);
+  // The check waits for you. The agent that sent the work doesn't.
+  expect(crewRow([b.p], "Builder", ms(0))?.state).toBe("idle");
 });
 
 test("agent reviews stay out of every owner count (B60)", () => {
@@ -1067,8 +1076,9 @@ test("agent reviews stay out of every owner count (B60)", () => {
   expect(data.areas[0]?.current).toMatchObject({ waiting: false });
   expect(inWork(b.p, data.areas, ms(0)).map((r) => [r.text, r.wait])).toEqual([[words, false]]);
   expect(stageText(b.item(sweep), workspace(b.p).items)).toBe(words);
-  const lanes = controlRoom(projects, new Map(), 0, ms(0));
-  expect(lanes.every((l) => l.waiting === 0)).toBe(true);
+  expect(crew({ projects, told: [], now: ms(0), today: ms(-600) }).map((r) => r.state)).toEqual(
+    expect.not.arrayContaining(["waits"]),
+  );
   const page = contextPages(projects, { now: at(0) }).get("NOW.md") ?? "";
   expect(page).toContain("Nothing waits on the owner.");
   // Work with no agent as its worker names the first agent reviewing it.
@@ -1115,9 +1125,8 @@ test("a decision hold reads Waiting on you, an owner's hold reads On hold (B60)"
   ]);
   // The area waits on you; no reviewer or worker stands in for you.
   expect(data.areas[0]?.current).toMatchObject({ item: { id: sweep }, who: null, waiting: true });
-  // The control room counts the question once, not the held work as a review too.
-  const lane = controlRoom([b.p], new Map(), 0, ms(0)).find((l) => l.name === "Builder");
-  expect(lane?.waiting).toBe(1);
+  // The agent that asked waits for you, on that one question.
+  expect(crewRow([b.p], "Builder", ms(0))?.state).toBe("waits");
   // The owner's own hold takes the question's place; the question stays open.
   b.run({ type: "hold", id: sweep, reason: "After the show" }, { min: -2 });
   expect(moving([b.p], ms(0)).map((r) => r.state)).toEqual(["held", "held"]);
@@ -1161,7 +1170,7 @@ test("a held item's Verify leaves Needs you and its question stays (B60)", () =>
   // The answer lifts the hold, and the check appears.
   b.run({ type: "answer", id: sweep, request, outcome: "dismissed" }, { min: -5 });
   expect(said([b.p])).toEqual([check]);
-  // The owner's own hold shows on the project page and in Moving, so the check leaves there too.
+  // The owner's own hold shows on the project page as well, so the check leaves there too.
   b.run({ type: "hold", id: sweep, reason: "After the show" }, { min: -4 });
   expect(said([b.p])).toEqual([]);
   expect(moving([b.p], ms(0)).map((r) => r.state)).toEqual(["held"]);
@@ -1178,7 +1187,7 @@ test("a check on held work that no page lists stays in Needs you and says it is 
   const sub = b.add({ kind: "Subtask", title: "Measure", parent: issue }, { min: -90 });
   deliver(b, sub, -50);
   deliver(b, epic, -40);
-  // Builder goes on with the issue, which is what Moving and the project page show.
+  // Builder goes on with the issue, which is what the project page shows.
   b.run({ type: "claim", id: issue, worker: agent("Builder") }, { ...builder, min: -5 });
   // A full-access agent may hold the owner's work (ADR 0046), and that must not hide the check.
   for (const id of [sub, epic])

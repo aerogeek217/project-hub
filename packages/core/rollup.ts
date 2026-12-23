@@ -54,7 +54,7 @@ export type Facts = {
   /** Top-level work, not ideas: how much is done out of planned, in work and done. */
   top: { done: number; total: number };
   /**
-   * What Landed reads, newest first: top-level work that is Done, with its latest
+   * What `landed` reads, newest first: top-level work that is Done, with its latest
    * close and its time, and any other work whose latest close was an agent's that
    * the owner did not check, such as a subtask or an epic (B60), or checked later (B63).
    */

@@ -97,7 +97,7 @@ ${rules}
 
 ## If you do not
 
-Suggest the tools to the person you are working with, once, when you start: Project Hub can serve them to you as an MCP server. In Hub they open **Agents → Access**, choose **Full access, remembered** for you and copy its setup into your app's MCP config, then restart you. No Node install or token is needed. With the tools you claim and report work directly and the owner sees it as it happens, instead of approving notes one by one. Never ask them to paste the access token into the conversation.
+Suggest the tools to the person you are working with, once, when you start: Project Hub can serve them to you as an MCP server. In Hub they open **Settings → Agent access**, choose **Full access, remembered** for you and copy its setup into your app's MCP config, then restart you. No Node install or token is needed. With the tools you claim and report work directly and the owner sees it as it happens, instead of approving notes one by one. Never ask them to paste the access token into the conversation.
 
 Until then you can still read this folder and hand work back with a note. Write one Markdown or text file of at most 64 KiB into the project's \`handoffs/\` folder, creating the folder if it is not there yet, with a plain name such as \`PS-12 filter sweep.md\`.
 

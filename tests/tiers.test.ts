@@ -6,9 +6,10 @@ import {
   type WorkInput,
   workCommand,
 } from "../packages/contracts/work";
+import { reportsOn } from "../packages/core/agentsPage";
 import { ownerRows } from "../packages/core/attention";
 import { contextPages } from "../packages/core/context";
-import { controlRoom, fieldsOf, readyToDispatch } from "../packages/core/control";
+import { fieldsOf, readyToDispatch } from "../packages/core/control";
 import { focus } from "../packages/core/focus";
 import { agentCounts, landed, moving, needsYou, projectLines } from "../packages/core/now";
 import {
@@ -24,6 +25,7 @@ import { openWork, paletteSearch } from "../packages/core/shell";
 import { portfolioRow } from "../packages/core/table";
 import { agentTasks, isAgentTask } from "../packages/core/tiers";
 import { applyWork, blockedBy, workspace } from "../packages/core/work";
+import { crewRow, titles as worksOf } from "./fixtures/crew";
 import { noDefault } from "./fixtures/levels";
 
 /* Synthetic projects only; agents are names on history entries (B59, ADR 0044). */
@@ -352,7 +354,7 @@ test("an agent task in an agent's review stays hidden until Show agent work is o
   const f = facts(p);
   const check = b.item(ids.check);
   expect(check.stage).toBe("Review");
-  // Hidden: Needs you, Moving and In work list only the owner's work, which waits on nobody.
+  // Hidden: Needs you and In work list only the owner's work, which waits on nobody.
   const needs = needsYou({ projects: [p], now: ms(0) });
   expect(needs.map((r) => [r.kind, r.title])).toEqual([["handoff", "Solder"]]);
   expect(moving([p], ms(0)).map((r) => [r.item.title, r.state, r.text])).toEqual([
@@ -362,16 +364,15 @@ test("an agent task in an agent's review stays hidden until Show agent work is o
   expect(work.map((r) => [r.item.title, r.text, r.wait])).toEqual([
     ["Tune resonance", "Working", false],
   ]);
-  const off = controlRoom([p], new Map(), 0, ms(0)).find((l) => l.name === "Builder");
-  expect(off?.running.map((i) => i.title)).toEqual(["Tune resonance"]);
+  // On Agents too, where only the owner's work has a row of its own.
+  const row = crewRow([p], "Builder", ms(0));
+  expect([worksOf(row?.works), row?.state]).toEqual([["Tune resonance"], "working"]);
   // Shown: the task says who reviews it, in plain text, and waits on nobody.
   expect(work[0]?.tasks.map((t) => t.title)).toContain("Check");
   expect(chipState(check, f.items, undefined, true)).toBe("inWork");
   expect(stageText(check, f.items, undefined, true)).toBe("In review by Coordinator");
-  const on = controlRoom([p], new Map(), 0, ms(0), { agentWork: true });
-  const lane = on.find((l) => l.name === "Builder");
-  expect(lane?.running.map((i) => i.title)).toContain("Check");
-  expect(lane?.waiting).toBe(0);
+  const [works] = row?.works ?? [];
+  expect(works && tasksOf(p, works.item).map((t) => t.title)).toContain("Check");
 });
 
 test("an agent task in an agent's review never reads as a lapsed claim (B58, B59)", () => {
@@ -464,34 +465,25 @@ test("a dependency on a hidden agent task still blocks and names the task's key 
   expect(focus(b.p, rank, at(2)).areas[0]?.blocked).toBe(0);
 });
 
-test("the control room rolls agent tasks up unless it shows agent work (B59)", () => {
+test("Agents rolls an agent's own tasks up to the owner's work above them (B59)", () => {
   const { b, ids } = synth();
-  const lanes = controlRoom([b.p], new Map(), 0, ms(0));
-  const lane = lanes.find((l) => l.name === "Builder");
-  // The issue is held once, the task in Review waits on nobody and task events stay out.
-  expect(lane?.running.map((i) => i.id)).toEqual([ids.tune]);
-  expect(lane?.stalled).toEqual([]);
-  expect(lane?.waiting).toBe(0);
-  expect(lane?.events.map((e) => [e.type, e.item.title])).toEqual([
-    ["claim", "Tune resonance"],
-    ["progress", "Tune resonance"],
+  const row = crewRow([b.p], "Builder", ms(0));
+  // The issue is held once, and the task in Review waits on nobody.
+  expect(row?.works.map(({ item }) => item.id)).toEqual([ids.tune]);
+  expect(row?.lapsed).toEqual([]);
+  expect(row?.state).toBe("working");
+  // Its reports have what it said on its tasks and to whom it handed one, not each it took.
+  const said = reportsOn(b.p, b.item(ids.tune), { name: "Builder" }).map((r) => r.text);
+  expect(said).toEqual([
+    "Halfway",
+    "Split into tasks",
+    "Handed a task to Sam: Needs an iron",
+    "Took it",
   ]);
-  const shown = controlRoom([b.p], new Map(), 0, ms(0), { agentWork: true });
-  const all = shown.find((l) => l.name === "Builder");
-  expect(all?.running.map((i) => i.title).sort()).toEqual(["Check", "Measure", "Tune resonance"]);
-  expect(all?.waiting).toBe(1);
-  expect(all?.events.map((e) => e.type)).toEqual([
-    "claim",
-    "claim",
-    "claim",
-    "claim",
-    "handoff",
-    "progress",
-    "progress",
-  ]);
-  // A lapsed claim on a task shows the issue as stalled, once.
-  const later = controlRoom([b.p], new Map(), 0, ms(120));
-  expect(later.find((l) => l.name === "Builder")?.stalled.map((i) => i.id)).toEqual([ids.tune]);
+  // A lapsed claim on a task shows the issue as one that stopped, once.
+  const later = crewRow([b.p], "Builder", ms(120));
+  expect(new Set(later?.lapsed.map(({ item }) => item.id))).toEqual(new Set([ids.tune]));
+  expect(later?.state).toBe("silent");
 });
 
 test("palette title search finds agent tasks only when shown, and a key always (B59)", () => {

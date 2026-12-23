@@ -52,7 +52,7 @@ export function clock(instant: string, zone: string, day?: string) {
   const { date, time } = localTime(instant, zone);
   return date === day ? time : `${date} ${time}`;
 }
-const dayOf = (at: number, zone: string) => localTime(new Date(at).toISOString(), zone).date;
+export const dayOf = (at: number, zone: string) => localTime(new Date(at).toISOString(), zone).date;
 
 /** Counts down by itself, a second at a time near the end, and says when it is over. */
 function Countdown({ end, over }: { end: string; over: () => void }) {
@@ -508,7 +508,7 @@ const Effect = ({ wrong, children }: { wrong: string; children: ReactNode }) => 
   </p>
 );
 
-function ExtendForm({
+export function ExtendForm({
   session,
   now,
   time,
@@ -564,7 +564,7 @@ function ExtendForm({
   );
 }
 
-function FinishForm({
+export function FinishForm({
   project,
   board,
   now,

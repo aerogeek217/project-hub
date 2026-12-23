@@ -511,6 +511,7 @@ test("the last answer leaves it empty, and what comes then takes no focus (W22)"
     .getByRole("button", { name: /agents/i })
     .click();
   await expect(entry(page, "Agents")).toHaveAttribute("aria-current", "page");
+  await expect(view(page)).toHaveAccessibleName("Agents");
 });
 
 test("a reply that doesn't answer a question leaves it in the list (W22)", async ({ page }) => {

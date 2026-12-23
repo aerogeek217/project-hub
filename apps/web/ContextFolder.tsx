@@ -55,8 +55,8 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
       </h3>
       <p className="note choose-one">
         For agents that can't connect to Hub, or to read your projects outside Hub. Agents connected
-        through MCP in Agents → Access get the same workflow guide and live project data from Hub,
-        so they don't need this folder. You'll generally use one or the other.
+        through MCP in Settings → Agent access get the same workflow guide and live project data
+        from Hub, so they don't need this folder. You'll generally use one or the other.
       </p>
       <label className="check">
         <input

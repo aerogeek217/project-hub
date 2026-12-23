@@ -16,7 +16,6 @@ import { Conflict, details } from "../packages/core";
 import { foundBugs } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
-import { controlRoom } from "../packages/core/control";
 import { feedNow } from "../packages/core/feed";
 import { agentGuide } from "../packages/core/guide";
 import { fromAgent, fromAgentsWords, ideaList, plainLater } from "../packages/core/ideas";
@@ -52,6 +51,7 @@ import {
 import { triageSays } from "../packages/core/triageSays";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { crewRow } from "./fixtures/crew";
 import {
   type As,
   asBuilder,
@@ -1382,7 +1382,7 @@ test("a plan for a part stays while somebody can still work there", () => {
   expect(b.request(plan).resolution).toBeUndefined();
 });
 
-test("parked work isn't counted as queued for its agent, or on the board of a session", () => {
+test("parked work doesn't come next for its agent, and isn't on the board of a session", () => {
   const b = at("checkpoints");
   const id = b.act(issue("Quiet the case"));
   const start = { type: "start", objectives: ["Ship it"], coordinator: null, timeZone: "UTC" };
@@ -1392,13 +1392,13 @@ test("parked work isn't counted as queued for its agent, or on the board of a se
   } as WorkInput);
   const terms = { session, objective: "Quiet", verification: "It is", minutes: 60, followUp: null };
   b.act({ type: "assign", id, to: builder, was: null, terms } as WorkInput);
-  const queued = () => controlRoom([b.state.p], new Map(), 0, now.getTime())[0]?.queued;
+  const next = () => crewRow([b.state.p], "Builder", now.getTime())?.next?.item.id;
   const rows = () => sessionBoard(b.state.p, now, undefined)?.rows.map((row) => row.item.id);
-  expect([queued(), rows()]).toEqual([1, [id]]);
+  expect([next(), rows()]).toEqual([id, [id]]);
   park(b, id);
-  expect([queued() ?? 0, rows()]).toEqual([0, []]);
+  expect([next(), rows()]).toEqual([undefined, []]);
   b.act({ type: "accept", id });
-  expect([queued(), rows()]).toEqual([1, [id]]);
+  expect([next(), rows()]).toEqual([id, [id]]);
 });
 
 test("work that was begun stays begun in what triage knows of it", () => {

@@ -2,9 +2,9 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { Project } from "../packages/contracts";
+import { openAgent, unchecked } from "./fixtures/agents";
 import { moreAbout, openRow, pane, row, rows, title, waits, worthALook } from "./fixtures/inbox";
 import {
-  controlRoom,
   expectNeedYou,
   fold,
   goTo,
@@ -725,44 +725,45 @@ test("an agent's own task has no mark, and a branch name copies without the clip
   await expect(mark).toHaveCount(0);
 });
 
-test("Landed says who closed work unchecked, and Show all lists the rest (B60)", async ({
+test("Agents says who closed work unchecked, and Show all lists the rest (B60, B131)", async ({
   page,
 }) => {
   const d = await desk();
-  const small = ["Fix the label", "Fix the typo"].map((name) => d.issue(name));
+  const small = ["Fix the label", "Fix the typo", "A", "B", "C", "D", "E"].map((t) => d.issue(t));
   for (const [i, id] of small.entries()) {
     d.deliver(id, -200 + i);
     d.act({ type: "close", id }, -190 + i, "Coordinator");
   }
-  // Nine of the owner's own, all later, would push those two out of the first eight.
+  // What the owner closed is no news to them, however late.
   for (let i = 1; i <= 9; i++) {
     const id = d.issue(`Mine ${i}`);
     const fields = { kind: "Issue" as const, title: `Mine ${i}`, stage: "Done" as const };
     d.act({ type: "edit", id, fields }, -100 + i);
   }
   await openDesktop(page, [d.p]);
-  await goTo(page, "Agents");
-  const landed = page.getByRole("region", { name: "Landed this week" });
-  const rows = landed.getByRole("listitem");
-  await expect(rows).toHaveCount(8);
+  const closed = await unchecked(page);
+  await expect(closed.locator("summary")).toHaveText("Closed without your check · 7");
+  const rows = closed.getByRole("listitem");
+  await expect(rows).toHaveCount(5);
   await expect(rows.nth(0)).toHaveText(
-    /SY-2 Fix the typo.*Synth · Closed by Coordinator, not checked by you · Today/s,
+    /SY-7 E.*Closed by Coordinator, not checked by you · Today/s,
   );
-  await expect(rows.nth(1)).toContainText("Closed by Coordinator, not checked by you");
-  await expect(rows.nth(2)).toHaveText(/Mine 9.*Synth · Closed by you · Today/s);
   // It is a record, not something that waits.
-  await expect(landed.locator("[data-tone=wait]")).toHaveCount(0);
+  await expect(closed.locator("[data-tone=wait]")).toHaveCount(0);
   await expectNeedYou(page, 0);
-  await landed.getByRole("button", { name: "Show all 11" }).click();
-  await expect(rows).toHaveCount(11);
-  await expect(landed.getByText("not checked by you")).toHaveCount(2);
-  await page.screenshot({ path: "test-results/landed-unchecked.png", fullPage: true });
-  await landed.getByRole("button", { name: "Show fewer" }).click();
-  await expect(rows).toHaveCount(8);
+  await closed.getByRole("button", { name: "Show all 7" }).click();
+  await expect(rows).toHaveCount(7);
+  await expect(closed.getByText("not checked by you")).toHaveCount(7);
+  await expect(closed).not.toContainText("Mine");
+  await expect(rows.nth(5)).toContainText("SY-2 Fix the typo");
+  await page.screenshot({ path: "test-results/closed-unchecked.png", fullPage: true });
   // The item keeps the record in its activity.
-  await rows.nth(0).getByRole("button").click();
+  await rows.nth(5).getByRole("button").click();
   await fold(page, "Activity");
   await expect(issue(page)).toContainText(/close, not checked by you · Coordinator/);
+  await issue(page).getByRole("button", { name: "Close" }).click();
+  await closed.getByRole("button", { name: "Show fewer" }).click();
+  await expect(rows).toHaveCount(5);
 });
 
 test("the project page and board show a decision in amber, and so does everywhere else (B60)", async ({
@@ -773,15 +774,17 @@ test("the project page and board show a decision in amber, and so does everywher
   await openDesktop(page, [d.p]);
   const words = "Waiting on you · decision";
   /** Every mention in a place, all amber, and never as an ordinary hold. */
-  const said = async (scope: Locator, count: number) => {
+  const said = async (scope: Locator, count: number, color = amber) => {
     const marks = scope.getByText(words);
     await expect(marks).toHaveCount(count);
-    for (const mark of await marks.all()) await expect(mark).toHaveCSS("color", amber);
+    for (const mark of await marks.all()) await expect(mark).toHaveCSS("color", color);
     await expect(scope).not.toContainText("On hold");
   };
   // Both are moving.
   await goTo(page, "Agents");
-  await said(view(page).getByRole("region", { name: "Moving" }), 2);
+  const builder = await openAgent(page, "Builder");
+  await said(builder, 2, "rgb(138, 75, 0)");
+  await expect(builder.getByRole("button", { name: /Take over/ })).toHaveCount(0);
   await expectNeedYou(page, 2);
   await goTo(page, "Inbox");
 
@@ -830,46 +833,13 @@ test("the project page and board show a decision in amber, and so does everywher
   expect(await strays(view(page))).toEqual([]);
   expect(await strays(issue(page))).toEqual([]);
 
-  // All issues, Projects' cards and table, and the control room.
+  // All issues, and Projects' cards and table.
   await goTo(page, "Issues");
   await said(view(page).locator("tbody"), 2);
   await goTo(page, "Projects");
   await said(page.locator(".card"), 1);
   await page.getByRole("button", { name: "Table view" }).click();
   await said(page.locator(".portfolio-table tbody"), 1);
-  await controlRoom(page);
-  const lane = page.getByRole("region", { name: "Agent Builder" });
-  await said(lane, 2);
-  await expect(lane).toContainText("2 waiting on you");
-  await expect(lane.getByRole("button", { name: /Take over/ })).toHaveCount(0);
-});
-
-test("control room labels stay whole at 360 pixels (B60)", async ({ page }) => {
-  const d = await desk();
-  d.decisions();
-  await openDesktop(page, [d.p]);
-  await page.setViewportSize({ width: 360, height: 740 });
-  await controlRoom(page);
-  const room = page.getByRole("region", { name: "Control room" });
-  await expect(room).toBeVisible();
-  const views = page.getByRole("navigation", { name: "Agent views" });
-  await expect(views.getByRole("button")).toHaveCount(6);
-  for (const labels of [views.getByRole("button"), room.locator(".control-counts dt")]) {
-    // One line each, and none of it past the edge.
-    const lines = await labels.evaluateAll((all) =>
-      all.map((e) => {
-        const text = document.createRange();
-        text.selectNodeContents(e);
-        const box = e.getBoundingClientRect();
-        const tops = new Set([...text.getClientRects()].map((r) => Math.round(r.top)));
-        return tops.size === 1 && box.left >= 0 && box.right <= innerWidth;
-      }),
-    );
-    expect(lines.length).toBeGreaterThan(3);
-    expect(lines.every(Boolean)).toBe(true);
-  }
-  await fits(page, 360);
-  await page.screenshot({ path: "test-results/control-room-narrow.png", fullPage: true });
 });
 
 test("amber marks only what waits on you on the Inbox (B60)", async ({ page }) => {

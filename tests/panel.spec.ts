@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { agents } from "./fixtures/agents";
 import { openHub } from "./fixtures/hub-page";
 import {
   both,
@@ -64,8 +65,11 @@ test("an issue opens beside every page, and closing it gives the page back (B127
     ],
     [
       "Agents",
-      () => goTo(page, "Agents"),
-      () => view(page).getByRole("region", { name: "Moving" }).getByRole("button").first(),
+      async () => {
+        await goTo(page, "Agents");
+        await agents(page).last().click();
+      },
+      () => button(view(page).getByRole("complementary", { name: "Details" }), /^MP-1/),
       "Map the rotary encoder",
     ],
     [
@@ -427,7 +431,8 @@ test("a key in text opens its issue, and nothing else in the text does anything 
 test("at 360 pixels the panel covers the page, which takes no focus (B127)", async ({ page }) => {
   await demo(page, 360, 740);
   await goTo(page, "Agents");
-  const opener = view(page).getByRole("region", { name: "Moving" }).getByRole("button").first();
+  await agents(page).last().click();
+  const opener = button(view(page).getByRole("complementary", { name: "Details" }), /^MP-1/);
   await opener.click();
   await expect(heading(page)).toHaveText("Map the rotary encoder");
   const panel = await box(issue(page));

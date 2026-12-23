@@ -286,7 +286,19 @@ function Troubles({ project, item, now, send, select }: Props) {
   if (ranOut) {
     const who = item.worker?.name ?? "Somebody";
     const words = `${who}'s claim ran out ${agoFrom(Date.parse(lease.until), now)}, and nobody works on it.`;
-    lines.push(["claim", <Named key="claim" text={words} name={who} />]);
+    lines.push([
+      "claim",
+      <>
+        <Named text={words} name={who} />{" "}
+        <button
+          type="button"
+          className="text-link"
+          onClick={() => void send({ type: "claim", id, worker: owner })}
+        >
+          Take over
+        </button>
+      </>,
+    ]);
   }
   if (back)
     lines.push([

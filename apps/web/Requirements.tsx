@@ -139,13 +139,17 @@ const sendsFor = (
     words,
   });
 /** The same for a page with work of every project on it, one for each it writes to (B64). */
-export function useSendAny(projects: readonly Project[], update: (p: Project) => void) {
+export function useSendAny(
+  projects: readonly Project[],
+  update: (p: Project) => void,
+  words?: SendDesk["words"],
+) {
   const show = useRef(update);
   show.current = update;
   const made = useRef(new Map<string, Sends>());
   for (const p of projects) made.current.get(p.id)?.see(p);
   return (p: Project) => {
-    const sends = made.current.get(p.id) ?? sendsFor(p, (saved) => show.current(saved));
+    const sends = made.current.get(p.id) ?? sendsFor(p, (saved) => show.current(saved), words);
     made.current.set(p.id, sends);
     return sends;
   };

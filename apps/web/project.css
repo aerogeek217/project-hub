@@ -118,3 +118,6 @@ form.work-hold input{flex:1 1 160px;min-width:0}
 .inwork-tasks,.inwork-heard{grid-column:1/-1}
 .project-next{grid-template-columns:minmax(0,1fr)}
 }
+/* Finished work no coordinator has come for (B63), on a project's page. Quiet: it is in no count. */
+.left-waiting{margin:12px 0 4px;font-size:13.5px;line-height:1.5;color:#40534e}
+.left-waiting .text-link{display:inline;padding:0;font-size:13.5px}

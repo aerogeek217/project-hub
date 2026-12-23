@@ -768,7 +768,7 @@ export function partsOf(p: Project, check: Check): PartOf[] {
 
 /**
  * Work for the requirements of a check that is done already, so it isn't in it. `unchecked`
- * says that an agent closed it before the owner checked it, as Landed says of it.
+ * says that an agent closed it before the owner checked it, as Agents says of it.
  */
 export function doneBefore(p: Project, check: Check): { item: Item; unchecked?: string }[] {
   const { items } = workspace(p);
