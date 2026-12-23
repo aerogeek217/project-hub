@@ -28,6 +28,7 @@ import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
+import type { There } from "../core/trail";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
@@ -410,6 +411,8 @@ export async function openCatalog(
   coordinator: () => boolean = () => false,
   /** After how many returns by agents a project's work goes to the owner, if they said so (B117). */
   returns: (projectId: string) => number | undefined = () => undefined,
+  /** Who with full access Hub has heard from, for whom something in triage waits for (B129). */
+  there: () => There = () => [],
 ) {
   const db = new DatabaseSync(path);
   try {
@@ -659,7 +662,7 @@ export async function openCatalog(
             current: r.current === 1,
           })),
       preferences: readPreferences,
-      coordinator,
+      there,
       /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
       configure(input: unknown, agent: string | undefined) {
         return transaction(db, () => {

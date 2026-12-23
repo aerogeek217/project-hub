@@ -273,7 +273,7 @@ test("an idea without a project keeps every word, with a category and a question
   const long = { ...text, more: "x".repeat(4001) };
   expect([tooLong("idea", long), tooLong("idea", long, true)]).toEqual([0, 1]);
   expect(
-    goesTo(undefined, "idea", false, { standard: { level: "checkpoints" }, coordinator: false }),
+    goesTo(undefined, "idea", false, { standard: { level: "checkpoints" }, there: [] }),
   ).toContain("Ideas");
 
   const j = new Journal();

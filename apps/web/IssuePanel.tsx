@@ -182,7 +182,7 @@ function Content({
   const entry = useMemo(
     () =>
       project && item && waitsInTriage(item)
-        ? triageRows([project], { standard: prefs.review, coordinator })
+        ? triageRows([project], { standard: prefs.review, there: coordinator })
             .flatMap((row) => (row.kind === "entry" ? [row] : []))
             .find((row) => row.item.id === item.id)
         : undefined,

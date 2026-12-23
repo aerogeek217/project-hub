@@ -54,6 +54,7 @@ import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import {
   type As,
+  another,
   asBuilder,
   asCoordinator,
   bench,
@@ -1009,7 +1010,7 @@ test("the owner makes an idea of planned work at every level, and only they plan
       expect(item(), what).toMatchObject({ suggestion: "parked", lane: "Later", stage: "To do" });
       expect(outOfPlan(p, item()), what).toBe(true);
       // It is nobody's to decide on, and what the screens say of it is true.
-      expect(decides(p, item(), items(b), undefined, true), what).toBeUndefined();
+      expect(decides(p, item(), items(b), undefined, another), what).toBeUndefined();
       expect(trailOf(p, id), what).toMatchObject({
         wasPlanned: true,
         answer: { outcome: "park", by: { actor: "Owner" }, note: "Not this year" },
@@ -1334,7 +1335,7 @@ test("a plan for a part ends once nobody works on what it is in, and says why", 
     const needs = needsYou({ projects: [p], now: now.getTime() }).map((row) => row.itemId);
     expect(needs.sort(), what).toEqual([beside, part].sort());
     // Nothing waits in the agents' feed for an answer that isn't coming.
-    const waits = feedNow(p, undefined, true).filter((e) => e.state === "waiting");
+    const waits = feedNow(p, undefined, another).filter((e) => e.state === "waiting");
     expect(
       waits.map((e) => e.about),
       what,

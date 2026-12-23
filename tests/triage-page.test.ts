@@ -62,14 +62,15 @@ import {
 } from "../packages/core/triagePage";
 import { mergedFor, mergedIn } from "../packages/core/wholeCheck";
 import { workspace } from "../packages/core/work";
+import { another } from "./fixtures/requirements";
 import { TriageDesk } from "./fixtures/triage-desk";
 
 /* What the owner's screens show of triage and how they say it (H37, B64). The rules themselves are
    in triage.test.ts. Synthetic projects in memory only. */
 const at = new Date(2026, 11, 22, 12);
 const day = 24 * 60;
-const here: Places = { standard: undefined, coordinator: true };
-const alone: Places = { standard: undefined, coordinator: false };
+const here: Places = { standard: undefined, there: another };
+const alone: Places = { standard: undefined, there: [] };
 const rowsOf = (d: TriageDesk, places = here) => triageRows(d.projects(), places);
 const entry = (d: TriageDesk, id: string, places = here) => {
   const row = rowsOf(d, places).find((r) => r.id === triageId(d.p, id));
@@ -125,8 +126,8 @@ test("the tab lists what waits for the owner first, each kind in its place and t
   // Without a coordinator, or as long as Hub doesn't know of one, nothing is said to wait for one:
   // reports are the owner's, and nobody has sorted the ideas.
   const all = ["Play in the rain", "Loose knob", "Cold solder", "Dead key"];
-  for (const coordinator of [false, undefined]) {
-    const other = rowsOf(d, { standard: undefined, coordinator });
+  for (const there of [[], undefined]) {
+    const other = rowsOf(d, { standard: undefined, there });
     expect(titles(other)).toEqual([
       ...all,
       "Hum at 50 Hz",

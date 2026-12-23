@@ -21,8 +21,15 @@ import { openCatalog } from "../packages/sqlite";
 /* Synthetic projects and agents only; nothing here starts a process (B35). */
 const rank = (p: string) => ({ High: 0, Normal: 1, Low: 2 })[p] ?? 1;
 
-async function fixture(coordinator?: () => boolean) {
-  const db = await openCatalog(":memory:", undefined, coordinator);
+/** A catalog that asks the agents' channels, once they are open, who is there. */
+async function fixture(sessions: () => Sessions | undefined = () => undefined) {
+  const db = await openCatalog(
+    ":memory:",
+    undefined,
+    () => sessions()?.coordinator() ?? false,
+    undefined,
+    () => sessions()?.there() ?? [],
+  );
   const make = (title: string, priority = "Normal") =>
     db.save({
       version: 2,
@@ -379,7 +386,7 @@ test.each([
   ["two sessions of one grant", true],
 ])("over %s one agent reports, and another finds it and settles it (B64)", async (_name, one) => {
   let sessions: Sessions | undefined;
-  const { db, make, act, add, item, fresh } = await fixture(() => sessions?.coordinator() ?? false);
+  const { db, make, act, add, item, fresh } = await fixture(() => sessions);
   const open = new Sessions(db, () => {
     throw Error("unexpected");
   });
@@ -402,6 +409,8 @@ test.each([
         }) as Promise<Record<string, unknown> & { items: Row[]; reports: unknown[]; id: string }>;
     const reports = as(other.secret, "first");
     const finds = as(lead.secret, "second");
+    // Hub has heard from the one that finds it before, or there would be nobody to wait for (B129).
+    expect((await finds("queue", {})).items).toEqual([]);
     const issue = { title: "It hums", scope: "The synth", acceptance: "Quiet", dependencies: [] };
     const filed = await reports("issue", {
       ...issue,
@@ -437,7 +446,7 @@ test.each([
 
 test("with nobody left who can decide, a report waits for the owner (B64)", async () => {
   let sessions: Sessions | undefined;
-  const { db, make, act, fresh } = await fixture(() => sessions?.coordinator() ?? false);
+  const { db, make, act, fresh } = await fixture(() => sessions);
   const open = new Sessions(db, () => {
     throw Error("unexpected");
   });
@@ -461,16 +470,22 @@ test("with nobody left who can decide, a report waits for the owner (B64)", asyn
       const { revision: expectedRevision } = fresh(p);
       return call("issue", { title, scope, acceptance, dependencies: [], expectedRevision });
     };
+    // Open, but not heard from yet, so nobody is there to wait for (B129).
+    expect(open.coordinator()).toBe(true);
+    expect((await report("Crackle")).decides).toBe("owner");
+    const hears = { schemaVersion: 1, requestId: crypto.randomUUID(), operation: "queue" };
+    await callOwner(lead.secret, { ...hears, payload: {} });
     expect(await report("Hum at 50 Hz")).toMatchObject({ ok: true, decides: "coordinator" });
     expect(await idea("A ladder filter")).toMatchObject({ ok: true, decides: "coordinator" });
     const waits = async () => (await call("list")).items.map((row) => row.triage);
     const sorted = { state: "waiting", decides: "coordinator" };
-    expect(await waits()).toEqual([sorted, sorted]);
+    expect(await waits()).toEqual([sorted, sorted, sorted]);
     // Revoked, and nothing about the project has changed.
     const { revision } = fresh(p);
     open.close(lead.id);
     // An idea waits for nobody then, since it is no fault (B129).
     expect(await waits()).toEqual([
+      { state: "waiting", decides: "owner" },
       { state: "waiting", decides: "owner" },
       { state: "waiting", decides: "nobody" },
     ]);

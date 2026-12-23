@@ -43,7 +43,7 @@ import {
 import { useRank } from "./Table";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useNow } from "./useNow";
-import { Connected } from "./Waiting";
+import { Checked, Connected } from "./Waiting";
 import { Watch } from "./Watches";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
@@ -94,6 +94,7 @@ import {
   undoFree,
   undoReport,
 } from "../../packages/core/report";
+import type { There } from "../../packages/core/trail";
 import { nameOf, triageId, waitsForOwner } from "../../packages/core/triagePage";
 import { demo, load, loadPlanning, storePlan } from "./catalog";
 import { Editor } from "./Editor";
@@ -105,6 +106,7 @@ function Providers({
   answers,
   github,
   coordinator,
+  there,
   hold,
   children,
 }: {
@@ -113,6 +115,7 @@ function Providers({
   answers: ReturnType<typeof useAnswers>;
   github: OpenGitHub;
   coordinator: boolean | undefined;
+  there: There | undefined;
   /** How a form asks the refresh to wait. */
   hold: () => () => void;
   children: React.ReactNode;
@@ -122,11 +125,13 @@ function Providers({
       <Harness.Provider value={harness}>
         <Answers.Provider value={answers}>
           <GitHubPlace.Provider value={github}>
-            <Connected.Provider value={coordinator}>
-              <RefreshHold.Provider value={hold}>
-                <PictureHost>{children}</PictureHost>
-              </RefreshHold.Provider>
-            </Connected.Provider>
+            <Checked.Provider value={coordinator}>
+              <Connected.Provider value={there}>
+                <RefreshHold.Provider value={hold}>
+                  <PictureHost>{children}</PictureHost>
+                </RefreshHold.Provider>
+              </Connected.Provider>
+            </Checked.Provider>
           </GitHubPlace.Provider>
         </Answers.Provider>
       </Harness.Provider>
@@ -275,6 +280,7 @@ function App() {
     discussions,
     standard: prefs.review,
     coordinator: activity.coordinator,
+    there: activity.there,
   });
   const messages = useMessages(projects, changes, page.kind === "messages");
   const issues = useIssues();
@@ -603,6 +609,7 @@ function App() {
       answers={answers}
       github={openGitHub}
       coordinator={activity.coordinator}
+      there={activity.there}
       hold={take}
     >
       <Menu
@@ -963,8 +970,8 @@ function App() {
           kind={reporting.kind}
           projects={projects}
           entries={entries ?? []}
-          // The demo has no agents, and never hears who is connected.
-          places={{ standard: prefs.review, coordinator: demo ? false : activity.coordinator }}
+          // The demo has no agents, and never hears who is there.
+          places={{ standard: prefs.review, there: demo ? [] : activity.there }}
           sendsFor={sendsFor}
           plan={plan}
           close={() => report(undefined)}

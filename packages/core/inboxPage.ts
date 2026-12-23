@@ -29,6 +29,7 @@ import {
   type TriageRow,
   triageRows,
   unsortedWords,
+  waitedLong,
   waitsForOwner,
 } from "./triagePage";
 import { blockedBy, reservedBy, sharing } from "./work";
@@ -108,6 +109,8 @@ export type InboxRow = {
   look?: true;
   /** A report or an idea nobody has put to the owner yet: apart from "Worth a look" as well (B129). */
   unsorted?: true;
+  /** One of those that a coordinator could have sorted for more than a day. */
+  late?: true;
   /** The agent that passed a report or an idea on to the owner, and why. */
   passed?: Passed;
   /** How many things it gathers, when it is one row for several. */
@@ -206,7 +209,7 @@ function ownerRow(
     },
   );
 }
-function triageRow(r: TriageRow | GroupRow, { holdsUp }: Read): InboxRow {
+function triageRow(r: TriageRow | GroupRow, { holdsUp, now }: Read): InboxRow {
   const common = {
     id: r.id,
     projectId: r.project.id,
@@ -228,6 +231,7 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp }: Read): InboxRow {
           stops: holdsUp(r.project, [item.id]),
           ...(passed ? { passed } : {}),
           ...(unsorted(r) ? { unsorted: true as const } : {}),
+          ...(waitedLong([r], now).length ? { late: true as const } : {}),
         },
       );
     }
@@ -420,7 +424,7 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     open: input.open,
     byId: new Map(projects.map((p) => [p.id, p])),
     owner: input.owner ?? ownerRows(projects, new Date(now)),
-    triage: input.triage ?? triageRows(projects, { standard, coordinator: undefined }),
+    triage: input.triage ?? triageRows(projects, { standard, there: undefined }),
     pending: input.pending ?? [],
     drops: input.drops ?? [],
     sessions: input.sessions ?? [],
@@ -517,9 +521,9 @@ export function inboxView(
     "unsorted",
     shown.filter((r) => r.unsorted),
   ).map((g) => {
-    const says = unsortedWords(
-      g.rows.flatMap(({ opens }) => (opens.pane === "entry" ? [opens.row] : [])),
-    );
+    const entries = (list: InboxRow[]) =>
+      list.flatMap(({ opens }) => (opens.pane === "entry" ? [opens.row] : []));
+    const says = unsortedWords(entries(g.rows), entries(g.rows.filter((r) => r.late)));
     return { ...g, ...(says ? { says } : {}) };
   });
   return {

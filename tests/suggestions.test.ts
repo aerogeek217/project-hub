@@ -18,7 +18,7 @@ import { restoreBackup } from "../packages/sqlite/recovery";
 const rank = (id: string) => ["High", "Normal", "Low"].indexOf(id);
 /** The titles of what waits in triage, as the window lists it. */
 const waits = (p: Project) =>
-  triageRows([p], { standard: undefined, coordinator: undefined }).map((row) => row.title);
+  triageRows([p], { standard: undefined, there: undefined }).map((row) => row.title);
 type Catalog = Awaited<ReturnType<typeof openCatalog>>;
 
 async function withCatalog(run: (db: Catalog) => void) {

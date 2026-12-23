@@ -40,9 +40,9 @@ A row marked \`own\` is work you sent or had a hand in. What you did yourself yo
 
 ## Reports and ideas
 
-What you report with \`issue\` or suggest with \`idea\` waits in triage. Nobody works on it, or on anything under it, before it's accepted, so don't claim it. The reply says who \`decides\`: the \`owner\`, a \`coordinator\`, which is any agent with full access that didn't report it, or \`nobody\`, for an idea while no such agent is connected. \`alike\` is what looks like it. If one of those is the same, take yours back with \`triage\` and \`drop\`, and name it in \`note\`. \`queue\` tells you under \`reports\` what became of what you reported.
+What you report with \`issue\` or suggest with \`idea\` waits in triage. Nobody works on it, or on anything under it, before it's accepted, so don't claim it. The reply says who \`decides\`: the \`owner\`, a \`coordinator\`, which is any agent with full access that didn't report it, also another session under your name, or \`nobody\`, for an idea while no such agent is there. \`alike\` is what looks like it. If one of those is the same, take yours back with \`triage\` and \`drop\`, and name it in \`note\`. \`queue\` tells you under \`reports\` what became of what you reported.
 
-Suggest few ideas. One is worth it when the owner would want to hear of it and you can say whom it helps and how. Don't suggest each thing you notice, and look for the same one first. The owner doesn't see it before an agent that didn't suggest it passes it on.
+Suggest few ideas. One is worth it when the owner would want to hear of it and you can say whom it helps and how. Don't suggest each thing you notice, and look for the same one first. The owner doesn't see it before an agent that didn't suggest it passes it on. Twenty of yours can wait in a project: look through those before you suggest another.
 
 Leave a report to the owner with \`triage\` and \`leave: true\` when accepting it would change what the product must do, when it touches security or their data, or when Hub told you to file a problem because no check would show it.
 
@@ -56,7 +56,7 @@ With full access you sort what others report and suggest, and nobody asks you to
 
 \`triage\` is the same call at every level, for everyone. Where the answer isn't yours to give, Hub keeps it as advice for the owner and changes nothing. The reply says \`settled\` or \`advice\`. If you were wrong, \`back\` puts what an agent decided in \`delegated\` back in triage.
 
-A row marked \`own\` was reported from your session. If a helper of yours did that, check it like any other and give the helper's name in \`doneBy\`. Never decide on what you reported yourself: leave it to another agent, or a report to the owner if you work alone. If you work alone with helpers, you are the one who sorts what they suggest: pass on the few the owner should see, with \`doneBy\` and \`leave: true\`. And don't create planned work yourself to get past triage, unless the owner asked you for it.`;
+A row marked \`own\` was reported from your session. If a helper of yours did that, check it like any other and give the helper's name in \`doneBy\`. Never decide on what you reported yourself, and don't open another session to do it: leave it to another agent, or a report to the owner if you work alone. If you work alone with helpers, you are the one who sorts what they suggest: pass on the few the owner should see, with \`doneBy\` and \`leave: true\`. And don't create planned work yourself to get past triage, unless the owner asked you for it.`;
 
 export const organization = `## How work is organized
 

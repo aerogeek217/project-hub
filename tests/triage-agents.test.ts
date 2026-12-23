@@ -31,6 +31,7 @@ import {
   catalog,
   issue,
   now,
+  thereWhen,
   builder as worker,
 } from "./fixtures/requirements";
 import { descriptions } from "./fixtures/toolTexts";
@@ -65,7 +66,7 @@ function plain(connected: () => boolean) {
     get: (one) => (one === id ? get() : undefined),
     keyOwner: (prefix) => (prefix === "PS" ? id : undefined),
     preferences: () => ({}),
-    coordinator: connected,
+    there: () => thereWhen(connected()) ?? [],
     work(input, client, agent, check, _images, full) {
       const cmd = workCommand.parse(input);
       check?.(get());
@@ -161,6 +162,10 @@ const offers: Record<string, Try[]> = {
     [() => ({ outcome: "park", doneBy: "Scout" }), settled],
     [() => ({ leave: true }), left],
   ],
+  [triageSays.ownAlone]: [
+    [() => ({ outcome: "park", doneBy: "Scout" }), settled],
+    [() => ({ outcome: "drop" }), settled],
+  ],
   [triageSays.ownYours]: [
     [() => ({ leave: true }), left],
     [() => ({ leave: true, doneBy: "Scout" }), left],
@@ -232,7 +237,9 @@ test.each(levels)(
               told.add(words);
               // The queue has it only where this agent decides, and says the same there.
               const row = h.row(as, first);
-              const decides = !!as.full && words !== triageSays.advise;
+              // Its own it doesn't, while nobody else is there that could sort it (B129).
+              const alone = who === "mine" && !connected;
+              const decides = !!as.full && words !== triageSays.advise && !alone;
               expect(row?.triage?.says, where).toBe(decides ? words : undefined);
               for (const [i, [call, comes]] of (tries ?? []).entries()) {
                 const id = i ? make() : first;
@@ -256,7 +263,9 @@ test.each(levels)(
       checkpoints: [reportHere, idea, own, ownIdea],
       delegated: [`${report} ${unsure}`, idea, own, ownIdea],
     }[level];
-    const both = level === "hands-on" ? [] : [`${bug} ${unsureBug}`, withdraw, withdrawAgents];
+    const { ownAlone } = triageSays;
+    const more = [`${bug} ${unsureBug}`, withdraw, withdrawAgents, ownAlone];
+    const both = level === "hands-on" ? [] : more;
     expect([...told].sort()).toEqual([advise, adviseAgents, ...each, ...both].sort());
   },
 );
@@ -668,7 +677,8 @@ test("one with full access that reads counts as one that can decide", () => {
   const id = h.filed(third, "It hums");
   expect(h.send(builder, "inspect", { id }).triage.decides).toBe("owner");
   expect(h.send(lead, "inspect", { id }).triage.decides).toBe("coordinator");
-  expect(h.file(lead, "It ticks").decides).toBe("coordinator");
+  // It doesn't sort what it reports itself, and nobody else is there (B129).
+  expect(h.file(lead, "It ticks").decides).toBe("owner");
   const listed = (as: Reader) =>
     (h.send(as, "list").items as Reply[]).find((one) => one.id === id)?.triage;
   expect(listed(third)).toEqual({ state: "waiting", decides: "owner" });
@@ -1126,7 +1136,14 @@ async function channel(
   run: (over: Over, h: Awaited<ReturnType<typeof stored>>, s: Sessions) => Promise<void>,
 ) {
   let sessions: Sessions | undefined;
-  const h = await stored("delegated", () => sessions?.coordinator() ?? false);
+  const h = tools(
+    await catalog(
+      ":memory:",
+      () => sessions?.coordinator() ?? false,
+      () => sessions?.there() ?? [],
+    ),
+    "delegated",
+  );
   const open = new Sessions(
     h.store as ConstructorParameters<typeof Sessions>[0],
     async (ctx, _method, input) => {
@@ -1179,6 +1196,8 @@ test("a connector from before the triage tool goes on working, and can answer an
       dependencies: [],
     };
     const rev = () => h.get().revision;
+    // Hub has heard from the coordinator before, so what is reported can wait for it (B129).
+    expect((await over(secret, "queue", {}, old)).items).toEqual([]);
     const filed = await over(small.secret, "issue", { ...report, expectedRevision: rev() }, old);
     expect(filed).toMatchObject({ ...outdated, suggestion: "open", decides: "coordinator" });
     expect(

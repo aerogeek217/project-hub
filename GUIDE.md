@@ -118,7 +118,7 @@ You can close the form at any time. What you typed is there when you open it aga
 
 ## Triage
 
-What agents report or suggest waits in triage, and nobody works on it until it is accepted. A coordinator, an agent with full access, sorts it first, so that only what is worth your time reaches you, with the reason why. While none is connected, a report comes straight to you, and an idea waits. A line at the end of the Inbox says how many aren't sorted yet. Open it to answer any of them yourself.
+What agents report or suggest waits in triage, and nobody works on it until it is accepted. A coordinator, which is another agent or another session with full access, sorts it first, so that only what is worth your time reaches you, with the reason why. While Hub has heard from no other one since it started, a report comes straight to you, and an idea waits. A line at the end of the Inbox says how many aren't sorted yet, and whether any has waited for more than a day. Open it to answer any of them yourself.
 
 What waits for you is in the Inbox, as **New**, and on the project's page. A project with more than three has one row, which unfolds, and each of them counts. Read one, then choose:
 

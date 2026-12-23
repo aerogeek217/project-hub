@@ -19,6 +19,7 @@ import {
 } from "../packages/core/triagePage";
 import {
   type As,
+  another,
   asBuilder,
   asCoordinator,
   bench,
@@ -26,6 +27,7 @@ import {
   now,
   owner,
   refusal,
+  thereWhen,
 } from "./fixtures/requirements";
 import { TriageDesk } from "./fixtures/triage-desk";
 
@@ -41,7 +43,8 @@ const at = new Date(2026, 11, 22, 12);
 function told(d: TriageDesk, coordinator: boolean | undefined) {
   const { standard } = d.judged;
   const projects = d.projects();
-  const triage = triageRows(projects, { standard, coordinator });
+  const there = thereWhen(coordinator);
+  const triage = triageRows(projects, { standard, there });
   const rows = inboxRows({ projects, now: at.getTime(), standard, triage });
   const needs = needsYou({ projects, triage });
   const byProject = needsByProject(needs);
@@ -52,7 +55,7 @@ function told(d: TriageDesk, coordinator: boolean | undefined) {
     projects: [...byProject.values()].reduce((n, m) => n + m, 0),
     ideas: ideaList(projects, []),
     feed: projects.flatMap((p) =>
-      feedNow(p, standard, coordinator).filter((e) => e.state === "waiting" && e.to === "owner"),
+      feedNow(p, standard, there).filter((e) => e.state === "waiting" && e.to === "owner"),
     ).length,
     entries: triage.filter((r): r is EntryRow => r.kind === "entry"),
   };
@@ -122,7 +125,7 @@ test("the quiet line says who sorts them, or that nobody has", () => {
   const rows = inboxRows({
     projects: d.projects(),
     now: at.getTime(),
-    triage: triageRows(d.projects(), { standard: undefined, coordinator: true }),
+    triage: triageRows(d.projects(), { standard: undefined, there: another }),
   });
   const view = inboxView(rows, { projects: [d.other.p.id] });
   expect(view.groups.map((g) => [g.id, g.says])).toEqual([
@@ -203,7 +206,7 @@ test("nobody puts their own idea to the owner, but a helper's they can, at every
   }
 });
 
-test("a second session of the author is the author, but in Delegated, and a second name never is", () => {
+test("another session of the author is another agent at every level, and so is another name", () => {
   const again: As = { client: "g/second", agent: "Builder" };
   const renamed: As = { client: "g/build", agent: "Builder two" };
   for (const level of levels) {
@@ -217,11 +220,8 @@ test("a second session of the author is the author, but in Delegated, and a seco
         return false;
       }
     };
-    // In Delegated sessions are told apart, and one with another name in the same session isn't
-    // another agent. Elsewhere names are. More Hub can't tell (SECURITY, "Triage").
-    expect([pass(asBuilder), pass(again), pass(renamed)], level).toEqual(
-      level === "delegated" ? [false, true, false] : [false, false, true],
-    );
+    // Whether two sessions are really two agents Hub can't tell (SECURITY, "Triage").
+    expect([pass(asBuilder), pass(again), pass(renamed)], level).toEqual([false, true, true]);
   }
 });
 
@@ -381,7 +381,7 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   const d = new TriageDesk(at);
   const area = d.issue("Sound", { kind: "Epic" });
   const id = d.idea("Second voice", "Two at once", { fields: { parent: area } });
-  const key = triageRows([d.p], { standard: undefined, coordinator: false })[0]?.key;
+  const key = triageRows([d.p], { standard: undefined, there: [] })[0]?.key;
   const was = d.item(id);
   const past = d.p.history.length;
   const sent = await answerEntry(sends(d), d.p, id, { outcome: "accept", kind: "Epic" });

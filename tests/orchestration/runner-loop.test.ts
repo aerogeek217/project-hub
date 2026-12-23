@@ -549,6 +549,69 @@ trial(
   },
 );
 
+trial(
+  "a coordinator runs for a report or an idea it could sort, and not again without a change (B129)",
+  async (w) => {
+    // Enough is ready, so only what waits for it is a reason to start one.
+    for (let n = 0; n < 3; n++) w.add();
+    const files = async (name: string, operation: string, more: object) => {
+      const expectedRevision = w.db.get(w.id)?.revision;
+      const says = { title: "It hums", expectedRevision, ...more };
+      const reply = await w.as(name, "22222222-2222-4222-8222-222222222222", operation, says);
+      expect(reply).toMatchObject({ ok: true });
+      return (reply as { key?: string }).key ?? "";
+    };
+    const runner = w.runner();
+    /** A pass some minutes on, and the coordinator it starts. */
+    const pass = async () => {
+      const before = w.reports.runs().length;
+      w.later(6 * minute);
+      await runner.pass();
+      const [run] = w.reports.runs();
+      if (!run || w.reports.runs().length === before) return undefined;
+      await until(() => w.shown(run.run));
+      return run;
+    };
+    const ends = async (run = "") => {
+      w.does(run, { exit: 0 });
+      await w.ended(runner, 1);
+      await runner.pass();
+    };
+    expect(await pass()).toMatchObject({ role: "worker" });
+    expect(await pass()).toBeUndefined();
+    const idea = await files("Runner", "idea", { note: "It would help" });
+    const first = await pass();
+    expect(first).toMatchObject({ role: "coordinator", by: "Groomer", state: "running" });
+    // It passes the idea on, which leaves nothing to sort.
+    const passed = await w.as("Groomer", first?.run ?? "", "triage", {
+      ...{ id: idea, leave: true, note: "People ask for it" },
+      expectedRevision: w.db.get(w.id)?.revision,
+    });
+    expect(passed).toMatchObject({ ok: true, left: true });
+    await ends(first?.run);
+    w.add();
+    expect(await pass()).toBeUndefined();
+    // Another session of the coordinator is another agent, so what one of them reports waits too.
+    const text = { scope: "The synth", acceptance: "It's quiet", dependencies: [] };
+    await files("Groomer", "issue", text);
+    const second = await pass();
+    expect(second).toMatchObject({ role: "coordinator", state: "running" });
+    // It left that as it was, and isn't started for the same again.
+    await ends(second?.run);
+    expect(await pass()).toBeUndefined();
+  },
+  {
+    settings: ({ command, grants }) => ({
+      services: {
+        claude: { command, grantFile: grants.Runner },
+        codex: { command, grantFile: grants.Groomer },
+      },
+      roles: { worker: "claude", coordinator: { service: "codex", below: 1, everyMinutes: 5 } },
+      silentMinutes: 240,
+    }),
+  },
+);
+
 test(
   "one runner for each state folder",
   async () => {

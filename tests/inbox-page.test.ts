@@ -24,7 +24,7 @@ import { lineChanges, planChanges } from "../packages/core/planChanges";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { requests } from "../packages/core/requests";
 import { triageRows } from "../packages/core/triagePage";
-import { asBuilder, bench, issue } from "./fixtures/requirements";
+import { asBuilder, bench, issue, thereWhen } from "./fixtures/requirements";
 import { TriageDesk } from "./fixtures/triage-desk";
 
 /* The core of the Inbox (B126, W22) and of what a plan changes. Synthetic projects in memory only. */
@@ -89,13 +89,12 @@ const talk = (projectId: string, minutes: number): DiscussionsWaiting[number] =>
 function read(d: TriageDesk, more: Partial<InboxInput> = {}): InboxInput {
   const projects = more.projects ?? d.projects();
   const standard = d.judged.standard;
-  const places = { standard, coordinator: d.connected };
   return {
     projects,
     now: ms(0),
     standard,
-    triage: triageRows(projects, places),
-    left: leftWaiting(projects, { ...places, now: ms(0) }),
+    triage: triageRows(projects, { standard, there: thereWhen(d.connected) }),
+    left: leftWaiting(projects, { standard, coordinator: d.connected, now: ms(0) }),
     ...more,
   };
 }
@@ -225,8 +224,8 @@ test("what counts is what Needs you counts today, under the same IDs", () => {
   expect(inboxCount(rows)).toBe(14);
   // With no coordinator, or before Hub knows of one, what agents report is the owner's to answer.
   // What they suggest is not (B129).
-  for (const coordinator of [false, undefined]) {
-    const triage = triageRows(d.projects(), { standard: undefined, coordinator });
+  for (const there of [[], undefined]) {
+    const triage = triageRows(d.projects(), { standard: undefined, there });
     same({ ...input, triage });
     expect(inboxCount(inboxRows({ ...input, triage }))).toBe(15);
   }

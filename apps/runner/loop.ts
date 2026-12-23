@@ -192,6 +192,8 @@ export class Runner {
       this.d.say(line);
     }
   }
+  /** The runner's own session when it asks what waits for a coordinator, as a new one would be. */
+  private readonly asks = randomUUID();
   private soon() {
     this.wake = true;
     this.due = 0;
@@ -823,7 +825,7 @@ export class Runner {
     if (this.state.runs.some((r) => r.role === "coordinator")) return;
     const last = this.state.groomed;
     if (last && now() - last.at < coordinator.everyMinutes * minute) return;
-    const found = await this.revisions(this.who({ role: "coordinator" }));
+    const found = await this.revisions(this.who({ role: "coordinator", run: this.asks }));
     if (!wantsCoordinator({ ...coordinator, ...found, now: now(), ready, last })) return;
     const run = randomUUID();
     const cwd = await trees.empty(run, coordinator.service === "codex");
@@ -848,7 +850,7 @@ export class Runner {
     const at = this.d.now();
     this.state.groomed = { at, revisions: this.state.groomed?.revisions ?? {} };
     try {
-      const { revisions } = await this.revisions(this.who({ role: "coordinator" }));
+      const { revisions } = await this.revisions(this.who({ role: "coordinator", run: this.asks }));
       this.state.groomed = { at, revisions };
     } catch {
       // Then the next one may come without a change, which costs one short run.

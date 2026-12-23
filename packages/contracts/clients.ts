@@ -451,6 +451,11 @@ export type SessionInfo = {
   scope?: Permission;
   /** Kept across restarts; its client reads the grant from this file (ADR 0038). */
   grantFile?: string;
+  /**
+   * The sessions Hub last heard from under it, the newest last. Left out until it has heard from
+   * it at all since it started: a remembered app is open then, whether it runs or not (B129).
+   */
+  heard?: string[];
 };
 export type Activity = {
   id: string;

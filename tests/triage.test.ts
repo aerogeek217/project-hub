@@ -45,6 +45,7 @@ import {
   now,
   owner,
   refusal,
+  thereWhen,
 } from "./fixtures/requirements";
 
 /*
@@ -81,11 +82,15 @@ function desk(level?: Level) {
   };
   const change = (id: string, fields: Partial<Item>, as: As = owner, work?: object) =>
     put({ ...b.item(id), ...fields }, as, work);
+  /** What an agent suggested, or what it filed as a bug: `issue` starts the text with its scope. */
+  const file = (origin: "idea" | "report", title: string, more: object, as: As) => {
+    const creator = { ...builder, name: as.agent };
+    return b.act(issue(title, more, { suggest: true, origin, creator }), as);
+  };
   const report = (title: string, more: object = {}, as: As = asBuilder) =>
-    b.act(issue(title, more, { suggest: true, creator: { ...builder, name: as.agent } }), as);
-  /** What an agent filed as a bug: `issue` starts the text with its scope. */
+    file("idea", title, more, as);
   const bug = (title: string, more: object = {}, as: As = asBuilder) =>
-    report(title, { description: "Scope\nThe synth", ...more }, as);
+    file("report", title, { description: "Scope\nThe synth", ...more }, as);
   /** A bug the owner reported, which waits in triage, or is planned at once as a priority. */
   const mine = (title: string, more: Partial<Item> = {}) => {
     const like = b.item(b.act(issue("Like this one")));
@@ -131,7 +136,7 @@ function desk(level?: Level) {
     return verdict ?? { does: "settle" };
   };
   const waitsFor = (id: string, connected = true) =>
-    decides(b.state.p, b.item(id), items(), undefined, connected);
+    decides(b.state.p, b.item(id), items(), undefined, thereWhen(connected));
   const who = (as: As, level: Level, shared = level === "delegated") => ({
     agent: as.agent ?? "",
     client: as.client,
@@ -167,8 +172,10 @@ test("who settles what, at each level", () => {
   expect(rows("bug", asCoordinator)).toEqual(["aaaa", "LSSS", "SSSS"]);
   expect(rows("bug", asBuilder)).toEqual(["aaaa", "---S", "---S"]);
   expect(rows("bug", asReader)).toEqual(["aaaa", "aaaa", "aaaa"]);
-  // By name another session is the same agent. In Delegated it is another one.
-  expect(rows("bug", otherSession)).toEqual(["aaaa", "---S", "SSSS"]);
+  // Another session of the same name is another agent at every level (B129), and an idea of the
+  // first it sorts like any coordinator too.
+  expect(rows("bug", otherSession)).toEqual(["aaaa", "LSSS", "SSSS"]);
+  expect(rows("report", otherSession)).toEqual(["aaaa", "LSSS", "LSSS"]);
   // An idea worth building is the owner's.
   expect(rows("report", asCoordinator)).toEqual(["aaaa", "LSSS", "LSSS"]);
   expect(rows("report", asBuilder)).toEqual(["aaaa", "---S", "---S"]);
@@ -986,13 +993,18 @@ test("advice counts until the text changes, and says when it can't be done any m
 
 test("whether it came as a report or as an idea", () => {
   const d = desk();
-  const of = (id: string) => originOf(d.item(id));
+  /** As it was stored before B64, when no item said what it came as. */
+  const of = (id: string) => {
+    const { origin: _, ...item } = d.item(id);
+    return originOf(item);
+  };
   expect(of(d.bug("Hum"))).toBe("report");
   expect(of(d.report("A second voice", { description: "It would sound fuller" }))).toBe("idea");
   expect(of(d.report("Scoped", { description: "Scope of the synth" }))).toBe("idea");
   // What the item says comes first.
-  expect(of(d.change(d.bug("Hum"), { origin: "idea" }))).toBe("idea");
-  expect(of(d.mine("Loose knob"))).toBe("report");
+  const said = (id: string) => originOf(d.item(id));
+  expect(said(d.change(d.bug("Hum"), { origin: "idea" }))).toBe("idea");
+  expect(said(d.mine("Loose knob"))).toBe("report");
 });
 
 test("answers from before triage had its own entries count the same", () => {
@@ -1035,7 +1047,7 @@ test("one name has a limit in a project, and nobody else is held up by it", () =
   const d = desk();
   const first = d.bug("Report 1");
   const template = d.item(first);
-  const full = (agent: string) => tooMany(d.state.p, agent, d.items());
+  const full = (agent: string) => tooMany(d.state.p, agent, d.items(), "report");
   // Written into the history in one go: fifty writes would take their time.
   const entry = d.state.p.history.at(-1);
   const more = Array.from({ length: triageLimit - 2 }, (_, n) => ({
@@ -1046,9 +1058,9 @@ test("one name has a limit in a project, and nobody else is held up by it", () =
   }));
   const history = [...d.state.p.history, ...more];
   d.state.p = project.parse({ ...d.state.p, revision: d.state.p.revision + more.length, history });
-  expect(full("Builder")).toBe(false);
+  expect(full("Builder")).toBeUndefined();
   d.bug("The last one");
-  expect([full("Builder"), full("Reader")]).toEqual([true, false]);
+  expect([full("Builder"), full("Reader")]).toEqual([triageWords.limit, undefined]);
   // By name, whichever session, and neither another agent nor the owner is held up.
   for (const as of [asBuilder, otherSession])
     expect(refusal(() => d.bug("One more", {}, as))).toEqual({
@@ -1061,7 +1073,7 @@ test("one name has a limit in a project, and nobody else is held up by it", () =
   d.act(issue("Quiet the power supply"), asBuilder);
   // Only what waits counts, whoever settles it.
   d.tell(first, { outcome: "park" }, owner);
-  expect(full("Builder")).toBe(false);
+  expect(full("Builder")).toBeUndefined();
   d.bug("One more");
 });
 

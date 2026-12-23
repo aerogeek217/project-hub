@@ -264,7 +264,7 @@ test("an agent issue through an existing write grant waits in triage, then count
     if (!current) throw Error("missing project");
     const f = focus(current, rank, now);
     expect(f.areas.map((a) => a.id)).toEqual([otherArea]);
-    const waits = triageRows([current], { standard: undefined, coordinator: undefined });
+    const waits = triageRows([current], { standard: undefined, there: undefined });
     expect(waits.map((row) => row.title)).toEqual(["Check limits"]);
     expect(f.nextUp).toEqual([]);
     // Once the owner accepts it, it is planned work in Next up.

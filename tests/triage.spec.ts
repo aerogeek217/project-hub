@@ -264,6 +264,31 @@ test("one press does what an agent advised, unless it says something else by the
   await expect(after(page)).toContainText("Accepted. SY-3 is in Up next.");
 });
 
+test("who passed it on and why stays in view, whatever is said after that (B129)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const voice = d.idea("A second voice", "Two notes at once.", { minutes: -80 });
+  const reason = "Three people asked, but it costs a rewrite";
+  d.decide(voice, { leave: true, note: reason }, -30);
+  await open(page, d);
+  await rows(page).first().click();
+  await expect(title(page)).toHaveText(/A second voice/);
+  await expect(pane(page)).toContainText("Coordinator left this to you.");
+  await expect(pane(page).getByText(reason)).toHaveCount(1);
+  // Its author adds what it thinks of it, which doesn't take the place of that.
+  await meanwhile(page, () =>
+    d.decide(voice, { outcome: "accept", note: "Everybody wants this" }, 0, "Builder"),
+  );
+  await button(pane(page), "Show it as it is now").click();
+  await expect(pane(page).locator(".entry-advice")).toHaveText([
+    `Coordinator left this to you.${reason}`,
+    /^Builder would accept this\.Everybody wants this/,
+  ]);
+  await expect(pane(page).getByText("Coordinator left this to you.")).toHaveCount(1);
+  await shot(page, "passed-on");
+});
+
 test("an answer goes only for what the owner read (B64)", async ({ page }) => {
   const d = await desk();
   const hum = d.bug("Hum at 50 Hz", "It hums.", { minutes: -90 });

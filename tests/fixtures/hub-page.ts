@@ -22,7 +22,7 @@ export async function openHub(
     hubWaiting: () => hub.waiting(),
     hubWork: (input: unknown) => hub.work(input),
     hubAccess: () => ({
-      grants: hub.grants.map((name) => ({ id: name, name, started: 0 })),
+      grants: hub.grants.map((name) => ({ id: name, name, started: 0, heard: [] })),
       events: [],
       changes: hub.changes(),
     }),
