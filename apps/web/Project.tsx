@@ -753,7 +753,7 @@ function Overview({
           )}
         />
         {proposals.length > 0 && next}
-        <Ideas key="ideas" data={data} />
+        <Ideas key="ideas" data={data} open={openItem} />
       </div>
       {links}
     </div>

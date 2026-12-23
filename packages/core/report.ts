@@ -111,7 +111,7 @@ export function goesTo(
   // Until Hub has said who is connected, only what holds either way is said.
   if (coordinator === undefined && who(true) !== who(false)) return "It goes to Triage.";
   return who(!!coordinator) === "coordinator"
-    ? "An agent finds the work it belongs to."
+    ? "It waits for an agent that finds the work it belongs to."
     : "You decide where it goes.";
 }
 

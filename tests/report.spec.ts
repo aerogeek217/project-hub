@@ -405,7 +405,7 @@ test("the owner reports a bug on the project's page, and can take it back (B64)"
 
   // The line under the box is true for who is connected, also when that changes meanwhile.
   await meanwhile(page, () => d.connect());
-  await goes("An agent finds the work it belongs to.");
+  await goes("It waits for an agent that finds the work it belongs to.");
   await priority(page).check();
   await goes("It's accepted at once and stands first in Up next.");
   await priority(page).uncheck();
@@ -826,6 +826,30 @@ test("a picture that never finishes reading doesn't trap the owner (B64)", async
   await start(page);
   await expect(what(page)).toHaveValue("");
   await expect(added(page)).toHaveCount(0);
+});
+
+test("when words were added to a bug that was saved after all, another Enter opens that one (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  await start(page);
+  await what(page).fill("The lamp hums");
+  d.lost = 2;
+  d.unread = true;
+  await save(page);
+  await expect(form(page).getByRole("alert")).toContainText("Hub couldn't confirm");
+  d.unread = false;
+  await what(page).fill("The lamp hums at night");
+  await button(form(page), "Report bug").focus();
+  await page.keyboard.press("Enter");
+  await expect(form(page).getByRole("alert")).toContainText("Hub saved this before, as SY-1.");
+  await expect(button(form(page), "Open SY-1")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(form(page)).toHaveCount(0);
+  await expect(view(page)).toContainText("The lamp hums");
+  expect(created(d)).toEqual(["The lamp hums"]);
 });
 
 test("a bug that was saved after all is named when the form opens again (B64)", async ({

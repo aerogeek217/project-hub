@@ -5,16 +5,26 @@ import type { Image } from "../contracts/requests";
 import type { Item, ReviewSetting, WorkEvent } from "../contracts/work";
 import { alike } from "./alike";
 import { landed } from "./blockers";
+import { forNextUp, nextUpLimit } from "./focus";
 import { picturesOn, pictureWords } from "./images";
 import { itemKeys } from "./keys";
 import { listed, quoted } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import { perProject, takenIn, waitsInTriage } from "./tiers";
-import { type Advice, byAgent, mergedInto, originOf, trailOf, waitsAbove } from "./trail";
+import { agentTasks, perProject, takenIn, waitsInTriage } from "./tiers";
+import {
+  type Advice,
+  byAgent,
+  mergedInto,
+  originOf,
+  trailOf,
+  waitsAbove,
+  withOwner,
+} from "./trail";
 import {
   adviceOn,
+  answered,
   decidedByAgents,
   decides,
   ownerTriage,
@@ -35,6 +45,8 @@ const day = 86_400_000;
 export const entriesShown = 3;
 /** How much of a title stands in for a key, for something that has none. */
 const titleShown = 60;
+/** The longest title an item takes, where all of it is told. */
+const titleMost = 160;
 
 /** A report or an idea that waits in triage. */
 export type EntryRow = {
@@ -210,13 +222,27 @@ export function fromWords({
   if (mine) return origin === "idea" ? "Your idea" : "Reported by you";
   return `${origin === "idea" ? "Idea from" : "Reported by"} ${who}`;
 }
-/** Whom it waits for and why, where the owner may wonder. Undefined when it is simply theirs. */
-export function waitsWords(p: Project, row: EntryRow) {
-  if (row.waits === "coordinator")
-    return "A coordinator will decide on this. You can answer it yourself at any time.";
-  return trailOf(p, row.item.id)?.kept?.why === "back"
-    ? "You put this back, so agents leave it to you."
-    : undefined;
+/**
+ * Whom it waits for and why, where the owner may wonder. `by` is the agent that is named in it.
+ * Undefined when it is simply theirs. Whether a coordinator comes for it, and what it can decide
+ * then, nobody knows, so nothing of that is promised.
+ */
+export function waitsWords(
+  p: Project,
+  { item, waits }: Pick<EntryRow, "item" | "waits">,
+): { words: string; by?: string } | undefined {
+  if (waits === "coordinator")
+    return { words: "This waits for a coordinator. You can answer it yourself at any time." };
+  const kept = withOwner(p, item);
+  if (!kept) return undefined;
+  if (kept.why === "back") return { words: "You put this back, so agents leave it to you." };
+  const by = kept.by.agent ?? "An agent";
+  if (kept.why === "asked")
+    return { words: `${by} asked you a question about this, so agents leave it to you.`, by };
+  // The newest advice says that it was left, unless another agent has advised since.
+  return adviceOn(p, item, workspace(p).items)?.left
+    ? undefined
+    : { words: `${by} left this to you.`, by };
 }
 
 /** What an agent would do, as the pane shows it. */
@@ -264,14 +290,13 @@ export function advised(p: Project, item: Item): Advised | undefined {
 /** What looks like an entry, with whether it can be merged into that. */
 export type AlikeRow = ReturnType<typeof alike>[number] & { merges: boolean };
 /** Whether the owner can merge an entry into some work now, whoever is working on the entry. */
-const merges = (p: Project, item: Item, into: string, now: Date) =>
-  !ownerTriage(
-    p,
-    { ...item, lease: null },
-    { outcome: "merge", into },
-    workspace(p).items as ReadonlyMap<string, Item>,
-    now,
-  );
+const merges = (
+  p: Project,
+  item: Item,
+  into: string,
+  now: Date,
+  items: ReadonlyMap<string, Item> = workspace(p).items,
+) => !ownerTriage(p, { ...item, lease: null }, { outcome: "merge", into }, items, now);
 export const alikeRows = (p: Project, item: Item, now: Date): AlikeRow[] =>
   alike(p, item.id).map((one) => ({ ...one, merges: merges(p, item, one.id, now) }));
 /** What such a thing is by now, beside its title. */
@@ -300,77 +325,141 @@ export function mergeFinds(p: Project, item: Item, query: string, now: Date): It
   });
   const exact = (one: Item) => Number(keys.get(one.id)?.toLowerCase() === words.join(" "));
   const nearness = (one: Item) => (near.includes(one.id) ? near.length - near.indexOf(one.id) : 0);
-  return fits
-    .filter((one) => merges(p, item, one.id, now))
-    .sort(
-      (a, b) =>
-        exact(b) - exact(a) ||
-        nearness(b) - nearness(a) ||
-        Number(waitsInTriage(a)) - Number(waitsInTriage(b)) ||
-        b.revision - a.revision,
-    )
-    .slice(0, findsShown);
+  fits.sort(
+    (a, b) =>
+      exact(b) - exact(a) ||
+      nearness(b) - nearness(a) ||
+      Number(waitsInTriage(a)) - Number(waitsInTriage(b)) ||
+      b.revision - a.revision,
+  );
+  // Whether it can be merged there takes far longer to find out than the order, so that is asked
+  // only until the list is full.
+  const finds: Item[] = [];
+  for (const one of fits) {
+    if (finds.length === findsShown) break;
+    if (merges(p, item, one.id, now, items)) finds.push(one);
+  }
+  return finds;
 }
 /** Some work by its key, and how much more there is of the same. */
 const several = (p: Project, left: readonly Item[]) => {
   const [first, ...rest] = left.map(({ id }) => nameOf(p, id));
   return `${first}${rest.length ? ` and ${rest.length} more` : ""}`;
 };
+/** What stands under something and can't go on while that is in triage or put away. */
+type Under = {
+  /** Planned work, on which no agent works then. */
+  planned: Item[];
+  /** What is in triage itself. Accepting it is refused there. */
+  waiting: Item[];
+};
 /**
- * The planned work under something, on which no agent works while that is in triage or put away.
- * Under planned work it is what would be stuck once that is. Of what hangs together only the
- * topmost.
+ * The same for an item now, or for planned work once it is put away or back in triage. Of what
+ * hangs together only the topmost.
  */
-function plannedUnder(p: Project, item: Item) {
+function stuckUnder(p: Project, item: Item): Under {
   const { items } = workspace(p);
-  const reaches = (one: Item) => {
-    const held = waitsAbove(p, one, items);
+  /** Whether nothing between them keeps it from going on, but `item`. `from` is what is asked about. */
+  const reaches = ({ parent }: Item, from: Item | undefined) => {
+    const held = from && waitsAbove(p, from, items);
     if (held) return held.id === item.id;
     const seen = new Set<string>();
-    let at = one.parent;
+    let at = parent;
     while (at && at !== item.id && !seen.has(at)) {
       seen.add(at);
       at = items.get(at)?.parent ?? null;
     }
     return at === item.id;
   };
-  const under = [...items.values()].filter(
-    (one) => takenIn(one) && one.stage !== "Done" && reaches(one),
-  );
-  const ids = new Set(under.map(({ id }) => id));
-  return under.filter(({ parent }) => !parent || !ids.has(parent));
+  const top = (under: Item[]) => {
+    const ids = new Set(under.map(({ id }) => id));
+    return under.filter(({ parent }) => !parent || !ids.has(parent));
+  };
+  const below = [...items.values()].filter(({ parent }) => parent);
+  return {
+    planned: top(below.filter((i) => takenIn(i) && i.stage !== "Done" && reaches(i, i))),
+    // It is out of the plan by itself, so what counts for it begins above it.
+    waiting: top(below.filter((i) => waitsInTriage(i) && reaches(i, items.get(i.parent ?? "")))),
+  };
 }
-/** What such work needs to go on: `way` is what the owner does with what it is under. */
-function underWords(p: Project, under: readonly Item[], name: string, way: "accept" | "restore") {
-  const [are, they, them] = under.length === 1 ? ["is", "it", "it"] : ["are", "they", "them"];
-  return `${several(p, under)} ${are} under ${name}, so ${they} can only go on if you ${way} ${name} or move ${them} elsewhere.`;
+/** What all that needs to go on: `way` is what the owner does with what it is under. */
+function underWords(
+  p: Project,
+  { planned, waiting }: Under,
+  name: string,
+  way: "accept" | "restore",
+): string[] {
+  const words = (under: readonly Item[], where: string, on: string) => {
+    if (!under.length) return [];
+    const [are, they, them] = under.length === 1 ? ["is", "it", "it"] : ["are", "they", "them"];
+    return `${several(p, under)} ${are} ${where} ${name}, so ${they} can only ${on} if you ${way} ${name} or move ${them} elsewhere.`;
+  };
+  return [
+    words(planned, "under", "go on"),
+    words(waiting, "in triage under", "be accepted"),
+  ].flat();
+}
+/** What the work that waits for an entry needs to go on. */
+function waitingWords(p: Project, waiting: readonly Item[], name: string): string[] {
+  if (!waiting.length) return [];
+  const [wait, they, link] =
+    waiting.length === 1 ? ["waits", "it", "that link"] : ["wait", "they", "those links"];
+  return [
+    `${several(p, waiting)} ${wait} for ${name}, so ${they} can only go on if you accept or merge ${name}, or take ${link} away.`,
+  ];
 }
 /** What any answer but Accept would leave stuck, and the way on. The owner is told, and can go on. */
-export function stuckWords(p: Project, item: Item): string[] {
-  const waiting = stranded(item, workspace(p).items);
-  const under = plannedUnder(p, item);
-  const told: string[] = [];
-  if (waiting.length) {
-    const [wait, they, link] =
-      waiting.length === 1 ? ["waits", "it", "that link"] : ["wait", "they", "those links"];
-    told.push(
-      `${several(p, waiting)} ${wait} for this, so ${they} can only go on if you accept or merge this, or take ${link} away.`,
-    );
-  }
-  if (under.length) told.push(underWords(p, under, "this", "accept"));
-  return told;
-}
-/** What putting an accepted entry back in triage would leave stuck, told before the owner does. */
+export const stuckWords = (p: Project, item: Item): string[] => [
+  ...waitingWords(p, stranded(item, workspace(p).items), "this"),
+  ...underWords(p, stuckUnder(p, item), "this", "accept"),
+];
+/**
+ * What putting an entry back in triage would leave stuck, told before the owner does. What was
+ * parked or dropped holds nothing up that it doesn't already.
+ */
 export function backLeaves(p: Project, item: Item) {
-  const under = takenIn(item) ? plannedUnder(p, item) : [];
-  if (!under.length) return undefined;
-  const them = under.length === 1 ? nameOf(p, under[0]?.id ?? "") : "them";
-  return `If you put this back, ${several(p, under)} under it can only go on if you accept this again or move ${them} elsewhere.`;
+  const { items } = workspace(p);
+  const planned = takenIn(item);
+  if (!planned && item.into?.type !== "item") return undefined;
+  const back = answered(p, item, { outcome: "back" });
+  // Work that waited for what this was merged into waits for this again.
+  const waiting = stranded(back, new Map(items).set(item.id, back));
+  const under = planned ? stuckUnder(p, item) : { planned: [], waiting: [] };
+  const below = (some: readonly Item[], on: string) => {
+    if (!some.length) return [];
+    const them = some.length === 1 ? nameOf(p, some[0]?.id ?? "") : "them";
+    return `If you put this back, ${several(p, some)} under it can only ${on} if you accept this again or move ${them} elsewhere.`;
+  };
+  const [wait, link] = waiting.length === 1 ? ["waits", "that link"] : ["wait", "those links"];
+  const told = [
+    waiting.length
+      ? `If you put this back, ${several(p, waiting)} ${wait} for it and can only go on if you accept or merge this again, or take ${link} away.`
+      : [],
+    below(under.planned, "go on"),
+    below(under.waiting, "be accepted"),
+  ].flat();
+  return told.length ? told.join(" ") : undefined;
 }
 /** What is stuck under planned work that the owner put away. */
-export function putAwayHolds(p: Project, item: Item) {
-  const under = plannedUnder(p, item);
-  return under.length ? underWords(p, under, "this", "restore") : undefined;
+export const putAwayHolds = (p: Project, item: Item): string[] =>
+  underWords(p, stuckUnder(p, item), "this", "restore");
+/** Why planned work can't go on, when something it waits for is in triage or was put away, and the way on. */
+export function waitsForWords(p: Project, item: Item): string[] {
+  if (!takenIn(item) || item.stage === "Done") return [];
+  const { items } = workspace(p);
+  const on = new Set(item.dependencies.map((id) => landed(id, items)));
+  return [...on].flatMap((id) => {
+    const at = items.get(id);
+    if (!at || at.stage === "Done" || takenIn(at)) return [];
+    const [is, once] = waitsInTriage(at)
+      ? ["is still in triage", "once that is accepted, or "]
+      : at.suggestion === "parked"
+        ? ["is parked", "once that is accepted, or "]
+        : at.into
+          ? ["is a requirement now", ""]
+          : ["was put away", "once that is brought back, or "];
+    return `This waits for ${nameOf(p, id)}, which ${is}. It can only go on ${once}if you take that link away.`;
+  });
 }
 /**
  * Why no agent works on planned work, when something above it is in triage or was put away, and
@@ -392,12 +481,66 @@ export function stuckByMany(rows: readonly EntryRow[]): string[] {
   const projects = new Map(rows.map(({ project }) => [project.id, project]));
   return [...projects.values()].flatMap((p) => {
     const mine = rows.filter(({ project }) => project.id === p.id);
-    const left = new Set(
-      mine.flatMap(({ item }) => [...stranded(item, workspace(p).items), ...plannedUnder(p, item)]),
+    const under = mine.map(({ item }) => stuckUnder(p, item));
+    const left = new Set([
+      ...mine.flatMap(({ item }) => stranded(item, workspace(p).items)),
+      ...under.flatMap(({ planned }) => planned),
+    ]);
+    // What is ticked as well has its answer with the rest.
+    const ticked = new Set(mine.map(({ item }) => item.id));
+    const waiting = new Set(
+      under.flatMap((one) => one.waiting).filter(({ id }) => !ticked.has(id)),
     );
-    if (!left.size) return [];
-    const [need, they] = left.size === 1 ? ["needs", "it"] : ["need", "they"];
-    return `${several(p, [...left])} ${need} something you ticked, so ${they} can only go on if you accept that.`;
+    const words = (some: ReadonlySet<Item>, [one, more]: readonly [string, string], on: string) =>
+      some.size
+        ? `${several(p, [...some])} ${some.size === 1 ? one : more} something you ticked, so ${some.size === 1 ? "it" : "they"} can only ${on} if you accept that.`
+        : [];
+    return [
+      words(left, ["needs", "need"], "go on"),
+      words(waiting, ["is in triage under", "are in triage under"], "be accepted"),
+    ].flat();
+  });
+}
+
+/**
+ * What of the owner's own was merged into something: a bug they reported, or an idea of theirs.
+ * Whoever parks or drops that puts it away as well.
+ */
+const ownIn = (p: Project, item: Item) =>
+  mergedInto(item.id, workspace(p).items).filter(({ id }) => !trailOf(p, id)?.by);
+/** The same in words, after "Also covers": "SY-1 and 2 more, which you reported". Undefined for none. */
+function ownParts(p: Project, own: readonly Item[]) {
+  const ideas = own.filter((one) => originOf(one) === "idea");
+  const bugs = own.filter((one) => !ideas.includes(one));
+  const parts = [
+    ...(bugs.length ? [`${several(p, bugs)}, which you reported`] : []),
+    ...(ideas.length
+      ? [`${several(p, ideas)}, which ${ideas.length === 1 ? "was your idea" : "were your ideas"}`]
+      : []),
+  ];
+  return parts.length ? parts.join(", and ") : undefined;
+}
+/**
+ * That something of the owner's is in an entry, wherever that can be parked or dropped, so that
+ * their own bug never goes unseen with an agent's report. Undefined when nothing is.
+ */
+export function ownWords(p: Project, item: Item) {
+  const own = ownParts(p, ownIn(p, item));
+  return own && `Also covers ${own}.`;
+}
+/** The same for all the owner ticked, in one sentence for each project. */
+export function ownByMany(
+  rows: readonly EntryRow[],
+  who = "What you ticked also covers",
+): string[] {
+  const projects = new Map(rows.map(({ project }) => [project.id, project]));
+  return [...projects.values()].flatMap((p) => {
+    const mine = rows.filter(({ project }) => project.id === p.id);
+    const own = ownParts(
+      p,
+      mine.flatMap(({ item }) => ownIn(p, item)),
+    );
+    return own ? `${who} ${own}.` : [];
   });
 }
 
@@ -405,7 +548,7 @@ export function stuckByMany(rows: readonly EntryRow[]): string[] {
 export type AlsoRow = {
   item: Item;
   words: string;
-  /** What of the words isn't Hub's: the title, then who reported it. */
+  /** What of the words isn't Hub's: the title in its quotation marks, then who reported it. */
   names: string[];
   mine: boolean;
 };
@@ -422,7 +565,8 @@ export function alsoReported(p: Project, on: readonly string[], self?: string): 
       const by = trailOf(p, item.id)?.by;
       const who = by && (by.agent ?? "an agent");
       const key = keys.get(item.id);
-      const title = item.title.replace(/[\s.]+$/, "");
+      // In quotation marks, or a title could go on as if Hub said it.
+      const title = quoted(item.title, titleMost);
       const idea = who ? `${who} suggested` : "was your idea";
       const which = originOf(item) === "idea" ? idea : `${who ?? "you"} reported`;
       const what = on.length > 1 && id !== self ? nameOf(p, id) : "This";
@@ -468,7 +612,7 @@ export function bugPictures(p: Project, id: string): BugPictures | undefined {
 
 /**
  * What of an entry the owner answers: its text, what is in it and that it waits. An answer goes
- * only for that. `advice` is for "Do that", which answers what an agent said as well.
+ * only for that. `advice` is for "Do that" and for a tick, which answer what an agent said as well.
  */
 export function readOfEntry(p: Project, id: string, advice = false) {
   const { items } = workspace(p);
@@ -477,6 +621,42 @@ export function readOfEntry(p: Project, id: string, advice = false) {
   const parts = mergedInto(id, items).map((one) => [one.id, one.title, one.description]);
   const said = advice ? adviceOn(p, item, items)?.revision : undefined;
   return JSON.stringify([item.title, item.description, item.suggestion, parts, said]);
+}
+/** How far Hub is with the entries that are answered together. */
+export type Running = { done: number; of: number };
+/**
+ * What the owner has typed and ticked in triage and not sent, by row. It outlives a look at
+ * another page, and answers to many that go on meanwhile. In the window's memory only.
+ */
+export class TriageDrafts {
+  readonly notes = new Map<string, string>();
+  private now: { ticks: Ticks; running?: Running } = { ticks: new Map() };
+  private readonly pages = new Set<() => void>();
+
+  readonly listen = (page: () => void) => {
+    this.pages.add(page);
+    return () => void this.pages.delete(page);
+  };
+  readonly state = () => this.now;
+  tick(rows: readonly EntryRow[], on: boolean) {
+    this.set({ ...this.now, ticks: tickRows(this.now.ticks, rows, on) });
+  }
+  run(running: Running | undefined) {
+    const { ticks } = this.now;
+    this.set(running ? { ticks, running } : { ticks });
+  }
+  /** Its answer is saved, so nothing that was typed or ticked for it is left to send. */
+  done(row: string) {
+    this.notes.delete(row);
+    if (!this.now.ticks.has(row)) return;
+    const ticks = new Map(this.now.ticks);
+    ticks.delete(row);
+    this.set({ ...this.now, ticks });
+  }
+  private set(now: typeof this.now) {
+    this.now = now;
+    for (const page of this.pages) page();
+  }
 }
 /** Whether the owner's own answer like this stands already, as after a reply that got lost. */
 function stands(p: Project, id: string, { outcome, into, under }: TriageCall) {
@@ -491,8 +671,27 @@ function stands(p: Project, id: string, { outcome, into, under }: TriageCall) {
     answer.under === under
   );
 }
-export const changedWords =
-  "This has changed since you opened it. Read it again, then answer it. Nothing was saved.";
+export const changedWords = "This has changed since you read it, so nothing was saved.";
+/** The same where it is in a list and not open. */
+export const readAgainWords = "It has changed. Read it again.";
+/** What the owner had read of each entry when they ticked it, by the ID of its row. */
+export type Ticks = ReadonlyMap<string, string>;
+const readRow = ({ project, item }: EntryRow) => readOfEntry(project, item.id, true);
+/** The ticks once these rows are ticked, or not any more. Each is for what the row says now. */
+export function tickRows(had: Ticks, rows: readonly EntryRow[], on: boolean): Ticks {
+  const next = new Map(had);
+  for (const row of rows) on ? next.set(row.id, readRow(row)) : next.delete(row.id);
+  return next;
+}
+/**
+ * How a row stands with its tick. One whose text, or an agent's word on it, has changed since
+ * counts for nothing until the owner ticks it again: the list shows only its first line.
+ */
+export function tickOf(ticks: Ticks, row: EntryRow): "on" | "changed" | undefined {
+  const read = ticks.get(row.id);
+  if (read === undefined) return undefined;
+  return read === readRow(row) ? "on" : "changed";
+}
 /** What saving a requirement that is made from an entry does to that, above its form. */
 export function entryBecomes(p: Project, id: string) {
   const item = workspace(p).items.get(id);
@@ -502,11 +701,27 @@ export function entryBecomes(p: Project, id: string) {
     : `From ${name}, which isn't in triage any more. It stays as it is.`;
 }
 /** A link the merged entry had that the other work doesn't have, for the owner to add. */
-export type LinkLeft = { words: string; label: string; to: string; add: string[] };
+export type LinkLeft = {
+  words: string;
+  label: string;
+  /** What is said once it is linked. */
+  done: string;
+  to: string;
+  add: string[];
+};
 export type EntryAnswered =
-  /** `stuck` is the end of the text: what can't go on now. */
-  | { ok: true; project: Project; text: string; stuck?: string; link?: LinkLeft }
-  | { ok: false; project: Project; text: string };
+  | {
+      ok: true;
+      project: Project;
+      text: string;
+      /** The end of the text: what can't go on now. */
+      stuck?: string;
+      link?: LinkLeft;
+      /** Which answer it is, for taking back that one and no later one. */
+      answer?: number;
+    }
+  /** `changed` when it isn't what the owner had read any more. */
+  | { ok: false; project: Project; text: string; changed?: true };
 /** Sends the owner's answer to an entry, or takes one back, and says what came of it. */
 export async function answerEntry(
   sends: Sends,
@@ -514,12 +729,17 @@ export async function answerEntry(
   id: string,
   call: TriageCall,
   still: (p: Project) => boolean = () => true,
+  /** Other entries that get an answer with it, so that nothing is said of those here. */
+  rest: ReadonlySet<string> = new Set(),
 ): Promise<EntryAnswered> {
   const { items } = workspace(project);
   const item = items.get(id);
   const away = item && call.outcome !== "back" && call.outcome !== "accept" ? item : undefined;
   const waiting = away ? stranded(away, items, call.into) : [];
-  const under = away ? plannedUnder(project, away) : [];
+  const under = away ? stuckUnder(project, away) : { planned: [], waiting: [] };
+  // Asked before the answer, while it is still in triage: an agent's report can hold their own bug.
+  const own =
+    away && call.outcome !== "merge" ? ownParts(project, ownIn(project, away)) : undefined;
   // Asked again each time it is about to go out, so what the owner hasn't read is never answered.
   let moved = false;
   const sent = await sends.send((p) => {
@@ -530,18 +750,59 @@ export async function answerEntry(
   const { project: now } = sent;
   if (sent.ok && !moved) {
     const link = call.outcome === "merge" ? linkLeft(now, id) : undefined;
+    const name = nameOf(now, id);
     const there = call.outcome === "back" ? workspace(now).items.get(id) : undefined;
-    const held = there && waitsInTriage(there) ? plannedUnder(now, there) : [];
-    const stuck = held.length
-      ? underWords(now, held, nameOf(now, id), "accept")
-      : stuckAfter(now, nameOf(now, id), { waiting, under, into: call.into });
-    const text = [answeredText(now, id, call), stuck].filter(Boolean).join(" ");
-    return { ok: true, project: now, text, ...(stuck ? { stuck } : {}), ...(link ? { link } : {}) };
+    const stuck =
+      there && waitsInTriage(there)
+        ? [
+            ...waitingWords(now, stranded(there, workspace(now).items), name),
+            ...underWords(now, stuckUnder(now, there), name, "accept"),
+          ].join(" ")
+        : stuckAfter(now, name, { waiting, under, into: call.into, rest });
+    const also = own && `It also covers ${own}.`;
+    const text = [answeredText(now, id, call), also, stuck].filter(Boolean).join(" ");
+    const answer = trailOf(now, id)?.answer?.revision;
+    return {
+      ok: true,
+      project: now,
+      text,
+      ...(stuck ? { stuck } : {}),
+      ...(link ? { link } : {}),
+      ...(answer === undefined ? {} : { answer }),
+    };
   }
   const there = workspace(now).items.get(id);
-  if (sent.ok || !there || !still(now)) return { ok: false, project: now, text: changedWords };
+  if (sent.ok || !there || !still(now))
+    return { ok: false, project: now, text: changedWords, changed: true };
   const why = ownerTriage(now, there, call, workspace(now).items, new Date())?.why;
   return { ok: false, project: now, text: why ?? sent.text };
+}
+/** What is said when what the owner takes back isn't the last answer any more. */
+export const newerWords = (name: string) =>
+  `${name} has a newer answer by now, so it stays as it is.`;
+/**
+ * Takes back one answer to an entry, the owner's or an agent's. `answer` says which: when
+ * somebody has answered it another way since, that stands.
+ */
+export async function backEntry(
+  sends: Sends,
+  project: Project,
+  id: string,
+  answer: number | undefined,
+): Promise<EntryAnswered> {
+  const last = (p: Project) => trailOf(p, id)?.answer?.revision === answer;
+  const sent = await answerEntry(sends, project, id, { outcome: "back" }, last);
+  if (sent.ok || !sent.changed) return sent;
+  return { ...sent, text: newerWords(nameOf(sent.project, id)) };
+}
+/** What is said once several answers were taken back, with why the others weren't. */
+export const undoneWords = (back: number, of: number, left: readonly string[]) =>
+  [`${back} of ${of} are back in triage.`, ...some(left, "aren't.")].join(" ");
+/** Whether Up next shows it for certain: it can stand there, and no more stand there than fit. */
+function inNextUp(p: Project, item: Item) {
+  const tasks = agentTasks(p);
+  const all = [...workspace(p).items.values()].filter((i) => forNextUp(i) && !tasks.has(i.id));
+  return all.length <= nextUpLimit && all.includes(item);
 }
 /** What an answer did, and where the entry is now. */
 function answeredText(p: Project, id: string, { outcome, into, under }: TriageCall) {
@@ -552,7 +813,8 @@ function answeredText(p: Project, id: string, { outcome, into, under }: TriageCa
   if (outcome === "park") return `Parked ${name}. You'll find it under Ideas.`;
   if (outcome === "drop") return `Dropped ${name}. You'll find it in All work.`;
   if (under) return `Accepted. ${name} is under ${nameOf(p, under)} now.`;
-  return item?.stage === "To do" ? `Accepted. ${name} is in Up next.` : `Accepted ${name}.`;
+  if (item?.stage !== "To do") return `Accepted ${name}.`;
+  return `Accepted. ${name} is ${inNextUp(p, item) ? "in Up next" : "planned now"}.`;
 }
 function stuckAfter(
   p: Project,
@@ -561,7 +823,13 @@ function stuckAfter(
     waiting,
     under,
     into,
-  }: { waiting: readonly Item[]; under: readonly Item[]; into: string | undefined },
+    rest,
+  }: {
+    waiting: readonly Item[];
+    under: Under;
+    into: string | undefined;
+    rest: ReadonlySet<string>;
+  },
 ) {
   const first = waiting.find(takenIn) ?? waiting[0];
   const told: string[] = [];
@@ -577,10 +845,18 @@ function stuckAfter(
     told.push(
       `${several(p, waiting)} ${waiting.length === 1 ? "waits" : "wait"} for ${name}, and can't go on now.`,
     );
-  if (under.length) {
-    const [are, them] = under.length === 1 ? ["is", "it"] : ["are", "them"];
+  const { planned } = under;
+  if (planned.length) {
+    const [are, them] = planned.length === 1 ? ["is", "it"] : ["are", "them"];
     told.push(
-      `${several(p, under)} ${are} still under ${name}. Move ${them} elsewhere to go on with ${them}.`,
+      `${several(p, planned)} ${are} still under ${name}. Move ${them} elsewhere to go on with ${them}.`,
+    );
+  }
+  const left = under.waiting.filter(({ id }) => !rest.has(id));
+  if (left.length) {
+    const [are, them] = left.length === 1 ? ["is", "it"] : ["are", "them"];
+    told.push(
+      `${several(p, left)} ${are} in triage under ${name}. Move ${them} elsewhere before you accept ${them}.`,
     );
   }
   return told.join(" ");
@@ -600,6 +876,7 @@ function linkLeft(p: Project, id: string): LinkLeft | undefined {
   return {
     words: `${nameOf(p, id)} was for ${names}, and ${nameOf(p, to.id)} isn't linked to ${it}.`,
     label: `Link ${nameOf(p, to.id)}`,
+    done: `Linked ${nameOf(p, to.id)}. It's for ${names} now.`,
     to: to.id,
     add: views.map((view) => view.record.id),
   };
@@ -666,6 +943,8 @@ export type DecidedRow = {
   at: string;
   /** How the owner takes it back: into triage, or into the plan when it was put away since. */
   undo?: "back" | "restore";
+  /** Which answer that is about, so that a later one stands. */
+  answer: number | undefined;
   /** Why it doesn't go back. */
   why?: string;
   /** What putting it back would leave stuck. */
@@ -709,6 +988,7 @@ export function decidedRows(projects: readonly Project[], now: Date): DecidedRow
               }
             : said,
           at,
+          answer: (away ?? trailOf(project, id)?.answer)?.revision,
           ...(away ? { undo: "restore" } : why ? { why } : { undo: "back" }),
           ...(leaves ? { leaves } : {}),
         },
@@ -717,13 +997,30 @@ export function decidedRows(projects: readonly Project[], now: Date): DecidedRow
   });
   return rows.sort((a, b) => b.at.localeCompare(a.at));
 }
-/** Puts work back in the plan that was accepted once and put away since. */
-export async function restoreEntry(sends: Sends, id: string): Promise<EntryAnswered> {
-  const sent = await sends.send((p) => {
-    const item = workspace(p).items.get(id);
-    return item?.suggestion === "dismissed" ? { action: { type: "accept", id } } : undefined;
-  });
+/**
+ * Puts work back in the plan that was accepted once and put away since. `answer` says when it was
+ * put away: what somebody did with it after that stands.
+ */
+export async function restoreEntry(
+  sends: Sends,
+  id: string,
+  answer: number | undefined,
+): Promise<EntryAnswered> {
+  const gone = (p: Project) => workspace(p).items.get(id)?.suggestion === "dismissed";
+  const newer = (p: Project) => gone(p) && trailOf(p, id)?.away?.revision !== answer;
+  let moved = false;
+  const sent = await sends.send(
+    (p) => {
+      moved = newer(p);
+      return gone(p) && !moved ? { action: { type: "accept", id } } : undefined;
+    },
+    (p) => !newer(p),
+  );
   const { project } = sent;
+  if (moved || newer(project)) {
+    const text = `${nameOf(project, id)} was put away again after that, so it stays as it is.`;
+    return { ok: false, project, text, changed: true };
+  }
   if (!sent.ok) return { ok: false, project, text: sent.text };
   const item = workspace(project).items.get(id);
   const held = item && heldWords(project, item, "it");
@@ -751,47 +1048,51 @@ export const manyWords = {
 } as const satisfies Record<Many, { button: string; done: string }>;
 /** How many of the entries that weren't answered are named with why, and how much else is said of the rest. */
 const manyTold = 3;
+/** What was answered with the rest, and which answer that is, to undo it. */
+export type Saved = { row: EntryRow; answer: number | undefined };
+/** A list of things to say, cut short: a line above the list has no room for two hundred. */
+const some = (list: readonly string[], more: string) =>
+  list.length > manyTold
+    ? [...list.slice(0, manyTold), `And ${list.length - manyTold} more ${more}`]
+    : list;
 /**
  * Sends one answer after another, so that each can be undone by itself. When one is refused it
- * goes on, and names that at the end. Each goes only for what the list showed when it began.
+ * goes on, and names that at the end. Each goes only for what the owner had read when they
+ * ticked it, since the list shows no more than its first line.
  */
 export async function answerMany(
   sends: (p: Project) => Sends,
   rows: readonly EntryRow[],
+  ticks: Ticks,
   what: Many,
   step: (row: EntryRow, sent: EntryAnswered) => void,
-): Promise<{ text: string; saved: EntryRow[] }> {
-  const onAdvice = what === "advised";
-  const picks = manyCalls(rows, what).map((pick) => ({
-    ...pick,
-    read: readOfEntry(pick.row.project, pick.row.item.id, onAdvice),
-  }));
+): Promise<{ text: string; saved: Saved[] }> {
+  const picks = manyCalls(rows, what);
   const latest = new Map<string, Project>();
-  const saved: EntryRow[] = [];
+  const saved: Saved[] = [];
   const left: string[] = [];
   const after: string[] = [];
-  for (const { row, call, read } of picks) {
+  const away: EntryRow[] = [];
+  const rest = new Set(picks.map(({ row }) => row.item.id));
+  for (const { row, call } of picks) {
     const { id } = row.item;
     const project = latest.get(row.project.id) ?? row.project;
-    const still = (p: Project) => readOfEntry(p, id, onAdvice) === read;
-    const sent = await answerEntry(sends(project), project, id, call, still);
+    const still = (p: Project) => readOfEntry(p, id, true) === ticks.get(row.id);
+    const sent = await answerEntry(sends(project), project, id, call, still, rest);
     latest.set(project.id, sent.project);
     if (sent.ok) {
-      saved.push(row);
+      saved.push({ row, answer: sent.answer });
+      if (call.outcome !== "merge") away.push(row);
       if (sent.stuck) after.push(sent.stuck);
       if (sent.link) after.push(sent.link.words);
     } else {
-      const why = sent.text === changedWords ? "It has changed. Read it again." : sent.text;
-      left.push(`${nameOf(sent.project, id)} wasn't: ${why}`);
+      left.push(`${nameOf(sent.project, id)} wasn't: ${sent.changed ? readAgainWords : sent.text}`);
     }
     step(row, sent);
   }
-  const some = (list: string[], more: string) =>
-    list.length > manyTold
-      ? [...list.slice(0, manyTold), `And ${list.length - manyTold} more ${more}`]
-      : list;
   const text = [
     `${saved.length} of ${picks.length} ${manyWords[what].done}.`,
+    ...ownByMany(away, away.length === 1 ? "It also covers" : "They also cover"),
     ...some(left, "weren't."),
     ...some(after, "left something waiting."),
   ];

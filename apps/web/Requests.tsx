@@ -426,7 +426,7 @@ export function DecidePane({ project, request: r, item, when, open }: PaneProps)
   );
 }
 
-export function Open({ label, open }: { label: string; open: () => void }) {
+export function Open({ label, open }: { label: ReactNode; open: () => void }) {
   return (
     <button type="button" className="text-link req-open" onClick={open}>
       Open {label}

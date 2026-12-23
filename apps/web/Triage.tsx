@@ -27,8 +27,10 @@ import {
   alsoReported,
   answerEntry,
   awayWords,
+  backEntry,
   backLeaves,
   canGoBack,
+  changedWords,
   type DecidedRow,
   decidedRows,
   decidedWords,
@@ -44,13 +46,18 @@ import {
   manyWords,
   mergeFinds,
   nameOf,
+  ownByMany,
+  ownWords,
   type ProposalRow,
   putAwayHolds,
+  type Running,
+  readAgainWords,
   readOfEntry,
   restoreEntry,
   stuckByMany,
   stuckWords,
   waitsForOwner,
+  waitsForWords,
   waitsWords,
 } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
@@ -70,11 +77,13 @@ import type { Send } from "./WorkForm";
  * be answered and how it is said is in core. What an agent wrote is plain text in a marked block.
  */
 
+/** An answer to take back: which entry it was on, and which of its answers it is. */
+export type Undo = { project: string; item: string; answer: number | undefined };
 /** What an answer led to, with the ways on from there. */
 export type After = {
   text: string;
-  /** The entries the answer was on, while it can be undone. */
-  undo?: { project: string; item: string }[];
+  /** The answers it was, while they can be undone. */
+  undo?: Undo[];
   link?: LinkLeft & { project: string };
   /** The requirement it is about, to open from here. */
   requirement?: { id: string; key: string };
@@ -121,25 +130,44 @@ export function AfterLine({
     </div>
   );
 }
-/** Sends an answer, and gives what the line after it says. */
+/** What came of something the owner did with an entry, and what the line after it says. */
+type Settled = { sent: EntryAnswered; after: After };
+/** Sends an answer. */
 export async function settle(
   sends: Sends,
   project: Project,
   item: string,
   call: TriageCall,
-  still?: (p: Project) => boolean,
-): Promise<{ sent: EntryAnswered; after: After }> {
+  still: (p: Project) => boolean,
+): Promise<Settled> {
   const sent = await answerEntry(sends, project, item, call, still);
-  const undo = sent.ok && call.outcome !== "back";
   const link = sent.ok && sent.link;
   return {
     sent,
     after: {
       text: sent.text,
-      ...(undo ? { undo: [{ project: project.id, item }] } : {}),
+      ...(sent.ok ? { undo: [{ project: project.id, item, answer: sent.answer }] } : {}),
       ...(link ? { link: { ...link, project: project.id } } : {}),
     },
   };
+}
+/** Takes back one answer, and no later one. */
+export async function putBack(
+  sends: Sends,
+  project: Project,
+  { item, answer }: Omit<Undo, "project">,
+): Promise<Settled> {
+  const sent = await backEntry(sends, project, item, answer);
+  return { sent, after: { text: sent.text } };
+}
+/** Takes back what an agent decided. */
+export async function takeBack(
+  sends: Sends,
+  { project, item: { id }, undo, answer }: DecidedRow,
+): Promise<Settled> {
+  if (undo !== "restore") return putBack(sends, project, { item: id, answer });
+  const sent = await restoreEntry(sends, id, answer);
+  return { sent, after: { text: sent.text } };
 }
 /** What the bar says of an answer that failed once the owner was somewhere else. */
 export const unsaved = (p: Project, item: string, text: string) => ({
@@ -151,10 +179,9 @@ export const unsaved = (p: Project, item: string, text: string) => ({
 });
 /** Links the work an entry was merged into to the requirements the entry was for. */
 export async function linkOn(sends: Sends, link: LinkLeft): Promise<After> {
-  const { to, add, words } = link;
+  const { to, add, done } = link;
   const sent = await sends.send(() => ({ action: { type: "cite", id: to, add } }));
-  if (!sent.ok) return { text: sent.text };
-  return { text: `Linked ${nameOf(sent.project, to)}. ${words.split(",")[0]}.` };
+  return { text: sent.ok ? done : sent.text };
 }
 
 /** What the owner has read of an entry. It stays in the pane until they ask for what is there now. */
@@ -200,26 +227,35 @@ export function EntryPane({
   const [read, setRead] = useState(() => readNow(project, row.item));
   const [typed, type] = useState(note);
   const [merging, setMerging] = useState(false);
+  /** Why the last answer wasn't saved. It stays beside the buttons until the owner does something. */
+  const [refused, refuse] = useState<Extract<EntryAnswered, { ok: false }>>();
+  const heading = useRef<HTMLHeadingElement>(null);
   const { item, also, advice } = read;
   const { origin, mine, who } = row;
   const changed = readOfEntry(project, item.id, true) !== read.withAdvice;
   const near = alikeRows(project, item, new Date(now));
   const stuck = stuckWords(project, item);
+  const own = ownWords(project, item);
   const waits = waitsWords(project, row);
-  const name = row.key ?? item.title;
   async function give(call: TriageCall, onAdvice = false) {
     const still = (p: Project) =>
       readOfEntry(p, item.id, onAdvice) === (onAdvice ? read.withAdvice : read.text);
     const said = typed.trim();
     const sent = await answer({ ...call, ...(said ? { note: said } : {}) }, still);
-    const there = sent && !sent.ok && workspace(sent.project).items.get(item.id);
-    if (there) setRead(readNow(sent.project, there));
+    // What the owner had read stays, so the same button pressed again answers nothing new either.
+    refuse(sent?.ok ? undefined : sent);
+  }
+  /** Shows what is there now, from its heading on. */
+  function look() {
+    setRead(readNow(project, row.item));
+    refuse(undefined);
+    heading.current?.focus();
   }
   const { call } = advice ?? {};
   return (
     <div className="req entry">
       <p className="req-kind">{origin === "idea" ? "Idea" : "Report"}</p>
-      <h2 tabIndex={-1}>
+      <h2 tabIndex={-1} ref={heading}>
         {row.key && <span className="key">{row.key}</span>} <bdi>{item.title}</bdi>
       </h2>
       <Meta
@@ -232,16 +268,16 @@ export function EntryPane({
       {changed && (
         <p className="req-spot">
           This has changed since you opened it.{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => setRead(readNow(project, row.item))}
-          >
+          <button type="button" className="text-link" onClick={look}>
             Show it as it is now
           </button>
         </p>
       )}
-      {waits && <p className="req-spot">{waits}</p>}
+      {waits && (
+        <p className="req-spot">
+          <Named text={waits.words} name={waits.by} />
+        </p>
+      )}
       {advice && (
         <div className="entry-advice">
           <p className="req-spot">
@@ -295,7 +331,7 @@ export function EntryPane({
                     className="text-link"
                     onClick={firstClick(() => void give({ outcome: "merge", into: one.id }))}
                   >
-                    Merge into {one.key ?? <bdi>{one.title}</bdi>}
+                    <Said text={`Merge into ${nameOf(project, one.id)}`} />
                   </button>
                 )}
               </li>
@@ -324,11 +360,24 @@ export function EntryPane({
               <Named text={`${who ?? "Whoever reported it"} will read this.`} name={who} />
             </p>
           )}
-          {stuck.map((words) => (
+          {[...(own ? [own] : []), ...stuck].map((words) => (
             <p className="hint" key={words}>
               <Said text={words} />
             </p>
           ))}
+          {refused && (
+            <p className="req-spot entry-refused">
+              <Said text={refused.changed ? changedWords : refused.text} />
+              {refused.changed && (
+                <>
+                  {" "}
+                  <button type="button" className="text-link" onClick={look}>
+                    Read it again
+                  </button>
+                </>
+              )}
+            </p>
+          )}
           <div className="actions entry-answers">
             <button
               type="button"
@@ -382,7 +431,7 @@ export function EntryPane({
           </button>
         </div>
       )}
-      <Open label={name} open={() => open(item.id)} />
+      <Open label={<Said text={nameOf(project, item.id)} />} open={() => open(item.id)} />
     </div>
   );
 }
@@ -476,11 +525,13 @@ export function SettledPane({
   item: Item;
   /** The owner's own answer, saved or on its way. */
   under: boolean;
-  back: () => void;
+  /** Takes back the answer that shows. */
+  back: (answer: number | undefined) => void;
   open: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const key = itemKeys(project).get(item.id);
+  const leaves = under ? undefined : backLeaves(project, item);
   useEffect(() => {
     if (!document.activeElement || document.activeElement === document.body)
       heading.current?.focus({ preventScroll: true });
@@ -497,13 +548,24 @@ export function SettledPane({
         <>
           <Decision project={project} item={item} />
           {canGoBack(project, item, new Date()) && (
-            <div className="actions">
-              <button type="button" className="soft" onClick={firstClick(back)}>
-                Put back in triage
-              </button>
-            </div>
+            <>
+              {leaves && (
+                <p className="hint">
+                  <Said text={leaves} />
+                </p>
+              )}
+              <div className="actions">
+                <button
+                  type="button"
+                  className="soft"
+                  onClick={firstClick(() => back(trailOf(project, item.id)?.answer?.revision))}
+                >
+                  Put back in triage
+                </button>
+              </div>
+            </>
           )}
-          <Open label={key ?? item.title} open={open} />
+          <Open label={<Said text={nameOf(project, item.id)} />} open={open} />
         </>
       )}
     </div>
@@ -580,7 +642,11 @@ export function DecidedFold({
                 <Named text={said.words} name={said.by} />
               </p>
               {said.note && <PlainText text={said.note} max={[220, 4]} />}
-              {(row.why ?? row.leaves) && <small>{row.why ?? row.leaves}</small>}
+              {(row.why ?? row.leaves) && (
+                <small>
+                  <Said text={row.why ?? row.leaves ?? ""} />
+                </small>
+              )}
               {row.undo &&
                 (under(row) ? (
                   <small>Saving…</small>
@@ -606,15 +672,6 @@ export function DecidedFold({
     </details>
   );
 }
-/** Takes back what an agent decided, and gives what the line after it says. */
-export async function takeBack(
-  sends: Sends,
-  { project, item, undo }: DecidedRow,
-): Promise<{ sent: EntryAnswered; after: After }> {
-  if (undo !== "restore") return settle(sends, project, item.id, { outcome: "back" });
-  const sent = await restoreEntry(sends, item.id);
-  return { sent, after: { text: sent.text } };
-}
 
 /**
  * Answers for all the owner ticked, one after another. There is no Accept for many, since each
@@ -632,7 +689,7 @@ export function ManyBar({
   ticked: EntryRow[];
   tickAll: (on: boolean) => void;
   /** How far it is with those it is answering. */
-  running: { done: number; of: number } | undefined;
+  running: Running | undefined;
   answer: (what: Many) => void;
 }) {
   const id = useId();
@@ -641,7 +698,8 @@ export function ManyBar({
   useEffect(() => {
     if (box.current) box.current.indeterminate = some;
   }, [some]);
-  const stuck = stuckByMany(ticked);
+  // Said before the owner presses, since the list shows no more than the first line of each.
+  const told = [...ownByMany(ticked), ...stuckByMany(ticked)];
   return (
     <fieldset className="many" aria-label="Several at once">
       <label>
@@ -665,7 +723,7 @@ export function ManyBar({
                   type="button"
                   className="soft"
                   aria-disabled={!!running}
-                  aria-describedby={stuck.length ? `${id}-stuck` : undefined}
+                  aria-describedby={told.length ? `${id}-told` : undefined}
                   onClick={firstClick(() => !running && answer(what))}
                 >
                   {manyWords[what].button} ({n})
@@ -680,9 +738,9 @@ export function ManyBar({
           Saving {Math.min(running.done + 1, running.of)} of {running.of}…
         </small>
       ) : (
-        stuck.length > 0 && (
-          <div className="hint" id={`${id}-stuck`}>
-            {stuck.map((words) => (
+        told.length > 0 && (
+          <div className="hint" id={`${id}-told`}>
+            {told.map((words) => (
               <p key={words}>
                 <Said text={words} />
               </p>
@@ -782,6 +840,8 @@ export function TriageSection({
   const box = useRef<HTMLDivElement>(null);
   const [after, setAfter] = useState<After>();
   const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
+  /** Those that had changed when the owner answered them. They are read again before that counts. */
+  const [stale, setStale] = useState<ReadonlySet<string>>(new Set());
   const answers = useAnswerDesk();
   const onPage = useHere();
   useFocusKept(box, () => heading.current);
@@ -790,18 +850,20 @@ export function TriageSection({
   const waiting = rows.filter(waitsForOwner);
   const others = rows.length - waiting.length;
   const count = waiting.length + proposed;
-  async function save(item: string, answer: () => ReturnType<typeof settle>) {
+  async function save(item: string, answer: () => Promise<Settled>) {
     setUnder((had) => new Set(had).add(item));
     const { sent, after } = await answer();
     setUnder((had) => new Set([...had].filter((one) => one !== item)));
     setAfter(after);
     if (!sent.ok && !onPage.current) answers.tell(unsaved(sent.project, item, sent.text));
+    return sent;
   }
-  function give(item: string, call: TriageCall, onAdvice = false) {
+  async function give(item: string, call: TriageCall, onAdvice = false) {
+    if (stale.has(item)) return setAfter({ text: changedWords });
     const read = readOfEntry(project, item, onAdvice);
-    const still = (p: Project) =>
-      call.outcome === "back" || readOfEntry(p, item, onAdvice) === read;
-    return save(item, () => settle(sends, project, item, call, still));
+    const still = (p: Project) => readOfEntry(p, item, onAdvice) === read;
+    const sent = await save(item, () => settle(sends, project, item, call, still));
+    if (!sent.ok && sent.changed) setStale((had) => new Set(had).add(item));
   }
   return (
     <section
@@ -821,7 +883,8 @@ export function TriageSection({
         <AfterLine
           after={after}
           undo={() => {
-            for (const { item } of after?.undo ?? []) void give(item, { outcome: "back" });
+            for (const one of after?.undo ?? [])
+              void save(one.item, () => putBack(sends, project, one));
           }}
           link={() => after?.link && void linkOn(sends, after.link).then(setAfter)}
           open={openNeed}
@@ -835,6 +898,7 @@ export function TriageSection({
                 row={row}
                 now={now}
                 under={under.has(row.item.id)}
+                stale={stale.has(row.item.id)}
                 give={(call, onAdvice) => void give(row.item.id, call, onAdvice)}
                 open={() => open(row)}
               />
@@ -852,8 +916,8 @@ export function TriageSection({
           others > 0 && (
             <p className="left-waiting">
               {waiting.length
-                ? "A coordinator decides on the rest."
-                : "A coordinator decides on what came in."}{" "}
+                ? "The rest waits for a coordinator."
+                : "What came in waits for a coordinator."}{" "}
               <button type="button" className="text-link" data-nav="triage-rest" onClick={openAll}>
                 See it
               </button>
@@ -878,12 +942,15 @@ function Entry({
   row,
   now,
   under,
+  stale,
   give,
   open,
 }: {
   row: EntryRow;
   now: number;
   under: boolean;
+  /** It had changed when the owner answered it. */
+  stale: boolean;
   give: (call: TriageCall, onAdvice?: boolean) => void;
   open: () => void;
 }) {
@@ -892,9 +959,11 @@ function Entry({
   const { call } = advice ?? {};
   const serves = servedBy(project, item).map((view) => requirementKey(project, view));
   const line = gist(item.description);
+  const own = ownWords(project, item);
   return (
     <li data-row data-nav={spot.proposal(item.id)}>
-      <button type="button" className="text-link entry-title" onClick={open}>
+      {/* Focus comes here and never to an answer, or a second Enter would give one unread. */}
+      <button type="button" className="text-link entry-title" data-triage onClick={open}>
         <bdi>{title}</bdi>
       </button>
       <small>
@@ -917,11 +986,12 @@ function Entry({
           <Named text={advice.words} name={advice.by} />
         </span>
       )}
-      {stuckWords(project, item).map((words) => (
+      {[...(own ? [own] : []), ...stuckWords(project, item)].map((words) => (
         <span className="entry-said" key={words}>
           <Said text={words} />
         </span>
       ))}
+      {stale && <span className="entry-said">{readAgainWords}</span>}
       {under ? (
         <small>Saving…</small>
       ) : (
@@ -930,7 +1000,6 @@ function Entry({
             <button
               type="button"
               className="soft"
-              data-triage
               aria-label={`Do that with ${title}`}
               onClick={firstClick(() => give(call, true))}
             >
@@ -941,7 +1010,6 @@ function Entry({
               <button
                 type="button"
                 className="soft"
-                data-triage
                 aria-label={`Accept ${title}`}
                 onClick={firstClick(() => give({ outcome: "accept" }))}
               >
@@ -1009,7 +1077,7 @@ export function EntryStanding({
       <div className="suggestion-row">
         <p>
           <Named text={`${fromWords(row)}. `} name={row.mine ? undefined : row.who} />
-          {waits ?? "It waits for you in triage."}
+          {waits ? <Named text={waits.words} name={waits.by} /> : "It waits for you in triage."}
         </p>
         {advice && (
           <p>
@@ -1017,6 +1085,7 @@ export function EntryStanding({
           </p>
         )}
         {advice?.note && <PlainText text={advice.note} />}
+        {line(ownWords(project, item))}
         {stuckWords(project, item).map(line)}
         <div className="actions">
           {advice?.call && press("Do that", triage(advice.call))}
@@ -1038,7 +1107,9 @@ export function EntryStanding({
     return (
       <div className="suggestion-row">
         <Decision project={project} item={item} />
+        {item.suggestion === "parked" && line(ownWords(project, item))}
         {item.suggestion === "parked" && stuckWords(project, item).map(line)}
+        {back && line(backLeaves(project, item))}
         <div className="actions">
           {item.suggestion === "parked" && press("Accept", triage({ outcome: "accept" }))}
           {back}
@@ -1049,7 +1120,11 @@ export function EntryStanding({
               () => answers.open(project.id, { requirementFrom: item.id, label: "Open" }),
               false,
             )}
-          {into !== item.id && press(`Open ${nameOf(project, into)}`, () => select(into), false)}
+          {into !== item.id && (
+            <button type="button" className="text-link" onClick={firstClick(() => select(into))}>
+              <Said text={`Open ${nameOf(project, into)}`} />
+            </button>
+          )}
           {became &&
             press(
               "Open the requirement",
@@ -1067,19 +1142,19 @@ export function EntryStanding({
           {ownersAway(project, item.id) ? "You put this away." : "This was put away."} It isn't on
           the project page or in the plan.
         </p>
-        {line(putAwayHolds(project, item))}
+        {putAwayHolds(project, item).map(line)}
         <div className="actions">
           {press("Restore", () => void send({ type: "accept", id: item.id }))}
         </div>
       </div>
     );
   const accepted = back && trailOf(project, item.id)?.answer?.outcome === "accept";
-  const held = heldWords(project, item);
-  if (!accepted && !held) return null;
+  const held = [heldWords(project, item), ...waitsForWords(project, item)].filter(Boolean);
+  if (!accepted && !held.length) return null;
   return (
     <div className="suggestion-row">
       {accepted && <Decision project={project} item={item} />}
-      {line(held)}
+      {held.map(line)}
       {accepted && line(backLeaves(project, item))}
       {accepted && <div className="actions">{back}</div>}
     </div>

@@ -23,6 +23,7 @@ import {
 import type { Check } from "../../packages/core/checks";
 import { Drafts } from "../../packages/core/drafts";
 import { type ToldLine, toldWith } from "../../packages/core/report";
+import { TriageDrafts } from "../../packages/core/triagePage";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
 import { Said } from "./Said";
@@ -97,6 +98,8 @@ export type AnswersApi = {
   /** The same without taking anything over. */
   peek: (request: string) => Draft | undefined;
   keep: (request: string, draft: Draft) => void;
+  /** What the owner typed and ticked in triage (B64). */
+  triage: TriageDrafts;
   open: (projectId: string, target: Target) => void;
   /** Shows a project another part of a request saved, such as a picture kept (B61). */
   show: (p: Project) => void;
@@ -125,6 +128,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         (id) => queueMicrotask(() => outbox.edited(id)),
       ),
   );
+  const [triage] = useState(() => new TriageDrafts());
   const listeners = useRef(new Set<() => void>());
   const [outbox] = useState(
     () =>
@@ -214,10 +218,11 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         // What was refused is no longer what the pane shows.
         outbox.edited(request);
       },
+      triage,
       open: (projectId, target) => latest.current.open(projectId, target),
       show: (p) => latest.current.saved(p),
     }),
-    [list, notices, told, outbox, drafts],
+    [list, notices, told, outbox, drafts, triage],
   );
 }
 

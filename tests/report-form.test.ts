@@ -161,7 +161,7 @@ test("the line under the box says what then happens, at every level and whoever 
       expect(row).toMatchObject({ item: { id } });
       expect(said, `${level} ${coordinator}`).toBe(
         row?.kind === "entry" && row.waits === "coordinator"
-          ? "An agent finds the work it belongs to."
+          ? "It waits for an agent that finds the work it belongs to."
           : "You decide where it goes.",
       );
       says.add(said);

@@ -169,6 +169,7 @@ export function ReportDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const start = useRef<HTMLTextAreaElement>(null);
   const main = useRef<HTMLButtonElement>(null);
+  const earlier = useRef<HTMLButtonElement>(null);
   const bug = kind === "bug";
   // The demo has no picture folder.
   const pictured = bug && !demo;
@@ -183,6 +184,11 @@ export function ReportDialog({
   useEffect(() => {
     if (dialog.current?.open && document.activeElement === document.body) main.current?.focus();
   });
+  // It was saved before. Another Enter opens that one, and doesn't report it a second time.
+  const twice = failed?.earlier?.id;
+  useEffect(() => {
+    if (twice) earlier.current?.focus();
+  }, [twice]);
   /** Closed by itself, so that focus goes back to the button that opened it. */
   const shut = () => {
     dialog.current?.close();
@@ -374,6 +380,7 @@ export function ReportDialog({
                 <button
                   type="button"
                   className="soft"
+                  ref={earlier}
                   onClick={() => failed.earlier && show(failed.earlier.id)}
                 >
                   Open <Said text={failed.earlier.name} />

@@ -72,7 +72,7 @@ form.req-edit{padding:0;gap:14px;min-width:0}
 .req-edit [aria-invalid=true]{border-color:#9b321f}
 .req-edit p[role=alert]{margin:0}
 .req-moved{display:grid;gap:10px;padding:12px;border:1px solid #d3dcd7;border-radius:10px;background:white;color:#22332f}
-.req-moved p{margin:0;font-weight:600;white-space:normal}
+.req-moved>p{margin:0;font-weight:600;white-space:normal}
 .req-moved>button{justify-self:start;min-height:36px;padding:0 13px;border-radius:8px;font-size:13px;font-weight:600;background:#155747;color:white}
 
 /* What agents propose, in Triage. It is read whole, so it gets the width of the page. */
